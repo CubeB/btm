@@ -1,0 +1,22 @@
+[package]
+name = "btm-linux"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "btm-linux"
+path = "src/main.rs"
+
+[dependencies]
+sdl2 = "0.37"
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[profile.release]
+opt-level = 3
+debug = false
+panic = "unwind"
+overflow-checks = false
+
+[profile.dev]
+opt-level = 1
+overflow-checks = false
