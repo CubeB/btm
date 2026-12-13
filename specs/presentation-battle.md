@@ -2464,7 +2464,7 @@ single-precision one, so they hold under either); the reverse beam (kind 4) occu
 so there only its draw counts are checked; `view-fleet` and `view-acid-plants` check its items.
 In `orders-factory` a builder starts a beam at tick 53: the stored `view` count rises by 30 at tick 53 (one emission) and by 60 at each
 tick from 54 to 75 (the second emission of the beam before and the first of the new one); the list's frame of tick 53 holds
-exactly 5 such fills with the colours 162, 163, 164, 165, 166 (the colours 161 to 165 of the first emission, stepped once by the
+exactly 5 such fills with the colours 162 to 166 (the colours 161 to 165 of the first emission, stepped once by the
 tick that made them) and each later frame holds 10 more (ticks 54 to 66), as the 2 emissions of 5 that each tick adds.
 
 #### 4.D.4.6 Teleport sparks
@@ -3134,7 +3134,7 @@ open) or the current mouse event's position is on the window's edge (`x` 0, `x` 
 bottom, `y < 480`, `x < 640`), left (arrow or edge) before right, up before down; when the scroll
 moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no frame time (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
-ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module has no clock (Unrecorded E-U5): it takes `dt` as 0 in every frame, so it never scrolls by these.
+ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module has no clock (Unrecorded E-U5): it takes `dt` as 0 in every frame, so it never scrolls by these, until Q11 of `specs/engine-play.md` is decided.
 
 ### 4.E.7 The camera's operations, and what calls them
 

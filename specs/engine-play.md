@@ -280,8 +280,8 @@ their values. When any item was processed, bit 5 of the unit's flags is cleared,
 **The load slots no module runs.** The slots of the `engine load` class of `docs/replay-format.md` are the engine's, and the
 core runs these inside the match load where the table puts them; the class's other slots (`players.SetupPlayerSlot`,
 `players.NewConditions`, `players.RegisterConditions` and the `mission` loaders) run before the load, in the setup of 4.2 and the
-mission's own loading, `players.LoadDefaultAIScript` and `units.UnitTypeSetAddTypeOrCategory` run inside the load of the AI
-profiles (`players.InitPlayers`), `map.AllocateBuckets` is the first step of the derived layers inside the map load (row 6),
+mission's own loading, `players.LoadDefaultAIScript` is never called in a match (the AI profiles load inside `players.InitPlayers`), `units.UnitTypeSetAddTypeOrCategory` is
+called by the AI's profile load and by console commands, `map.AllocateBuckets` is the first step of the derived layers inside the map load (row 6),
 and `mission.AdvanceMission` is not called in a match:
 
 - `features.InitFeatureAnimPool(info)` makes the pool of 2048 feature animation spots and its pseudo-unit, as `specs/features.md`, the
@@ -509,15 +509,16 @@ A scenario with `frontend 1` builds no match from its keys; the module's menus s
     and `map <name>` always (for game type 1 the settings' map name, not the mission's); `difficulty` when it is not 1;
   - for a game type other than 1: `commander_death`, `mapping`, `line_of_sight` and `los_type` when each is not 1, and
     `start_positions random` when the starts are random (`fixed` is never written); `player_slots` when the record's count is not
-    the highest non-open slot plus one (plus 1 of 0 when no slot is open-free); `local_player` when it is not the first human
-    slot (0 when there is none);
+    the highest non-open slot plus one (the highest is taken as 0 when every slot is open, so the count written for is 1);
+  - for every game type, `local_player` when it is not the first human slot (0 when there is none);
   - for each slot that is not open, in order: `player<i>.controller human` or `ai` always (a record's computer is `ai`);
     `player<i>.side <name>` when the slot's side is not the default (its number modulo 2 when that is below the number of
     sides, else 0), the name being the game's own spelling of the side; `player<i>.team` when it is not 5;
     `player<i>.color` when it is not *i*; and, for a game type other than 1, `player<i>.metal` and `player<i>.energy` when they
     are not 1000. An open slot writes nothing, inside the count too.
-  - Game type 1 writes no `player_slots` and no slot keys: a campaign's slots are all open in the record. (`local_player` of
-    game type 1: Unrecorded, 7.)
+  - Game type 1 writes no `player_slots` and no `metal` or `energy`; a campaign's slots are open in the record, so it has no slot
+    keys, and a non-open slot of a game type 1 record would get its `controller`, `side`, `team` and `color` keys by the rules
+    above.
 - **What the record becomes.** The 4.2 setup is made from the record: the interface's controller codes are open 0, AI 1, human
   2, and the game record's are open 0, human 1, computer 2, so a record's AI slot becomes a computer. The slot's default
   side is its number modulo 2. The local player is the record's `localPlayer`, or the lowest human slot, or 0.
@@ -619,14 +620,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `Speed` makes exactly one record, whether or not its arguments repeat the last call's: the module is the one that calls
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
   the frame's tick; a host event of kind 9 or 10 makes none), then the module's records in the order it called. A `scroll` or
-  `view` record carries the tick its call named (a pass of several ticks gets one pair for each tick); `select`, `group`,
+  `view` record carries the tick its call named (one record for each call: in a pass of several ticks, the ticks between two changes have none); `select`, `group`,
   `groupsel` and `speed` carry the frame's tick, except that in a pass of several ticks they carry the pass's first tick
   (`tick` less `steps` plus 1; the stored case is the `1 select -` of `view-steps`). A unit list is ascending, comma separated,
   with no spaces, `-` when empty. The records before tick 1 of a session that starts at the menus are the input ones, with tick 0.
   `Pause`, `Console` and `RestoreSpeed` write none.
 - **`commands.txt`.** Line 1 is `bt-commands 3`; line 2 is `units 3315584 280` for a core with the presentation module; the
   last line is `end <n>`, *n* the last tick played (the gate fails a file without it). Scripted lines may be left out: the
-  gate skips every line whose second word is not `interface`. An `interface` line has six words: the tick (4.9), `-`, `1`,
+  gate skips every line whose second word is not `interface`. An `interface` line has six words: the tick (4.9), `interface`, `-`, `1`,
   the kind's name without its `PRESENTATION_COMMAND_` prefix, and the payload as lowercase hex, little endian, from the kind
   field. A unit field of a payload is 0 for none, else 3315584 + 280 x the unit's `id` in the view (`docs/commands.md`,
   "A unit ref written by a presentation module"). After the match is over nothing is recorded.
@@ -759,7 +760,7 @@ game ran tick <t> first` (any undelivered line of a tick below the one that is s
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
 format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. The gate does not judge a message or a failed run's
-status. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
+status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
 ## 5. Exactness
