@@ -2930,7 +2930,7 @@ runs of `Ready`, `Activate`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
 (`mission-passes-z.txt` tick 30), ATTACKED (`mission-build-unit.txt` ticks 73 and 74) and `GetOrderFlags`
 (`mission-build-unit.txt` ticks 73 and 74) are recorded as calls of their own.
 
-No recording calls 6 of the entry's 54 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
+No recording calls 6 of the entry's 55 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
 `units.GetFactoriesInRadius`, `scripts.GetPieceOffset`, `network.SendFeatureReclaimed` and
 `network.SendScriptCallByName`. The kit gives the reason for each (`data/replay_schema.json`,
 `annotations.subsystems.orders.unrecorded_imports`; `docs/replay-format.md`). Its list has eight names: the other two,
