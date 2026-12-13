@@ -44,7 +44,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `orders`, and the module 
 and 9.1):
 
 - `name` and `interface`: `orders`.
-- `majors`: `orders` 6, `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
+- `majors`: `orders` 6, `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
   `features` 5, `targeting` 4, `mission` 2, `economy` 5, `services` 4.
 - `data_base` 458752 (0x70000) and `table_base` 304: the module's window of `window` (32768) bytes and its
   `table_slots` table entries (ABI 2.2 and 2.3). Everything the module keeps outside the block (none between
@@ -1515,7 +1515,7 @@ The capture time, from V and its `UnitDef` E:
    to a float, and the quotients and sums computed in double;
 2. t1 = t0 when t0 < 1800, else 1800 (signed);
 3. t2 = ((`V.health` sign-extended + E.`maxHealth`) × t1) / (E.`maxHealth` × 2), unsigned 32-bit, wrapping, the
-   division unsigned;
+   division unsigned; an E.`maxHealth` of 0 is not specified;
 4. t3 = ((`V.killCount` / 5 + 10) × t2 × 10) / 100, signed 32-bit, wrapping, divisions truncated toward zero. `radius`
    becomes t3.
 
@@ -2884,5 +2884,5 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 ## 8. Kit version
 
 Kit `interfaces-v109` and `reference-traces-v65`, the versions the gate judges against. Interface `orders` 6.2. The
-imports are against `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
+imports are against `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
