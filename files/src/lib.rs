@@ -8,6 +8,13 @@
 //! - [`cob`]: COB script files (the file, not the VM).
 //! - [`gaf`]: GAF image archives.
 //! - [`three_do`]: 3DO models.
+//! - [`tnt`]: TNT terrain (tiles, height and feature grid, minimap).
+//! - [`ota`]: OTA map and mission descriptions (TDF with a `GlobalHeader`).
+//! - [`pcx`]: PCX images.
+//! - [`pal`]: PAL palettes.
+//! - [`fnt`]: FNT bitmap fonts.
+//! - [`gui`]: GUI panel definitions (TDF gadgets, and binary panels).
+//! - [`wav`]: WAV sound metadata (RIFF, DIGI and raw).
 //! - [`loader`] (feature `vfs`): the loader of the files gate, over [`vfs::GameFiles`], the
 //!   namespace of the game directory, and the readings of the parsers above.
 //!
@@ -20,12 +27,20 @@
 #![warn(clippy::indexing_slicing)]
 
 mod digest;
+mod le;
 
 pub mod cob;
+pub mod fnt;
 pub mod gaf;
+pub mod gui;
 #[cfg(feature = "vfs")]
 pub mod loader;
+pub mod ota;
+pub mod pal;
+pub mod pcx;
 pub mod tdf;
 pub mod three_do;
+pub mod tnt;
 #[cfg(feature = "vfs")]
 pub mod vfs;
+pub mod wav;
