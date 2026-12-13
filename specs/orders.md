@@ -345,7 +345,7 @@ word), `draw` (8, a drawing routine of presentation: the module never writes or 
 (section 4) fills it, once, when the process starts; the engine empties it (`ClearOrderTypeTable`) at shutdown, and
 every other slot of the module only reads it. It holds 68 entries, sorted by `name` compared without case, entry 0 being
 `Ready` (name "", flags 0). Every recording but the load recording carries it whole at its first call (`r
-SimGlobals.g_missionOrderTableVec [68/68]` and a line per field); the load recording (`orders-reclaim-feature.txt`)
+SimGlobals.g_missionOrderTableVec [68/68]` and a line per field; 70 entries in `mission-passes-z-renumbered.txt`); the load recording (`orders-reclaim-feature.txt`)
 carries it as the `w` lines of its first call, `RegisterAllOrderTypes`, and has no such `r` lines.
 
 The vector is the 16-byte `BlockVector` of `docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
@@ -852,8 +852,8 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 ### `RegisterAllOrderTypes()`
 
 A load slot (`docs/module-abi.md`, section 18): the engine calls it once, when the process starts, before any match loads
-and before `Game` exists, inside a load bracket of its own (a recording marks the call's tick `-`: `docs/replay-format.md`,
-"Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec`, and it
+and before the first tick, inside a load bracket of its own (a recording marks a call of the load by its tick, 0 or `-`:
+`docs/replay-format.md`, "Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec`, and it
 publishes nothing, draws from no stream, records no sim event and makes no call of another subsystem; its only imports are
 `services.SimAlloc`, `services.SimFree` and `services.LoadAlloc`. It starts with the order type table empty (the
 recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
@@ -2777,7 +2777,7 @@ From the kit's recordings. Each was recomputed from this spec's definitions, and
 - **`Apply`, STATUS_FLAGS**: `tests/replay/orders/orders-move-attack.txt`, call at tick 100 of `Apply`, `Order#3`, `flags`
   256: `Order#3.subFlags` 0 becomes 256, outcome 1. `orders-build-patrol.txt`, tick 150, two calls on `Order#7` with 32
   and 128: `subFlags` 160.
-- **`RegisterAllOrderTypes`**: `orders-reclaim-feature.txt`, call 0 (the first call of the recording, at tick `-`).
+- **`RegisterAllOrderTypes`**: `orders-reclaim-feature.txt`, call 0 (the first call of the recording, at tick 0).
   It reads `SimGlobals.g_missionOrderTableVec [0/0]`. Imports: `services.SimAlloc 25` = `alloc#1`, `SimAlloc 575` =
   `alloc#2`, `SimFree alloc#1`, `SimAlloc 1125` = `alloc#3`, `SimFree alloc#2`, `SimAlloc 1700` = `alloc#4`, `SimFree
   alloc#3` (25 = 1 × 25, 575 = 23 × 25, 1125 = 45 × 25, 1700 = 68 × 25). Writes: `[68/68]`, then for each entry its
@@ -2913,7 +2913,7 @@ runs of `Ready`, `Activate`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
 (`mission-passes-z.txt` tick 30), ATTACKED (`mission-build-unit.txt` ticks 73 and 74) and `GetOrderFlags`
 (`mission-build-unit.txt` ticks 73 and 74) are recorded as calls of their own.
 
-No recording calls 6 of the entry's 55 imports (not counting `services.LoadAlloc`, whose calls no recording lists): `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
+No recording calls 6 of the entry's 54 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
 `units.GetFactoriesInRadius`, `scripts.GetPieceOffset`, `network.SendFeatureReclaimed` and
 `network.SendScriptCallByName`. The kit gives the reason for each (`data/replay_schema.json`,
 `annotations.subsystems.orders.unrecorded_imports`; `docs/replay-format.md`). Its list has eight names: the other two,
@@ -2923,12 +2923,13 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 ### Gaps in the kit
 
 - **The kit's entry lists no `services.LoadAlloc`.** The entry of `orders` at `interfaces-v204` lists the imports exactly
-  and has no `services.LoadAlloc`, which `RegisterAllOrderTypes` calls to keep the table's texts; section 2 lists it. The
-  kit's docs say the engine fills the order type table and owns its strings (`docs/orders-interface.md`, "The order type
-  table's text words"), which this section of the spec replaces for the module.
-- **The `code` word.** The kit defines no word for a module to write in the `notify` field, and says nowhere how a replay
-  reads it. Section 3 defines it (the `orderNotify` index plus 1); whether the replayer judges that word as the
-  `orderNotify[j]` the recording writes is not settled by any kit text (ozgb/byte-tactics-moddable#1755).
+  and has no `services.LoadAlloc`, which `RegisterAllOrderTypes` calls to keep the table's texts; section 2 lists it,
+  and the kit's next tag adds it (ozgb/byte-tactics-moddable#1755). The
+  kit's `docs/replay-format.md` (the `cstring` of an order type table entry) says the strings are the core's, which a module
+  reads and never writes; for this slot the module makes them.
+- **The `code` word.** The kit at `interfaces-v204` defines no word for a module to write in the `notify` field, and says nowhere how a
+  replay reads it. Section 3 defines it (the `orderNotify` index plus 1, 0 for none), and the replayer of the kit's next
+  tag judges the word that way against the `orderNotify[j]` the recording writes (ozgb/byte-tactics-moddable#1755).
 - **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
