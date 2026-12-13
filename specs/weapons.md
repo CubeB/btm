@@ -451,8 +451,7 @@ unit's own armour, is the amount the hit's HIT effect reports.
 ### A detonation
 
 A detonation is given a projectile-like record (a weapon, a position, an owner and an attacker, and at
-most one unit it hit). The steps are in the order of its imports and writes, which is the reason for the
-numbering:
+most one unit it hit). The steps are in the order of its imports and writes:
 
 1. The impact cell is `los_radar.GetMapCellAtPosition` of the position; *hostile* is 1 when the cell
    exists and its `high` byte is below `Game.seaLevel`, else 0.
@@ -881,7 +880,11 @@ so an entry that a landing in the same pass adds (at the end of the table) is vi
   removal below.
 
 Then every entry whose `obj` is null and whose `ref1.src` and `ref2.src` are both null is removed: the other
-entries keep their order and move down to close the gaps, and the count drops by the number removed.
+entries keep their order and move down to close the gaps, and the count drops by the number removed. Each
+removal leaves the last place as it was, so afterwards every place from the new count up to the one before the old
+last holds a copy of the entry that was last before the removals (the old last place is not written again); the
+recording's `Debris#N.*` lines past the new count are those copies (`combat-deaths`, tick 886: the count drops from
+20 to 18 and `Debris#18` is written).
 
 **An exploded piece's update**: its `ticks` drops by one and, when it was 0 before the drop, the
 update ends and returns 0 (the slot's `ticks` is then −1).
@@ -1681,7 +1684,8 @@ reason, or with the note that no recorded call reaches it:
   argument is the weapon index (the header calls it `flags`).
 - Ballistic weapons are recorded in part: `mission-radius` and `long-greenhaven-8p` hold ballistic turrets, the
   creation of ballistic projectiles and their steps (`mission-radius` reaches the launch angle rule from
-  `WeaponCanReachUnit` too: its `Unit#9` at tick 1644 gives the launch angle 2217 with the gravity 5097). Not
+  the turret aim of `UpdateUnitWeapons`: `Unit#9` at tick 1644 gets the pitch 2217 with the gravity 5097, and its
+  `WeaponCanReachUnit` call at tick 1650 returns 1). Not
   recorded are a NaN or negative discriminant and the no-solution and low-solution outcomes of the launch angle rule
   (so these are stated from the rule alone), a ballistic projectile with a `lifetime`, and the ballistic test of
   `WeaponCanReachPos`.
