@@ -594,7 +594,7 @@ pub fn angle(x: i32, z: i32) -> i32 {
     if x == 0 && z == 0 {
         return 0;
     }
-    let a = dd_to_x87_double(dd_atan2_nonneg((if x < 0 { (x as f64) * -1.0 } else { x as f64 }), z as f64));
+    let a = dd_to_x87_double(dd_atan2_nonneg(if x < 0 { (x as f64) * -1.0 } else { x as f64 }, z as f64));
     let r = round_to_int(a * 10430.37835047);
     if x < 0 {
         r.wrapping_neg()
