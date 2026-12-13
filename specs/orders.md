@@ -13,7 +13,8 @@ other modules for answers (ranges, footprints, build and repair progress), and p
 scripts, movement, weapons, targeting, features, economy and players apply. Orders also takes the events that
 change a unit's orders (an order added, a command of the player, a build queued, orders stopped or cancelled,
 being carried, being attacked or paralysed, a status reported), expands a player's command to a group of units
-into one command per unit, and answers which order a click would give.
+into one command per unit, and answers which order a click would give. When the process starts, before any
+match loads, orders also builds the order type table itself.
 
 ## 2. Interface
 
@@ -28,15 +29,17 @@ into one command per unit, and answers which order a click would give.
 | `GetOrderType` | when the engine asks which order a unit gets against a target unit or a position for a relation mode (a query) |
 | `MissionTypeFromName` | when an order kind is looked up by its name (a query) |
 | `ExpandGroupCommand` | for each GROUP_COMMAND and GROUP_BUILD the engine publishes, instead of `Apply` |
-| `RegisterAllOrderTypes`, `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders`, `WriteState` | engine slots (below) |
+| `RegisterAllOrderTypes` | once, when the process starts, before any match loads and before the first tick: a load slot (`docs/module-abi.md`, section 18.1) that builds the order type table |
+| `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders`, `WriteState` | engine slots (below) |
 
-The five engine slots are the entry's `engine` slots: the module does not export them, and the host calls the
+The four engine slots are the entry's `engine` slots: the module does not export them, and the host calls the
 engine's native slot, which reads and writes the module's records in the block as section 3 lays them out (ABI
-section 6, "Engine slots", and section 9.3, "What stays in the engine"). `RegisterAllOrderTypes` fills the order
-type table before the game starts and `ClearOrderTypeTable` empties it; `LoadOrders` and `SaveOrders` read and
+section 6, "Engine slots", and section 9.3, "What stays in the engine"). `ClearOrderTypeTable` empties the order
+type table; `LoadOrders` and `SaveOrders` read and
 write a unit's two lists for a saved game; `WriteState` writes the lists for the dump. These slots read and write
-the module's `Order` records in the `layout.json` layout of section 3, linked as section 3 says. The module reads the
-order type table and never writes it.
+the module's `Order` records in the `layout.json` layout of section 3, linked as section 3 says. Of the order type
+table the module writes only the entries of `RegisterAllOrderTypes` (section 4); every other slot reads it and
+never writes it.
 
 ### The manifest entry
 
@@ -44,7 +47,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `orders`, and the module 
 and 9.1):
 
 - `name` and `interface`: `orders`.
-- `majors`: `orders` 6, `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
+- `majors`: `orders` 6, `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
   `features` 5, `targeting` 4, `mission` 2, `economy` 5, `services` 4.
 - `data_base` 458752 (0x70000) and `table_base` 304: the module's window of `window` (32768) bytes and its
   `table_slots` table entries (ABI 2.2 and 2.3). Everything the module keeps outside the block (none between
@@ -52,9 +55,9 @@ and 9.1):
 - `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
   and the gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI section 15).
 - `exports`, in this order: `Apply`, `RunOrders`, `RunSecondaryOrders`, `GetOrderFlags`, `GetOrderType`,
-  `MissionTypeFromName`, `ExpandGroupCommand`.
-- `engine`: `RegisterAllOrderTypes`, `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders` and `WriteState`, each with
-  the entry's reason (load class, save class, a dump query).
+  `MissionTypeFromName`, `RegisterAllOrderTypes`, `ExpandGroupCommand`.
+- `engine`: `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders` and `WriteState`, each with
+  the entry's reason (the table's emptying at shutdown, save class, save class, a dump query).
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads `g_game` (the `Game`
   record), `g_simGlobals` (the `SimGlobals` record, which holds the order type table) and `g_blockBase` (to turn a
   block offset into an address and back).
@@ -77,6 +80,7 @@ and 9.1):
 | `GetOrderFlags` | `[block] -> int` |
 | `GetOrderType` | `[int, block, block, linear] -> int` |
 | `MissionTypeFromName` | `[linear] -> int` |
+| `RegisterAllOrderTypes` | `[] -> void` |
 | `ExpandGroupCommand` | `[linear, int] -> int` |
 
 A unit, an order, a target and a reference are block offsets (0 for none) where an event or an effect payload
@@ -142,8 +146,9 @@ and only its low byte is used.
 | `mission.GetMissionParams` | `[linear] -> void` | `AirStrike` state 4: the gravity |
 | `economy.RequestGranted` | `[int, int] -> int` | `BuildWeapon` state 1: whether the reload's charge is granted |
 | `services.RandomInt` | `[int] -> int` | every draw (section 5) |
-| `services.SimAlloc` | `[int] -> linear` | "a new order" (86 bytes) |
-| `services.SimFree` | `[linear] -> void` | "the end of an order" |
+| `services.SimAlloc` | `[int] -> linear` | "a new order" (86 bytes); `RegisterAllOrderTypes`: the storage of the order type table, and the three smaller buffers before it |
+| `services.SimFree` | `[linear] -> void` | "the end of an order"; `RegisterAllOrderTypes`: each smaller buffer |
+| `services.LoadAlloc` | `[int] -> linear` | `RegisterAllOrderTypes`: the texts of the order type table (ABI 18.4) |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of "Events" |
 | `services.Emit` | `[linear, int] -> void` | every publish |
 
@@ -249,7 +254,7 @@ record here has flags 0):
 - `SIM_EVENT_BUILD_MENU_UPDATE`: "the build menu update", from `BuildingBuild` and `BuildWeapon`, on the rows of
   section 4 that name it. `Apply` of QUEUE_BUILD records no build menu update.
 
-`Apply`, `ExpandGroupCommand` and the queries record none of their own; `Apply` records what the runs of code 2 it
+`RegisterAllOrderTypes`, `Apply`, `ExpandGroupCommand` and the queries record none of their own; `Apply` records what the runs of code 2 it
 reaches record.
 
 ## 3. State
@@ -335,108 +340,118 @@ pending bits from `subFlags` and sets `flags` to 0; the run then sets `flags` to
 
 **The order type table** (`SimGlobals.g_missionOrderTableVec`): a block vector of `OrderTableEntry` records
 (`layout.json` `OrderTableEntry`, 25 bytes): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
-pointer), `draw` (8), `drawMask` (12), `markerAnim` (16, 1 byte), `flags` (17, the kind's table flags), `name` (21,
-the kind's name). The engine fills it (`RegisterAllOrderTypes`) and empties it (`ClearOrderTypeTable`); the module
-only reads it. It holds 68 entries, sorted by `name` compared without case, entry 0 being `Ready` (name "", flags 0).
-The recordings carry it whole at the first call (`r SimGlobals.g_missionOrderTableVec [68/68]` and a line per field).
+word), `draw` (8, a drawing routine of presentation: the module never writes or reads it), `drawMask` (12),
+`markerAnim` (16, 1 byte), `flags` (17, the kind's table flags), `name` (21, the kind's name). `RegisterAllOrderTypes`
+(section 4) fills it, once, when the process starts; the engine empties it (`ClearOrderTypeTable`) at shutdown, and
+every other slot of the module only reads it. It holds 68 entries, sorted by `name` compared without case, entry 0 being
+`Ready` (name "", flags 0). Every recording but the load recording carries it whole at its first call (`r
+SimGlobals.g_missionOrderTableVec [68/68]` and a line per field); the load recording (`orders-reclaim-feature.txt`)
+carries it as the `w` lines of its first call, `RegisterAllOrderTypes`, and has no such `r` lines.
 
 The vector is the 16-byte `BlockVector` of `docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
 its padding, three words, *first* (the block offset of entry 0), *last* (the block offset one past the last entry)
 and *end* (the block offset one past the storage), each a `Ref` stored as a block offset (ABI 7.1). Entry K is at
 *first* + 25 × K; the entry count is (*last* − *first*) / 25.
 
-`value` and `name` are text the engine slot sets: the `name` and `value` columns of the table below, as the
-recordings carry them (`r SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). The module never writes
-them. `name` is a `char *` (`layout.json`), so the word holds the linear address of the kind's zero-terminated name,
-not a block offset: in a WASM replay, as in a WASM game, it is an address of the load data region, where the host has
-placed the recorded text and where it stays unchanged for the match (`docs/orders-interface.md`, "The order type table's text
-words"; `docs/replay-format.md`, the field of kind `cstring`). The module reads the bytes for the comparison of
-`MissionTypeFromName` only; it never keeps the address or changes the bytes. No slot of orders reads `value`.
+`value` and `name` are text: the `name` and `value` columns of the table below, as the recordings carry them (`r` or
+`w SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). `name` is a `char *` (`layout.json`), so the word
+holds the linear address of the kind's zero-terminated name, not a block offset, and so does `value`: an address of
+the load data region (`docs/replay-format.md`, the field of kind `cstring`). `RegisterAllOrderTypes` makes each text
+with `services.LoadAlloc` (ABI 18.4) and writes its address; the region never frees it, so it stays unchanged for the
+rest of the process. In a tick recording the replayer places the recorded text itself. Every other slot reads the bytes
+of `name` for the comparison of `MissionTypeFromName` only, and never keeps the address or changes the bytes. No slot
+of orders reads `value`.
 
-**Which behaviour runs.** `notify` is an engine code address: the module never calls through it or computes with
-it. The engine slot fills the table identically in every recorded game, so there the behaviour of an order of kind K is the
+**Which behaviour runs.** `notify` is a code word: no slot of the module calls through it or computes with it. The
+table is the same in every recorded game, so the behaviour of an order of kind K is the
 `orderNotify` index j that the table below gives for K (the recordings write the field as that index, `r
 SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schema.json`
 (`annotations.code_tables.orderNotify.entries`) names entry j by the order type it stands for. Section 4, "Order
 kinds", gives the behaviour each index j runs, under the kind whose entry names it: `orderNotify[64]` is the behaviour
 of both `QMove` and `QPatrol`, and `orderNotify[54]` of both `SelfDestruct` and `SelfDestructFG`. The run is given (the
-order's `Order.unit`, the order, the code) and answers a *result*. The `notify` word is an engine code address that a module
-cannot decode: it identifies the entry's behaviour by the entry's name, through the table below. An entry whose name the table
+order's `Order.unit`, the order, the code) and answers a *result*. In a tick recording the `notify` word is the
+replayer's own code address, which a module cannot decode: it identifies the entry's behaviour by the entry's name,
+through the table below. An entry whose name the table
 below lacks has `notify` `orderNotify[0]` in the recordings (the two added entries of `mission-passes-z-renumbered.txt`) and
 runs as `Ready` (result 5, no import and no write).
 
+**The word `RegisterAllOrderTypes` writes in `notify`.** The kit defines no word for a module to write in a field of
+kind `code`; this spec defines it: for the entry of kind K whose table row gives `orderNotify` index j, the word is
+j + 1 (an entry of `orderNotify[0]` has the word 1, and `orderNotify[65]`, the last index the table gives, has 66).
+The word 0 means none, and no entry of the table has none. The recording writes the field as `orderNotify[j]`.
+
 The table as the recordings hold it (flags in hex; `notify` as the `orderNotify` index):
 
-| K | `name` | `value` | `flags` | `notify` |
-|---|---|---|---|---|
-| 0 | "" (Ready) | "Ready" | 0x0 | [0] |
-| 1 | "Activate" | "Activate" | 0x10060 | [46] |
-| 2 | "AirStrike" | "Airstrike" | 0x600 | [29] |
-| 3 | "AirToAir" | "Engaging target" | 0x200 | [30] |
-| 4 | "AirToGround" | "Engaging target" | 0x200 | [31] |
-| 5 | "AirToGroundHover" | "Engaging target" | 0x200 | [32] |
-| 6 | "Attack_Chase" | "Attacking" | 0x280 | [6] |
-| 7 | "Attack_Kamikaze" | "Attacking" | 0x600 | [7] |
-| 8 | "Attack_NoMove" | "Attacking" | 0x280 | [45] |
-| 9 | "AttackSpecial" | "Annihilating" | 0x680 | [8] |
-| 10 | "AttackUType" | "Attacking" | 0x4 | [61] |
-| 11 | "BeCarried" | "Being transported" | 0x24 | [57] |
-| 12 | "BuildingBuild" | "Nanolathing" | 0x10010c | [52] |
-| 13 | "BuildWeapon" | "Nanolathing" | 0xc0140 | [53] |
-| 14 | "Capture" | "Capturing" | 0x200 | [17] |
-| 15 | "Cloak_Off" | "Decloaking" | 0x10060 | [49] |
-| 16 | "Cloak_On" | "Cloaking" | 0x10060 | [48] |
-| 17 | "Deactivate" | "Deactivate" | 0x10060 | [47] |
-| 18 | "Follow_Ground" | "Guarding" | 0x200 | [4] |
-| 19 | "GetBuilt" | "Under construction" | 0x224 | [56] |
-| 20 | "Ground_Pickup" | "Loading" | 0x200 | [65] |
-| 21 | "Ground_Unload" | "Unloading" | 0x400 | [11] |
-| 22 | "Guard_NoMove" | "Ready" | 0x20 | [62] |
-| 23 | "HelpBuild" | "Nanolathing" | 0x100208 | [14] |
-| 24 | "MakeSelectable" | "Unit is available" | 0x4 | [58] |
-| 25 | "MobileBuild" | "Nanolathing" | 0x100508 | [13] |
-| 26 | "Move_Ground" | "Moving" | 0x402 | [3] |
-| 27 | "Paralyze" | "Paralyzed" | 0x24 | [55] |
-| 28 | "Park" | "Parking" | 0x0 | [9] |
-| 29 | "Patrol" | "Patrolling" | 0x412 | [10] |
-| 30 | "QMove" | "Ready with orders" | 0x400 | [64] |
-| 31 | "QPatrol" | "Ready with orders" | 0x400 | [64] |
-| 32 | "Reclaim" | "Reclaiming" | 0x100800 | [19] |
-| 33 | "ReclaimUnit" | "Reclaiming" | 0x100200 | [20] |
-| 34 | "RepairPatrol" | "Repair patrol" | 0x412 | [15] |
-| 35 | "RepairUnit" | "Repairing" | 0x100200 | [16] |
-| 36 | "RepairUnitNoMove" | "Repairing" | 0x200 | [21] |
-| 37 | "Resurrect" | "Resurrecting" | 0x200 | [18] |
-| 38 | "SelfDestruct" | "SELF DESTRUCT ENGAGED" | 0x40040 | [54] |
-| 39 | "SelfDestructFG" | "SELF DESTRUCT ENGAGED" | 0x0 | [54] |
-| 40 | "SelfRepair" | "Repairing" | 0x1000204 | [63] |
-| 41 | "Standby" | "Standby" | 0x20000 | [1] |
-| 42 | "Standby_Mine" | "Standby" | 0x1020000 | [2] |
-| 43 | "Standing_FireOrder" | "Acknowledged" | 0x10060 | [51] |
-| 44 | "Standing_MoveOrder" | "Acknowledged" | 0x10060 | [50] |
-| 45 | "Stop" | "Stopping" | 0x0 | [44] |
-| 46 | "Suppress" | "Suppressing fire" | 0x410 | [5] |
-| 47 | "Teleport" | "Teleporting" | 0x600 | [12] |
-| 48 | "VTOL_Evade" | "Evading" | 0x0 | [39] |
-| 49 | "VTOL_Follow" | "Guarding" | 0x200 | [27] |
-| 50 | "VTOL_GetRepaired" | "Under repair" | 0x200 | [42] |
-| 51 | "VTOL_HelpBuild" | "Nanolathing" | 0x100208 | [34] |
-| 52 | "VTOL_LandIfCan" | "Seeking to land" | 0x400 | [43] |
-| 53 | "VTOL_Landing" | "Landing" | 0x600 | [24] |
-| 54 | "VTOL_MobileBuild" | "Nanolathing" | 0x100508 | [33] |
-| 55 | "VTOL_Move" | "Moving" | 0x402 | [23] |
-| 56 | "VTOL_Patrol" | "Patrolling" | 0x412 | [28] |
-| 57 | "VTOL_Pickup" | "Loading" | 0x200 | [25] |
-| 58 | "VTOL_Reclaim" | "Reclaiming" | 0x100800 | [37] |
-| 59 | "VTOL_ReclaimUnit" | "Reclaiming" | 0x100200 | [38] |
-| 60 | "VTOL_RepairPatrol" | "Repair patrol" | 0x412 | [35] |
-| 61 | "VTOL_RepairUnit" | "Repairing" | 0x100200 | [36] |
-| 62 | "VTOL_SeekAttack" | "Seeking to attack" | 0x600 | [40] |
-| 63 | "VTOL_SeekGuard" | "Seeking to guard" | 0x600 | [41] |
-| 64 | "VTOL_Standby" | "Standby" | 0x20000 | [22] |
-| 65 | "VTOL_Unload" | "Unloading" | 0x400 | [26] |
-| 66 | "Wait" | "Waiting" | 0x4 | [59] |
-| 67 | "WaitForAttack" | "Waiting for attack" | 0x204 | [60] |
+| K | `name` | `value` | `flags` | `notify` | `drawMask` | `markerAnim` |
+|---|---|---|---|---|---|---|
+| 0 | "" (Ready) | "Ready" | 0x0 | [0] | 0 | 15 |
+| 1 | "Activate" | "Activate" | 0x10060 | [46] | 0 | 19 |
+| 2 | "AirStrike" | "Airstrike" | 0x600 | [29] | 8 | 2 |
+| 3 | "AirToAir" | "Engaging target" | 0x200 | [30] | 8 | 1 |
+| 4 | "AirToGround" | "Engaging target" | 0x200 | [31] | 8 | 1 |
+| 5 | "AirToGroundHover" | "Engaging target" | 0x200 | [32] | 8 | 1 |
+| 6 | "Attack_Chase" | "Attacking" | 0x280 | [6] | 8 | 1 |
+| 7 | "Attack_Kamikaze" | "Attacking" | 0x600 | [7] | 8 | 1 |
+| 8 | "Attack_NoMove" | "Attacking" | 0x280 | [45] | 8 | 1 |
+| 9 | "AttackSpecial" | "Annihilating" | 0x680 | [8] | 8 | 1 |
+| 10 | "AttackUType" | "Attacking" | 0x4 | [61] | 0 | 19 |
+| 11 | "BeCarried" | "Being transported" | 0x24 | [57] | 0 | 19 |
+| 12 | "BuildingBuild" | "Nanolathing" | 0x10010c | [52] | 0 | 19 |
+| 13 | "BuildWeapon" | "Nanolathing" | 0xc0140 | [53] | 0 | 19 |
+| 14 | "Capture" | "Capturing" | 0x200 | [17] | 8 | 4 |
+| 15 | "Cloak_Off" | "Decloaking" | 0x10060 | [49] | 0 | 19 |
+| 16 | "Cloak_On" | "Cloaking" | 0x10060 | [48] | 0 | 19 |
+| 17 | "Deactivate" | "Deactivate" | 0x10060 | [47] | 0 | 19 |
+| 18 | "Follow_Ground" | "Guarding" | 0x200 | [4] | 18 | 5 |
+| 19 | "GetBuilt" | "Under construction" | 0x224 | [56] | 0 | 19 |
+| 20 | "Ground_Pickup" | "Loading" | 0x200 | [65] | 8 | 12 |
+| 21 | "Ground_Unload" | "Unloading" | 0x400 | [11] | 8 | 13 |
+| 22 | "Guard_NoMove" | "Ready" | 0x20 | [62] | 0 | 19 |
+| 23 | "HelpBuild" | "Nanolathing" | 0x100208 | [14] | 24 | 6 |
+| 24 | "MakeSelectable" | "Unit is available" | 0x4 | [58] | 0 | 19 |
+| 25 | "MobileBuild" | "Nanolathing" | 0x100508 | [13] | 19 | 0 |
+| 26 | "Move_Ground" | "Moving" | 0x402 | [3] | 18 | 14 |
+| 27 | "Paralyze" | "Paralyzed" | 0x24 | [55] | 0 | 19 |
+| 28 | "Park" | "Parking" | 0x0 | [9] | 0 | 14 |
+| 29 | "Patrol" | "Patrolling" | 0x412 | [10] | 18 | 7 |
+| 30 | "QMove" | "Ready with orders" | 0x400 | [64] | 2 | 14 |
+| 31 | "QPatrol" | "Ready with orders" | 0x400 | [64] | 2 | 7 |
+| 32 | "Reclaim" | "Reclaiming" | 0x100800 | [19] | 18 | 11 |
+| 33 | "ReclaimUnit" | "Reclaiming" | 0x100200 | [20] | 18 | 11 |
+| 34 | "RepairPatrol" | "Repair patrol" | 0x412 | [15] | 18 | 7 |
+| 35 | "RepairUnit" | "Repairing" | 0x100200 | [16] | 18 | 6 |
+| 36 | "RepairUnitNoMove" | "Repairing" | 0x200 | [21] | 24 | 6 |
+| 37 | "Resurrect" | "Resurrecting" | 0x200 | [18] | 18 | 11 |
+| 38 | "SelfDestruct" | "SELF DESTRUCT ENGAGED" | 0x40040 | [54] | 0 | 19 |
+| 39 | "SelfDestructFG" | "SELF DESTRUCT ENGAGED" | 0x0 | [54] | 0 | 19 |
+| 40 | "SelfRepair" | "Repairing" | 0x1000204 | [63] | 0 | 19 |
+| 41 | "Standby" | "Standby" | 0x20000 | [1] | 16 | 15 |
+| 42 | "Standby_Mine" | "Standby" | 0x1020000 | [2] | 16 | 15 |
+| 43 | "Standing_FireOrder" | "Acknowledged" | 0x10060 | [51] | 0 | 19 |
+| 44 | "Standing_MoveOrder" | "Acknowledged" | 0x10060 | [50] | 0 | 19 |
+| 45 | "Stop" | "Stopping" | 0x0 | [44] | 0 | 19 |
+| 46 | "Suppress" | "Suppressing fire" | 0x410 | [5] | 8 | 1 |
+| 47 | "Teleport" | "Teleporting" | 0x600 | [12] | 8 | 9 |
+| 48 | "VTOL_Evade" | "Evading" | 0x0 | [39] | 0 | 19 |
+| 49 | "VTOL_Follow" | "Guarding" | 0x200 | [27] | 2 | 5 |
+| 50 | "VTOL_GetRepaired" | "Under repair" | 0x200 | [42] | 0 | 19 |
+| 51 | "VTOL_HelpBuild" | "Nanolathing" | 0x100208 | [34] | 8 | 6 |
+| 52 | "VTOL_LandIfCan" | "Seeking to land" | 0x400 | [43] | 0 | 19 |
+| 53 | "VTOL_Landing" | "Landing" | 0x600 | [24] | 8 | 14 |
+| 54 | "VTOL_MobileBuild" | "Nanolathing" | 0x100508 | [33] | 3 | 0 |
+| 55 | "VTOL_Move" | "Moving" | 0x402 | [23] | 2 | 14 |
+| 56 | "VTOL_Patrol" | "Patrolling" | 0x412 | [28] | 2 | 7 |
+| 57 | "VTOL_Pickup" | "Loading" | 0x200 | [25] | 8 | 8 |
+| 58 | "VTOL_Reclaim" | "Reclaiming" | 0x100800 | [37] | 2 | 11 |
+| 59 | "VTOL_ReclaimUnit" | "Reclaiming" | 0x100200 | [38] | 2 | 11 |
+| 60 | "VTOL_RepairPatrol" | "Repair patrol" | 0x412 | [35] | 2 | 7 |
+| 61 | "VTOL_RepairUnit" | "Repairing" | 0x100200 | [36] | 2 | 6 |
+| 62 | "VTOL_SeekAttack" | "Seeking to attack" | 0x600 | [40] | 0 | 19 |
+| 63 | "VTOL_SeekGuard" | "Seeking to guard" | 0x600 | [41] | 0 | 19 |
+| 64 | "VTOL_Standby" | "Standby" | 0x20000 | [22] | 0 | 15 |
+| 65 | "VTOL_Unload" | "Unloading" | 0x400 | [26] | 8 | 9 |
+| 66 | "Wait" | "Waiting" | 0x4 | [59] | 0 | 19 |
+| 67 | "WaitForAttack" | "Waiting for attack" | 0x204 | [60] | 0 | 19 |
 
 **`Unit` fields.** The module writes two `Unit` fields directly: `Unit.list` and `Unit.list2`, as orders are put in,
 moved and taken out. Every other change to a unit, a player, a feature or a weapon is an effect it publishes, or an
@@ -465,11 +480,12 @@ never compared.
 
 ### Between ticks
 
-Each order's 86 bytes, the two lists and the table are block state; the module keeps nothing else. The engine slots
-read and write the module's records in the block, so they must be laid out exactly as `layout.json` says:
+Each order's 86 bytes, the two lists and the table are block state; the module keeps nothing else but the texts of
+the table, which are in the load region (above). The engine slots read and write the module's records in the block, so
+they must be laid out exactly as `layout.json` says:
 
-- `RegisterAllOrderTypes` writes `SimGlobals.g_missionOrderTableVec`, the 68 entries above; `ClearOrderTypeTable`
-  empties it.
+- `RegisterAllOrderTypes` (the module's) writes `SimGlobals.g_missionOrderTableVec`, the 68 entries above;
+  `ClearOrderTypeTable` empties it.
 - `LoadOrders` makes the unit's saved orders (each an 86-byte `services.SimAlloc` with its `link` set through units'
   reference imports), writes every `Order` field from the bank, links them into `Unit.list` and `Unit.list2` (by
   `ORDER_FLAG_SECOND_LIST`) in saved order, and, when the first order of `Unit.list` has a non-zero `attached`,
@@ -832,6 +848,43 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
   `UnitDef.buildRate` of *a* × ((`Unit.killCount` of *a* + 5) / 5, integer division) × `UnitDef.maxHealth` of *b* × *n*,
   each product signed 32-bit, wrapping; q = p read as an unsigned 32-bit number, as a double; d = q / (m × 300) in
   double (the product m × 300 is not rounded to a float); r = ftol(d); the pulse is r when r > 1, else 1. No import, no write.
+
+### `RegisterAllOrderTypes()`
+
+A load slot (`docs/module-abi.md`, section 18): the engine calls it once, when the process starts, before any match loads
+and before `Game` exists, inside a load bracket of its own (a recording marks the call's tick `-`: `docs/replay-format.md`,
+"Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec`, and it
+publishes nothing, draws from no stream, records no sim event and makes no call of another subsystem; its only imports are
+`services.SimAlloc`, `services.SimFree` and `services.LoadAlloc`. It starts with the order type table empty (the
+recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
+specified.
+
+**The table it builds** is the 68 entries of section 3, in the order of that table, in one block allocation of
+68 × 25 = 1700 bytes that stays the table's storage: for the entry of kind K, `value` and `name` are the addresses of
+zero-terminated copies of the table's two texts, each made with `services.LoadAlloc` (entry 0's `name` is the empty text,
+one zero byte, and never null); `notify` is the word of section 3, "The word `RegisterAllOrderTypes` writes in
+`notify`"; `drawMask`, `markerAnim` and `flags` are the values of the table's columns. `draw` is not written and stays 0
+(the allocation starts zeroed). The vector's three words are the block offset of the storage (*first*), that offset plus
+1700 (*last*) and the same (*end*): 68 entries, capacity 68. A text address is a linear address, never a block offset.
+
+**The imports, in this order.**
+
+| # | Import | Result |
+| --- | --- | --- |
+| 1 | `services.SimAlloc(25)` | *a1* |
+| 2 | `services.SimAlloc(575)` | *a2* |
+| 3 | `services.SimFree(a1)` | |
+| 4 | `services.SimAlloc(1125)` | *a3* |
+| 5 | `services.SimFree(a2)` | |
+| 6 | `services.SimAlloc(1700)` | *a4*, the table's storage |
+| 7 | `services.SimFree(a3)` | |
+
+The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* hold nothing that any
+recording shows; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
+by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
+results are not judged: `docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
+Every `SimAlloc` answer is a non-null linear address; a failure of an allocation ends the game (ABI section 13) and is not
+this slot's to handle.
 
 ### `Apply(event, size)`
 
@@ -2597,6 +2650,7 @@ square. A value "kept as 16 bits" is its low 16 bits, sign-extended unless the t
   scales (*W* << 16, *W* << 17, (*W* + 160) << 16, ((*W* × 2) / 3) << 16, *w* × 0x30000, `buildRange` << 16, (*b* + 8) <<
   16, (`attackrunlength` + 0x3c0) << 16, `range` << 16) wrap. The values of SET_APPROACH_RADIUS and SET_HEADING given as
   16-bit (`buildRange`, *W*, *t*, the heading) are their low 16 bits, sign-extended.
+- The table's storage (`RegisterAllOrderTypes`): 25 bytes an entry, in four allocations of 1, 23, 45 and 68 entries (25, 575, 1125 and 1700 bytes). The word in `notify` is j + 1 for the `orderNotify` index j of the row; the texts are byte for byte the table's, case included, each followed by one zero byte.
 - The three words of SET_ANGLES (a spot's `Angles16`): `bank` and `pitch` are sign-extended from 16 bits, `heading` is zero-extended (0 to 65535).
 - `mapWidth` / 2, `mapHeight` / 2, `altitude` / 2, `maxvelocity` / 2, *d* / 2 truncate toward zero.
 - The capture time steps 2 to 4: the min with 1800 signed; the health scaling unsigned 32-bit with the unsigned
@@ -2723,6 +2777,14 @@ From the kit's recordings. Each was recomputed from this spec's definitions, and
 - **`Apply`, STATUS_FLAGS**: `tests/replay/orders/orders-move-attack.txt`, call at tick 100 of `Apply`, `Order#3`, `flags`
   256: `Order#3.subFlags` 0 becomes 256, outcome 1. `orders-build-patrol.txt`, tick 150, two calls on `Order#7` with 32
   and 128: `subFlags` 160.
+- **`RegisterAllOrderTypes`**: `orders-reclaim-feature.txt`, call 0 (the first call of the recording, at tick `-`).
+  It reads `SimGlobals.g_missionOrderTableVec [0/0]`. Imports: `services.SimAlloc 25` = `alloc#1`, `SimAlloc 575` =
+  `alloc#2`, `SimFree alloc#1`, `SimAlloc 1125` = `alloc#3`, `SimFree alloc#2`, `SimAlloc 1700` = `alloc#4`, `SimFree
+  alloc#3` (25 = 1 × 25, 575 = 23 × 25, 1125 = 45 × 25, 1700 = 68 × 25). Writes: `[68/68]`, then for each entry its
+  six fields: entry 0: `value` "Ready", `name` "", `drawMask` 0, `flags` 0, `markerAnim` 15, `notify` `orderNotify[0]` (the word
+  1); entry 1: "Activate", "Activate", 0, 65632 (0x10060), 19, `orderNotify[46]` (the word 47); entry 6: "Attacking",
+  "Attack_Chase", 8, 640 (0x280), 1, `orderNotify[6]` (the word 7); entry 67: "Waiting for attack",
+  "WaitForAttack", 0, 516 (0x204), 19, `orderNotify[60]` (the word 61). The `draw` words have no line.
 - **`Apply`, ADD**: `units-transport.txt`, call at tick 4410 of `Apply`, `Unit#251`: `type` 25 (`MobileBuild`), `queue` 0,
   no target, `pos` (209190912, 0, 48758784), `params` 246, 1. Imports: `services.SimAlloc 86`, `units.UnitRefInit`,
   `units.UnitRefSetValue`, `units.UnitRefSetUnit Order#5.link null` (no target), then the end of the unit's old first
@@ -2851,7 +2913,7 @@ runs of `Ready`, `Activate`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
 (`mission-passes-z.txt` tick 30), ATTACKED (`mission-build-unit.txt` ticks 73 and 74) and `GetOrderFlags`
 (`mission-build-unit.txt` ticks 73 and 74) are recorded as calls of their own.
 
-No recording calls 6 of the entry's 54 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
+No recording calls 6 of the entry's 55 imports (not counting `services.LoadAlloc`, whose calls no recording lists): `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
 `units.GetFactoriesInRadius`, `scripts.GetPieceOffset`, `network.SendFeatureReclaimed` and
 `network.SendScriptCallByName`. The kit gives the reason for each (`data/replay_schema.json`,
 `annotations.subsystems.orders.unrecorded_imports`; `docs/replay-format.md`). Its list has eight names: the other two,
@@ -2860,7 +2922,15 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 
 ### Gaps in the kit
 
-- **Payloads by size.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
+- **The kit's entry lists no `services.LoadAlloc`.** The entry of `orders` at `interfaces-v204` lists the imports exactly
+  and has no `services.LoadAlloc`, which `RegisterAllOrderTypes` calls to keep the table's texts; section 2 lists it. The
+  kit's docs say the engine fills the order type table and owns its strings (`docs/orders-interface.md`, "The order type
+  table's text words"), which this section of the spec replaces for the module.
+- **The `code` word.** The kit defines no word for a module to write in the `notify` field, and says nowhere how a replay
+  reads it. Section 3 defines it (the `orderNotify` index plus 1); whether the replayer judges that word as the
+  `orderNotify[j]` the recording writes is not settled by any kit text (ozgb/byte-tactics-moddable#1755).
+- **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
+- **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the entry has no `fuel_budget` and no `size_budget`
   until the kit sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
@@ -2881,6 +2951,7 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 
 ## 8. Kit version
 
-Kit `interfaces-v109` and `reference-traces-v65`, the versions the gate judges against. Interface `orders` 6.2. The
-imports are against `movement` 5, `units` 7, `scripts` 3, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
+Kit `interfaces-v204` and `reference-traces-v105`, the versions this spec is written against: the load recording
+`orders-reclaim-feature` and the manifest entry that exports `RegisterAllOrderTypes` are in them. Interface `orders` 6.2. The
+imports are against `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
