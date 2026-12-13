@@ -10,3 +10,4 @@ core/core
 *.xwd
 /host-window/out/
 /host-window/made/
+/target/
