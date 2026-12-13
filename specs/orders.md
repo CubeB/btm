@@ -363,8 +363,9 @@ rest of the process. In a tick recording the replayer places the recorded text i
 of `name` for the comparison of `MissionTypeFromName` only, and never keeps the address or changes the bytes. No slot
 of orders reads `value`.
 
-**Which behaviour runs.** `notify` is a code word: no slot of the module calls through it or computes with it. The
-table is the same in every recorded game, so the behaviour of an order of kind K is the
+**Which behaviour runs.** `notify` is a code word: no slot of the module calls through it or computes with it. Every
+recorded game but one has the table below (the exception, `mission-passes-z-renumbered.txt`, has two more entries, see
+the end of this paragraph), so the behaviour of an order of kind K is the
 `orderNotify` index j that the table below gives for K (the recordings write the field as that index, `r
 SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schema.json`
 (`annotations.code_tables.orderNotify.entries`) names entry j by the order type it stands for. Section 4, "Order
@@ -380,6 +381,10 @@ runs as `Ready` (result 5, no import and no write).
 kind `code`; this spec defines it: for the entry of kind K whose table row gives `orderNotify` index j, the word is
 j + 1 (an entry of `orderNotify[0]` has the word 1, and `orderNotify[65]`, the last index the table gives, has 66).
 The word 0 means none, and no entry of the table has none. The recording writes the field as `orderNotify[j]`.
+Nothing at `interfaces-v204` judges the word: its `docs/replay-format.md` ("Code pointers") defines only the line form
+`<table>[<index>]`, so a check there passes any word, and the reason this spec fixes j + 1 is that the replayer of the
+kit's next tag reads it that way. Should a later tag define another word, that tag's definition replaces this paragraph
+and the module writes the word the tag defines.
 
 The table as the recordings hold it (flags in hex; `notify` as the `orderNotify` index):
 
@@ -868,11 +873,14 @@ linear address into a block offset by subtracting `g_blockBase` (ABI 7.1, 8.2).
 68 × 25 = 1700 bytes that stays the table's storage: for the entry of kind K, `value` and `name` are the addresses of
 zero-terminated copies of the table's two texts, each made with `services.LoadAlloc` (entry 0's `name` is the empty text,
 one zero byte, and never null); `notify` is the word of section 3, "The word `RegisterAllOrderTypes` writes in
-`notify`"; `drawMask`, `markerAnim` and `flags` are the values of the table's columns. `draw` is not written and stays 0
-(the allocation starts zeroed). The vector's three words are the block offset of the storage (*first*), that offset plus
-1700 (*last*) and the same (*end*): 68 entries, capacity 68. A text address is a linear address, never a block offset. The gate compares the fields' values at the end of the call,
-not the order they were written in nor whether an entry was written as a whole; two entries with the same text may share
-one copy or have a copy each.
+`notify`"; `drawMask`, `markerAnim` and `flags` are the values of the table's columns. `draw` is not written: the module leaves its four bytes 0, as no recording has a line for them. The vector's three words are the block offset of the storage (*first*), that offset plus
+1700 (*last*) and the same (*end*): 68 entries, capacity 68. A text address is a linear address, never a block offset.
+The recording shows the vector only as `[68/68]` (the count and the capacity that the three words give), so no line of
+a recording judges a word on its own or the vector's padding (the module leaves the padding as it is). The gate compares
+the values the `w` lines carry (the vector line `[68/68]`, and for each entry `value`, `name`, `drawMask`, `flags`,
+`markerAnim` and `notify`), as the fields stand when the call ends (`docs/replay-format.md`: at exit the write-set
+fields are the `w` lines), not the order they were written in nor whether an entry was written as a whole; two
+entries with the same text may share one copy or have a copy each.
 
 **The imports, in this order.**
 
@@ -886,8 +894,9 @@ one copy or have a copy each.
 | 6 | `services.SimAlloc(1700)` | *a4*, the table's storage |
 | 7 | `services.SimFree(a3)` | |
 
-The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* hold nothing that any
-recording shows; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
+The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* have no role in the
+table: the gate judges the imports in order, so the slot makes the allocations and frees them as listed, whatever it
+keeps in them (no recording shows their contents). *a4* is never freed
 by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
 results are not judged: `docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
 Every `SimAlloc` answer is a non-null linear address; a failure of an allocation ends the game (ABI section 13) and is not
@@ -2937,6 +2946,10 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 - **The `code` word.** The kit at `interfaces-v204` defines no word for a module to write in the `notify` field, and says nowhere how a
   replay reads it. Section 3 defines it (the `orderNotify` index plus 1, 0 for none), and the replayer of the kit's next
   tag judges the word that way against the `orderNotify[j]` the recording writes (ozgb/byte-tactics-moddable#1755).
+- **The `SET_ANGLES` spot.** No recording has a line for the `spot` word of a cell, so that the spot read is entry
+  `c.spot` of `Game.spots` is not shown by a recorded value: the recording has one spot with a non-zero `rot`
+  (`Spot#1`), and the published words are the ones that spot gives. Every recorded `bank` and `pitch` is 0, so their
+  sign extension has no recorded value, and one recorded `heading` is above 0x7fff.
 - **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
