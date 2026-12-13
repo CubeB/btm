@@ -114,7 +114,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `files.LengthByName` | `[linear] -> int` | the size of the map file and of the line of sight file |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading each of them whole into a buffer of the load region |
 | `services.FatalError` | `[linear] -> void` | ending the game on a map file of an unknown version |
-| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | the path of the line of sight file, in the game's language |
+| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer (the note below) |
 | `services.TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as the kit's signatures | listed and never called: the module reads the line of sight file's text itself (section 4, "The TDF text") |
 | `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists, and the map's height grid and line of sight tables |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | the map's cells, visibility mask and eyeball table |
@@ -125,10 +125,10 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `services.GetGafFrame` | `[linear, int] -> linear` | the sight masks (section 3, "The sight masks") |
 | `services.Emit` | `[linear, int] -> void` | publishing the wind limits and the placing of each feature (`LoadTntMap`) |
 
-  The `TdfFile` and `TdfRecord` services have no line in a load recording and no run in the replayer, so a module's
-  call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
+  The `TdfFile` and `TdfRecord` services, and `services.BuildDataPath`, have no line in a load recording and no run in
+  the replayer, so a module's call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
   reads the file's bytes itself, as the other load slots of the kit do. The entry at `interfaces-v205` lists the seven
-  services; ozgb/byte-tactics-moddable#1766 drops them from it. `services.BuildDataPath`, `files.*` and
+  services; ozgb/byte-tactics-moddable#1766 drops them from it. `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
 
 - Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (`interfaces-v205` does not):
@@ -300,9 +300,7 @@ values the module puts in them.
 - **`SimGlobals.g_losTables`**: the true line of sight tables, built in the block (section 4, "The line of sight tables").
 - **`Game.flags_142f1`**: bit 2 set, by `InitRadar`.
 
-The module also holds two buffers in the load region, obtained with `services.LoadAlloc` (ABI 18.4), the map file
-and the line of sight file, each as large as its file. It reads them only during the load, and the region never frees
-them. The tile and picture data of the map file (its tile map, tile set and radar picture) and the draw lists are
+The tile and picture data of the map file (its tile map, tile set and radar picture) and the draw lists are
 not part of this contract: the recording holds no line for them, and no other recording reads them from this
 module. A presentation that needs them reads them from the map file itself.
 
@@ -870,12 +868,13 @@ The recording's imports are, in order: the two of step 1; the publish of the win
 the allocations of the tables; `AllocateBuckets`; the allocation of the grid; `GetMissionParams`; `MAPPED MEMORY`;
 `StampFeatureMetal`; `EYEBALL MEMORY`.
 
-**The line of sight tables.** The tables come from the file `gamedata\los.TDF`. The path is made by
-`services.BuildDataPath(buffer, "gamedata", "los", "TDF")` with a 256-byte buffer, which returns the buffer holding the path the
-file is read at: in the directory of the game's language (`gamedata-<language>`) when that has the file, else
-`gamedata` (the recording's file lines: `gamedata-english\los.TDF` of size 0, then `gamedata\los.TDF`). The module reads that file
-whole, with `files.LengthByName` and `files.ReadAt` (a size of 0 leaves the tables empty: no allocation, nothing
-written), into a `services.LoadAlloc` buffer, and reads its text as "The TDF text" below says.
+**The line of sight tables.** The tables come from the file `gamedata\los.TDF`. The module reads that file,
+by the path `gamedata\los.TDF`, whole, with `files.LengthByName` and `files.ReadAt` (a size of 0 leaves the tables empty: no allocation, nothing
+written), into a `services.LoadAlloc` buffer, and reads its text as "The TDF text" below says. The reference first tries the
+same file in the directory of the player's preferred language (`gamedata-<language>`), and the recording's file lines show that
+try (`gamedata-english\los.TDF`, size 0) before `gamedata\los.TDF`; no import gives a module the language, and the
+recorded game holds the file nowhere but in `gamedata`, so the module does not try it (the language directory is outside the contract, section 5,
+"Gaps in the kit").
 
 *T* is the integer reading of the field `numtables` (default 0) of the first root section `TABLEINFO`, as a signed 16-bit
 number. When there is no such section, or *T* ≤ 0, `SimGlobals.g_losTables` stays empty and the module allocates nothing
@@ -914,9 +913,9 @@ A blank is a space, a tab, a carriage return or a line feed. A section is `[`, i
 without its leading and trailing blanks); a field is its key, `=`, its value and `;`, the key the text up to the first `=` and the value
 the text after it to the next `;`, each without leading and trailing blanks. Sections are the root's, in the file's order; the lookup of a section by
 name takes the first section of that name, compared without regard to case. A lookup of a field by name, without regard to case,
-takes the *last* field of that name in the file (the reading keeps equal names sorted last first). An integer reading is a C `atoi`: leading
-blanks, an optional sign, and digits up to the first other character (0 when there is none). Text that does not follow this is outside
-the contract.
+takes the *last* field of that name in the file. An integer reading is a C `atoi`: leading
+blanks, an optional sign, and digits up to the first other character (0 when there is none). A section that holds another section, or text
+that does not follow this, is outside the contract (the line of sight file has neither).
 
 ### `InitRadar()`
 
@@ -984,6 +983,10 @@ The native slots run on the module's state, through the region and the block:
   replayer then judges a recorded load publish (the wind limits are recorded as the scheduler's publish line
   `0 x:4400000064000000b80b0000 12`, each placing as `services.Emit (32,...) 48`) against the module's `Emit` of the
   same kind and bytes.
+- **The language directory of the line of sight file is outside the contract.** The reference tries the file in the directory of
+  the player's preferred language first, and no import gives a module that language (the same gap `specs/mission.md` names for
+  its file names); the module reads `gamedata\los.TDF` only, as section 4 says. The entry lists `services.BuildDataPath`, whose
+  call in a load is a fault of the replay.
 - **The map file's format is not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF, GAF,
   COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
   tile set, the radar picture) are outside this spec.
@@ -1017,11 +1020,14 @@ The native slots run on the module's state, through the region and the block:
 - **Q13.** A `FEATURES_PLACE` carries the number the map file holds for the cell, not the number
   `features.LoadFeatureType` returned for the name: the recording's results are 0 to 6, the file's own indexes, and the
   module never uses them.
-- **Q14.** The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
+- **Q14.** The block that the recording's `w` lines judge, at the end of the call, holds what the other subsystems' slots
+  write while the call runs: the `feature` number of each of the 550 cells the events name (the lines of the cells with number 0
+  are absent, 4 of them), 0xfffe in 32 other cells, and `metal` 223 in 36 cells (`features.StampFeatureMetal`). The module
+  writes none of these: the host runs those slots at the places of section 4 (ozgb/byte-tactics-moddable#1766), and the
+  module's own writes are the other fields of the cells. The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
   returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
   `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
-  are built. A module that wrote them earlier makes features see them. A delivered `FEATURES_PLACE` reads the cells
-  by their index in the block, with `Game.width` and `Game.height`; `features.PlaceMissionFeatures` asks this module's
+  are built. A module that wrote them earlier makes features see them. `features.PlaceMissionFeatures` asks this module's
   `GetMapCell`, which answers from `Game.width`, `Game.height` and `Game.cells` at that call, when `high`, `low` and
   `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
   is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
@@ -1117,7 +1123,7 @@ The native slots run on the module's state, through the region and the block:
   176. The last column and row: cell 22847 (223, 101) has `height` 1 and no `high` or `low`; column 222 and 223 of every row, so
   22847 too, ends with `feature` 65533 (0xfffd): `w Cell#22847.feature 65533`. The clearing reaches 2003 cells (the two right columns 204, the top rows 737 and the bottom rows 1076, which overlap); 6 of
   them hold a feature's number (cells 21863, 21883, 22100, 22111, 22239 and 22244) and keep it (Q18), so 1997 cells end at 0xfffd.
-- The tables of the same call, from `gamedata\los.TDF` (7888 bytes; the recording's file lines show `gamedata-english\los.TDF` with size 0
+- The tables of the same call, from `gamedata\los.TDF` (7888 bytes; the recording's file lines show the try of `gamedata-english\los.TDF`, with size 0,
   first): `numtables` 9, so `SimAlloc 144` and nine `SimAlloc 0` (`alloc#2` to `alloc#11`); table 1 has `numlines` 2 and its
   fields `line1= 1, 0, 1;` and `line2= 1, 1, 1;`: `SimAlloc 128` (`alloc#12`), eight `SimAlloc 0` (`#13` to `#20`), `SimFree alloc#3`;
   then the lines in the order of the indexes 0, 2, 4, 6 (line 1 in modes 0 to 3) and 1, 3, 5, 7 (line 2): index 0 is line 1
@@ -1138,7 +1144,7 @@ through `RefreshUnitIndex`), `HasReadyUnitInRange` (reached through pass 4 of th
 gravity and metal, no call of `PlaceMissionFeatures`), a mission with a negative `surfaceMetal`, `minWindSpeed`,
 `maxWindSpeed`, `gravity` or `tidalStrength`, a `lavaWorld` other than 0, a cell code of 0xfffb to 0xfffe,
 a `numtables` of 0 or a missing `gamedata\los.TDF`, a table without `numlines` or a line without a field, a line of a count 0,
-the language directory holding the line of sight file, `InitRadar` entering with bit 0 or other bits set, and a
+a player's language directory holding the line of sight file, `InitRadar` entering with bit 0 or other bits set, and a
 map of another size than 224 × 102; the circle type's move (only its place, with mask 4, is
 recorded); `Game.seaLevel` above 0; the cloak pass (pass 4) setting `workTime`, the radar-jam branch of pass 3, and
 the allied-share and watch-mode branches of pass 1; interceptor weapon records and nuclear projectiles in the
