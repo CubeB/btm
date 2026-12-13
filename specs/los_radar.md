@@ -69,10 +69,12 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   `SaveMappingData`, each with the entry's reason.
 - `publishes`: kind 32 (`FEATURES_PLACE`, 48 bytes) and kind 68 (`WIND_METEORS_LIMITS`, 12 bytes), published with
   `services.Emit` from the module's own outbox (section 4, "The events"), with rows of `data/routes.csv` that
-  give them the subscribers and modes of the `engine` rows. The kit at `interfaces-v205` has no `publishes` for the entry: it
-  comes with the tag that carries ozgb/byte-tactics-moddable#1766 (section 5, "Gaps in the kit").
-- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
-  has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase`, `g_game`
+  give them the subscribers and modes of the `engine` rows (`docs/module-abi.md` 18.3, "Publishes"; a recording of the game holds the
+  wind limits as the scheduler's publish line and each placing as `services.Emit`, and a module's `Emit` of the same kind and
+  bytes is judged equal to either, in a load slot only).
+- `data`: `g_game`, `g_simGlobals`, `g_blockBase`, `g_region` (ABI 8.2: the three every module
+  has, then `g_region` for a module whose slots take its region; the entry has no `g_extTdf`, since the module reads its files
+  itself and builds no data path). The module reads `g_blockBase`, `g_game`
   for the `Game` fields of section 3, `g_simGlobals` for `SimGlobals.g_losTables` and
   `SimGlobals.g_losUnitIndex`, and `g_region`.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no los_radar `.wasm` (ABI section 4.2). The
@@ -107,15 +109,17 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | --- | --- | --- |
 | `network.BroadcastPlayerInfo` | `[] -> void` | after a share toggle (SHARE_MAPPING, SHARE_RADAR) |
 | `map.UnitsInRange` | `[linear, int, int, linear, int] -> int` | the units near a radar, sonar or jammer (`UpdateSensorRadarAndCloak`) |
+| `map.AllocateBuckets` | `[] -> void` | the map's buckets, once the height ranges are written (`LoadTntMap`, step 7 (c)) |
 | `map.GetGroundHeight` | `[linear] -> int` | the terrain height (`ClampWorldPosToTerrain`) |
 | `mission.GetNameSlot` | `[int] -> linear` | the name of the map file (`LoadTntMap`) |
 | `mission.GetMissionParams` | `[linear] -> void` | the mission's wind, gravity, tide, surface metal and lava (`LoadTntMap`) |
+| `features.InitFeatureAnimPool` | `[linear] -> void` | preparing the feature animation pool before the feature types load (`LoadTntMap`, step 5) |
+| `features.PlaceMissionFeatures` | `[] -> void` | placing the mission's features after the map's own (`LoadTntMap`, step 6) |
+| `features.StampFeatureMetal` | `[] -> void` | stamping the metal of the placed features into the cells (`LoadTntMap`, step 7 (e)) |
 | `features.LoadFeatureType` | `[linear] -> int` | loading each feature type the map file names (`LoadTntMap`) |
 | `files.LengthByName` | `[linear] -> int` | the size of the map file and of the line of sight file |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading each of them whole into a buffer of the load region |
 | `services.FatalError` | `[linear] -> void` | ending the game on a map file of an unknown version |
-| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer, and ozgb/byte-tactics-moddable#1766 drops it (the note below) |
-| `services.TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as the kit's signatures | listed and never called: the module reads the line of sight file's text itself (section 4, "The TDF text") |
 | `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists, and the map's height grid and line of sight tables |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | the map's cells, visibility mask and eyeball table |
 | `services.SimFree` | `[linear] -> void` | the old storage of a list that grew, and the lists of a freed index |
@@ -125,18 +129,14 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `services.GetGafFrame` | `[linear, int] -> linear` | the sight masks (section 3, "The sight masks") |
 | `services.Emit` | `[linear, int] -> void` | publishing the wind limits and the placing of each feature (`LoadTntMap`) |
 
-  The `TdfFile` and `TdfRecord` services, and `services.BuildDataPath`, have no line in a load recording and no run in
-  the replayer, so a module's call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
-  reads the file's bytes itself, as the other load slots of the kit do. The entry at `interfaces-v205` lists the seven
-  services and `services.BuildDataPath`; ozgb/byte-tactics-moddable#1766 drops them from it, as it drops every import of a
-  load that has no line in the recording and no run in the replayer. `files.*` and
+  The entry lists no `TdfFile`, `TdfRecord` or path-building service: they have no line in a load recording and no run in the
+  replayer, so a module's call of one in a load slot is a fault of the replay (`docs/module-abi.md` 18.3, "The services a load
+  cannot call"); the module reads the line of sight file's bytes itself, as the other load slots of the kit do. `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
-
-- Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (`interfaces-v205` does not):
-  `features.InitFeatureAnimPool` (one record argument, `linear`; no result), `features.PlaceMissionFeatures`,
-  `map.AllocateBuckets` and `features.StampFeatureMetal` (each `[] -> void`). They are slots of other subsystems that the
-  host answers by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4 states
-  where `LoadTntMap` calls each, and section 5, "Gaps in the kit", the state of the entry.
+  The four calls into other subsystems (`features.InitFeatureAnimPool`, `map.AllocateBuckets`, `features.PlaceMissionFeatures`
+  and `features.StampFeatureMetal`) are `i` lines of the recording and imports of the entry (`docs/module-abi.md` 18.3): the
+  host answers each by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4
+  states where `LoadTntMap` calls each. `features.InitFeatureAnimPool` takes one record argument (`linear`) and gives no result.
 - What each import gives, as the kit's headers say: `map.UnitsInRange`, given a position, a range, a skip, `ids` and a capacity,
   writes to `ids` (unsigned 16-bit unit slot numbers) up to `capacity` of the units within `range` of `pos`,
   after skipping the first `skip`, and returns how many it wrote (`interfaces/map.h`). `map.GetGroundHeight(pos)`
@@ -280,8 +280,7 @@ has none (`Game.mapFlags` is read as 7 and written as 7, and `Game.seaLevel` is 
 it was read: the module writes both, and does not preserve them). The cells' `spot`, which overlays
 `offsetX` and `offsetY`, is written by no `w` line of the call, the 32 cells of 0xfffe included: it is not judged. The
 region (`g_region`) is null while `LoadTntMap` and `InitRadar` run, and neither reads or writes it (the `r region null` line of the
-recording is the entry's read set, not a read by the module). `g_extTdf`, which the entry lists in
-`data`, is not used by the load. The block starts zero when they run, but for the fields earlier steps wrote
+recording is the entry's read set, not a read by the module). The block starts zero when they run, but for the fields earlier steps wrote
 (the recording's `r` lines of `LoadTntMap`: every field it shows is 0, but `Game.mapFlags` 7).
 
 - **The map's size**: `Game.width`, `Game.height` (i32, cells), `Game.baseX`, `Game.baseY` (i32, world units: `width` ×
@@ -806,7 +805,7 @@ when it is not negative and *new*, else 0. Every cell gets `feature` 0xffff and 
 and `spot` are 0.
 
 **5. The feature types.** `features.InitFeatureAnimPool(count)`, with the count record holding *F* (the first
-of the four calls that section 2 adds as imports), then `features.LoadFeatureType(name)` once for each of the *F*
+of the four calls into other subsystems that section 2 lists), then `features.LoadFeatureType(name)` once for each of the *F*
 names, in the file's order, whether or not a name repeats an earlier one (`interfaces/features.h`). Their results are
 not used (Q13).
 
@@ -837,7 +836,7 @@ the border reads `Game.mapHeight` and the cells' `feature`. Only its imports are
 (*x*, *y*) is the highest `height` of the cells (*x*, *y*), (*x* + 1, *y*), (*x*, *y* + 1) and (*x* + 1, *y* + 1),
 and `low` the lowest. The last column and the last row keep `low` and `high` 0 (Q6 is the same bound for CELL_HEIGHTS).
 
-(c) *The height grid.* `map.AllocateBuckets()` (the third of the four calls that section 2 adds as imports; it reads
+(c) *The height grid.* `map.AllocateBuckets()` (the third of the four calls into other subsystems that section 2 lists; it reads
 the `high` of the cells, `Game.width`, `Game.height`, `Game.baseX`, `Game.baseY`, `Game.seaLevel` and the cell table), then `Game.grid1.width` = *W* / 2, `Game.grid1.height` = *H* / 2 (integer divisions),
 `Game.grid1.count` = (the grid's `width` × `height` + 7) rounded down to a multiple of 8 (112 × 51 = 5712 for the recorded map, already a multiple of 8, so there is no padding cell), and `Game.grid1.cells` = the
 allocation `services.SimAlloc(2 count)`. An old `Game.grid1.cells` is null at the load and nothing is freed. Each cell of the grid
@@ -867,7 +866,7 @@ map is outside the contract. Then `mission.GetMissionParams(buffer)` is called a
 0 every cell of the table, in order, whose `low` is at or below `Game.seaLevel` is cleared in the same way.
 
 (e) *The mask.* `services.SimAllocTagged("MAPPED MEMORY", size)`, with *size* = (*N* × 2) / 4, gives
-`Game.visibilityMask` (zero). Then `features.StampFeatureMetal()` (the fourth call that section 2 adds as imports).
+`Game.visibilityMask` (zero). Then `features.StampFeatureMetal()` (the fourth of those calls).
 
 (f) *The eyes and the flag.* `Game.count_14277` = 0 and `services.SimAllocTagged("EYEBALL MEMORY", 720)` gives `Game.eyes`.
 `Game.mapFlags` bit 3 is cleared; that is no import, and its order is not judged (the recording reads 7 and the call writes
@@ -983,27 +982,19 @@ The native slots run on the module's state, through the region and the block:
   recording's map is 224 × 102; `RegionSize` and the grid's size divisions are those of section 4).
 
 **Gaps in the kit.**
-- **Four calls of `LoadTntMap` have no import yet.** The recording of `LoadTntMap` holds `features.InitFeatureAnimPool`,
-  `features.PlaceMissionFeatures`, `map.AllocateBuckets` and `features.StampFeatureMetal` as imports of the module, at
-  the places of section 4, and the entry at `interfaces-v205` does not list them (ABI 9.1: a module imports exactly what
-  its entry lists). ozgb/byte-tactics-moddable#1766 makes them imports of the entry, each answered by running that
-  subsystem's slot at its place; until its tag exists a module cannot make the four calls, and one that does not leaves
-  four lines of the recording unmatched. The record `features.InitFeatureAnimPool` takes, one i32, has no layout in
-  `layout.json` (the recording's `TntInfo` is one `featureCount`).
-- **No `publishes` yet.** The entry at `interfaces-v205` has no `publishes`, and `data/routes.csv` has `FEATURES_PLACE` and
-  `WIND_METEORS_LIMITS` from the `engine` outbox and none from `los_radar`; `services.Emit` of either kind from the
-  module is refused until both exist. ozgb/byte-tactics-moddable#1766 adds `publishes` 32 and 68 and the routes, and the
-  replayer then judges a recorded load publish (the wind limits are recorded as the scheduler's publish line
-  `0 x:4400000064000000b80b0000 12`, whose first word is the outbox number (0, the engine's), each placing as `services.Emit (32,...) 48`) against the module's `Emit` of the
-  same kind and bytes: it places the line by kind and bytes, and a module's `Emit` goes to its own outbox.
-- **The language directory of the line of sight file is outside the contract.** The reference tries the file in the directory of
-  the player's preferred language first, and no import gives a module that language (the same gap `specs/mission.md` names for
-  its file names); the module reads `gamedata\los.TDF` only, as section 4 says. The entry at `interfaces-v205` lists `services.BuildDataPath`, whose
-  call in a load is a fault of the replay; ozgb/byte-tactics-moddable#1766 drops it from the entry and documents the language
-  directory as outside the contract.
-- **The map file's format is not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF, GAF,
-  COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
-  tile set, the radar picture) are outside this spec.
+- **The four calls into other subsystems and the two publishes** are in the entry and in the routes (section 2): a module that
+  leaves one of the four calls out differs at the missing import, and a `services.Emit` of kind 32 or 68 from the module is
+  judged by its kind and bytes against the recorded line (the wind limits are recorded as the scheduler's publish line
+  `0 x:4400000064000000b80b0000 12`, whose first word is the outbox number (0, the engine's), each placing as
+  `services.Emit (32,...) 48`). The record `features.InitFeatureAnimPool` takes, one i32, has no layout in `layout.json` (the
+  recording's `TntInfo` is one `featureCount`).
+- **The language directory of the line of sight file is outside the contract** (`docs/module-abi.md` 18.3, "The data language
+  directory"). The reference tries the file in the directory of the player's preferred language first, and no import gives a
+  module that language; the module reads `gamedata\los.TDF` only, as section 4 says.
+- **The map file's format is stated here, not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF,
+  GAF, COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
+  tile set, the radar picture) are outside this spec: the map's tile data is not part of this contract (`docs/module-abi.md`
+  18.7, "Map tile data is not shared").
 - The kit's los_radar entry is blocked and its budgets are provisional, and the kit has no los_radar `.wasm`; the
   module's fuel and size are judged once the entry is unblocked (section 2).
 - The sight masks come from an import, not the block (section 3).
@@ -1037,7 +1028,7 @@ The native slots run on the module's state, through the region and the block:
 - **Q14.** The block that the recording's `w` lines judge, at the end of the call, holds what the other subsystems' slots
   write while the call runs: the `feature` number of each of the 550 cells the events name (the lines of the cells with number 0
   are absent, 4 of them), 0xfffe in 32 other cells, and `metal` 223 in 36 cells (`features.StampFeatureMetal`). The module
-  writes none of these: the host runs those slots at the places of section 4 (ozgb/byte-tactics-moddable#1766), and the
+  writes none of these: the host runs those slots at the places of section 4, and the
   module's own writes are the other values of the cells, `feature` 0xffff and 0xfffd included. The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
   returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
   `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
@@ -1179,21 +1170,15 @@ of `ExpireEyeballs`, whose moved eyes the recordings never compare (only the nex
 
 ## 8. Kit version
 
-Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozgb/byte-tactics-moddable#1755 (its pull
-request is #1760, merged): they are the pin of a module whose own load lands. They hold the manifest entries of the
-imports of a load, the load-slot exports and the code-word encoding. They do not hold what
-ozgb/byte-tactics-moddable#1766 adds to the los_radar entry: the four imports, `publishes` 32 and 68 with their
-routes, and the removal of the `TdfFile` and `TdfRecord` imports and of `services.BuildDataPath`. Until the tag that carries ozgb/byte-tactics-moddable#1766 exists, the
-module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry at `interfaces-v205` and names what ozgb/byte-tactics-moddable#1766 changes in it.
-At `interfaces-v204` the los_radar entry has no `LoadTntMap` or `InitRadar` among its exports and no imports of a
-load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
+Kit `interfaces-v209` and `reference-traces-v106`: the tag that carries the load slots of the los_radar entry (`LoadTntMap`
+and `InitRadar`), their imports (the four calls into other subsystems, with no `TdfFile`, `TdfRecord` or path-building
+service and no `g_extTdf`), its `publishes` 32 and 68 with their routes, and the manifest entry that the module's own load needs.
+Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
 the game's own data, not in the kit: the recording names each in a file line with its size and hash, and the replay
 serves them from the game directory (`docs/replay-format.md`, "The load recording"), so a module meets their real bytes
 only in a replay with `--game-dir`; the examples of section 7 give what they hold, as far as the module reads it.
 
-What this spec leaves for the kit, beyond the gaps of section 5: the four imports, the `publishes` table and routes (both
-ozgb/byte-tactics-moddable#1766), and the TNT format in `specs/files.md`. One kit text disagrees with another: `docs/module-abi.md`, section 7.1, says the host copies
-a name into the load region, and section 18.4 has a module allocate what it loads with `LoadAlloc`. This spec follows 18.4:
-the module's two file buffers are its own `LoadAlloc` allocations and no name is copied (a feature name is passed to
+What this spec leaves for the kit, beyond the gaps of section 5: the TNT format in `specs/files.md`. The module's two file
+buffers are its own `LoadAlloc` allocations (`docs/module-abi.md` 18.4) and no name is copied (a feature name is passed to
 `features.LoadFeatureType` from the map file's buffer, and the recording shows the text).
