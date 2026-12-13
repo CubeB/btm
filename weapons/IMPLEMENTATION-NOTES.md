@@ -274,3 +274,13 @@ Verdicts, in order (scope recordings; scenarios, digests, budgets, views `not_ju
    SPEC-QUESTIONS.md. No fix on the module's side was found, and the damage tables, pointers and sound numbers of the load are
    unjudged beyond that point.
 Unclear: Q-I; the kit at `/data` is v205 and the gate's v206; `check-module` is not in the kit.
+
+## Session 3 (Q-I closed; the gate now judges past the first file call)
+Fix: the damage table's vector words are at table bytes 5, 9 and 13 (the vector starts at byte 1, after `less`), as the tick code already
+read them; the load wrote 4, 8 and 12. Verdict req13 showed `DamageTable#1.entries.length 0`; req14 passed all of `LoadWeaponTypes`.
+The root-level IMPLEMENTATION-NOTES.md and SPEC-QUESTIONS.md are restored to origin/main; mine live in this directory.
+Verdicts: req13 `differs` (console-features at `DamageTable#1.entries.length`; the 9 tick recordings equal). req14 `differs`
+(console-features, call 2 `InitExplosions`, `cache debris`, `no change`; 9 equal). req15 the same (probe: `DebrisCache.handle` set too; reverted).
+Open: Q-J (the cache install seen as no change). The module's last submission (req14 code) is 87559 bytes of 87800.
+`build.sh`: exit status 0; last line `metered /tmp/tmp.ElhPmM/raw.wasm: 93064 -> 92907 bytes`.
+Unclear: Q-J.

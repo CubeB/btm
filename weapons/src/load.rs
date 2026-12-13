@@ -683,9 +683,9 @@ fn damage_entry(wd: u32, key: &[u8], value: i32) {
         t = unsafe { sim_alloc(17) };
         w32(wd + W_TABLE, boff(t));
     }
-    let first = r32(t + 4);
-    let last = r32(t + 8);
-    let end = r32(t + 12);
+    let first = r32(t + 5);
+    let last = r32(t + 9);
+    let end = r32(t + 13);
     let n = ((last - first) / 8) as u32;
     let base = lin(first);
     let (mut lo, mut hi) = (0, n);
@@ -714,14 +714,14 @@ fn damage_entry(wd: u32, key: &[u8], value: i32) {
             unsafe { sim_free(base) };
         }
         let b = boff(buf);
-        w32(t + 4, b);
-        w32(t + 8, b + 8 * (n as i32 + 1));
-        w32(t + 12, b + 8 * newcap as i32);
+        w32(t + 5, b);
+        w32(t + 9, b + 8 * (n as i32 + 1));
+        w32(t + 13, b + 8 * newcap as i32);
     } else {
         copy(base + 8 * (lo + 1), base + 8 * lo, 8 * (n - lo));
         w32(base + 8 * lo, name);
         w32(base + 8 * lo + 4, value);
-        w32(t + 8, last + 8);
+        w32(t + 9, last + 8);
     }
 }
 
