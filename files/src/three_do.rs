@@ -20,6 +20,7 @@
 //! - Names are byte strings (Go strings are bytes), not forced to UTF-8.
 //! - `ContentHash` is SHA-256 from the `sha2` crate, via `crate::digest`.
 
+mod order;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -355,7 +356,19 @@ struct Level {
     owner_off: u32,
 }
 
+/// How much of the file's own layout the parser holds to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// Checks the version word and refuses a negative count.
+    Strict,
+    /// Reads what the game reads and checks what it checks (`docs/files-gate.md`): a
+    /// negative count is none, there is no version check and an offset of 0 names
+    /// nothing.
+    Game,
+}
+
 struct Parser<'a> {
+    reading: Reading,
     data: &'a [u8],
     limits: ThreeDoLimits,
     objects: Vec<ThreeDoObject>,
@@ -409,16 +422,23 @@ impl Parser<'_> {
         let always_zero = read(32)?;
         let (name_offset, vertex_offset, primitive_offset) = (read(28)?, read(36)?, read(40)?);
         let (sibling_offset, child_offset) = (read(44)?, read(48)?);
-        if version != 1 {
+        if version != 1 && self.reading == Reading::Strict {
             return Err(ThreeDoError::BadVersion {
                 offset: off,
                 version,
             });
         }
-        let (Ok(vertex_n), Ok(primitive_n)) =
-            (u32::try_from(vertex_count), u32::try_from(primitive_count))
-        else {
-            return Err(ThreeDoError::NegativeCount { offset: off });
+        let (vertex_n, primitive_n) = match (
+            u32::try_from(vertex_count),
+            u32::try_from(primitive_count),
+            self.reading,
+        ) {
+            (Ok(vertex_n), Ok(primitive_n), _) => (vertex_n, primitive_n),
+            (_, _, Reading::Strict) => return Err(ThreeDoError::NegativeCount { offset: off }),
+            // The game takes a negative count for none.
+            (vertex_n, primitive_n, Reading::Game) => {
+                (vertex_n.unwrap_or(0), primitive_n.unwrap_or(0))
+            }
         };
         if u64::from(self.total_vertices) + u64::from(vertex_n) > u64::from(limits.max_vertices)
             || u64::from(self.total_primitives) + u64::from(primitive_n)
@@ -426,8 +446,13 @@ impl Parser<'_> {
         {
             return Err(ThreeDoError::GeometryCountExceeded);
         }
-        let name = string_at(data, name_offset, limits.max_string_bytes)
-            .map_err(|fault| ThreeDoError::ObjectName { offset: off, fault })?;
+        // The game reads no name at offset 0.
+        let name = if name_offset == 0 && self.reading == Reading::Game {
+            Vec::new()
+        } else {
+            string_at(data, name_offset, limits.max_string_bytes)
+                .map_err(|fault| ThreeDoError::ObjectName { offset: off, fault })?
+        };
         let vertex_bytes = slice_at(data, vertex_offset, u64::from(vertex_n), 12)
             .map_err(|fault| ThreeDoError::ObjectVertices { offset: off, fault })?;
         // The slice check above ties the count to the file size before this reserve.
@@ -538,6 +563,22 @@ impl ThreeDo {
     /// [`ThreeDo::raw`]; nothing larger than the input is reserved before the counts
     /// it declares have been checked against it.
     pub fn parse_with_limits(data: &[u8], limits: ThreeDoLimits) -> Result<ThreeDo, ThreeDoError> {
+        ThreeDo::parse_as(data, limits, Reading::Strict)
+    }
+
+    /// Decodes a model as the game reads it, under the default bounds: a negative
+    /// vertex or primitive count is none, the version word is not checked and a name
+    /// offset of 0 means no name. Use [`ThreeDoObject::game_order`] for the order of a
+    /// piece's primitives.
+    pub fn parse_game(data: &[u8]) -> Result<ThreeDo, ThreeDoError> {
+        ThreeDo::parse_as(data, ThreeDoLimits::default(), Reading::Game)
+    }
+
+    fn parse_as(
+        data: &[u8],
+        limits: ThreeDoLimits,
+        reading: Reading,
+    ) -> Result<ThreeDo, ThreeDoError> {
         if data.len() < 52 {
             return Err(ThreeDoError::RootTruncated);
         }
@@ -554,6 +595,7 @@ impl ThreeDo {
         let raw = data.to_vec();
         let content_hash = sha256(&raw);
         let mut parser = Parser {
+            reading,
             data: &raw,
             limits,
             objects: Vec::new(),
