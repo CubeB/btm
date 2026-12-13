@@ -62,7 +62,9 @@ struct Device {
 
 fn open_device(mixer: &Arc<Mutex<Mixer>>, on_end: &OnMusicEnd) -> Result<Device, String> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no audio output device")?;
+    let device = host
+        .default_output_device()
+        .ok_or("no audio output device")?;
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let rate = supported.sample_rate();
     let channels = supported.channels() as usize;
@@ -89,7 +91,10 @@ fn open_device(mixer: &Arc<Mutex<Mixer>>, on_end: &OnMusicEnd) -> Result<Device,
                 let frames = data.len() / channels;
                 fill(frames, &mut scratch);
                 for (i, f) in data.chunks_exact_mut(channels).enumerate() {
-                    let (l, r) = (scratch[i * 2] as f32 / 32768.0, scratch[i * 2 + 1] as f32 / 32768.0);
+                    let (l, r) = (
+                        scratch[i * 2] as f32 / 32768.0,
+                        scratch[i * 2 + 1] as f32 / 32768.0,
+                    );
                     write_frame(f, l, r);
                 }
             },
@@ -112,7 +117,11 @@ fn open_device(mixer: &Arc<Mutex<Mixer>>, on_end: &OnMusicEnd) -> Result<Device,
     }
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(Device { _stream: stream, rate, failed })
+    Ok(Device {
+        _stream: stream,
+        rate,
+        failed,
+    })
 }
 
 fn write_frame<T: Copy + Default + MixMono>(f: &mut [T], l: T, r: T) {
@@ -171,7 +180,11 @@ fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_e
         }
         crate::state::log_line("the audio device failed: the sound goes on with no device");
     }
-    let rate = if let Some(d) = &device { d.rate } else { SILENT_RATE };
+    let rate = if let Some(d) = &device {
+        d.rate
+    } else {
+        SILENT_RATE
+    };
     drop(device);
     mixer.lock().unwrap_or_else(|e| e.into_inner()).rate = rate;
     // The clock: the mixer runs and its output is discarded.
@@ -194,6 +207,30 @@ fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_e
     }
 }
 
+/// Opens the next track of a music play before the mixer reaches it, with the mixer released while it opens.
+fn spawn_ahead(mixer: Arc<Mutex<Mixer>>, stop: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new()
+        .name("music-ahead".into())
+        .spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(20));
+                let want = mixer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .music
+                    .wants_ahead();
+                if let Some((k, data, epoch)) = want {
+                    let src = crate::music::Source::open(data, 0);
+                    mixer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .music
+                        .put_ahead(k, src, epoch);
+                }
+            }
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,18 +248,4 @@ mod tests {
         }
         assert_eq!(rendered, 44100 * 3);
     }
-}
-
-/// Opens the next track of a music play before the mixer reaches it, with the mixer released while it opens.
-fn spawn_ahead(mixer: Arc<Mutex<Mixer>>, stop: Arc<AtomicBool>) {
-    let _ = std::thread::Builder::new().name("music-ahead".into()).spawn(move || {
-        while !stop.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(20));
-            let want = mixer.lock().unwrap_or_else(|e| e.into_inner()).music.wants_ahead();
-            if let Some((k, data, epoch)) = want {
-                let src = crate::music::Source::open(data, 0);
-                mixer.lock().unwrap_or_else(|e| e.into_inner()).music.put_ahead(k, src, epoch);
-            }
-        }
-    });
 }

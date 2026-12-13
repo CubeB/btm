@@ -28,7 +28,14 @@ struct Voice {
 
 impl Voice {
     fn new(sound: Arc<Sound>, looping: bool, base: f64, lr: (f64, f64)) -> Voice {
-        Voice { sound, pos: 0.0, looping, base, lr, playing: true }
+        Voice {
+            sound,
+            pos: 0.0,
+            looping,
+            base,
+            lr,
+            playing: true,
+        }
     }
 }
 
@@ -66,7 +73,10 @@ pub fn placement(x: i32, z: i32, dmin: f64, dmax: f64) -> (f64, f64) {
         dmin / dmax
     };
     let p = if d == 0.0 { 0.0 } else { x / d };
-    (dist * ((1.0 - p) / 2.0).sqrt(), dist * ((1.0 + p) / 2.0).sqrt())
+    (
+        dist * ((1.0 - p) / 2.0).sqrt(),
+        dist * ((1.0 + p) / 2.0).sqrt(),
+    )
 }
 
 pub struct Mixer {
@@ -129,11 +139,20 @@ impl Mixer {
     /// The first entry of this logical name (ignoring case), or of this file name when the entry has no logical name.
     pub fn lookup(&self, name: &str) -> Option<usize> {
         // Names compare on their first 32 characters, ignoring case.
-        let same = |a: &str, b: &str| a.chars().take(32).map(|c| c.to_ascii_lowercase()).eq(b.chars().take(32).map(|c| c.to_ascii_lowercase()));
+        let same = |a: &str, b: &str| {
+            a.chars()
+                .take(32)
+                .map(|c| c.to_ascii_lowercase())
+                .eq(b.chars().take(32).map(|c| c.to_ascii_lowercase()))
+        };
         self.table
             .iter()
             .position(|e| e.logical.as_deref().map(|l| same(l, name)).unwrap_or(false))
-            .or_else(|| self.table.iter().position(|e| e.logical.is_none() && same(&e.file, name)))
+            .or_else(|| {
+                self.table
+                    .iter()
+                    .position(|e| e.logical.is_none() && same(&e.file, name))
+            })
     }
 
     pub fn entry_sound(&self, entry: usize) -> Option<Arc<Sound>> {
@@ -184,18 +203,12 @@ impl Mixer {
             return;
         };
         let base = volume_factor(volume);
-        let lr = place.map(|(x, z)| placement(x, z, self.dmin, self.dmax)).unwrap_or((1.0, 1.0));
+        let lr = place
+            .map(|(x, z)| placement(x, z, self.dmin, self.dmax))
+            .unwrap_or((1.0, 1.0));
         let make = |s: &Arc<Sound>| Voice::new(s.clone(), looping, base, lr);
         let slot = &mut self.slots[entry];
-        let mut chosen = None;
-        for i in 0..4 {
-            if let Some(v) = &slot[i] {
-                if !v.playing {
-                    chosen = Some(i);
-                    break;
-                }
-            }
-        }
+        let chosen = slot.iter().position(|v| matches!(v, Some(v) if !v.playing));
         let idx = match chosen {
             Some(i) => i,
             None if slot[0].is_none() => 0,
@@ -205,7 +218,9 @@ impl Mixer {
                     // All four sound: the one that has played the furthest is cut and restarted.
                     let mut best = 0;
                     for i in 1..4 {
-                        if slot[i].as_ref().map(|v| v.pos).unwrap_or(0.0) > slot[best].as_ref().map(|v| v.pos).unwrap_or(0.0) {
+                        if slot[i].as_ref().map(|v| v.pos).unwrap_or(0.0)
+                            > slot[best].as_ref().map(|v| v.pos).unwrap_or(0.0)
+                        {
                             best = i;
                         }
                     }
@@ -214,7 +229,10 @@ impl Mixer {
             },
         };
         slot[idx] = Some(make(&sound));
-        self.starts.push(Start { what: What::Table(entry, idx), looping });
+        self.starts.push(Start {
+            what: What::Table(entry, idx),
+            looping,
+        });
     }
 
     /// A `play_file` request: finished sounds are noticed first; at most 8 file sounds are held.
@@ -242,7 +260,10 @@ impl Mixer {
                 self.files.len() - 1
             }
         };
-        self.starts.push(Start { what: What::File(id), looping: false });
+        self.starts.push(Start {
+            what: What::File(id),
+            looping: false,
+        });
     }
 
     /// Finished sounds stop counting, and finished file sounds are released.
@@ -269,7 +290,7 @@ impl Mixer {
     }
 
     pub fn stop_all(&mut self) {
-        let all: Vec<Start> = self.starts.drain(..).collect();
+        let all: Vec<Start> = std::mem::take(&mut self.starts);
         for s in all {
             self.stop_what(s.what);
         }
@@ -298,7 +319,13 @@ impl Mixer {
 
     /// Whether any sound request voice still plays (used by the checks).
     pub fn voices_playing(&self) -> usize {
-        let t = self.slots.iter().flatten().flatten().filter(|v| v.playing).count();
+        let t = self
+            .slots
+            .iter()
+            .flatten()
+            .flatten()
+            .filter(|v| v.playing)
+            .count();
         t + self.files.iter().flatten().filter(|v| v.playing).count()
     }
 
@@ -337,9 +364,17 @@ impl Mixer {
                 } else {
                     let k = i.floor() as usize;
                     let t = i - k as f64;
-                    let k2 = if k + 1 < n { k + 1 } else if v.looping { 0 } else { k };
-                    let l = v.sound.sample(k, 0) as f64 * (1.0 - t) + v.sound.sample(k2, 0) as f64 * t;
-                    let r = v.sound.sample(k, 1) as f64 * (1.0 - t) + v.sound.sample(k2, 1) as f64 * t;
+                    let k2 = if k + 1 < n {
+                        k + 1
+                    } else if v.looping {
+                        0
+                    } else {
+                        k
+                    };
+                    let l =
+                        v.sound.sample(k, 0) as f64 * (1.0 - t) + v.sound.sample(k2, 0) as f64 * t;
+                    let r =
+                        v.sound.sample(k, 1) as f64 * (1.0 - t) + v.sound.sample(k2, 1) as f64 * t;
                     (l, r)
                 };
                 acc[f * 2] = acc[f * 2].saturating_add((l * gl).round() as i32);
@@ -382,14 +417,25 @@ mod tests {
     fn names_compare_on_their_first_32_characters() {
         let long = "a_very_long_sound_name_of_more_than_32_chars";
         let mut m = Mixer::new(11025);
-        m.set_table(vec![TableEntry { logical: Some(long.into()), file: "f".into(), sound: None }]);
+        m.set_table(vec![TableEntry {
+            logical: Some(long.into()),
+            file: "f".into(),
+            sound: None,
+        }]);
         assert_eq!(m.lookup(long), Some(0));
         assert_eq!(m.lookup(&long.to_uppercase()), Some(0));
-        assert_eq!(m.lookup("A_very_long_sound_name_of_more_than_32_chars_and_more"), Some(0));
+        assert_eq!(
+            m.lookup("A_very_long_sound_name_of_more_than_32_chars_and_more"),
+            Some(0)
+        );
     }
 
     fn table(sound: Sound) -> Vec<TableEntry> {
-        vec![TableEntry { logical: Some("BEEP".into()), file: "beep".into(), sound: Some(Arc::new(sound)) }]
+        vec![TableEntry {
+            logical: Some("BEEP".into()),
+            file: "beep".into(),
+            sound: Some(Arc::new(sound)),
+        }]
     }
 
     fn render(m: &mut Mixer, frames: usize) -> Vec<i16> {
@@ -435,7 +481,7 @@ mod tests {
 
     #[test]
     fn the_count_cuts_the_oldest_and_a_fifth_of_an_entry_restarts_one() {
-        let sound = decode_sound(&vec![0xFF; 100]).unwrap();
+        let sound = decode_sound(&[0xFF; 100]).unwrap();
         let mut m = Mixer::new(11025);
         m.set_table(table(sound));
         for _ in 0..4 {
@@ -478,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_ninth_file_sound_is_not_heard() {
-        let sound = Arc::new(decode_sound(&vec![0xFF; 100]).unwrap());
+        let sound = Arc::new(decode_sound(&[0xFF; 100]).unwrap());
         let mut m = Mixer::new(11025);
         m.max_voices = 32;
         for _ in 0..9 {

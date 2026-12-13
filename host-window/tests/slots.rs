@@ -21,7 +21,10 @@ fn slots_without_a_window() {
     assert_eq!(host_pump_events(0), 1, "the request is consumed");
     host_window_post(0x1234);
     let e = next().expect("the posted event");
-    assert_eq!((e.kind, e.a, e.b, e.x, e.y, e.buttons), (0x1234, 0, 0, 0, 0, 0));
+    assert_eq!(
+        (e.kind, e.a, e.b, e.x, e.y, e.buttons),
+        (0x1234, 0, 0, 0, 0, 0)
+    );
     assert!(next().is_none());
     let (mut x, mut y) = (0, 0);
     unsafe { host_cursor_get(&mut x, &mut y) };
@@ -39,11 +42,18 @@ fn slots_without_a_window() {
     assert_eq!((x, y), (640, 480));
 
     // Posting from another thread.
-    std::thread::spawn(|| host_window_post(0x77)).join().unwrap();
+    std::thread::spawn(|| host_window_post(0x77))
+        .join()
+        .unwrap();
     assert_eq!(next().map(|e| e.kind), Some(0x77));
 
     // The display slots with no display.
-    let mut frame = HostFrame { pixels: std::ptr::null_mut(), pitch: 0, width: 0, height: 0 };
+    let mut frame = HostFrame {
+        pixels: std::ptr::null_mut(),
+        pitch: 0,
+        width: 0,
+        height: 0,
+    };
     assert_eq!(unsafe { host_frame_lock(0, &mut frame) }, 2);
     assert_eq!(host_frame_present(1), 2);
     assert_eq!(host_frame_present_rect(0, 0, 640, 480), 2);
@@ -55,16 +65,31 @@ fn slots_without_a_window() {
     assert_eq!(host_palette_apply(), 0);
     assert_eq!(unsafe { host_palette_system(pal.as_mut_ptr()) }, 1);
     assert!(pal.iter().all(|&b| b == 0));
-    assert_eq!((host_display_is_open(), host_display_has_back_buffer()), (0, 0));
+    assert_eq!(
+        (host_display_is_open(), host_display_has_back_buffer()),
+        (0, 0)
+    );
     assert_eq!(host_frame_is_lost(), 0);
     assert_eq!(host_frame_restore(), 1);
 
     // A mode of another size or with PRIMARY_ONLY fails; the windowed bitmap has a stable pitch of 640.
-    assert_eq!(unsafe { host_display_mode_set(800, 600, 0, std::ptr::null()) }, 0);
-    assert_eq!(unsafe { host_display_mode_set(640, 480, 1, std::ptr::null()) }, 0);
+    assert_eq!(
+        unsafe { host_display_mode_set(800, 600, 0, std::ptr::null()) },
+        0
+    );
+    assert_eq!(
+        unsafe { host_display_mode_set(640, 480, 1, std::ptr::null()) },
+        0
+    );
     let entries: Vec<u8> = (0..1024).map(|i| (i % 251) as u8).collect();
-    assert_eq!(unsafe { host_display_mode_set(640, 480, 2, entries.as_ptr()) }, 1);
-    assert_eq!((host_display_is_open(), host_display_has_back_buffer()), (0, 1));
+    assert_eq!(
+        unsafe { host_display_mode_set(640, 480, 2, entries.as_ptr()) },
+        1
+    );
+    assert_eq!(
+        (host_display_is_open(), host_display_has_back_buffer()),
+        (0, 1)
+    );
     assert_eq!(unsafe { host_frame_lock(0, &mut frame) }, 0);
     let (first, pitch) = (frame.pixels, frame.pitch);
     assert_eq!((pitch, frame.width, frame.height), (640, 640, 480));
@@ -77,7 +102,10 @@ fn slots_without_a_window() {
     assert_eq!(host_frame_present(0), 0);
     let mut out = vec![0u8; 640 * 480];
     let mut outpal = vec![0u8; 1024];
-    assert_eq!(unsafe { host_frame_read(out.as_mut_ptr(), 640, outpal.as_mut_ptr()) }, 1);
+    assert_eq!(
+        unsafe { host_frame_read(out.as_mut_ptr(), 640, outpal.as_mut_ptr()) },
+        1
+    );
     assert_eq!(out[5], 9);
     assert_eq!(outpal, entries);
     // The storage stays at the same address.
@@ -92,19 +120,57 @@ fn slots_without_a_window() {
     assert_eq!(&pal[..4], &entries[..4]);
 
     // The plain display: a back frame and a frame on the screen.
-    assert_eq!(unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) }, 1);
-    assert_eq!((host_display_is_open(), host_display_has_back_buffer()), (1, 1));
-    assert_eq!(host_frame_fill(0, 0x1_02), 1, "the low 8 bits of the colour");
+    assert_eq!(
+        unsafe { host_display_mode_set(640, 480, 0, std::ptr::null()) },
+        1
+    );
+    assert_eq!(
+        (host_display_is_open(), host_display_has_back_buffer()),
+        (1, 1)
+    );
+    assert_eq!(
+        host_frame_fill(0, 0x1_02),
+        1,
+        "the low 8 bits of the colour"
+    );
     assert_eq!(host_frame_present(1), 0);
-    assert_eq!(unsafe { host_frame_read(out.as_mut_ptr(), 640, outpal.as_mut_ptr()) }, 1);
+    assert_eq!(
+        unsafe { host_frame_read(out.as_mut_ptr(), 640, outpal.as_mut_ptr()) },
+        1
+    );
     assert_eq!(out[1000], 2);
     host_display_close();
-    assert_eq!((host_display_is_open(), host_display_has_back_buffer()), (0, 0));
-    let mut modes = [HostDisplayMode { width: 0, height: 0, bits: 0, refresh: 1 }];
+    assert_eq!(
+        (host_display_is_open(), host_display_has_back_buffer()),
+        (0, 0)
+    );
+    let mut modes = [HostDisplayMode {
+        width: 0,
+        height: 0,
+        bits: 0,
+        refresh: 1,
+    }];
     let mut count = 0;
-    assert_eq!(unsafe { host_display_mode_list(modes.as_mut_ptr(), 1, &mut count) }, 1);
-    assert_eq!((count, modes[0].width, modes[0].height, modes[0].bits, modes[0].refresh), (1, 640, 480, 8, 0));
-    let mut fmt = HostPixelFormat { bits: 0, red: 1, green: 1, blue: 1 };
+    assert_eq!(
+        unsafe { host_display_mode_list(modes.as_mut_ptr(), 1, &mut count) },
+        1
+    );
+    assert_eq!(
+        (
+            count,
+            modes[0].width,
+            modes[0].height,
+            modes[0].bits,
+            modes[0].refresh
+        ),
+        (1, 640, 480, 8, 0)
+    );
+    let mut fmt = HostPixelFormat {
+        bits: 0,
+        red: 1,
+        green: 1,
+        blue: 1,
+    };
     assert_eq!(unsafe { host_frame_pixel_format(&mut fmt) }, 1);
     assert_eq!((fmt.bits, fmt.red, fmt.green, fmt.blue), (8, 0, 0, 0));
 

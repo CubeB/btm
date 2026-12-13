@@ -26,7 +26,12 @@ pub enum Got {
 
 impl Settings {
     fn key(scope: i32, section: &str, name: Option<&str>, kind: i32) -> Key {
-        (scope, section.to_string(), name.map(|s| s.to_string()), kind)
+        (
+            scope,
+            section.to_string(),
+            name.map(|s| s.to_string()),
+            kind,
+        )
     }
 
     /// Store a value. A string is kept with its terminator.
@@ -39,7 +44,14 @@ impl Settings {
     }
 
     /// Read a value for a buffer of `capacity` bytes (`None` for an integer, which is 4 bytes whatever the capacity).
-    pub fn get(&self, scope: i32, section: &str, name: Option<&str>, kind: i32, capacity: usize) -> Got {
+    pub fn get(
+        &self,
+        scope: i32,
+        section: &str,
+        name: Option<&str>,
+        kind: i32,
+        capacity: usize,
+    ) -> Got {
         match self.values.get(&Self::key(scope, section, name, kind)) {
             None => Got::Missing,
             Some(v) if kind == TYPE_INT => Got::Value(v.clone()),
@@ -57,7 +69,10 @@ mod tests {
     fn strings_keep_their_terminator() {
         let mut s = Settings::default();
         s.set(0, "sec", Some("n"), TYPE_STRING, b"abc");
-        assert_eq!(s.get(0, "sec", Some("n"), TYPE_STRING, 4), Got::Value(b"abc\0".to_vec()));
+        assert_eq!(
+            s.get(0, "sec", Some("n"), TYPE_STRING, 4),
+            Got::Value(b"abc\0".to_vec())
+        );
         assert_eq!(s.get(0, "sec", Some("n"), TYPE_STRING, 3), Got::TooBig(4));
         assert_eq!(s.get(0, "sec", Some("n"), TYPE_BLOB, 8), Got::Missing);
         assert_eq!(s.get(1, "sec", Some("n"), TYPE_STRING, 8), Got::Missing);
@@ -68,6 +83,9 @@ mod tests {
     fn integers_are_four_bytes() {
         let mut s = Settings::default();
         s.set(0, "a", Some("b"), TYPE_INT, &7i32.to_le_bytes());
-        assert_eq!(s.get(0, "a", Some("b"), TYPE_INT, 0), Got::Value(vec![7, 0, 0, 0]));
+        assert_eq!(
+            s.get(0, "a", Some("b"), TYPE_INT, 0),
+            Got::Value(vec![7, 0, 0, 0])
+        );
     }
 }
