@@ -57,9 +57,10 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
   `UpdateObjectState`, `ObjectStateSize`, `NewUnitScript`, `SetCob`, `CreatePlayerObjectState`,
   `SetObjectState`, `RunScripts`, `DeleteScript`, `LoadScript`.
 - `engine`: `SaveScriptState`, `LoadScriptState` and `WriteState`.
-- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads all four:
-  `g_game` for the game record, `g_simGlobals` for the random seed (`rng.seed` is
-  `SimGlobals.g_randomSeed`), `g_blockBase` for every `Ref`, and `g_extTdf` only as its export.
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The entry lists all four:
+  `g_game` for the game record, `g_simGlobals` as the home of the random seed (`rng.seed` is
+  `SimGlobals.g_randomSeed`, which the module advances only through `services.RandomInt`), `g_blockBase` for every
+  `Ref`, and `g_extTdf` only as its export.
 - `majors`: `scripts` 4, and for its import groups `map` 9, `los_radar` 5, `services` 4; the module also imports
   `LoadAlloc` from `services` and two functions of `files` 3, which the kit's entry does not list (section 8).
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
@@ -471,9 +472,10 @@ the state's address is the result.
 subtree, then its sibling's subtree. For each, the record at index `count` of the pieces gets:
 `object` the node; `modified` 0; `flags` 2 or 3 (bit 1 `colored`, and bit 0 `visible` when the node's
 `vertexCount` is 3 or more) plus 4 (bit 2 `lit`); `points` a block of `vertexCount * 12` bytes from
-`SimAllocTagged` with the tag `"Point List"`, holding a copy of the node's vertices; and `sibling`,
-`child` and `parent` the records the node's sibling, child and parent are added as (0 when none). The
-root is the record added for the model's root node, and `count` becomes the number of records.
+`SimAllocTagged` with the tag `"Point List"`, holding a copy of the node's vertices; and `sibling`
+and `child` the records the node's sibling and child are added as (0 when none), and `parent` the record of the node whose
+`child` chain the node lies on (0 for the root's chain of siblings; a node reached as a sibling has the `parent` of the
+node it follows). The root is the record added for the model's root node, and `count` becomes the number of records.
 
 ### `FreeObjectState(state)`
 
@@ -495,7 +497,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are the records on the path from the root through `child` and `sibling` to it, which is what its `parent` links give. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
+is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are its `parent`, that record's `parent`, and so on up to a record with none. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
