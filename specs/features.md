@@ -164,14 +164,18 @@ At `interfaces-v205` the kit has these gaps, which this spec works around or sta
   18.7 and 18.4 say a module that loads its own data writes the layout itself. This spec follows 18.7: the module
   builds the model (section 4, "A loaded model").
 - **The budgets.** `size_budget` 15800 predates the load slots (above).
+- **Load data of a module.** ABI section 13 words the load data error of a GAF service as an address that is "no copy the
+  host made", and the in-repo host maps the copies it made; the tables a module builds with `LoadAlloc` are in the same
+  region (ABI 9.3, 18.7), and the replay answers the GAF imports from the recording, so only a live game shows whether
+  the host takes them.
 - **Writes of an engine slot between two calls.** The engine's own mission placement adds type 17 in
   `mission-build-unit` (section 4, "The load slots"). The recording's first `FindOrLoadFeatureType` call, `armaap_dead`,
   lists with its own writes three of that type's: `Feature#17.footprint` (3,3), `Feature#17.damage` 32009 and
   `Feature#17.metal` 0x435f0000 (its `r` lines restore the fields the slot reads, and not these three). The slot does not
   write them and a module cannot derive them from this spec; a module writes none of them. The native replay of the recording
-  compares no `w` line (a changed value of these three, or of a field the slot does write, still replays equal); whether a replay of a module does is not stated by the kit,
-  and the first implementer run settles it. A difference at them is a defect of the recording or the replayer, to be filed,
-  and no behaviour of the slots.
+  compares no `w` line (a changed value of these three, or of a field the slot does write, still replays equal); the kit says a module's block writes are judged, and not how
+  three writes that no slot of the module makes are treated, so the first implementer run settles it. A difference at
+  them is a defect of the recording or the replayer, and no behaviour of the slots.
 
 - **The order of writes among imports.** The recordings do not hold the order of a module's writes among its imports (a
   recording lists an import's call in order, and the call's writes at its end, `docs/replay-format.md`), so a replay
@@ -677,7 +681,8 @@ contract. The *integer reading* of a field is its looked-up value read as a C `a
 feed, vertical tab, form feed, carriage return) skipped, an optional `+` or `-`, then decimal digits up to the first
 other character; no digit gives 0, and a number past 32 bits wraps modulo 2^32. Its *double reading* is the value read
 as MSVC 5's `atof` double: the same blanks and sign, digits with an optional `.` and fraction, and an optional exponent
-(`e` or `E`, a sign, digits); text that is not a number gives 0.0 (`inf` and `nan` are not read). Both are the readings
+(`e`, `E`, `d` or `D`, a sign, digits; a number too large for a double reads as plus or minus infinity); text that is not
+a number gives 0.0 (`inf` and `nan` are not read). Both are the readings
 of `docs/files-gate.md`, "The TDF reading", whose `integer` and `double` columns the kit's `tdf` vectors fix. A field that
 is absent gives the default of the reading. *Text of n bytes* is the value cut to its first n − 1 bytes (and a NUL); an absent
 field gives the default text, which is empty everywhere below. `truncate` is the truncated conversion of a double to a
@@ -780,7 +785,7 @@ characters.
 | `metal` | `metal` | integer, 0 | the low 16 bits as an unsigned number, as a single-precision float |
 | `energy` | `energy` | integer, 0 | the same |
 | `damage` | `damage` | integer, 0 | low 16 bits |
-| `burnTime` | `sparktime` | double, 0.0 | low 16 bits of `truncate(x × 30.0)` (30 ticks to a second; the product in double precision) |
+| `burnTime` | `sparktime` | double, 0.0 | low 16 bits of `truncate(x × 30.0)` (the product in double precision) |
 | `flags16` bit 1 `animating` | `animating` | integer, 0 | the lowest bit |
 | bit 2 `animtrans` | `animtrans` | integer, 0 | the lowest bit |
 | bit 3 `shadtrans` | `shadtrans` | integer, 0 | the lowest bit |
@@ -902,8 +907,8 @@ face 32 bytes; all words are 32-bit little-endian; counts are signed, and a nega
 Nothing else of the file is changed. The module binds no texture: the words of each face at bytes 16 to 31 (the
 texture name, the texture kind, the picture and the sequence, and the flags word at 28) keep what step 1 left, that is the
 file's own words and, at byte 16, the address of the texture name's text, or 0 for none. The textures of a model are
-presentation's: it binds them to the faces itself (the kit's own table of a face, `docs/module-abi.md` section 7.1, lists the
-picture and sequence words as the host's), and the game's texture binding is not part of this load. The copy is what `scripts.ObjectStateSize` and the other scripts services that take `Feature.object` read, and
+presentation's, and the game's texture binding is not part of this load (the kit's table of a face, `docs/module-abi.md`
+section 7.1, lists the picture and sequence words as the host's). The copy is what `scripts.ObjectStateSize` and the other scripts services that take `Feature.object` read, and
 they accept an address anywhere in a model's nodes (ABI 7.1).
 
 ### `FindOrLoadFeatureType(name)`
