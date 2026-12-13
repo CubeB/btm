@@ -291,12 +291,6 @@ fn script_value(unit: u32, which: i32, value: i32) {
 
 // ---------------------------------------------------------------- script data
 
-/// A pointer field of a script table: a linear address (the code and the name arrays need not
-/// lie after the record).
-#[inline(always)]
-fn tptr(_t: u32, v: u32) -> u32 {
-    v
-}
 #[inline(always)]
 fn t_count(t: u32) -> i32 {
     ri(t + 4)
@@ -311,16 +305,16 @@ fn t_statics(t: u32) -> i32 {
 }
 #[inline(always)]
 fn t_code(t: u32) -> u32 {
-    tptr(t, r32(t + 36))
+    r32(t + 36)
 }
 fn t_entry(t: u32, i: i32) -> i32 {
-    ri(tptr(t, r32(t + 24)) + 4 * i as u32)
+    ri(r32(t + 24) + 4 * i as u32)
 }
 fn t_name(t: u32, i: i32) -> u32 {
-    tptr(t, r32(tptr(t, r32(t + 28)) + 4 * i as u32))
+    r32(r32(t + 28) + 4 * i as u32)
 }
 fn t_piece_name(t: u32, i: i32) -> u32 {
-    tptr(t, r32(tptr(t, r32(t + 32)) + 4 * i as u32))
+    r32(r32(t + 32) + 4 * i as u32)
 }
 
 fn find_script_in(t: u32, name: u32) -> i32 {
@@ -1896,6 +1890,28 @@ pub extern "C" fn DeleteScript(script: u32) {
 fn file_checksum(buf: u32, n: u32) -> u32 {
     let (mut a, mut b, mut c, mut d) = (0u8, 0u8, 0u8, 0u8);
     let mut i = 0;
+    // four bytes per iteration: the fuel rule charges one per iteration (ABI 11.1)
+    while i + 4 <= n {
+        let w = r32(buf + i);
+        let mut k = 0u32;
+        macro_rules! step {
+            () => {
+                let v = (w >> (8 * k)) as u8;
+                let x = (i.wrapping_add(k)) as u8;
+                a = a.wrapping_add(v);
+                b ^= v;
+                c = c.wrapping_add(x ^ v);
+                d ^= x.wrapping_add(v);
+                k += 1;
+            };
+        }
+        step!();
+        step!();
+        step!();
+        step!();
+        let _ = k;
+        i += 4;
+    }
     while i < n {
         let v = r8(buf + i);
         a = a.wrapping_add(v);

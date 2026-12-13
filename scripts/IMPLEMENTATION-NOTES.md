@@ -6,11 +6,11 @@
 - `ld-wrap.sh` is the linker wrapper of the wind_meteors module (drops `--stack-first`, `--allow-undefined`
   and the `__heap_base`/`__data_end` exports; adds `--no-stack-first` when the linker lists it).
 - Link options: data base 589824, table base 432, stack 4096, `--import-memory --import-table`.
-- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (29255 bytes).
+- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (see the 4.0 sections for the current size).
 - `target-cpu=mvp` plus sign-ext and bulk-memory. No saturating float conversion is left in the module
   (`trunc64` in `math.rs` truncates a double by its bits).
-- All 21 slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
-- Imports: the eleven of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
+- All slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
+- Imports: the 13 of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
   SCRIPT_VALUE with the sizes of the entry's `publishes` (12, 16, 16, 20, 16).
 - No statics but the four data words and constants (the strings, the table anchor, the maths tables).
 - Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
@@ -20,7 +20,7 @@
   includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
   `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
 - A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
-- `tools/replay.js` replays the four recordings of `tests/replay/scripts/` against the module with node
+- `tools/replay.js` (LEGACY, scripts 3.0 only; see review round 3) replayed the four recordings of `tests/replay/scripts/` against the module with node
   (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
   does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
   unit's model and checks that the posed `offset` of each piece equals the piece-offset rule, and prints
@@ -110,3 +110,22 @@ Points the spec left unclear and later settled, or that I resolved by reading it
 - Verdict (review round 2 submission, req1, module 30913 bytes): `equal` on all nine recordings (console-iwin included).
 - build.sh: scripts exit 0, last line `metered /tmp/tmp.DFmkfP/raw.wasm: 30089 -> 30913 bytes`; units exit 0, last line
   `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
+
+## Review round 3 (4.0, last round)
+1. Units pin gap: true and not fixable here. `units/` is at kit v202 and its source has no `LoadUnitTypes` export and no
+   `scripts.LoadScript` / `files` imports that the v205 entry lists; the spec (`specs/units.md`) cannot change this session and
+   the only change allowed in units is the two scripts calls. Composed with scripts 4.0 as it stands, nothing would call
+   `LoadScript`, so `UnitDef.data` would not hold scripts' own layout. A later units update must add the load loop (ABI 18.7).
+2. Fixed: `file_checksum` now takes four bytes per loop iteration (an unrolled step, unaligned `r32`), a quarter of the fuel
+   (about 0.33M for console-iwin's 1.31M bytes); the tail is byte by byte. The result is the same word (section 5 rule).
+3. Answered, not changed: the 64-entry `par_table` lives on the 4 KB stack (256 bytes); a table for 512 pieces would be 2 KB
+   of the stack, and a `SimAlloc` scratch would add an import the entry does not list (ABI 9.1). Larger models cost only
+   fuel (the scan), never a wrong result; the recordings top out at 19 pieces.
+4. Answered: `tools/replay.js` is the 3.0 local replayer and is not updated; the gate replayer (spec §2, replay-format "A module's
+   own load") runs `LoadScript`, so local replay is not used for 4.0. The stale statements in "What was built" are corrected
+   (slot/import counts, the replayer marked legacy; current sizes are in the 4.0 sections).
+5. Fixed: `tptr` removed (the table readers read the address words directly). The spec's double statement of the restore rule
+   (specs/scripts.md line 499) is spec text and stays; the code follows the ancestor form.
+- Verdict (review round 3 submission, req1, module 31090 bytes, kit interfaces-v206): `equal` on all nine recordings.
+- build.sh: scripts exit 0, last line `metered /tmp/tmp.oOPDIn/raw.wasm: 30250 -> 31090 bytes`; units exit 0, last line
+  `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes` (units not gated).
