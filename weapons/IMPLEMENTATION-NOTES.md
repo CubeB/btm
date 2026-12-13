@@ -284,3 +284,10 @@ Verdicts: req13 `differs` (console-features at `DamageTable#1.entries.length`; t
 Open: Q-J (the cache install seen as no change). The module's last submission (req14 code) is 87559 bytes of 87800.
 `build.sh`: exit status 0; last line `metered /tmp/tmp.ElhPmM/raw.wasm: 93064 -> 92907 bytes`.
 Unclear: Q-J.
+
+## Final session (Q-J closed)
+Q-J was a defect of the host's replayer (debris cache pre-installed from the recording header); fixed in the gate. Module unchanged.
+Verdict req1 (kit interfaces-v206, reference-traces-v106): `equal` on all 10 recordings, including console-features.
+Earlier verdicts: tick slots equal; load recordings differed only at Q-I (SimAlloc attribution) and Q-J, both host defects.
+Module size 87,559 bytes (budget 87,800). build.sh: exit status 0, last line `metered /tmp/tmp.CbNfAE/raw.wasm: 93064 -> 92907 bytes`.
+Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.

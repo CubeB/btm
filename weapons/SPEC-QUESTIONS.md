@@ -16,7 +16,8 @@ what the recordings and the in-game runs agree with; read literally the text has
 ## Q-I: closed
 The `services.SimAlloc 280` after the first `files` call was a defect of the host's replayer (file-layer allocations were attributed to the module); fixed in the gate. The module is unchanged for it.
 
-## Q-J: `console-features`, `InitExplosions`: `cache debris`, `no change` (expected `d cache 100000 0`, `d block 0 100000 null`)
+## Q-J: closed (defect of the host's replayer, fixed in the gate; module unchanged)
+Original report: `console-features`, `InitExplosions`: `cache debris`, `no change` (expected `d cache 100000 0`, `d block 0 100000 null`)
 Verdict req14 (and req15 with `handle` also set): everything before it is equal (the 198 weapon records, the damage tables, and
 `InitExplosions`'s draws and writes up to its `SimAllocTagged "CMemoryCache CCH" 100000`); then call 2 differs at `cache debris`, our
 side `no change`. The module does what spec section 4 says: `SimAllocTagged` 100000, `cap` 100000, `base` and `cur` the arena's block
