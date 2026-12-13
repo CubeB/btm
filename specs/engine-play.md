@@ -219,9 +219,11 @@ the table's rows marked *engine*.
 - *Game type 3.* For each active slot, in order, whose `type` is 1 or 2: two `RandomInt` draws are made (the generator, not
   a stream), `RandomInt(baseX - 160) + 80` for x and `RandomInt(baseY - 160) + 80` for z, both before the slot is
   tested for being a watching slot (which skips it); then the slot's start position, when the mission has
-  one, replaces the draw; the first human slot (the slot of type 1) gives the camera its position; the commander is made; the slot is marked
+  one, replaces the draw; every slot of type 1 that is not skipped sets, in turn, the position the camera will take, so the last such slot gives
+  it; the commander is made; the slot is marked
   started, and its two storage bonuses are the host slot's `energy * 100` and `metal * 100`, each at least 200. No
-  shuffle is made.
+  shuffle is made. After the slots, the camera is put at that position less half the view's width and height, or, when the
+  local player's record is a watcher's, at half the view's width and height, with bits 0 and 1 of `mapFlags` cleared.
 - *The commander of a start.* The slot's side and color are taken from the options, `started` is set, `energyStorageBonus`
   and `metalStorageBonus` are the options' energy and metal each at least 200, and `units.CreateUnit` makes the unit of the
   slot's side's commander type at the start position, as a built unit with full health. The camera is put on the unit when
@@ -230,11 +232,40 @@ the table's rows marked *engine*.
   skipped when its type is unknown; its player number, less one, must name a slot that is active, of type 1, 2 or 3 and whose
   index is not 10, or the load ends with the fatal error `Player number <n> invalid for unit <name>`. For each unit made: its
   position is snapped to the unit type's footprint (`map.SnapWorldPosToFootprint`) and written back to the mission
-  (`mission.SetMissionUnitPosition`); `units.CreateUnit` makes it as a built unit with full health; its flags are the mission's
-  (the file's flag bits shifted left by 8, the low 7 cleared); its health is the type's maximum health times the mission's
-  percentage, divided by 100; its heading is the mission's. After every unit is made, the units that have an initial mission
-  run it, in unit order. When the mission lists no unit, `players.DeactivateConditions` is called with the mission's
+  (`mission.SetMissionUnitPosition`); `units.CreateUnit` makes it as a built unit with full health; its flags are what `units.CreateUnit` gave it, with bit 15
+  cleared and the mission's flag bits ORed in (the file's value with its low 7 bits cleared, shifted left by 8); its health is the type's maximum health times the mission's
+  percentage, divided by 100; its heading is the mission's. After every unit is made, each unit that was made and has an initial mission text runs it, in the mission's order (below). When the mission lists no unit, `players.DeactivateConditions` is called with the mission's
   conditions.
+
+**Initial missions** (row 16). One pair of numbers, the *carry*, starts at 0 and 0 for the whole pass. For a unit's text the
+numbers *cx* and *cz* start at the carry, or at 0 and 0 when the quirk flag `units.initial-order-missing-field-zero`
+(`interfaces/quirks.h`) is on. The text is read item by item: blanks are skipped, an item runs to the next comma, and a comma
+after it is skipped. The first letter of an item, case ignored, picks what it does; numbers are read as C's `scanf` reads
+them (`%d` an integer, `%f` a float), and a number the item lacks keeps its default. A position is *cx* x 65536 for x, 0 for y
+and *cz* x 65536 for z, each product truncated to an integer. Every order an item makes is `ORDERS_ADD`
+(`interfaces/orders.h`) for the unit, with `queue` 1, published from the units subsystem, and its `type`, `target`, position
+and two `params` as the item says; the order types named below are `orders.MissionTypeFromName` of the name, and those
+given by a number are `orders.GetOrderType` of that number as mode, the unit, the target and the position:
+
+| Letter | Reads | Does |
+| --- | --- | --- |
+| `O` | the move state and the fire state (two integers, defaulting to the unit's current ones, bits 18 to 19 and 20 to 21 of its flags) | sets those two fields of the unit's flags to the low 2 bits of each; no order |
+| `M` | *cx*, *cz* | order of mode 2 at the position; processed |
+| `U` | *cx*, *cz* | order of mode 5 at the position; processed |
+| `G` | a name (letters, digits, `_` and `.`) | when `units.FindMissionUnit` finds a unit of that name among the mission's units, an order of mode 7 against it; processed |
+| `P` | *cx*, *cz* and a number of seconds (default 0) | order of mode 9 at the position, `params[0]` the seconds times 30 truncated; processed and selectable |
+| `A` | two numbers | when both are read, *cx*, *cz*: order of mode 3 at the position, processed and selectable. Otherwise a name is read, and when `units.FindUnitTypeId` finds a type of it, the order `ATTACKUTYPE` with `params[0]` the type's id, processed |
+| `B` followed by `w` | a count (default 1) | order `BUILDWEAPON`, `params[1]` the count; not processed |
+| `B` | a name, a count (default 1), *cx*, *cz* | when the name is a unit type with id *id*: for a unit that moves, order `MOBILEBUILD` at the position with `params` (*id*, count); otherwise order `BUILDINGBUILD` with no position and the same `params`; processed |
+| `Wa` | an optional name | order `WAITFORATTACK` against the mission's unit of that name, or against the unit itself when none is named or found; processed |
+| `W` | seconds (default 0) and an integer (default 0) | order `WAIT`, `params` the seconds times 30 truncated and the integer; processed |
+| `D` | nothing | order `SELFDESTRUCTFG`, `params` (1, 0); processed and selectable |
+| `S` | nothing | order `MAKESELECTABLE`; processed and selectable |
+| `I` | a name | when a mission unit of that name is found, `UNITS_ATTACH_TO_PIECE` published from the engine, the unit attached to it at piece -1 with 0 |
+
+*cx* and *cz* are read by `M`, `U`, `P`, `A` (position form) and `B`, each overwriting them; at the end of the text the carry becomes
+their values. When any item was processed, bit 5 of the unit's flags is cleared, and, unless an item was selectable, an order
+`MAKESELECTABLE` (`params` 0, 0) is published last.
 
 **The load slots no module runs.** Four slots of the module interfaces stay in the engine, the `engine load` class of
 `docs/replay-format.md`. The core runs them where the table puts them:
@@ -403,9 +434,9 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   table except for kind 1, which reaches the module when its unit's owner is the viewed player, whether or not the unit is
   alive. An event of more than six arguments is two records, the second with bit 15 of `flags`.
 - **`radar`.** The snapshots of the radar events, in the order of those events. A mapped snapshot (kind 35) is 12 bytes and one
-  byte for each cell of half the map's width by half its height (`docs/sim-events.md`, `SIM_EVENT_RADAR_MAPPED`). It is
-  made at the load, and again in a tick when the players phase finds the map changed after a sight recalculation; in the stored
-  runs it appears in frame *F* + 1 only.
+  byte for each cell of half the map's width by half its height (`docs/sim-events.md`, `SIM_EVENT_RADAR_MAPPED`). It is made
+  at the load, and again, while the map-changed flag is set, in the viewed player's update of the players phase (every 30
+  ticks) and after each sight recalculation.
 - **`poses`.** At the end of each tick every unit slot whose type is not 0 and that has a pose state is compared with the
   baseline of the previous scan: a pose is listed for (tick, slot) when `bank`, `heading` or `pitch` (signed 16 bits)
   differs, or the unit's kept picture is no longer kept; a unit that had no baseline, or whose unit id changed, compares
@@ -616,7 +647,7 @@ session at once.
 
 **Scrolling.** The module owns the camera. With the frame cadence above one pass is one clock unit, so the module takes the
 frame time of an edge or arrow scroll as 1 and scrolls `scrollSpeed` pixels in a pass (at most 128), where `scrollSpeed` is the
-module's own option (default 32, `specs/presentation-battle.md`); the core neither stores nor passes it. `PresentationFrameInput` gives it no other time.
+module's own option (default 32, `specs/presentation-interface.md`); the core neither stores nor passes it. `PresentationFrameInput` gives it no other time.
 
 **Seeds.** The main stream is seeded once, at program start, with the host's wall-clock seconds. At each match load the
 generator of `RandomInt` is seeded with the sum of the two 32-bit halves of the host's high-resolution counter, and the
@@ -636,7 +667,7 @@ with `host_window_open` (a title, 640, 480, not fullscreen) and the display with
 palette), loads the modules, calls the presentation module's `Load` with the record of 4.7 (`map` empty, `difficulty` 0, `side`
 0, `interfaceType` and `debugKeys` from the settings), and runs the loop above from frame 1, which is a menu frame, until the
 module returns 1 from `Frame` or a quit ends the loop. The session exits with status 0. Everything a match needs comes from
-the module's `StartMatch` (4.7); there is no scenario, so the setup log is written to the log file only when the host asks for one.
+the module's `StartMatch` (4.7).
 
 **Left to the host:** the display's presentation and the wait for the monitor, the music and the CD audio (no call of the
 interface), the intro movie, the single-instance check, the network lobby, the saved games and the screenshot and movie
@@ -650,8 +681,9 @@ the module made them, and handed over before the frame is presented:
 
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen`,
-  locks the display's frame with `host_frame_lock`, writes the target's pixels to it, unlocks it, sets the display palette
-  (`host_palette_set` or `host_palette_apply`, at the frame's palette) and calls `host_frame_present` with 1. The pointer
+  sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
+  locks the back frame (`host_frame_lock` with `HOST_FRAME_BACK`), writes the target's pixels to it, unlocks it, and calls
+  `host_frame_present` with 1, which swaps it with the frame on the screen. The pointer
   is the module's: it draws it as an item (the frame's `cursor` line), and the host's own pointer is hidden over the window.
 - **The sound.** Each request of the module's `SoundCalls` (`Play`, `PlayFile`, `StopAll`, `StopStream` and the plain-path
   requests) reaches the host as the log-level request of `specs/host-display.md`, section 4.8, "The requests": its kind, its
