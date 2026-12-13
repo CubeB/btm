@@ -414,12 +414,8 @@ fn index_frame_body(
     if pixel_count > budget.limits.max_expanded_pixels {
         return Err(GafError::ExpandedPixelsExceed);
     }
-    if compressed != 0 && compressed != 1 {
-        return Err(GafError::BadCompression {
-            offset,
-            value: compressed,
-        });
-    }
+    // Any nonzero `compressed` byte means a compressed frame: retail only tests it
+    // against zero, and the files gate's fixture holds a frame with 2.
     if subframe_count != 0 {
         let count = usize::from(subframe_count);
         let bytes_needed = count * 4;

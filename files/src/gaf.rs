@@ -93,10 +93,6 @@ pub enum GafError {
     FrameTooLarge {
         offset: u32,
     },
-    BadCompression {
-        offset: u32,
-        value: u8,
-    },
     SubframeTableTruncated {
         offset: u32,
     },
@@ -214,9 +210,6 @@ impl fmt::Display for GafError {
                 write!(f, "frame 0x{offset:x} data pointer is outside file")
             }
             GafError::FrameTooLarge { offset } => write!(f, "frame 0x{offset:x} is too large"),
-            GafError::BadCompression { offset, value } => {
-                write!(f, "frame 0x{offset:x} has compression {value}")
-            }
             GafError::SubframeTableTruncated { offset } => {
                 write!(f, "frame 0x{offset:x} subframe table is truncated")
             }
