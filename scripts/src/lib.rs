@@ -19,6 +19,14 @@ extern "C" {
     fn is_unit_visible(player: u32, unit: u32) -> i32;
 }
 
+#[link(wasm_import_module = "files")]
+extern "C" {
+    #[link_name = "LengthByName"]
+    fn length_by_name(name: u32) -> i32;
+    #[link_name = "ReadAt"]
+    fn read_at(name: u32, buf: u32, offset: i32, size: i32) -> u32;
+}
+
 #[link(wasm_import_module = "services")]
 extern "C" {
     #[link_name = "SimAlloc"]
@@ -33,8 +41,8 @@ extern "C" {
     fn record_sim_event(kind: u32, flags: u32, args: *const u32, count: u32);
     #[link_name = "RandomInt"]
     fn random_int(n: i32) -> i32;
-    #[link_name = "GetCobChecksum"]
-    fn get_cob_checksum(data: u32) -> i32;
+    #[link_name = "LoadAlloc"]
+    fn load_alloc(size: u32) -> u32;
     #[link_name = "Emit"]
     fn emit(effect: *const u32, size: i32);
 }
@@ -94,10 +102,6 @@ fn blk() -> u32 {
 #[inline(always)]
 fn game() -> u32 {
     unsafe { read_volatile(addr_of!(g_game)) }
-}
-#[inline(always)]
-fn globals() -> u32 {
-    unsafe { read_volatile(addr_of!(g_simGlobals)) }
 }
 /// A `Ref` stored at `a`, as an address (0 for null).
 #[inline(always)]
@@ -189,7 +193,6 @@ const FEATURE_SIZE: u32 = 256;
 const F_OBJECT: u32 = 152;
 const LOAD_DATA: u32 = 0x1010_0000;
 const G_SEA_LEVEL: u32 = 82559;
-const G_RANDOM_SEED: u32 = 48172;
 // CobScript
 const S_TABLE: u32 = 8;
 const S_CHECKSUM: u32 = 12;
@@ -240,6 +243,7 @@ const MP_SIBLING: u32 = 42;
 const MP_CHILD: u32 = 46;
 const MP_PARENT: u32 = 50;
 const F_VISIBLE: u16 = 1;
+const UD_DATA: u32 = 398;
 const F_COLORED: u16 = 2;
 const F_CACHED: u16 = 2;
 const F_SHADED: u16 = 4;
@@ -635,19 +639,7 @@ fn wake(sc: u32, i: u32) {
 }
 
 fn draw(range: i32) -> i32 {
-    if range < 2 {
-        return 0;
-    }
-    let sa = globals() + G_RANDOM_SEED;
-    let seed = r32(sa);
-    let q = seed / 127773;
-    let corr = (q << 31).wrapping_sub(q);
-    let mut s = seed.wrapping_mul(16807).wrapping_sub(corr);
-    if (s as i32) <= 0 {
-        s = s.wrapping_add(2147483647);
-    }
-    w32(sa, s);
-    (s % range as u32) as i32
+    unsafe { random_int(range) }
 }
 
 fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
@@ -1678,14 +1670,11 @@ pub extern "C" fn FreeObjectState(state: u32) {
 fn table_anchor() {}
 // ABI 9.1: a module that uses no function pointer would have no table import; this one keeps it.
 static ANCHOR: [fn(); 1] = [table_anchor];
-// The entry lists `services.RandomInt`; a pointer to it, never called, keeps the import.
-static KEEP_RANDOM: unsafe extern "C" fn(i32) -> i32 = random_int;
 
 #[no_mangle]
 pub extern "C" fn UpdateObjectState(view: u32) {
     // ABI 9.1: a module that uses no function pointer would have no table import; this one keeps it.
     let _ = unsafe { read_volatile(&ANCHOR[0]) };
-    let _ = unsafe { read_volatile(&KEEP_RANDOM) };
     let mut tc = TrigCache::new();
     update_state(view, &mut tc);
 }
@@ -1714,13 +1703,14 @@ pub extern "C" fn NewUnitScript(unit: u32) {
 }
 
 #[no_mangle]
-pub extern "C" fn SetCob(script: u32, data: u32) {
+pub extern "C" fn SetCob(script: u32, ty: u32) {
+    let data = r32(ty + UD_DATA);
     let old = r32(script + S_TABLE);
     w32(script + S_TABLE, data);
     if data == 0 {
         return;
     }
-    wi(script + S_CHECKSUM, unsafe { get_cob_checksum(data) });
+    wi(script + S_CHECKSUM, ri(data + 12));
     let psize = (t_pieces(data) as u32).wrapping_mul(P_SIZE);
     let p = unsafe { sim_realloc(rf(script + S_PIECES), psize) };
     w32(script + S_PIECES, off(p));
@@ -1740,7 +1730,8 @@ pub extern "C" fn SetCob(script: u32, data: u32) {
 }
 
 #[no_mangle]
-pub extern "C" fn CreatePlayerObjectState(model: u32, data: u32, owner: u32) -> u32 {
+pub extern "C" fn CreatePlayerObjectState(model: u32, ty: u32, owner: u32) -> u32 {
+    let data = r32(ty + UD_DATA);
     let state = create_object_state(model);
     w32(state + M_OWNER, off(owner));
     let n = ri(state + M_COUNT);
@@ -1844,4 +1835,62 @@ pub extern "C" fn DeleteScript(script: u32) {
         unsafe { sim_free(s) };
     }
     unsafe { sim_free(script) };
+}
+
+/// The checksum of a script file (section 5).
+fn file_checksum(buf: u32, n: u32) -> u32 {
+    let (mut a, mut b, mut c, mut d) = (0u8, 0u8, 0u8, 0u8);
+    let mut i = 0;
+    while i < n {
+        let v = r8(buf + i);
+        a = a.wrapping_add(v);
+        b ^= v;
+        c = c.wrapping_add((i as u8) ^ v);
+        d ^= (i as u8).wrapping_add(v);
+        i += 1;
+    }
+    ((d as u32) << 24) | ((c as u32) << 16) | ((b as u32) << 8) | a as u32
+}
+
+#[no_mangle]
+pub extern "C" fn LoadScript(ty: u32, name: u32) -> i32 {
+    let size = unsafe { length_by_name(name) };
+    if size <= 0 {
+        w32(ty + UD_DATA, 0);
+        return 0;
+    }
+    let buf = unsafe { load_alloc(size as u32) };
+    if buf == 0 || unsafe { read_at(name, buf, 0, size) } == 0 {
+        w32(ty + UD_DATA, 0);
+        return 0;
+    }
+    let n = size as u32;
+    let t = unsafe { load_alloc(48) };
+    let count = r32(buf + 4);
+    let pieces = r32(buf + 8);
+    w32(t, r32(buf));
+    w32(t + 4, count);
+    w32(t + 8, pieces);
+    w32(t + 12, file_checksum(buf, n));
+    w32(t + 16, r32(buf + 16));
+    w32(t + 20, 0);
+    w32(t + 24, buf + r32(buf + 24));
+    // the name tables hold offsets of the file: make them addresses
+    let names = buf + r32(buf + 28);
+    let mut i = 0;
+    while i < count {
+        w32(names + 4 * i, buf + r32(names + 4 * i));
+        i += 1;
+    }
+    w32(t + 28, names);
+    let pnames = buf + r32(buf + 32);
+    i = 0;
+    while i < pieces {
+        w32(pnames + 4 * i, buf + r32(pnames + 4 * i));
+        i += 1;
+    }
+    w32(t + 32, pnames);
+    w32(t + 36, buf + r32(buf + 36));
+    w32(ty + UD_DATA, t);
+    1
 }
