@@ -890,5 +890,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v204` and `reference-traces-v105`. Interfaces `presentation` 1.14, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v205` and `reference-traces-v106`. Interfaces `presentation` 1.14, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.7, `sim_events` 1.0 and `host` 3.2.
