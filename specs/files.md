@@ -80,7 +80,11 @@ The gate fixes the TDF grammar (comments, braces, separators, trimming, what can
 
 The gate's calls reach a parser through `Load`: the file's bytes are what the parser reads, and a missing or empty file is
 `null` (`docs/files-gate.md`, "Running a loader"). Where the game stops with an error on a file it can't parse, the
-loader writes the `fatal` line the gate describes.
+loader writes the `fatal` line the gate describes. A COB, GAF or 3DO file that the crate's reading refuses (a check the
+game does not make: a count or an offset that runs outside the file, or another case that `docs/files-gate.md`, "Malformed
+COB, GAF and 3DO files", leaves uncalled) has no value to compare, and no vector depends on it: the crate's loader writes
+the `fatal` line for that call, the line the gate defines for a stop, and a loader that answers otherwise is not judged on
+it.
 
 The files gate judges these readings and no other: a format it doesn't name has no vector here.
 

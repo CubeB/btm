@@ -69,3 +69,17 @@ Question: what is the layer's file name (the value of `x`), and what does the di
 Interface spec 4.3.9 (and the layout paragraph, line 859): a label that code adds to a layer is laid out by the next full draw, which makes its flash level 0 (so its glyphs are `sprite`, never `sprite_lit`). The frontend spec's 4.F.9 (step 7, and "The message box (shared)") makes the message box's labels "centred, `sprite_lit` row 15" and adds them with `colorf` 15 and then runs a full draw of the layer ("the layer is fully drawn again at the new size and position", step 7). By the interface spec's rule that full draw would lay the labels out and set them to 0.
 
 The module follows the interface spec (the labels are laid out by step 7's full draw: `sprite`). No stored frame holds a message box, so nothing shows which is right. Question: is a message box's text drawn with `sprite` (flash 0) or `sprite_lit` row 15?
+
+# Spec questions of the files port (second session)
+
+## L-Q1. The crate needs Rust 1.88 and the VM has 1.87.0; there is no `rustfmt` or `clippy` here
+
+**Evidence.** `rust-toolchain.toml` names 1.99.1, which cannot be fetched here (`rustc 1.87.0`, no `rustup`, and no `rustfmt` or `cargo-clippy`; only crates.io is reachable). With 1.87.0, `cargo check -p btm-files` stops with `E0658: use of unstable library feature slice_as_chunks` at `files/src/cob.rs:546` and twice in `files/src/three_do.rs` (`slice::as_chunks` is stable from 1.88). Nothing else of the crate or of the new code needs more than 1.87.
+
+**What I did.** I left the three calls as they are (the instruction was to ask, not to work around), built and tested a scratch copy of the tree with only those calls replaced by `chunks_exact`, and wrote down in `IMPLEMENTATION-NOTES.md` what ran there and what did not (`cargo fmt --all --check` and `cargo clippy ... -D warnings` could not run at all).
+
+**What would settle it.** Either confirm that the host builds with 1.99.1 (then nothing changes), or allow replacing the three `as_chunks` calls by `chunks_exact`, which gives the same values and builds on both toolchains. The host should run `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` on the branch, since I could not.
+
+## L-Q2. What a COB, GAF or 3DO file that cannot be read gives
+
+**Evidence.** `docs/files-gate.md` ("Malformed COB, GAF and 3DO files") says the game reads outside the file there and no vector calls one, and "Where 3.1c stops the game with an error message" names only a chunk that cannot be unpacked and a TDF file that cannot be parsed. The loader writes the `fatal` line for a COB, GAF or 3DO that its reader refuses (a table past the end, a limit of `GafLimits`), since there is no value to write. If the reference's loader answers `null` there, the two differ on files that no vector holds. No vector is affected.
