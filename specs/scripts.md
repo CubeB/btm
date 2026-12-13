@@ -106,7 +106,7 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
 | `files.LengthByName` | `[linear] -> int` | the size of the file `LoadScript` reads |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading that file into the buffer `LoadScript` allocates |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the five sim events of the effect command |
-| `services.RandomInt` | `[int] -> int` | listed by the entry; no recording calls it, and the module makes every draw of section 5 from `rng.seed` itself, a range below 2 included, so the draw never calls it; how the module keeps the listed import in its import section is its own affair |
+| `services.RandomInt` | `[int] -> int` | every draw of `RANDOM` (section 5): the recordings show it as `i services.RandomInt 66 = N`, the draw over the range that follows from `RANDOM`'s arguments, and the call leaves `rng.seed` as section 5 says |
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
@@ -175,7 +175,7 @@ BUBBLES, and four for WHITE_SMOKE and BLACK_SMOKE.
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
 scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
-the engine into those events before delivery, as the reference's seam translates them. The kit
+the engine into those events before delivery. The kit
 defines no payload mapping for that translation, so this spec cannot state it; that is a kit gap,
 filed with the others.
 
@@ -193,7 +193,7 @@ starts with the interface's event header, whose `kind` the effect's kind is, and
 | ATTACH_TO_PIECE, to units | 357 | `UnitsAttachToPiece`, 20 bytes | the unit; the target, 0 to detach; the target's piece, -1 when none; the mode |
 | SCRIPT_VALUE, to units | 386 | `UnitsScriptValue`, 16 bytes | the unit; the value's number; the value |
 
-A malformed effect changes nothing and does not trap (ozgb/btm#25). For each kind, the fields that
+A malformed effect changes nothing and does not trap. For each kind, the fields that
 must be valid are: SET_YARD, a unit offset that is a unit; AIM_DONE, a callback that is not 0;
 EXPLODE_PIECE, a unit offset that is a unit and a piece below the model's piece count; ATTACH_TO_PIECE,
 a unit offset that is a unit, and, when the target is not 0, a target offset that is a unit; and
@@ -292,7 +292,7 @@ its bytes; a `Ref` inside it is copied as the offset it is.
 - `Object3do`: `vertexCount`, `box_x`, `box_y`, `box_z`, `vertices`, `sibling`, `child`, `name`.
 - `Game.players[Game.playerIndex]` is passed to `los_radar.IsUnitVisibleToPlayer` as an address; the
   module does not read the player record itself.
-- The random stream `rng.seed` (`g_randomSeed`): read and written as section 5 says.
+- The random stream `rng.seed` (`g_randomSeed`): advanced by `services.RandomInt` as section 5 says.
 
 ### Bits of the unit's words
 
@@ -495,7 +495,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins, whatever order the pass takes the records in. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
+is restored only when its `modified` is 0. Equivalently, a piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are the records on the path from the root through `child` and `sibling` to it, which is what its `parent` links give. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -536,10 +536,12 @@ after the pieces are added and before the links are rebuilt, the records are reo
 *i* holds the object whose name matches, ignoring case, the *i*-th of the `pieceCount` piece names of the script
 data that `type.data` holds: for each *i* from 0 to `pieceCount`−1, the lowest *j* from *i* to `count`−1 whose
 name matches is found, and when *i* differs from *j* the two 54-byte records are swapped; a name with no match
-moves nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`,
-`child` and `parent` become the records whose objects are its object's `sibling`, `child` and
-`parent`, and 0 when the object has none; the root becomes the record whose object is the model's
-root. The result is the state's address. The caller gives a type whose `data` is not 0.
+moves nothing for that *i*. Then the links are rebuilt from the object graph: each record's `sibling`
+and `child` become the records whose objects are its object's `sibling` and `child`, and 0 when the
+object has none; its `parent` becomes the record of the object whose `child` chain its object lies on (the
+objects of the root's chain of siblings have none, and an object's children and their siblings have it);
+the root becomes the record whose object is the model's
+root. The result is the state's address. The caller gives a type whose `data` is not 0; a type whose `data` is 0 is outside the contract.
 
 ### `LoadScript(type, name)`
 
@@ -558,8 +560,8 @@ file has size 0 and `-`), the write `w UnitDef#N.data` and the result.
   inside the region, and the result is 1. The file is read whole: `files.LengthByName(name)` gives its size, and one
   `files.ReadAt(name, buffer, 0, size)` reads it from its start into `buffer`, which it returns (0 when it fails, `interfaces/files.h`).
   A file can be larger than the window (the largest of `console-iwin` has 36615 bytes, the window 32768), so the buffer
-  is not the window's; a `services.SimAlloc` for it would be an import line the recording does not have.
-- A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
+  is not the window's.
+- The call reads `type.data` first (the recording's `r UnitDef#N.data`). A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
   and the new `type.data` is the one written.
 
 The call reads no other file than *name*, and makes no import line of the other sections: it makes no `services.SimAlloc`, `SimAllocTagged`, `SimRealloc`
@@ -650,7 +652,7 @@ value (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0
 | 0x10059000 (LOGICAL_XOR) | *a* is taken, then the next word, and their bitwise xor is pushed; `pc += 1`. |
 | 0x1005a000 (LOGICAL_NOT) | push 1 when *a* is 0, else 0; `pc += 1`. |
 | 0x10061000 (START) | *op1* is the child's script index and *op2* the count: the child thread starts by that index (the thread start of section 4), and when it started, the top *count* words are moved into its `stack[count-1]` down to `stack[0]` (the words taken one by one, so the first pushed becomes `stack[0]`), and its `signal` becomes the parent's; the child's `sp` stays −1, so it reads its arguments by index; `pc += 3`. When the child cannot start, nothing is taken and nothing is moved. |
-| 0x10062000 (START_WAIT) | as START, and then the parent's `waiting` becomes the child's index (a child that could not start gives −1, which nothing ever wakes), its state 0x02800000, `pc += 3`, and the parent stops this call. |
+| 0x10062000 (START_WAIT) | as START, and then the parent's `waiting` becomes the number of the child's channel (a child that could not start gives −1, which nothing ever wakes), its state 0x02800000, `pc += 3`, and the parent stops this call. |
 | 0x10063000 (SET_ARG) | *op2* words are taken and discarded; `pc += 3`. |
 | 0x10064000 (JUMP) | `pc` becomes *op1*. |
 | 0x10065000 (RETURN) | when the channel's callback is not 0, *a* is taken and AIM_DONE is published with the callback and *a*; otherwise the stack is untouched. Then state 0, `activeCount` subtracts 1, the wake rule of the thread run runs for the channel, and the channel stops this call. |
@@ -664,7 +666,7 @@ value (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0
 | any other | state 0, `activeCount` subtracts 1, and the channel stops this call; nothing is woken. |
 
 **A thread start** by index: the first channel with state 0 becomes runnable, `pc` = the entry offset
-of *index*, `sp` −1, `callback` 0, `signal` 1, `activeCount` adds 1, and the index is returned; when
+of *index*, `sp` −1, `callback` 0, `signal` 1, `activeCount` adds 1, and the number of that channel (0 to 7) is returned; when
 *index* is below 0 or not below the script data's `count`, or no channel is free, nothing starts and
 −1 is returned.
 
@@ -724,8 +726,7 @@ and *v2* are the unit's position plus each of the piece's first two posed vertic
 | 0x103 | BUBBLES from *v1* to *v2*, where *v2* is *v1* with y = `Game.seaLevel << 16`, period 8, list 7 |
 | any other | nothing recorded |
 
-The module records each row through `services.RecordSimEvent` (section 2, "Events"). The reference records a publish as an engine call of its own, which the
-recordings show as a `SchedPublish <outbox> <size>` import line; a module publishes through `Emit`,
+The module records each row through `services.RecordSimEvent` (section 2, "Events"). The recordings show a publish as a `SchedPublish <outbox> <size>` import line; a module publishes through `Emit`,
 which the engine records as the same effect, so the replay compares the outbox and the size and not
 the import's name (ABI 7.2 and 9.3), and the effect's kind and fields, as the tables of section 2 give
 them, are what the receiving modules act on.
@@ -738,7 +739,9 @@ ATTACH_TO_PIECE is published with it, the target this unit, piece *a*, mode *b*.
 this unit is its carrier: when `map.CanPlaceUnitFootprint` with the address of the unit's `def` (a `block` argument: `g_blockBase` plus the offset the unit's `def` holds), the
 unit's `id` as a 16-bit value, the address of a copy of the unit's `cell` (a `Point16`, two 16-bit values) in
 the module's own memory and the flags 1 returns a value that is not 0, ATTACH_TO_PIECE is published with it,
-target 0, piece −1, mode 1. No recording reaches this operation.
+target 0, piece −1, mode 1. `units-transport`, tick 4481, shows it: the import is recorded as
+`services.ScheduleMapCanPlaceUnitFootprint UnitDef#34 1 (41,28) 1 = 1` and, its result not being 0, the publish is
+`Emit (357,Unit#1,null,-1,1)`.
 
 **The piece animation step** of an elapsed count: returns when *elapsed* is 0 or `changed` is 0;
 otherwise sets `changed` 0 and, for each piece *p* from 0 to `pieceCount`−1 whose `active` is not 0,
@@ -801,8 +804,10 @@ module does not export it.
 
 ## 5. Exactness
 
-- **The random draw** (`RANDOM`, unit value none): the draw of *range*, = *a* − *b* + 1
-  computed in 32 bits. When *range* < 2 the result is 0 and the stream is not touched. Otherwise, with
+- **The random draw** (`RANDOM`, unit value none): the module makes it with the import `services.RandomInt(range)`,
+  *range* = *a* − *b* + 1 computed in 32 bits, and pushes the result plus *b*; the call is made whatever the range,
+  and the replayer advances `rng.seed` for it (`docs/replay-format.md`, "A random draw inside an import"). What the call
+  gives is this: when *range* < 2 the result is 0 and the stream is not touched. Otherwise, with
   *seed* = `rng.seed` as an unsigned 32-bit word, *q* = *seed* / 127773 (unsigned), *correction* =
   (*q* << 31) − *q* (unsigned 32-bit, the shift keeping only *q*'s lowest bit), *seed* = *seed* ×
   16807 − *correction* (unsigned 32-bit wrap); when *seed* as a signed 32-bit value is 0 or less,
@@ -961,7 +966,7 @@ through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, 
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
 whose name matches no script and the one whose thread cannot start, the effect command (and so all five
-sim events), the drop operation, recording `StartScriptWithArgsByIndex`'s failure, and most unit values (the recordings read values 4 and 17, and the write
+sim events), recording `StartScriptWithArgsByIndex`'s failure, and most unit values (the recordings read values 4, 16 and 17, and the write
 of value 5 is recorded), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
