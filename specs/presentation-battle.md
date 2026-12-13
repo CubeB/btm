@@ -3129,10 +3129,10 @@ Nothing else writes a mark: not a squad key, another Ctrl key (Ctrl+C among them
 240 and 260 follows unit 1, the only selected one (`f` 1, 250 slots); Ctrl+C at tick 281 follows unit 1. The `scroll` records of
 ticks 212 to 330 follow from these.
 
-**Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in milliseconds, which a real host's clock gives as the milliseconds since the previous frame, and which `PresentationFrameInput` does not carry; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
+**Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in clock units of 1/30 second, which a live host gives as 1 a pass (`specs/engine-play.md`, 4.11) and which `PresentationFrameInput` does not carry; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
 open) or the current mouse event's position is on the window's edge (`x` 0, `x` 639, `y` 0, `y` 479, the left and top edges only above the panel's
 bottom, `y < 480`, `x < 640`), left (arrow or edge) before right, up before down; when the scroll
-moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no milliseconds (`dt` 0), so the product is 0 and the whole rule does
+moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no frame time (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
 ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module has no clock (Unrecorded E-U5): it takes `dt` as 0 in every frame, so it never scrolls by these.
 
@@ -4291,7 +4291,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
   reads back (E-U19).
-- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in milliseconds, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. What a real host's `dt` is (the milliseconds between two frames of its clock) cannot reach the module.
+- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in clock units of 1/30 second, which `PresentationFrameInput` does not carry (only `steps`); a test-mode frame has none (0) and the stored scenarios are matched by not scrolling. A live host calls `Frame` 30 times a second, so `dt` is 1 in a live pass, and the module owns the camera (`specs/engine-play.md`, 4.11 and Q11). How the module learns that it is in a live session is open (`specs/engine-play.md`, Q11).
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
 - **E-U8 `s1 == s2` in 4.E.8** with `y = s1` (a division by zero that ends the run, so there is no behaviour to match; no stored frame reaches it; the module takes the fraction as 0).
