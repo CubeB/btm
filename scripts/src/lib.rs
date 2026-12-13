@@ -243,10 +243,11 @@ const MP_SIBLING: u32 = 42;
 const MP_CHILD: u32 = 46;
 const MP_PARENT: u32 = 50;
 const F_VISIBLE: u16 = 1;
-const UD_DATA: u32 = 398;
 const F_COLORED: u16 = 2;
 const F_CACHED: u16 = 2;
 const F_SHADED: u16 = 4;
+// UnitDef
+const UD_DATA: u32 = 398;
 // Object3do
 const O_VERTEX_COUNT: u32 = 4;
 const O_BOX: u32 = 16;
@@ -431,8 +432,6 @@ fn unit_position(unit: u32, piece: i32, tc: &mut TrigCache) -> [i32; 3] {
     ]
 }
 
-/// The pose rule of section 4: restores the pieces and applies each piece's own and its
-/// ancestors' angles and deltas.
 /// The record `m` descends from: the one whose `child` chain (the child and its siblings) holds it.
 /// The pose reads no `parent` field, as the recordings of the pose hold none.
 fn par(state: u32, n: i32, m: u32) -> u32 {
@@ -451,6 +450,8 @@ fn par(state: u32, n: i32, m: u32) -> u32 {
     0
 }
 
+/// The pose rule of section 4: restores the pieces and applies each piece's own and its
+/// ancestors' angles and deltas.
 fn pose_model(state: u32, tc: &mut TrigCache) {
     let n = ri(state + M_COUNT);
     let mut i = 0;
@@ -1876,13 +1877,14 @@ fn file_checksum(buf: u32, n: u32) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn LoadScript(ty: u32, name: u32) -> i32 {
+    let _ = r32(ty + UD_DATA);
     let size = unsafe { length_by_name(name) };
     if size <= 0 {
         w32(ty + UD_DATA, 0);
         return 0;
     }
     let buf = unsafe { load_alloc(size as u32) };
-    if buf == 0 || unsafe { read_at(name, buf, 0, size) } == 0 {
+    if unsafe { read_at(name, buf, 0, size) } == 0 {
         w32(ty + UD_DATA, 0);
         return 0;
     }

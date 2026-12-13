@@ -138,3 +138,12 @@ type's `UnitDef` address (`d`) instead of the script data address (`d.data`); th
 changed, their signatures `[block, block]` and `[linear, block, block]` are the same wasm types. Nothing else of units
 changed. `units/build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
 The units module was not submitted or gated.
+
+## scripts 4.0 review round
+- 1 (risk, `par` O(n²·depth)): not changed. The rule is as the spec defines it; the change would alter the fuel use of a module already `equal`, and the budget is provisional (spec section 8). A one-pass `parent[]` per call is the fix if the fuel budget proves too tight.
+- 2 (nit): the dead `buf == 0` test is dropped (`LoadAlloc` never returns 0).
+- 3 (nit): `LoadScript` now reads `type.data` first, as the spec's sequence. The value is unused; the compiler may drop the read, and only the write and the result are judged.
+- 4, 5 (nits): the pose comment is back on `pose_model`; `UD_DATA` is in its own UnitDef constants group.
+- Units: the review found no defect; unchanged this round (not gated).
+- Verdict req3: `equal` on all nine recordings (console-iwin included).
+- build.sh: scripts exit 0, last line `metered /tmp/tmp.DeLkmL/raw.wasm: 29779 -> 30573 bytes`; units exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
