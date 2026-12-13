@@ -51,6 +51,8 @@ mod hpi_write;
 mod test_support;
 
 #[cfg(test)]
+mod game_test;
+#[cfg(test)]
 mod hpi_bounds_test;
 #[cfg(test)]
 mod hpi_contract_test;
@@ -60,8 +62,6 @@ mod hpi_duplicates_test;
 mod hpi_limits_test;
 #[cfg(test)]
 mod hpi_write_test;
-#[cfg(test)]
-mod game_test;
 #[cfg(test)]
 mod hpi_zlib_test;
 #[cfg(test)]
@@ -81,11 +81,10 @@ mod sha256_test;
 #[cfg(test)]
 mod vfs_range_test;
 
-pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
 pub use game::{
     FindEntry, FindSource, GameFiles, LoadOutcome, MountOutcome, ReadAtOutcome, ReadOutcome,
 };
-pub use wildcard::match_wildcard;
+pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
 pub use layout::Layout;
 pub use manifest::{ManifestOptions, ManifestRecord};
 pub use overlay::{
@@ -94,6 +93,7 @@ pub use overlay::{
     ProviderInfo, RangeReader, RetailDirReader, SharedFs, SourcesView, TierChooser,
 };
 pub use resource::resource_path;
+pub use wildcard::match_wildcard;
 
 /// Errors of the namespace and the archive reader.
 ///

@@ -24,11 +24,11 @@ pub fn match_wildcard(text: &[u8], pattern: &[u8]) -> bool {
                 Some(b'*') if c == b'*' => add_closure(&mut next, pattern, p + 1),
                 Some(b'*') => add_closure(&mut next, pattern, p),
                 Some(b'?') => add_closure(&mut next, pattern, p + 1),
-                Some(&q) => {
-                    if q.eq_ignore_ascii_case(&c) {
+                Some(&q)
+                    if q.eq_ignore_ascii_case(&c) => {
                         add_closure(&mut next, pattern, p + 1);
                     }
-                }
+                Some(_) => {}
             }
         }
         positions = next;

@@ -56,7 +56,11 @@ fn the_mount_sequence_takes_the_groups_in_order_and_skips_what_it_must() {
         "e_x.hpi",
     ];
     assert_eq!(mounted, want);
-    assert_eq!(files.mount().mounted, mounted, "a second mount adds nothing");
+    assert_eq!(
+        files.mount().mounted,
+        mounted,
+        "a second mount adds nothing"
+    );
 }
 
 #[test]
@@ -118,11 +122,26 @@ fn the_disk_comes_first_then_an_earlier_archive() {
     write_file(dir.join("b.hpi"), archive(&b, true));
     let mut files = GameFiles::new(dir.path());
     files.mount();
-    assert_eq!(files.load(b"units\\arm.fbi"), LoadOutcome::Data(b"disk".to_vec()));
-    assert_eq!(files.load(b"UNITS\\ARM.FBI"), LoadOutcome::Data(b"disk".to_vec()));
-    assert_eq!(files.load(b"units/arm.fbi"), LoadOutcome::Data(b"disk".to_vec()));
-    assert_eq!(files.load(b"units\\core.fbi"), LoadOutcome::Data(b"core a".to_vec()));
-    assert_eq!(files.load(b"Units\\Only_B.fbi"), LoadOutcome::Data(b"ob".to_vec()));
+    assert_eq!(
+        files.load(b"units\\arm.fbi"),
+        LoadOutcome::Data(b"disk".to_vec())
+    );
+    assert_eq!(
+        files.load(b"UNITS\\ARM.FBI"),
+        LoadOutcome::Data(b"disk".to_vec())
+    );
+    assert_eq!(
+        files.load(b"units/arm.fbi"),
+        LoadOutcome::Data(b"disk".to_vec())
+    );
+    assert_eq!(
+        files.load(b"units\\core.fbi"),
+        LoadOutcome::Data(b"core a".to_vec())
+    );
+    assert_eq!(
+        files.load(b"Units\\Only_B.fbi"),
+        LoadOutcome::Data(b"ob".to_vec())
+    );
     // An archive path is split at `\` only, and a disk name takes both.
     assert_eq!(files.load(b"units/core.fbi"), LoadOutcome::Nothing);
     assert_eq!(files.load(b"units"), LoadOutcome::Nothing);
@@ -150,9 +169,15 @@ fn a_listing_leaves_out_the_hidden_files_and_keeps_the_directories() {
     assert_eq!(all[3].attributes, 1);
     assert_eq!(all[3].size, 6);
     // The disk alone, and one archive at a time.
-    assert_eq!(names(&files.find(b"units\\*", -1, 0)), [".", "..", "arm.fbi"]);
+    assert_eq!(
+        names(&files.find(b"units\\*", -1, 0)),
+        [".", "..", "arm.fbi"]
+    );
     assert_eq!(names(&files.find(b"units\\*", 1, 0)), ["new.fbi"]);
-    assert_eq!(names(&files.find(b"units\\*", 0, 1)), ["core.fbi", "new.fbi"]);
+    assert_eq!(
+        names(&files.find(b"units\\*", 0, 1)),
+        ["core.fbi", "new.fbi"]
+    );
     assert!(files.find(b"units\\*", 2, 1).is_empty());
     // A directory is never hidden.
     let root = files.find(b"*", -1, 1);
@@ -191,7 +216,10 @@ fn a_tree_goes_depth_first_in_the_order_of_a_search() {
 fn handles_count_successful_opens_and_seek_by_the_rules_of_each_kind() {
     let dir = TempDir::new();
     write_file(dir.join("loose.bin"), "0123456789");
-    write_file(dir.join("a.hpi"), archive(&[("big.bin", "abcdefghij")], true));
+    write_file(
+        dir.join("a.hpi"),
+        archive(&[("big.bin", "abcdefghij")], true),
+    );
     let mut files = GameFiles::new(dir.path());
     files.mount();
     assert_eq!(files.open(b"nothing"), None);
@@ -237,6 +265,10 @@ fn the_loader_writes_one_line_for_each_call_and_stops_at_a_fatal_error() {
     assert_eq!(lines[0], "open\t1");
     assert_eq!(lines[1], "match\t1");
     assert_eq!(lines[2], "load\t[-1, null]");
-    assert!(lines[3].starts_with("tdf\t{\"name\": \"root\""), "{}", lines[3]);
+    assert!(
+        lines[3].starts_with("tdf\t{\"name\": \"root\""),
+        "{}",
+        lines[3]
+    );
     assert_eq!(lines[4], "fatal\tnull");
 }

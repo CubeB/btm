@@ -12,9 +12,7 @@
 use std::path::Path;
 
 use crate::digest::{hex, sha256};
-use crate::vfs::{
-    match_wildcard, FindEntry, GameFiles, LoadOutcome, ReadAtOutcome, ReadOutcome,
-};
+use crate::vfs::{match_wildcard, FindEntry, GameFiles, LoadOutcome, ReadAtOutcome, ReadOutcome};
 
 mod json;
 mod readings;
@@ -103,9 +101,7 @@ fn answer(files: &mut GameFiles, call: &[u8], args: &[&[u8]]) -> Answer {
                 .map(String::into_bytes)
                 .collect(),
         ),
-        b"open" => files
-            .open(bytes_arg(args, 0))
-            .map_or(Json::Null, Json::Int),
+        b"open" => files.open(bytes_arg(args, 0)).map_or(Json::Null, Json::Int),
         b"close" => Json::Int(files.close(int_arg(args, 0))),
         b"inarchive" => Json::Int(files.in_archive(int_arg(args, 0))),
         b"seek" => Json::Int(files.seek(int_arg(args, 0), int_arg(args, 1))),
@@ -133,11 +129,7 @@ fn answer(files: &mut GameFiles, call: &[u8], args: &[&[u8]]) -> Answer {
             LoadOutcome::Nothing => Json::List(vec![Json::Int(-1), Json::Null]),
             LoadOutcome::Fatal => return Answer::Fatal,
         },
-        b"find" => find_json(files.find(
-            bytes_arg(args, 0),
-            int_arg(args, 1),
-            int_arg(args, 2),
-        )),
+        b"find" => find_json(files.find(bytes_arg(args, 0), int_arg(args, 1), int_arg(args, 2))),
         b"count" => Json::Int(files.count(bytes_arg(args, 0), int_arg(args, 1) != 0)),
         b"list" => names_json(files.list(bytes_arg(args, 0), int_arg(args, 1) != 0)),
         b"tree" => names_json(files.tree(

@@ -74,7 +74,10 @@ mod tests {
     fn object(ys: &[i32], faces: &[&[u16]], selection: i32) -> ThreeDoObject {
         ThreeDoObject {
             selection,
-            vertices: ys.iter().map(|&y| ThreeDoVertex { x: 0, y, z: 0 }).collect(),
+            vertices: ys
+                .iter()
+                .map(|&y| ThreeDoVertex { x: 0, y, z: 0 })
+                .collect(),
             primitives: faces
                 .iter()
                 .enumerate()

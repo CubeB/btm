@@ -116,7 +116,8 @@ pub fn read_file(data: &[u8]) -> Result<CobFile, FileError> {
     let script_name_slots = table(data, "script name table", script_names, script_count, 4)?;
     let mut scripts = Vec::with_capacity(starts.len());
     for (&start_at, &name_at) in starts.iter().zip(&script_name_slots) {
-        let start = word(data, start_at).ok_or(FileError::TableOutsideFile("script start table"))?;
+        let start =
+            word(data, start_at).ok_or(FileError::TableOutsideFile("script start table"))?;
         let at = word(data, name_at).ok_or(FileError::TableOutsideFile("script name table"))?;
         scripts.push((name(data, at)?, start));
     }

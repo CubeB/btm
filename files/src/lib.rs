@@ -23,9 +23,9 @@ mod digest;
 
 pub mod cob;
 pub mod gaf;
-pub mod tdf;
-pub mod three_do;
 #[cfg(feature = "vfs")]
 pub mod loader;
+pub mod tdf;
+pub mod three_do;
 #[cfg(feature = "vfs")]
 pub mod vfs;

@@ -686,7 +686,11 @@ impl GameFiles {
 
     fn find_on_disk(&self, path: &[u8], out: &mut Vec<FindEntry>) {
         let (dir_path, pattern) = split_last(path, true);
-        let pattern = if pattern == b"*.*" { b"*".as_slice() } else { pattern };
+        let pattern = if pattern == b"*.*" {
+            b"*".as_slice()
+        } else {
+            pattern
+        };
         let dir = match dir_path {
             None => Some(self.root.clone()),
             Some(dir_path) => self.disk_path(dir_path),
