@@ -196,6 +196,14 @@ Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth
   The vector's `first`, `last`, `end` words (SimGlobals 656, 660, 664) are the block offset of the storage, +1700, +1700.
 - `src/otable.rs` is generated from the spec's table by `tools/gen_otable.py <spec> src/otable.rs`.
 - The slot reads no field and never frees the table; fuel is not judged (blocked entry).
-- Verdict: req1: `equal` on all 20 recordings, including the load recording `orders-reclaim-feature` (call 0).
+- Verdict: req2 (the first verified one; no earlier verdict file exists): `equal` on all 20 recordings, including the load recording `orders-reclaim-feature` (call 0).
 - Checked: the module imports all 55 functions of the entry (including `services.LoadAlloc`) and exports all its slots and data words.
 - Unclear: nothing new. The export order in the built file differs from the manifest list (the linker orders them); the gate accepts it.
+
+## Review answers
+
+- Export order (risk): the spec's manifest `exports` list gives the slot order for the manifest; the ABI names no order for
+  the wasm file's export section, which the toolchain's linker fixes. Exports match the entry as a set and the gate loads by name. Not changed.
+- `draw` write removed; `TABLE.len()` and `S_ORDER_TABLE_END` used.
+- Duplicate name storage (`NAMES` and `TABLE`): kept; the cost is rodata only, within the size budget. Size now 78276 bytes (before: 75026).
+- `LoadAlloc` once per text (136 calls) is kept for simplicity; load fuel is not judged.

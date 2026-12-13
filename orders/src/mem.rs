@@ -110,6 +110,7 @@ pub const DEF_SIZE: u32 = 585;
 // ---- SimGlobals ----
 pub const S_ORDER_TABLE_FIRST: u32 = 656;
 pub const S_ORDER_TABLE_LAST: u32 = 660;
+pub const S_ORDER_TABLE_END: u32 = 664;
 pub const ENTRY_SIZE: u32 = 25;
 pub const E_FLAGS: u32 = 17;
 pub const E_NAME: u32 = 21;

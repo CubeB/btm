@@ -517,7 +517,6 @@ pub fn register_all_order_types() {
             let p = a4 + ENTRY_SIZE * k as u32;
             w32(p, load_text(e.0));
             w32(p + 4, e.3);
-            w32(p + 8, 0);
             w32(p + 12, e.4);
             w8(p + 16, e.5);
             w32(p + 17, e.2);
@@ -526,7 +525,8 @@ pub fn register_all_order_types() {
         let first = off(a4);
         let s = sim();
         w32(s + S_ORDER_TABLE_FIRST, first);
-        w32(s + S_ORDER_TABLE_LAST, first + 68 * ENTRY_SIZE);
-        w32(s + S_ORDER_TABLE_LAST + 4, first + 68 * ENTRY_SIZE);
+        let end_off = crate::otable::TABLE.len() as u32 * ENTRY_SIZE;
+        w32(s + S_ORDER_TABLE_LAST, first + end_off);
+        w32(s + S_ORDER_TABLE_END, first + end_off);
     }
 }
