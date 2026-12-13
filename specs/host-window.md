@@ -125,13 +125,26 @@ Within one call of a slot, only the order of its effects on the window and the e
 
 ### 4.1 Starting
 
-Not yet specified. How the host starts the engine core with the modules and the presentation module, and shows the main menu,
-comes with the engine core's live mode (issue #1703 of ozgb/byte-tactics-moddable). Until then this spec states no behaviour here.
+The program is the engine core's executable with the host and the window crate linked into it, and it carries every module and
+the presentation module (`specs/engine-play.md`, section 2, "Inputs"). `CORE live --game DIR` starts a live session
+(`specs/engine-play.md`, 4.11, "The program"): `DIR` is the player's install, read through the files layer. The program opens the
+window with `host_window_open` (section 4.3) and the display with `host_display_mode_set`, loads the modules, and calls the
+presentation module until it returns 1 or the player quits (section 4.8). The first frames are the menus' (`specs/engine-play.md`,
+4.7). The exit status is 0 after a quit, and the host's own failures are section 4.9's.
 
 ### 4.2 Pacing
 
-Not yet specified. How the host's clock paces the ticks and the frames of live play comes with the same change (#1703). Until
-then this spec states no behaviour here.
+The host paces the loop as `specs/engine-play.md`, 4.11, says. The core makes one pass for each 1/30 second of `host_time_ms`
+(its clock unit is `floor(host_time_ms * 30 / 1000)`), so the host calls `Frame` at 30 passes a second, and the pacing rule of
+that section decides how many ticks a pass runs. Between passes the core waits with `host_sleep_ms` or `host_pump_events` and
+does not catch up a pass it missed. The window presents one frame for each pass that draws one (`host_frame_present`); a faster
+display presents the last frame again and calls nothing. Game logic reads time as ticks only.
+
+**The camera in live play.** The module scrolls the camera on edge and arrow input, in the module, and not the host: at the pace
+above a pass is one clock unit, so the module scrolls `scrollSpeed` pixels in a pass (at most 128) while the pointer is on an edge
+of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling"). The host delivers the pointer position in frame
+coordinates and the key events (sections 4.5 and 4.6) and nothing else about the camera. The pointer is confined to the window while it
+has the focus, so that the edge reaches the frame's edge.
 
 ### 4.3 The window
 
