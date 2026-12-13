@@ -134,9 +134,8 @@ presentation module until it returns 1 or the player quits (section 4.8). The fi
 
 ### 4.2 Pacing
 
-The host paces the loop as `specs/engine-play.md`, 4.11, says. The core makes one pass for each 1/30 second of `host_time_ms`
-(its clock unit is `floor(host_time_ms * 30 / 1000)`), so the host calls `Frame` at 30 passes a second, and the pacing rule of
-that section decides how many ticks a pass runs. Between passes the core waits with `host_sleep_ms` or `host_pump_events`. It does not repeat a pass it missed: a late pass
+The host paces the loop as `specs/engine-play.md`, 4.11, says. Each pass sees *d*, the clock units (`floor(host_time_ms * 30 / 1000)`) since the previous pass, and the pacing rule of that
+section decides how many ticks it runs, 0 to 5; at 30 passes a second *d* is 1. Between passes the core waits with `host_sleep_ms` or `host_pump_events`. It does not repeat a pass it missed: a late pass
 runs the ticks the pacing rule owes it, up to 5. With no window focus and no network game it makes no pass at all
 (`specs/engine-play.md`, 4.11, step 2). The window presents one frame for each pass that draws one (`host_frame_present`); a faster
 display presents the last frame again and calls nothing. Game logic reads time as ticks only.

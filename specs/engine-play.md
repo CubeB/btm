@@ -361,7 +361,8 @@ The `net` phase is never run in test mode (`docs/trace-format.md`, section 2), a
 
 ### 4.5 The end of a run
 
-The end test runs after each tick (4.4, step 6), including a tick in the middle of a pass:
+In a test-mode run the end test runs after each tick (4.4, step 6), including a tick in the middle of a pass (a live session
+tests after the whole pass, 4.11):
 
 - the match is **over** when bit 2 of `endGameFlags` is set (read unmasked) or `endGameVictory` is not 0;
 - a run with the tick counter below `ticks` and the match not over goes on;
@@ -382,8 +383,8 @@ stamped one tick later. The module's leave command by itself (`ui-watch-prompt`,
 `endGameFlags`, so the match ends by the ordinary end test above, `testmode: game over at tick <n>`, with no removal and no frame
 for that pass.
 
-A tick that runs when the match-over flag is set fails the run (`testmode: a tick ran after the match ended at tick <n>`,
-exit 2). `after_end` needs `steps_per_frame` 1.
+In a test-mode run a tick that runs when the match-over flag is set fails the run (`testmode: a tick ran after the match ended at tick <n>`,
+exit 2); a live session runs every tick of its pass and ends the match after it. `after_end` needs `steps_per_frame` 1.
 
 A run that ends this way draws **no frame for the pass it ends in**. The last frame of a run that ends at tick `ticks` is
 the pass before the last: with `steps_per_frame` 1 and `ticks` 600 the last frame has tick 599, and with `steps_per_frame` 3
@@ -491,12 +492,13 @@ ends the run after that frame; no further frame is drawn and no tick runs.
 
 **The frame clock.** The module's timers read 33 milliseconds for each frame drawn since the module started, so at frame
 *f* they read 33 x (*f* - 1) ms (`docs/display-log.md`, "Three timers"); the module has no other clock, and the frame number
-is the only time the frame call gives it. The timers that count thirtieths of a second read `floor(33 x (*f* - 1) x 30 / 1000)`
+is the only time the frame call of presentation 1.14 gives it (1.15 adds `frameTime`, 4.11). The timers that count thirtieths of a second read `floor(33 x (*f* - 1) x 30 / 1000)`
 in unsigned 32-bit arithmetic, in a match and in the menus, and after the match is over; the frame-rate counter is the module's,
 from the same frame number. The pointer starts
 at 320 240 and the host's own pointer events never reach the module.
 
-A `frames` line of the scenario names ticks at which the frame is also dumped (`docs/frame-dump.md`); a tick that is
+A `frames` line of the scenario names ticks at which the frame is also dumped (`docs/frame-dump.md`; `displaylist.txt` of
+`docs/display-log.md` is not read by the core gate, and a core need not write it); a tick that is
 not the last of a pass is an error. A core that does not draw leaves the dump out.
 
 ### 4.7 The frontend: a session that starts at the menus
@@ -589,7 +591,9 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 
 - **`Pause(paused)`** sets the paused request (the module sends 1 when the pause key paused or a dialog that stops ticks
   opened, and 0 when neither holds, as `specs/presentation-battle.md`, 4.A.8, says). While it is 1 no tick runs, in a test-mode run as in a
-  live one: a frame is still drawn every pass, with `tick` unchanged, `steps` 0, the previous view and no events. It takes effect in the pass after the call (7, example 10). Scripted lines of the next tick wait for it; an `input <tick>.<frame>` line is
+  live one: a frame is still drawn every pass, with `tick` unchanged, `steps` 0, the previous view and no events. It takes effect in the pass after the call (7, example 10). The module makes the call in the frame after the one that lists the
+  key when a tick ran in the listing frame, and in the listing frame itself when no tick ran in it (`specs/presentation-battle.md`,
+  4.A.8), so a pause lags the key by one frame and an unpause does not. Scripted lines of the next tick wait for it; an `input <tick>.<frame>` line is
   queued at the end of the numbered frame whatever the state. The request is not a command and no record of `ui.txt` or
   `commands.txt` is made. Only the module unpauses, with `Pause(0)`; a scenario that pauses and never unpauses meets the
   300-frame guard (4.5).
@@ -633,13 +637,13 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
   `docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. The original stamps each request with the tick counter
-  when the engine made it and keeps the last pass's: so in the stored `ai-react` (lines at 600, last frame 599), `view-steps`
+  when the engine made it and keeps the last pass's: so in the stored `view-steps`
   (lines 13 and 118 to 120 between frames at 12, 15 and 117) and `console-iwin` (line 30, last frame 29) a core with the module
   writes other stamps or fewer lines, and the gate compares this file byte by byte for a core that writes it (Q12).
 - **`ui.txt`.** The first line is `bt-ui 2`. Each call of the module to `Scroll`, `View`, `Select`, `Group`, `Groupsel` or
   `Speed` makes exactly one record, whether or not its arguments repeat the last call's: the module is the one that calls
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
-  the frame's tick; a host event of kind 9 or 10 makes none), then the module's records in the order it called. A `scroll` or
+  the frame's tick, which is the tick of its scenario line, since `input` lines need `steps_per_frame` 1; a host event of kind 9 or 10 makes none), then the module's records in the order it called. A `scroll` or
   `view` record carries the tick its call named (one record for each call: in a pass of several ticks, the ticks between two changes have none); `select`, `group`,
   `groupsel` and `speed` carry the frame's tick (`presentation.h`); the one stored multi-step case is the `1 select -` of
   `view-steps` and `view-steps-pieces`, which is also the first tick of the match, whose first frame is tick 3: a core
@@ -647,7 +651,8 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   multi-step pass is Unrecorded (7). A unit list is ascending, comma separated,
   with no spaces, `-` when empty. The records before tick 1 of a session that starts at the menus are the input ones, with tick 0.
   `Pause`, `Console` and `RestoreSpeed` write none.
-- **`commands.txt`.** Line 1 is `bt-commands 3`; line 2 is `units 3315584 280` for a core with the presentation module; the
+- **`commands.txt`.** The gate decodes the file (`docs/commands.md`, 2.1) and judges the decoded interface records against the
+  stored ones; a file that does not decode is `failed`. Line 1 is `bt-commands 3`; line 2 is `units 3315584 280` for a core with the presentation module; the
   last line is `end <n>`, *n* the last tick played (the gate fails a file without it). Scripted lines may be left out: the
   gate skips every line whose second word is not `interface`. An `interface` line has six words: the tick (4.9), `interface`, `-`, `1`,
   the kind's name without its `PRESENTATION_COMMAND_` prefix, and the payload as lowercase hex, little endian, from the kind
@@ -678,7 +683,8 @@ and the module's timers (33 ms a frame) run in real time; a host that draws fast
 slow, so it presents again the last frame it drew when its display is faster, which is no `Frame` call.
 
 **The clock unit.** The pacing clock counts thirtieths of a second: `floor(milliseconds * 30 / 1000)` computed in 64 bits,
-from the host's monotonic millisecond clock.
+from a monotonic millisecond clock that does not wrap (the host's `host_time_ms` is 32 bits and wraps after 49.7 days: a core
+uses a wider count).
 
 **The ticks of a pass** (the pacer). With *d* the whole clock units since the last pass whose pacer ran (the pacer's last
 reading is replaced by this one), *s* the effective game speed and *r* = *s* x 0.1 as a double:
@@ -706,7 +712,8 @@ the module; it asks for them with `Speed` (4.9).
 
 **The input.** The host's events become the eight raw kinds of `PresentationInputEvent` in the order they arrive. A mouse
 move replaces an earlier unqueued move; at most one mouse event and one key event are delivered each frame, and the queues hold
-19 mouse and 29 key events, a full queue dropping the new event (`specs/host-display.md`, "Input"). A key-up is delivered
+19 mouse and 29 key events, a full queue dropping the new event (`specs/host-display.md`, "Input"); in a test-mode run the
+scenario's `input` lines allow one of each per frame, so the queues never fill. A key-up is delivered
 as a key-up. The module reads the key and the character events and tracks the shift, control and alt state itself; the host
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
 input and the module asks the player (`specs/presentation-battle.md`); the module's confirmation sends `PLAYERS_LEAVE_GAME`
@@ -714,9 +721,10 @@ and returns 1, which ends the run after that frame (`docs/commands.md`, section 
 session at once.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
-`min(scrollSpeed * frameTime, 128)` pixels a pass, where `frameTime` is the frame time in clock units of 1/30 second since the
+`min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
 previous frame (`specs/presentation-battle.md`, area E) and `scrollSpeed` is the module's own option (default 32,
-`specs/presentation-interface.md`); the core neither stores nor passes it. The core gives the module `frameTime` in the frame call: 0 in every frame of a `CORE play` run, and, in a live session, the
+`specs/presentation-interface.md`); the core neither stores nor passes it. The pointer is where the module's last mouse event left it: a pointer resting on an edge keeps scrolling in the frames
+that deliver no mouse event. The core gives the module `frameTime` in the frame call: 0 in every frame of a `CORE play` run, and, in a live session, the
 clock units since its last `Frame` call (1 at the cadence above). With 0 no arrow or edge input moves the camera
 (`ui-scroll-groups` holds such input and the stored frames show no scroll). The field is added to `PresentationFrameInput`
 at presentation 1.15 by issue #1765 of ozgb/byte-tactics-moddable; the kit of this spec's pin does not have it yet (Q11). In
@@ -847,8 +855,8 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 2. **The frames of a campaign mission.** `frontend-endmission`: the release of Start is frame 159 (52 items), the call is in frame
    160 (2 items, tick 0), the load's events are in frame 161 (7 items), frame 162 has 4 items and tick 0, and frame 163 is tick
    1 (54 items, `LOADED`). *F* = 160.
-3. **A last frame.** `ai-react`, `ticks` 600, `steps_per_frame` 1: frames 1 to 3 have tick 0, frame *f* has tick *f* - 3, and
-   the last frame is 602 with tick 599; the pass of tick 600 draws none.
+3. **A last frame.** `view-acid-plants`, `ticks` 580, `steps_per_frame` 1: frames 1 to 3 have tick 0, frame *f* has tick *f* - 3, and
+   the last frame is 582 with tick 579; the pass of tick 580 draws none.
 4. **A pass of three ticks.** `view-steps`, `steps_per_frame` 3, `ticks` 120: frame 4 has tick 3 and `steps` 3; frame 42 is the last
    frame, with tick 117; ticks 118 to 120 are played, hashed and recorded, and draw no frame. The frame 4 view holds the end
    of tick 3, and its events those of ticks 1, 2 and 3.
@@ -876,7 +884,8 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 
 **Not covered by a stored recording:** the live loop (4.11) in full; the pacer's lag branch; a refusal of `StartMatch` and
 its conditions other than the equal-digest rule; game type 3 after `StartMatch`; a second match in a session; the frame number of a campaign's call when the
-module calls in the click's frame; the speed record for a request outside 1 to 20.
+module calls in the click's frame; the speed record for a request outside 1 to 20; the `ui.txt` records of a multi-step pass other than the first `select`; a value
+of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11, Q11).
 
 ## 8. Kit version
 
