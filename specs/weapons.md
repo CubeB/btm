@@ -130,12 +130,17 @@ exactly (ABI 9.1). In full:
   | `files.FindFirst` | `[linear, linear, int, int] -> int` | listing the weapon files |
   | `files.FindNext` | `[int, linear] -> int` | the next entry of that listing |
   | `files.FindClose` | `[int] -> int` | ending it |
+  | `files.OpenRead` | `[linear] -> handle` | opening a weapon file, to ask where it is stored |
+  | `files.IsInArchive` | `[handle] -> int` | nonzero when the file is read from an archive |
+  | `files.Close` | `[handle] -> int` | closing that handle |
   | `files.LengthByName` | `[linear] -> int` | the size of a file the load reads |
   | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the region |
 
-  The last eleven rows are the imports of the three load slots. The kit's entry lists the first three of them
-  (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eight, which a module that loads through the
-  files service needs all the same (section 8).
+  The last fourteen rows are the imports of the three load slots. The kit's entry lists the first three of them
+  (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eleven, which a module that loads through the
+  files service needs all the same (section 8). `files.IsInArchive` is one of the calls that `docs/module-abi.md`
+  lists as not allowed; the weapons' load needs it (section 4, "The weapon files"), and the maintainer has it added
+  to the imports of a load (ozgb/byte-tactics-moddable#1755).
 
   The recordings carry a call of another subsystem under the engine's own service name
   (`services.ScheduleTargetingTargetPos`, `services.ScheduleTargetingTargetUnit`,
@@ -1063,6 +1068,10 @@ it is skipped. Each entry is read as follows, one after another, in that order:
 - its path is `services.BuildDataPath(buffer, "Weapons", name, "TDF")`, where *name* is the entry's name as the
   search gave it and the buffer holds 256 bytes; the call returns the buffer, which holds the path the file is
   read at (the directory of the game's language, `Weapons-<language>`, when it holds the file, else `Weapons`);
+- the file is a weapon file only when it is read from an archive: it is opened with `files.OpenRead(path)` (a
+  path that does not open skips the file), `files.IsInArchive` of the handle must return nonzero (0 skips the
+  file) and the handle is closed with `files.Close`, all before the file is read. The game always uses archives
+  (nothing turns that off), so a loose file is never read;
 - the file is read whole into a buffer of the load region: `files.LengthByName(path)` gives its size and one
   `files.ReadAt(path, buffer, 0, size)` reads it from its start. A size of 0 or a read that returns 0 skips the
   file: it has no records. The load keeps no other copy of the file, and its buffer is never freed;
@@ -1071,9 +1080,8 @@ it is skipped. Each entry is read as follows, one after another, in that order:
   `services.SimAlloc` for the reading: the block allocations of this slot are the damage tables and their entry buffers below.
 
 Every record of every file is loaded, in that order, by the rule below. A file whose text the TDF reading refuses
-is outside the contract. The weapon files of an install with archives
-are read from the archives: a loose weapon file beside archives is not read by 3.1c, and the files service gives
-the module no way to tell the two apart (section 6, Q12; section 8).
+is outside the contract. A loose weapon file beside the game's archives is
+therefore not loaded (section 6, Q12).
 
 **The sounds.** The load numbers the sounds of the weapon definitions itself, from a list of sounds that it builds
 in its own memory (not in the block: the list is no allocation of the block, and no import line shows it) and drops
@@ -1398,15 +1406,16 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   both (a key both name takes the later value), and `fire` and bit 31 of `flags` stay as they were. The
   sound list takes the sounds of both records, since each record adds its sounds whether or not its definition
   survives.
-- **Q12:** 3.1c reads a weapon file only when the file comes from an archive or the game uses no archive at
-  all, so a loose weapon file beside archives is ignored; the module reads every file the search returns, loose
-  or archived, since the files service gives it no way to ask where a file is (section 8). Such a game
-  directory is outside the contract.
+- **Q12:** a weapon file is read only when it comes from an archive (the game always uses archives), so a loose
+  weapon file that a mod puts beside the archives is ignored. Reading it would be a change of behaviour, a quirk
+  flag that is off by default (Milestone 3), not the module's default.
 - **Q13:** 3.1c loads the 3D model a weapon names and builds a lens picture for the explosions, in these same
   slots. The module does neither: models and the lens picture are presentation's (section 4, `LoadWeaponTypes`,
   "Not done"), so `model`, `modelName` and `Game.explosionLensFrame` stay 0.
 - **Q14:** a weapon that names the GAF `fx` (most do) gets a frame table of the module's own copy of that
-  GAF, which is not the copy that `Game.sources` and `Game.src1` to `Game.src3` point into.
+  GAF, which is not the copy that `Game.sources` and `Game.src1` to `Game.src3` point into. How a replay names a
+  pointer into such a table is the task "Pointers into any module-built table" of
+  ozgb/byte-tactics-moddable#1755.
 - **Q15:** two keys of a `DAMAGE` section that differ only in case are two entries, the later to arrive placed
   before the earlier, and both take the value that a lookup finds, which is the first of the two in the TDF
   reading's order.
@@ -1603,16 +1612,17 @@ module's other recordings start after the load.
 The gaps this spec works around:
 
 - the manifest entry lists `services.SimAlloc`, `SimAllocTagged` and `SimFree` but not `services.GameRand`,
-  `services.LoadAlloc`, `services.BuildDataPath` and the five `files` imports of section 2, nor `files` among its
-  `majors`, and the entry's list is exact (ABI 9.1);
+  `services.LoadAlloc`, `services.BuildDataPath` and the eight `files` imports of section 2, nor `files` among its
+  `majors`, and the entry's list is exact (ABI 9.1); `files.IsInArchive` is also a call that the ABI lists as not
+  allowed. All of these are tasks of ozgb/byte-tactics-moddable#1755;
 - how a replay judges the word a module writes in a field of kind `code` (`WeaponDef.fire`): section 4 defines the
-  word as the entry's number plus 1, which no kit text confirms. A replay of `console-features` shows it wrong
+  word as the entry's number plus 1 and 0 for none, which no kit text confirms yet: the maintainer has
+  ozgb/byte-tactics-moddable#1755 state one encoding for every module (this one, unless something fits the
+  existing code tables better), and this spec takes what it settles on. A replay of `console-features` shows it wrong
   when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
   replayer reads of the written word;
 - the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
   names of the damage table's entries, which the replayer can name or read only inside a copy it registered;
-- the files service gives a module no `IsInArchive`, so the rule that 3.1c reads a weapon file from an archive
-  only (Q12) cannot be kept;
 - `docs/replay-format.md` does not say how the file lines of a load recording are compared with the files a module
   reads: the module reads, besides the files of the recording's lines, the GAF `fx` and any other file a weapon
   names, and the module's own `BuildDataPath` calls are not lines of the recording.
