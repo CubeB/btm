@@ -36,7 +36,7 @@ them and are what the engine's live mode (#1703) would call.
 | Crate | Version | Why |
 | --- | --- | --- |
 | `winit` | 0.30.13 | the window and the input (the spec names 0.30) |
-| `wgpu` | 31.0.1 | the conversion and scaling passes (the spec names it); the newest, builds on 1.87 |
+| `wgpu` | 31.0.1 | the conversion and scaling passes (the spec names it); the newest, builds on 1.99.1 |
 | `cpal` | 0.18.2 | the audio output (the spec names it); built with the system's ALSA library |
 | `symphonia` (feature `mp3` only) | 0.5.5 | the MPEG audio layer III decoder of the music; pure Rust, seeks |
 | `pollster` | 0.4.0 | `block_on` for the adapter and device requests |
@@ -44,8 +44,9 @@ them and are what the engine's live mode (#1703) would call.
 | `font8x8` | 0.3.1 | the host's own font for `host_frame_text` |
 | `lzma-rs` | 0.3.0 | the smoke program reads the kit's `.xz` frames (no `xz` tool is needed) |
 
-Rust is 1.87 here. `Cargo.toml` has `rust-version = "1.87"` and `resolver = "3"`, so that cargo takes, for each crate, the newest
-version that builds on 1.87: `wgpu`, `winit` and `cpal` are the newest of their lines; transitive crates held back by it are
+Rust is 1.99.1 here, the version of the clean-room VM, of the other crates and of the CI workflows. `Cargo.toml` has `rust-version = "1.99"` and
+`resolver = "3"`, so that a new resolution takes, for each crate, the newest version that builds on 1.99. `Cargo.lock` was resolved under
+the old 1.87 pin and is unchanged: `wgpu`, `winit` and `cpal` are the newest of their lines; transitive crates held back by that pin are
 `ordered-float` 5.4.0 (5.5.1 needs 1.90), `encoding_rs` 0.8.35 (0.8.44 needs 1.88), and the direct `pollster` 0.4 and
 `symphonia` 0.5 were chosen for API age, not forced. `Cargo.lock` is committed and pinned (the smoke script builds `--locked`).
 `.cargo/config.toml` of the crate turns `crt-static` off: on musl, `winit` and `wgpu` load the X libraries and the Vulkan
@@ -182,7 +183,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         with:
-          toolchain: "1.87.0"
+          toolchain: "1.99.1"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -211,7 +212,7 @@ jobs:
 
 The command it runs for the check, from the repository root, is `host-window/smoke.sh` (it builds with `cargo build --release
 --locked`, makes the game directory with `python3 -I $BTM_KIT/tools/rastermade.py build`, and runs the smoke program under
-`xvfb-run`); before it, in `host-window`, `cargo test --locked`. Rust is 1.87.0.
+`xvfb-run`); before it, in `host-window`, `cargo test --locked`. Rust is 1.99.1.
 
 The packages it installs (apt, `--no-install-recommends`): `xvfb xdotool mesa-vulkan-drivers libvulkan1 libasound2-dev
 libxkbcommon-x11-0 libxcursor1 libxi6 python3`.
