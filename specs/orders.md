@@ -340,14 +340,14 @@ pending bits from `subFlags` and sets `flags` to 0; the run then sets `flags` to
 | 0x1000000 | (table) the engine slots number the saved kinds without it. |
 
 **The order type table** (`SimGlobals.g_missionOrderTableVec`): a block vector of `OrderTableEntry` records
-(`layout.json` `OrderTableEntry`, 25 bytes): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
+(`layout.json` `OrderTableEntry`, 25 bytes, packed: no padding, so `flags` and `name` are not aligned): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
 word), `draw` (8, a drawing routine of presentation: the module never writes or reads it), `drawMask` (12),
 `markerAnim` (16, 1 byte), `flags` (17, the kind's table flags), `name` (21, the kind's name). `RegisterAllOrderTypes`
 (section 4) fills it, once, when the process starts; the engine empties it (`ClearOrderTypeTable`) at shutdown, and
 every other slot of the module only reads it. It holds 68 entries, sorted by `name` compared without case, entry 0 being
 `Ready` (name "", flags 0). Every recording but the load recording carries it whole at its first call (`r
 SimGlobals.g_missionOrderTableVec [68/68]` and a line per field; 70 entries in `mission-passes-z-renumbered.txt`); the load recording (`orders-reclaim-feature.txt`)
-carries it as the `w` lines of its first call, `RegisterAllOrderTypes`, and has no such `r` lines.
+carries it as the `w` lines of its first call, `RegisterAllOrderTypes`, and has no `r` line of a field of the entries (the one `r` line of the vector shows it empty, `[0/0]`).
 
 The vector is the 16-byte `BlockVector` of `docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
 its padding, three words, *first* (the block offset of entry 0), *last* (the block offset one past the last entry)
@@ -860,7 +860,7 @@ and before the first tick, inside a load bracket of its own (a recording marks a
 `docs/replay-format.md`, "Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec` (no recording compares what it reads, so the module may read the
 vector's words or leave them), and it
 publishes nothing, draws from no stream, records no sim event and makes no call of another subsystem; its only imports are
-`services.SimAlloc`, `services.SimFree` and `services.LoadAlloc`. It starts with the order type table empty (the
+`services.SimAlloc`, `services.SimFree` and `services.LoadAlloc` (the module still imports every function its manifest entry lists, section 2; these three are the only ones this slot calls). It starts with the order type table empty (the
 recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
 specified.
 
@@ -893,7 +893,7 @@ entries with the same text may share one copy or have a copy each.
 | 6 | `services.SimAlloc(1700)` | *a4*, the table's storage |
 | 7 | `services.SimFree(a3)` | |
 
-The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* have no role in the
+The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The calls and their order are a requirement of the gate, which compares the imports in order; they say nothing else about the table. The buffers *a1* to *a3* have no role in the
 table: the slot makes the allocations and frees them as listed, whatever it keeps in them (no recording shows their
 contents). *a4* is never freed
 by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
@@ -2940,7 +2940,9 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 ### Gaps in the kit
 
 - **The strings of the table.** The kit's `docs/replay-format.md` (the `cstring` of an order type table entry) still says
-  the strings are the core's, which a module reads and never writes; for this slot the module makes them.
+  the strings are the core's, which a module reads and never writes; for this slot the module makes them: in the load
+  recording the texts the `w` lines hold are the module's own, and in every other recording the replayer places the
+  recorded text itself (section 3).
 - **The `SET_ANGLES` spot.** `orders-tier2-core.txt`, the one recording that has a `SET_ANGLES` publish, has no line for
   the `spot` word of the cell, so that the spot read is entry `c.spot` of `Game.spots` is not shown there by a recorded
   value: that recording's spots have one with a non-zero `rot` (`Spot#1`), and the published words are the ones that
@@ -2956,7 +2958,7 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the gate judges a module of it on the recordings route
   (ABI 4.2, section 15), with `budgets: not_judged` and `scenarios: not_judged`, whatever `fuel_budget` and `size_budget` the entry lists.
-- **Unrecorded imports.** The 6 imports of section 7 that no recording calls have no recorded argument or answer form,
+- **Unrecorded imports.** The 6 imports of section 7 that no recording calls (the kit's list has two more, `movement.LoadTarget` and `units.LoadUnit`, calls of the engine's saved game code and not imports of this entry) have no recorded argument or answer form,
   so no check judges them while the entry is blocked.
 - **Fields the recordings carry.** The recordings carry the cells' `feature`, `offsetX` and `offsetY` words, the features'
   fields and the spots' `rot` as `r` lines (`r Cell#0+2397.feature ...` in `orders-guard-reclaim.txt`, `r Spot#1.rot
