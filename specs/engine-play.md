@@ -636,10 +636,11 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   calls make (`specs/host-display.md`). The core compares by frame number, tick, item count and the `set` form.
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
   `docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
-  its own); a removal's sounds are stamped with the tick counter then. The original stamps each request with the tick counter
-  when the engine made it and keeps the last pass's: so in the stored `view-steps`
-  (lines 13 and 118 to 120 between frames at 12, 15 and 117) and `console-iwin` (line 30, last frame 29) a core with the module
-  writes other stamps or fewer lines, and the gate compares this file byte by byte for a core that writes it (Q12).
+  its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame, are not written. The stored files stamp each request with the engine's
+  tick counter when it was made and keep the last pass's (`view-steps` has lines 13 and 118 to 120 between frames at 12, 15 and
+  117, and `console-iwin` line 30 with its last frame at 29); the gate is to judge a core's file as it judges a module against a
+  recording, a line's stamp being the frame's tick, the tick before it, or the tick of the next frame, and the tail left out
+  (Q12).
 - **`ui.txt`.** The first line is `bt-ui 2`. Each call of the module to `Scroll`, `View`, `Select`, `Group`, `Groupsel` or
   `Speed` makes exactly one record, whether or not its arguments repeat the last call's: the module is the one that calls
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
@@ -839,9 +840,9 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q10. The play's last pass has no frame.** A run ends inside the tick loop, so its last drawn frame is the pass before the
   last.
 - **Q12. `sound.txt` stamps.** The module's sound requests carry no tick, so a core's stamps are the frame's, while the stored
-  ones are the engine's tick counter at each request, with the last pass's sounds. A core that writes `sound.txt` differs on
-  such scenarios; a core that writes none is `not_judged` on the kind (`docs/core-gate.md`). The maintainer decides what the gate
-  should expect.
+  ones are the engine's tick counter at each request, with the last pass's sounds. Until the gate of issue #1767 of ozgb/byte-tactics-moddable
+  is tagged, a core that writes `sound.txt` differs on such scenarios (`docs/core-gate.md` judges it byte by byte); a core that
+  writes none is `not_judged` on the kind. After it, the stamp by frame and no tail, as 4.10 says, are judged equal.
 - **Q11. The scroll's `frameTime` is not in the kit of the pin.** The original's scroll rate is the frame time in clock units:
   0 in test mode, 1 in a live pass at 30 Hz. The frame call of presentation 1.14 carries `steps` (the ticks of the pass) and no frame time.
   The maintainer's decision (issue #1765) adds `frameTime` to the frame call at presentation 1.15, with the values of 4.11,
