@@ -52,8 +52,9 @@ and 9.1):
 - `data_base` 458752 (0x70000) and `table_base` 304: the module's window of `window` (32768) bytes and its
   `table_slots` table entries (ABI 2.2 and 2.3). Everything the module keeps outside the block (none between
   calls: ABI section 12) and every buffer it passes to an import lies in that window.
-- `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
-  and the gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI section 15).
+- `blocked`: `true` in the kit's manifest, which also lists a `fuel_budget` (638590) and a `size_budget` (98100). The
+  gate judges a module of a blocked entry on the recordings route, with `budgets: not_judged` (ABI 4.2, section 15), so
+  neither budget is judged and the load slot's fuel use is judged by nothing.
 - `exports`, in this order: `Apply`, `RunOrders`, `RunSecondaryOrders`, `GetOrderFlags`, `GetOrderType`,
   `MissionTypeFromName`, `RegisterAllOrderTypes`, `ExpandGroupCommand`.
 - `engine`: `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders` and `WriteState`, each with
@@ -859,13 +860,19 @@ publishes nothing, draws from no stream, records no sim event and makes no call 
 recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
 specified.
 
+**Where the table is.** The vector is the field `g_missionOrderTableVec` of `SimGlobals` (`layout.json`, offset 652 of that
+record), the 16-byte `BlockVector` of section 3; the module reaches `SimGlobals` by its data word `g_simGlobals` and turns a
+linear address into a block offset by subtracting `g_blockBase` (ABI 7.1, 8.2).
+
 **The table it builds** is the 68 entries of section 3, in the order of that table, in one block allocation of
 68 × 25 = 1700 bytes that stays the table's storage: for the entry of kind K, `value` and `name` are the addresses of
 zero-terminated copies of the table's two texts, each made with `services.LoadAlloc` (entry 0's `name` is the empty text,
 one zero byte, and never null); `notify` is the word of section 3, "The word `RegisterAllOrderTypes` writes in
 `notify`"; `drawMask`, `markerAnim` and `flags` are the values of the table's columns. `draw` is not written and stays 0
 (the allocation starts zeroed). The vector's three words are the block offset of the storage (*first*), that offset plus
-1700 (*last*) and the same (*end*): 68 entries, capacity 68. A text address is a linear address, never a block offset.
+1700 (*last*) and the same (*end*): 68 entries, capacity 68. A text address is a linear address, never a block offset. The gate compares the fields' values at the end of the call,
+not the order they were written in nor whether an entry was written as a whole; two entries with the same text may share
+one copy or have a copy each.
 
 **The imports, in this order.**
 
@@ -880,7 +887,7 @@ one zero byte, and never null); `notify` is the word of section 3, "The word `Re
 | 7 | `services.SimFree(a3)` | |
 
 The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* hold nothing that any
-recording shows; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
+recording shows and nothing is ever read from them; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
 by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
 results are not judged: `docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
 Every `SimAlloc` answer is a non-null linear address; a failure of an allocation ends the game (ABI section 13) and is not
@@ -2933,15 +2940,16 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 - **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
-- **A blocked entry.** `blocked` is `true` in the kit's manifest, so the entry has no `fuel_budget` and no `size_budget`
-  until the kit sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
+- **A blocked entry.** `blocked` is `true` in the kit's manifest, so the gate judges a module of it on the recordings route
+  (ABI 4.2, section 15), with `budgets: not_judged` and `scenarios: not_judged`, whatever `fuel_budget` and `size_budget` the entry lists.
 - **Unrecorded imports.** The 6 imports of section 7 that no recording calls have no recorded argument or answer form,
   so no check judges them while the entry is blocked.
-- **Fields no recording carries.** No recording has a line of a `UnitTypeSet` (`bits`), `Cell` (`feature`, `offsetX`,
-  `offsetY`, `spot`), `Feature` or `FeatureSpot` field. An object an import answers starts zeroed in the replay
+- **Fields an import's answer starts without.** An object an import answers starts zeroed in the replay
   (`docs/replay-format.md`, "An object returned as its offset"), so in `ui-right-click.txt` the `Cell#4072` that
-  `los_radar.GetMapCellAtPosition` answers has `feature` 0 and every other field 0; the type set tests of ATTACKED and
-  the guard kinds, and the feature tests of section 4, are judged by no recorded value.
+  `los_radar.GetMapCellAtPosition` answers has `feature` 0 and every other field 0. Some recordings do carry the cells'
+  `feature` words, the features' fields and the spots' `rot` as `r` lines (`r Cell#0+2397.feature ...` in
+  `orders-guard-reclaim.txt`, `r Spot#1.rot x:0000e19a0000` in `orders-tier2-core.txt`; the kit names a spot `Spot#N` where
+  this spec says `FeatureSpot`); a test of a field no recording carries is judged by no recorded value.
 - **The self-destruct slots of 6 and 7.** A `SelfDestruct` order of a unit type with a `selfdestructcountdown` of 6 or
   7 speaks with a voice slot the kit does not give.
 - **Unset position words.** "The site point" and "the feature box" pass `map.GetGroundHeight` a position whose y word
