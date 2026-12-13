@@ -3129,12 +3129,12 @@ Nothing else writes a mark: not a squad key, another Ctrl key (Ctrl+C among them
 240 and 260 follows unit 1, the only selected one (`f` 1, 250 slots); Ctrl+C at tick 281 follows unit 1. The `scroll` records of
 ticks 212 to 330 follow from these.
 
-**Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in clock units of 1/30 second since the previous frame: the frame call's `frameTime` of presentation 1.15 (issue #1765 of ozgb/byte-tactics-moddable), which a live host gives as 1 a pass (`specs/engine-play.md`, 4.11) and a `CORE play` run as 0; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
+**Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in clock units of 1/30 second since the previous frame: the frame call's `frameTime` (presentation 1.15), which a live host gives as 1 a pass (`specs/engine-play.md`, 4.11) and a `CORE play` run as 0; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
 open) or the current mouse event's position is on the window's edge (`x` 0, `x` 639, `y` 0, `y` 479, the left and top edges only above the panel's
 bottom, `y < 480`, `x < 640`), left (arrow or edge) before right, up before down; when the scroll
 moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no frame time (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
-ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module has no clock (Unrecorded E-U5): it takes `dt` as 0 in every frame, so it never scrolls by these; a live session's frames carry a `frameTime` of 1 (Q11 of `specs/engine-play.md`).
+ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module takes `dt` from the frame's `frameTime`, which is 0 in every test-mode frame, so it never scrolls by these in a run; a live session's frames carry a `frameTime` of 1 (`specs/engine-play.md`, 4.11).
 
 ### 4.E.7 The camera's operations, and what calls them
 
@@ -4291,7 +4291,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
   reads back (E-U19).
-- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in clock units of 1/30 second, which `PresentationFrameInput` of presentation 1.14 does not carry (only `steps`): presentation 1.15 (issue #1765) adds it as `frameTime`. A test-mode frame has 0 and the stored scenarios are matched by not scrolling; a live host calls `Frame` 30 times a second, so it is 1 in a live pass, and the module owns the camera (`specs/engine-play.md`, 4.11 and Q11).
+- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in clock units of 1/30 second, which the frame call carries as `frameTime` (presentation 1.15). A test-mode frame has 0 and the stored scenarios are matched by not scrolling; a live host calls `Frame` 30 times a second, so it is 1 in a live pass, and the module owns the camera (`specs/engine-play.md`, 4.11); no stored scenario shows a live scroll.
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
 - **E-U8 `s1 == s2` in 4.E.8** with `y = s1` (a division by zero that ends the run, so there is no behaviour to match; no stored frame reaches it; the module takes the fraction as 0).

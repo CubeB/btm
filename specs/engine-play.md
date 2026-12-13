@@ -29,7 +29,7 @@ skirmish, 3 for the multiplayer rules) are those of `docs/sim-events.md`, Terms.
 | --- | --- |
 | The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `reference/scenarios/` (`docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `interfaces/files.h`, version 3.0; its behaviour is `docs/files-gate.md` |
-| The presentation module | a module of `interfaces/presentation.h`, version 1.14, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The presentation module | a module of `interfaces/presentation.h`, version 1.15, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
@@ -56,7 +56,7 @@ is `failed` for its whole scenario and its directory is not read, so a played ru
 
 ### The interfaces it names
 
-`interfaces/presentation.h`, version 1.14: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`interfaces/presentation.h`, version 1.15: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
 `PresentationEntries` and the four call tables. `interfaces/view.h`, version 3.2: the view the frame carries.
 `interfaces/sim_events.h`, version 1.0. `interfaces/players.h`, version 5.5, `interfaces/features.h`, version 5.2,
 `interfaces/mission.h`, version 2.0 and `interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `interfaces/host.h`,
@@ -492,7 +492,7 @@ ends the run after that frame; no further frame is drawn and no tick runs.
 
 **The frame clock.** The module's timers read 33 milliseconds for each frame drawn since the module started, so at frame
 *f* they read 33 x (*f* - 1) ms (`docs/display-log.md`, "Three timers"); the module has no other clock, and the frame number
-is the only time the frame call of presentation 1.14 gives it (1.15 adds `frameTime`, 4.11). The timers that count thirtieths of a second read `floor(33 x (*f* - 1) x 30 / 1000)`
+and `frameTime` (4.11, "Scrolling") are the only time the frame call gives it. The timers that count thirtieths of a second read `floor(33 x (*f* - 1) x 30 / 1000)`
 in unsigned 32-bit arithmetic, in a match and in the menus, and after the match is over; the frame-rate counter is the module's,
 from the same frame number. The pointer starts
 at 320 240 and the host's own pointer events never reach the module.
@@ -640,7 +640,8 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   tick counter when it was made and keep the last pass's (`view-steps` has lines 13 and 118 to 120 between frames at 12, 15 and
   117, and `console-iwin` line 30 with its last frame at 29); the gate is to judge a core's file as it judges a module against a
   recording, a line's stamp being the frame's tick, the tick before it, or the tick of the next frame, and the tail left out
-  (Q12).
+  (Q11, issue #1767 of ozgb/byte-tactics-moddable). The module gate's two other leave-outs, the scripted build-queue sounds and the tick-0 `stop_all` of a menu start, are
+  for that issue to settle too.
 - **`ui.txt`.** The first line is `bt-ui 2`. Each call of the module to `Scroll`, `View`, `Select`, `Group`, `Groupsel` or
   `Speed` makes exactly one record, whether or not its arguments repeat the last call's: the module is the one that calls
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
@@ -725,12 +726,11 @@ session at once.
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
 previous frame (`specs/presentation-battle.md`, area E) and `scrollSpeed` is the module's own option (default 32,
 `specs/presentation-interface.md`); the core neither stores nor passes it. The pointer is where the module's last mouse event left it: a pointer resting on an edge keeps scrolling in the frames
-that deliver no mouse event. The core gives the module `frameTime` in the frame call: 0 in every frame of a `CORE play` run, and, in a live session, the
-clock units since its last `Frame` call (1 at the cadence above). With 0 no arrow or edge input moves the camera
-(`ui-scroll-groups` holds such input and the stored frames show no scroll). The field is added to `PresentationFrameInput`
-at presentation 1.15 by issue #1765 of ozgb/byte-tactics-moddable; the kit of this spec's pin does not have it yet (Q11). In
-`steps` and `tick` a frame keeps what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its own
-number.
+that deliver no mouse event. The core gives the module `frameTime` in the frame call (`PresentationFrameInput`, presentation 1.15): 0 in every frame of a
+`CORE play` run, and, in a live session, the clock units since its last `Frame` call (1 at the cadence above, more after a late
+pass). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
+own number.
 
 **Seeds.** The main stream is seeded once, at program start, with the host's wall-clock seconds. At each match load the
 generator of `RandomInt` is seeded with the sum of the two 32-bit halves of the host's high-resolution counter, and the
@@ -839,14 +839,10 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q9. `after_end` counts the ending tick's frame** as the first of its frames.
 - **Q10. The play's last pass has no frame.** A run ends inside the tick loop, so its last drawn frame is the pass before the
   last.
-- **Q12. `sound.txt` stamps.** The module's sound requests carry no tick, so a core's stamps are the frame's, while the stored
+- **Q11. `sound.txt` stamps.** The module's sound requests carry no tick, so a core's stamps are the frame's, while the stored
   ones are the engine's tick counter at each request, with the last pass's sounds. Until the gate of issue #1767 of ozgb/byte-tactics-moddable
   is tagged, a core that writes `sound.txt` differs on such scenarios (`docs/core-gate.md` judges it byte by byte); a core that
   writes none is `not_judged` on the kind. After it, the stamp by frame and no tail, as 4.10 says, are judged equal.
-- **Q11. The scroll's `frameTime` is not in the kit of the pin.** The original's scroll rate is the frame time in clock units:
-  0 in test mode, 1 in a live pass at 30 Hz. The frame call of presentation 1.14 carries `steps` (the ticks of the pass) and no frame time.
-  The maintainer's decision (issue #1765) adds `frameTime` to the frame call at presentation 1.15, with the values of 4.11,
-  "Scrolling". The rule stands as written there; until the kit that has the field is tagged, a core cannot pass it.
 
 ## 7. Examples
 
@@ -886,9 +882,9 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 **Not covered by a stored recording:** the live loop (4.11) in full; the pacer's lag branch; a refusal of `StartMatch` and
 its conditions other than the equal-digest rule; game type 3 after `StartMatch`; a second match in a session; the frame number of a campaign's call when the
 module calls in the click's frame; the speed record for a request outside 1 to 20; the `ui.txt` records of a multi-step pass other than the first `select`; a value
-of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11, Q11).
+of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11).
 
 ## 8. Kit version
 
-Kit `interfaces-v205` and `reference-traces-v106`. Interfaces `presentation` 1.14, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v206` and `reference-traces-v106`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.7, `sim_events` 1.0 and `host` 3.2.
