@@ -495,7 +495,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. A piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are its `parent`, that record's `parent`, and so on up to a record with none. They are the records whose `child` chain the record lies on. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
+is restored only when its `modified` is 0. A piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are its `parent`, that record's `parent`, and so on up to a record with none. A record X is an ancestor of a record R when R is X's child, a sibling of X's child, or in the subtree of one of those. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -981,7 +981,7 @@ gaps left in the kit, which the spec works around (section 2):
 - the manifest entry does not yet list the three imports `services.LoadAlloc`, `files.LengthByName` and
   `files.ReadAt` that section 2 gives `LoadScript`, nor `files` 3 among its `majors`, and the entry's list is exact
   (ABI 9.1);
-- the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do), so a module takes the ancestors of a piece from the walk down from the root through `child` and `sibling`;
+- the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do);
 - the judging of `UnitDef.data` after `LoadScript`: the recording names the field by the holder of the file its
   address leads into, which only the engine's own copy of the file has, so this spec states the field as judged by
   being 0 or not (section 4, `LoadScript`);
