@@ -871,7 +871,8 @@ pub extern "C" fn LoadWeaponTypes() {
 
     // the weapon files
     cx().kind = 1;
-    let fd = la(280);
+    let mut fdbuf = [0u32; 70];
+    let fd = fdbuf.as_mut_ptr() as u32;
     let h = unsafe { files_find_first(b"Weapons\\*.tdf\0".as_ptr() as u32, fd, -1, 1) };
     if h != -1 {
         loop {

@@ -249,3 +249,28 @@ Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings
    iteration, well inside the fuel budget (no recording reaches a full table). The citation is corrected: spec §3 gives the cap of 300 at allocation; the loop clamps are defensive.
 
 Verdicts of the second review fix: req1 and req2 (70705 bytes) `equal` on all 10 recordings. Unclear: nothing new.
+
+## Update for the load slots (interfaces-v205 pinned; the gate reports interfaces-v206, reference-traces-v106)
+
+Built: `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` (`src/load.rs`), the MSVC-style `atoi`/`atof` of the kit's "Text to a number"
+rule (`src/atof.rs`, 80-bit scanner and multiplier, `src/pow10.rs` its power table; checked natively against all of `double_text.bin`
+but the denormal records), and the imports the manifest entry lists (`GameRand`, `LoadAlloc`, `SimAlloc`, `SimAllocTagged`, `SimFree`,
+`BuildDataPath` (kept behind a volatile test, never called), `files.LengthByName/ReadAt/FindFirst/FindNext/FindClose`). The TDF reading
+(comments to blanks, sorted kept fields with the spec's insertion rule, the first sorted field wins a lookup) works record by record; the
+sound list, the GAF copies (offsets made addresses), the 300-piece debris pool, the three explosion lists (391,606 draws) and the cache
+follow spec section 4. Everything the load keeps outside the block is `LoadAlloc` memory, including the parser's field tables.
+Size: `kmath::div` is now 65 restoring steps (the `u128` division was 2 KB; hypot and acos still reproduce `hypot.bin` and `acos.bin`
+natively), and `build.sh` strips the custom sections (`wasm-tools strip -a`). Module 87559 bytes of 87800.
+`build.sh`: exit status 0; last line `metered /tmp/tmp.jglkgI/raw.wasm: 93064 -> 92907 bytes` (the strip follows it, silently).
+A local node harness with stub imports and synthetic TDF/GAF files (not in the repo) ran the three slots: 391,606 draws, load fuel about
+406,000 of 3,976,070, the damage-table allocation sequence `17, 8, 16/free, 32/free, 64/free` of the recording, case-variant keys in
+the spec's order, a GAF copy with a subframed frame.
+
+Verdicts, in order (scope recordings; scenarios, digests, budgets, views `not_judged`):
+1. req1 `differs`: 9 recordings `equal` (every tick recording), `console-features` differs at call 1 (`LoadWeaponTypes`), `import 0
+   services.SimAlloc`, value `services.SimAlloc 280`. 2. req2 the same with the find record on the stack. 3. req3 `refused` (a probe
+   that dropped the `files` imports). 4. req4 to req12: probes (early returns) to find what makes the `SimAlloc`; any first `files` call does
+   (`LengthByName` or `ReadAt`, even of a missing file: 280; `FindFirst`: 525); `LoadAlloc` alone does not. Written up as Q-I in
+   SPEC-QUESTIONS.md. No fix on the module's side was found, and the damage tables, pointers and sound numbers of the load are
+   unjudged beyond that point.
+Unclear: Q-I; the kit at `/data` is v205 and the gate's v206; `check-module` is not in the kit.
