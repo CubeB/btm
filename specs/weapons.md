@@ -126,7 +126,7 @@ exactly (ABI 9.1). In full:
   | `services.SimFree` | `[linear] -> void` | the buffer of entries that a damage table outgrows |
   | `services.GameRand` | `[int] -> int` | every pixel of the explosion pictures, on the load stream (`InitExplosions`) |
   | `services.LoadAlloc` | `[int] -> linear` | what the load keeps outside the block: files, frame tables, frames and texts (ABI 18.4) |
-  | `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | the path of a weapon file, a sound list or a GAF, in the game's language |
+  | `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | none: the entry lists it and the module imports it, and makes no call of it (section 4, "The weapon files") |
   | `files.FindFirst` | `[linear, linear, int, int] -> int` | listing the weapon files |
   | `files.FindNext` | `[int, linear] -> int` | the next entry of that listing |
   | `files.FindClose` | `[int] -> int` | ending it |
@@ -135,8 +135,9 @@ exactly (ABI 9.1). In full:
 
   The last eleven rows are the imports of the three load slots. The kit at `interfaces-v204` lists the first three
   of them (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eight, which a module that loads
-  through the files service needs all the same; `interfaces-v205` lists them (section 8). The module makes no call of `files.IsInArchive` and opens no file by handle: the find
-  record of a listing tells it where an entry is stored (section 4, "The weapon files").
+  through the files service needs all the same; `interfaces-v205` lists them (section 8). The module makes no call
+  of `files.IsInArchive` and opens no file by handle: the find record of a listing tells it where an entry is stored
+  (section 4, "The weapon files").
 
   The recordings carry a call of another subsystem under the engine's own service name
   (`services.ScheduleTargetingTargetPos`, `services.ScheduleTargetingTargetUnit`,
@@ -1140,22 +1141,20 @@ the files service returns them (the disk's entries sorted by name, then each arc
 the entries named `.` and `..`. A directory whose name matches is an entry like any other: reading it gives no file, so
 it is skipped. Each entry is read as follows, one after another, in that order:
 
-- its path is `services.BuildDataPath(buffer, "Weapons", name, "TDF")`, where *name* is the entry's name as the
-  search gave it, extension included, and the buffer holds 256 bytes; the call returns the buffer, which holds the
-  path the file is read at (the directory of the game's language, `Weapons-<language>`, when it holds the file, else
-  `Weapons`). The service replaces an extension the name has (the text of the built path from its last `.` on is
-  dropped before `.` and the extension argument are added), so the entry `WEAPONS.TDF` gives `Weapons\WEAPONS.TDF`, as
-  the recording's file line shows, never `.TDF.TDF`; the module passes the name as it is;
+- its path is built by the module in its own memory, and the module makes no call of `services.BuildDataPath`
+  (the replayer has no run of it in a load, `docs/replay-format.md`, "Quiet services"; the entry lists it, so the
+  module imports it all the same): `Weapons\`, then the entry's name as the search gave it with the text from its
+  last `.` on dropped (when it has a `.`), then `.TDF`, so the entry `WEAPONS.TDF` gives `Weapons\WEAPONS.TDF`, as the
+  recording's file line shows, never `.TDF.TDF`. The module reads the directory `Weapons` and no directory of a
+  language: 3.1c reads `Weapons-<language>` first for a player who has a preferred language, which no import gives a
+  module, so a language directory is outside the contract (section 6, Q16);
 - the entry's find record tells where it is stored: its last write time (the word at byte 12 of the record,
   `docs/module-abi.md`, section 17, "The find record") is 0 for an entry of an archive and the file system's time for
   an entry on the disk. A weapon file is read only from an entry of an archive, or from an entry on the disk only
   when the game uses no archive. The game always uses archives (nothing turns that off), so an entry whose write
-  time is not 0 is skipped: it has no records. The test is on the listing's entry, not on the file at the path
-  built below. When the entry and the file at the built path are stored differently (a loose `Weapons` entry
-  whose same-named file in `Weapons-<language>` is in an archive, or the reverse), the module's choice differs from
-  3.1c's; those two cases, and a disk entry whose write time is 0 (read as an archive entry), are outside the
-  contract. The test is made on weapon files alone: `allsound.tdf` and the GAFs
-  below are read wherever the files service finds them, in an archive or loose;
+  time is not 0 is skipped: it has no records. A disk entry whose write time is 0 (read as an archive entry) is
+  outside the contract. The test is made on weapon files alone: `allsound.tdf` and the GAFs below are read wherever
+  the files service finds them, in an archive or loose;
 - the file is read whole into a buffer of the load region: `files.LengthByName(path)` gives its size and one
   `files.ReadAt(path, buffer, 0, size)` reads it from its start. A size of 0 or a read that returns 0 skips the
   file: it has no records. The load keeps no other copy of the file, and its buffer is never freed;
@@ -1187,8 +1186,8 @@ in its own memory (not in the block: the list is no allocation of the block, and
 when the slot ends. The rule is `docs/schedule.md`, "What the steps promise", "Four inputs have no step of their
 own", and is repeated here. The list starts empty and holds at most 255 entries; an entry has a *name* (up to 32
 bytes, empty for no name) and a *file* text (up to 32 bytes). It is read first, from `gamedata\allsound.tdf`: the
-path is `services.BuildDataPath(buffer, "gamedata", "allsound", "TDF")`, read whole as above and with the TDF
-reading, and a file that is missing or empty leaves the list empty. For each section of that file's root, in the
+path is `gamedata\allsound.TDF`, built by the module as a weapon file's is (no call of `services.BuildDataPath`),
+read whole as above and with the TDF reading, and a file that is missing or empty leaves the list empty. For each section of that file's root, in the
 file's order, that has a field `sound` (the text of the field, up to 255 bytes, empty or not): with *name* the
 section's name cut to 32 bytes, the entry is added by the rule *add*:
 
@@ -1276,8 +1275,9 @@ and `commandfire` is 0x04000100.
 
 **A loaded GAF.** The module keeps one loaded copy of each GAF it names in this slot, found by the GAF's name
 without regard to case; a second record naming the same GAF gets the same copy, so two weapons with the same
-art have the same frame table. The copy is made like the file: the path is `services.BuildDataPath(buffer,
-"anims", name, "GAF")`, the file is read whole into `LoadAlloc` memory exactly as a weapon file is, and the
+art have the same frame table. The copy is made like the file: the path is `anims\`, then the name with the text from its last `.` on dropped (when
+it has one), then `.GAF` (no call of `services.BuildDataPath`), the file is read whole into `LoadAlloc` memory
+exactly as a weapon file is, and the
 words of the file that hold an offset become addresses by adding the address of the first byte of the copy
 (the file's layout is `docs/files-gate.md`, "COB, GAF and 3DO"; the kit publishes of the loaded table only the
 count, the 8-byte entries from byte 40 and the loop flag at byte 2, `docs/module-abi.md`, section 9.3, rows
@@ -1524,6 +1524,10 @@ state after all of them (`docs/replay-format.md`, "Load slots").
 - **Q15:** two keys of a `DAMAGE` section that differ only in case are two entries of the table, the key that
   comes earlier in the file first, and both take the value of the key that comes later in the file (the value a lookup
   finds, "The TDF text").
+- **Q16:** the load reads the weapon files, `gamedata\allsound.TDF` and the GAFs from the directories `Weapons`,
+  `gamedata` and `anims` only. 3.1c reads the directory of the player's preferred language first (`Weapons-english`, for
+  one), and no import gives a module that language: a language directory is outside the contract, and reading it would
+  be a quirk flag of Milestone 3 (ozgb/byte-tactics-moddable#1), not the default.
 
 ## 7. Examples
 
@@ -1742,7 +1746,9 @@ recordings start after the load.
 What `interfaces-v205` settles, which this spec relies on:
 
 - the manifest entry lists `services.GameRand`, `services.LoadAlloc`, `services.BuildDataPath`, the five `files`
-  imports of section 2 and `files` among its `majors`, and does not list `files.IsInArchive`;
+  imports of section 2 and `files` among its `majors`, and does not list `files.IsInArchive`; the entry lists
+  `services.BuildDataPath` although a load slot may not call it (a service with no line in a load recording and no run
+  in the replayer, `docs/replay-format.md`, "Quiet services"), so the module imports it and builds its paths itself;
 - how a replay reads the word a module writes in a field of kind `code`: the index of the entry in the code table
   plus 1, and 0 for none, which is what section 4 writes in `WeaponDef.fire`
   (`docs/replay-format.md`, "A code field a module writes");
@@ -1751,7 +1757,7 @@ What `interfaces-v205` settles, which this spec relies on:
   table a module built");
 - how the files of a load recording are compared with the files a module reads: the module's reads of a name that no
   `load` line holds come from `--game-dir` (`docs/replay-format.md`, "A module's own load", "The imports of a
-  load"); the module's own `BuildDataPath` calls are not lines of the recording.
+  load"); the module makes no `BuildDataPath` call, so none is a line of the recording.
 
 What is not a gap but the contract's limit, or this spec's statement:
 
