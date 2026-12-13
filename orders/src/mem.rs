@@ -6,6 +6,7 @@ use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 pub static mut g_game: u32 = 0;
 #[no_mangle]
 pub static mut g_simGlobals: u32 = 0;
+// Exported for the manifest; nothing reads it.
 #[no_mangle]
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
@@ -110,6 +111,7 @@ pub const DEF_SIZE: u32 = 585;
 // ---- SimGlobals ----
 pub const S_ORDER_TABLE_FIRST: u32 = 656;
 pub const S_ORDER_TABLE_LAST: u32 = 660;
+pub const S_ORDER_TABLE_END: u32 = 664;
 pub const ENTRY_SIZE: u32 = 25;
 pub const E_FLAGS: u32 = 17;
 pub const E_NAME: u32 = 21;

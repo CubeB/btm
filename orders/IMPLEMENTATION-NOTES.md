@@ -186,3 +186,31 @@ Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth
 
 - Verdict: req1 (this round) `equal` on all recordings (budgets, scenarios, digest, view `not_judged`).
 - Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77787 -> 75026 bytes`.
+
+## Load slot `RegisterAllOrderTypes`
+
+- `slots::register_all_order_types` (exported in `lib.rs`) makes the imports of the spec in order: `SimAlloc` 25, 575,
+  `SimFree` of the first, `SimAlloc` 1125, `SimFree` of the second, `SimAlloc` 1700, `SimFree` of the third. The 1700-byte
+  storage is the table: for each of the 68 entries `value` and `name` are zero-terminated copies made with
+  `services.LoadAlloc` (entry 0's name is one zero byte), `notify` is j + 1, `draw` stays 0, then `drawMask`, `markerAnim`, `flags`.
+  The vector's `first`, `last`, `end` words (SimGlobals 656, 660, 664) are the block offset of the storage, +1700, +1700.
+- `src/otable.rs` is generated from the spec's table by `tools/gen_otable.py <spec> src/otable.rs`.
+- The slot reads no field and never frees the table; fuel is not judged (blocked entry).
+- Verdict: req2 (the first verified one; no earlier verdict file exists): `equal` on all 20 recordings, including the load recording `orders-reclaim-feature` (call 0).
+- Checked: the module imports all 55 functions of the entry (including `services.LoadAlloc`) and exports all its slots and data words.
+- Unclear: nothing new. The export order in the built file differs from the manifest list (the linker orders them); the gate accepts it.
+
+## Review answers
+
+- Export order (risk): the spec's manifest `exports` list gives the slot order for the manifest; the ABI names no order for
+  the wasm file's export section, which the toolchain's linker fixes. Exports match the entry as a set and the gate loads by name. Not changed.
+- `draw` write removed; `TABLE.len()` and `S_ORDER_TABLE_END` used.
+- Duplicate name storage (`NAMES` and `TABLE`): kept; the cost is rodata only, within the size budget. Size is 78261 bytes (`build.sh`: 80981 -> 78261; before: 75026). The earlier "78276" was a miscount.
+- `LoadAlloc` once per text (136 calls) is kept for simplicity; load fuel is not judged.
+
+## Review round 2
+
+- Storage size of the table is now `TABLE.len() * ENTRY_SIZE` for both the allocation and the vector words.
+- `g_extTdf` carries a comment (exported for the manifest, unused).
+- The verdict line "req2 (the first verified one)" meant: the inbox held no earlier verdict file when the load slot was first verified, so the number is only that session's request id. The re-submission after these fixes is below.
+- Re-submission (req1 of this session, after the fixes): `equal` on all 20 recordings, including `orders-reclaim-feature`; size 78261 bytes.
