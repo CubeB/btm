@@ -69,7 +69,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   `SaveMappingData`, each with the entry's reason.
 - `publishes`: kind 32 (`FEATURES_PLACE`, 48 bytes) and kind 68 (`WIND_METEORS_LIMITS`, 12 bytes), published with
   `services.Emit` from the module's own outbox (section 4, "The events"), with rows of `data/routes.csv` that
-  give them the subscribers and modes of the `engine` rows. The kit at the merge of #1760 has no `publishes` for the entry: it
+  give them the subscribers and modes of the `engine` rows. The kit at `interfaces-v205` has no `publishes` for the entry: it
   comes with the tag that carries ozgb/byte-tactics-moddable#1766 (section 5, "Gaps in the kit").
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase`, `g_game`
@@ -127,10 +127,11 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 
   The `TdfFile` and `TdfRecord` services have no line in a load recording and no run in the replayer, so a module's
   call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
-  reads the file's bytes itself, as the other load slots of the kit do. `services.BuildDataPath`, `files.*` and
+  reads the file's bytes itself, as the other load slots of the kit do. The entry at `interfaces-v205` lists the seven
+  services; ozgb/byte-tactics-moddable#1766 drops them from it, since no slot outside a load calls them. `services.BuildDataPath`, `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
 
-- Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (the kit at the merge of #1760 does not):
+- Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (`interfaces-v205` does not):
   `features.InitFeatureAnimPool` (one record argument, `linear`; no result), `features.PlaceMissionFeatures`,
   `map.AllocateBuckets` and `features.StampFeatureMetal` (each `[] -> void`). They are slots of other subsystems that the
   host answers by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4 states
@@ -302,8 +303,8 @@ values the module puts in them.
 The module also holds two buffers in the load region, obtained with `services.LoadAlloc` (ABI 18.4), the map file
 and the line of sight file, each as large as its file. It reads them only during the load, and the region never frees
 them. The tile and picture data of the map file (its tile map, tile set and radar picture) and the draw lists are
-not written by this contract: the recording holds no line for them, and no other recording reads them from this
-module.
+not part of this contract: the recording holds no line for them, and no other recording reads them from this
+module. A presentation that needs them reads them from the map file itself.
 
 ### The sight masks
 
@@ -972,12 +973,12 @@ The native slots run on the module's state, through the region and the block:
 **Gaps in the kit.**
 - **Four calls of `LoadTntMap` have no import yet.** The recording of `LoadTntMap` holds `features.InitFeatureAnimPool`,
   `features.PlaceMissionFeatures`, `map.AllocateBuckets` and `features.StampFeatureMetal` as imports of the module, at
-  the places of section 4, and the kit at the merge of #1760 does not list them (ABI 9.1: a module imports exactly what
+  the places of section 4, and the entry at `interfaces-v205` does not list them (ABI 9.1: a module imports exactly what
   its entry lists). ozgb/byte-tactics-moddable#1766 makes them imports of the entry, each answered by running that
   subsystem's slot at its place; until its tag exists a module cannot make the four calls, and one that does not leaves
   four lines of the recording unmatched. The record `features.InitFeatureAnimPool` takes, one i32, has no layout in
   `layout.json` (the recording's `TntInfo` is one `featureCount`).
-- **No `publishes` yet.** The entry at the merge of #1760 has no `publishes`, and `data/routes.csv` has `FEATURES_PLACE` and
+- **No `publishes` yet.** The entry at `interfaces-v205` has no `publishes`, and `data/routes.csv` has `FEATURES_PLACE` and
   `WIND_METEORS_LIMITS` from the `engine` outbox and none from `los_radar`; `services.Emit` of either kind from the
   module is refused until both exist. ozgb/byte-tactics-moddable#1766 adds `publishes` 32 and 68 and the routes, and the
   replayer then judges a recorded load publish (the wind limits are recorded as the scheduler's publish line
@@ -1155,14 +1156,14 @@ of `ExpireEyeballs`, whose moved eyes the recordings never compare (only the nex
 
 ## 8. Kit version
 
-Kit: the first `interfaces-v*` tag that carries ozgb/byte-tactics-moddable#1766, with the `reference-traces-v*` tag
-paired with it, is the pin of this module. That tag does not exist yet: #1766 adds to the los_radar entry the four
-imports and the `publishes` of section 2 and the routes of the two kinds. It also carries #1755 (the manifest
-entries of the imports of a load, the load-slot exports and the code-word encoding; its pull request #1760 is merged),
-whose first tags are `interfaces-v205` (not made yet when this was written) and `reference-traces-v106` (made). Until
-the #1766 tag exists, this spec is written against the text of #1760 at its merge commit and the manifest changes
-of section 2 that #1766 makes, and the pin moves to the tag when it lands. At `interfaces-v204` the los_radar entry
-has no `LoadTntMap` or `InitRadar` among its exports and no imports of a load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
+Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozgb/byte-tactics-moddable#1755 (its pull
+request is #1760, merged): they are the pin of a module whose own load lands. They hold the manifest entries of the
+imports of a load, the load-slot exports and the code-word encoding. They do not hold what
+ozgb/byte-tactics-moddable#1766 adds to the los_radar entry: the four imports, `publishes` 32 and 68 with their
+routes, and the removal of the `TdfFile` and `TdfRecord` imports. Until the tag that carries #1766 exists, the
+module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry as #1766 makes it.
+At `interfaces-v204` the los_radar entry has no `LoadTntMap` or `InitRadar` among its exports and no imports of a
+load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load.
 
 What this spec leaves for the kit, beyond the gaps of section 5: the four imports, the `publishes` table and routes (both
