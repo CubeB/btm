@@ -253,7 +253,8 @@ copy.
   `model` and `modelName` are not the module's: it never reads or writes them, and they stay 0.
 - **A weapon's damage table.** `WeaponDef.table` is a block offset (0 when the weapon has none) of a
   `DamageTable`. Its `v` vector (`BlockVector`) holds two block offsets, never addresses: `firstWord`
-  is the offset of the first entry and `lastWord` the offset just past the last, so the entries are
+  is the offset of the first entry and `lastWord` the offset just past the last (a third word, `endWord`,
+  is the offset just past the buffer's capacity, section 4), so the entries are
   8 bytes each (`DamageTableEntry`, `name` then `value`) and their count is
   (`lastWord` − `firstWord`) ÷ 8; the two are equal for an empty table. Each entry's `name` is not a
   block offset: it holds the address of a zero-terminated string in load data (`docs/module-abi.md`,
@@ -1048,7 +1049,7 @@ alloc#1` and `w Game.projectileCount 0`.
 
 ### `LoadWeaponTypes()`
 
-Fills `Game.weapons` from the game's weapon files. It starts by setting, for each of the 256 definitions *i* from
+Fills `Game.weapons` from the game's weapon files. It sets, for each of the 256 definitions *i* from
 0 to 255, `index` to *i* and the first byte of `name` to 0 (the recording has no line for the `index` of
 definition 0, which stays 0).
 
@@ -1067,10 +1068,10 @@ it is skipped. Each entry is read as follows, one after another, in that order:
   file: it has no records. The load keeps no other copy of the file, and its buffer is never freed;
 - the buffer is read with the TDF reading (`docs/files-gate.md`, "The TDF reading"): each section of the file's
   root, in the file's order, is a weapon record, named by the section's name. The module makes no call of
-  `services.SimAlloc` for the reading: the two block allocations of this slot are the damage tables below.
+  `services.SimAlloc` for the reading: the block allocations of this slot are the damage tables and their entry buffers below.
 
 Every record of every file is loaded, in that order, by the rule below. A file whose text the TDF reading refuses
-(3.1c ends the game with its parse message) is outside the contract. The weapon files of an install with archives
+is outside the contract. The weapon files of an install with archives
 are read from the archives: a loose weapon file beside archives is not read by 3.1c, and the files service gives
 the module no way to tell the two apart (section 6, Q12; section 8).
 
@@ -1096,7 +1097,7 @@ section's name cut to 32 bytes, the entry is added by the rule *add*:
 A definition that no record names stays as the start left it: zero, with its `index` set and its `name` empty.
 
 **A weapon record.** The record's definition is `Game.weapons[id]`, where *id* is the integer reading of its field
-`ID` (default −1); an *id* outside 0 to 255 is outside the contract (3.1c writes outside its table). A second
+`ID` (default −1); an *id* outside 0 to 255 is outside the contract. A second
 record with the same *id* writes the same definition again over the first, field by field as below; what this
 section does not say it writes stays as the first record left it (the damage table, `fire` and bit 31 of `flags`).
 The record makes these writes and calls, and the fields it reads are looked up by name without regard to case,
@@ -1163,7 +1164,7 @@ and `commandfire` is 0x04000100.
   records. With the `lavaWorld` word (byte 20 of the struct) not 0, the keys `lavaexplosiongaf` and
   `lavaexplosionart` give `splash` as the first rule gives `explosionSeq`; with it 0, the keys
   `waterexplosiongaf` and `waterexplosionart` do. A record without both keys leaves `splash` 0.
-- A GAF that is missing (3.1c ends the game with the path as its message), and an art name that the GAF holds no
+- A GAF that is missing, and an art name that the GAF holds no
   sequence of, are outside the contract.
 
 **A loaded GAF.** The module keeps one loaded copy of each GAF it names in this slot, found by the GAF's name
@@ -1203,7 +1204,7 @@ without regard to case. Without one, `damage` is 0 and the weapon's table is lef
   damage entry: its *key* is the field's name, as the reading keeps it, and its *value* the integer reading of a
   lookup of that name, default 0.
 - A weapon's table is a `DamageTable`: it is made when the weapon's first entry is met and the weapon has none,
-  by one `services.SimAlloc` of 17 bytes (the `less` byte and the vector's four words); the table is a block
+  by one `services.SimAlloc` of 17 bytes (the `less` byte, then the vector of 16 bytes: a padding byte and the three words `firstWord`, `lastWord` and `endWord`); the table is a block
   offset in `WeaponDef.table`. Its entries are in a vector (`BlockVector`) of `DamageTableEntry` records of 8
   bytes, `name` then `value`, kept in order of name without regard to case. A key is placed before the first entry
   whose name is not below it without regard to case; when that entry's name equals the key byte for byte its
@@ -1216,6 +1217,9 @@ without regard to case. Without one, `damage` is 0 and the weapon's table is lef
   none makes no call of `SimFree`. A vector with room makes no call. So a table of *k* entries makes the calls
   `SimAlloc 17`, then for each growth `SimAlloc` of the new size and (after the first) `SimFree` of the old buffer,
   and the recording's order is that of the entries' arrival.
+- A vector with a buffer holds `firstWord` the buffer's offset, `lastWord` that offset plus 8 times its entries
+  and `endWord` that offset plus 8 times its capacity, which is 1, 2, 4, 8 and so on (the recording's
+  `DamageTable#N.entries [count/capacity]`, for example `[6/8]`); `less` and the padding byte stay 0.
 - When every key has been entered, each entry's `name` holds the address of a NUL-ended copy of its text in the
   load region (made with `services.LoadAlloc`): a linear address, never a block offset (`docs/module-abi.md`,
   section 7.1). The entries that a second record of the same `ID` finds in the table keep their place.
@@ -1276,7 +1280,7 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   arena. `SimGlobals.g_debrisMemCache` becomes `cap` 100000, `base` and `cur` the block offset of the arena, and the
   arena's first chunk header (section 3, "The debris cache") is written: `owner` 0 and `size` 100000. The 100
   slots of `SimGlobals.g_explodedPieces` are zero. The recording shows it as `d cache 100000 0` and `d block 0
-  100000 null` after the call. The module has no cache to free first: the load starts from a zero block.
+  100000 null` after the call. 
 - The lens frame (`Game.explosionLensFrame`) is not built and stays 0: it is presentation's picture, which
   nothing of the simulation reads (section 6, Q13).
 
@@ -1397,10 +1401,9 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   all, so a loose weapon file beside archives is ignored; the module reads every file the search returns, loose
   or archived, since the files service gives it no way to ask where a file is (section 8). Such a game
   directory is outside the contract.
-- **Q13:** 3.1c loads the 3D model a weapon names and shares one copy of a model between weapons that name
-  it, and builds a lens picture for the explosions, in these same slots. The module does neither: models and the
-  lens picture are presentation's (section 4, `LoadWeaponTypes`, "Not done"), so `model`, `modelName` and
-  `Game.explosionLensFrame` stay 0 and a model file that is missing is no error of this load.
+- **Q13:** 3.1c loads the 3D model a weapon names and builds a lens picture for the explosions, in these same
+  slots. The module does neither: models and the lens picture are presentation's (section 4, `LoadWeaponTypes`,
+  "Not done"), so `model`, `modelName` and `Game.explosionLensFrame` stay 0.
 - **Q14:** a weapon that names the GAF `fx` (most do) gets a frame table of the module's own copy of that
   GAF, which is not the copy that `Game.sources` and `Game.src1` to `Game.src3` point into.
 - **Q15:** two keys of a `DAMAGE` section that differ only in case are two entries, the later to arrive placed
@@ -1493,7 +1496,7 @@ state after all of them (`docs/replay-format.md`, "Load slots").
    recording names them `FrameTable#7` and `FrameTable#8`. The sounds are the numbers 42 for `bombrel`, 43 for
    `xplomed2` and 65535 for the missing `soundwater`.
 9. **`tests/replay/weapons/console-features.txt`, `LoadWeaponTypes`, the sound list.** `gamedata\allsound.tdf`
-   gives 101 entries: entry 0 is named `ActivateAllStatBars` with the file `explode.wav`, entry 1 `ENDGAMESTATBAR`
+   gives the first 41 entries of a list that holds 101 at the end of the load: entry 0 is named `ActivateAllStatBars` with the file `explode.wav`, entry 1 `ENDGAMESTATBAR`
    with `beep6`, entry 2 `ENDGAMESCORE` with `beep6`, entry 3 `BGM` with `drone2`, entry 4 `BIGBUTTON` with
    `butmain1`. Entries 41 to 44 are the nameless entries `Flamhvy1`, `bombrel`, `xplomed2` and `phaser`, which
    the weapon records add as they name them, so `[ARMBOMB]`'s `bombrel` finds entry 42 and its `xplomed2` entry 43
@@ -1602,7 +1605,9 @@ The gaps this spec works around:
   `services.LoadAlloc`, `services.BuildDataPath` and the five `files` imports of section 2, nor `files` among its
   `majors`, and the entry's list is exact (ABI 9.1);
 - how a replay judges the word a module writes in a field of kind `code` (`WeaponDef.fire`): section 4 defines the
-  word as the entry's number plus 1, which no kit text confirms;
+  word as the entry's number plus 1, which no kit text confirms. A replay of `console-features` shows it wrong
+  when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
+  replayer reads of the written word; phase 1 replays it;
 - the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
   names of the damage table's entries, which the replayer can name or read only inside a copy it registered;
 - the files service gives a module no `IsInArchive`, so the rule that 3.1c reads a weapon file from an archive
