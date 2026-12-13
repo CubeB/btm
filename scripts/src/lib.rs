@@ -433,6 +433,24 @@ fn unit_position(unit: u32, piece: i32, tc: &mut TrigCache) -> [i32; 3] {
 
 /// The pose rule of section 4: restores the pieces and applies each piece's own and its
 /// ancestors' angles and deltas.
+/// The record `m` descends from: the one whose `child` chain (the child and its siblings) holds it.
+/// The pose reads no `parent` field, as the recordings of the pose hold none.
+fn par(state: u32, n: i32, m: u32) -> u32 {
+    let mut j = 0;
+    while j < n {
+        let x = mp(state, j);
+        let mut c = rf(x + MP_CHILD);
+        while c != 0 {
+            if c == m {
+                return x;
+            }
+            c = rf(c + MP_SIBLING);
+        }
+        j += 1;
+    }
+    0
+}
+
 fn pose_model(state: u32, tc: &mut TrigCache) {
     let n = ri(state + M_COUNT);
     let mut i = 0;
@@ -446,7 +464,7 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
                 restore = true;
                 break;
             }
-            a = rf(a + MP_PARENT);
+            a = par(state, n, a);
             if a == 0 {
                 break;
             }
@@ -465,15 +483,19 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
     while i < n {
         let m = mp(state, i);
         let mut top = m;
-        while rf(top + MP_PARENT) != 0 {
-            top = rf(top + MP_PARENT);
+        loop {
+            let up = par(state, n, top);
+            if up == 0 {
+                break;
+            }
+            top = up;
         }
         if rs(m + MP_MODIFIED) == 0 && top == rf(state + M_ROOT) {
             let vc = r32(mobj(m) + O_VERTEX_COUNT);
             let pts = rf(m + MP_POINTS);
             let mut v = m;
             loop {
-                let up = rf(v + MP_PARENT);
+                let up = par(state, n, v);
                 let (mut bank, mut heading, mut pitch) = (r16(v + MP_ROT + 4), r16(v + MP_ROT + 2), r16(v + MP_ROT));
                 if up == 0 && v == rf(state + M_ROOT) {
                     bank = bank.wrapping_add(r16(pos));
