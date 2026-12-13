@@ -32,6 +32,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
+mod game;
 mod host;
 mod hpi;
 mod layout;
@@ -42,6 +43,7 @@ mod path;
 mod provider_index;
 mod rehome;
 mod resource;
+mod wildcard;
 
 #[cfg(test)]
 mod hpi_write;
@@ -58,6 +60,8 @@ mod hpi_duplicates_test;
 mod hpi_limits_test;
 #[cfg(test)]
 mod hpi_write_test;
+#[cfg(test)]
+mod game_test;
 #[cfg(test)]
 mod hpi_zlib_test;
 #[cfg(test)]
@@ -78,6 +82,10 @@ mod sha256_test;
 mod vfs_range_test;
 
 pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
+pub use game::{
+    FindEntry, FindSource, GameFiles, LoadOutcome, MountOutcome, ReadAtOutcome, ReadOutcome,
+};
+pub use wildcard::match_wildcard;
 pub use layout::Layout;
 pub use manifest::{ManifestOptions, ManifestRecord};
 pub use overlay::{
@@ -108,6 +116,9 @@ pub enum Error {
     /// The archive failed the container gate: marker, version, footer or a short
     /// header read (Go `ErrRejectedArchive`). It is also a malformed archive.
     RejectedArchive(String),
+    /// A file's data or a chunk of it lies, in part, past the end of the archive. It is
+    /// also a malformed archive.
+    OutsideArchive(String),
     /// An absolute path or a `..` component.
     InvalidPath(String),
     /// A mount plan leaves a tier or its revision unset.
@@ -168,8 +179,13 @@ impl Error {
     pub fn is_malformed_archive(&self) -> bool {
         matches!(
             self.innermost(),
-            Error::MalformedArchive(_) | Error::RejectedArchive(_)
+            Error::MalformedArchive(_) | Error::OutsideArchive(_) | Error::RejectedArchive(_)
         )
+    }
+
+    /// Whether the data a read needs runs past the end of the archive.
+    pub fn is_outside_archive(&self) -> bool {
+        matches!(self.innermost(), Error::OutsideArchive(_))
     }
 
     /// Go `errors.Is(err, ErrRejectedArchive)`.
@@ -195,7 +211,9 @@ impl fmt::Display for Error {
             Error::NotFound(detail) => write!(f, "vfs: file not found: {detail}"),
             Error::IsDir(detail) => write!(f, "vfs: path is a directory: {detail}"),
             Error::TooLarge(detail) => write!(f, "vfs: file exceeds read limit: {detail}"),
-            Error::MalformedArchive(detail) => write!(f, "vfs: malformed HPI archive: {detail}"),
+            Error::MalformedArchive(detail) | Error::OutsideArchive(detail) => {
+                write!(f, "vfs: malformed HPI archive: {detail}")
+            }
             Error::RejectedArchive(detail) => {
                 write!(
                     f,

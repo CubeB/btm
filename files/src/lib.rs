@@ -3,11 +3,13 @@
 //! Ported from Nanolathe (MIT), commit 9e8daaf1bc9429d55157a7f5abf2a1e35ecd5e46.
 //! See `LICENSE-nanolathe`. Each ported file names its upstream path in its header.
 //!
-//! - [`vfs`]: HPI archives and loose files behind one case-insensitive namespace.
+//! - [`vfs`] (feature `vfs`, on by default): HPI archives and loose files behind one case-insensitive namespace.
 //! - [`tdf`]: TDF and FBI text files.
 //! - [`cob`]: COB script files (the file, not the VM).
 //! - [`gaf`]: GAF image archives.
 //! - [`three_do`]: 3DO models.
+//! - [`loader`] (feature `vfs`): the loader of the files gate, over [`vfs::GameFiles`], the
+//!   namespace of the game directory, and the readings of the parsers above.
 //!
 //! The parsers take bytes and never touch the file system. Nothing here panics on bad
 //! input, and no allocation is larger than the input allows.
@@ -23,4 +25,7 @@ pub mod cob;
 pub mod gaf;
 pub mod tdf;
 pub mod three_do;
+#[cfg(feature = "vfs")]
+pub mod loader;
+#[cfg(feature = "vfs")]
 pub mod vfs;

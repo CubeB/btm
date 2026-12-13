@@ -179,6 +179,29 @@ pub struct Archive {
     indexed_entries: Vec<EntryInfo>,
     /// Enumeration keeps source order, but only beneath reachable directories.
     retail_entry_indices: Vec<usize>,
+    /// The stored directories with their entries in stored order, names as stored,
+    /// for the game namespace's backslash-only lookup. Directory 0 is the root.
+    tree: Vec<TreeDir>,
+}
+
+/// One stored directory: its entries in the order the archive stores them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TreeDir {
+    pub(crate) entries: Vec<TreeEntry>,
+}
+
+/// One stored entry, with the name exactly as stored.
+#[derive(Debug, Clone)]
+pub(crate) struct TreeEntry {
+    pub(crate) name: Vec<u8>,
+    pub(crate) kind: TreeKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum TreeKind {
+    /// A directory, by its index in the tree.
+    Dir(usize),
+    File(HpiRecord),
 }
 
 impl std::fmt::Debug for Archive {
@@ -249,6 +272,7 @@ impl Archive {
             index: ProviderIndex::default(),
             indexed_entries: Vec::new(),
             retail_entry_indices: Vec::new(),
+            tree: Vec::new(),
         };
         archive.read_index()?;
         Ok(archive)
@@ -382,12 +406,18 @@ impl Archive {
             index: &mut self.index,
             indexed_entries: &mut self.indexed_entries,
             retail_entry_indices: &mut self.retail_entry_indices,
+            tree: &mut self.tree,
         };
         view.walk(&mut sink, root_offset)
     }
 
     /// Retail enumeration: forward entry order inside the directories the backward
     /// component lookup selects.
+    /// The stored directories, root first.
+    pub(crate) fn tree(&self) -> &[TreeDir] {
+        &self.tree
+    }
+
     pub(crate) fn retail_entries(&self) -> impl Iterator<Item = &EntryInfo> + '_ {
         self.retail_entry_indices
             .iter()
@@ -472,7 +502,12 @@ impl Archive {
         let mut position = record.data_offset + table_len as u64;
         for chunk in 0..first {
             let stored = stored_size(chunk);
-            if stored < HPI_CHUNK_HEADER_SIZE || stored > self.size.saturating_sub(position) {
+            if stored > self.size.saturating_sub(position) {
+                return Err(Error::OutsideArchive(format!(
+                    "chunk {chunk} runs past the end of the archive"
+                )));
+            }
+            if stored < HPI_CHUNK_HEADER_SIZE {
                 return Err(Error::MalformedArchive(format!(
                     "invalid chunk {chunk} size"
                 )));
@@ -485,7 +520,12 @@ impl Archive {
         let mut chunk = first;
         while chunk <= last && chunk < chunk_count {
             let stored = stored_size(chunk);
-            if stored < HPI_CHUNK_HEADER_SIZE || stored > self.size.saturating_sub(position) {
+            if stored > self.size.saturating_sub(position) {
+                return Err(Error::OutsideArchive(format!(
+                    "chunk {chunk} runs past the end of the archive"
+                )));
+            }
+            if stored < HPI_CHUNK_HEADER_SIZE {
                 return Err(Error::MalformedArchive(format!(
                     "invalid chunk {chunk} size"
                 )));
@@ -644,7 +684,7 @@ impl Archive {
 
     fn check_archive_range(&self, offset: u64, len: u64) -> Result<(), Error> {
         if offset > self.size || len > self.size - offset {
-            return Err(Error::MalformedArchive(
+            return Err(Error::OutsideArchive(
                 "file data outside archive".to_string(),
             ));
         }
@@ -680,6 +720,7 @@ struct IndexSink<'a> {
     index: &'a mut ProviderIndex,
     indexed_entries: &'a mut Vec<EntryInfo>,
     retail_entry_indices: &'a mut Vec<usize>,
+    tree: &'a mut Vec<TreeDir>,
 }
 
 impl IndexSink<'_> {
@@ -713,6 +754,8 @@ struct DirectoryView<'a> {
 /// One directory being walked: Go's recursive `walkDirectory` call, kept on an
 /// explicit stack.
 struct Frame {
+    /// The directory's index in the tree.
+    dir: usize,
     node: u64,
     list: u64,
     count: u32,
@@ -775,7 +818,7 @@ impl DirectoryView<'_> {
     /// Enters one directory node: Go's checks at the top of `walkDirectory`.
     fn enter(
         &mut self,
-        sink: &IndexSink<'_>,
+        sink: &mut IndexSink<'_>,
         on_stack: &mut HashSet<u64>,
         node: u64,
         parent: Vec<u8>,
@@ -815,7 +858,10 @@ impl DirectoryView<'_> {
             let name = self.cstring(u64::from(name_offset))?;
             last_entry.insert(fold_logical_name(&name), i);
         }
+        let dir = sink.tree.len();
+        sink.tree.push(TreeDir::default());
         Ok(Frame {
+            dir,
             node,
             list,
             count,
@@ -845,6 +891,7 @@ impl DirectoryView<'_> {
                 continue;
             }
             let i = frame.next;
+            let frame_dir = frame.dir;
             frame.next += 1;
             let entry_offset = frame.list + u64::from(i) * HPI_ENTRY_SIZE;
             let name_offset = self.u32(entry_offset)?;
@@ -900,6 +947,13 @@ impl DirectoryView<'_> {
                     );
                 }
                 sink.append(info, visible);
+                let child_dir = sink.tree.len();
+                if let Some(parent_dir) = sink.tree.get_mut(frame_dir) {
+                    parent_dir.entries.push(TreeEntry {
+                        name: name.clone(),
+                        kind: TreeKind::Dir(child_dir),
+                    });
+                }
                 let child = self.enter(
                     sink,
                     &mut on_stack,
@@ -941,6 +995,7 @@ impl DirectoryView<'_> {
                     show(&logical)
                 )));
             }
+            let stored_name = name.clone();
             let info = EntryInfo {
                 name,
                 path: logical.clone(),
@@ -959,6 +1014,12 @@ impl DirectoryView<'_> {
                 );
             }
             sink.append(info, visible);
+            if let Some(parent_dir) = sink.tree.get_mut(frame_dir) {
+                parent_dir.entries.push(TreeEntry {
+                    name: stored_name,
+                    kind: TreeKind::File(record),
+                });
+            }
         }
         Ok(())
     }

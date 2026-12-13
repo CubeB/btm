@@ -7,9 +7,11 @@ pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
     sha2::Sha256::digest(data).into()
 }
 
-/// An incremental SHA-256.
+/// An incremental SHA-256, for the manifests of the namespace.
+#[cfg(feature = "vfs")]
 pub(crate) struct Sha256(sha2::Sha256);
 
+#[cfg(feature = "vfs")]
 impl Sha256 {
     pub(crate) fn new() -> Sha256 {
         Sha256(sha2::Sha256::new())
@@ -25,6 +27,7 @@ impl Sha256 {
 }
 
 /// Lower-case hex of `bytes`.
+#[cfg(feature = "vfs")]
 pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(bytes.len() * 2);
