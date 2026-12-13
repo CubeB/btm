@@ -495,7 +495,7 @@ Then, when `animDirty` is not 0, the model is posed by the pose rule and `animDi
 `points` replaced by a copy of its object's `vertices` (`vertexCount * 12` bytes), its `offset` set
 to (0,0,0) and its `modified` 0. A piece is also restored, whatever its `modified`, when its parent
 was restored in this pass; a piece with no parent (the root and the model's other top-level pieces)
-is restored only when its `modified` is 0. A piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are its `parent`, that record's `parent`, and so on up to a record with none. The recordings of the pose give the module no read of `parent`, so a module takes the ancestors of a piece from the walk down from the root through `child` and `sibling`: the pieces whose `child` chain it lies on. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
+is restored only when its `modified` is 0. A piece is restored when it or any of its ancestors has `modified` 0 when the pass begins. The ancestors of a record are its `parent`, that record's `parent`, and so on up to a record with none. They are the records whose `child` chain the record lies on. Then every piece under the root (the root's own subtree: a top-level piece that is not the root is not posed) is visited once for itself and once
 for each of its ancestors from its parent up to the root: each visit, when the piece's `modified` is
 0, rotates the piece's `offset` and each of its `points` vertices by the visiting piece's angles and
 then adds the visiting piece's delta to each of them. The visiting piece's angles are its bank
@@ -622,7 +622,7 @@ value (`short_10`, `short_12`, `short_14`); when delta is 0, `turnSpeed[axis]` 0
 | 0x10011000 (TURN_NOW) | state 0x02100000, `axis` *op2*, `piece` *op1*, `pc += 3`, and the channel stops this call. |
 | 0x10012000 (MOVE_NOW) | state 0x02200000, `axis` *op2*, `piece` *op1*, `pc += 3`, and the channel stops this call. |
 | 0x10013000 (SLEEP) | state 0x02400000, `delay` = 30 × *a* / 1000, `pc += 1`, and the channel stops this call. |
-| 0x10021000 (PUSH) | when `opcode & 7` is 1 the value is *op1*; 2, `stack[op1]`; 4, `statics[op1]`; the value is pushed; `pc += 2`. Another `opcode & 7` is outside the contract (no compiled script has one). |
+| 0x10021000 (PUSH) | when `opcode & 7` is 1 the value is *op1*; 2, `stack[op1]`; 4, `statics[op1]`; the value is pushed; `pc += 2`. Another `opcode & 7` is outside the contract. |
 | 0x10022000 (POP) | `sp` adds 1; `pc += 1`. |
 | 0x10023000 (STORE) | when `opcode & 7` is 2, *a* is taken and `stack[op1]` becomes it; 4, *a* is taken and `statics[op1]` becomes it; any other mode takes nothing; `pc += 2`. |
 | 0x10024000 (DROP) | `sp` subtracts 1; `pc += 1`. |
@@ -963,7 +963,7 @@ type that has data (a reload), `StartScriptWithArgsByIndex` called directly (onl
 through `Apply`), `GetNanoPiecePosition`, `GetAimFromPosition`, `GetSweetSpot`, `PoseUnitModel`,
 `UpdateObjectState`, `ObjectStateSize`, `CreateObjectState`, `DeleteScript`, `SaveScriptState`,
 `LoadScriptState`, `WriteState`, the DETACH_PIECE, FREE_STATE and INIT_STATE events, the START form
-whose name matches no script and the one whose thread cannot start, the effects of the effect command other than those that record sim events of kinds 6, 28 and 29 (the only ones the recordings hold), recording `StartScriptWithArgsByIndex`'s failure, and the unit values the recordings do not read (they read several, and publish SCRIPT_VALUE for the values 5 and 6), and every opcode whose effect no recorded thread produces.
+whose name matches no script and the one whose thread cannot start, the effects of the effect command other than those that record sim events of kinds 6, 28 and 29 (the only ones the recordings hold), recording `StartScriptWithArgsByIndex`'s failure, and the unit values no recorded thread reads or sets (SCRIPT_VALUE is recorded for the values 5 and 6), and every opcode whose effect no recorded thread produces.
 
 ## 8. Kit version
 
@@ -981,6 +981,7 @@ gaps left in the kit, which the spec works around (section 2):
 - the manifest entry does not yet list the three imports `services.LoadAlloc`, `files.LengthByName` and
   `files.ReadAt` that section 2 gives `LoadScript`, nor `files` 3 among its `majors`, and the entry's list is exact
   (ABI 9.1);
+- the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do), so a module takes the ancestors of a piece from the walk down from the root through `child` and `sibling`;
 - the judging of `UnitDef.data` after `LoadScript`: the recording names the field by the holder of the file its
   address leads into, which only the engine's own copy of the file has, so this spec states the field as judged by
   being 0 or not (section 4, `LoadScript`);
