@@ -43,6 +43,12 @@
    `units-transport`). Budgets, scenarios, digest and view are `not_judged` (the entry is `blocked`).
 4. req4 (scratch zeroed only by the outermost slot call): `equal` on all eight recordings.
 
+5. req5 (after merging `spec-load-orders`): `equal` on all 20 recordings; budgets, scenarios, digest and view `not_judged`.
+
+Spec change merged: publishes are now recorded as `services.Emit (<kind>,<fields>) <size>` (no code change), and SET_ANGLES `heading` is an unsigned 16-bit word (`bank`, `pitch` stay signed). Fix: `kinds_b.rs` reads the heading with `r16`.
+
+Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
 Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy.
 
 ## Where the spec or kit was unclear

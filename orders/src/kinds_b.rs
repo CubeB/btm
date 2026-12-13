@@ -782,7 +782,7 @@ pub fn k_resurrect(r: &Run) -> u32 {
             }
             let g = game();
             let spot = lin(r32(g + G_SPOTS)).wrapping_add(48u32.wrapping_mul(r16(ce + 10)));
-            set_angles(n, ri16(spot + 32), ri16(spot + 34), ri16(spot + 36));
+            set_angles(n, ri16(spot + 32), r16(spot + 34) as i32, ri16(spot + 36));
             let mc = unsafe { get_map_cell_at_position(o + O_POS) };
             let cells = lin(r32(g + G_CELLS));
             let w = ri32(g + G_WIDTH);
