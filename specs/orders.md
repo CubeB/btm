@@ -887,7 +887,7 @@ one copy or have a copy each.
 | 7 | `services.SimFree(a3)` | |
 
 The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The buffers *a1* to *a3* hold nothing that any
-recording shows and nothing is ever read from them; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
+recording shows; the slot makes the allocations and frees them as listed, whatever it keeps in them. *a4* is never freed
 by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
 results are not judged: `docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
 Every `SimAlloc` answer is a non-null linear address; a failure of an allocation ends the game (ABI section 13) and is not
@@ -1081,9 +1081,9 @@ Otherwise T is *friendly* when *u*'s `Player.allied[` T's `Player.index` `]` is 
   (16-bit). *f* below 0xfffb: no feature when *f* ≥ `Game.featureCount`, else the `Feature` record *f* of
   `Game.features` (256 bytes each). *f* = 0xfffe: the owner cell is the cell (`Cell.offsetY` × `Game.width` +
   `Cell.offsetX`) records before this one (13 bytes each); with *g* its `feature`, no feature when *g* ≥ 0xfffb, else
-  `Feature` record *g* (no count check). Any other *f*: no feature. A recorded answer with no `r` lines of its
-  fields (`= Cell#4072` in `ui-right-click.txt`) is a cell the replayer makes zeroed (`docs/replay-format.md`, "An
-  object returned as its offset"), so its `feature` is 0.
+  `Feature` record *g* (no count check). Any other *f*: no feature. A recorded answer `= Cell#N` is the cell *N* of the table
+  whose `feature` words the recording's `r Cell#0+...feature` lines give (the cell `Cell#4072` of `ui-right-click.txt` has the
+  `feature` word 65535, no feature).
 - *marked*: there is a feature and its `Feature.flags` byte has bit 0x80.
 - *the feature check (bit m)*: `D.flags2` has *m*, P is not 0, P is visible, and the feature at P is marked, tested in
   that order; the import is made only when the first three hold.
@@ -2944,12 +2944,11 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
   (ABI 4.2, section 15), with `budgets: not_judged` and `scenarios: not_judged`, whatever `fuel_budget` and `size_budget` the entry lists.
 - **Unrecorded imports.** The 6 imports of section 7 that no recording calls have no recorded argument or answer form,
   so no check judges them while the entry is blocked.
-- **Fields an import's answer starts without.** An object an import answers starts zeroed in the replay
-  (`docs/replay-format.md`, "An object returned as its offset"), so in `ui-right-click.txt` the `Cell#4072` that
-  `los_radar.GetMapCellAtPosition` answers has `feature` 0 and every other field 0. Some recordings do carry the cells'
-  `feature` words, the features' fields and the spots' `rot` as `r` lines (`r Cell#0+2397.feature ...` in
-  `orders-guard-reclaim.txt`, `r Spot#1.rot x:0000e19a0000` in `orders-tier2-core.txt`; the kit names a spot `Spot#N` where
-  this spec says `FeatureSpot`); a test of a field no recording carries is judged by no recorded value.
+- **Fields the recordings carry.** The recordings carry the cells' `feature`, `offsetX` and `offsetY` words, the features'
+  fields and the spots' `rot` as `r` lines (`r Cell#0+2397.feature ...` in `orders-guard-reclaim.txt`, `r Spot#1.rot
+  x:0000e19a0000` in `orders-tier2-core.txt`; the kit names a spot `Spot#N` where this spec says `FeatureSpot`). No
+  recording has a line of a `UnitTypeSet` `bits` field or a `Cell.spot` field, so the type set tests of ATTACKED and the
+  guard kinds are judged by no recorded value.
 - **The self-destruct slots of 6 and 7.** A `SelfDestruct` order of a unit type with a `selfdestructcountdown` of 6 or
   7 speaks with a voice slot the kit does not give.
 - **Unset position words.** "The site point" and "the feature box" pass `map.GetGroundHeight` a position whose y word
