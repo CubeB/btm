@@ -3,9 +3,9 @@
 ## What was built
 `weapons/` is a `no_std` Rust cdylib (`src/lib.rs`, `src/sine.rs`) built by `weapons/build.sh`: `ld-wrap.sh` strips the
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
-`tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
-spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The module is about 67 KB; the manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is about 70 KB.
+`tools/wasm_fuel.py` meters the result (rule v1). All twelve slots of the manifest entry are implemented from the
+spec (nine tick slots, three load slots); the rest are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
+pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,740 bytes (after `wasm-tools strip -a` in build.sh).
 The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
 mantissa steps and double-double arctangent).
 
@@ -291,3 +291,14 @@ Verdict req1 (kit interfaces-v206, reference-traces-v106): `equal` on all 10 rec
 Earlier verdicts: tick slots equal; load recordings differed only at Q-I (SimAlloc attribution) and Q-J, both host defects.
 Module size 87,559 bytes (budget 87,800). build.sh: exit status 0, last line `metered /tmp/tmp.CbNfAE/raw.wasm: 93064 -> 92907 bytes`.
 Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
+
+## Load review round: answers
+- 1 fixed: `atof` rounds denormals by the kit's rule (shift the pre-rounding word, rule R, top n-1 bits); natively all 3203 `double_text` records pass.
+- 2 fixed: a section deeper than 12 levels is skipped to its closing brace, and parsing goes on after it.
+- 3 fixed: `GAF_CAP` is 512 entries (6 KB of load memory).
+- 4 kept: `POOL_CAP` 2048 distinct fields per section is far above any record (the recordings' largest has about 60); the two pools are 64 KB of load memory and the size budget leaves no room to make it growable.
+- 5 fixed: `lw16`/`lw32` accept the last valid slot.
+- 6 kept: the `BuildDataPath` import must exist (manifest) and only a read keeps it; `g_extTdf` is exported as the manifest lists it and is not read (paths use `.TDF` per spec 4).
+- 7 kept: `LoadAlloc` is the only allocator that fits the imports; about 83 KB of the 64 MiB per match.
+- 8 fixed: sizes and slot count above.
+- build.sh: exit status 0, last line `metered ...: 93233 -> 93088 bytes`; module.wasm 87,740 bytes.

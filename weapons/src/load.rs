@@ -62,13 +62,13 @@ fn lw8(a: u32, v: u8) {
 }
 #[inline(always)]
 fn lw16(a: u32, v: u16) {
-    if a >= LD_BASE && a < LD_END - 2 {
+    if a >= LD_BASE && a <= LD_END - 2 {
         unsafe { write_unaligned(a as *mut u16, v) }
     }
 }
 #[inline(always)]
 fn lw32(a: u32, v: u32) {
-    if a >= LD_BASE && a < LD_END - 4 {
+    if a >= LD_BASE && a <= LD_END - 4 {
         unsafe { write_unaligned(a as *mut u32, v) }
     }
 }
@@ -142,7 +142,7 @@ fn cut(s: &[u8], n: usize) -> &[u8] {
 
 const POOL_CAP: u32 = 2048;
 const SOUND_STRIDE: u32 = 68;
-const GAF_CAP: u32 = 64;
+const GAF_CAP: u32 = 512;
 
 struct Ctx {
     pool: [u32; 2],
@@ -345,7 +345,16 @@ fn read_head(pos: &mut u32, end: u32) -> Option<&'static [u8]> {
 /// first DAMAGE sub-section goes to pool 1.
 fn parse_body(pos: &mut u32, end: u32, pool: i32, level: u32) {
     if level > 12 {
-        *pos = end;
+        // Too deep to recurse: skip to the section's closing brace and go on after it.
+        let mut d = 1;
+        while *pos < end && d > 0 {
+            match r8(*pos) {
+                123 => d += 1,
+                125 => d -= 1,
+                _ => {}
+            }
+            *pos += 1;
+        }
         return;
     }
     loop {

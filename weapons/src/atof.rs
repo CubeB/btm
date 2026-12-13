@@ -272,6 +272,14 @@ pub fn atof(s: &[u8]) -> f64 {
         f64::INFINITY
     } else if e >= -1022 {
         f64::from_bits((((e + 1023) as u64) << 52) | (kept & ((1u64 << 52) - 1)))
+    } else if e >= -1076 {
+        let word = (mm << 16) >> (-1023 - e) as u32;
+        let mut n = (word >> 43) as u64;
+        let dropped = word & ((1u128 << 43) - 1);
+        if (dropped >> 42) & 1 == 1 && dropped & ((1u128 << 41) - 1) != 0 {
+            n += 1;
+        }
+        f64::from_bits((n & ((1u64 << 53) - 1)) >> 1)
     } else {
         0.0
     };
