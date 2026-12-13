@@ -60,7 +60,7 @@ exactly (ABI 9.1). In full:
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4,
   `targeting` 4, `economy` 5, `services` 4; the module also imports from `files` 3, which the entry of
-  `interfaces-v204` does not list and the kit from `interfaces-v205` does (section 8).
+  `interfaces-v204` does not list and `interfaces-v205` does (section 8).
 - `data_base` 360448, `table_base` 208.
 - `publishes`, by kind and size in bytes:
 
@@ -135,8 +135,7 @@ exactly (ABI 9.1). In full:
 
   The last eleven rows are the imports of the three load slots. The kit at `interfaces-v204` lists the first three
   of them (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eight, which a module that loads
-  through the files service needs all the same; the kit from the first tag that carries ozgb/byte-tactics-moddable#1755
-  lists them (section 8). The module makes no call of `files.IsInArchive` and opens no file by handle: the find
+  through the files service needs all the same; `interfaces-v205` lists them (section 8). The module makes no call of `files.IsInArchive` and opens no file by handle: the find
   record of a listing tells it where an entry is stored (section 4, "The weapon files").
 
   The recordings carry a call of another subsystem under the engine's own service name
@@ -1114,8 +1113,10 @@ store is a block offset.
 The load recording `console-features` (`tests/replay/loads.json`) opens with these three calls, and the gate
 judges the block writes, the imports in order, the draws of the load stream and the results of each
 (`docs/replay-format.md`, "Load slots"). The module reads files through the files service with the imports of
-section 2, never any other way, and a file it reads is not a line the gate compares: the recording's file lines
-only tell the gate which files the load needs the game directory to hold.
+section 2, never any other way, and a file it reads is not a line the gate compares: the gate answers a read of a
+name that one of the recording's `load` lines holds from that line's bytes, and a read of any other name (a weapon
+file the recording lists no line for) from the game directory (`docs/replay-format.md`, "A module's own load" and
+"The imports of a load").
 
 ### `AllocWeaponArray()`
 
@@ -1518,9 +1519,8 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   `Game.explosionLensFrame` stay 0.
 - **Q14:** a weapon that names the GAF `fx` (most do) gets a frame table of the module's own copy of that
   GAF, which is not the copy that `Game.src1`, `Game.src2` and `Game.sources` (whose first element is `Game.src3`)
-  point into. How a replay names a
-  pointer into such a table is the task "Pointers into any module-built table" of
-  ozgb/byte-tactics-moddable#1755.
+  point into. A replay judges a pointer into such a table by which fields share it, and never by its address
+  (`docs/replay-format.md`, "A pointer into a table a module built").
 - **Q15:** two keys of a `DAMAGE` section that differ only in case are two entries of the table, the key that
   comes earlier in the file first, and both take the value of the key that comes later in the file (the value a lookup
   finds, "The TDF text").
@@ -1732,15 +1732,14 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozgb/byte-tactics-moddable#1755
-(its pull request is #1760). These tags do not exist yet: the maintainer makes them when #1760 merges, and until
-then this spec relies on the text of #1760, which the tags will hold. `interfaces-v204` has no manifest entry with
-the imports of a load and no encoding of a code word that a module writes. Interface
+Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry a replay's judgement of a module's own
+load. `interfaces-v204` has no manifest entry with the imports of a load and no encoding of a code word that a
+module writes. Interface
 `weapons` 4.0, whose load slots `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` the module exports (the
 entry lists them). The load recording is `console-features` (`tests/replay/loads.json`), and the module's other
 recordings start after the load.
 
-What #1760 settles, which this spec relies on:
+What `interfaces-v205` settles, which this spec relies on:
 
 - the manifest entry lists `services.GameRand`, `services.LoadAlloc`, `services.BuildDataPath`, the five `files`
   imports of section 2 and `files` among its `majors`, and does not list `files.IsInArchive`;
@@ -1748,7 +1747,8 @@ What #1760 settles, which this spec relies on:
   plus 1, and 0 for none, which is what section 4 writes in `WeaponDef.fire`
   (`docs/replay-format.md`, "A code field a module writes");
 - how a replay names a pointer into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`,
-  `GafLists.ptr`), by the load call that made it (`docs/replay-format.md`, "A pointer into a table a module built");
+  `GafLists.ptr`), by which fields share a table and not by its address (`docs/replay-format.md`, "A pointer into a
+  table a module built");
 - how the files of a load recording are compared with the files a module reads: the module's reads of a name that no
   `load` line holds come from `--game-dir` (`docs/replay-format.md`, "A module's own load", "The imports of a
   load"); the module's own `BuildDataPath` calls are not lines of the recording.
