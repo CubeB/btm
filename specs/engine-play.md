@@ -222,7 +222,7 @@ the table's rows marked *engine*.
   one, replaces the draw; every slot of type 1 that is not skipped sets, in turn, the position the camera will take, so the last such slot gives
   it; the commander is made; the slot is marked
   started, and its two storage bonuses are the host slot's `energy * 100` and `metal * 100`, each at least 200. No
-  shuffle is made. After the slots, the camera is put at that position less half the view's width and height, or, when the
+  shuffle is made. After the slots, the camera is put at the whole-number part of that position (the position without its 16 fractional bits) less half the view's width and height, or, when the
   local player's record is a watcher's, at half the view's width and height, with bits 0 and 1 of `mapFlags` cleared.
 - *The commander of a start.* The slot's side and color are taken from the options, `started` is set, `energyStorageBonus`
   and `metalStorageBonus` are the options' energy and metal each at least 200, and `units.CreateUnit` makes the unit of the
@@ -252,18 +252,18 @@ given by a number are `orders.GetOrderType` of that number as mode, the unit, th
 | `O` | the move state and the fire state (two integers, defaulting to the unit's current ones, bits 18 to 19 and 20 to 21 of its flags) | sets those two fields of the unit's flags to the low 2 bits of each; no order |
 | `M` | *cx*, *cz* | order of mode 2 at the position; processed |
 | `U` | *cx*, *cz* | order of mode 5 at the position; processed |
-| `G` | a name (letters, digits, `_` and `.`) | when `units.FindMissionUnit` finds a unit of that name among the mission's units, an order of mode 7 against it; processed |
+| `G` | a name: letters, digits, `_` and `.`, read after blanks, as every name of an item below except `Wa`'s | when `units.FindMissionUnit` finds a unit of that name among the mission's units, an order of mode 7 against it; processed |
 | `P` | *cx*, *cz* and a number of seconds (default 0) | order of mode 9 at the position, `params[0]` the seconds times 30 truncated; processed and selectable |
-| `A` | two numbers | when both are read, *cx*, *cz*: order of mode 3 at the position, processed and selectable. Otherwise a name is read, and when `units.FindUnitTypeId` finds a type of it, the order `ATTACKUTYPE` with `params[0]` the type's id, processed |
+| `A` | two numbers (when only one is read, *cx* is still overwritten by it and the item takes the name form) | when both are read, *cx*, *cz*: order of mode 3 at the position, processed and selectable. Otherwise a name is read, and when `units.FindUnitTypeId` finds a type of it, the order `ATTACKUTYPE` with `params[0]` the type's id, processed |
 | `B` followed by `w` | a count (default 1) | order `BUILDWEAPON`, `params[1]` the count; not processed |
-| `B` | a name, a count (default 1), *cx*, *cz* | when the name is a unit type with id *id*: for a unit that moves, order `MOBILEBUILD` at the position with `params` (*id*, count); otherwise order `BUILDINGBUILD` with no position and the same `params`; processed |
-| `Wa` | an optional name | order `WAITFORATTACK` against the mission's unit of that name, or against the unit itself when none is named or found; processed |
+| `B` | a name (as `G`'s), a count (default 1), *cx*, *cz* | when the name is a unit type with id *id*: for a unit that moves, order `MOBILEBUILD` at the position with `params` (*id*, count); otherwise order `BUILDINGBUILD` with no position and the same `params`; processed |
+| `Wa` | an optional name of letters, digits and `.` only (it stops at an underscore, so `foo_bar` looks up `foo`) | order `WAITFORATTACK` against the mission's unit of that name, or against the unit itself when none is named or found; processed |
 | `W` | seconds (default 0) and an integer (default 0) | order `WAIT`, `params` the seconds times 30 truncated and the integer; processed |
 | `D` | nothing | order `SELFDESTRUCTFG`, `params` (1, 0); processed and selectable |
 | `S` | nothing | order `MAKESELECTABLE`; processed and selectable |
-| `I` | a name | when a mission unit of that name is found, `UNITS_ATTACH_TO_PIECE` published from the engine, the unit attached to it at piece -1 with 0 |
+| `I` | a name (as `G`'s) | when a mission unit of that name is found, `UNITS_ATTACH_TO_PIECE` published from the engine, the unit attached to it at piece -1 with 0 |
 
-*cx* and *cz* are read by `M`, `U`, `P`, `A` (position form) and `B`, each overwriting them; at the end of the text the carry becomes
+The second letter of `Bw` and of `Wa` is case-blind and follows the first directly. An item whose first letter is none of these does nothing. An order that names no position carries none (`hasPos` 0). *cx* and *cz* are read by `M`, `U`, `P`, `A` (position form) and `B`, each overwriting them; at the end of the text the carry becomes
 their values. When any item was processed, bit 5 of the unit's flags is cleared, and, unless an item was selectable, an order
 `MAKESELECTABLE` (`params` 0, 0) is published last.
 
