@@ -252,7 +252,7 @@ copy.
   as the presence test and never writes it; `LoadWeaponTypes` writes it (section 4). The fields
   `model` and `modelName` are not the module's: it never reads or writes them, and they stay 0.
 - **A weapon's damage table.** `WeaponDef.table` is a block offset (0 when the weapon has none) of a
-  `DamageTable`. Its `v` vector (`BlockVector`) holds two block offsets, never addresses: `firstWord`
+  `DamageTable`. Its `v` vector (`BlockVector`) holds three block offsets, never addresses: `firstWord`
   is the offset of the first entry and `lastWord` the offset just past the last (a third word, `endWord`,
   is the offset just past the buffer's capacity, section 4), so the entries are
   8 bytes each (`DamageTableEntry`, `name` then `value`) and their count is
@@ -1204,7 +1204,7 @@ without regard to case. Without one, `damage` is 0 and the weapon's table is lef
   damage entry: its *key* is the field's name, as the reading keeps it, and its *value* the integer reading of a
   lookup of that name, default 0.
 - A weapon's table is a `DamageTable`: it is made when the weapon's first entry is met and the weapon has none,
-  by one `services.SimAlloc` of 17 bytes (the `less` byte, then the vector of 16 bytes: a padding byte and the three words `firstWord`, `lastWord` and `endWord`); the table is a block
+  by one `services.SimAlloc` of 17 bytes (the `less` byte, then the vector of 16 bytes, whose words `firstWord`, `lastWord` and `endWord` are at its bytes 4, 8 and 12 as `layout.json` gives); the table is a block
   offset in `WeaponDef.table`. Its entries are in a vector (`BlockVector`) of `DamageTableEntry` records of 8
   bytes, `name` then `value`, kept in order of name without regard to case. A key is placed before the first entry
   whose name is not below it without regard to case; when that entry's name equals the key byte for byte its
@@ -1217,7 +1217,8 @@ without regard to case. Without one, `damage` is 0 and the weapon's table is lef
   none makes no call of `SimFree`. A vector with room makes no call. So a table of *k* entries makes the calls
   `SimAlloc 17`, then for each growth `SimAlloc` of the new size and (after the first) `SimFree` of the old buffer,
   and the recording's order is that of the entries' arrival.
-- A vector with a buffer holds `firstWord` the buffer's offset, `lastWord` that offset plus 8 times its entries
+- After each growth the three words describe the new buffer (the old buffer's offset is freed). A vector with a
+  buffer holds `firstWord` the buffer's offset, `lastWord` that offset plus 8 times its entries
   and `endWord` that offset plus 8 times its capacity, which is 1, 2, 4, 8 and so on (the recording's
   `DamageTable#N.entries [count/capacity]`, for example `[6/8]`); `less` and the padding byte stay 0.
 - When every key has been entered, each entry's `name` holds the address of a NUL-ended copy of its text in the
@@ -1280,7 +1281,7 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   arena. `SimGlobals.g_debrisMemCache` becomes `cap` 100000, `base` and `cur` the block offset of the arena, and the
   arena's first chunk header (section 3, "The debris cache") is written: `owner` 0 and `size` 100000. The 100
   slots of `SimGlobals.g_explodedPieces` are zero. The recording shows it as `d cache 100000 0` and `d block 0
-  100000 null` after the call. 
+  100000 null` after the call.
 - The lens frame (`Game.explosionLensFrame`) is not built and stays 0: it is presentation's picture, which
   nothing of the simulation reads (section 6, Q13).
 
@@ -1607,7 +1608,7 @@ The gaps this spec works around:
 - how a replay judges the word a module writes in a field of kind `code` (`WeaponDef.fire`): section 4 defines the
   word as the entry's number plus 1, which no kit text confirms. A replay of `console-features` shows it wrong
   when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
-  replayer reads of the written word; phase 1 replays it;
+  replayer reads of the written word;
 - the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
   names of the damage table's entries, which the replayer can name or read only inside a copy it registered;
 - the files service gives a module no `IsInArchive`, so the rule that 3.1c reads a weapon file from an archive
