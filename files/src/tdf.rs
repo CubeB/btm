@@ -597,13 +597,14 @@ fn is_integer_space(b: u8) -> bool {
 /// digits with an optional fraction and an `e`/`E`/`d`/`D` exponent, trailing junk
 /// ignored, zero for unparsable text.
 ///
-/// PROVISIONAL: number parsing pending specs/files.md and the files gate. The prefix
-/// scanner follows Go; the conversion of the prefix uses Rust std (`f64::from_str`),
-/// where Go used `strconv.ParseFloat`. Unsure cases are listed in the report: very long
-/// mantissas, extreme exponents, exponent digit strings longer than an i64, and whether
-/// retail rounds any of these differently from correctly-rounded binary64.
+/// PROVISIONAL: the prefix scanner follows Go, and the conversion of the prefix uses Rust
+/// std (`f64::from_str`), which rounds correctly. The original's `atof` does not always:
+/// a mantissa of more than 15 digits, and a value in the denormal range, can differ from
+/// the correctly rounded double by one unit in the last place (11 of the 3203 recorded
+/// cases of `runtime/vectors/double_text.bin` of the data kit, which "Text to a number"
+/// of that directory's README states a rule for). Every case of the files gate's
+/// fixtures is a short mantissa and reads the same.
 pub fn parse_tdf_float(value: &[u8]) -> f64 {
-    // PROVISIONAL: number parsing pending specs/files.md and the files gate.
     let start = value
         .iter()
         .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c))
@@ -647,25 +648,25 @@ pub fn parse_tdf_float(value: &[u8]) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// The one authored-float to 16.16 conversion: multiply by 65536 and truncate toward
-/// zero into a signed 64-bit value, keeping its low 32 bits.
-///
-/// PROVISIONAL: Go delegated this to `internal/sim/numeric` (`TruncateFloat64ToLow32`),
-/// which is unavailable. Inferred from the upstream tests: values representable in an
-/// i64 truncate and keep the low word (`32768.0` gives `i32::MIN`, `-32768.5` gives
-/// `2147450880`); infinity, NaN and anything outside the i64 range give the x86
-/// "integer indefinite" value 0x8000_0000_0000_0000, whose low word is 0.
+/// The one authored-float to 16.16 conversion: the value times 65536, converted by
+/// [`ftol_low32`].
 pub fn fixed_from_authored(value: f64) -> i32 {
-    // PROVISIONAL: number parsing pending specs/files.md and the files gate.
-    let scaled = value * 65536.0;
-    // 2^63 as f64 is exact; the valid i64 range is [-2^63, 2^63).
+    ftol_low32(value * 65536.0)
+}
+
+/// The double-to-int conversion of the game's runtime (MSVC 5's `_ftol`): the double
+/// truncated toward zero to a 64-bit integer, of which the result is the low 32 bits;
+/// 0 for a NaN, an infinity and a magnitude of 2^63 or more. The recorded cases are
+/// `runtime/vectors/ftol.bin` of the data kit.
+pub fn ftol_low32(value: f64) -> i32 {
+    // 2^63 as f64 is exact.
     const LIMIT: f64 = 9_223_372_036_854_775_808.0;
-    if scaled.is_nan() || scaled >= LIMIT || scaled < -LIMIT {
+    if value.is_nan() || value.abs() >= LIMIT {
         return 0;
     }
     // In range, so `as` is an exact truncation toward zero; the second cast keeps the
     // low 32 bits.
-    (scaled as i64) as i32
+    (value as i64) as i32
 }
 
 /// Overwrites comment spans with ASCII spaces, preserving every offset. Newlines inside
@@ -1358,10 +1359,157 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(fixed_from_authored(input), want, "{input}");
         }
-        // Not in the upstream tests: other out-of-range inputs (PROVISIONAL).
         assert_eq!(fixed_from_authored(f64::NAN), 0);
         assert_eq!(fixed_from_authored(f64::NEG_INFINITY), 0);
         assert_eq!(fixed_from_authored(1e300), 0);
+        // The gate's `Big=40000` reads as 40000 * 65536 = 0x9C40_0000.
+        assert_eq!(fixed_from_authored(40000.0), -1_673_527_296);
+    }
+
+    /// The edge records of `runtime/vectors/ftol.bin`: the double's bits and the
+    /// result recorded from the original's runtime.
+    #[test]
+    fn ftol_low32_equals_the_recorded_edge_cases() {
+        let cases: [(u64, i32); 134] = [
+        (0x0000000000000000, 0),
+        (0x0000000000000001, 0),
+        (0xffffffffffffffff, 0),
+        (0x8000000000000000, 0),
+        (0x7fffffffffffffff, 0),
+        (0x8000000000000001, 0),
+        (0x3fe0000000000000, 0),
+        (0x3fe0000000000001, 0),
+        (0x3fdfffffffffffff, 0),
+        (0xbfe0000000000000, 0),
+        (0xbfdfffffffffffff, 0),
+        (0xbfe0000000000001, 0),
+        (0x3ff0000000000000, 1),
+        (0x3ff0000000000001, 1),
+        (0x3fefffffffffffff, 0),
+        (0xbff0000000000000, -1),
+        (0xbfefffffffffffff, 0),
+        (0xbff0000000000001, -1),
+        (0x3ff8000000000000, 1),
+        (0x3ff8000000000001, 1),
+        (0x3ff7ffffffffffff, 1),
+        (0xbff8000000000000, -1),
+        (0xbff7ffffffffffff, -1),
+        (0xbff8000000000001, -1),
+        (0x4004000000000000, 2),
+        (0x4004000000000001, 2),
+        (0x4003ffffffffffff, 2),
+        (0xc004000000000000, -2),
+        (0xc003ffffffffffff, -2),
+        (0xc004000000000001, -2),
+        (0x41dfffffffc00000, 2147483647),
+        (0x41dfffffffc00001, 2147483647),
+        (0x41dfffffffbfffff, 2147483646),
+        (0xc1dfffffffc00000, -2147483647),
+        (0xc1dfffffffbfffff, -2147483646),
+        (0xc1dfffffffc00001, -2147483647),
+        (0x41e0000000000000, -2147483648),
+        (0x41e0000000000001, -2147483648),
+        (0x41dfffffffffffff, 2147483647),
+        (0xc1e0000000000000, -2147483648),
+        (0xc1dfffffffffffff, -2147483647),
+        (0xc1e0000000000001, -2147483648),
+        (0x41f0000000000000, 0),
+        (0x41f0000000000001, 0),
+        (0x41efffffffffffff, -1),
+        (0xc1f0000000000000, 0),
+        (0xc1efffffffffffff, 1),
+        (0xc1f0000000000001, 0),
+        (0x4330000000000000, 0),
+        (0x4330000000000001, 1),
+        (0x432fffffffffffff, -1),
+        (0xc330000000000000, 0),
+        (0xc32fffffffffffff, 1),
+        (0xc330000000000001, -1),
+        (0x4340000000000000, 0),
+        (0x4340000000000001, 2),
+        (0x433fffffffffffff, -1),
+        (0xc340000000000000, 0),
+        (0xc33fffffffffffff, 1),
+        (0xc340000000000001, -2),
+        (0x43e0000000000000, 0),
+        (0x43e0000000000001, 0),
+        (0x43dfffffffffffff, -1024),
+        (0xc3e0000000000000, 0),
+        (0xc3dfffffffffffff, 1024),
+        (0xc3e0000000000001, 0),
+        (0x7e30000000000000, 0),
+        (0x7e30000000000001, 0),
+        (0x7e2fffffffffffff, 0),
+        (0xfe30000000000000, 0),
+        (0xfe2fffffffffffff, 0),
+        (0xfe30000000000001, 0),
+        (0x7fefffffffffffff, 0),
+        (0x7ff0000000000000, 0),
+        (0x7feffffffffffffe, 0),
+        (0xffefffffffffffff, 0),
+        (0xffeffffffffffffe, 0),
+        (0xfff0000000000000, 0),
+        (0x7ff0000000000000, 0),
+        (0x7fefffffffffffff, 0),
+        (0xfff0000000000000, 0),
+        (0xffefffffffffffff, 0),
+        (0x7ff8000000000000, 0),
+        (0x7ff8000000000001, 0),
+        (0xfff8000000000000, 0),
+        (0xfff8000000000001, 0),
+        (0x0000000000000001, 0),
+        (0x0000000000000002, 0),
+        (0x0000000000000000, 0),
+        (0x8000000000000001, 0),
+        (0x8000000000000000, 0),
+        (0x8000000000000002, 0),
+        (0x000fffffffffffff, 0),
+        (0x0010000000000000, 0),
+        (0x000ffffffffffffe, 0),
+        (0x800fffffffffffff, 0),
+        (0x800ffffffffffffe, 0),
+        (0x8010000000000000, 0),
+        (0x0010000000000000, 0),
+        (0x0010000000000001, 0),
+        (0x000fffffffffffff, 0),
+        (0x8010000000000000, 0),
+        (0x800fffffffffffff, 0),
+        (0x8010000000000001, 0),
+        (0x3fefffffffffffff, 0),
+        (0x3ff0000000000000, 1),
+        (0x3feffffffffffffe, 0),
+        (0xbfefffffffffffff, 0),
+        (0xbfeffffffffffffe, 0),
+        (0xbff0000000000000, -1),
+        (0x41dfffffffe00000, 2147483647),
+        (0x41dfffffffe00001, 2147483647),
+        (0x41dfffffffdfffff, 2147483647),
+        (0xc1dfffffffe00000, -2147483647),
+        (0xc1dfffffffdfffff, -2147483647),
+        (0xc1dfffffffe00001, -2147483647),
+        (0x41e0000000200000, -2147483647),
+        (0x41e0000000200001, -2147483647),
+        (0x41e00000001fffff, -2147483648),
+        (0xc1e0000000200000, 2147483647),
+        (0xc1e00000001fffff, -2147483648),
+        (0xc1e0000000200001, 2147483647),
+        (0x4059000000000000, 100),
+        (0x4059000000000001, 100),
+        (0x4058ffffffffffff, 99),
+        (0xc059000000000000, -100),
+        (0xc058ffffffffffff, -99),
+        (0xc059000000000001, -100),
+        (0x40c3880000000000, 10000),
+        (0x40c3880000000001, 10000),
+        (0x40c387ffffffffff, 9999),
+        (0xc0c3880000000000, -10000),
+        (0xc0c387ffffffffff, -9999),
+        (0xc0c3880000000001, -10000),
+        ];
+        for (bits, want) in cases {
+            let input = f64::from_bits(bits);
+            assert_eq!(ftol_low32(input), want, "{input:e} (0x{bits:016x})");
+        }
     }
 
     #[test]
