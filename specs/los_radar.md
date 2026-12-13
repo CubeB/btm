@@ -868,8 +868,7 @@ The recording's imports are, in order: the two of step 1; the publish of the win
 the allocations of the tables; `AllocateBuckets`; the allocation of the grid; `GetMissionParams`; `MAPPED MEMORY`;
 `StampFeatureMetal`; `EYEBALL MEMORY`.
 
-**The line of sight tables.** The tables come from the file `gamedata\los.TDF`. The module reads that file,
-by the path `gamedata\los.TDF`, whole, with `files.LengthByName` and `files.ReadAt` (a size of 0 leaves the tables empty: no allocation, nothing
+**The line of sight tables.** The tables come from the file `gamedata\los.TDF`. The module reads that file whole, with `files.LengthByName` and `files.ReadAt` (a size of 0 leaves the tables empty: no allocation, nothing
 written), into a `services.LoadAlloc` buffer, and reads its text as "The TDF text" below says. The reference first tries the
 same file in the directory of the player's preferred language (`gamedata-<language>`), and the recording's file lines show that
 try (`gamedata-english\los.TDF`, size 0) before `gamedata\los.TDF`; no import gives a module the language, and the
@@ -1024,7 +1023,7 @@ The native slots run on the module's state, through the region and the block:
   write while the call runs: the `feature` number of each of the 550 cells the events name (the lines of the cells with number 0
   are absent, 4 of them), 0xfffe in 32 other cells, and `metal` 223 in 36 cells (`features.StampFeatureMetal`). The module
   writes none of these: the host runs those slots at the places of section 4 (ozgb/byte-tactics-moddable#1766), and the
-  module's own writes are the other fields of the cells. The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
+  module's own writes are the other values of the cells, `feature` 0xffff and 0xfffd included. The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
   returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
   `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
   are built. A module that wrote them earlier makes features see them. `features.PlaceMissionFeatures` asks this module's
