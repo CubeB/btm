@@ -128,7 +128,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   The `TdfFile` and `TdfRecord` services have no line in a load recording and no run in the replayer, so a module's
   call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
   reads the file's bytes itself, as the other load slots of the kit do. The entry at `interfaces-v205` lists the seven
-  services; ozgb/byte-tactics-moddable#1766 drops them from it, since no slot outside a load calls them. `services.BuildDataPath`, `files.*` and
+  services; ozgb/byte-tactics-moddable#1766 drops them from it. `services.BuildDataPath`, `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
 
 - Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (`interfaces-v205` does not):
@@ -987,8 +987,8 @@ The native slots run on the module's state, through the region and the block:
 - **The map file's format is not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF, GAF,
   COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
   tile set, the radar picture) are outside this spec.
-- The kit's los_radar entry is blocked, so it has no budgets, and the kit has no los_radar `.wasm`; the
-  module's fuel and size are judged once the entry has budgets (section 2).
+- The kit's los_radar entry is blocked and its budgets are provisional, and the kit has no los_radar `.wasm`; the
+  module's fuel and size are judged once the entry is unblocked (section 2).
 - The sight masks come from an import, not the block (section 3).
 
 ## 6. Quirks
@@ -1161,7 +1161,7 @@ request is #1760, merged): they are the pin of a module whose own load lands. Th
 imports of a load, the load-slot exports and the code-word encoding. They do not hold what
 ozgb/byte-tactics-moddable#1766 adds to the los_radar entry: the four imports, `publishes` 32 and 68 with their
 routes, and the removal of the `TdfFile` and `TdfRecord` imports. Until the tag that carries #1766 exists, the
-module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry as #1766 makes it.
+module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry at `interfaces-v205` and names what #1766 changes in it.
 At `interfaces-v204` the los_radar entry has no `LoadTntMap` or `InitRadar` among its exports and no imports of a
 load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load.
