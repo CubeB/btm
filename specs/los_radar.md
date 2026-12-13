@@ -274,10 +274,12 @@ values the module puts in them.
 ### Written by the load
 
 `LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
-0 and the cells of feature number 0 have none. A field of `Game` that the call writes has its line whatever the value
-(`Game.tidal` and `Game.count_14277` are written as 0), and a step's `a` of 0 has its line too. The cells' `spot`, which overlays
+0 and the cells of feature number 0 have none. A field has its line when its value differs from the last one the recording knew, and a field with no known value counts as
+different: `Game.tidal`, `Game.count_14277` and a step's `a` are written as 0 and have their lines, while a field the call reads and
+writes back with the value it read (`Game.seaLevel`, `Game.mapFlags`) has none. The cells' `spot`, which overlays
 `offsetX` and `offsetY`, is written by no `w` line of the call, the 32 cells of 0xfffe included: it is not judged. The
-region (`g_region`) is null while `LoadTntMap` and `InitRadar` run, and neither reads or writes it. `g_extTdf`, which the entry lists in
+region (`g_region`) is null while `LoadTntMap` and `InitRadar` run, and neither reads or writes it (the `r region null` line of the
+recording is the entry's read set, not a read by the module). `g_extTdf`, which the entry lists in
 `data`, is not used by the load. The block starts zero when they run, but for the fields earlier steps wrote
 (the recording's `r` lines of `LoadTntMap`: every field it shows is 0, but `Game.mapFlags` 7).
 
@@ -946,8 +948,8 @@ The native slots run on the module's state, through the region and the block:
 - **`FreeRadar`** releases the radar picture's surfaces and **`FreeMapResources`** the map's line of sight, sorting and
   icon data and the storage the load built (the eye table, the visibility mask, the cells and the height grid), at match
   end, outside the tick. The module's `InitRadar` and `LoadTntMap` make none of the radar surfaces, sorting or icon data: they are the
-  presentation's and the engine's. The two frees read the fields the load wrote (`Game.eyes`, `Game.visibilityMask`,
-  `Game.cells` and `Game.grid1`) and set them null (the grid's `width`, `height` and `count` 0); neither free touches the region.
+  presentation's and the engine's. `FreeMapResources` leaves `Game.visibilityMask` and `Game.cells` null and the grid's
+  `width`, `height`, `count` and `cells` 0 (`Game.eyes` keeps its value); neither free touches the region.
 
 ## 5. Exactness
 
