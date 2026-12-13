@@ -857,7 +857,8 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 
 A load slot (`docs/module-abi.md`, section 18): the engine calls it once, when the process starts, before any match loads
 and before the first tick, inside a load bracket of its own (a recording marks a call of the load by its tick, 0 or `-`:
-`docs/replay-format.md`, "Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec`, and it
+`docs/replay-format.md`, "Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec` (no recording compares what it reads, so the module may read the
+vector's words or leave them), and it
 publishes nothing, draws from no stream, records no sim event and makes no call of another subsystem; its only imports are
 `services.SimAlloc`, `services.SimFree` and `services.LoadAlloc`. It starts with the order type table empty (the
 recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
@@ -2947,7 +2948,12 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 - **The `SET_ANGLES` spot.** `orders-tier2-core.txt`, the one recording that has a `SET_ANGLES` publish, has no line for
   the `spot` word of the cell, so that the spot read is entry `c.spot` of `Game.spots` is not shown there by a recorded
   value: that recording's spots have one with a non-zero `rot` (`Spot#1`), and the published words are the ones that
-  spot gives. The kit has that one recorded `SET_ANGLES`: its `bank` and `pitch` are 0, so their sign extension has no
+  spot gives. The cell's `spot` is the 16-bit word at offset 10 of `Cell` (`layout.json`), over the bytes of `offsetY`
+  (offset 10) and `offsetX` (offset 11): `spot` = `offsetY` + 256 × `offsetX`, so the recorded `offsetY` 1 and `offsetX` 0
+  of that cell give 1. A spot index at or past the end of `Game.spots` is shown by no recording, and what the order
+  does with one is not specified. `FeatureSpot.rot` is an `Angles16` (its `heading` unsigned), where the `rot` of
+  `Spot` in `layout.json` is a `Rot16` of three signed words: the words of this publish are read as the `Angles16`.
+  The kit has that one recorded `SET_ANGLES`: its `bank` and `pitch` are 0, so their sign extension has no
   recorded value, and its `heading` is above 0x7fff.
 - **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
@@ -2972,6 +2978,8 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 ## 8. Kit version
 
 Kit `interfaces-v204` and `reference-traces-v105`, the versions this spec is written against: the load recording
-`orders-reclaim-feature` and the manifest entry that exports `RegisterAllOrderTypes` are in them. Interface `orders` 6.2. The
+`orders-reclaim-feature` and the manifest entry that exports `RegisterAllOrderTypes` are in them. A module of this spec
+links against the kit's next tag, the first whose `orders` entry lists `services.LoadAlloc` (see "Gaps in the kit"); at
+`interfaces-v204` the entry lacks it. Interface `orders` 6.2. The
 imports are against `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
