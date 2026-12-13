@@ -152,6 +152,8 @@ extern "C" {
     pub fn sim_alloc(n: i32) -> u32;
     #[link_name = "SimFree"]
     pub fn sim_free(p: u32);
+    #[link_name = "LoadAlloc"]
+    pub fn load_alloc(n: i32) -> u32;
     #[link_name = "RecordSimEvent"]
     pub fn record_sim_event(kind: i32, flags: i32, args: u32, n: i32);
     #[link_name = "Emit"]
