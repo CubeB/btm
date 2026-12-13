@@ -1,0 +1,22 @@
+[package]
+name = "btm-sim-engine"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "sim_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+btm-sim = { path = "../sim" }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[profile.release]
+opt-level = 2
+debug = false
+panic = "unwind"
+overflow-checks = false

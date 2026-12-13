@@ -7,6 +7,7 @@ feeds the mouse and the keys back as the frame's input events, and mixes the sou
 
     linuxhost/run.sh "/path/to/Total Annihilation"            # builds what is missing, then opens the window
     linuxhost/run.sh GAMEDIR --scale 3 --mute
+    linuxhost/run.sh GAMEDIR --match "The Pass" --side 0      # straight into a match
     linuxhost/run.sh GAMEDIR --headless --frames 80 --script "41:4,188,402" --script "42:5,188,402" \
         --script "43:6,188,402" --shot 80:menu.png             # no window: scripted input, PNG screenshots
 
@@ -33,13 +34,13 @@ names another), and the window opens through WSLg.
 - **The frontend** (the frames with no view): the main menu, the single player menu, the skirmish setup, the map
   selector and the other screens of `specs/presentation-frontend.md`, with the game's own pictures, fonts,
   cursors and sounds.
-- **No match can be played.** A match needs an engine core that hosts the subsystem modules (the module ABI,
-  the scheduler's order and the state block of `specs/engine-core-transition.md`), and the kit files that state
-  them (`docs/module-abi.md`, `docs/schedule.md`, `layout.json`, `wasm/modules.json`) are not in this repository.
-  The host therefore refuses `StartMatch` (it answers 1). The module does not examine the answer and shows its
-  loading frames, so after a second of them the host starts the session again at the menus.
-- The display calls of the battle view (`Terrain`, `Model`, `Cargo`, `Projectile`, ...) are hosted and reach the
-  rasteriser, but nothing has exercised them here, since no frame has a view.
+- **A match is played against a stand-in simulation.** `StartMatch` of the skirmish menu is accepted, and `--match MAP
+  [--side N]` starts in a match on a map. The view comes from a `MatchSource` (`src/matchsrc.rs`); the one there is
+  `FakeSim` (`src/fakesim.rs`): the map, one commander for each active player and a move order that slides the selected
+  units to the point. No economy, building, fighting or sight. `src/view.rs` writes the `PlayerView` for any source.
+  The frames follow the module's sequence: loading frames with no view, then matchEvent 1 at tick 1, a tick a frame.
+- The terrain and the unit models of the battle view are exercised by the stand-in; the other display calls
+  (`Cargo`, `Projectile`, ...) are hosted but not exercised, since the view has no pieces, projectiles or debris.
 - Music, video and saved settings are not calls of the interface yet (frontend spec, "Kit gaps").
 
 ## How it is put together

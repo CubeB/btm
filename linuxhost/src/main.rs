@@ -4,8 +4,9 @@
 //! the rasteriser of `host/src` (specs/host-display.md) and shows the 640x480 frame in an SDL window, with the
 //! mouse and the keys as the frame's input events and a small software mixer for the sounds.
 //!
-//! The game's data files are the player's own copy (`--game DIR`). No engine core plays a match yet, so the host
-//! refuses `StartMatch`: the session stays at the menus.
+//! The game's data files are the player's own copy (`--game DIR`). No engine core plays a match yet: a match (the menus'
+//! `StartMatch`, or `--match MAP`) is played against a `MatchSource` (matchsrc.rs), which for now is the stand-in
+//! `fakesim::FakeSim`.
 
 #[path = "../../host/src/formats.rs"]
 #[allow(dead_code)]
@@ -30,9 +31,16 @@ mod util;
 mod vfs;
 
 mod audio;
+mod fakesim;
 mod host;
 mod listing;
+mod matchsrc;
 mod png;
+#[cfg(feature = "realsim")]
+mod realsim;
+mod view;
+#[allow(dead_code)]
+mod viewbuild;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,6 +56,12 @@ const PAGES: u64 = 6426;
 const TABLE: u64 = 560;
 const SCR: usize = 720896;
 const SCRATCH: usize = 327680;
+/// The module's camera state (`presentation/src/mem.rs`, `R_E`): the target x and y, then whether a unit is followed.
+const CAM: usize = 0x151a_0000 + 0x2a_0000;
+/// Pixels a frame the edge and arrow scrolling moves the camera's target.
+const SCROLL_STEP: i32 = 64;
+/// The frame of the first view (for BTM_CAM).
+static CAM_START: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const FUEL: i64 = 2147483647;
 
 /// The frame's input events (docs/ui-log.md kinds, as presentation/tools/synth_menus.py lists them).
@@ -71,11 +85,20 @@ struct Args {
     verbose: bool,
     seed: i32,
     mute: bool,
+    /// `--match MAP`: the session starts in a match on this map.
+    match_map: Option<String>,
+    /// `--side N`: the viewer's side (an index of gamedata/sidedata.tdf) for `--match`.
+    side: i32,
+    /// `--sim real|fake`: which `MatchSource` plays the match.
+    real_sim: bool,
+    /// `--modules DIR`: the simulation's wasm modules (default `modules` beside the presentation module).
+    modules: Option<PathBuf>,
 }
 
 fn usage() -> ! {
     eprintln!(
         "usage: btm-linux --game DIR [--module module.wasm] [--scale N] [--mute] [--seed N] [--verbose]\n\
+         \x20      btm-linux --game DIR --match MAP [--side N] [--sim real|fake (default real)] [--modules DIR] ...   (starts in a match on the map)\n\
          \x20      btm-linux --game DIR --headless --frames N [--shot FRAME:out.png]... [--script \"FRAME:kind,a,b;...\"]...\n\
          \n\
          DIR is a Total Annihilation 3.1 install (rev31.gp3, totala1.hpi, ...). Input kinds of --script:\n\
@@ -96,6 +119,10 @@ fn parse_args() -> Args {
         verbose: false,
         seed: 3122,
         mute: false,
+        match_map: None,
+        side: 0,
+        real_sim: cfg!(feature = "realsim"),
+        modules: None,
     };
     let v: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -113,6 +140,16 @@ fn parse_args() -> Args {
             "--seed" => a.seed = next(&mut i).parse().unwrap_or_else(|_| usage()),
             "--verbose" => a.verbose = true,
             "--mute" => a.mute = true,
+            "--match" => a.match_map = Some(next(&mut i)),
+            "--sim" => {
+                a.real_sim = match next(&mut i).as_str() {
+                    "real" => true,
+                    "fake" => false,
+                    _ => usage(),
+                }
+            }
+            "--modules" => a.modules = Some(PathBuf::from(next(&mut i))),
+            "--side" => a.side = next(&mut i).parse().unwrap_or_else(|_| usage()),
             "--shot" => {
                 let s = next(&mut i);
                 let (f, p) = s.split_once(':').unwrap_or_else(|| usage());
@@ -140,12 +177,40 @@ fn parse_args() -> Args {
     a
 }
 
+/// A match in progress: the source of its view and where the frame sequence is.
+struct Running {
+    src: Box<dyn matchsrc::MatchSource>,
+    viewer: u32,
+    /// Frames without a view still to show (the loading frames).
+    loading_left: u32,
+    /// The tick of the last view frame (0 before the first).
+    tick: u32,
+}
+
+/// `modules` beside the presentation module's folder (the repository's own layout), else inside that folder.
+fn default_modules(module: &Path) -> PathBuf {
+    let dir = module.parent().unwrap_or(Path::new("."));
+    let up = dir.join("..").join("modules");
+    if up.is_dir() {
+        up
+    } else {
+        dir.join("modules")
+    }
+}
+
 struct Game {
     store: Store<Host>,
     inst: Instance,
     mem: Memory,
     frame: u32,
-    refused_frames: u32,
+    running: Option<Running>,
+    verbose: bool,
+    /// Arrow keys held (left, up, right, down) and the last mouse position: the host's edge and arrow scrolling.
+    arrows: [bool; 4],
+    mouse: (i32, i32),
+    real_sim: bool,
+    game_dir: PathBuf,
+    modules: PathBuf,
 }
 
 impl Game {
@@ -204,7 +269,14 @@ impl Game {
         let mem = memory.ok_or_else(|| anyhow!("the module imports no memory"))?;
         MEMORY.with(|c| c.set(Some(mem)));
         let inst = linker.instantiate(&mut store, &module)?;
-        let mut game = Game { store, inst, mem, frame: 0, refused_frames: 0 };
+        let mut game = Game { store, inst, mem, frame: 0, running: None,
+            verbose: args.verbose,
+            arrows: [false; 4],
+            mouse: (320, 240),
+            real_sim: args.real_sim,
+            game_dir: args.game.clone(),
+            modules: args.modules.clone().unwrap_or_else(|| default_modules(&args.module)),
+        };
 
         // PresentationLoad at the scratch base: a session that starts at the menus (an empty map name).
         {
@@ -213,12 +285,36 @@ impl Game {
             for (i, v) in [args.seed, W, H, 0, 0, 0, 0].iter().enumerate() {
                 data[SCR + 4 * i..SCR + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
             }
+            // a session that starts in a match: the map's name (byte 28) and the viewer's side (word 75)
+            if let Some(map) = &args.match_map {
+                let b = map.as_bytes();
+                data[SCR + 28..SCR + 28 + b.len().min(255)].copy_from_slice(&b[..b.len().min(255)]);
+                data[SCR + 300..SCR + 304].copy_from_slice(&args.side.to_le_bytes());
+            }
         }
         game.fuel()?;
         let load = game.inst.get_typed_func::<i32, i32>(&mut game.store, "Load")?;
         let r = load.call(&mut game.store, SCR as i32).context("Load trapped")?;
         if r != 0 {
             bail!("Load returned {}", r);
+        }
+        if let Some(map) = &args.match_map {
+            // the session starts in a match: the blank, the load's frame and the light bars come before the first view
+            let side = args.side;
+            let mut players = Vec::new();
+            for (i, s) in [side, if side == 0 { 1 } else { 0 }].iter().enumerate() {
+                players.push(matchsrc::PlayerSetup { controller: if i == 0 { 2 } else { 1 }, side_name: String::new(), side: *s, team: i as i32, color: i as i32, metal: 1000, energy: 1000 });
+            }
+            let setup = matchsrc::MatchSetup {
+                map: map.clone(),
+                game_type: 2,
+                difficulty: 0,
+                commander_death: 1,
+                players,
+                local_player: 0,
+                ..Default::default()
+            };
+            game.start_match(setup, 3)?;
         }
         Ok(game)
     }
@@ -230,10 +326,130 @@ impl Game {
         Ok(())
     }
 
+    /// The edge and arrow scrolling, which the game's host does and the module never does (specs/presentation-battle.md,
+    /// "Edge and arrow scrolling"): while an arrow key is held or the mouse is on the window's edge the camera's target
+    /// moves, which the module's camera step then approaches. It writes the module's camera target (`tx`, `ty`, then
+    /// `follow_set`, at `R_E` = 0x15440000) beside the scroll the module last reported with `interface.Scroll`.
+    fn scroll_camera(&mut self, inputs: &[[i32; 3]], has_view: bool) {
+        for ev in inputs {
+            match ev[0] {
+                KEY_DOWN | KEY_UP if (37..=40).contains(&ev[1]) => self.arrows[(ev[1] - 37) as usize] = ev[0] == KEY_DOWN,
+                MOUSE_MOVE | LEFT_DOWN | LEFT_UP | RIGHT_DOWN | RIGHT_UP => self.mouse = (ev[1], ev[2]),
+                _ => {}
+            }
+        }
+        if !has_view {
+            return;
+        }
+        // debugging aid: BTM_CAM="x,z" holds the camera target at that map position (pixels) for the whole run (scroll keys then do nothing)
+        if let Ok(c) = std::env::var("BTM_CAM") {
+            let v: Vec<i32> = c.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+            if v.len() == 2 && self.frame <= CAM_START.load(std::sync::atomic::Ordering::Relaxed) + 1_000_000 {
+                let data = self.mem.data_mut(&mut self.store);
+                for (o, x) in [(0usize, v[0]), (4, v[1]), (8, 0)] {
+                    data[CAM + o..CAM + o + 4].copy_from_slice(&x.to_le_bytes());
+                }
+            }
+        }
+        let (mx, my) = self.mouse;
+        let left = self.arrows[0] || mx == 0;
+        let right = self.arrows[2] || mx == 639;
+        let up = self.arrows[1] || my == 0;
+        let down = self.arrows[3] || my == 479;
+        // left before right, up before down
+        let dx = if left { -SCROLL_STEP } else if right { SCROLL_STEP } else { 0 };
+        let dy = if up { -SCROLL_STEP } else if down { SCROLL_STEP } else { 0 };
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let (sx, sy) = self.store.data().scroll;
+        let data = self.mem.data_mut(&mut self.store);
+        let rd = |d: &[u8], a: usize| u32::from_le_bytes(d[a..a + 4].try_into().unwrap()) as i32;
+        // the playable size of the view bounds the camera: 512 by 416 pixels are shown
+        let (pw, ph) = (rd(data, view::VIEW_ADDR + 17393788), rd(data, view::VIEW_ADDR + 17393792));
+        let tx = (sx + dx).clamp(0, (pw - 512).max(0));
+        let ty = (sy + dy).clamp(0, (ph - 416).max(0));
+        for (o, v) in [(0usize, tx), (4, ty), (8, 0)] {
+            data[CAM + o..CAM + o + 4].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+
+    /// Starts the match of the setup against the stand-in simulation; `loading_left` view-less frames come first.
+    fn start_match(&mut self, setup: matchsrc::MatchSetup, loading_left: u32) -> Result<()> {
+        let mut src: Box<dyn matchsrc::MatchSource> = if self.real_sim {
+            #[cfg(feature = "realsim")]
+            {
+                Box::new(realsim::RealSim::new(self.modules.clone(), self.game_dir.clone(), self.verbose))
+            }
+            #[cfg(not(feature = "realsim"))]
+            {
+                let _ = (&self.modules, &self.game_dir);
+                bail!("--sim real needs a build with the cargo feature `realsim` (the sim-match crate)");
+            }
+        } else {
+            Box::new(fakesim::FakeSim::new())
+        };
+        {
+            let mut files = matchsrc::GameFiles::new(&mut self.store.data_mut().r.vfs);
+            src.start(&setup, &mut files).map_err(|e| anyhow!("cannot start the match on \"{}\": {}", setup.map, e))?;
+        }
+        if self.verbose {
+            eprintln!("btm-linux: match on \"{}\" starts, viewer {}, {} slots", setup.map, setup.local_player, setup.players.len());
+        }
+        self.running = Some(Running { src, viewer: setup.local_player as u32, loading_left, tick: 0 });
+        Ok(())
+    }
+
     /// One `Frame` call with the given input events; true when the module says the session is over.
+    ///
+    /// The frame sequence of a match: the loading frames have no view (tick 0); then the first view frame (tick 1, one step,
+    /// matchEvent 1); then a tick a frame, the steps being the ticks since the frame before.
     fn step(&mut self, inputs: &[[i32; 3]]) -> Result<bool> {
         self.frame += 1;
         let n = inputs.len().min((SCRATCH - 64) / 12);
+        let (mut tick, mut steps, mut view, mut event) = (0u32, 0u32, 0u32, 0i32);
+        // the frame's events as `PresentationEvent`s: the tick, then the record's kind, flags and arguments
+        let mut evbytes: Vec<u8> = Vec::new();
+        if let Some(r) = self.running.as_mut() {
+            if r.loading_left > 0 {
+                r.loading_left -= 1;
+            } else {
+                let cmds = std::mem::take(&mut self.store.data_mut().sent);
+                let data = self.mem.data_mut(&mut self.store);
+                let before = r.tick;
+                r.src.step(1, &cmds, data);
+                let (t, ended) = r.src.write_view(r.viewer, data);
+                tick = t.max(before + 1);
+                steps = tick - before;
+                view = view::VIEW_ADDR as u32;
+                if before == 0 {
+                    event = 1;
+                    CAM_START.store(self.frame, std::sync::atomic::Ordering::Relaxed);
+                    if self.verbose {
+                        eprintln!("btm-linux: frame {} is the first with a view (tick {}, steps {}, matchEvent 1)", self.frame, tick, steps);
+                    }
+                }
+                if ended {
+                    event = 2;
+                }
+                r.tick = tick;
+                let evs = r.src.events();
+                if self.verbose && !evs.is_empty() {
+                    let kinds: Vec<String> = evs.iter().map(|e| format!("{}", u16::from_le_bytes([e[0], e[1]]))).collect();
+                    eprintln!("btm-linux: tick {} events: kinds {}", tick, kinds.join(","));
+                    for e in evs.iter().filter(|e| matches!(u16::from_le_bytes([e[0], e[1]]), 1 | 2 | 29 | 30 | 31 | 32)) {
+                        let a: Vec<u32> = (0..6).map(|k| u32::from_le_bytes(e[8 + 4 * k..12 + 4 * k].try_into().unwrap())).collect();
+                        eprintln!("btm-linux:   event kind {} flags {:#x} args {:?}", u16::from_le_bytes([e[0], e[1]]), u16::from_le_bytes([e[2], e[3]]), a);
+                    }
+                }
+                for rec in evs.iter().take(2000) {
+                    let ev_tick = u32::from_le_bytes(rec[4..8].try_into().unwrap());
+                    evbytes.extend_from_slice(&ev_tick.to_le_bytes());
+                    evbytes.extend_from_slice(&rec[0..4]);
+                    evbytes.extend_from_slice(&rec[8..32]);
+                }
+            }
+        }
         {
             let data = self.mem.data_mut(&mut self.store);
             let in_a = SCR + 52;
@@ -243,38 +459,25 @@ impl Game {
                     data[at..at + 4].copy_from_slice(&ev[k].to_le_bytes());
                 }
             }
-            let at = in_a + 12 * n;
+            let ev_a = in_a + 12 * n;
+            data[ev_a..ev_a + evbytes.len()].copy_from_slice(&evbytes);
+            let nev = evbytes.len() / 32;
+            let at = ev_a + evbytes.len();
             // frame, tick, steps, inputCount, inputs, eventCount, events, view, matchEvent, radarCount, radar, poseCount, poses
-            let w: [i32; 13] = [self.frame as i32, 0, 0, n as i32, in_a as i32, 0, at as i32, 0, 0, 0, at as i32, 0, at as i32];
+            let w: [i32; 13] = [self.frame as i32, tick as i32, steps as i32, n as i32, in_a as i32, nev as i32, ev_a as i32, view as i32, event, 0, at as i32, 0, at as i32];
             for (i, v) in w.iter().enumerate() {
                 data[SCR + 4 * i..SCR + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
             }
         }
+        self.scroll_camera(inputs, view != 0 && event == 0);
         self.fuel()?;
         let frame = self.inst.get_typed_func::<i32, i32>(&mut self.store, "Frame")?;
         let r = frame.call(&mut self.store, SCR as i32).with_context(|| format!("frame {} trapped", self.frame))?;
+        // the menus' StartMatch: the load frame, the light bars, then the first view
+        if let Some(setup) = self.store.data_mut().started.take() {
+            self.start_match(setup, 2)?;
+        }
         Ok(r == 1)
-    }
-
-    /// The module does not examine what `StartMatch` answers (specs/presentation-frontend.md, 4.A.6.1): after a
-    /// refusal it shows the loading frames for a match that never loads. The host lets a second of them pass and
-    /// then starts the session again at the menus.
-    fn restart_after_refusal(&mut self, args: &Args) -> Result<()> {
-        if !self.store.data().refused_match {
-            return Ok(());
-        }
-        self.refused_frames += 1;
-        if self.refused_frames < 30 {
-            return Ok(());
-        }
-        eprintln!("btm-linux: back to the menus (a match cannot be played yet)");
-        let mixer = self.store.data_mut().mixer.take();
-        if let Some(m) = &mixer {
-            m.lock().unwrap().voices.clear();
-        }
-        *self = Game::load(args)?;
-        self.store.data_mut().mixer = mixer;
-        Ok(())
     }
 
     fn rgb(&mut self) -> Vec<u8> {
@@ -435,7 +638,6 @@ fn run_window(args: &Args, mut game: Game) -> Result<()> {
             return Ok(());
         }
         let rgb = game.rgb();
-        game.restart_after_refusal(args)?;
         texture.update(None, &rgb, W as usize * 3)?;
         canvas.clear();
         canvas.copy(&texture, None, None).map_err(|e| anyhow!("{}", e))?;
@@ -461,7 +663,6 @@ fn run_headless(args: &Args, mut game: Game) -> Result<()> {
                 std::fs::write(path, png::encode(W as u32, H as u32, &rgb)).with_context(|| format!("writing {}", path.display()))?;
             }
         }
-        game.restart_after_refusal(args)?;
         if done {
             println!("the module ended the session at frame {}", f);
             break;

@@ -1,0 +1,32 @@
+[package]
+name = "sim-match"
+version = "0.1.0"
+edition = "2021"
+description = "Local play-hack: assembles a match (load plan, commanders) and ticks it."
+
+[lib]
+name = "sim_match"
+path = "src/lib.rs"
+
+[[bin]]
+name = "runmatch"
+path = "src/bin/runmatch.rs"
+
+[dependencies]
+sim = { package = "btm-sim", path = "../sim" }
+sim-engine = { package = "btm-sim-engine", path = "../sim-engine" }
+sim-sched = { package = "btm-sim-sched", path = "../sim-sched" }
+sim-defs = { path = "../sim-defs" }
+sim-map = { path = "../sim-map" }
+sim-loaddata = { path = "../sim-loaddata" }
+sim-weapons = { path = "../sim-weapons" }
+sim-features = { path = "../sim-features" }
+files = { package = "btm-files", path = "../files" }
+
+[profile.release]
+opt-level = 2
+debug = false
+panic = "unwind"
+overflow-checks = false
+
+[workspace]

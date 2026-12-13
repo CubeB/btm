@@ -1,0 +1,20 @@
+[package]
+name = "sim-features"
+version = "0.1.0"
+edition = "2021"
+description = "Local play-hack: feature types and the map's features for the BTM state block."
+
+[lib]
+name = "sim_features"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dumpfeatures"
+path = "src/bin/dumpfeatures.rs"
+
+[dependencies]
+sim = { package = "btm-sim", path = "../sim" }
+files = { package = "btm-files", path = "../files" }
+sim-map = { path = "../sim-map" }
+
+[workspace]

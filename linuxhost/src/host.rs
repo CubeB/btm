@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::audio;
 use crate::formats::Picture;
 use crate::listing::{Entry, Listing};
+use crate::matchsrc::{MatchSetup, PlayerSetup};
 use crate::raster::{decode_name, name_str, Renderer, Target};
 
 pub const W: i32 = 640;
@@ -53,7 +54,12 @@ pub struct Host {
     // log
     pub verbose: bool,
     pub items: u64,
-    pub refused_match: bool,
+    /// The match the module asked for with `StartMatch`, not yet taken by the host's match loop.
+    pub started: Option<MatchSetup>,
+    /// The payloads of the `commands.Send` calls since the host last took them.
+    pub sent: Vec<Vec<u8>>,
+    /// The camera's scroll as the module last reported it (`interface.Scroll`).
+    pub scroll: (i32, i32),
     warned: HashSet<String>,
     cursor_frames: HashMap<String, usize>,
     presented: u64,
@@ -153,6 +159,64 @@ fn pcx(d: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
     Some((w, h, pix))
 }
 
+/// The `PresentationMatch` record at `p` (interfaces/presentation.h).
+fn parse_match(m: &[u8], p: i32) -> MatchSetup {
+    let p = p as u32 as usize;
+    let w = |o: usize| i32at(m, p + o);
+    let n = w(36).clamp(0, 10) as usize;
+    let players = (0..n)
+        .map(|i| {
+            let q = p + 44 + 24 * i;
+            let side = cstr(m, i32at(m, q + 4));
+            PlayerSetup { controller: i32at(m, q), side_name: side, side: -1, team: i32at(m, q + 8), color: i32at(m, q + 12), metal: i32at(m, q + 16), energy: i32at(m, q + 20) }
+        })
+        .collect();
+    MatchSetup {
+        game_type: w(0),
+        map: cstr(m, w(8)),
+        difficulty: w(12),
+        commander_death: w(16),
+        mapping: w(20),
+        line_of_sight: w(24),
+        los_type: w(28),
+        start_positions: w(32),
+        players,
+        local_player: w(40).max(0) as usize,
+    }
+}
+
+/// A log line for a `commands.Send` payload: the kind, the size and the fields of the commands the host knows.
+fn describe_send(b: &[u8]) -> String {
+    let w = |o: usize| i32at(b, o);
+    let kind = w(0);
+    let mut s = format!("Send {} ({} bytes)", kind, b.len());
+    match kind {
+        297 | 298 if b.len() >= 112 => {
+            let sel: Vec<String> = (0..512).filter(|k| (w(48 + 4 * (k / 32)) as u32 >> (k % 32)) & 1 != 0).map(|k| k.to_string()).collect();
+            s.push_str(&format!(
+                " first ref {} mode {} type {} queue {} target ref {} pos {} ({}, {}, {}) p0 {} p1 {} selected slots [{}]",
+                w(4),
+                w(8),
+                w(12),
+                w(16),
+                w(20),
+                w(24),
+                w(28) as f64 / 65536.0,
+                w(32) as f64 / 65536.0,
+                w(36) as f64 / 65536.0,
+                w(40),
+                w(44),
+                sel.join(",")
+            ));
+        }
+        _ => {
+            let n: Vec<String> = (1..b.len().min(48) / 4).map(|i| w(4 * i).to_string()).collect();
+            s.push_str(&format!(" words {}", n.join(" ")));
+        }
+    }
+    s
+}
+
 const DRAW: &[u8] = b"smtzunhvr";
 
 impl Host {
@@ -179,7 +243,9 @@ impl Host {
             sounds: HashMap::new(),
             verbose: false,
             items: 0,
-            refused_match: false,
+            started: None,
+            sent: Vec::new(),
+            scroll: (0, 0),
             warned: HashSet::new(),
             cursor_frames: HashMap::new(),
             presented: 0,
@@ -708,6 +774,12 @@ impl Host {
             return v.clone();
         }
         let v = self.r.vfs.read(&key).map(Rc::new);
+        // debugging aid: BTM_DUMP="gamedata/sound.tdf,..." writes those files to linuxhost/shots/dump-<name>
+        if let (Ok(d), Some(b)) = (std::env::var("BTM_DUMP"), v.as_ref()) {
+            if d.split(',').any(|k| k == key) {
+                let _ = std::fs::write(format!("/mnt/c/BTM/linuxhost/shots/dump-{}", key.replace('/', "_")), b.as_slice());
+            }
+        }
         if self.verbose {
             eprintln!("  [files] {} -> {}", key, v.as_ref().map(|d| d.len() as i64).unwrap_or(-1));
         }
@@ -917,14 +989,20 @@ impl Host {
             "files" => self.files(m, name, a),
             "sound" => self.sounds(m, name, a),
             "interface" => match name {
-                // No engine core plays a match yet: the host refuses it, which changes nothing in the module
-                // (specs/presentation-frontend.md, "What `StartMatch` answers": 1 is a refusal).
+                // The record is the module's `PresentationMatch` (interfaces/presentation.h); the host plays the match with
+                // a `MatchSource` (matchsrc.rs), so the answer is 0, the match is on.
                 "StartMatch" => {
-                    self.refused_match = true;
-                    self.warn_once("StartMatch refused: this host has no engine core to play a match with yet".into());
-                    1
+                    let setup = parse_match(m, a[0]);
+                    if self.verbose {
+                        eprintln!("  [interface] StartMatch {:?}", setup);
+                    }
+                    self.started = Some(setup);
+                    0
                 }
                 _ => {
+                    if name == "Scroll" {
+                        self.scroll = (a[1], a[2]);
+                    }
                     if self.verbose {
                         eprintln!("  [interface] {} {:?}", name, a);
                     }
@@ -932,7 +1010,15 @@ impl Host {
                 }
             },
             "commands" => {
-                if self.verbose {
+                if name == "Send" {
+                    let (p, n) = (a[0] as u32 as usize, a[1].max(0) as usize);
+                    if let Some(b) = m.get(p..p + n) {
+                        if self.verbose {
+                            eprintln!("  {}", describe_send(b));
+                        }
+                        self.sent.push(b.to_vec());
+                    }
+                } else if self.verbose {
                     eprintln!("  [commands] {} {:?}", name, a);
                 }
                 0

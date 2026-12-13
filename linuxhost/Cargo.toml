@@ -7,7 +7,16 @@ edition = "2021"
 name = "btm-linux"
 path = "src/main.rs"
 
+[features]
+# The real simulation (`--sim real`): needs the sim-match crate (C:\BTM\sim-match) and its dependency line below.
+default = ["realsim", "simevents"]
+realsim = ["dep:sim-match"]
+# Passes `Match::take_sim_events` records to the presentation module (needs that method in sim-match).
+simevents = ["realsim"]
+
 [dependencies]
+sim = { package = "btm-sim", path = "../sim" }
+sim-match = { path = "../sim-match", optional = true }
 sdl2 = "0.37"
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 

@@ -1,0 +1,19 @@
+[package]
+name = "sim-defs"
+version = "0.1.0"
+edition = "2021"
+description = "Local play-hack: fills the state block's unit, movement class and side definitions from the game data."
+
+[lib]
+name = "sim_defs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dumpdefs"
+path = "src/bin/dumpdefs.rs"
+
+[dependencies]
+sim = { package = "btm-sim", path = "../sim" }
+files = { package = "btm-files", path = "../files" }
+
+[workspace]

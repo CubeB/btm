@@ -1,0 +1,26 @@
+[package]
+name = "sim-loaddata"
+version = "0.1.0"
+edition = "2021"
+description = "Local play-hack: loads each unit type's 3DO model and COB script into the load-data region."
+
+[lib]
+name = "sim_loaddata"
+path = "src/lib.rs"
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+sim = { package = "btm-sim", path = "../sim" }
+files = { package = "btm-files", path = "../files" }
+sim-engine = { package = "btm-sim-engine", path = "../sim-engine" }
+
+[profile.release]
+opt-level = 2
+debug = false
+panic = "unwind"
+overflow-checks = false
+
+[workspace]

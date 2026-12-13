@@ -1,28 +1,15 @@
 #!/bin/bash
-# Runs the Linux host from WSL against a Windows checkout.
+# Opens the game window from a Windows checkout through WSL.
 #   wsl -d Ubuntu -- bash -l /mnt/c/BTM/linuxhost/play.sh [options of btm-linux]
-# The Windows checkout has CRLF shell scripts, which sh refuses, so this builds from a clone inside WSL
-# (~/btm-play, LF line endings, and a much faster disk than /mnt/c). The clone follows the checkout's HEAD;
-# linuxhost/ itself is copied as it is on disk, since it is not committed.
+#   ... play.sh                        the menus (Single Player, Skirmish, Start reaches a match)
+#   ... play.sh --match "Show Down"    straight into a match
+#   ... play.sh --sim fake ...         the stand-in simulation instead of the real modules
+# It syncs the checkout into the WSL mirror (~/btm-play), builds what changed at low priority
+# (tools/hack/wsl-run.sh), then runs the host with the window.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-src=$(dirname "$here")
-work=${BTM_WORK:-$HOME/btm-play}
+root=$(dirname "$here")
 game=${BTM_GAME:-/mnt/c/Program Files (x86)/Steam/steamapps/common/Total Annihilation}
-[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-
-if [ ! -d "$work/.git" ]; then
-  git -c core.autocrlf=false clone -q "$src" "$work"
-fi
-head=$(git -C "$src" rev-parse HEAD)
-if [ "$(git -C "$work" rev-parse HEAD)" != "$head" ]; then
-  git -C "$work" fetch -q origin
-  git -C "$work" -c advice.detachedHead=false checkout -q "$head"
-fi
-mkdir -p "$work/linuxhost"
-(cd "$here" && tar cf - --exclude=target .) | (cd "$work/linuxhost" && tar xf -)
-sed -i 's/\r$//' "$work"/linuxhost/*.sh
-
-export BTM_GAME="$game"
-export CARGO_TARGET_DIR="$work/target"
-exec sh "$work/linuxhost/run.sh" "$@"
+bash "$root/tools/hack/wsl-run.sh" bash tools/hack/build-modules.sh >&2
+bash "$root/tools/hack/wsl-run.sh" bash linuxhost/wsl-build.sh >&2
+exec "$HOME/target/btm/release/btm-linux" --game "$game" --module "$HOME/btm-play/presentation/module.wasm" "$@"
