@@ -47,7 +47,7 @@ exactly (ABI 9.1). In full:
   `FindWeaponByName`, `GetWeaponRange`, `WeaponCanReachUnit`, `FindTargetableProjectile`,
   `WeaponCanReachPos`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
-- `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 3,
+- `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4,
   `targeting` 4, `economy` 5, `services` 4.
 - `data_base` 360448, `table_base` 208.
 - `publishes`, by kind and size in bytes:

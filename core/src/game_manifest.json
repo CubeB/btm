@@ -39,7 +39,7 @@
   "quirks": 1,
   "rand_stream": 1,
   "ref": 3,
-  "scripts": 3,
+  "scripts": 4,
   "services": 4,
   "sim_events": 1,
   "state_writer": 1,
