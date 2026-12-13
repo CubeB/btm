@@ -114,7 +114,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `files.LengthByName` | `[linear] -> int` | the size of the map file and of the line of sight file |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading each of them whole into a buffer of the load region |
 | `services.FatalError` | `[linear] -> void` | ending the game on a map file of an unknown version |
-| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer, and #1766 drops it (the note below) |
+| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer, and ozgb/byte-tactics-moddable#1766 drops it (the note below) |
 | `services.TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as the kit's signatures | listed and never called: the module reads the line of sight file's text itself (section 4, "The TDF text") |
 | `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists, and the map's height grid and line of sight tables |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | the map's cells, visibility mask and eyeball table |
@@ -151,8 +151,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   `MissionParams` (`interfaces/mission.h`) to `out`. `mission.GetNameSlot(i)` returns the address of the name of
   the mission's file number `i` (0 the campaign file, 1 the terrain file, 2 the briefing), a NUL-terminated text.
   `features.LoadFeatureType(name)` loads the feature type of the name and returns its number (`interfaces/features.h`).
-  `files.LengthByName(name)` returns the size of the named file, or 0, and `files.ReadAt` reads *size* bytes from byte
-  *pos* of the named file into *buffer*, given in that order after the name, and returns *buffer*, or 0 (`interfaces/files.h`).
+  `files.LengthByName(name)` returns the size of the named file, or 0, and `files.ReadAt` takes the name, the buffer, *pos* and *size* in that order and reads *size* bytes from byte
+  *pos* of the named file into *buffer* and returns *buffer*, or 0 (`interfaces/files.h`).
   `services.Emit(payload, size)` publishes the event of `size` bytes at `payload`, whose first word is its kind.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
@@ -274,7 +274,11 @@ values the module puts in them.
 ### Written by the load
 
 `LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
-0 and the cells of feature number 0 have none. The block starts zero when they run, but for the fields earlier steps wrote
+0 and the cells of feature number 0 have none. A field of `Game` that the call writes has its line whatever the value
+(`Game.tidal` and `Game.count_14277` are written as 0), and a step's `a` of 0 has its line too. The cells' `spot`, which overlays
+`offsetX` and `offsetY`, is written by no `w` line of the call, the 32 cells of 0xfffe included: it is not judged. The
+region (`g_region`) is null while `LoadTntMap` and `InitRadar` run, and neither reads or writes it. `g_extTdf`, which the entry lists in
+`data`, is not used by the load. The block starts zero when they run, but for the fields earlier steps wrote
 (the recording's `r` lines of `LoadTntMap`: every field it shows is 0, but `Game.mapFlags` 7).
 
 - **The map's size**: `Game.width`, `Game.height` (i32, cells), `Game.baseX`, `Game.baseY` (i32, world units: `width` ×
@@ -856,7 +860,7 @@ changes its `feature` from 0xffff or 0xfffe to 0xfffd and leaves any other value
 It is made on the cells whose columns are *W* − 2 and *W* − 1, of every row; then, for each column *x*, on the cell
 (*x*, *y*) for *y* = 0, 1, ... while 16 *y* − (`height` of (*x*, *y*) >> 1) is negative; then, for each column *x*, with *y*
 from *H* − 1 down while 16 *y* − (`height` of (*x*, *y*) >> 1) is above `Game.mapHeight`, on the cell (*x*, *y* − 1). A run that leaves the
-map is outside the contract. Then `mission.GetMissionParams(buffer)` is called again, and when *P*.`lavaWorld` is not
+map is outside the contract. Then `mission.GetMissionParams(buffer)` is called again, and when the `lavaWorld` of that second call's *P* is not
 0 every cell of the table, in order, whose `low` is at or below `Game.seaLevel` is cleared in the same way.
 
 (e) *The mask.* `services.SimAllocTagged("MAPPED MEMORY", size)`, with *size* = (*N* × 2) / 4, gives
@@ -893,7 +897,8 @@ number. When there is no such section, or *T* ≤ 0, `SimGlobals.g_losTables` st
   (so the order is the modes of line 1, then of line 2, ...), the line with index *mode* × *nl* + *i* is *loaded*.
 - **A line** with index *j* = *mode* × *nl* + *i* is loaded from the field `line`*i*+1 (decimal), its text, cut to its first 511 bytes
   (read as the lookup of "The TDF text" gives it, with the default empty). The tokens of the text are split at runs of commas and
-  spaces; the first, as an integer, is *n*, the number of steps (taken as a signed 16-bit number); a field that is missing, or a text with no
+  spaces only (a tab, a carriage return or a line feed is part of a token), each read as the C `atoi` of "The TDF text" says, and a token
+  that does not fit 32 bits is outside the contract; the first, as an integer, is *n*, the number of steps (taken as a signed 16-bit number); a field that is missing, or a text with no
   token, or an *n* of 0, leaves the line without steps and calls nothing. Else (*n* > 0) the line gets *n* steps:
   `services.SimAlloc(4 *n*)` and then `services.SimFree` of the line's storage, the `SimAlloc(0)` the table gave it. Then
   the next 2 *n* tokens, as integers, are the pairs (*p*, *q*) of the steps in order, and step *k* is a `LosStep`
@@ -940,8 +945,9 @@ The native slots run on the module's state, through the region and the block:
   of `Game.visibilityMask` in a saved game.
 - **`FreeRadar`** releases the radar picture's surfaces and **`FreeMapResources`** the map's line of sight, sorting and
   icon data and the storage the load built (the eye table, the visibility mask, the cells and the height grid), at match
-  end, outside the tick. `InitRadar` and `LoadTntMap` make none of the radar surfaces, sorting or icon data: they are the
-  presentation's and the engine's. Neither free touches the region.
+  end, outside the tick. The module's `InitRadar` and `LoadTntMap` make none of the radar surfaces, sorting or icon data: they are the
+  presentation's and the engine's. The two frees read the fields the load wrote (`Game.eyes`, `Game.visibilityMask`,
+  `Game.cells` and `Game.grid1`) and set them null (the grid's `width`, `height` and `count` 0); neither free touches the region.
 
 ## 5. Exactness
 
@@ -1033,7 +1039,9 @@ The native slots run on the module's state, through the region and the block:
   returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
   `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
   are built. A module that wrote them earlier makes features see them: what features reads of them is its own, and no
-  recording shows a difference an early write would make, and the writes features can see before its events are those that section 4 gives. `features.PlaceMissionFeatures` asks this module's
+  recording shows a difference an early write would make. The writes features can see before its events are those that section 4 gives.
+  A call into features and the delivery of an event run while `LoadTntMap` is on the stack, so the module keeps no read of the
+  block across an import (ABI 9.3), and step 7 (d) reads each cell's `feature` after features has written it. `features.PlaceMissionFeatures` asks this module's
   `GetMapCell`, which answers from `Game.width`, `Game.height` and `Game.cells` at that call, when `high`, `low` and
   `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
   is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
