@@ -790,7 +790,7 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 - **The build gap (P, f)** of *U* to a point P for a footprint *f*: g = whole(ftol(hyp(`U.posX` − P.x, `U.posZ` − P.z)))
   − ftol(hyp(`U.footprint.x`, `U.footprint.y`) × 8.0) + ftol(hyp(*f.x*, *f.y*) × −8.0), the differences signed 32-bit
   and wrapping before the conversion, the products in double, the sum signed 32-bit. P is *out of build range* when
-  g > `D.buildRange` (signed).
+  g > `D.buildRange`: a signed 32-bit comparison of g with the value of the unsigned 16-bit field (0 to 65535).
 
 #### Builds and features
 
@@ -1465,7 +1465,7 @@ retries in 300 ticks; `units.AddBuildProgress` 0 means no spray, and the result 
 #### `BuildWeapon` (kind 13)
 
 Table entry: flags 0xc0140 (second list: it runs from `RunSecondaryOrders` with code 0; state 2 adds the stockpile).
-`Order.ticks` (here: the weapon slot *w*, 0 to 2), `Order.radius` (here: how many more to stockpile), `Order.progress`
+`Order.ticks` (here: the weapon slot *w*, 0 to 2; any other value is not specified), `Order.radius` (here: how many more to stockpile), `Order.progress`
 (here: the reload ticks paid). The weapon is the `WeaponDef` at `Unit.weapon<w>Def`; the stockpile is the unsigned byte
 `weapon<w>Stockpile`.
 
@@ -2243,7 +2243,9 @@ Failure answers: `QueryScript`'s answer is ignored; the four words keep −1 whe
 
 Table entry: flags 0x100508. `Order.ticks` (here: the unit type number to build, entry *B* of `Game.defs`),
 `Order.progress` (here: the blocked-site retries), `Order.pos` (here: the site); T becomes the unit being built. *f* =
-(*B*.`footprintx`, *B*.`footprintz`).
+(*B*.`footprintx`, *B*.`footprintz`). *B* is used only in states 1 and 2, and `ticks` must be an entry of `Game.defs`
+there (another value is not specified). States 3 and 4 are reached only with T not 0 (state 2 ends the order with
+result 8 when T is 0); a T that is 0 in state 3 or 4 is not specified.
 
 | When | Imports, in order | Writes | Result |
 | --- | --- | --- | --- |
