@@ -72,9 +72,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   give them the subscribers and modes of the `engine` rows (`docs/module-abi.md` 18.3, "Publishes"; a recording of the game holds the
   wind limits as the scheduler's publish line and each placing as `services.Emit`, and a module's `Emit` of the same kind and
   bytes is judged equal to either, in a load slot only).
-- `data`: `g_game`, `g_simGlobals`, `g_blockBase`, `g_region` (ABI 8.2: the three every module
-  has, then `g_region` for a module whose slots take its region; the entry has no `g_extTdf`, since the module reads its files
-  itself and builds no data path). The module reads `g_blockBase`, `g_game`
+- `data`: `g_game`, `g_simGlobals`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
+  has, less `g_extTdf` for this entry, then `g_region` for a module whose slots take its region). The module reads `g_blockBase`, `g_game`
   for the `Game` fields of section 3, `g_simGlobals` for `SimGlobals.g_losTables` and
   `SimGlobals.g_losUnitIndex`, and `g_region`.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no los_radar `.wasm` (ABI section 4.2). The
