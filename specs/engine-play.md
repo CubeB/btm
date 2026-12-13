@@ -636,12 +636,22 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   calls make (`specs/host-display.md`). The core compares by frame number, tick, item count and the `set` form.
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
   `docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
-  its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame, are not written. The stored files stamp each request with the engine's
-  tick counter when it was made and keep the last pass's (`view-steps` has lines 13 and 118 to 120 between frames at 12, 15 and
-  117, and `console-iwin` line 30 with its last frame at 29); the gate is to judge a core's file as it judges a module against a
-  recording, a line's stamp being the frame's tick, the tick before it, or the tick of the next frame, and the tail left out
-  (Q11, issue #1767 of ozgb/byte-tactics-moddable). The module gate's two other leave-outs, the scripted build-queue sounds and the tick-0 `stop_all` of a menu start, are
-  for that issue to settle too.
+  its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame,
+  are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
+  pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
+  (`docs/core-gate.md`, "The sound log"):
+  - a stamp may differ from the stored one on a line that is otherwise equal when both are the tick of a frame or the tick
+    before it, or when the core's is the tick of the first frame at or after the stored stamp, or of the first frame strictly
+    after it (a request stored at tick 13 with frames at ticks 12 and 15 is stamped 15 by a core); any other stamp differs, and
+    so does a request the core lacks or one it adds;
+  - the tail is left out: the stored requests made after the last frame, and the lines of the core's file stamped after the last
+    frame's tick (`view-steps` has three at ticks 118 to 120 and `console-iwin` one at tick 30);
+  - the scripted build-queue requests are left out of the stored log: as many `play ADDBUILD` lines stamped at the tick of an
+    `order ... qbuild` of the scenario as there are such orders at that tick whose unit is not the viewer's (`local_player`, 0
+    when unset) or whose build is a stockpile weapon's (`MAKENUKE`, `MAKEANTI`); a core's own line at that tick is a difference,
+    and the qbuild of a viewer's unit is compared;
+  - the tick-0 `stop_all` of a run the menus start (`frontend 1`) is not left out: a `stop_all` the core adds in frame 2 is a
+    request the reference does not have, and differs.
 - **`ui.txt`.** The first line is `bt-ui 2`. Each call of the module to `Scroll`, `View`, `Select`, `Group`, `Groupsel` or
   `Speed` makes exactly one record, whether or not its arguments repeat the last call's: the module is the one that calls
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
@@ -839,10 +849,6 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q9. `after_end` counts the ending tick's frame** as the first of its frames.
 - **Q10. The play's last pass has no frame.** A run ends inside the tick loop, so its last drawn frame is the pass before the
   last.
-- **Q11. `sound.txt` stamps.** The module's sound requests carry no tick, so a core's stamps are the frame's, while the stored
-  ones are the engine's tick counter at each request, with the last pass's sounds. Until the gate of issue #1767 of ozgb/byte-tactics-moddable
-  is tagged, a core that writes `sound.txt` differs on such scenarios (`docs/core-gate.md` judges it byte by byte); a core that
-  writes none is `not_judged` on the kind. After it, the stamp by frame and no tail, as 4.10 says, are judged equal.
 
 ## 7. Examples
 
@@ -886,5 +892,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v206` and `reference-traces-v106`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v208` and `reference-traces-v106`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.7, `sim_events` 1.0 and `host` 3.2.
