@@ -61,8 +61,8 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
   `g_game` for the game record, `g_simGlobals` as the home of the random seed (`rng.seed` is
   `SimGlobals.g_randomSeed`, which the module advances only through `services.RandomInt`), `g_blockBase` for every
   `Ref`, and `g_extTdf` only as its export.
-- `majors`: `scripts` 4, and for its import groups `map` 9, `los_radar` 5, `services` 4; the module also imports
-  `LoadAlloc` from `services` and two functions of `files` 3, which the kit's entry does not list (section 8).
+- `majors`: `scripts` 4, and for its import groups `map` 9, `los_radar` 5, `services` 4; `files` 3 is the group
+  of `LengthByName` and `ReadAt`.
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
   and the table range 32 entries.
 - `fuel_budget` and `size_budget`: the entry has both, and the gate does not judge them for a blocked entry (ABI
@@ -131,8 +131,9 @@ A recording carries the scheduler's own name for one of these calls: `services.S
   names it as it names `UnitDef.data`, by the holder. The layout of the data is the module's own: no other
   module reads it, no recording shows its bytes and the region's bytes are not judged (ABI 18.4 and 18.7). A
   module reads it and never writes it once `LoadScript` has returned (ABI 18.5). A tick recording has no call of
-  `LoadScript`: it starts after the load, so a module with its own layout is judged on one only when the replayer has
-  run the module's `LoadScript` for each unit type first (section 8). The slots of section 4 read these
+  `LoadScript`: it starts after the load, and the replayer runs the module's `LoadScript` once for each file its
+  `load cob` lines hold, before the first call, reading the files from the game directory (`docs/replay-format.md`,
+  "A module's own load"), so a module with its own layout is judged on every recording. The slots of section 4 read these
   parts of the compiled script file, each as the file gives it (the layout of the file is in the kit's
   `docs/files-gate.md`, "COB, GAF and 3DO": the eleven-word header, the tables and the names): the script count, the piece
   count and the static variable count (`count`, `pieceCount` and `staticCount` in this spec); for each script its name
@@ -567,8 +568,9 @@ or `SimFree`, publishes nothing with `Emit`, records no sim event and draws from
 and its `LoadAlloc` calls are not lines of the recording, and the gate judges neither the bytes of the region nor
 what `LoadAlloc` returns (ABI 18.8). What is judged is the write of `type.data` and the result; the module writes the field in every call, and no
 recording shows whether a write that leaves it at 0 has a line. The recording
-writes the field as the holder of the file the address leads into, `UnitDef#N` for the type that holds it; a module's
-address is judged by being not 0 exactly when the recording's is not null.
+writes the field as the holder of the file the address leads into, `UnitDef#N` for the type that holds it: the field
+is equal when the module stored the data this call made for that type, and differs when it stored other data or
+none. The bytes of the data are never judged.
 
 The engine calls it once for each unit type, in the order of the type table, and for a type that has no file of its
 name the call gives 0 (no recording of the game directory shows one). A file whose tables lie outside the file, or whose counts are
@@ -967,7 +969,7 @@ whose name matches no script and the one whose thread cannot start, the effects 
 
 ## 8. Kit version
 
-Kit `interfaces-v203` and `reference-traces-v104`, the versions the gate judges against. Interface `scripts` 4.0:
+Kit `interfaces-v205` and `reference-traces-v106`, the versions the gate judges against. Interface `scripts` 4.0:
 4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, adds the load slot `LoadScript` and leaves
 `services.GetCobChecksum` out of the contract. The recordings of `scripts` are those of 4.0, and its load recording is
 `console-iwin` (`tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
@@ -978,14 +980,4 @@ module of the entry on its recordings, with no fuel or size budget (`docs/module
 gaps left in the kit, which the spec works around (section 2):
 
 - the translation of the routed effects of other interfaces into the four events `Apply` takes;
-- the manifest entry does not yet list the three imports `services.LoadAlloc`, `files.LengthByName` and
-  `files.ReadAt` that section 2 gives `LoadScript`, nor `files` 3 among its `majors`, and the entry's list is exact
-  (ABI 9.1);
 - the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do);
-- the judging of `UnitDef.data` after `LoadScript`: the recording names the field by the holder of the file its
-  address leads into, which only the engine's own copy of the file has, so this spec states the field as judged by
-  being 0 or not (section 4, `LoadScript`);
-- the recordings of `scripts` other than the load recording start after the load, and give a module the unit type's
-  script data where the engine's loader left it, not what the module's `LoadScript` kept. A module that keeps its own
-  layout and computes the checksum itself is judged on `SetCob` and `CreatePlayerObjectState` only when the
-  replayer runs the module's `LoadScript` for each unit type first.
