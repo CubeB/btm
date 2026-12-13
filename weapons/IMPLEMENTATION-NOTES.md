@@ -301,4 +301,5 @@ Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
 - 6 kept: the `BuildDataPath` import must exist (manifest) and only a read keeps it; `g_extTdf` is exported as the manifest lists it and is not read (paths use `.TDF` per spec 4).
 - 7 kept: `LoadAlloc` is the only allocator that fits the imports; about 83 KB of the 64 MiB per match.
 - 8 fixed: sizes and slot count above.
+- Verdict: req1 `equal`, all 10 recordings (scenarios, digests, budgets, views `not_judged`).
 - build.sh: exit status 0, last line `metered ...: 93233 -> 93088 bytes`; module.wasm 87,740 bytes.
