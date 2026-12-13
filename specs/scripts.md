@@ -60,7 +60,8 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads all four:
   `g_game` for the game record, `g_simGlobals` for the random seed (`rng.seed` is
   `SimGlobals.g_randomSeed`), `g_blockBase` for every `Ref`, and `g_extTdf` only as its export.
-- `majors`: `scripts` 4, and for its import groups `map` 9, `los_radar` 5, `services` 4.
+- `majors`: `scripts` 4, and for its import groups `map` 9, `los_radar` 5, `services` 4; the module also imports
+  `LoadAlloc` from `services` and two functions of `files` 3, which the kit's entry does not list (section 8).
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
   and the table range 32 entries.
 - `fuel_budget` and `size_budget`: the entry has both, and the gate does not judge them for a blocked entry (ABI
@@ -547,14 +548,12 @@ by *name* exactly as passed. In the recording the call has, in this order, the r
 `f "scripts\\ARMAAP.COB" <size> <sha256>` (the name as passed, the size and the hash of the whole file; a missing
 file has size 0 and `-`), the write `w UnitDef#N.data` and the result.
 
-1. The script data the type had, when `type.data` is not 0, is dropped: the region keeps its bytes (ABI 18.4) and
-   nothing refers to them.
-2. The file *name* is read whole through the files service, read through `files.LengthByName` and
-   `files.ReadAt` into a buffer. A file that is missing or has no bytes gives no script: `type.data` becomes 0 and the
-   result is 0.
-3. Otherwise the module keeps the script data of section 2 in the region, allocated with `services.LoadAlloc`
-   (never freed), with the checksum of the whole file (section 5). `type.data` becomes the address of that data, which
-   is not 0 and is inside the region, and the result is 1.
+- A file that is missing or has no bytes gives no script: `type.data` becomes 0 and the result is 0.
+- A file with bytes gives script data of section 2 kept in the region, allocated with `services.LoadAlloc` (never freed),
+  with the checksum of the whole file (section 5): `type.data` becomes the address of that data, which is not 0 and is
+  inside the region, and the result is 1. The file is read whole through `files.LengthByName` and `files.ReadAt`.
+- A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
+  and the new `type.data` is the one written.
 
 The call reads no other file than *name*, and makes no import line of the other sections: it makes no `services.SimAlloc`, `SimAllocTagged`, `SimRealloc`
 or `SimFree`, publishes nothing with `Emit`, records no sim event and draws from no random stream. Its reads of the file
@@ -962,7 +961,7 @@ of value 5 is recorded), and every opcode whose effect no recorded thread produc
 Kit `interfaces-v203` and `reference-traces-v104`, the versions the gate judges against. Interface `scripts` 4.0:
 4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, adds the load slot `LoadScript` and leaves
 `services.GetCobChecksum` out of the contract. The recordings of `scripts` are those of 4.0, and its load recording is
-`console-iwin` (`tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.6 and
+`console-iwin` (`tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
 `files` 3.
 
 The kit's manifest entry is `blocked`, so the host runs the native default for every slot of it. The gate judges a
@@ -971,7 +970,8 @@ gaps left in the kit, which the spec works around (section 2):
 
 - the translation of the routed effects of other interfaces into the four events `Apply` takes;
 - the manifest entry does not yet list the three imports `services.LoadAlloc`, `files.LengthByName` and
-  `files.ReadAt` that section 2 gives `LoadScript`, and the entry's list is exact (ABI 9.1);
+  `files.ReadAt` that section 2 gives `LoadScript`, nor `files` 3 among its `majors`, and the entry's list is exact
+  (ABI 9.1);
 - the judging of `UnitDef.data` after `LoadScript`: the recording names the field by the holder of the file its
   address leads into, which only the engine's own copy of the file has, so this spec states the field as judged by
   being 0 or not (section 4, `LoadScript`);
