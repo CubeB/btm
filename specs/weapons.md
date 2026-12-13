@@ -1149,7 +1149,11 @@ it is skipped. Each entry is read as follows, one after another, in that order:
   `docs/module-abi.md`, section 17, "The find record") is 0 for an entry of an archive and the file system's time for
   an entry on the disk. A weapon file is read only from an entry of an archive, or from an entry on the disk only
   when the game uses no archive. The game always uses archives (nothing turns that off), so an entry whose write
-  time is not 0 is skipped: it has no records. The test is made on weapon files alone: `allsound.tdf` and the GAFs
+  time is not 0 is skipped: it has no records. The test is on the listing's entry, not on the file at the path
+  built below. When the entry and the file at the built path are stored differently (a loose `Weapons` entry
+  whose same-named file in `Weapons-<language>` is in an archive, or the reverse), the module's choice differs from
+  3.1c's; those two cases, and a disk entry whose write time is 0 (read as an archive entry), are outside the
+  contract. The test is made on weapon files alone: `allsound.tdf` and the GAFs
   below are read wherever the files service finds them, in an archive or loose;
 - the file is read whole into a buffer of the load region: `files.LengthByName(path)` gives its size and one
   `files.ReadAt(path, buffer, 0, size)` reads it from its start. A size of 0 or a read that returns 0 skips the
@@ -1730,11 +1734,11 @@ Questions the kit leaves open, which this spec does not answer:
 
 Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozgb/byte-tactics-moddable#1755
 (its pull request is #1760). These tags do not exist yet: the maintainer makes them when #1760 merges, and until
-then this spec relies on the text of #1760, which the tags will hold. The earlier tags do not serve: `interfaces-v204`
-has no manifest entry with the imports of a load and no encoding of a code word that a module writes. Interface
+then this spec relies on the text of #1760, which the tags will hold. `interfaces-v204` has no manifest entry with
+the imports of a load and no encoding of a code word that a module writes. Interface
 `weapons` 4.0, whose load slots `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` the module exports (the
 entry lists them). The load recording is `console-features` (`tests/replay/loads.json`), and the module's other
-recordings start after the load. This pull request merges with the implementer's pull request, not alone.
+recordings start after the load.
 
 What #1760 settles, which this spec relies on:
 
@@ -1753,15 +1757,15 @@ What is not a gap but the contract's limit, or this spec's statement:
 
 - `LoadAlloc`'s allocations are not rows of any trace (`docs/module-abi.md`, section 18.4), so what the load keeps
   outside the block (section 3) is judged only through the pointers that name it, and a module that keeps less, or in
-  another order, is not found out (the maintainer accepted this on ozgb/byte-tactics-moddable#1749);
+  another order, is not found out;
 - `docs/files-gate.md` fixes what the TDF reading yields and not its grammar: the text of "The TDF text" in section 4
   is the part of it that the weapon files need, drawn from the `formats` vectors, and a file outside it is outside the
-  contract (accepted on #1749, with no kit change);
+  contract;
 - the layout of a frame table beyond the rows of `docs/module-abi.md`, section 9.3 (the count, the 8-byte entries
   from byte 40 and the loop flag) is not published (section 18.7), so a frame's own fields in section 4 are this
   spec's statement.
 
-One kit text disagrees with another, and the maintainer has it corrected (a task on #1749): `docs/module-abi.md`,
+One kit text disagrees with another: `docs/module-abi.md`,
 section 7.1, says the host copies each damage table entry's name into the load region, while section 18.4 has a
 module that loads its own data allocate it with `LoadAlloc`. This spec follows 18.4 (the module makes the copy, as
 section 3 says) and the recording's `w DamageTable#N.entries[i].name` lines, which show the text, not the address.
