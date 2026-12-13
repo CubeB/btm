@@ -142,8 +142,8 @@ runs the ticks the pacing rule owes it, up to 5. With no window focus and no net
 display presents the last frame again and calls nothing. Game logic reads time as ticks only.
 
 **The camera in live play.** The module scrolls the camera on edge and arrow input, in the module, and not the host: at the pace
-above a pass is one clock unit, so the module scrolls `scrollSpeed` pixels in a pass (at most 128) while the pointer is on an edge
-of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling", until its Q11 is decided). The host delivers the pointer position in frame
+above a pass is one clock unit, so the frame call's `frameTime` is 1 and the module scrolls `scrollSpeed` pixels in a pass (at most 128; `frameTime` is the clock units since the previous `Frame`, more after a late one) while the pointer is on an edge
+of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling" and Q11: the frame call's `frameTime` is 1 in a live pass). The host delivers the pointer position in frame
 coordinates and the key events (sections 4.5 and 4.6) and nothing else about the camera. The host asks the window system to confine the pointer to the
 window (section 4.5), so that the edge can reach the frame's edge.
 
