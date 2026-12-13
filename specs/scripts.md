@@ -240,7 +240,7 @@ which a `SpotState` extends with fields these slots do not touch.
 | `delay` | 12 | the ticks left of a sleep |
 | `piece` | 16 | the piece a turn or move wait watches |
 | `axis` | 20 | the axis of that wait |
-| `waiting` | 24 | the index of the child a 0x02800000 wait waits for |
+| `waiting` | 24 | the number of the channel of the child a 0x02800000 wait waits for |
 | `signal` | 28 | the signal word a KILL operation matches |
 | `callback` | 32 | `Ref<Callback>`: the aim callback told when the thread returns |
 | `stack` | 36 | 32 words; a word is pushed at `sp` after `sp` adds 1, and popped from `sp` before `sp` subtracts 1 |
