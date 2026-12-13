@@ -469,7 +469,7 @@ calls can write); the module's own writes are those section 4 states, and it wri
 | --- | --- | --- |
 | `Game.ticks` (the *tick*), `Game.units`, `Game.unitsEnd` (the last unit record), `Game.defs`, `Game.features`, `Game.featureCount`, `Game.cells`, `Game.spots`, `Game.width`, `Game.players`, `Game.seaLevel` (unsigned byte), `Game.overflowBucket`, `Game.mapWidth`, `Game.mapHeight`, `Game.visibilityMask`, `Game.playerIndex`, `Game.localPlayer`, `Game.interfaceType` | game | the tick; the unit array (280-byte records), the unit types, the features (256-byte records), the cells (13-byte records), the spots and the map; the queries' visibility tests |
 | `Game.width_142a3`, `Game.height_142a7` | game | the columns and rows of the table of spatial buckets that `Unit.spatialBucket` and `Game.overflowBucket` point into; the recordings read them to size that table and name the buckets (`r Game.width_142a3 28`). The module only compares the two offsets ("the off-map return") and need not read them |
-| `SimGlobals.g_missionOrderTableVec` | engine | the order type table |
+| `SimGlobals.g_missionOrderTableVec` | orders | the order type table (`RegisterAllOrderTypes` writes it; the engine empties it) |
 | `Unit.list`, `list2`, `netDirtyFlags`, `motion` (whether it is 0, and its `UnitMotion.flags` low two bits, the flight mode), `def`, `player`, `playerIndex`, `unitDefIndex`, `id`, `flags`, `activateFlags`, `cobStateFlags`, `pos` (`posX`, `posY`, `posZ`; `xWhole`, `zWhole` the high halves), `heading`, `cell`, `footprint`, `spatialBucket`, `carrier`, `cargo`, `script`, `buildLeft` (f32), `health` (signed 16-bit), `killCount` (unsigned 16-bit), `attacker`, `lastAttackerSlot`, `lastDamageType`, `postTransferHoldoff`, `moveOrder`, `fireOrder`, `group`, `weapons[i]` (`weapon<i>Flags`, `weapon<i>Def`, `weapon<i>Stockpile`) | units | the running unit, its target and the units the kinds look at |
 | `UnitDef.flags1`, `flags2` (and `flags2Byte`), `categories`, `weaponCategories` (`weaponCategories0` to `2`, `UnitTypeSet` records), `weapons` (`weapons0`), `defaultmissiontype`, `ids`, `range`, `buildRange` (unsigned 16-bit), `buildRate` (unsigned 16-bit), `buildtime`, `maxHealth` (unsigned 32-bit), `metalCost`, `energyCost` (f32), `maneuverleashlength` (unsigned 16-bit), `kamikazedistance`, `attackrunlength`, `altitude` (signed 16-bit), `maxvelocity`, `capacity`, `height180`, `radius184`, `minwaterdepth`, `footprintx`, `footprintz`, `modelMinX` to `modelMaxZ`, `modelMaxYHigh`, `selfdestructcountdown` | units | the unit type of a unit, or entry `ticks` of `Game.defs` |
 | `UnitMotion.flags`, `UnitMotion.speed`, `UnitMotion.velocityX`, `velocityY`, `velocityZ` | movement | the flight mode; `AirStrike` and `AirToAir` |
@@ -855,14 +855,17 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 
 ### `RegisterAllOrderTypes()`
 
-A load slot (`docs/module-abi.md`, section 18): the engine calls it once, when the process starts, before any match loads
-and before the first tick, inside a load bracket of its own (a recording marks a call of the load by its tick, 0 or `-`:
-`docs/replay-format.md`, "Load slots"). It takes no argument and returns nothing. It reads only `SimGlobals.g_missionOrderTableVec` (no recording compares what it reads, so the module may read the
-vector's words or leave them), and it
-publishes nothing, draws from no stream, records no sim event and makes no call of another subsystem; its only imports are
-`services.SimAlloc`, `services.SimFree` and `services.LoadAlloc` (the module still imports every function its manifest entry lists, section 2; these three are the only ones this slot calls). It starts with the order type table empty (the
-recording reads it as `[0/0]`) and is called once; what it would do to a table that already holds entries is not
-specified.
+A load slot (`docs/module-abi.md`, section 18): the engine calls it once per process, when the process starts, before any
+match loads and before the first tick, inside a load bracket of its own; a match load does not call it again (a
+recording marks a call of the load by its tick, 0 or `-`: `docs/replay-format.md`, "Load slots", and the recording of
+this slot has the tick 0). It takes no argument and returns nothing. It reads no field of `Game` and no other field than
+`SimGlobals.g_missionOrderTableVec` (no recording compares what it reads, so the module may read the vector's words or
+leave them), and it publishes nothing, draws from no stream, records no sim event and makes no call of another
+subsystem; its only imports are `services.SimAlloc`, `services.SimFree` and `services.LoadAlloc` (the module still
+imports every function its manifest entry lists, section 2; these three are the only ones this slot calls). It starts
+with the order type table empty (the recording reads it as `[0/0]`) and is called once; what it would do to a table
+that already holds entries is not specified. The gate replays this recording with the game directory
+(`docs/replay-format.md`, "A module's own load"), though this slot reads no file and the recording holds no file line.
 
 **Where the table is.** The vector is the field `g_missionOrderTableVec` of `SimGlobals` (`layout.json`, offset 652 of that
 record), the 16-byte `BlockVector` of section 3; the module reaches `SimGlobals` by its data word `g_simGlobals` and turns a
@@ -2953,7 +2956,11 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
   `Spot` in `layout.json` is a `Rot16` of three signed words: the words of this publish are read as the `Angles16`.
   The kit has that one recorded `SET_ANGLES`: its `bank` and `pitch` are 0, so their sign extension has no
   recorded value, and its `heading` is above 0x7fff.
-- **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so nothing judges it; the module leaves it 0.
+- **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so no recorded value judges it; the kit's replayer takes a
+  field with no recorded value as equal only when its bytes are zero (`docs/replay-format.md`, "Blocks the call
+  allocates"), so the module leaves it 0.
+- **The table's texts in the module ABI.** `docs/module-abi.md`, section 7.1, does not name `OrderTableEntry.name` and
+  `OrderTableEntry.value` among the block fields that hold an address of the load region; this slot needs them to.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the gate judges a module of it on the recordings route
