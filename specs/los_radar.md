@@ -114,7 +114,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `files.LengthByName` | `[linear] -> int` | the size of the map file and of the line of sight file |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading each of them whole into a buffer of the load region |
 | `services.FatalError` | `[linear] -> void` | ending the game on a map file of an unknown version |
-| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer (the note below) |
+| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | listed and never called: it has no line in a load recording and no run in the replayer, and #1766 drops it (the note below) |
 | `services.TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as the kit's signatures | listed and never called: the module reads the line of sight file's text itself (section 4, "The TDF text") |
 | `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists, and the map's height grid and line of sight tables |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | the map's cells, visibility mask and eyeball table |
@@ -128,7 +128,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   The `TdfFile` and `TdfRecord` services, and `services.BuildDataPath`, have no line in a load recording and no run in
   the replayer, so a module's call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
   reads the file's bytes itself, as the other load slots of the kit do. The entry at `interfaces-v205` lists the seven
-  services; ozgb/byte-tactics-moddable#1766 drops them from it. `files.*` and
+  services and `services.BuildDataPath`; ozgb/byte-tactics-moddable#1766 drops them from it, as it drops every import of a
+  load that has no line in the recording and no run in the replayer. `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
 
 - Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (`interfaces-v205` does not):
@@ -272,8 +273,7 @@ values the module puts in them.
 
 ### Written by the load
 
-`LoadTntMap` and `InitRadar` write these. A write of 0 into storage the call allocates, or of the value a field already
-holds, has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
+`LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
 0 and the cells of feature number 0 have none. The block starts zero when they run, but for the fields earlier steps wrote
 (the recording's `r` lines of `LoadTntMap`: every field it shows is 0, but `Game.mapFlags` 7).
 
@@ -334,8 +334,8 @@ from is not final (ozgb/btm#41).
   (`Ref<Cell>`, `Game.width` × `Game.height` cells of 13 bytes), `grid1` (`Grid`: `cells`, `width`,
   `height` (u32), `count`), `eyes`, `players[0..9]` (`Player`, 331 bytes each).
 - `Grid` `Game.grid1`: the *height grid* of the half-size map, `grid1.width` × `grid1.height` cells of 2 bytes,
-  cell (*x*, *y*) at `grid1.cells` + 2 (*y* `grid1.width` + *x*): byte 0 is the larger of the heights that the load gathers over
-  the cell and byte 1 the smaller (section 4, item (c) of step 7; `layout.json` `FogCell` `level0`, `level1`).
+  cell (*x*, *y*) at `grid1.cells` + 2 (*y* `grid1.width` + *x*): byte 0 and byte 1 are the two values the fold of the load leaves in the cell (section 4, item (c) of step 7;
+  the line walk of the tick reads them as an upper and a lower height; `layout.json` `FogCell` `level0`, `level1`).
 - `SimGlobals.g_losTables`: the true line of sight tables, a vector (`docs/replay-format.md`, "A vector in the
   sim globals") of *tables*; a table is a vector of *lines*, and a line a vector of *steps*, a `LosStep` of
   two u16, `a` and `b` (the step's x and y offsets from the origin, taken as signed 16-bit:
@@ -848,8 +848,8 @@ cells beyond `width` × `height` included. Then for each column *x* of the map f
 
 "A cell takes *v*": byte 0 = the larger of byte 0 and *v*, byte 1 = the smaller of byte 1 and *v*. Then each grid cell *k*
 from 0 to `count` − 1, with *u* = byte 0 and *l* = byte 1: *u'* = (2*u* + *l*) / 3 and *l'* = (*u* + 2*l*) / 3, unsigned
-divisions, each raised to `Game.seaLevel` when it is at or below it; the cell becomes (*u'*, *l'*). (Q17: a cell no column reaches ends as 0x55, 0xaa.) This walk defines the grid: what a cell holds depends on the order of the
-columns and rows through the two remembered cells, so there is no closed form of the heights alone.
+divisions, each raised to `Game.seaLevel` when it is at or below it; the cell becomes (*u'*, *l'*). (Q17: a cell no column reaches ends as 0x55, 0xaa.) The rows of a column are walked in order, with the running offset and the remembered cells as given and afresh for each
+column; the columns may be taken in any order, since a cell only takes the larger of byte 0 and the smaller of byte 1.
 
 (d) *The border.* `Game.mapWidth` = `baseX` − 32, `Game.mapHeight` = `baseY` − 128. The clearing of a cell
 changes its `feature` from 0xffff or 0xfffe to 0xfffd and leaves any other value (a number of a feature type, 0xfffc, 0xfffd).
@@ -941,7 +941,7 @@ The native slots run on the module's state, through the region and the block:
 - **`FreeRadar`** releases the radar picture's surfaces and **`FreeMapResources`** the map's line of sight, sorting and
   icon data and the storage the load built (the eye table, the visibility mask, the cells and the height grid), at match
   end, outside the tick. `InitRadar` and `LoadTntMap` make none of the radar surfaces, sorting or icon data: they are the
-  presentation's and the engine's. None of the two touches the region.
+  presentation's and the engine's. Neither free touches the region.
 
 ## 5. Exactness
 
@@ -985,12 +985,13 @@ The native slots run on the module's state, through the region and the block:
   `WIND_METEORS_LIMITS` from the `engine` outbox and none from `los_radar`; `services.Emit` of either kind from the
   module is refused until both exist. ozgb/byte-tactics-moddable#1766 adds `publishes` 32 and 68 and the routes, and the
   replayer then judges a recorded load publish (the wind limits are recorded as the scheduler's publish line
-  `0 x:4400000064000000b80b0000 12`, whose first word is the outbox (the module's own, which its `Emit` stands for), each placing as `services.Emit (32,...) 48`) against the module's `Emit` of the
-  same kind and bytes.
+  `0 x:4400000064000000b80b0000 12`, whose first word is the outbox number (0, the engine's), each placing as `services.Emit (32,...) 48`) against the module's `Emit` of the
+  same kind and bytes: it places the line by kind and bytes, and a module's `Emit` goes to its own outbox.
 - **The language directory of the line of sight file is outside the contract.** The reference tries the file in the directory of
   the player's preferred language first, and no import gives a module that language (the same gap `specs/mission.md` names for
-  its file names); the module reads `gamedata\los.TDF` only, as section 4 says. The entry lists `services.BuildDataPath`, whose
-  call in a load is a fault of the replay.
+  its file names); the module reads `gamedata\los.TDF` only, as section 4 says. The entry at `interfaces-v205` lists `services.BuildDataPath`, whose
+  call in a load is a fault of the replay; ozgb/byte-tactics-moddable#1766 drops it from the entry and documents the language
+  directory as outside the contract.
 - **The map file's format is not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF, GAF,
   COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
   tile set, the radar picture) are outside this spec.
@@ -1032,7 +1033,7 @@ The native slots run on the module's state, through the region and the block:
   returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
   `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
   are built. A module that wrote them earlier makes features see them: what features reads of them is its own, and no
-  recording shows a difference an early write would make, so the order of section 4 is the contract. `features.PlaceMissionFeatures` asks this module's
+  recording shows a difference an early write would make, and the writes features can see before its events are those that section 4 gives. `features.PlaceMissionFeatures` asks this module's
   `GetMapCell`, which answers from `Game.width`, `Game.height` and `Game.cells` at that call, when `high`, `low` and
   `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
   is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
@@ -1171,7 +1172,7 @@ Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozg
 request is #1760, merged): they are the pin of a module whose own load lands. They hold the manifest entries of the
 imports of a load, the load-slot exports and the code-word encoding. They do not hold what
 ozgb/byte-tactics-moddable#1766 adds to the los_radar entry: the four imports, `publishes` 32 and 68 with their
-routes, and the removal of the `TdfFile` and `TdfRecord` imports. Until the tag that carries #1766 exists, the
+routes, and the removal of the `TdfFile` and `TdfRecord` imports and of `services.BuildDataPath`. Until the tag that carries #1766 exists, the
 module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry at `interfaces-v205` and names what #1766 changes in it.
 At `interfaces-v204` the los_radar entry has no `LoadTntMap` or `InitRadar` among its exports and no imports of a
 load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
