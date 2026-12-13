@@ -86,12 +86,6 @@ The module follows the interface spec (the labels are laid out by step 7's full 
 
 ## O-Q1. Does the `orders` entry carry binding budgets although it is blocked?
 
-**Evidence.** `/data/wasm/modules.json` entry `orders` has `"blocked": true` and also `fuel_budget` 638590 and `size_budget` 98100. `orders.md:52` and ABI 4.2 say a blocked entry has neither; `/data/README.md` says they are provisional values measured from a clean-room module. The module is 74825 bytes, inside 98100; its fuel was not measured.
+**Evidence.** `/data/wasm/modules.json` entry `orders` has `"blocked": true` and also `fuel_budget` 638590 and `size_budget` 98100. `orders.md:52` and ABI 4.2 say a blocked entry has neither; `/data/README.md` says they are provisional values measured from a clean-room module. The module is 75026 bytes, inside 98100; its fuel was not measured.
 
 **Question.** Are the budgets binding for the module, or ignored (`not_judged`)?
-
-## O-Q2. `orders.md:47` gives `scripts` major 3; the kit says 4
-
-**Evidence.** `/data/interfaces/scripts.h:18` has `SCRIPTS_VERSION_MAJOR 4` and `modules.json` `majors.scripts` is 4. The module has no place to carry a major, so nothing in the code depends on it.
-
-**Question.** Is the spec's list stale? A reader building from the spec alone gets 3.

@@ -172,3 +172,17 @@ Merged `spec-load-orders` (f31a7e9: spec clarifications for `buildRange`, `Build
 - `buildRange` signedness: the merged spec now says a signed 32-bit comparison with the unsigned 16-bit value; `out_of_build_range` already does that.
 - Verdict: req11 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
 - Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77789 -> 74995 bytes`.
+
+## Fifth review
+
+Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth` 0 in the capture time not specified).
+
+- Finding 1 (`VTOL_MobileBuild` T = 0 in states 3/4): fixed. `air_build_pass` ends the order with 8 when T is 0, as state 2 does. The spec leaves the case open, so no recording can differ.
+- Finding 2 (`Resurrect` state 5 unchecked index): kept. The spec says the index is used untested; only corrupt map data reaches it.
+- Finding 3 (`BuildWeapon` slot 3, `capture_time` zero guard): kept. Slot 3 and `maxHealth` 0 are both "not specified" in the merged spec; the guard only avoids a trap.
+- Finding 4 (O-Q1 in the root file): the root `/work/SPEC-QUESTIONS.md` is where spec questions go for the host to answer; kept there.
+- Finding 5 (byte count): O-Q1 now says 75026 (final build). The `77631 -> 74825` line under req5 is superseded by `77789 -> 74995`. Line cites in O-Q1 are by file and kept as evidence of the kit at the time.
+- Finding 6 (`g_extTdf`, `scripts` major): `g_extTdf` stays exported, as the manifest lists it. O-Q2 is settled by the spec change and removed from `/work/SPEC-QUESTIONS.md`.
+
+- Verdict: req1 (this round) `equal` on all recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77787 -> 75026 bytes`.
