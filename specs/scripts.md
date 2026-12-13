@@ -551,7 +551,10 @@ file has size 0 and `-`), the write `w UnitDef#N.data` and the result.
 - A file that is missing or has no bytes gives no script: `type.data` becomes 0 and the result is 0.
 - A file with bytes gives script data of section 2 kept in the region, allocated with `services.LoadAlloc` (never freed),
   with the checksum of the whole file (section 5): `type.data` becomes the address of that data, which is not 0 and is
-  inside the region, and the result is 1. The file is read whole through `files.LengthByName` and `files.ReadAt`.
+  inside the region, and the result is 1. The file is read whole: `files.LengthByName(name)` gives its size, and one
+  `files.ReadAt(name, buffer, 0, size)` reads it from its start into `buffer`, which it returns (0 when it fails, `interfaces/files.h`).
+  A file can be larger than the window (the largest of `console-iwin` has 36615 bytes, the window 32768), so the buffer is
+  allocated with `services.LoadAlloc`, not taken from the window.
 - A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
   and the new `type.data` is the one written.
 
@@ -915,7 +918,7 @@ unless written with `0x`.
     zero bytes (4 words) and `pieces` 608 zero bytes (8 records). It makes no other import.
 11. **The checksum of example 10.** The checksum of the file of `UnitDef#21` (`scripts\ARMATLAS.COB`, 3846 bytes: 19
     scripts, 8 pieces and 4 statics, its code 843 words) is −2122848590 (0x8177e6b2) by the rule of section 5, and
-    `SetCob` writes it whole to `checksum`; it is the value `LoadScript` kept with the data when it loaded that file.
+    `SetCob` writes it whole to `checksum`; it is the checksum of the file the script data came from (section 5), whether or not the recording holds the call of `LoadScript` that kept it.
     In `orders-factory`, call at tick 19, the file of `UnitDef#68` (`scripts\ARMLAB.COB`, 6403 bytes) gives
     −938591297.
 12. **`CreatePlayerObjectState`, from `orders-air`, call at tick 1025.** `CreatePlayerObjectState(
