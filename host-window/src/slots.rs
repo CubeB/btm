@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use crate::display::FRAME_OK;
 use crate::input::HostEvent;
 use crate::settings::{Got, TYPE_BLOB, TYPE_INT, TYPE_STRING};
-use crate::state::{audio, log_line, lock, now_ms, push_event, shared};
+use crate::state::{audio, lock, log_line, now_ms, push_event, shared};
 use crate::winsys;
 
 pub const SOUND_NO_DRIVER: c_int = -1;
@@ -52,7 +52,10 @@ pub extern "C" fn host_time_counter() -> u64 {
 
 #[no_mangle]
 pub extern "C" fn host_wall_seconds() -> c_uint {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as c_uint).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as c_uint)
+        .unwrap_or(0)
 }
 
 #[no_mangle]
@@ -63,8 +66,17 @@ pub extern "C" fn host_sleep_ms(ms: c_uint) {
 // ---- messages, the program and its settings
 
 #[no_mangle]
-pub unsafe extern "C" fn host_message(_owner: *mut c_void, title: *const c_char, body: *const c_char, _style: c_uint) {
-    let line = format!("{}: {}", text(title).unwrap_or_default(), text(body).unwrap_or_default());
+pub unsafe extern "C" fn host_message(
+    _owner: *mut c_void,
+    title: *const c_char,
+    body: *const c_char,
+    _style: c_uint,
+) {
+    let line = format!(
+        "{}: {}",
+        text(title).unwrap_or_default(),
+        text(body).unwrap_or_default()
+    );
     log_line(&line);
     eprintln!("{line}");
 }
@@ -149,7 +161,11 @@ pub extern "C" fn host_image_range(_base: *mut *const c_void, _size: *mut c_uint
 }
 
 #[no_mangle]
-pub extern "C" fn host_clipboard_text_get(_owner: *mut c_void, _buf: *mut c_char, _size: c_uint) -> c_uint {
+pub extern "C" fn host_clipboard_text_get(
+    _owner: *mut c_void,
+    _buf: *mut c_char,
+    _size: c_uint,
+) -> c_uint {
     0
 }
 
@@ -169,7 +185,10 @@ pub extern "C" fn host_lib_close(_lib: *mut c_void) {}
 #[no_mangle]
 pub extern "C" fn host_command_line() -> *const c_char {
     static CMD: OnceLock<CString> = OnceLock::new();
-    CMD.get_or_init(|| CString::new(lock(&shared().command_line).replace('\0', "")).unwrap_or_default()).as_ptr()
+    CMD.get_or_init(|| {
+        CString::new(lock(&shared().command_line).replace('\0', "")).unwrap_or_default()
+    })
+    .as_ptr()
 }
 
 #[no_mangle]
@@ -181,9 +200,15 @@ pub unsafe extern "C" fn host_setting_get(
     buf: *mut c_void,
     size: *mut c_uint,
 ) -> c_int {
-    let Some(section) = text(section) else { return 0 };
+    let Some(section) = text(section) else {
+        return 0;
+    };
     let name = text(name);
-    let capacity = if kind == TYPE_INT || size.is_null() { 0 } else { *size as usize };
+    let capacity = if kind == TYPE_INT || size.is_null() {
+        0
+    } else {
+        *size as usize
+    };
     let got = lock(&shared().settings).get(scope, &section, name.as_deref(), kind, capacity);
     match got {
         Got::Missing => 0,
@@ -214,12 +239,16 @@ pub unsafe extern "C" fn host_setting_set(
     buf: *const c_void,
     size: c_uint,
 ) -> c_int {
-    let Some(section) = text(section) else { return 0 };
+    let Some(section) = text(section) else {
+        return 0;
+    };
     let name = text(name);
     let bytes: Vec<u8> = match kind {
         TYPE_INT if !buf.is_null() => std::slice::from_raw_parts(buf as *const u8, 4).to_vec(),
         TYPE_STRING if !buf.is_null() => CStr::from_ptr(buf as *const c_char).to_bytes().to_vec(),
-        TYPE_BLOB if !buf.is_null() => std::slice::from_raw_parts(buf as *const u8, size as usize).to_vec(),
+        TYPE_BLOB if !buf.is_null() => {
+            std::slice::from_raw_parts(buf as *const u8, size as usize).to_vec()
+        }
         _ => return 0,
     };
     lock(&shared().settings).set(scope, &section, name.as_deref(), kind, &bytes);
@@ -229,7 +258,12 @@ pub unsafe extern "C" fn host_setting_set(
 // ---- the window and the events
 
 #[no_mangle]
-pub unsafe extern "C" fn host_window_open(title: *const c_char, _width: c_int, _height: c_int, _fullscreen: c_int) -> *mut c_void {
+pub unsafe extern "C" fn host_window_open(
+    title: *const c_char,
+    _width: c_int,
+    _height: c_int,
+    _fullscreen: c_int,
+) -> *mut c_void {
     let title = text(title).unwrap_or_default();
     winsys::open(&title);
     &WINDOW_HANDLE as *const u8 as *mut c_void
@@ -259,7 +293,11 @@ pub extern "C" fn host_window_set_topmost(_on: c_int) {}
 
 #[no_mangle]
 pub extern "C" fn host_window_post(kind: c_uint) {
-    push_event(HostEvent { kind, time_ms: now_ms(), ..HostEvent::default() });
+    push_event(HostEvent {
+        kind,
+        time_ms: now_ms(),
+        ..HostEvent::default()
+    });
 }
 
 #[no_mangle]
@@ -351,8 +389,17 @@ pub struct HostDisplayMode {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn host_display_mode_set(width: c_int, height: c_int, flags: c_int, palette: *const u8) -> c_int {
-    let pal = if palette.is_null() { None } else { Some(std::slice::from_raw_parts(palette, 1024)) };
+pub unsafe extern "C" fn host_display_mode_set(
+    width: c_int,
+    height: c_int,
+    flags: c_int,
+    palette: *const u8,
+) -> c_int {
+    let pal = if palette.is_null() {
+        None
+    } else {
+        Some(std::slice::from_raw_parts(palette, 1024))
+    };
     let r = lock(&shared().display).mode_set(width, height, flags, pal);
     crate::winsys::redraw();
     r
@@ -376,10 +423,19 @@ pub extern "C" fn host_display_has_back_buffer() -> c_int {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn host_display_mode_list(modes: *mut HostDisplayMode, max: c_int, count: *mut c_int) -> c_int {
+pub unsafe extern "C" fn host_display_mode_list(
+    modes: *mut HostDisplayMode,
+    max: c_int,
+    count: *mut c_int,
+) -> c_int {
     let n = if max >= 1 { 1 } else { 0 };
     if n == 1 && !modes.is_null() {
-        *modes = HostDisplayMode { width: 640, height: 480, bits: 8, refresh: 0 };
+        *modes = HostDisplayMode {
+            width: 640,
+            height: 480,
+            bits: 8,
+            refresh: 0,
+        };
     }
     if !count.is_null() {
         *count = n;
@@ -402,7 +458,12 @@ pub unsafe extern "C" fn host_frame_lock(which: c_int, frame: *mut HostFrame) ->
     match lock(&shared().display).lock(which) {
         Ok(p) => {
             if !frame.is_null() {
-                *frame = HostFrame { pixels: p, pitch: 640, width: 640, height: 480 };
+                *frame = HostFrame {
+                    pixels: p,
+                    pitch: 640,
+                    width: 640,
+                    height: 480,
+                };
             }
             FRAME_OK
         }
@@ -437,7 +498,12 @@ pub extern "C" fn host_frame_present(flip: c_int) -> c_int {
 }
 
 #[no_mangle]
-pub extern "C" fn host_frame_present_rect(_x: c_int, _y: c_int, _width: c_int, _height: c_int) -> c_int {
+pub extern "C" fn host_frame_present_rect(
+    _x: c_int,
+    _y: c_int,
+    _width: c_int,
+    _height: c_int,
+) -> c_int {
     let mut d = lock(&shared().display);
     match d.present_rect() {
         Ok(()) => {
@@ -466,13 +532,26 @@ pub extern "C" fn host_frame_fill(which: c_int, colour: c_uint) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn host_frame_pixel_format(format: *mut HostPixelFormat) -> c_int {
     if !format.is_null() {
-        *format = HostPixelFormat { bits: 8, red: 0, green: 0, blue: 0 };
+        *format = HostPixelFormat {
+            bits: 8,
+            red: 0,
+            green: 0,
+            blue: 0,
+        };
     }
     1
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn host_frame_text(which: c_int, _font: *mut c_void, x: c_int, y: c_int, s: *const c_char, length: c_int, rgb: c_uint) -> c_int {
+pub unsafe extern "C" fn host_frame_text(
+    which: c_int,
+    _font: *mut c_void,
+    x: c_int,
+    y: c_int,
+    s: *const c_char,
+    length: c_int,
+    rgb: c_uint,
+) -> c_int {
     if s.is_null() || length < 0 {
         return 0;
     }
@@ -486,7 +565,11 @@ pub unsafe extern "C" fn host_frame_read(pixels: *mut u8, pitch: c_int, palette:
     let Some((p, pal)) = d.read() else { return 0 };
     if !pixels.is_null() {
         for y in 0..480usize {
-            std::ptr::copy_nonoverlapping(p.as_ptr().add(y * 640), pixels.offset(y as isize * pitch as isize), 640);
+            std::ptr::copy_nonoverlapping(
+                p.as_ptr().add(y * 640),
+                pixels.offset(y as isize * pitch as isize),
+                640,
+            );
         }
     }
     if !palette.is_null() {
@@ -511,7 +594,8 @@ pub unsafe extern "C" fn host_palette_set(start: c_int, count: c_int, entries: *
     // Only the entries that land on 0 to 255 are read, so only those are formed into a slice (spec 4.4).
     let first = (-(start as i64)).clamp(0, count as i64);
     let end = (count as i64).min(256 - start as i64).max(first);
-    let taken = std::slice::from_raw_parts(entries.add(first as usize * 4), (end - first) as usize * 4);
+    let taken =
+        std::slice::from_raw_parts(entries.add(first as usize * 4), (end - first) as usize * 4);
     lock(&shared().display).palette_set((start as i64 + first) as i32, (end - first) as i32, taken)
 }
 
@@ -544,7 +628,13 @@ pub extern "C" fn host_palette_apply() -> c_int {
 // ---- the sound slots: a missing sound driver
 
 #[no_mangle]
-pub unsafe extern "C" fn host_sound_open(_window: *mut c_void, _rate: c_int, _bits: c_int, _channels: c_int, error: *mut c_int) -> *mut c_void {
+pub unsafe extern "C" fn host_sound_open(
+    _window: *mut c_void,
+    _rate: c_int,
+    _bits: c_int,
+    _channels: c_int,
+    error: *mut c_int,
+) -> *mut c_void {
     if !error.is_null() {
         *error = SOUND_NO_DRIVER;
     }
@@ -560,7 +650,13 @@ pub extern "C" fn host_sound_native() -> *mut c_void {
 }
 
 #[no_mangle]
-pub extern "C" fn host_sound_buffer_create(_bytes: c_uint, _rate: c_int, _bits: c_int, _channels: c_int, _flags: c_uint) -> *mut c_void {
+pub extern "C" fn host_sound_buffer_create(
+    _bytes: c_uint,
+    _rate: c_int,
+    _bits: c_int,
+    _channels: c_int,
+    _flags: c_uint,
+) -> *mut c_void {
     std::ptr::null_mut()
 }
 
@@ -573,12 +669,22 @@ pub extern "C" fn host_sound_buffer_duplicate(_buffer: *mut c_void) -> *mut c_vo
 pub extern "C" fn host_sound_buffer_free(_buffer: *mut c_void) {}
 
 #[no_mangle]
-pub extern "C" fn host_sound_buffer_lock(_buffer: *mut c_void, _offset: c_uint, _bytes: c_uint, _data: *mut *mut c_void, _size: *mut c_uint) -> c_int {
+pub extern "C" fn host_sound_buffer_lock(
+    _buffer: *mut c_void,
+    _offset: c_uint,
+    _bytes: c_uint,
+    _data: *mut *mut c_void,
+    _size: *mut c_uint,
+) -> c_int {
     0
 }
 
 #[no_mangle]
-pub extern "C" fn host_sound_buffer_unlock(_buffer: *mut c_void, _data: *mut c_void, _size: c_uint) -> c_int {
+pub extern "C" fn host_sound_buffer_unlock(
+    _buffer: *mut c_void,
+    _data: *mut c_void,
+    _size: c_uint,
+) -> c_int {
     0
 }
 
@@ -598,7 +704,11 @@ pub extern "C" fn host_sound_buffer_status(_buffer: *mut c_void) -> c_int {
 }
 
 #[no_mangle]
-pub extern "C" fn host_sound_buffer_position(_buffer: *mut c_void, _play: *mut c_uint, _write: *mut c_uint) -> c_int {
+pub extern "C" fn host_sound_buffer_position(
+    _buffer: *mut c_void,
+    _play: *mut c_uint,
+    _write: *mut c_uint,
+) -> c_int {
     0
 }
 
@@ -613,7 +723,12 @@ pub extern "C" fn host_sound_buffer_set_volume(_buffer: *mut c_void, _volume: c_
 }
 
 #[no_mangle]
-pub extern "C" fn host_sound_buffer_place(_buffer: *mut c_void, _xyz: *const f32, _min: f32, _max: f32) -> c_int {
+pub extern "C" fn host_sound_buffer_place(
+    _buffer: *mut c_void,
+    _xyz: *const f32,
+    _min: f32,
+    _max: f32,
+) -> c_int {
     0
 }
 
@@ -669,9 +784,14 @@ pub extern "C" fn host_mixer_set(line: c_int, _device: c_int, volume: c_uint) ->
 fn load_tracks() -> Vec<crate::music::Track> {
     let mut tracks = Vec::new();
     for k in 0..crate::music::MAX_TRACKS {
-        let Some(data) = crate::requests::read_game_file(&format!("music/{k}.mp3")) else { break };
+        let Some(data) = crate::requests::read_game_file(&format!("music/{k}.mp3")) else {
+            break;
+        };
         let length_ms = crate::music::mp3_length_ms(&data);
-        tracks.push(crate::music::Track { data: std::sync::Arc::new(data), length_ms });
+        tracks.push(crate::music::Track {
+            data: std::sync::Arc::new(data),
+            length_ms,
+        });
     }
     tracks
 }
@@ -751,11 +871,15 @@ fn music_play(plan: impl FnOnce(&crate::music::Device) -> Option<(i64, i64)>) ->
     let a = audio();
     let (from, to, k, offset, data, epoch) = {
         let m = lock(&a.mixer);
-        let Some((from, to)) = plan(&m.music) else { return 0 };
+        let Some((from, to)) = plan(&m.music) else {
+            return 0;
+        };
         let (k, offset, data, epoch) = m.music.prepare(from);
         (from, to, k, offset, data, epoch)
     };
-    let Some(src) = crate::music::Source::open(data, offset) else { return 0 };
+    let Some(src) = crate::music::Source::open(data, offset) else {
+        return 0;
+    };
     lock(&a.mixer).music.commit(k, src, from, to, epoch) as c_int
 }
 
@@ -789,7 +913,9 @@ pub unsafe extern "C" fn host_window_game_dir_set(path: *const std::os::raw::c_c
     if path.is_null() {
         return 0;
     }
-    let p = std::ffi::CStr::from_ptr(path).to_string_lossy().into_owned();
+    let p = std::ffi::CStr::from_ptr(path)
+        .to_string_lossy()
+        .into_owned();
     crate::requests::set_game_dir(std::path::Path::new(&p));
     1
 }

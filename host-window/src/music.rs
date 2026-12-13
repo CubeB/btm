@@ -28,12 +28,21 @@ impl AsRef<[u8]> for Shared {
 pub fn mp3_length_ms(data: &[u8]) -> i64 {
     let mut pos = 0usize;
     if data.len() >= 10 && &data[0..3] == b"ID3" {
-        let size = ((data[6] as usize & 0x7F) << 21) | ((data[7] as usize & 0x7F) << 14) | ((data[8] as usize & 0x7F) << 7) | (data[9] as usize & 0x7F);
+        let size = ((data[6] as usize & 0x7F) << 21)
+            | ((data[7] as usize & 0x7F) << 14)
+            | ((data[8] as usize & 0x7F) << 7)
+            | (data[9] as usize & 0x7F);
         let footer = if data[5] & 0x10 != 0 { 10 } else { 0 };
         pos = 10 + size + footer;
     }
-    const RATES: [[u32; 3]; 3] = [[44100, 48000, 32000], [22050, 24000, 16000], [11025, 12000, 8000]];
-    const BR1: [u32; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+    const RATES: [[u32; 3]; 3] = [
+        [44100, 48000, 32000],
+        [22050, 24000, 16000],
+        [11025, 12000, 8000],
+    ];
+    const BR1: [u32; 15] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ];
     const BR2: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
     let mut micros = 0f64;
     let mut first = true;
@@ -101,25 +110,53 @@ pub struct Source {
 impl Source {
     /// Open `data` and move to `start_ms` of it. A file that makes the decoder panic is not a track.
     pub fn open(data: Arc<Vec<u8>>, start_ms: i64) -> Option<Source> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Source::open_inner(data, start_ms))).ok().flatten()
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Source::open_inner(data, start_ms)
+        }))
+        .ok()
+        .flatten()
     }
 
     fn open_inner(data: Arc<Vec<u8>>, start_ms: i64) -> Option<Source> {
         let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(data))), Default::default());
         let probed = symphonia::default::get_probe()
-            .format(&Hint::new(), mss, &FormatOptions::default(), &MetadataOptions::default())
+            .format(
+                &Hint::new(),
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
             .ok()?;
         let format = probed.format;
         let track = format.default_track()?;
         let track_id = track.id;
         let rate = track.codec_params.sample_rate?;
-        let decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).ok()?;
-        let mut s = Source { format, decoder, track_id, rate, buf: Vec::new(), at: 0.0, done: false };
+        let decoder = symphonia::default::get_codecs()
+            .make(&track.codec_params, &DecoderOptions::default())
+            .ok()?;
+        let mut s = Source {
+            format,
+            decoder,
+            track_id,
+            rate,
+            buf: Vec::new(),
+            at: 0.0,
+            done: false,
+        };
         // The decoder starts at a packet boundary at or before the position asked: the frames up to it are skipped.
         let mut skip = 0.0;
         if start_ms > 0 {
             let time = Time::from(start_ms as f64 / 1000.0);
-            let to = s.format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track_id) }).ok()?;
+            let to = s
+                .format
+                .seek(
+                    SeekMode::Accurate,
+                    SeekTo::Time {
+                        time,
+                        track_id: Some(track_id),
+                    },
+                )
+                .ok()?;
             s.decoder.reset();
             skip = to.required_ts.saturating_sub(to.actual_ts) as f64;
         }
@@ -228,7 +265,16 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { open: false, tracks: Vec::new(), state: State::Stopped, pos_ms: None, to_ms: 0, src: None, ahead: None, epoch: 0 }
+        Device {
+            open: false,
+            tracks: Vec::new(),
+            state: State::Stopped,
+            pos_ms: None,
+            to_ms: 0,
+            src: None,
+            ahead: None,
+            epoch: 0,
+        }
     }
 }
 
@@ -246,7 +292,10 @@ impl Device {
 
     pub fn close(&mut self) {
         let epoch = self.epoch + 1;
-        *self = Device { epoch, ..Device::default() };
+        *self = Device {
+            epoch,
+            ..Device::default()
+        };
     }
 
     pub fn track_count(&self) -> i32 {
@@ -272,7 +321,10 @@ impl Device {
         if !self.open || k < 1 || k as usize > self.tracks.len() + 1 {
             return -1;
         }
-        self.tracks[..k as usize - 1].iter().map(|t| t.length_ms).sum::<i64>() as i32
+        self.tracks[..k as usize - 1]
+            .iter()
+            .map(|t| t.length_ms)
+            .sum::<i64>() as i32
     }
 
     /// The track at a position: the one whose start is the largest not above it, the last one at or past the end.
@@ -337,7 +389,11 @@ impl Device {
         if !self.open || first < 1 || first > count || (last != 0 && last <= first) {
             return None;
         }
-        let to = if last == 0 || last > count { self.total() } else { self.track_start(last) as i64 };
+        let to = if last == 0 || last > count {
+            self.total()
+        } else {
+            self.track_start(last) as i64
+        };
         Some((self.track_start(first) as i64, to))
     }
 
@@ -347,11 +403,19 @@ impl Device {
             return None;
         }
         let total = self.total();
-        let from = if from_ms == -1 { self.pos_ms.map(|p| p as i64).unwrap_or(0) } else { from_ms as i64 };
+        let from = if from_ms == -1 {
+            self.pos_ms.map(|p| p as i64).unwrap_or(0)
+        } else {
+            from_ms as i64
+        };
         if from >= total {
             return None;
         }
-        let to = if to_ms == -1 { total } else { (to_ms as i64).min(total) };
+        let to = if to_ms == -1 {
+            total
+        } else {
+            (to_ms as i64).min(total)
+        };
         (to > from).then_some((from, to))
     }
 
@@ -387,7 +451,11 @@ impl Device {
 
     /// The file opened for `wants_ahead` (`None` when it cannot be opened). Dropped when the play changed meanwhile.
     pub fn put_ahead(&mut self, k: usize, src: Option<Source>, epoch: u64) {
-        if self.open && self.epoch == epoch && self.src.as_ref().is_some_and(|(cur, _)| cur + 1 == k) && self.ahead.is_none() {
+        if self.open
+            && self.epoch == epoch
+            && self.src.as_ref().is_some_and(|(cur, _)| cur + 1 == k)
+            && self.ahead.is_none()
+        {
             self.ahead = Some((k, src));
         }
     }
@@ -405,7 +473,9 @@ impl Device {
                 return self.finish();
             }
             let frame = loop {
-                let Some((k, src)) = self.src.as_mut() else { break None };
+                let Some((k, src)) = self.src.as_mut() else {
+                    break None;
+                };
                 match src.next_frame(rate) {
                     Some(f) => break Some(f),
                     None => {
@@ -432,7 +502,11 @@ impl Device {
                 return self.finish();
             };
             for c in 0..2 {
-                acc[n * 2 + c] = acc[n * 2 + c].saturating_add((f[c] as f64 * 32768.0 * gain).round().clamp(-32768.0, 32767.0) as i32);
+                acc[n * 2 + c] = acc[n * 2 + c].saturating_add(
+                    (f[c] as f64 * 32768.0 * gain)
+                        .round()
+                        .clamp(-32768.0, 32767.0) as i32,
+                );
             }
             self.pos_ms = Some(self.pos_ms.unwrap_or(0.0) + step);
         }
@@ -444,7 +518,10 @@ impl Device {
         self.src = None;
         // A play that ends by itself ends at the position of its end, whatever the decoder gave (a file may decode a little short,
         // by less than `SHORT_DECODE_MS`); one that ends because a file failed or ran dry keeps the position it reached.
-        if self.pos_ms.is_some_and(|p| p + SHORT_DECODE_MS >= self.to_ms as f64) {
+        if self
+            .pos_ms
+            .is_some_and(|p| p + SHORT_DECODE_MS >= self.to_ms as f64)
+        {
             self.pos_ms = Some(self.to_ms as f64);
         }
         true
@@ -460,7 +537,15 @@ mod tests {
 
     fn silent_device(lengths: &[i64]) -> Device {
         let mut d = Device::default();
-        d.open(lengths.iter().map(|&l| Track { data: Arc::new(Vec::new()), length_ms: l }).collect());
+        d.open(
+            lengths
+                .iter()
+                .map(|&l| Track {
+                    data: Arc::new(Vec::new()),
+                    length_ms: l,
+                })
+                .collect(),
+        );
         d
     }
 
@@ -479,7 +564,9 @@ mod tests {
     #[test]
     fn a_file_that_is_not_music_is_not_a_track_and_nothing_is_wanted_ahead_without_a_play() {
         assert!(Source::open(Arc::new(vec![0xFF, 0xFB, 0x90, 0x64, 1, 2, 3]), 0).is_none());
-        assert!(Source::open(Arc::new((0..5000u32).map(|i| (i * 7) as u8).collect()), 500).is_none());
+        assert!(
+            Source::open(Arc::new((0..5000u32).map(|i| (i * 7) as u8).collect()), 500).is_none()
+        );
         let mut d = silent_device(&[1000, 2000]);
         assert!(d.wants_ahead().is_none());
         d.put_ahead(1, None, d.epoch);
@@ -514,11 +601,23 @@ mod tests {
         assert_eq!(d.plan_range(3000, -1), None);
         assert_eq!(d.plan_range(500, 500), None);
         assert_eq!(d.plan_range(500, 9000), Some((500, 3000)));
-        assert_eq!(d.plan_range(-1, -1), Some((0, 3000)), "no position yet is position 0");
+        assert_eq!(
+            d.plan_range(-1, -1),
+            Some((0, 3000)),
+            "no position yet is position 0"
+        );
         assert_eq!(d.pause(), 1);
         assert_eq!(d.stop(), 1);
         let mut closed = Device::default();
-        assert_eq!((closed.plan_range(0, 10), closed.pause(), closed.stop(), closed.playing()), (None, 0, 0, -1));
+        assert_eq!(
+            (
+                closed.plan_range(0, 10),
+                closed.pause(),
+                closed.stop(),
+                closed.playing()
+            ),
+            (None, 0, 0, -1)
+        );
     }
 
     #[test]

@@ -40,11 +40,44 @@ fn tracks_play_and_end() {
     assert_eq!(host_music_open(), 1);
     assert_eq!(host_music_track_count(), 2);
     let (l1, l2) = (host_music_track_length(1), host_music_track_length(2));
-    assert_eq!((l1, l2), (522, 261), "20 and 10 frames of 1152 samples at 44100 Hz");
-    assert_eq!((host_music_track_start(1), host_music_track_start(2), host_music_track_start(3)), (0, 522, 783));
-    assert_eq!((host_music_track_start(4), host_music_track_length(3), host_music_track_length(0)), (-1, -1, -1));
-    assert_eq!((host_music_track_is_audio(1), host_music_track_is_audio(2), host_music_track_is_audio(3), host_music_track_is_audio(0)), (1, 1, -1, -1));
-    assert_eq!((host_music_current_track(), host_music_position(), host_music_playing()), (-1, -1, 0));
+    assert_eq!(
+        (l1, l2),
+        (522, 261),
+        "20 and 10 frames of 1152 samples at 44100 Hz"
+    );
+    assert_eq!(
+        (
+            host_music_track_start(1),
+            host_music_track_start(2),
+            host_music_track_start(3)
+        ),
+        (0, 522, 783)
+    );
+    assert_eq!(
+        (
+            host_music_track_start(4),
+            host_music_track_length(3),
+            host_music_track_length(0)
+        ),
+        (-1, -1, -1)
+    );
+    assert_eq!(
+        (
+            host_music_track_is_audio(1),
+            host_music_track_is_audio(2),
+            host_music_track_is_audio(3),
+            host_music_track_is_audio(0)
+        ),
+        (1, 1, -1, -1)
+    );
+    assert_eq!(
+        (
+            host_music_current_track(),
+            host_music_position(),
+            host_music_playing()
+        ),
+        (-1, -1, 0)
+    );
 
     // The refusals start nothing.
     assert_eq!(host_music_play_tracks(0, 0), 0);
@@ -62,7 +95,11 @@ fn tracks_play_and_end() {
     assert_eq!((e.a, e.b), (1, 0));
     assert_eq!(host_music_playing(), 0);
     assert_eq!(host_music_current_track(), 2);
-    assert!((host_music_position() - 783).abs() <= 1, "the position of the end: {}", host_music_position());
+    assert!(
+        (host_music_position() - 783).abs() <= 1,
+        "the position of the end: {}",
+        host_music_position()
+    );
 
     // A range in the middle of the first track: pause keeps the position, a stop clears it and queues nothing.
     assert_eq!(host_music_play_range(100, 400), 1);
@@ -72,10 +109,20 @@ fn tracks_play_and_end() {
     assert!((100..400).contains(&p), "paused at {p}");
     assert_eq!(host_music_playing(), 0);
     assert_eq!(host_music_current_track(), 1);
-    assert_eq!(host_music_play_range(-1, -1), 1, "from the current position to the end");
+    assert_eq!(
+        host_music_play_range(-1, -1),
+        1,
+        "from the current position to the end"
+    );
     assert_eq!(host_music_stop(), 1);
-    assert_eq!((host_music_current_track(), host_music_position()), (-1, -1));
-    assert!(wait_for(EVENT_MEDIA_NOTIFY, 400).is_none(), "a stop queues no notice");
+    assert_eq!(
+        (host_music_current_track(), host_music_position()),
+        (-1, -1)
+    );
+    assert!(
+        wait_for(EVENT_MEDIA_NOTIFY, 400).is_none(),
+        "a stop queues no notice"
+    );
 
     host_music_close();
     assert_eq!(host_music_playing(), -1);

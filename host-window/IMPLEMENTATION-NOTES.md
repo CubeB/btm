@@ -214,6 +214,8 @@ The command it runs for the check, from the repository root, is `host-window/smo
 --locked`, makes the game directory with `python3 -I $BTM_KIT/tools/rastermade.py build`, and runs the smoke program under
 `xvfb-run`); before it, in `host-window`, `cargo test --locked`. Rust is 1.99.1.
 
+`cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` also pass on 1.99.1 (run in the clean-room VM). The crate was laid out by `cargo fmt` and the lints were fixed as they name: type aliases for the two complex types, `mem::take`, `as_chunks`, slices for `vec!`, a match guard, `position`, the unit tests moved to the end of `audio.rs`, and `#![allow(clippy::missing_safety_doc)]` in `lib.rs` for the C slots whose contract is `interfaces/host.h` (as `orders` does). No behaviour changed.
+
 The packages it installs (apt, `--no-install-recommends`): `xvfb xdotool mesa-vulkan-drivers libvulkan1 libasound2-dev
 libxkbcommon-x11-0 libxcursor1 libxi6 python3`.
 

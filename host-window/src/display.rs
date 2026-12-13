@@ -83,9 +83,17 @@ impl Display {
         let frame = (have != self.serial).then(|| Frame {
             pixels: self.shown.clone(),
             palette: self.shown_pal,
-            cursor: if windowed { Vec::new() } else { self.cursor.clone() },
+            cursor: if windowed {
+                Vec::new()
+            } else {
+                self.cursor.clone()
+            },
         });
-        Snapshot { serial: self.serial, windowed, frame }
+        Snapshot {
+            serial: self.serial,
+            windowed,
+            frame,
+        }
     }
 
     /// The cursor's pixels for the frame last presented.
@@ -103,13 +111,21 @@ impl Display {
         if width != W as i32 || height != H as i32 || flags & DISPLAY_PRIMARY_ONLY != 0 {
             return DISPLAY_FAILED;
         }
-        self.kind = Some(if flags & DISPLAY_WINDOWED != 0 { Kind::Windowed } else { Kind::Plain });
+        self.kind = Some(if flags & DISPLAY_WINDOWED != 0 {
+            Kind::Windowed
+        } else {
+            Kind::Plain
+        });
         self.serial += 1;
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
         self.cursor.clear();
         self.back = vec![0; W * H];
-        self.front = if self.kind == Some(Kind::Plain) { vec![0; W * H] } else { Vec::new() };
+        self.front = if self.kind == Some(Kind::Plain) {
+            vec![0; W * H]
+        } else {
+            Vec::new()
+        };
         if let Some(p) = palette {
             self.pal.copy_from_slice(&p[..1024]);
             self.palette_dirty = true;
@@ -283,7 +299,11 @@ impl Display {
 
     /// The nearest entry of the display palette to the colour `0xrrggbb`.
     pub fn nearest(&self, rgb: u32) -> u8 {
-        let (r, g, b) = (((rgb >> 16) & 255) as i32, ((rgb >> 8) & 255) as i32, (rgb & 255) as i32);
+        let (r, g, b) = (
+            ((rgb >> 16) & 255) as i32,
+            ((rgb >> 8) & 255) as i32,
+            (rgb & 255) as i32,
+        );
         let mut best = (i32::MAX, 0u8);
         for i in 0..256 {
             let e = &self.pal[i * 4..i * 4 + 3];
@@ -342,7 +362,7 @@ mod tests {
         assert_eq!(d.palette_set(250, i32::MAX, &entries), 1);
         assert_eq!(d.pal[250 * 4], 9);
         assert_eq!(d.pal[255 * 4 + 3], 9);
-        assert_eq!(d.palette_set(-4, 6, &vec![5u8; 24]), 1);
+        assert_eq!(d.palette_set(-4, 6, &[5u8; 24]), 1);
         assert_eq!((d.pal[0], d.pal[4], d.pal[8]), (5, 5, 0));
     }
 
@@ -350,7 +370,10 @@ mod tests {
     fn modes() {
         let mut d = Display::default();
         assert_eq!(d.mode_set(800, 600, 0, None), DISPLAY_FAILED);
-        assert_eq!(d.mode_set(640, 480, DISPLAY_PRIMARY_ONLY, None), DISPLAY_FAILED);
+        assert_eq!(
+            d.mode_set(640, 480, DISPLAY_PRIMARY_ONLY, None),
+            DISPLAY_FAILED
+        );
         assert!(!d.has_back_buffer());
         assert_eq!(d.mode_set(640, 480, DISPLAY_WINDOWED, None), DISPLAY_OK);
         assert!(!d.is_open() && d.has_back_buffer());

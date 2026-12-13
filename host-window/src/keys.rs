@@ -195,7 +195,10 @@ pub fn factor(w: u32, h: u32) -> u32 {
 /// The offset of the picture in a window of inner size `w` by `h`.
 pub fn offset(w: u32, h: u32) -> (u32, u32) {
     let f = factor(w, h);
-    ((w.saturating_sub(640 * f)) / 2, (h.saturating_sub(480 * f)) / 2)
+    (
+        (w.saturating_sub(640 * f)) / 2,
+        (h.saturating_sub(480 * f)) / 2,
+    )
 }
 
 /// The frame position of the pointer at `(px, py)` physical pixels of a window of inner size `w` by `h`.
@@ -216,7 +219,10 @@ pub fn clamp_to_frame(x: i32, y: i32) -> (i32, i32) {
 pub fn frame_to_pointer(x: i32, y: i32, w: u32, h: u32) -> (f64, f64) {
     let f = factor(w, h) as f64;
     let (ox, oy) = offset(w, h);
-    (ox as f64 + f * (x as f64 + 0.5), oy as f64 + f * (y as f64 + 0.5))
+    (
+        ox as f64 + f * (x as f64 + 0.5),
+        oy as f64 + f * (y as f64 + 0.5),
+    )
 }
 
 #[cfg(test)]
@@ -253,10 +259,19 @@ mod tests {
         assert_eq!(char_code('\u{0}'), None);
         assert_eq!(press_chars(Some("a"), Some(65), false, false), vec![b'a']);
         assert_eq!(press_chars(Some("\u{1}"), Some(65), true, false), vec![1]);
-        assert_eq!(press_chars(Some("a"), Some(65), false, true), Vec::<u8>::new());
-        assert_eq!(press_chars(Some("\u{1}"), Some(65), false, false), Vec::<u8>::new());
+        assert_eq!(
+            press_chars(Some("a"), Some(65), false, true),
+            Vec::<u8>::new()
+        );
+        assert_eq!(
+            press_chars(Some("\u{1}"), Some(65), false, false),
+            Vec::<u8>::new()
+        );
         assert_eq!(press_chars(Some("\r"), Some(13), true, false), vec![13]);
-        assert_eq!(press_chars(Some("5"), Some(53), true, false), Vec::<u8>::new());
+        assert_eq!(
+            press_chars(Some("5"), Some(53), true, false),
+            Vec::<u8>::new()
+        );
     }
 
     #[test]
@@ -265,7 +280,10 @@ mod tests {
         assert_eq!(virtual_key(Some(KeyCode::Digit1), Some('1')), Some(49));
         assert_eq!(virtual_key(Some(KeyCode::Digit1), Some('&')), None);
         assert_eq!(virtual_key(Some(KeyCode::Numpad1), Some('1')), Some(97));
-        assert_eq!(virtual_key(Some(KeyCode::BracketLeft), Some('[')), Some(219));
+        assert_eq!(
+            virtual_key(Some(KeyCode::BracketLeft), Some('[')),
+            Some(219)
+        );
         assert_eq!(virtual_key(Some(KeyCode::F10), None), Some(121));
         assert_eq!(virtual_key(Some(KeyCode::IntlBackslash), Some('<')), None);
     }

@@ -15,7 +15,11 @@ impl Sound {
 
     /// The sample of frame `i` for the left (`ch` 0) or right (`ch` 1) channel; a mono sound is both.
     pub fn sample(&self, i: usize, ch: usize) -> i16 {
-        let c = if self.channels > 1 { ch.min(self.channels - 1) } else { 0 };
+        let c = if self.channels > 1 {
+            ch.min(self.channels - 1)
+        } else {
+            0
+        };
         self.data.get(i * self.channels + c).copied().unwrap_or(0)
     }
 }
@@ -43,12 +47,20 @@ pub fn decode_sound(b: &[u8]) -> Option<Sound> {
             return None;
         }
         let body = b.get(40..).unwrap_or(&[]);
-        return Some(Sound { rate, channels: 1, data: unsigned8(body) });
+        return Some(Sound {
+            rate,
+            channels: 1,
+            data: unsigned8(body),
+        });
     }
     if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WAVE" {
         return decode_wave(b);
     }
-    Some(Sound { rate: 11025, channels: 1, data: unsigned8(b) })
+    Some(Sound {
+        rate: 11025,
+        channels: 1,
+        data: unsigned8(b),
+    })
 }
 
 /// The chunk of this tag, searched from the first chunk: its data offset and size. The chunk data is not padded.
@@ -85,10 +97,19 @@ fn decode_wave(b: &[u8]) -> Option<Sound> {
     let channels = channels.max(1);
     let data = match bits {
         8 => unsigned8(body),
-        16 => body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect(),
+        16 => body
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c))
+            .collect(),
         _ => return None,
     };
-    Some(Sound { rate, channels, data })
+    Some(Sound {
+        rate,
+        channels,
+        data,
+    })
 }
 
 #[cfg(test)]
