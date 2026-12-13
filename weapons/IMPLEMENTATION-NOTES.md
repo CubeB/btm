@@ -3,9 +3,9 @@
 ## What was built
 `weapons/` is a `no_std` Rust cdylib (`src/lib.rs`, `src/sine.rs`) built by `weapons/build.sh`: `ld-wrap.sh` strips the
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
-`tools/wasm_fuel.py` meters the result (rule v1). All nine slots of the manifest entry are implemented from the
-spec; the other nine are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The module is about 67 KB; the manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is about 70 KB.
+`tools/wasm_fuel.py` meters the result (rule v1). All twelve slots of the manifest entry are implemented from the
+spec (nine tick slots, three load slots); the rest are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
+pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,727 bytes (after `wasm-tools strip -a` in build.sh).
 The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
 mantissa steps and double-double arctangent).
 
@@ -249,3 +249,76 @@ Verdict of the review-fix build: req1 (70625 bytes) `equal` on all 10 recordings
    iteration, well inside the fuel budget (no recording reaches a full table). The citation is corrected: spec §3 gives the cap of 300 at allocation; the loop clamps are defensive.
 
 Verdicts of the second review fix: req1 and req2 (70705 bytes) `equal` on all 10 recordings. Unclear: nothing new.
+
+## Update for the load slots (interfaces-v205 pinned; the gate reports interfaces-v206, reference-traces-v106)
+
+Built: `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` (`src/load.rs`), the MSVC-style `atoi`/`atof` of the kit's "Text to a number"
+rule (`src/atof.rs`, 80-bit scanner and multiplier, `src/pow10.rs` its power table; checked natively against all of `double_text.bin`
+but the denormal records), and the imports the manifest entry lists (`GameRand`, `LoadAlloc`, `SimAlloc`, `SimAllocTagged`, `SimFree`,
+`BuildDataPath` (kept behind a volatile test, never called), `files.LengthByName/ReadAt/FindFirst/FindNext/FindClose`). The TDF reading
+(comments to blanks, sorted kept fields with the spec's insertion rule, the first sorted field wins a lookup) works record by record; the
+sound list, the GAF copies (offsets made addresses), the 300-piece debris pool, the three explosion lists (391,606 draws) and the cache
+follow spec section 4. Everything the load keeps outside the block is `LoadAlloc` memory, including the parser's field tables.
+Size: `kmath::div` is now 65 restoring steps (the `u128` division was 2 KB; hypot and acos still reproduce `hypot.bin` and `acos.bin`
+natively), and `build.sh` strips the custom sections (`wasm-tools strip -a`). Module 87559 bytes of 87800.
+`build.sh`: exit status 0; last line `metered /tmp/tmp.jglkgI/raw.wasm: 93064 -> 92907 bytes` (the strip follows it, silently).
+A local node harness with stub imports and synthetic TDF/GAF files (not in the repo) ran the three slots: 391,606 draws, load fuel about
+406,000 of 3,976,070, the damage-table allocation sequence `17, 8, 16/free, 32/free, 64/free` of the recording, case-variant keys in
+the spec's order, a GAF copy with a subframed frame.
+
+Verdicts, in order (scope recordings; scenarios, digests, budgets, views `not_judged`):
+1. req1 `differs`: 9 recordings `equal` (every tick recording), `console-features` differs at call 1 (`LoadWeaponTypes`), `import 0
+   services.SimAlloc`, value `services.SimAlloc 280`. 2. req2 the same with the find record on the stack. 3. req3 `refused` (a probe
+   that dropped the `files` imports). 4. req4 to req12: probes (early returns) to find what makes the `SimAlloc`; any first `files` call does
+   (`LengthByName` or `ReadAt`, even of a missing file: 280; `FindFirst`: 525); `LoadAlloc` alone does not. Written up as Q-I in
+   SPEC-QUESTIONS.md. No fix on the module's side was found, and the damage tables, pointers and sound numbers of the load are
+   unjudged beyond that point.
+Unclear: Q-I; the kit at `/data` is v205 and the gate's v206; `check-module` is not in the kit.
+
+## Session 3 (Q-I closed; the gate now judges past the first file call)
+Fix: the damage table's vector words are at table bytes 5, 9 and 13 (the vector starts at byte 1, after `less`), as the tick code already
+read them; the load wrote 4, 8 and 12. Verdict req13 showed `DamageTable#1.entries.length 0`; req14 passed all of `LoadWeaponTypes`.
+The root-level IMPLEMENTATION-NOTES.md and SPEC-QUESTIONS.md are restored to origin/main; mine live in this directory.
+Verdicts: req13 `differs` (console-features at `DamageTable#1.entries.length`; the 9 tick recordings equal). req14 `differs`
+(console-features, call 2 `InitExplosions`, `cache debris`, `no change`; 9 equal). req15 the same (probe: `DebrisCache.handle` set too; reverted).
+Open: Q-J (the cache install seen as no change). The module's last submission (req14 code) is 87559 bytes of 87800.
+`build.sh`: exit status 0; last line `metered /tmp/tmp.ElhPmM/raw.wasm: 93064 -> 92907 bytes`.
+Unclear: Q-J.
+
+## Final session (Q-J closed)
+Q-J was a defect of the host's replayer (debris cache pre-installed from the recording header); fixed in the gate. Module unchanged.
+Verdict req1 (kit interfaces-v206, reference-traces-v106): `equal` on all 10 recordings, including console-features.
+Earlier verdicts: tick slots equal; load recordings differed only at Q-I (SimAlloc attribution) and Q-J, both host defects.
+Module size 87,559 bytes (budget 87,800). build.sh: exit status 0, last line `metered /tmp/tmp.CbNfAE/raw.wasm: 93064 -> 92907 bytes`.
+Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
+
+## Load review round: answers
+- 1 fixed: `atof` rounds denormals by the kit's rule (shift the pre-rounding word, rule R, top n-1 bits); natively all 3203 `double_text` records pass.
+- 2 fixed: a section deeper than 12 levels is skipped to its closing brace, and parsing goes on after it.
+- 3 fixed: `GAF_CAP` is 512 entries (6 KB of load memory).
+- 4 kept: `POOL_CAP` 2048 distinct fields per section is far above any record (the recordings' largest has about 60); the two pools are 64 KB of load memory and the size budget leaves no room to make it growable.
+- 5 fixed: `lw16`/`lw32` accept the last valid slot.
+- 6 kept: the `BuildDataPath` import must exist (manifest) and only a read keeps it; `g_extTdf` is exported as the manifest lists it and is not read (paths use `.TDF` per spec 4).
+- 7 kept: `LoadAlloc` is the only allocator that fits the imports; about 83 KB of the 64 MiB per match.
+- 8 fixed: sizes and slot count above.
+- Verdict: req1 `equal`, all 10 recordings (scenarios, digests, budgets, views `not_judged`).
+- build.sh: exit status 0, last line `metered ...: 93233 -> 93088 bytes`; module.wasm 87,740 bytes.
+
+## Load review round 2: answers
+- 1 fixed: a section deeper than 12 levels is now skipped with the field grammar (`read_head`/`read_field`) and a depth counter in `parse_body`, no recursion, so `}` or `{` inside a value or name no longer ends the skip.
+- 2 fixed (mostly): `fix` writes only at slots inside the GAF's own copy (`copy..copy+size`); a bad slot yields the copy's base. Residual: the `lw8(seq + 2, 0)` that resets a sequence's counter is still bounded only by the load region (the size budget has 42 bytes left); malformed GAFs are outside the contract (files-gate).
+- 3 fixed: the GAF cache key is the name's stem (text up to the last `.`, at most 255 bytes), as the path is built, so `fx` and `fx.gaf` share one copy. Past 512 distinct names a GAF is not cached and reloads on each use (the cache is 6 KB; far above any recording, which uses one name).
+- 4 corrected: the real figure. `LoadWeaponTypes` allocates 2x32,768 (pools) + 17,340 (sounds) + 6,144 (GAF cache) + 512 + 124 = 89,656 bytes before any file, plus every TDF and GAF buffer (kept) and `InitExplosions`' frame pictures. Per match that is about 90 KB plus the files (the recorded game directory's files are a few tens of KB), of 64 MiB, and the host never resets the region (ABI 18.4). The pools are allocated per call, not once, because the module has no persistent allocation of its own except via `LoadAlloc`, which cannot be freed or reused; sizing them to the file would need a pre-scan the size budget does not allow. Accepted.
+- 5 answered: the denormal branch is checked natively against the kit's `double_text` vectors (/data/runtime); a committed test is not possible in this `no_std` wasm-only crate without size cost. Not changed.
+- 6 fixed in part: `trim` lost its base argument; `pool_insert` and `find` share one `lower` search. `eq_ci` stays (it is `cmp_ci` over slices; `cmp_i` in lib.rs works on addresses and does not fit).
+- Sizes: module 87,758 bytes of 87,800.
+- Verdict: req1 `equal` on all 10 recordings (module 87,758 bytes, sha256 421a7f46...0ce181). build.sh: exit status 0, last line `metered /tmp/tmp.jcMAIG/raw.wasm: 93278 -> 93148 bytes`.
+
+## Load review round 3: answers
+- 1 fixed: the directory test (`attributes & 0x10`) is gone from the weapon-file skip; a directory entry matching `Weapons\*.tdf` now gets its `LengthByName` call, reads nothing and is skipped then (spec 4).
+- 2 fixed: `cx()` returns a shared `&Ctx` whose fields are `Cell`s (a `Sync` wrapper, one thread); no `&mut` aliasing remains.
+- 3 fixed: the write guards start at the load data base + 200 (the 49-word class table, 8-aligned, ABI 7.1) and use `CLASS_WORDS` of lib.rs.
+- 4 fixed: `atof` is a directory module with `mod pow10;`; the `atoi` doc is corrected.
+- Stale statements fixed above: the module is 87,727 bytes of 87,800; twelve slots (nine tick, three load).
+- Verdict: req1 `equal` on all 10 recordings (module 87,727 bytes, sha256 cbbc949f...214486c).
+- build.sh: exit status 0, last line `metered /tmp/tmp.DgCjKL/raw.wasm: 93247 -> 93117 bytes`.
