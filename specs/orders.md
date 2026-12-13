@@ -377,12 +377,12 @@ through the table below. An entry whose name the table
 below lacks has `notify` `orderNotify[0]` in the recordings (the two added entries of `mission-passes-z-renumbered.txt`) and
 runs as `Ready` (result 5, no import and no write).
 
-**The word `RegisterAllOrderTypes` writes in `notify`.** The kit defines no word for a module to write in a field of
-kind `code`; this spec defines it: for the entry of kind K whose table row gives `orderNotify` index j, the word is
-j + 1 (an entry of `orderNotify[0]` has the word 1, and `orderNotify[65]`, the last index the table gives, has 66).
-The word 0 means none, and no entry of the table has none. The recording writes the field as `orderNotify[j]`.
-The kit at `interfaces-v204` defines no word for a module to write here: its `docs/replay-format.md` ("Code pointers")
-defines only the line form `<table>[<index>]`. This paragraph is the definition this spec gives.
+**The word `RegisterAllOrderTypes` writes in `notify`.** A module has no address of a function of the game, so a field of
+kind `code` of a module's memory holds the number of the entry in the code table plus 1, and 0 for none
+(`docs/replay-format.md`, "Code pointers", "A code field a module writes"). For the entry of kind K whose table row gives
+`orderNotify` index j, the word is j + 1 (an entry of `orderNotify[0]` has the word 1, and `orderNotify[65]`, the last
+index the table gives, has 66). The word 0 means none, and no entry of the table has none. The recording writes the
+field as `orderNotify[j]`, and the replayer, against a WASM module, reads the module's word n as `orderNotify[n-1]`.
 
 The table as the recordings hold it (flags in hex; `notify` as the `orderNotify` index):
 
@@ -2939,14 +2939,8 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 
 ### Gaps in the kit
 
-- **The kit's entry lists no `services.LoadAlloc`.** The entry of `orders` at `interfaces-v204` lists the imports exactly
-  and has no `services.LoadAlloc`, which `RegisterAllOrderTypes` calls to keep the table's texts; section 2 lists it,
-  and the kit's next tag adds it (ozgb/byte-tactics-moddable#1755). The
-  kit's `docs/replay-format.md` (the `cstring` of an order type table entry) says the strings are the core's, which a module
-  reads and never writes; for this slot the module makes them.
-- **The `code` word.** The kit at `interfaces-v204` defines no word for a module to write in the `notify` field, and says nowhere how a
-  replay reads it. Section 3 defines it (the `orderNotify` index plus 1, 0 for none), and the replayer of the kit's next
-  tag judges the word that way against the `orderNotify[j]` the recording writes (ozgb/byte-tactics-moddable#1755).
+- **The strings of the table.** The kit's `docs/replay-format.md` (the `cstring` of an order type table entry) still says
+  the strings are the core's, which a module reads and never writes; for this slot the module makes them.
 - **The `SET_ANGLES` spot.** `orders-tier2-core.txt`, the one recording that has a `SET_ANGLES` publish, has no line for
   the `spot` word of the cell, so that the spot read is entry `c.spot` of `Game.spots` is not shown there by a recorded
   value: that recording's spots have one with a non-zero `rot` (`Spot#1`), and the published words are the ones that
@@ -2979,9 +2973,8 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 
 ## 8. Kit version
 
-Kit `interfaces-v204` and `reference-traces-v105`, the versions this spec is written against: the load recording
-`orders-reclaim-feature` and the manifest entry that exports `RegisterAllOrderTypes` are in them. A module of this spec
-links against the kit's next tag, the first whose `orders` entry lists `services.LoadAlloc` (see "Gaps in the kit"); at
-`interfaces-v204` the entry lacks it. Interface `orders` 6.2. The
+Kit `interfaces-v205` and `reference-traces-v106`, the versions this spec is written against: the load recording
+`orders-reclaim-feature` and the manifest entry that exports `RegisterAllOrderTypes` and lists `services.LoadAlloc` are in
+them. Interface `orders` 6.2. The
 imports are against `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
