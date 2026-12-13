@@ -1583,7 +1583,7 @@ The capture time, from V and its `UnitDef` E:
    to a float, and the quotients and sums computed in double;
 2. t1 = t0 when t0 < 1800, else 1800 (signed);
 3. t2 = ((`V.health` sign-extended + E.`maxHealth`) × t1) / (E.`maxHealth` × 2), unsigned 32-bit, wrapping, the
-   division unsigned;
+   division unsigned; an E.`maxHealth` of 0 is not specified;
 4. t3 = ((`V.killCount` / 5 + 10) × t2 × 10) / 100, signed 32-bit, wrapping, divisions truncated toward zero. `radius`
    becomes t3.
 
