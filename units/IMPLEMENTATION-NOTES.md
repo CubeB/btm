@@ -52,3 +52,12 @@
 8. Fixed: named constants `CLASS_WORD_BASE`, `CLASS_PATH_ORDER_ATTACH` with their sources.
 9. Kept: the anchor read is one volatile load, needed on a hot slot only because any exported slot may be the first call; it keeps the table import ABI 9.1 requires.
 10. req10 (third review fixes): `equal`, 9 of 9 recordings.
+
+## units (not gated, not submittable this session)
+Only `units/src/lib.rs` changed: the two calls `scripts.SetCob` and `scripts.CreatePlayerObjectState` now pass the unit
+type's `UnitDef` address (`d`) instead of the script data address (`d.data`); the import declarations' parameter names
+changed, their signatures `[block, block]` and `[linear, block, block]` are the same wasm types. Nothing else of units
+changed. `units/build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
+The units module was not submitted or gated.
+
+The scripts 4.0 behaviour is in `scripts/IMPLEMENTATION-NOTES.md`.

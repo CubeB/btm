@@ -47,7 +47,7 @@ and 9.1):
 
 - `name` and `interface`: `units`.
 - `majors`: `units` 7, `economy` 5, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `movement` 5, `network` 2,
-  `orders` 6, `scripts` 3, `services` 4, `weapons` 4.
+  `orders` 6, `scripts` 4, `services` 4, `weapons` 4.
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
 - `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
@@ -126,8 +126,8 @@ are taken as their low 16 bits, unsigned.
 | `scripts.CreateObjectState` | `[linear] -> block` | the model state of a unit whose type has no script |
 | `scripts.FreeObjectState` | `[block] -> void` | a dead unit's model state |
 | `scripts.NewUnitScript` | `[block] -> void` | a new unit's script |
-| `scripts.SetCob` | `[block, linear] -> void` | a new unit's script |
-| `scripts.CreatePlayerObjectState` | `[linear, linear, block] -> block` | a new unit's model state |
+| `scripts.SetCob` | `[block, block] -> void` | a new unit's script, from its unit type |
+| `scripts.CreatePlayerObjectState` | `[linear, block, block] -> block` | a new unit's model state, from its unit type |
 | `scripts.SetObjectState` | `[block, block] -> void` | a new unit's script |
 | `scripts.DeleteScript` | `[linear] -> void` | a dead unit's script |
 | `economy.UpdateMetalExtraction` | `[int] -> void` | every created unit |
@@ -508,7 +508,8 @@ with nothing written and no import, when:
 - *id* is not 0 and record *id* is outside *Pl*'s slice, or holds a unit.
 
 Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit. *f* is
-*d*.`origin`, *S* the unit type's compiled script, the address *d*.`data` holds, and *M* the unit type's model, the
+*d*.`origin`, *S* the address *d*.`data` holds, which is the unit type's compiled script in scripts' own layout (units
+only tests it for 0; scripts reads it from the type, ABI section 18.7), and *M* the unit type's model, the
 address `Game.types[ty]` holds (both load data, addresses of the shared memory: ABI section 7.1). The stages below come in
 order; in each, the writes are made before its imports, so a synchronous subscriber of an effect sees the writes
 of its stage and of the stages before it. A bit of `flags` not named keeps its value.
@@ -529,8 +530,8 @@ of its stage and of the stages before it. A bit of `flags` not named keeps its v
    when *d*.`buildMenuPageCount` > 1 and 0 otherwise, bits 24 and 25 0; `owner` `Game.players[u.playerIndex]`.
    ECON_RESET(u).
 5. `transportPiece` 255. `RandomInt(65536)` gives *r2*; `hoverBobPhase` *r2*. SQUAD(u, 0).
-6. When *S* is not 0: `scripts.NewUnitScript(u)` (which writes `u.script`), `scripts.SetCob(u.script, S)`,
-   `scripts.CreatePlayerObjectState(M, S, u)` (its result becomes `u.state`), `scripts.SetObjectState(u.script,
+6. When *S* is not 0: `scripts.NewUnitScript(u)` (which writes `u.script`), `scripts.SetCob(u.script, d)`,
+   `scripts.CreatePlayerObjectState(M, d, u)` (its result becomes `u.state`), `scripts.SetObjectState(u.script,
    u.state)`, START(u, `"Create"`, 1). When *S* is 0: `u.script` 0, `scripts.CreateObjectState(M)` (its result
    becomes `u.state`), and that state's `owner` becomes *u*. Either way the state's `bitmap` becomes 0 after these
    imports.
@@ -928,8 +929,8 @@ lines, or the last value an earlier line gave).
    `RandomInt 65536 = 39223` the `hoverBobPhase`. The imports are those of Create, in its order: the draw,
    `Emit (137,Unit#2) 8` (SIGHT_RESET), three pairs of `Emit (99,Unit#2,w) 12` and `Emit (259,Unit#2,w) 12` (TGT_RESET
    and RELEASE, *w* 0 to 2), `Emit (0,0,Unit#2) 12` (ECON_RESET), the draw, `Emit (226,Unit#2,0) 12` (SQUAD),
-   `NewUnitScript`, `SetCob` (with *S*, the address `UnitDef#68.data` holds), `CreatePlayerObjectState` (with *M*, the
-   address of `UnitModel#68.model`, then *S*), `SetObjectState`, `Emit (416,Unit#2,0,0,"Create",null,1,0,0,0,0,0) 76` (START
+   `NewUnitScript`, `SetCob` (with *d*, `UnitDef#68`), `CreatePlayerObjectState` (with *M*, the
+   address of `UnitModel#68.model`, then `UnitDef#68`), `SetObjectState`, `Emit (416,Unit#2,0,0,"Create",null,1,0,0,0,0,0) 76` (START
    `"Create"`), `Emit (261,Unit#2) 8` (INIT_SLOTS), `ScheduleMetalExtraction`, `Emit (160,Unit#2) 8` (MAP_ADD),
    `SendNewUnit`, `Emit (130,Unit#2) 8` (LOS_REVEAL), `Emit (194,Unit#2) 8` (CREATED); no MOVE_NEW (`mobile` 0) and
    no Height import (`motion` 0). `flags` becomes 0x30e40221: mode 1, bits 5, 9, 18, 21, 22, 23, 28 and 29 (bit 16
@@ -996,6 +997,6 @@ example `Order#N.link.owner`).
 
 ## 8. Kit version
 
-The gate judges against `interfaces-v111` and `reference-traces-v65` (commit 1ece31c2f, the kit's
-`MANIFEST.json`). The units interface is version 7.2
-(`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2).
+The gate judges against `interfaces-v202` and `reference-traces-v103`. The units interface is version 7.2
+(`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2), and the imports are against `scripts` 4 (4.0 makes `SetCob` and
+`CreatePlayerObjectState` take the unit type).

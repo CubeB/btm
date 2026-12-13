@@ -6,11 +6,11 @@
 - `ld-wrap.sh` is the linker wrapper of the wind_meteors module (drops `--stack-first`, `--allow-undefined`
   and the `__heap_base`/`__data_end` exports; adds `--no-stack-first` when the linker lists it).
 - Link options: data base 589824, table base 432, stack 4096, `--import-memory --import-table`.
-- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (29255 bytes).
+- The fuel pass is the kit's `tools/wasm_fuel.py` (rule v1); `--check` accepts the module (see the 4.0 sections for the current size).
 - `target-cpu=mvp` plus sign-ext and bulk-memory. No saturating float conversion is left in the module
   (`trunc64` in `math.rs` truncates a double by its bits).
-- All 21 slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
-- Imports: the eleven of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
+- All slots of the entry are exported. `UpdateObjectState` implements the update rule on the unit record. The three engine slots are not exported.
+- Imports: the 13 of the entry (some unused). `Emit` publishes SET_YARD, AIM_DONE, EXPLODE_PIECE, ATTACH_TO_PIECE and
   SCRIPT_VALUE with the sizes of the entry's `publishes` (12, 16, 16, 20, 16).
 - No statics but the four data words and constants (the strings, the table anchor, the maths tables).
 - Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
@@ -20,20 +20,18 @@
   includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
   `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
 - A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
-- `tools/replay.js` replays the four recordings of `tests/replay/scripts/` against the module with node
+- `tools/replay.js` (LEGACY, scripts 3.0 only; see review round 3) replayed the four recordings of `tests/replay/scripts/` against the module with node
   (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
   does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
   unit's model and checks that the posed `offset` of each piece equals the piece-offset rule, and prints
   the stack depth reached (about 1.1 KB of the 4 KB).
 
 ## Update to spec v101/v102 (this session)
-- `SetCob` stores `services.GetCobChecksum(data)`; the checksum code and the relocation guesses are gone
-  (the table words are addresses). The entry's imports are all kept (`RandomInt`, `CanPlaceUnitFootprint`
-  stay imported; only `RandomInt` is unused, `CanPlaceUnitFootprint` is called by DROP_UNIT).
+- (Superseded by the 4.0 section below: `GetCobChecksum` is no longer imported, the module computes the checksum.)
+  The relocation guesses are gone (the table words are addresses). `CanPlaceUnitFootprint` is called by DROP_UNIT.
 - Pose rule: a record is restored when it or any ancestor has `modified` 0 (walk up the parent links).
 - The query, wait, unit value 4, SET_YARD and heading rules of the new spec were already as the code had them.
-- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory, answers
-  `GetCobChecksum` from the recording and checks that a call leaves the load data, the table header and the
+- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory and checks that a call leaves the load data, the table header and the
   statics/pieces alone unless a `w` line says so. Locally 74 of 78 calls are equal; the other 4 are RunScripts calls flagged by my own extra check (a hash of a fixed 64 bytes of statics / 1344 bytes of pieces, not the real extent), which the gate judged `equal`.
 
 ## Verdicts, in order
@@ -58,7 +56,7 @@ Points the spec left unclear and later settled, or that I resolved by reading it
   tables are linear addresses and `services.GetCobChecksum` gives the checksum.
 
 ## Review round 1 (this session)
-- `RandomInt` is kept by a never-called function pointer in a static (read volatile), not by a call in `draw`.
+- (Superseded: `RANDOM` now calls `services.RandomInt` every time; there is no `KEEP_RANDOM`.)
 - DROP: `CanPlaceUnitFootprint` gets the address of `def` (block base + offset), as spec v102 says.
 - EXPLODE_PIECE/effect piece range: spec now says it is not judged; left as is. Pose rule: the spec now says
   "equivalently, any ancestor with modified 0 at the start of the pass"; kept. `strend` removed.
@@ -82,3 +80,52 @@ Points the spec left unclear and later settled, or that I resolved by reading it
 
 7. Session 6 (merged main and spec-scripts; spec pinned to interfaces-v103 / reference-traces-v65, a view region above the load
    data that this module does not touch). Notes brought up to date; no source change. Gate: req1 `equal` on all four recordings (module 30273 bytes).
+
+## scripts 4.0 update (branch impl/scripts-load)
+- `LoadScript(type, name)`: `files.LengthByName`, one `files.ReadAt` of the whole file into a `LoadAlloc` buffer, a second
+  `LoadAlloc` of a 48-byte header (version, count, pieceCount, checksum, staticCount, 0, entries, names, piece names, code;
+  absolute addresses into the buffer; the name tables are rewritten in place from file offsets to addresses). The checksum
+  is computed by the module (section 5). A missing/empty file or failed read writes `UnitDef.data` 0 and returns 0.
+  `UnitDef.data` is at offset 398 (`layout.json`).
+- `SetCob(script, type)` and `CreatePlayerObjectState(model, type, owner)` read `type.data`; `SetCob` stores the checksum
+  kept in the header. `services.GetCobChecksum` is no longer imported; `files.*` and `services.LoadAlloc` are.
+- `RANDOM` calls `services.RandomInt(range)` every time (the replayer advances `rng.seed`); the module no longer touches the seed.
+- Pose: ancestors are found from the `child`/`sibling` links, not `parent` (the pose recordings hold no read of `parent`;
+  `mission-build-unit` call 21 differed until this). The piece-position slots still use `parent`.
+- Other spec 4.0 behaviour changes (parent rule of the state build, START_WAIT's channel number, INIT_STATE's zeroed extent,
+  rounding) were already as the old code had them.
+- build.sh: exit 0, last line `metered /tmp/tmp.hABoHD/raw.wasm: 29792 -> 30586 bytes` (module 30586 bytes).
+- Verdicts: req1 `differs` (mission-build-unit call 21, `RecordSimEvent 29` y coordinate; 8 recordings equal);
+  req2 `equal` on all nine recordings (console-iwin included).
+- Unclear: the kit gap the spec names (no read of `parent` in pose calls) is what caused req1; the spec's ancestor definition
+  by child/sibling links resolves it. No open question.
+
+## Review round 2 (4.0)
+- `par` (pose ancestors) was O(n) per call. `pose_model` now builds the parent table once per pose
+  (`par_table`, one pass over the child chains, first record in piece order wins, as the scan did) in a 64-entry
+  array on the stack (256 bytes); models of more than 64 pieces fall back to the scan. Result unchanged.
+- `LoadScript`: the unused `r32(ty + UD_DATA)` is deleted; the spec's load sequence does not judge a read of it.
+- The stale `GetCobChecksum` / `KEEP_RANDOM` passages above are marked superseded.
+- The 4.0 notes live here only; the root and units notes point here.
+- Verdict (review round 2 submission, req1, module 30913 bytes): `equal` on all nine recordings (console-iwin included).
+- build.sh: scripts exit 0, last line `metered /tmp/tmp.DFmkfP/raw.wasm: 30089 -> 30913 bytes`; units exit 0, last line
+  `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
+
+## Review round 3 (4.0, last round)
+1. Units pin gap: true and not fixable here. `units/` is at kit v202 and its source has no `LoadUnitTypes` export and no
+   `scripts.LoadScript` / `files` imports that the v205 entry lists; the spec (`specs/units.md`) cannot change this session and
+   the only change allowed in units is the two scripts calls. Composed with scripts 4.0 as it stands, nothing would call
+   `LoadScript`, so `UnitDef.data` would not hold scripts' own layout. A later units update must add the load loop (ABI 18.7).
+2. Fixed: `file_checksum` now takes four bytes per loop iteration (an unrolled step, unaligned `r32`), a quarter of the fuel
+   (about 0.33M for console-iwin's 1.31M bytes); the tail is byte by byte. The result is the same word (section 5 rule).
+3. Answered, not changed: the 64-entry `par_table` lives on the 4 KB stack (256 bytes); a table for 512 pieces would be 2 KB
+   of the stack, and a `SimAlloc` scratch would add an import the entry does not list (ABI 9.1). Larger models cost only
+   fuel (the scan), never a wrong result; the recordings top out at 19 pieces.
+4. Answered: `tools/replay.js` is the 3.0 local replayer and is not updated; the gate replayer (spec §2, replay-format "A module's
+   own load") runs `LoadScript`, so local replay is not used for 4.0. The stale statements in "What was built" are corrected
+   (slot/import counts, the replayer marked legacy; current sizes are in the 4.0 sections).
+5. Fixed: `tptr` removed (the table readers read the address words directly). The spec's double statement of the restore rule
+   (specs/scripts.md line 499) is spec text and stays; the code follows the ancestor form.
+- Verdict (review round 3 submission, req1, module 31090 bytes, kit interfaces-v206): `equal` on all nine recordings.
+- build.sh: scripts exit 0, last line `metered /tmp/tmp.oOPDIn/raw.wasm: 30250 -> 31090 bytes`; units exit 0, last line
+  `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes` (units not gated).

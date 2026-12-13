@@ -63,11 +63,28 @@ fn div(a: Ext, b: Ext) -> Ext {
     if a.m == 0 {
         return a;
     }
-    let n = (a.m as u128) << 64;
-    let bm = b.m as u128;
-    let mut q = n / bm;
-    let mut r = n % bm;
+    // (a.m << 64) / b.m by 65 restoring steps: b.m has its top bit set, a.m is below 2^64
+    let bm = b.m;
+    let mut r = a.m;
+    let mut q: u128 = 0;
+    if r >= bm {
+        r -= bm;
+        q = 1;
+    }
+    let mut i = 0;
+    while i < 64 {
+        let carry = r >> 63;
+        r <<= 1;
+        q <<= 1;
+        if carry != 0 || r >= bm {
+            r = r.wrapping_sub(bm);
+            q |= 1;
+        }
+        i += 1;
+    }
     let mut e = a.e - b.e - 64;
+    let mut r = r as u128;
+    let bm = bm as u128;
     if q >> 64 == 0 {
         // a 64-bit quotient has no guard bit yet
         r <<= 1;

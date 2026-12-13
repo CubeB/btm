@@ -58,7 +58,7 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   `FeatureTypeCount`, `AnimateFeatureType`, `ScanFeatureCell`, `FirstFeatureSpot`, `UpdateFeatureSpot`,
   `FindFeatureAtPos`. The other eleven slots are the engine's (above).
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads `g_game` and `g_blockBase`.
-- `majors`: `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 3, `services` 4.
+- `majors`: `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4, `services` 4.
 - `data_base` 262144 and `table_base` 112: the module's window of `window` (32768) bytes from 0x40000, and its 32 table
   entries from 112 (ABI 2.2 and 2.3).
 - `publishes`: `{"4": 24, "48": 8, "49": 12, "50": 20, "51": 20}`: economy's INCOME (`EconomyIncome`, 24 bytes), which
