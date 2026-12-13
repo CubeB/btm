@@ -45,13 +45,21 @@ pub struct HostEvent {
 
 impl HostEvent {
     pub fn simple(kind: u32, a: u32, time_ms: u32) -> HostEvent {
-        HostEvent { kind, a, time_ms, ..HostEvent::default() }
+        HostEvent {
+            kind,
+            a,
+            time_ms,
+            ..HostEvent::default()
+        }
     }
 }
 
 /// An event that is never dropped at a full queue.
 fn is_kept(kind: u32) -> bool {
-    matches!(kind, EVENT_CLOSE | EVENT_DESTROY | EVENT_FOCUS | EVENT_MEDIA_NOTIFY)
+    matches!(
+        kind,
+        EVENT_CLOSE | EVENT_DESTROY | EVENT_FOCUS | EVENT_MEDIA_NOTIFY
+    )
 }
 
 /// The vk codes `host_key_state` answers for.
@@ -78,7 +86,15 @@ impl Default for Input {
 
 impl Input {
     pub fn new() -> Input {
-        Input { queue: VecDeque::new(), held: HashMap::new(), pressed: [false; 256], buttons: 0, pos: (320, 240), focus: false, altgr: false }
+        Input {
+            queue: VecDeque::new(),
+            held: HashMap::new(),
+            pressed: [false; 256],
+            buttons: 0,
+            pos: (320, 240),
+            focus: false,
+            altgr: false,
+        }
     }
 
     /// Queue an event: dropped at a full queue unless it is a kept kind. A move that follows a move replaces it.
@@ -171,7 +187,14 @@ impl Input {
     pub fn mouse_move(&mut self, x: i32, y: i32, now: u32) {
         self.pos = (x, y);
         let b = self.buttons();
-        self.push(HostEvent { kind: EVENT_MOUSE_MOVE, x, y, buttons: b, time_ms: now, ..HostEvent::default() });
+        self.push(HostEvent {
+            kind: EVENT_MOUSE_MOVE,
+            x,
+            y,
+            buttons: b,
+            time_ms: now,
+            ..HostEvent::default()
+        });
     }
 
     /// A mouse button changed. Left and right queue an event with the state after it; the middle one only keeps its bit.
@@ -195,12 +218,27 @@ impl Input {
         };
         let (x, y) = self.pos;
         let b = self.buttons();
-        self.push(HostEvent { kind, x, y, buttons: b, time_ms: now, ..HostEvent::default() });
+        self.push(HostEvent {
+            kind,
+            x,
+            y,
+            buttons: b,
+            time_ms: now,
+            ..HostEvent::default()
+        });
     }
 
     /// A key changed. `code` is its position, `vk` its virtual-key code (when it has one), `text` the text the press makes,
     /// `altgr` that this key is an Alt Gr (its logical key says so).
-    pub fn key(&mut self, code: Option<KeyCode>, vk: Option<u32>, down: bool, text: Option<&str>, altgr: bool, now: u32) {
+    pub fn key(
+        &mut self,
+        code: Option<KeyCode>,
+        vk: Option<u32>,
+        down: bool,
+        text: Option<&str>,
+        altgr: bool,
+        now: u32,
+    ) {
         let alt_before = self.alt_held();
         if let Some(c) = code {
             if down {
@@ -221,7 +259,11 @@ impl Input {
             }
         }
         if let Some(v) = vk {
-            let sys = if down { self.alt_held() || alt_before || v == 18 || v == 121 } else { alt_before || v == 121 };
+            let sys = if down {
+                self.alt_held() || alt_before || v == 18 || v == 121
+            } else {
+                alt_before || v == 121
+            };
             let kind = match (down, sys) {
                 (true, false) => EVENT_KEY_DOWN,
                 (true, true) => EVENT_SYS_KEY_DOWN,
@@ -319,7 +361,12 @@ mod tests {
         i.key(Some(KeyCode::AltLeft), Some(18), false, None, false, 0);
         assert_eq!(
             kinds(&mut i),
-            vec![(EVENT_SYS_KEY_DOWN, 18), (EVENT_SYS_KEY_DOWN, 49), (EVENT_SYS_KEY_UP, 49), (EVENT_SYS_KEY_UP, 18)]
+            vec![
+                (EVENT_SYS_KEY_DOWN, 18),
+                (EVENT_SYS_KEY_DOWN, 49),
+                (EVENT_SYS_KEY_UP, 49),
+                (EVENT_SYS_KEY_UP, 18)
+            ]
         );
     }
 
@@ -331,7 +378,12 @@ mod tests {
         i.key(Some(KeyCode::KeyA), Some(65), true, Some("a"), false, 0);
         assert_eq!(
             kinds(&mut i),
-            vec![(EVENT_SYS_KEY_DOWN, 121), (EVENT_SYS_KEY_UP, 121), (EVENT_KEY_DOWN, 65), (EVENT_CHAR, 97)]
+            vec![
+                (EVENT_SYS_KEY_DOWN, 121),
+                (EVENT_SYS_KEY_UP, 121),
+                (EVENT_KEY_DOWN, 65),
+                (EVENT_CHAR, 97)
+            ]
         );
     }
 
@@ -346,9 +398,15 @@ mod tests {
         let _ = i.pop();
         let _ = i.pop();
         let d = i.pop().unwrap();
-        assert_eq!((d.kind, d.x, d.y, d.buttons), (EVENT_LBUTTON_DOWN, 5, 6, BUTTON_LEFT | BUTTON_SHIFT));
+        assert_eq!(
+            (d.kind, d.x, d.y, d.buttons),
+            (EVENT_LBUTTON_DOWN, 5, 6, BUTTON_LEFT | BUTTON_SHIFT)
+        );
         let u = i.pop().unwrap();
-        assert_eq!((u.kind, u.buttons), (EVENT_LBUTTON_UP, BUTTON_MIDDLE | BUTTON_SHIFT));
+        assert_eq!(
+            (u.kind, u.buttons),
+            (EVENT_LBUTTON_UP, BUTTON_MIDDLE | BUTTON_SHIFT)
+        );
         assert!(i.pop().is_none());
     }
 
@@ -363,7 +421,10 @@ mod tests {
         assert_eq!(i.key_state(17), 0);
         i.set_focus(false, 0);
         let k = kinds(&mut i);
-        assert_eq!(k, vec![(EVENT_FOCUS, 1), (EVENT_KEY_DOWN, 17), (EVENT_FOCUS, 0)]);
+        assert_eq!(
+            k,
+            vec![(EVENT_FOCUS, 1), (EVENT_KEY_DOWN, 17), (EVENT_FOCUS, 0)]
+        );
         assert_eq!(i.key_state(65), 0);
     }
 
@@ -382,6 +443,9 @@ mod tests {
         let mut i = Input::new();
         i.key(Some(KeyCode::ControlLeft), Some(17), true, None, false, 0);
         i.key(Some(KeyCode::KeyC), Some(67), true, Some("\u{3}"), false, 0);
-        assert_eq!(kinds(&mut i), vec![(EVENT_KEY_DOWN, 17), (EVENT_KEY_DOWN, 67), (EVENT_CHAR, 3)]);
+        assert_eq!(
+            kinds(&mut i),
+            vec![(EVENT_KEY_DOWN, 17), (EVENT_KEY_DOWN, 67), (EVENT_CHAR, 3)]
+        );
     }
 }

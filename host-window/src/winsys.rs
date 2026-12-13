@@ -19,7 +19,7 @@ use crate::display::Snapshot;
 use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
-use crate::state::{log_line, lock, now_ms, push_simple, shared};
+use crate::state::{lock, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
 pub struct Win {
@@ -75,8 +75,14 @@ pub fn install_signals() {
         return;
     }
     unsafe {
-        libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
-        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(
+            libc::SIGINT,
+            on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGTERM,
+            on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        );
     }
 }
 
@@ -131,7 +137,10 @@ pub fn open(title: &str) -> bool {
         Err(e) => die(&format!("the window could not be opened: {e}")),
     };
     // The largest whole multiple of 640 by 480 that fits the monitor, and at least that size.
-    if let Some(m) = window.current_monitor().or_else(|| window.primary_monitor()) {
+    if let Some(m) = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+    {
         let f = keys::factor(m.size().width, m.size().height);
         let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
     }
@@ -141,7 +150,15 @@ pub fn open(title: &str) -> bool {
         Err(e) => die(&e.to_string()),
     };
     *lock(&OWNER) = Some(std::thread::current().id());
-    *win() = Some(Win { screen, gpu, window, cursor_visible: true, shown_serial: u64::MAX, grab_refused_logged: false, suppress: None });
+    *win() = Some(Win {
+        screen,
+        gpu,
+        window,
+        cursor_visible: true,
+        shown_serial: u64::MAX,
+        grab_refused_logged: false,
+        suppress: None,
+    });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
     start_housekeeper();
@@ -156,13 +173,15 @@ fn start_housekeeper() {
     if HOUSEKEEPER.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("host-redraw".into()).spawn(|| loop {
-        std::thread::sleep(Duration::from_millis(50));
-        if has_window() {
-            // The front frame is the game's to write: it is read only by the game's own pump (see `pump`).
-            housekeeping(false);
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("host-redraw".into())
+        .spawn(|| loop {
+            std::thread::sleep(Duration::from_millis(50));
+            if has_window() {
+                // The front frame is the game's to write: it is read only by the game's own pump (see `pump`).
+                housekeeping(false);
+            }
+        });
     if spawned.is_err() {
         HOUSEKEEPER.store(false, Ordering::SeqCst);
     }
@@ -213,7 +232,9 @@ fn retry_surface() {
         Ok(Some((r, at))) if Instant::now() >= *at => *r,
         _ => return,
     };
-    let Ok(mut guard) = WIN.try_lock() else { return };
+    let Ok(mut guard) = WIN.try_lock() else {
+        return;
+    };
     let Some(w) = guard.as_mut() else { return };
     let snap = lock(&shared().display).snapshot(w.shown_serial);
     show(w, snap, false, round);
@@ -259,7 +280,10 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         None
     } else {
         let wait = (50u64 << round.min(8)).min(RETRY_CAP_MS);
-        Some((round.saturating_add(1), Instant::now() + Duration::from_millis(wait)))
+        Some((
+            round.saturating_add(1),
+            Instant::now() + Duration::from_millis(wait),
+        ))
     };
     if let Some(why) = crate::gpu::take_failure() {
         die(&format!("the graphics adapter is lost: {why}"));
@@ -270,7 +294,9 @@ fn grab(w: &mut Win) {
     if let Err(e) = w.window.set_cursor_grab(CursorGrabMode::Confined) {
         if !w.grab_refused_logged {
             w.grab_refused_logged = true;
-            log_line(&format!("the pointer cannot be confined to the window: {e}"));
+            log_line(&format!(
+                "the pointer cannot be confined to the window: {e}"
+            ));
         }
     }
 }
@@ -285,8 +311,14 @@ pub fn warp_pointer(x: i32, y: i32) {
     let Some(w) = g.as_mut() else { return };
     let s = w.window.inner_size();
     let (px, py) = keys::frame_to_pointer(x, y, s.width, s.height);
-    w.suppress = Some((keys::clamp_to_frame(x, y), Instant::now() + Duration::from_millis(200)));
-    if w.window.set_cursor_position(PhysicalPosition::new(px, py)).is_err() {
+    w.suppress = Some((
+        keys::clamp_to_frame(x, y),
+        Instant::now() + Duration::from_millis(200),
+    ));
+    if w.window
+        .set_cursor_position(PhysicalPosition::new(px, py))
+        .is_err()
+    {
         w.suppress = None;
     }
 }
@@ -347,7 +379,8 @@ fn handle(event: WindowEvent) {
                 let mut g = win();
                 let Some(w) = g.as_mut() else { return };
                 let size = w.window.inner_size();
-                let (x, y) = keys::pointer_to_frame(position.x, position.y, size.width, size.height);
+                let (x, y) =
+                    keys::pointer_to_frame(position.x, position.y, size.width, size.height);
                 let swallow = match w.suppress.take() {
                     Some((p, until)) if p == (x, y) && Instant::now() < until => true,
                     Some((p, until)) if Instant::now() < until => {
@@ -373,7 +406,11 @@ fn handle(event: WindowEvent) {
             };
             lock(&s.input).mouse_button(key, state == ElementState::Pressed, now_ms());
         }
-        WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+        WindowEvent::KeyboardInput {
+            event,
+            is_synthetic,
+            ..
+        } => {
             // The events the window system makes for the keys held when the focus goes and comes are dropped.
             if is_synthetic {
                 return;
@@ -396,7 +433,14 @@ fn key(ev: &KeyEvent) {
     let vk = keys::virtual_key(code, base);
     let altgr = code == Some(KeyCode::AltRight) && ev.logical_key == Key::Named(NamedKey::AltGraph);
     let text = ev.text.as_ref().map(|t| t.as_str());
-    lock(&shared().input).key(code, vk, ev.state == ElementState::Pressed, text, altgr, now_ms());
+    lock(&shared().input).key(
+        code,
+        vk,
+        ev.state == ElementState::Pressed,
+        text,
+        altgr,
+        now_ms(),
+    );
 }
 
 fn take_close_signal() {
@@ -425,13 +469,21 @@ pub fn pump(wait: bool) -> i32 {
         if has_window() {
             housekeeping(true);
         }
-        return if s.quit.swap(false, Ordering::SeqCst) { 0 } else { 1 };
+        return if s.quit.swap(false, Ordering::SeqCst) {
+            0
+        } else {
+            1
+        };
     }
     let mut app = App;
     loop {
         let before = MESSAGES.load(Ordering::SeqCst);
         let idle = wait && !s.quit.load(Ordering::SeqCst) && lock(&s.input).queued() == 0;
-        let timeout = if idle { Duration::from_millis(5) } else { Duration::ZERO };
+        let timeout = if idle {
+            Duration::from_millis(5)
+        } else {
+            Duration::ZERO
+        };
         LOOP.with(|l| {
             if let Some(el) = l.borrow_mut().as_mut() {
                 let _ = el.pump_app_events(Some(timeout), &mut app);
@@ -439,7 +491,11 @@ pub fn pump(wait: bool) -> i32 {
         });
         housekeeping(true);
         take_close_signal();
-        if !wait || s.quit.load(Ordering::SeqCst) || lock(&s.input).queued() > 0 || MESSAGES.load(Ordering::SeqCst) != before {
+        if !wait
+            || s.quit.load(Ordering::SeqCst)
+            || lock(&s.input).queued() > 0
+            || MESSAGES.load(Ordering::SeqCst) != before
+        {
             break;
         }
     }
@@ -485,7 +541,7 @@ pub mod hooks {
         let g = win();
         let w = g.as_ref()?;
         match w.window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(h) => Some(h.window as u64),
+            RawWindowHandle::Xlib(h) => Some(h.window),
             RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
             _ => None,
         }

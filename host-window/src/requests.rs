@@ -48,7 +48,11 @@ pub fn set_sound_table(entries: &[(Option<String>, String)], language: &str) {
     let table = entries
         .iter()
         .take(255)
-        .map(|(logical, file)| TableEntry { logical: logical.clone(), file: file.clone(), sound: sound_file(file, language) })
+        .map(|(logical, file)| TableEntry {
+            logical: logical.clone(),
+            file: file.clone(),
+            sound: sound_file(file, language),
+        })
         .collect();
     lock(&audio().mixer).set_table(table);
 }
@@ -61,8 +65,13 @@ pub fn set_mixing_voices(n: i32) {
 /// The map of the game in progress: its width and height in cells (words 1 and 2 of its header) set the far limit of a
 /// placed sound.
 pub fn set_map(name: &str) -> bool {
-    let Some(h) = read_game_file(&format!("maps/{name}.tnt")) else { return false };
-    let word = |i: usize| h.get(i * 4..i * 4 + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
+    let Some(h) = read_game_file(&format!("maps/{name}.tnt")) else {
+        return false;
+    };
+    let word = |i: usize| {
+        h.get(i * 4..i * 4 + 4)
+            .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+    };
     match (word(1), word(2)) {
         (Some(w), Some(hh)) => {
             lock(&audio().mixer).set_limits(w, hh);
@@ -73,7 +82,13 @@ pub fn set_map(name: &str) -> bool {
 }
 
 /// One sound request: the kind, name, volume and position of a line of `docs/sound-log.md`.
-pub fn sound_request(kind: &str, name: &str, volume: i32, pos: Option<(i32, i32, i32)>, language: &str) {
+pub fn sound_request(
+    kind: &str,
+    name: &str,
+    volume: i32,
+    pos: Option<(i32, i32, i32)>,
+    language: &str,
+) {
     let a = audio();
     let place = pos.map(|(x, _, z)| (x, z));
     match kind {
@@ -85,7 +100,13 @@ pub fn sound_request(kind: &str, name: &str, volume: i32, pos: Option<(i32, i32,
         }
         "play_file" => {
             // The Test button's raw path is read as it is; any other name is `sounds/<name>.WAV`.
-            let sound = if name == "explode.wav" { read_game_file("sounds/explode.wav").and_then(|b| decode_sound(&b)).map(Arc::new) } else { sound_file(name, language) };
+            let sound = if name == "explode.wav" {
+                read_game_file("sounds/explode.wav")
+                    .and_then(|b| decode_sound(&b))
+                    .map(Arc::new)
+            } else {
+                sound_file(name, language)
+            };
             lock(&a.mixer).play_file(sound, volume, now_ms());
         }
         "stop_all" => lock(&a.mixer).stop_all(),

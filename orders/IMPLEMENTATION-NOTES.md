@@ -43,7 +43,13 @@
    `units-transport`). Budgets, scenarios, digest and view are `not_judged` (the entry is `blocked`).
 4. req4 (scratch zeroed only by the outermost slot call): `equal` on all eight recordings.
 
-Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy.
+5. req5 (after merging `spec-load-orders`): `equal` on all 20 recordings; budgets, scenarios, digest and view `not_judged`.
+
+Spec change merged: publishes are now recorded as `services.Emit (<kind>,<fields>) <size>` (no code change), and SET_ANGLES `heading` is an unsigned 16-bit word (`bank`, `pitch` stay signed). Fix: `kinds_b.rs` reads the heading with `r16`.
+
+Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
+Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy at the time; they missed the signed heading, which req5 (first submission after the merge) showed as `differs` until the `r16` fix. The claim does not cover that fix.
 
 ## Where the spec or kit was unclear
 
@@ -142,3 +148,41 @@ Other notes:
 - Fixed: `BuildWeapon` masks the slot once (`& 3`), so the read and the ADD_STOCKPILE publish use the same index.
 - Removed dead code (`K_VTOL_LANDING`, `D_UNITNAME`, `alloc_u16_of`, `kind_of`, the `let _ =` leftovers).
 - Not part of this pass: findings 4, 5, 7 to 11 and 13 (see SPEC-QUESTIONS.md for 9, 10, 11, 13).
+
+## Review of the SET_ANGLES fix
+
+- Finding 1 (unchecked spot index in `k_resurrect`): kept. `orders.md:1964` says the spot is used without testing it; a check would diverge from the reference on a bad index. Comment added at the read.
+- Finding 2: fixed. `set_angles` takes `heading: u32`, so the unsigned rule is in the type.
+- Finding 3: fixed (the sentence above is corrected).
+- Findings 4 and 5: fixed (`ri8` removed, extra parentheses removed).
+- Finding 6 (kit: `orders` entry is `blocked` yet has budgets): not a module matter; added to /work/SPEC-QUESTIONS.md. README says such budgets are provisional, ABI 4.2/`orders.md:52` say there are none.
+- Verdict: req10 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
+## Review of the SET_ANGLES fix (second round) and merge of `spec-load-orders`
+
+Merged `spec-load-orders` (f31a7e9: spec clarifications for `buildRange`, `BuildWeapon`, `VTOL_MobileBuild`).
+
+- Finding 1 (line-number cites): fixed; the comment cites "Value widths" and "`Resurrect`, state 5" and is wrapped.
+- Finding 2 (SPEC-QUESTIONS format): fixed; the entry is now `O-Q1` with an **Evidence.** paragraph.
+- Finding 3 (`scripts` major 3 vs 4): spec/kit mismatch, added as `O-Q2`; no code change.
+- Finding 4 (`BuildWeapon` slot 3): kept. The merged spec says any slot other than 0 to 2 "is not specified"; the single `& 3` keeps read and publish on one index.
+- Finding 5 (`VTOL_MobileBuild` T = 0 in states 3/4): kept. The merged spec says that case is not specified (state 2 ends the order with 8 when T is 0).
+- Finding 6 (def read in every state): fixed. The def and footprint are read only in states 1 and 2, as the merged spec says.
+- `buildRange` signedness: the merged spec now says a signed 32-bit comparison with the unsigned 16-bit value; `out_of_build_range` already does that.
+- Verdict: req11 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77789 -> 74995 bytes`.
+
+## Fifth review
+
+Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth` 0 in the capture time not specified).
+
+- Finding 1 (`VTOL_MobileBuild` T = 0 in states 3/4): fixed. `air_build_pass` ends the order with 8 when T is 0, as state 2 does. The spec leaves the case open, so no recording can differ.
+- Finding 2 (`Resurrect` state 5 unchecked index): kept. The spec says the index is used untested; only corrupt map data reaches it.
+- Finding 3 (`BuildWeapon` slot 3, `capture_time` zero guard): kept. Slot 3 and `maxHealth` 0 are both "not specified" in the merged spec; the guard only avoids a trap.
+- Finding 4 (O-Q1 in the root file): the root `/work/SPEC-QUESTIONS.md` is where spec questions go for the host to answer; kept there.
+- Finding 5 (byte count): O-Q1 now says 75026 (final build). The `77631 -> 74825` line under req5 is superseded by `77789 -> 74995`. Line cites in O-Q1 are by file and kept as evidence of the kit at the time.
+- Finding 6 (`g_extTdf`, `scripts` major): `g_extTdf` stays exported, as the manifest lists it. O-Q2 is settled by the spec change and removed from `/work/SPEC-QUESTIONS.md`.
+
+- Verdict: req1 (this round) `equal` on all recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77787 -> 75026 bytes`.

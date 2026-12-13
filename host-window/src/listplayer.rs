@@ -8,7 +8,10 @@ use std::path::Path;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
-use crate::slots::{host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock, host_palette_create, host_palette_get, HostFrame};
+use crate::slots::{
+    host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock,
+    host_palette_create, host_palette_get, HostFrame,
+};
 use crate::state::{lock, now_ms, shared};
 
 pub struct ListPlayer {
@@ -16,6 +19,9 @@ pub struct ListPlayer {
     text: String,
     counts: FrameCounts,
 }
+
+/// The cursor pixels of a frame: `(x, y, colour)`.
+pub type Overlay = Vec<(i32, i32, u8)>;
 
 /// What one frame line of the list was.
 pub struct Played {
@@ -29,8 +35,21 @@ impl ListPlayer {
     /// `None` when the game directory has no palette.
     pub fn new(game_dir: &Path, list: &Path) -> Option<ListPlayer> {
         let r = make_renderer(game_dir.to_str()?)?;
-        let text: String = std::fs::read(list).ok()?.iter().map(|&c| c as char).collect();
-        Some(ListPlayer { run: Run { r, pos: 0, done: Default::default(), trace: -1 }, text, counts: FrameCounts::default() })
+        let text: String = std::fs::read(list)
+            .ok()?
+            .iter()
+            .map(|&c| c as char)
+            .collect();
+        Some(ListPlayer {
+            run: Run {
+                r,
+                pos: 0,
+                done: Default::default(),
+                trace: -1,
+            },
+            text,
+            counts: FrameCounts::default(),
+        })
     }
 
     /// Draw the next frame line of the list and present it. `None` at the end of the list.
@@ -41,21 +60,39 @@ impl ListPlayer {
     }
 
     /// Draw the next frame line of the list and give the frame and its cursor, not yet presented.
-    pub fn render_next(&mut self) -> Option<(Played, Vec<(i32, i32, u8)>)> {
+    pub fn render_next(&mut self) -> Option<(Played, Overlay)> {
         let lines: Vec<&str> = self.text.lines().collect();
         let (tick, cursor) = next_frame(&mut self.run, &lines)?;
-        let pixels = self.run.r.targets.get("screen").map(|t| t.pix.clone()).unwrap_or_else(|| vec![0; 640 * 480]);
+        let pixels = self
+            .run
+            .r
+            .targets
+            .get("screen")
+            .map(|t| t.pix.clone())
+            .unwrap_or_else(|| vec![0; 640 * 480]);
         let palette = self.run.r.tab.pal.to_vec();
         // The cursor line closes the frame: `cursor <picture> <x> <y>`, or `cursor - - -`.
         // Under `HOST_DISPLAY_WINDOWED` the system's pointer is shown and the cursor sprite is not drawn, so it is not made.
         let windowed = lock(&shared().display).kind() == Some(crate::display::Kind::Windowed);
         let overlay = match (cursor.get(1), cursor.get(2), cursor.get(3)) {
-            (Some(&p), Some(x), Some(y)) if p != "-" && !windowed => {
-                cursor_pixels(&mut self.run.r, &mut self.counts, p, btm_raster::raster::pnum(x), btm_raster::raster::pnum(y), now_ms())
-            }
+            (Some(&p), Some(x), Some(y)) if p != "-" && !windowed => cursor_pixels(
+                &mut self.run.r,
+                &mut self.counts,
+                p,
+                btm_raster::raster::pnum(x),
+                btm_raster::raster::pnum(y),
+                now_ms(),
+            ),
             _ => Vec::new(),
         };
-        Some((Played { tick, pixels, palette }, overlay))
+        Some((
+            Played {
+                tick,
+                pixels,
+                palette,
+            },
+            overlay,
+        ))
     }
 }
 
@@ -68,10 +105,19 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Vec<(i32, i32, u8)>) {
         if host_palette_get(now.as_mut_ptr()) == 0 || now.as_slice() != palette {
             host_palette_create(palette.as_ptr());
         }
-        let mut f = HostFrame { pixels: std::ptr::null_mut(), pitch: 0, width: 0, height: 0 };
+        let mut f = HostFrame {
+            pixels: std::ptr::null_mut(),
+            pitch: 0,
+            width: 0,
+            height: 0,
+        };
         if host_frame_lock(0, &mut f) == 0 {
             for y in 0..480usize {
-                std::ptr::copy_nonoverlapping(pixels.as_ptr().add(y * 640), f.pixels.offset(y as isize * f.pitch as isize), 640);
+                std::ptr::copy_nonoverlapping(
+                    pixels.as_ptr().add(y * 640),
+                    f.pixels.offset(y as isize * f.pitch as isize),
+                    640,
+                );
             }
             host_frame_unlock(0);
         }

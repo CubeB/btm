@@ -34,7 +34,12 @@ pub fn shared() -> &'static Shared {
         display: Mutex::new(Display::default()),
         settings: Mutex::new(Settings::default()),
         vfs: Mutex::new(None),
-        command_line: Mutex::new(std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")),
+        command_line: Mutex::new(
+            std::env::args_os()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
         log: Mutex::new(VecDeque::new()),
         audio: OnceLock::new(),
     })
@@ -62,7 +67,11 @@ pub fn log_line(text: &str) {
     }
     if let Some(path) = std::env::var_os("BTM_HOST_LOG") {
         use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = writeln!(f, "{text}");
         }
     }

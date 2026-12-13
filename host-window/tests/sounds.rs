@@ -34,7 +34,14 @@ fn requests_reach_the_mixer() {
     map[8..12].copy_from_slice(&102i32.to_le_bytes());
     std::fs::write(dir.join("maps/The Pass.tnt"), map).unwrap();
     set_game_dir(&dir);
-    set_sound_table(&[(Some("BEEP".into()), "beep.wav".into()), (None, "other.wav".into()), (Some("Missing".into()), "nothing.wav".into())], "");
+    set_sound_table(
+        &[
+            (Some("BEEP".into()), "beep.wav".into()),
+            (None, "other.wav".into()),
+            (Some("Missing".into()), "nothing.wav".into()),
+        ],
+        "",
+    );
     assert!(set_map("The Pass"));
 
     let counted = || lock(&audio().mixer).counted_starts();
@@ -42,16 +49,28 @@ fn requests_reach_the_mixer() {
     sound_request("play", "BEEP", -585, Some((100, 0, 200)), "");
     assert_eq!(counted(), 2);
     sound_request("play", "other.wav", -585, None, "");
-    assert_eq!(counted(), 3, "an entry with no logical name is found by its file name");
+    assert_eq!(
+        counted(),
+        3,
+        "an entry with no logical name is found by its file name"
+    );
     sound_request("play", "nothing", -585, None, "");
     sound_request("play", "Missing", -585, None, "");
-    assert_eq!(counted(), 3, "a name the table lacks is no request; an entry with no readable file plays nothing");
+    assert_eq!(
+        counted(),
+        3,
+        "a name the table lacks is no request; an entry with no readable file plays nothing"
+    );
     sound_request("loop", "beep", -585, None, "");
     sound_request("loop", "beep", -585, None, "");
     assert_eq!(counted(), 4, "a second looping sound is not heard");
     set_mixing_voices(4);
     sound_request("play", "beep", -585, None, "");
-    assert_eq!(counted(), 4, "the oldest start that does not loop is cut for room");
+    assert_eq!(
+        counted(),
+        4,
+        "the oldest start that does not loop is cut for room"
+    );
     sound_request("play_file", "beep.WAV", -585, None, "");
     assert_eq!(counted(), 4);
     sound_request("stop_all", "-", 0, None, "");
@@ -63,7 +82,9 @@ fn requests_reach_the_mixer() {
     sound_request("stop_stream", "-", 0, None, "");
     assert!(!lock(&audio().mixer).stream_playing());
     // The table holds 255 entries at most (host-display Q6.9).
-    let many: Vec<(Option<String>, String)> = (0..300).map(|i| (Some(format!("n{i}")), "beep.wav".to_string())).collect();
+    let many: Vec<(Option<String>, String)> = (0..300)
+        .map(|i| (Some(format!("n{i}")), "beep.wav".to_string()))
+        .collect();
     set_sound_table(&many, "");
     assert!(lock(&audio().mixer).lookup("n254").is_some());
     assert!(lock(&audio().mixer).lookup("n255").is_none());
