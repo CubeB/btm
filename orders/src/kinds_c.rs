@@ -470,9 +470,8 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
         return 8;
     }
     let ticks = otick(o);
-    let b = def_of(ticks as u32 & 0xffff);
-    let fx = ri16(b + D_FP_X);
-    let fz = ri16(b + D_FP_Z);
+    // The def is used only in states 1 and 2 (orders.md, VTOL_MobileBuild).
+    let def = || def_of(ticks as u32 & 0xffff);
     match state(o) {
         0 => {
             if !has_motion(u) || !flying(d) {
@@ -483,6 +482,8 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
             1
         }
         1 => {
+            let b = def();
+            let (fx, fz) = (ri16(b + D_FP_X), ri16(b + D_FP_Z));
             let cell = cell_of(opos(o), fx, fz);
             let (cx, cz) = centre_of(cell, fx, fz);
             wi32(o + O_POS_X, cx);
@@ -496,6 +497,8 @@ pub fn k_vtol_mobile_build(r: &Run) -> u32 {
             if has(c, 0x40) {
                 return 8;
             }
+            let b = def();
+            let (fx, fz) = (ri16(b + D_FP_X), ri16(b + D_FP_Z));
             let cell = cell_of(opos(o), fx, fz);
             let fits = unsafe { can_place_unit_footprint(b, 0, cell.as_ptr() as u32, 1) };
             if fits == 0 {

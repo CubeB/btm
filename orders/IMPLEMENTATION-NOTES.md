@@ -158,3 +158,17 @@ Other notes:
 - Finding 6 (kit: `orders` entry is `blocked` yet has budgets): not a module matter; added to /work/SPEC-QUESTIONS.md. README says such budgets are provisional, ABI 4.2/`orders.md:52` say there are none.
 - Verdict: req10 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
 - Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
+## Review of the SET_ANGLES fix (second round) and merge of `spec-load-orders`
+
+Merged `spec-load-orders` (f31a7e9: spec clarifications for `buildRange`, `BuildWeapon`, `VTOL_MobileBuild`).
+
+- Finding 1 (line-number cites): fixed; the comment cites "Value widths" and "`Resurrect`, state 5" and is wrapped.
+- Finding 2 (SPEC-QUESTIONS format): fixed; the entry is now `O-Q1` with an **Evidence.** paragraph.
+- Finding 3 (`scripts` major 3 vs 4): spec/kit mismatch, added as `O-Q2`; no code change.
+- Finding 4 (`BuildWeapon` slot 3): kept. The merged spec says any slot other than 0 to 2 "is not specified"; the single `& 3` keeps read and publish on one index.
+- Finding 5 (`VTOL_MobileBuild` T = 0 in states 3/4): kept. The merged spec says that case is not specified (state 2 ends the order with 8 when T is 0).
+- Finding 6 (def read in every state): fixed. The def and footprint are read only in states 1 and 2, as the merged spec says.
+- `buildRange` signedness: the merged spec now says a signed 32-bit comparison with the unsigned 16-bit value; `out_of_build_range` already does that.
+- Verdict: req11 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77789 -> 74995 bytes`.

@@ -781,7 +781,8 @@ pub fn k_resurrect(r: &Run) -> u32 {
                 return 8;
             }
             let g = game();
-            // SET_ANGLES: `heading` is unsigned 16-bit (orders.md:2600); the spot index is used untested (orders.md:1964).
+            // SET_ANGLES: `heading` is unsigned 16-bit ("Value widths"); the spot index is
+            // used untested (`Resurrect`, state 5).
             let spot = lin(r32(g + G_SPOTS)).wrapping_add(48u32.wrapping_mul(r16(ce + 10)));
             set_angles(n, ri16(spot + 32), r16(spot + 34), ri16(spot + 36));
             let mc = unsafe { get_map_cell_at_position(o + O_POS) };
