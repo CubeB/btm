@@ -6,6 +6,7 @@ use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 pub static mut g_game: u32 = 0;
 #[no_mangle]
 pub static mut g_simGlobals: u32 = 0;
+// Exported for the manifest; nothing reads it.
 #[no_mangle]
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]

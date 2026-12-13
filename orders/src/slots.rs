@@ -511,7 +511,8 @@ pub fn register_all_order_types() {
         sim_free(a1);
         let a3 = sim_alloc(1125);
         sim_free(a2);
-        let a4 = sim_alloc(1700);
+        let table_size = crate::otable::TABLE.len() as u32 * ENTRY_SIZE;
+        let a4 = sim_alloc(table_size as i32);
         sim_free(a3);
         for (k, e) in crate::otable::TABLE.iter().enumerate() {
             let p = a4 + ENTRY_SIZE * k as u32;
@@ -525,8 +526,7 @@ pub fn register_all_order_types() {
         let first = off(a4);
         let s = sim();
         w32(s + S_ORDER_TABLE_FIRST, first);
-        let end_off = crate::otable::TABLE.len() as u32 * ENTRY_SIZE;
-        w32(s + S_ORDER_TABLE_LAST, first + end_off);
-        w32(s + S_ORDER_TABLE_END, first + end_off);
+        w32(s + S_ORDER_TABLE_LAST, first + table_size);
+        w32(s + S_ORDER_TABLE_END, first + table_size);
     }
 }
