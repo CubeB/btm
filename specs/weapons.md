@@ -139,8 +139,8 @@ exactly (ABI 9.1). In full:
   The last fourteen rows are the imports of the three load slots. The kit's entry lists the first three of them
   (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eleven, which a module that loads through the
   files service needs all the same (section 8). `files.IsInArchive` is one of the calls that `docs/module-abi.md`
-  lists as not allowed; the weapons' load needs it (section 4, "The weapon files"), and the maintainer has it added
-  to the imports of a load (ozgb/byte-tactics-moddable#1755).
+  lists as not allowed; the weapons' load needs it (section 4, "The weapon files"), and it is added to the
+  imports of a load by ozgb/byte-tactics-moddable#1755.
 
   The recordings carry a call of another subsystem under the engine's own service name
   (`services.ScheduleTargetingTargetPos`, `services.ScheduleTargetingTargetUnit`,
@@ -659,7 +659,7 @@ and the position is `u.pos + o`. When a piece index is given the query is not ma
   `services.RandomInt(40)` (the three velocities). The exploded piece's `bits` word is formed from the
   flags: bit 0 is the opcode's 0x10; bit 1 is 0x8; bit 3 is 0x4; with the opcode's 0x1 set, bit 2 is 1, bit 4
   is 0 and bit 5 is the opcode's 0x2; with it clear, bit 2 is 0, bit 4 is the opcode's 0x2 and bit 5 is 0
-  (bits 6 to 31 zero); `scale` is 1 when the opcode has 0x1 set and 0 otherwise; `ticks` 900; `vel_x` = `(20 − r4) << 14`, `vel_y` =
+  (bits 6 to 31 are not judged); `scale` is 1 when the opcode has 0x1 set and 0 otherwise; `ticks` 900; `vel_x` = `(20 − r4) << 14`, `vel_y` =
   `r5 << 16`, `vel_z` = `(20 − r6) << 14`; of the angular speeds, `angVelZ` is the first draw,
   `angVelX` the second and `angVelY` the third; then a piece explosion at the unit (below).
 - When `flags` has any of bits 8 to 13 set, the unit's piece position is read once
@@ -757,7 +757,7 @@ adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and i
   stepped as `selfProp` alone); a weapon with none of them is not moved and meets no collision.
 - **A `selfProp` weapon**: when `time` is above the tick: a `waterWeapon` at or above sea level
   (`positionWords.yWhole`) loses `Game.gravity` from `direction.y` and its pitch becomes 0; any other weapon
-  has its speed rise by `acceleration` when it is below `type.speed` (never above it), then, when it seeks (a
+  has its speed rise by `acceleration` when it is below `type.speed` (never above it; the test and the cap read the speed as unsigned 32 bits), then, when it seeks (a
   `twoPhase` weapon whose `state` bits are above 0, or any other weapon with `guidance`: a `twoPhase` weapon
   with `guidance` and `state` 0 does not seek), has its aim point taken (below) and is turned toward it
   (below), a turn of 0 detonating it with no unit, and then, seeking or not and whatever the turn gave, has
@@ -797,7 +797,9 @@ returned; else the target unit's position when the target unit is alive (its `al
 
 **Turning toward a point**: with `dx`, `dy` and `dz` = *p*.position − the point, the target heading is
 `heading(dx, dz)`, and the target pitch is `elevation(dx, dy, dz)`. The projectile's heading difference, the
-target heading minus its heading (16 bits, signed): when its magnitude is above 27000 and the weapon has
+target heading minus its heading (16 bits, signed; the magnitude is the 16-bit signed absolute value, which
+stays −32768 for a difference of exactly 0x8000, so that difference never fails and always sets the heading to
+the target): when its magnitude is above 27000 and the weapon has
 `burnBlow`, the turn fails (0); when it is below `turnRate` the heading becomes the target heading, else it
 moves by `turnRate` toward it (down when the difference is negative, up otherwise). The pitch is treated the
 same way with the target pitch, after the heading is written (a failure on the pitch leaves the heading
@@ -1453,7 +1455,7 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   survives.
 - **Q12:** a weapon file is read only when it comes from an archive (the game always uses archives), so a loose
   weapon file that a mod puts beside the archives is ignored. Reading it would be a change of behaviour, a quirk
-  flag that is off by default (Milestone 3), not the module's default.
+  flag that is off by default, not the module's default.
 - **Q13:** the module loads no 3D model for a weapon and builds no lens picture for the explosions: they are
   presentation's (section 4, `LoadWeaponTypes`, "Not done"), so `model`, `modelName` and
   `Game.explosionLensFrame` stay 0.
@@ -1581,7 +1583,7 @@ of the examples: its removal shifts the later entries down, so the call's `w` li
 final positions, not the rule's arithmetic.
 
 Not recorded in the kit's recordings (`docs/replay-format.md`, "Not recorded"), each with the kit's
-reason, or with the note that no recorded call reaches it (found by replaying every recording):
+reason, or with the note that no recorded call reaches it:
 
 - In the load recording: two records with the same `ID`, a mission with the lava world set (every call of
   `GetMissionParams` has 0), two keys of a `DAMAGE` section that differ only in case, a sound list that reaches 255
@@ -1683,9 +1685,9 @@ The gaps this spec works around:
   `majors`, and the entry's list is exact (ABI 9.1); `files.IsInArchive` is also a call that the ABI lists as not
   allowed. All of these are tasks of ozgb/byte-tactics-moddable#1755;
 - how a replay judges the word a module writes in a field of kind `code` (`WeaponDef.fire`): section 4 defines the
-  word as the entry's number plus 1 and 0 for none, which no kit text confirms yet: the maintainer has
-  ozgb/byte-tactics-moddable#1755 state one encoding for every module (this one, unless something fits the
-  existing code tables better), and this spec takes what it settles on. A replay of `console-features` shows it wrong
+  word as the entry's number plus 1 and 0 for none, which no kit text confirms yet: ozgb/byte-tactics-moddable#1755
+  states one encoding for every module (this one, unless something fits the existing code tables better), and
+  this spec takes what it settles on. A replay of `console-features` shows it wrong
   when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
   replayer reads of the written word;
 - the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
