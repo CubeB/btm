@@ -147,7 +147,7 @@ and only its low byte is used.
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of "Events" |
 | `services.Emit` | `[linear, int] -> void` | every publish |
 
-The recordings carry `services.Emit` as `services.SchedPublish 3 <size>` (3 is orders' outbox),
+The recordings carry `services.Emit` as `services.Emit (<kind>,<fields>) <size>`, the payload written as a value,
 `targeting.FindBestTargetIfFireAtWill` as `services.ScheduleTargetingFireAtWill`, `targeting.GetWeaponTargetUnit`
 as `services.ScheduleTargetingTargetUnit`, `map.CanPlaceUnitFootprint` as
 `services.ScheduleMapCanPlaceUnitFootprint`, `economy.RequestGranted` as `services.ScheduleEconomyRequestGranted` and
@@ -505,7 +505,7 @@ Three rules of the replay bound that comparison:
   included; the end-of-call `w` line is the value the block holds at the end, and the next pass of `RunOrders` reads
   that value.
 
-Every publish is `services.Emit(payload, size)`, recorded as `services.SchedPublish 3 <size>`, and named here KIND
+Every publish is `services.Emit(payload, size)`, recorded as `services.Emit (<kind>,<fields>) <size>`, and named here KIND
 (size) with its payload. Whether a publish is delivered at once (its subscriber's writes follow it in the recording) or
 queued is the route's (`data/routes.csv`). A unit, an order or a target in a payload is its block offset (0 for none).
 *U* is the unit whose order runs (the order's `Order.unit`), *O* the order, *c* the code it is given, *D* `U`'s
@@ -943,7 +943,7 @@ The recordings hold no command outside these limits.
 truncated toward 0) + 1, at most 512. Unit *i* (0 ≤ *i* < *n*) of the range is the unit *i* records after F; it is
 *in the group* when bit (*i* AND 31) of `units[i >> 5]` is set. Units are visited in increasing *i*.
 
-Every COMMAND published is an `OrdersAdd` of 44 bytes (recorded as `services.SchedPublish 3 44`): `kind` 295, `unit`
+Every COMMAND published is an `OrdersAdd` of 44 bytes (recorded as `services.Emit (295,<fields>) 44`): `kind` 295, `unit`
 the unit, `type` the kind, `queue` the command's `queue`, `target` as stated, `hasPos` 1 and `pos` the position when
 there is one, `hasPos` 0 and `pos` (0, 0, 0) when there is none, `params` the command's `params[0]`, `params[1]`. The
 result is the count of COMMANDs published.
@@ -955,7 +955,7 @@ delivered at once (`docs/schedule.md`, "Routes"), so each COMMAND reaches `Apply
 inside the `Emit` import, on top of the suspended `ExpandGroupCommand` call, with the memory and globals that call has
 (ABI 9.3, "A module's publish to its own subsystem"); what `Apply` writes is there when `Emit` returns. A slot called inside a slot of the same subsystem has
 no line of its own in a recording (`docs/replay-format.md`, "Lines"): that `Apply`, its `services.SimAlloc` and its
-other imports are inside the `i services.SchedPublish 3 44` line, and its writes show in the `r` lines of the next
+other imports are inside the `i services.Emit (295,<fields>) 44` line, and its writes show in the `r` lines of the next
 call (`orders-move-attack.txt`, tick 100: the next `RunOrders` reads `Unit#1.list Order#3`).
 
 **The group order (GROUP_COMMAND).**
@@ -1955,7 +1955,7 @@ When `state` is 5 or less, the run starts with the site cell and size; its answe
 | state 4, `radius` 0 | none | `radius` becomes −1 | 1 |
 | state 5, `units.CreateUnit` answers 0 | `units.CreateUnit(U.playerIndex, ticks, &O.pos, 0, 1, 0)`; `units.UnitRefSetUnit(link, 0)`; speech (7, 36) | a wake delay of 300 | 2 |
 | state 5, new unit N, `features.GetCellFeature(c)` 0xfffb or more | `CreateUnit`; `units.UnitRefSetUnit(link, N)`; `los_radar.GetOriginCellAtPosition(&O.pos)` = *c*; `features.GetCellFeature(c)` | none | 8 |
-| state 5, N made, the cell's feature below 0xfffb | as above; then orders' SET_ANGLES 316 (20): `unit` N, `bank`, `heading`, `pitch` the three signed 16-bit words of the `FeatureSpot.rot` of entry `c.spot` of `Game.spots`; `los_radar.GetMapCellAtPosition(&O.pos)` = *mc*; features' REMOVE 33 (16): `x` = *k* mod `Game.width`, `z` = *k* div `Game.width`, `force` 0, *k* the index of *mc* in `Game.cells`; `mission.GetGameType()`; when it answers 3 (game type 3), `network.SendFeatureReclaimed(U, x, z)` with *x*, *z* the column and row of *c*'s index in `Game.cells` (each kept as 16 bits); orders' SET_BUILD_STATE 317 (16): `unit` N, `buildLeft` 0.0, `health` 1; the orders dirty mark | none | 1 |
+| state 5, N made, the cell's feature below 0xfffb | as above; then orders' SET_ANGLES 316 (20): `unit` N, `bank`, `heading`, `pitch` the three words of the `FeatureSpot.rot` of entry `c.spot` of `Game.spots` (`bank` and `pitch` signed 16-bit, `heading` unsigned 16-bit, each widened to 32 bits by its own signedness, so a `heading` of 0x9ae1 is published as 39649); `los_radar.GetMapCellAtPosition(&O.pos)` = *mc*; features' REMOVE 33 (16): `x` = *k* mod `Game.width`, `z` = *k* div `Game.width`, `force` 0, *k* the index of *mc* in `Game.cells`; `mission.GetGameType()`; when it answers 3 (game type 3), `network.SendFeatureReclaimed(U, x, z)` with *x*, *z* the column and row of *c*'s index in `Game.cells` (each kept as 16 bits); orders' SET_BUILD_STATE 317 (16): `unit` N, `buildLeft` 0.0, `health` 1; the orders dirty mark | none | 1 |
 | state 6 | speech (8, 28); `GetOrderType(8, U, T, none)` = K | when K is not 0, a new order (K, target T, no position, 0, 0, 0) at the front | 5 |
 | any other state | none | none | 7 |
 
@@ -1966,7 +1966,7 @@ the spot of the cell the import answers without testing it, and a cell feature o
 already made (Q32). Failure answers: `CreateUnit` 0 keeps the state at 5 (the next run retries); `GetGameType` is only
 compared with 3. Recorded: `orders-tier2-core.txt`, `Unit#3`, `Order#2`. Tick 614: CLEAR_NET_DIRTY, the find (answer 204, cell (38,14),
 size (4,4)), the nano point, one `map.GetGroundHeight`, one `RecordSimEvent` of kind 3, a 12-byte publish; `wakeFrame` 615. Tick 615:
-the find twice, then `units.CreateUnit 0 246 (41943040,65536,17039360) 0 1 0 = Unit#2`, whose fields the recording gives as `o` lines.
+the find twice, then `units.CreateUnit 0 246 (41943040,65536,17039360) 0 1 0 = Unit#2`, whose fields the recording gives as `o` lines. The SET_ANGLES that follows is `services.Emit (316,Unit#2,0,39649,0) 20`: `bank` 0, `heading` 39649 (an unsigned word above 32767), `pitch` 0.
 
 #### `SelfDestruct` (kind 38) and `SelfDestructFG` (kind 39)
 
@@ -2597,6 +2597,7 @@ square. A value "kept as 16 bits" is its low 16 bits, sign-extended unless the t
   scales (*W* << 16, *W* << 17, (*W* + 160) << 16, ((*W* × 2) / 3) << 16, *w* × 0x30000, `buildRange` << 16, (*b* + 8) <<
   16, (`attackrunlength` + 0x3c0) << 16, `range` << 16) wrap. The values of SET_APPROACH_RADIUS and SET_HEADING given as
   16-bit (`buildRange`, *W*, *t*, the heading) are their low 16 bits, sign-extended.
+- The three words of SET_ANGLES (a spot's `Angles16`): `bank` and `pitch` are sign-extended from 16 bits, `heading` is zero-extended (0 to 65535).
 - `mapWidth` / 2, `mapHeight` / 2, `altitude` / 2, `maxvelocity` / 2, *d* / 2 truncate toward zero.
 - The capture time steps 2 to 4: the min with 1800 signed; the health scaling unsigned 32-bit with the unsigned
   division; the experience factor signed, divisions toward zero, `killCount` unsigned 16-bit.
@@ -2725,7 +2726,7 @@ From the kit's recordings. Each was recomputed from this spec's definitions, and
 - **`Apply`, ADD**: `units-transport.txt`, call at tick 4410 of `Apply`, `Unit#251`: `type` 25 (`MobileBuild`), `queue` 0,
   no target, `pos` (209190912, 0, 48758784), `params` 246, 1. Imports: `services.SimAlloc 86`, `units.UnitRefInit`,
   `units.UnitRefSetValue`, `units.UnitRefSetUnit Order#5.link null` (no target), then the end of the unit's old first
-  order (`movement.UnitTarget Unit#251 = null`, RELEASE and UNLINK, two `SchedPublish 3 12`, `SimFree`; no
+  order (`movement.UnitTarget Unit#251 = null`, RELEASE and UNLINK, two `services.Emit` of 12 bytes (`(259,Unit#251,3)` and `(310,null,Order#4.link)`), `SimFree`; no
   DESTROY_TARGET as its `attached` is 0). `Order#5`: `ticks` 246, `radius` 1, `created` 4410, `flags_42` 0x100508 + 0x1
   + 0x2000 (queue 0) + 0x1000 (inserted after the marked order: none was marked, so at the end of the emptied list) =
   1062153; outcome 1.
@@ -2859,8 +2860,8 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 
 ### Gaps in the kit
 
-- **Payloads by size.** The recordings carry each publish as `services.SchedPublish 3 <size>`, without its fields, so the
-  gate compares an effect by its size and by what its subscribers write (the `o` lines after it), not by its payload.
+- **Payloads by size.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
+  gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).
 - **A blocked entry.** `blocked` is `true` in the kit's manifest, so the entry has no `fuel_budget` and no `size_budget`
   until the kit sets them; the gate judges a module of it on the recordings route (ABI 4.2, section 15), with `scenarios: not_judged`.
 - **Unrecorded imports.** The 6 imports of section 7 that no recording calls have no recorded argument or answer form,
