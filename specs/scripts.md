@@ -129,8 +129,11 @@ A recording carries the scheduler's own name for one of these calls: `services.S
   holds the same address once `SetCob` has run, stored as the address and not as a block offset, and a recording
   names it as it names `UnitDef.data`, by the holder. The layout of the data is the module's own: no other
   module reads it, no recording shows its bytes and the region's bytes are not judged (ABI 18.4 and 18.7). A
-  module reads it and never writes it once `LoadScript` has returned (ABI 18.5). What it holds is the parts of the
-  compiled script file that the slots of section 4 read, each as the file gives it: the script count, the piece
+  module reads it and never writes it once `LoadScript` has returned (ABI 18.5). A tick recording has no call of
+  `LoadScript`: it starts after the load, so a module with its own layout is judged on one only when the replayer has
+  run the module's `LoadScript` for each unit type first (section 8). The slots of section 4 read these
+  parts of the compiled script file, each as the file gives it (the layout of the file is in the kit's
+  `docs/files-gate.md`, "COB, GAF and 3DO": the eleven-word header, the tables and the names): the script count, the piece
   count and the static variable count (`count`, `pieceCount` and `staticCount` in this spec); for each script its name
   and the index in the code of its first word; for each piece its name; the code words; and the file's checksum
   (section 5). The pairs of the file are not kept, and no slot reads them. A name is the bytes of the file up to its
@@ -548,20 +551,22 @@ by *name* exactly as passed. In the recording the call has, in this order, the r
 `f "scripts\\ARMAAP.COB" <size> <sha256>` (the name as passed, the size and the hash of the whole file; a missing
 file has size 0 and `-`), the write `w UnitDef#N.data` and the result.
 
-- A file that is missing or has no bytes gives no script: `type.data` becomes 0 and the result is 0.
+- A file that is missing or has no bytes gives no script: `type.data` becomes 0 and the result is 0. A read that
+  fails (`files.ReadAt` gives 0) gives the same outcome.
 - A file with bytes gives script data of section 2 kept in the region, allocated with `services.LoadAlloc` (never freed),
   with the checksum of the whole file (section 5): `type.data` becomes the address of that data, which is not 0 and is
   inside the region, and the result is 1. The file is read whole: `files.LengthByName(name)` gives its size, and one
   `files.ReadAt(name, buffer, 0, size)` reads it from its start into `buffer`, which it returns (0 when it fails, `interfaces/files.h`).
-  A file can be larger than the window (the largest of `console-iwin` has 36615 bytes, the window 32768), so the buffer is
-  allocated with `services.LoadAlloc`, not taken from the window.
+  A file can be larger than the window (the largest of `console-iwin` has 36615 bytes, the window 32768), so the buffer
+  is not the window's; a `services.SimAlloc` for it would be an import line the recording does not have.
 - A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
   and the new `type.data` is the one written.
 
 The call reads no other file than *name*, and makes no import line of the other sections: it makes no `services.SimAlloc`, `SimAllocTagged`, `SimRealloc`
 or `SimFree`, publishes nothing with `Emit`, records no sim event and draws from no random stream. Its reads of the file
 and its `LoadAlloc` calls are not lines of the recording, and the gate judges neither the bytes of the region nor
-what `LoadAlloc` returns (ABI 18.8). What is judged is the write of `type.data` and the result. The recording
+what `LoadAlloc` returns (ABI 18.8). What is judged is the write of `type.data` and the result; the module writes the field in every call, and no
+recording shows whether a write that leaves it at 0 has a line. The recording
 writes the field as the holder of the file the address leads into, `UnitDef#N` for the type that holds it; a module's
 address is judged by being not 0 exactly when the recording's is not null.
 
