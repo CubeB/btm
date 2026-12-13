@@ -59,8 +59,8 @@ exactly (ABI 9.1). In full:
 - `engine`: `FreeWeaponArray`, `FreeWeaponTypes`, `FreeExplosions`, `LoadState`, `WriteState` and `SaveState`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4,
-  `targeting` 4, `economy` 5, `services` 4; the module also imports from `files` 3, which the kit's entry does not
-  list (section 8).
+  `targeting` 4, `economy` 5, `services` 4; the module also imports from `files` 3, which the entry of
+  `interfaces-v204` does not list and the kit from `interfaces-v205` does (section 8).
 - `data_base` 360448, `table_base` 208.
 - `publishes`, by kind and size in bytes:
 
@@ -130,17 +130,14 @@ exactly (ABI 9.1). In full:
   | `files.FindFirst` | `[linear, linear, int, int] -> int` | listing the weapon files |
   | `files.FindNext` | `[int, linear] -> int` | the next entry of that listing |
   | `files.FindClose` | `[int] -> int` | ending it |
-  | `files.OpenRead` | `[linear] -> handle` | opening a weapon file, to ask where it is stored |
-  | `files.IsInArchive` | `[handle] -> int` | nonzero when the file is read from an archive |
-  | `files.Close` | `[handle] -> int` | closing that handle |
   | `files.LengthByName` | `[linear] -> int` | the size of a file the load reads |
   | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the region |
 
-  The last fourteen rows are the imports of the three load slots. The kit's entry lists the first three of them
-  (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eleven, which a module that loads through the
-  files service needs all the same (section 8). `files.IsInArchive` is one of the calls that `docs/module-abi.md`
-  lists as not allowed; the weapons' load needs it (section 4, "The weapon files"), and it is added to the
-  imports of a load by ozgb/byte-tactics-moddable#1755.
+  The last eleven rows are the imports of the three load slots. The kit at `interfaces-v204` lists the first three
+  of them (`SimAlloc`, `SimAllocTagged` and `SimFree`) and none of the other eight, which a module that loads
+  through the files service needs all the same; the kit from the first tag that carries ozgb/byte-tactics-moddable#1755
+  lists them (section 8). The module makes no call of `files.IsInArchive` and opens no file by handle: the find
+  record of a listing tells it where an entry is stored (section 4, "The weapon files").
 
   The recordings carry a call of another subsystem under the engine's own service name
   (`services.ScheduleTargetingTargetPos`, `services.ScheduleTargetingTargetUnit`,
@@ -1148,11 +1145,12 @@ it is skipped. Each entry is read as follows, one after another, in that order:
   `Weapons`). The service replaces an extension the name has (the text of the built path from its last `.` on is
   dropped before `.` and the extension argument are added), so the entry `WEAPONS.TDF` gives `Weapons\WEAPONS.TDF`, as
   the recording's file line shows, never `.TDF.TDF`; the module passes the name as it is;
-- the file is a weapon file only when it is read from an archive: it is opened with `files.OpenRead(path)` (a
-  path that does not open skips the file), `files.IsInArchive` of the handle must return nonzero (0 skips the
-  file) and the handle is closed with `files.Close`, all before the file is read. The game always uses archives
-  (nothing turns that off), so a loose file is never read. The archive test is made on weapon files alone:
-  `allsound.tdf` and the GAFs below are read wherever the files service finds them, in an archive or loose;
+- the entry's find record tells where it is stored: its last write time (the word at byte 12 of the record,
+  `docs/module-abi.md`, section 17, "The find record") is 0 for an entry of an archive and the file system's time for
+  an entry on the disk. A weapon file is read only from an entry of an archive, or from an entry on the disk only
+  when the game uses no archive. The game always uses archives (nothing turns that off), so an entry whose write
+  time is not 0 is skipped: it has no records. The test is made on weapon files alone: `allsound.tdf` and the GAFs
+  below are read wherever the files service finds them, in an archive or loose;
 - the file is read whole into a buffer of the load region: `files.LengthByName(path)` gives its size and one
   `files.ReadAt(path, buffer, 0, size)` reads it from its start. A size of 0 or a read that returns 0 skips the
   file: it has no records. The load keeps no other copy of the file, and its buffer is never freed;
@@ -1339,8 +1337,8 @@ as `WeaponLoad#N.table`; it judges the record's `damage` as `WeaponHit#N.damage`
 otherwise when `vlaunch` is set, entry 1; otherwise, when `lineofsight` or `selfprop` is
 set, entry 2; otherwise, when `dropped` is set, entry 3. The
 record sets `fire` to a word that names that entry, and a record with none of the four flags leaves `fire` as
-it was. The recording writes it as `WeaponFire#N.fire weaponFire[k]`. The word is this spec's definition, since the
-kit defines none for a word a module writes: it is *k* + 1, and 0 for a weapon with no handler (section 8).
+it was. The recording writes it as `WeaponFire#N.fire weaponFire[k]`. The word a module writes in a field of kind `code` is the index of
+the entry in the code table plus 1, and 0 for none (section 8), so it is *k* + 1, and 0 for a weapon with no handler.
 
 **Not done.** `model` and `modelName` of a definition are not written, and the load reads no `.3do` file and
 makes no frame of a model: the models of weapons are presentation's (`docs/view.md`, "Loaded data": presentation
@@ -1730,38 +1728,40 @@ Questions the kit leaves open, which this spec does not answer:
 
 ## 8. Kit version
 
-Kit `interfaces-v204` and `reference-traces-v105`, the versions the gate judges against. Interface
-`weapons` 4.0, whose load slots `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` the module now
-exports (the entry lists them). The load recording is `console-features` (`tests/replay/loads.json`), and the
-module's other recordings start after the load.
+Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozgb/byte-tactics-moddable#1755
+(its pull request is #1760). These tags do not exist yet: the maintainer makes them when #1760 merges, and until
+then this spec relies on the text of #1760, which the tags will hold. The earlier tags do not serve: `interfaces-v204`
+has no manifest entry with the imports of a load and no encoding of a code word that a module writes. Interface
+`weapons` 4.0, whose load slots `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` the module exports (the
+entry lists them). The load recording is `console-features` (`tests/replay/loads.json`), and the module's other
+recordings start after the load. This pull request merges with the implementer's pull request, not alone.
 
-The gaps this spec works around:
+What #1760 settles, which this spec relies on:
 
-- the manifest entry lists `services.SimAlloc`, `SimAllocTagged` and `SimFree` but not `services.GameRand`,
-  `services.LoadAlloc`, `services.BuildDataPath` and the eight `files` imports of section 2, nor `files` among its
-  `majors`, and the entry's list is exact (ABI 9.1); `files.IsInArchive` is also a call that the ABI lists as not
-  allowed. All of these are tasks of ozgb/byte-tactics-moddable#1755;
-- how a replay judges the word a module writes in a field of kind `code` (`WeaponDef.fire`): section 4 defines the
-  word as the entry's number plus 1 and 0 for none, which no kit text confirms yet: ozgb/byte-tactics-moddable#1755
-  states one encoding for every module (this one, unless something fits the existing code tables better), and
-  this spec takes what it settles on. A replay of `console-features` shows it wrong
-  when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
-  replayer reads of the written word;
-- the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
-  names of the damage table's entries, which the replayer can name or read only inside a copy it registered (the
-  kit gives no way for a module to register a frame table it built: `docs/module-abi.md`, section 18.7, says the
-  layout of frame tables is not published beyond section 9.3's rows, which give the count, the 8-byte entries from
-  byte 40 and the loop flag, so a frame's own fields in section 4 are this spec's statement);
-- `docs/replay-format.md` does not say how the file lines of a load recording are compared with the files a module
-  reads: the module reads, besides the files of the recording's lines, the GAF `fx` and any other file a weapon
-  names, and the module's own `BuildDataPath` calls are not lines of the recording;
-- `docs/module-abi.md`, section 7.1, says the host copies each damage table entry's name into the load region, while
-  section 18.4 has a module that loads its own data allocate it with `LoadAlloc`; this spec follows 18.4 (the module
-  makes the copy, as section 3 says) and the recording's `w DamageTable#N.entries[i].name` lines, which show the
-  text, not the address;
-- `docs/files-gate.md` fixes what the TDF reading yields and not its grammar: the text of "The TDF text" in section 4
-  is the part of it that the weapon files need, drawn from the `formats` vectors, and a file outside it is outside the
-  contract;
+- the manifest entry lists `services.GameRand`, `services.LoadAlloc`, `services.BuildDataPath`, the five `files`
+  imports of section 2 and `files` among its `majors`, and does not list `files.IsInArchive`;
+- how a replay reads the word a module writes in a field of kind `code`: the index of the entry in the code table
+  plus 1, and 0 for none, which is what section 4 writes in `WeaponDef.fire`
+  (`docs/replay-format.md`, "A code field a module writes");
+- how a replay names a pointer into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`,
+  `GafLists.ptr`), by the load call that made it (`docs/replay-format.md`, "A pointer into a table a module built");
+- how the files of a load recording are compared with the files a module reads: the module's reads of a name that no
+  `load` line holds come from `--game-dir` (`docs/replay-format.md`, "A module's own load", "The imports of a
+  load"); the module's own `BuildDataPath` calls are not lines of the recording.
+
+What is not a gap but the contract's limit, or this spec's statement:
+
 - `LoadAlloc`'s allocations are not rows of any trace (`docs/module-abi.md`, section 18.4), so what the load keeps
   outside the block (section 3) is judged only through the pointers that name it, and a module that keeps less, or in
-  another order, is not found out.
+  another order, is not found out (the maintainer accepted this on ozgb/byte-tactics-moddable#1749);
+- `docs/files-gate.md` fixes what the TDF reading yields and not its grammar: the text of "The TDF text" in section 4
+  is the part of it that the weapon files need, drawn from the `formats` vectors, and a file outside it is outside the
+  contract (accepted on #1749, with no kit change);
+- the layout of a frame table beyond the rows of `docs/module-abi.md`, section 9.3 (the count, the 8-byte entries
+  from byte 40 and the loop flag) is not published (section 18.7), so a frame's own fields in section 4 are this
+  spec's statement.
+
+One kit text disagrees with another, and the maintainer has it corrected (a task on #1749): `docs/module-abi.md`,
+section 7.1, says the host copies each damage table entry's name into the load region, while section 18.4 has a
+module that loads its own data allocate it with `LoadAlloc`. This spec follows 18.4 (the module makes the copy, as
+section 3 says) and the recording's `w DamageTable#N.entries[i].name` lines, which show the text, not the address.
