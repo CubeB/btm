@@ -13,6 +13,11 @@ keeps for each player an index of the enemy units it sees, and records two snaps
 It also answers queries: the map cell under a position, which players hear a sound, whether a unit or a
 point is visible, and which seen enemies are near a position.
 
+At the match load it also builds the map. `LoadTntMap` reads the map file and the line of sight file and builds the
+map's cells with their heights and feature numbers, the height grid, the visibility mask, the eyeball table and
+the true line of sight tables; it publishes the wind limits and one placing of each feature the map holds, and calls
+the loading of the feature types the map names. `InitRadar` marks the radar picture as changed.
+
 ## 2. Interface
 
 ### Slots (`interfaces/los_radar.h`, version 5.1)
@@ -36,12 +41,15 @@ point is visible, and which seen enemies are near a position.
 | `RegionSize` | at match load, before `Init`, to size the region |
 | `Init` | once per match, before the first tick and before any event, with the region the engine allocated |
 | `Shutdown` | at match end; the engine frees the region it returns |
+| `LoadTntMap` | once, at the match load, as step 6 of the load (`docs/schedule.md`, "The load"), before any tick and before `RegionSize` |
+| `InitRadar` | once, at the match load, as step 17, after the map is loaded |
 
-`LoadTntMap`, `InitRadar`, `FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`, `LoadMappingData`
-and `SaveMappingData` are the entry's `engine` slots: the module does not export them, and the host calls the
-engine's native slot instead, with the module's state in the block as the native slot reads it (ABI section
-6, "Engine slots"). "The engine slots" in section 4 states what each reads of the module's state, so that the
-module's region is the one they read.
+`FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`, `LoadMappingData` and `SaveMappingData` are the
+entry's `engine` slots: the module does not export them, and the host calls the engine's native slot instead, with
+the module's state in the block as the native slot reads it (ABI section 6, "Engine slots"). "The engine slots" in
+section 4 states what each reads of the module's state, so that the module's region is the one they read.
+`LoadTntMap` and `InitRadar` are the module's load slots (ABI section 18.1): it exports them, and an entry that
+lists load-slot exports refuses a module without them.
 
 ### The manifest entry
 
@@ -49,24 +57,28 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 `signatures.los_radar`. The module must have that entry, which is:
 
 - `name` and `interface`: `los_radar`.
-- `majors`: `los_radar` 5, `network` 2, `map` 9, `services` 4.
+- `majors`: `los_radar` 5, `network` 2, `map` 9, `mission` 2, `features` 5, `files` 3, `services` 4.
 - `data_base` 425984 (0x68000) and `table_base` 272, within the window of `window` (32768) bytes and the
   table range of ABI sections 2.2 and 2.3.
 - `exports`, in this order: `Apply`, `GetMapCell`, `GetMapCellAtPosition`, `GetOriginCellAtPosition`,
   `ClampWorldPosToTerrain`, `IsUnitVisibleToPlayer`, `SoundHeardMask`, `UpdateUnitLineOfSight`,
-  `RecordRadarUnits`, `UpdateSensorRadarAndCloak`, `RecordRadarMapped`, `ExpireEyeballs`,
+  `RecordRadarUnits`, `UpdateSensorRadarAndCloak`, `RecordRadarMapped`, `ExpireEyeballs`, `LoadTntMap`, `InitRadar`,
   `GetVisibleEnemiesInRadius`, `HasReadyUnitInRange`, `IsPointVisible`, `GetSeenUnitsInRadius`,
   `CreateUnitIndex`, `FreeUnitIndex`, `RefreshUnitIndex`, `RegionSize`, `Init`, `Shutdown`.
-- `engine`: `LoadTntMap`, `InitRadar`, `FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`,
-  `LoadMappingData` and `SaveMappingData`, each with the entry's reason.
+- `engine`: `FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`, `LoadMappingData` and
+  `SaveMappingData`, each with the entry's reason.
+- `publishes`: kind 32 (`FEATURES_PLACE`, 48 bytes) and kind 68 (`WIND_METEORS_LIMITS`, 12 bytes), published with
+  `services.Emit` from the module's own outbox (section 4, "The events"), with rows of `data/routes.csv` that
+  give them the subscribers and modes of the `engine` rows. The kit at the merge of #1760 has no `publishes` for the entry: it
+  comes with the tag that carries ozgb/byte-tactics-moddable#1766 (section 5, "Gaps in the kit").
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase`, `g_game`
   for the `Game` fields of section 3, `g_simGlobals` for `SimGlobals.g_losTables` and
   `SimGlobals.g_losUnitIndex`, and `g_region`.
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`, and the
-  kit has no los_radar `.wasm` (ABI section 4.2). The gate judges a module of it without budgets (ABI
-  section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
-  largest fuel budget of ABI section 11.3.
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no los_radar `.wasm` (ABI section 4.2). The
+  entry gives `fuel_budget` 10123370 and `size_budget` 23800, both provisional. The gate judges a module of it
+  without budgets (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged, and it
+  runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.los_radar`):
 
 | Slot | Kinds |
@@ -78,7 +90,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `IsUnitVisibleToPlayer` | `[block, block] -> int` |
 | `SoundHeardMask` | `[linear] -> int` |
 | `UpdateUnitLineOfSight` | `[block] -> void` |
-| `RecordRadarUnits`, `UpdateSensorRadarAndCloak`, `RecordRadarMapped`, `ExpireEyeballs` | `[] -> void` |
+| `RecordRadarUnits`, `UpdateSensorRadarAndCloak`, `RecordRadarMapped`, `ExpireEyeballs`, `LoadTntMap`, `InitRadar` | `[] -> void` |
 | `GetVisibleEnemiesInRadius` | `[int, linear, int, int, linear, int] -> int` |
 | `HasReadyUnitInRange` | `[int, linear, int] -> int` |
 | `IsPointVisible` | `[block, linear] -> int` |
@@ -96,20 +108,50 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `network.BroadcastPlayerInfo` | `[] -> void` | after a share toggle (SHARE_MAPPING, SHARE_RADAR) |
 | `map.UnitsInRange` | `[linear, int, int, linear, int] -> int` | the units near a radar, sonar or jammer (`UpdateSensorRadarAndCloak`) |
 | `map.GetGroundHeight` | `[linear] -> int` | the terrain height (`ClampWorldPosToTerrain`) |
-| `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists |
+| `mission.GetNameSlot` | `[int] -> linear` | the name of the map file (`LoadTntMap`) |
+| `mission.GetMissionParams` | `[linear] -> void` | the mission's wind, gravity, tide, surface metal and lava (`LoadTntMap`) |
+| `features.LoadFeatureType` | `[linear] -> int` | loading each feature type the map file names (`LoadTntMap`) |
+| `files.LengthByName` | `[linear] -> int` | the size of the map file and of the line of sight file |
+| `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading each of them whole into a buffer of the load region |
+| `services.FatalError` | `[linear] -> void` | ending the game on a map file of an unknown version |
+| `services.BuildDataPath` | `[linear, linear, linear, linear] -> linear` | the path of the line of sight file, in the game's language |
+| `services.TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as the kit's signatures | listed and never called: the module reads the line of sight file's text itself (section 4, "The TDF text") |
+| `services.SimAlloc` | `[int] -> linear` | the unit index and the storage of its lists, and the map's height grid and line of sight tables |
+| `services.SimAllocTagged` | `[linear, int] -> linear` | the map's cells, visibility mask and eyeball table |
 | `services.SimFree` | `[linear] -> void` | the old storage of a list that grew, and the lists of a freed index |
+| `services.LoadAlloc` | `[int] -> linear` | the buffers the load reads the two files into (ABI 18.4) |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the events of section 2, "Events" |
 | `services.SimCaptureAlloc` | `[int, linear] -> linear` | the radar snapshots |
 | `services.GetGafFrame` | `[linear, int] -> linear` | the sight masks (section 3, "The sight masks") |
+| `services.Emit` | `[linear, int] -> void` | publishing the wind limits and the placing of each feature (`LoadTntMap`) |
 
+  The `TdfFile` and `TdfRecord` services have no line in a load recording and no run in the replayer, so a module's
+  call of one in a load slot is a fault of the replay (`docs/replay-format.md`, "Quiet services"); the module
+  reads the file's bytes itself, as the other load slots of the kit do. `services.BuildDataPath`, `files.*` and
+  `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
+
+- Four more imports, which the entry lists from the tag that carries ozgb/byte-tactics-moddable#1766 (the kit at the merge of #1760 does not):
+  `features.InitFeatureAnimPool` (one record argument, `linear`; no result), `features.PlaceMissionFeatures`,
+  `map.AllocateBuckets` and `features.StampFeatureMetal` (each `[] -> void`). They are slots of other subsystems that the
+  host answers by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4 states
+  where `LoadTntMap` calls each, and section 5, "Gaps in the kit", the state of the entry.
 - What each import gives, as the kit's headers say: `map.UnitsInRange`, given a position, a range, a skip, `ids` and a capacity,
   writes to `ids` (unsigned 16-bit unit slot numbers) up to `capacity` of the units within `range` of `pos`,
   after skipping the first `skip`, and returns how many it wrote (`interfaces/map.h`). `map.GetGroundHeight(pos)`
   returns the terrain height under `pos`, in whole world units; the recordings write its argument as
   `pos=(x,z)`, the two fields it reads. `services.SimCaptureAlloc(bytes, &offset)` returns zeroed bytes of
   the radar arena and writes their offset in the arena to `offset`, or returns null (0) when the arena is
-  full. `services.SimAlloc(size)` returns zeroed block bytes (a size the block cannot hold ends the game).
-  `services.GetGafFrame(table, i)` returns frame `i` of a frame table, or null outside it.
+  full. `services.SimAlloc(size)` returns zeroed block bytes (a size the block cannot hold ends the game; a size of
+  0 returns a new non-null address each time), and `services.SimAllocTagged(tag, size)` the same for a NUL-terminated
+  tag text that names the allocation. `services.SimFree(address)` frees one
+  such allocation and makes no line of the recording for a null address. `services.GetGafFrame(table, i)` returns
+  frame `i` of a frame table, or null outside it. `mission.GetMissionParams(out)` writes the 31 words of
+  `MissionParams` (`interfaces/mission.h`) to `out`. `mission.GetNameSlot(i)` returns the address of the name of
+  the mission's file number `i` (0 the campaign file, 1 the terrain file, 2 the briefing), a NUL-terminated text.
+  `features.LoadFeatureType(name)` loads the feature type of the name and returns its number (`interfaces/features.h`).
+  `files.LengthByName(name)` returns the size of the named file, or 0, and `files.ReadAt` reads *size* bytes from byte
+  *pos* of the named file into *buffer*, given in that order after the name, and returns *buffer*, or 0 (`interfaces/files.h`).
+  `services.Emit(payload, size)` publishes the event of `size` bytes at `payload`, whose first word is its kind.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
 - Hooks: every slot of the header says "Hooks: none".
@@ -149,12 +191,29 @@ All of these are in the caller's memory (`linear`), read or written in place, li
 - **A snapshot** returned by `services.SimCaptureAlloc`, which the module fills: the recordings write its
   bytes as `o snapshot#N x:...`.
 - **A frame** returned by `services.GetGafFrame` (section 3, "The sight masks").
+- **`MissionParams`** (`LoadTntMap`'s `mission.GetMissionParams`), 124 bytes: 31 words in the order of
+  `interfaces/mission.h`: `surfaceMetal`, `minWindSpeed`, `maxWindSpeed`, `gravity` (i32), `tidalStrength` (f32),
+  `lavaWorld`, `noSeaLevelTrigger`, `waterDoesDamage`, `waterDamage` (i32), `killMul`, `timeMul` (f32),
+  `startMetal[10]` and `startEnergy[10]` (f32). The recording writes it whole,
+  `= (3,100,3000,112,f32:0x00000000,0,0,0,0,f32:0x42480000,...)`. The module reads six: `surfaceMetal`, `minWindSpeed`,
+  `maxWindSpeed`, `gravity`, `tidalStrength` and `lavaWorld`, and gives the import a 124-byte buffer.
+- **A name** (`LoadTntMap`): the text `mission.GetNameSlot(1)` returns, which the module passes to the `files`
+  imports as it is, and each feature name of the map file, the text that `features.LoadFeatureType` is given (a
+  NUL-terminated text in the module's memory; the recording writes it as `"Tree1"`).
+- **The count record** of `features.InitFeatureAnimPool`: a record of one i32 in the module's memory, the number of
+  feature names of the map file; the recording writes it as `(7)`.
+- **A published event** (`services.Emit`): the payload is the event's record, 4-byte fields, as section 4, "The
+  events", gives it; the recording writes it as `(32,50,1,6,0,10,0,0,0,0,0,0) 48`, the words and then the size.
 
 ### Events
 
 - `SIM_EVENT_MESSAGE`: by SHARE_MAPPING (message text 2) and SHARE_RADAR (text 4) in a network game.
 - `SIM_EVENT_RADAR_UNITS`: by `RecordRadarUnits`, and so at the end of RECALCULATE.
 - `SIM_EVENT_RADAR_MAPPED`: by `RecordRadarMapped`, and so at the end of RECALCULATE.
+
+- `FEATURES_PLACE` (32, to features) and `WIND_METEORS_LIMITS` (68, to wind_meteors): published by `LoadTntMap`
+  with `services.Emit`, outside the tick, so each is delivered when `Emit` returns (`docs/schedule.md`, "Routes").
+  They are not sim events of `services.RecordSimEvent`.
 
 The arguments, flags, phases and the snapshot layouts are the kit's `docs/sim-events.md`; section 4 gives the
 values the module puts in them.
@@ -177,7 +236,7 @@ values the module puts in them.
   The unit of slot *k* is the `Unit` at `Game.units` + 280 *k* (`layout.json`: `Unit` is 280 bytes). The
   region is zero when `Init` gets it.
 - **`Game.eyes`**: the table of eyeballs, 20 `Eye` records of 36 bytes, the first `Game.count_14277` of them
-  in use (`docs/replay-format.md` compares only those). The engine allocates the table; the module writes its
+  in use (`docs/replay-format.md` compares only those). `LoadTntMap` allocates the table; the module writes its
   records and `Game.count_14277` (i32, 0 to 20). An `Eye`'s fields: `player` (`Ref` to the `Player` the eye
   belongs to), `screen` (a `Ref` to its own `screenPos`), `x` (i16, the sight distance), `flagA` (u8, the eye
   height), `flagB` (the eye's *frame*: `char` in `layout.json`, read and written as u8), `flagPtr` (a `Ref` to its own `flagB`), `pos` (`Vec3`), `expires`
@@ -188,7 +247,7 @@ values the module puts in them.
   (`docs/replay-format.md`, "Arrays", gives the length as (`width` >> 1) × (`height` >> 1), the same for even
   sides, which every recorded map has; the slots below count `Game.width` × `Game.height` / 4, and an odd side is not
   covered), one per cell of the half-size grid. Bit *p* of an entry is set when player
-  *p* has seen the cell. The engine allocates it.
+  *p* has seen the cell. `LoadTntMap` allocates it.
 - **`Player.explored`** of every player (`Ref<unsigned char>`, `Player.exploredSize` bytes, a grid of
   `exploredWidth` × `exploredHeight`): u8 sight counts, the number of sights of that player that cover the
   cell (or, with line of sight off, 1 where the map is explored). Counts wrap modulo 256.
@@ -209,6 +268,42 @@ values the module puts in them.
   each a block offset (`Ref`) into one block allocation of `Ref<Unit>` elements: the elements in use are
   *first* to *last*, the room *first* to *end*. A list with no storage has all three 0. The recordings write
   a list as `[length/capacity]` and its elements.
+
+### Written by the load
+
+`LoadTntMap` and `InitRadar` write these. The block starts zero when they run, but for the fields earlier steps wrote
+(the recording's `r` lines of `LoadTntMap`: every field it shows is 0, but `Game.mapFlags` 7).
+
+- **The map's size**: `Game.width`, `Game.height` (i32, cells), `Game.baseX`, `Game.baseY` (i32, world units: `width` ×
+  16 and `height` × 16), `Game.mapWidth`, `Game.mapHeight` (i32: `baseX` − 32 and `baseY` − 128), `Game.seaLevel` (u8),
+  `Game.gravity` (i32) and `Game.tidal` (f32).
+- **`Game.cells`** (`Ref<Cell>`): the allocation of `Game.width` × `Game.height` cells of 13 bytes, row by row (cell
+  (*x*, *y*) at index *y* `width` + *x*). The load writes these fields of a cell (`layout.json` `Cell`) and leaves
+  the others 0 (`unit`, `unit2`, which the units' placing writes, and `spot`, which features' placing writes):
+
+| Offset | Field | Type | The load writes |
+| --- | --- | --- | --- |
+| 4 | `height` | u8 | the file's height of the cell |
+| 5 | `high` | u8 | the highest `height` of the cell and the cells right of it and below it (section 4, `LoadTntMap`, item (b) of step 7) |
+| 6 | `low` | u8 | the lowest of the same |
+| 7 | `metal` | u8 | the metal of the cell: the mission's, else 0, or the file's (section 4) |
+| 8 | `feature` | u16 | 0xffff (none), then what features' placing leaves, then 0xfffd on the cells of the border that held 0xffff or 0xfffe |
+| 12 | `flags` | u8 | 0x50 |
+
+- **`Game.grid1`** (`Grid`, section 3, "Read"): `width`, `height`, `count` and `cells` as section 4, item (c) of step 7,
+  gives them.
+- **`Game.visibilityMask`**: a new allocation of `Game.width` × `Game.height` × 2 / 4 bytes (unsigned division), zero: the
+  table section 3, "Owned", describes.
+- **`Game.eyes`**: a new allocation of 720 bytes (20 `Eye` of 36 bytes), zero, and `Game.count_14277` 0.
+- **`Game.mapFlags`**: bit 3 cleared.
+- **`SimGlobals.g_losTables`**: the true line of sight tables, built in the block (section 4, "The line of sight tables").
+- **`Game.flags_142f1`**: bit 2 set, by `InitRadar`.
+
+The module also holds two buffers in the load region, obtained with `services.LoadAlloc` (ABI 18.4), the map file
+and the line of sight file, each as large as its file. It reads them only during the load, and the region never frees
+them. The tile and picture data of the map file (its tile map, tile set and radar picture) and the draw lists are
+not written by this contract: the recording holds no line for them, and no other recording reads them from this
+module.
 
 ### The sight masks
 
@@ -644,6 +739,192 @@ When `g_losUnitIndex` is 0, the three return 0 and write nothing (no recording r
 `RegionSize` returns `map.unitSlots` × 5. `Init` keeps the region and writes nothing in it (it is zero).
 `Shutdown` returns the region and forgets it.
 
+### `LoadTntMap()`
+
+Loads the map at the match load, outside the tick, once. It takes no argument and gives no result, and draws no number
+(no stream: the `rng.load` word of the call does not change). It never reads `Game.pendingSaveStore`, the handle of a
+saved game that is loading: it takes the branch of no saved game, and a core leaves the field 0 (`docs/schedule.md`,
+"The load"). What `features.PlaceMissionFeatures` and `features.StampFeatureMetal`
+do is features' (the module only calls them), and so is what a delivered `FEATURES_PLACE` does to a cell.
+
+The slot makes its calls in the order below; the order of the imports is what a recording judges, and the block
+writes are compared at the end of the call. A write that a call reads, though, has to be made before it: a delivered
+event is features' own reading of the block at that moment (Q14). Let *W* = the file's `width`, *H* its `height`
+and *N* = *W* × *H*.
+
+**1. The mission's figures and the file.** `mission.GetMissionParams(buffer)` (124 bytes, *P* below), then
+`mission.GetNameSlot(1)`, whose text is the map file's name (the recording gives `"Maps\\The Pass.TNT"`). The file is read
+whole: `files.LengthByName(name)` gives its size, then `files.ReadAt(name, buffer, 0, size)` reads it into a buffer of
+`services.LoadAlloc(size)`. The recording shows an `f` line for the file and no `i` line for these calls. A file of
+size 0 is outside the contract.
+
+**The map file.** Little-endian 32-bit words from byte 0 (the word at byte 4*k* is *k* below):
+
+| Word | Meaning |
+| --- | --- |
+| 0 | the version: 0x2000 or 0x1020 |
+| 1, 2 | the width and height, in cells |
+| 4 | the byte offset of the attributes, from the file's start |
+| 7 | the number of feature names, *F* |
+| 8 | the byte offset of the feature names |
+| 9 | the sea level (its low byte) |
+| 10, 11, 13 | for version 0x1020 only: the file's lowest wind, highest wind and gravity |
+
+The feature names are *F* records of 132 bytes, the name in the 128 bytes that start 4 bytes into the record (a
+NUL-terminated text, 127 bytes at most). The attributes are *N* records in cell order. Of a version 0x2000 record (4
+bytes) the module reads the byte 0 (*height*) and the u16 at byte 1 (*code*); of a version 0x1020 record (8
+bytes), the byte 0 (*height*), the byte 2 (*code*) and the byte 6 (*metal*). The other words and bytes (the tile map,
+tile set and radar picture offsets and counts) the module does not read. A version other than these two: the module calls
+`services.FatalError` with a text that names the version, which ends the load (the text is not judged and no
+recording reaches it).
+
+*V* = the version; *new* = *V* ≥ 0x2000.
+
+**2. The wind limits.** *min* = *P*.`minWindSpeed` when it is not negative and *new*, else the file's lowest wind
+(version 0x1020) or 100 (version 0x2000); *max* likewise with `maxWindSpeed` and the highest wind (version 0x1020) or
+2000 (0x2000). The module publishes `WIND_METEORS_LIMITS` with `services.Emit`: `WindMeteorsLimits`, 12 bytes: the kind
+68, *min*, *max* (the recording: 100 and 3000 are the bytes `44000000 64000000 b80b0000`). This is the first
+import of the slot after the two of step 1.
+
+**3. The map's scalars.** `Game.gravity` is the integer part, toward zero, of (*g* × 65536.0) × 0.0011111111111111111,
+computed with 64-bit floats (the recording: *g* 112 gives 8155), where *g* is *P*.`gravity` when it is not negative and *new*,
+else the file's gravity (word 13) when *V* is 0x1020 and it is not 0; when there is neither, `Game.gravity` is 0x1fdb
+(8155) with no formula. `Game.tidal` = *P*.`tidalStrength` when it is not negative (the float's bits as they
+are), else 0.5 (0x3f000000). `Game.seaLevel` = the low byte of word 9, `Game.width` = *W*, `Game.height` = *H*,
+`Game.baseX` = *W* × 16, `Game.baseY` = *H* × 16.
+
+**4. The cells.** `services.SimAllocTagged("PLOT MEMORY", 13 *N*)` gives `Game.cells`. *fill* = *P*.`surfaceMetal`
+when it is not negative and *new*, else 0. Every cell gets `feature` 0xffff and `metal` *fill*; `unit`, `unit2`, `high`, `low`
+and `spot` are 0.
+
+**5. The feature types.** `features.InitFeatureAnimPool(count)`, with the count record holding *F* (the first
+of the four calls that section 2 adds as imports), then `features.LoadFeatureType(name)` once for each of the *F*
+names, in the file's order, whether or not a name repeats an earlier one (`interfaces/features.h`). Their results are
+not used (Q13).
+
+**6. The attributes and the placing of features.** Each cell, in order, gets `height` = *height* of its record
+and `flags` 0x50.
+
+- Version 0x2000: a cell whose *code* is 0xfffc has `FEATURES_PLACE` published for it at once, when its own fields
+  are written, the cells before it holding theirs and the ones after it not yet (Q15). Then, once all the cells hold
+  their fields, for each cell in order whose *code* is below 0xfffb (a code of 0xfffb to 0xffff other than 0xfffc
+  publishes nothing): `FEATURES_PLACE` for it. Then the call `features.PlaceMissionFeatures()`.
+- Version 0x1020: `metal` is the record's *metal* (not *fill*). Then, for each cell in order whose *code* is below 0xfc,
+  `FEATURES_PLACE`. No `features.PlaceMissionFeatures` call follows.
+
+`FEATURES_PLACE` is `FeaturesPlace` (48 bytes): `kind` 32, `x` the cell's column, `z` its row, `feature` the *code*
+(Q13), `flags` 0, `owner` 10 and 0 in `pos` and `rot`. Each event is published by `services.Emit`, which delivers it before
+it returns: features places the feature in the cells, as the block holds them at that moment (the module wrote
+`Game.width`, `Game.height`, `Game.cells` and every cell's `height`, `flags` and `metal` by then, and not `low` or
+`high`; Q14). The recording's first event is `(32,50,1,6,0,10,0,0,0,0,0,0)`: the cell at column 50, row 1, feature 6.
+
+**7. The rest of the map.** What follows is written after the features are placed. The order among its writes is not
+judged, but for what each reads: the height ranges (b) are written before `map.AllocateBuckets()` and before the lava
+clearing of (d), which read the `high` of every cell and the `low` of every cell; the height grid reads the cell heights;
+the border reads `Game.mapHeight` and the cells' `feature`. Only its imports are ordered, as the list after (f) gives them.
+
+(a) *The line of sight tables.* As "The line of sight tables" below; its imports are its allocations and frees.
+
+(b) *The height ranges.* For each row *y* from 0 to *H* − 2 and column *x* from 0 to *W* − 2, `high` of the cell
+(*x*, *y*) is the highest `height` of the cells (*x*, *y*), (*x* + 1, *y*), (*x*, *y* + 1) and (*x* + 1, *y* + 1),
+and `low` the lowest. The last column and the last row keep `low` and `high` 0 (Q6 is the same bound for CELL_HEIGHTS).
+
+(c) *The height grid.* `map.AllocateBuckets()` (the third of the four calls that section 2 adds as imports; it reads
+the `high` of the cells, `Game.width`, `Game.height`, `Game.baseX`, `Game.baseY`, `Game.seaLevel` and the cell table), then `Game.grid1.width` = *W* / 2, `Game.grid1.height` = *H* / 2 (integer divisions),
+`Game.grid1.count` = (the grid's `width` × `height` + 7) rounded down to a multiple of 8 (112 × 51 = 5712 for the recorded map, already a multiple of 8, so there is no padding cell), and `Game.grid1.cells` = the
+allocation `services.SimAlloc(2 count)`. An old `Game.grid1.cells` is null at the load and nothing is freed. Each cell of the grid
+(`layout.json` `FogCell`) is two bytes, and the grid starts as byte 0 = 0 and byte 1 = 0xff in every cell, the padding
+cells beyond `width` × `height` included. Then for each column *x* of the map from 0 to *W* − 1: *a* = (*x* − 1) >> 1 and *b* = *x* >> 1 (arithmetic shifts),
+*acc* = 0, no grid cell is remembered (the two remembered grid cells are *p1* and *p2* below), and for each row *y* from 0 to *H* − 1, with *c* = the `height` of the cell (*x*, *y*),
+*v* = *acc* − (*c* >> 1) and *block* = *v* >> 5 (arithmetic):
+
+- when *block* ≥ 0: *q* = ((*block* × 32 + 31) × *c*) / (*v* + 31), a signed division truncating toward zero; each
+  remembered cell takes *q* (below); then the remembered cells are reset: *p1* = the grid cell (*a*, *block*) when
+  0 ≤ *a* < `Game.grid1.width` and *block* < `Game.grid1.height`, and the cell takes *q*, else none; *p2* = the cell
+  (*b*, *block*) when *a* ≠ *b* and 0 ≤ *b* < `width` and *block* < `height`, and the cell takes *q*, else none;
+- always: each remembered cell takes *c*;
+- then *acc* += 16.
+
+"A cell takes *v*": byte 0 = the larger of byte 0 and *v*, byte 1 = the smaller of byte 1 and *v*. Then each grid cell *k*
+from 0 to `count` − 1, with *u* = byte 0 and *l* = byte 1: *u'* = (2*u* + *l*) / 3 and *l'* = (*u* + 2*l*) / 3, unsigned
+divisions, each raised to `Game.seaLevel` when it is at or below it; the cell becomes (*u'*, *l'*). (Q17: a cell no column reaches ends as 0x55, 0xaa.)
+
+(d) *The border.* `Game.mapWidth` = `baseX` − 32, `Game.mapHeight` = `baseY` − 128. The clearing of a cell
+changes its `feature` from 0xffff or 0xfffe to 0xfffd and leaves any other value (a number of a feature type, 0xfffc, 0xfffd).
+It is made on the cells whose columns are *W* − 2 and *W* − 1, of every row; then, for each column *x*, on the cell
+(*x*, *y*) for *y* = 0, 1, ... while 16 *y* − (`height` of (*x*, *y*) >> 1) is negative; then, for each column *x*, with *y*
+from *H* − 1 down while 16 *y* − (`height` of (*x*, *y*) >> 1) is above `Game.mapHeight`, on the cell (*x*, *y* − 1). A run that leaves the
+map is outside the contract. Then `mission.GetMissionParams(buffer)` is called again, and when *P*.`lavaWorld` is not
+0 every cell of the table, in order, whose `low` is at or below `Game.seaLevel` is cleared in the same way.
+
+(e) *The mask.* `services.SimAllocTagged("MAPPED MEMORY", size)`, with *size* = (*N* × 2) / 4, gives
+`Game.visibilityMask` (zero). Then `features.StampFeatureMetal()` (the fourth call that section 2 adds as imports).
+
+(f) *The eyes and the flag.* `Game.count_14277` = 0 and `services.SimAllocTagged("EYEBALL MEMORY", 720)` gives `Game.eyes`.
+`Game.mapFlags` bit 3 is cleared; that is no import, and its order is not judged (the recording reads 7 and the call writes
+no line for the field: bit 3 was clear).
+
+The recording's imports are, in order: the two of step 1; the publish of the wind limits; `PLOT MEMORY`;
+`InitFeatureAnimPool` and one `LoadFeatureType` for each name; one `Emit` for each feature event; `PlaceMissionFeatures`;
+the allocations of the tables; `AllocateBuckets`; the allocation of the grid; `GetMissionParams`; `MAPPED MEMORY`;
+`StampFeatureMetal`; `EYEBALL MEMORY`.
+
+**The line of sight tables.** The tables come from the file `gamedata\los.TDF`. The path is made by
+`services.BuildDataPath(buffer, "gamedata", "los", "TDF")` with a 256-byte buffer, which returns the buffer holding the path the
+file is read at: in the directory of the game's language (`gamedata-<language>`) when that has the file, else
+`gamedata` (the recording's file lines: `gamedata-english\los.TDF` of size 0, then `gamedata\los.TDF`). The module reads that file
+whole, with `files.LengthByName` and `files.ReadAt` (a size of 0 leaves the tables empty: no allocation, nothing
+written), into a `services.LoadAlloc` buffer, and reads its text as "The TDF text" below says.
+
+*T* is the integer reading of the field `numtables` (default 0) of the first root section `TABLEINFO`, as a signed 16-bit
+number. When there is no such section, or *T* ≤ 0, `SimGlobals.g_losTables` stays empty and the module allocates nothing
+(a negative *T* is outside the contract). Else, the tables, in order, are as follows.
+
+- **The list.** `services.SimAlloc(16 *T*)` and then, for each table in order, `services.SimAlloc(0)`. `SimGlobals.g_losTables`
+  becomes a list (section 3, "Read") of *T* tables, whose storage is that first allocation; each table's own storage
+  (of no lines) is its `SimAlloc(0)`.
+- **A table** *t* (0-based) takes the root section `TABLE`*t*+1 (decimal, case ignored), when there is one; else it keeps no lines and nothing is called.
+  *nl* is the reading of its field `numlines` (default 0) as a signed 16-bit number. When *nl* ≤ 0 the table keeps no lines (a
+  negative *nl* is outside the contract). Else the table gets 4 *nl* lines: `services.SimAlloc(64 *nl*)`, then
+  4 *nl* times `services.SimAlloc(0)` (each line's storage of no steps), then `services.SimFree` of the table's own
+  storage, the `SimAlloc(0)` the list gave it. Then the lines, for each *i* = 0 to *nl* − 1 in turn, each *mode* = 0 to 3 in turn
+  (so the order is the modes of line 1, then of line 2, ...), the line with index *mode* × *nl* + *i* is *loaded*.
+- **A line** with index *j* = *mode* × *nl* + *i* is loaded from the field `line`*i*+1 (decimal), its text, cut to its first 511 bytes
+  (read as the lookup of "The TDF text" gives it, with the default empty). The tokens of the text are split at runs of commas and
+  spaces; the first, as an integer, is *n*, the number of steps (taken as a signed 16-bit number); a field that is missing, or a text with no
+  token, or an *n* of 0, leaves the line without steps and calls nothing. Else (*n* > 0) the line gets *n* steps:
+  `services.SimAlloc(4 *n*)` and then `services.SimFree` of the line's storage, the `SimAlloc(0)` the table gave it. Then
+  the next 2 *n* tokens, as integers, are the pairs (*p*, *q*) of the steps in order, and step *k* is a `LosStep`
+  (`a`, `b`, each the low 16 bits of the number):
+  mode 0: `a` = *p*, `b` = −*q*; mode 1: `a` = *q*, `b` = *p*; mode 2: `a` = −*p*, `b` = *q*; mode 3: `a` = −*q*, `b` = −*p*.
+  A text with fewer than 2 *n* + 1 tokens is outside the contract.
+
+Every list is written with its three words *first*, *last* and *end* (section 3, "A list"): *first* is the block offset
+of its storage, *last* = *first* plus 16 (a list of tables or lines) or 4 (a list of steps) bytes for each element, and *end* = *last*; the
+recording writes the list as `[length/capacity]`, equal for the two. A list with no element keeps the storage of its `SimAlloc(0)`.
+Every allocation is zero, and the module writes every step. The recording's example: table 1 has `numlines` 2, so the list's
+`SimAlloc(144)` (9 tables) and 9 `SimAlloc(0)` come first, then `SimAlloc(128)`, 8 `SimAlloc(0)` and the `SimFree` of the table's own
+`SimAlloc(0)` (`alloc#3` of the call); then each `line` field with one step gives `SimAlloc(4)` and a `SimFree`.
+
+**The TDF text.** `docs/files-gate.md`, "The TDF reading", says what the reading of a TDF file yields, and
+`specs/files.md` ("The parsers") how the files service reads one; the module reads its own copy of the text, so
+what it needs of the grammar is this. A comment (`//` to the end of the line, and `/*` to the next `*/`) reads as blanks, wherever it stands.
+A blank is a space, a tab, a carriage return or a line feed. A section is `[`, its name, `]`, `{`, its fields, `}` (the name is the text between `[` and `]`
+without its leading and trailing blanks); a field is its key, `=`, its value and `;`, the key the text up to the first `=` and the value
+the text after it to the next `;`, each without leading and trailing blanks. Sections are the root's, in the file's order; the lookup of a section by
+name takes the first section of that name, compared without regard to case. A lookup of a field by name, without regard to case,
+takes the *last* field of that name in the file (the reading keeps equal names sorted last first). An integer reading is a C `atoi`: leading
+blanks, an optional sign, and digits up to the first other character (0 when there is none). Text that does not follow this is outside
+the contract.
+
+### `InitRadar()`
+
+Marks the radar picture as changed, at the match load, once. `Game.flags_142f1` (u16) becomes its value with bit 0
+cleared and bit 2 set; the recording reads 0 and writes 4. It makes no import and writes no other field of the
+block that a recording judges. The radar picture and the two surfaces it is drawn on, the rectangle of the map the
+view shows and the radar's blink counter belong to presentation (`docs/view.md`): the module is not given
+them, and no line of the recording holds them.
+
 ### The engine slots
 
 The native slots run on the module's state, through the region and the block:
@@ -654,8 +935,9 @@ The native slots run on the module's state, through the region and the block:
   `losRadarIndex[i]` (record 24) for each live entry. It writes nothing.
 - **`LoadMappingData`** and **`SaveMappingData`** read and write the `Game.width` × `Game.height` × 2 / 4 bytes
   of `Game.visibilityMask` in a saved game.
-- **`LoadTntMap`**, **`InitRadar`**, **`FreeRadar`**, **`FreeMapResources`** load and free the map, the height
-  grid, the visibility mask, the eye table and the radar picture, outside the tick. None touches the region.
+- **`FreeRadar`**, **`FreeMapResources`** free the map, the height grid, the visibility mask, the eye table and the
+  radar picture at match end, outside the tick: they read what `LoadTntMap` built, at the block's addresses. None
+  touches the region.
 
 ## 5. Exactness
 
@@ -671,15 +953,39 @@ The native slots run on the module's state, through the region and the block:
 - **The squares** of the radius queries and of the sensors are 32-bit; the distance is the 64-bit form of
   section 4.
 - **`Unit.buildLeft`** is compared with 0.0 as a 32-bit float (−0.0 equals it).
-- No random draws.
+- **The gravity** is computed with 64-bit floats: the product of the gravity and 65536.0, times the double nearest to
+  0.0011111111111111111, truncated toward zero to 32 bits.
+- No random draws: neither load slot touches a stream, and the `rng.load` word of the call does not change.
 
 **Edges.**
 - `ClampWorldPosToTerrain` divides by *s*2 − *s*1, which is 0 only when *y* = *s*1 = *s*2; no recording
   reaches it, and the case is outside the contract.
 - A circle mask index or a cached *frame* at or above *M* has no mask (`GetGafFrame` gives null); no recording
   reaches it, and the module then adds and takes off nothing.
+- `LoadTntMap`'s refusals. A map file of a version other than 0x2000 and 0x1020: `services.FatalError` (no recording
+  reaches it). Outside the contract: a map file or a line of sight file whose
+  text or size does not follow section 4 (a file of size 0 for the map, a map smaller than its header says, a negative
+  `numtables`, `numlines` or step count, fewer tokens than a line's count says, a text that is not a TDF text), a cleared
+  run of rows that leaves the map, and a map narrower than 2 cells or a width or height that is not even (the
+  recording's map is 224 × 102; `RegionSize` and the grid's size divisions are those of section 4).
 
 **Gaps in the kit.**
+- **Four calls of `LoadTntMap` have no import yet.** The recording of `LoadTntMap` holds `features.InitFeatureAnimPool`,
+  `features.PlaceMissionFeatures`, `map.AllocateBuckets` and `features.StampFeatureMetal` as imports of the module, at
+  the places of section 4, and the kit at the merge of #1760 does not list them (ABI 9.1: a module imports exactly what
+  its entry lists). ozgb/byte-tactics-moddable#1766 makes them imports of the entry, each answered by running that
+  subsystem's slot at its place; until its tag exists a module cannot make the four calls, and one that does not leaves
+  four lines of the recording unmatched. The record `features.InitFeatureAnimPool` takes, one i32, has no layout in
+  `layout.json` (the recording's `TntInfo` is one `featureCount`).
+- **No `publishes` yet.** The entry at the merge of #1760 has no `publishes`, and `data/routes.csv` has `FEATURES_PLACE` and
+  `WIND_METEORS_LIMITS` from the `engine` outbox and none from `los_radar`; `services.Emit` of either kind from the
+  module is refused until both exist. ozgb/byte-tactics-moddable#1766 adds `publishes` 32 and 68 and the routes, and the
+  replayer then judges a recorded load publish (the wind limits are recorded as the scheduler's publish line
+  `0 x:4400000064000000b80b0000 12`, each placing as `services.Emit (32,...) 48`) against the module's `Emit` of the
+  same kind and bytes.
+- **The map file's format is not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF, GAF,
+  COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
+  tile set, the radar picture) are outside this spec.
 - The kit's los_radar entry is blocked, so it has no budgets, and the kit has no los_radar `.wasm`; the
   module's fuel and size are judged once the entry has budgets (section 2).
 - The sight masks come from an import, not the block (section 3).
@@ -707,6 +1013,29 @@ The native slots run on the module's state, through the region and the block:
   it; its hearing test then uses arithmetic shifts.
 - **Q11.** Jamming acts on every unit in range, the jammer's own and its allies' included.
 - **Q12.** `RecordRadarUnits` walks the unit table from slot 0; every other pass starts at slot 1.
+- **Q13.** A `FEATURES_PLACE` carries the number the map file holds for the cell, not the number
+  `features.LoadFeatureType` returned for the name: the recording's results are 0 to 6, the file's own indexes, and the
+  module never uses them.
+- **Q14.** The events are delivered while the slot runs, so features reads the block as it stands when `Emit`
+  returns: the cells hold their `height`, `flags` and `metal` and 0xffff in `feature`; `high` and `low` of the cells,
+  `Game.mapWidth`, `Game.mapHeight`, `Game.grid1`, `Game.visibilityMask` and `Game.eyes` are still unwritten (0), and no tables
+  are built. A module that wrote them earlier makes features see them. A delivered `FEATURES_PLACE` reads the cells
+  by their index in the block, with `Game.width` and `Game.height`; `features.PlaceMissionFeatures` asks this module's
+  `GetMapCell`, which answers from `Game.width`, `Game.height` and `Game.cells` at that call, when `high`, `low` and
+  `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
+  is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
+  have none: every cell ends with `flags` 0x50).
+- **Q15.** A version 0x2000 cell whose code is 0xfffc is published during the pass that writes the cells, one cell at
+  a time; the codes below 0xfffb are published in a second pass, after every cell holds its fields. No recording
+  reaches the 0xfffc pass (the recorded map has no such code); the contract is that its events come before
+  the second pass's, and no recording checks it.
+- **Q16.** A map of version 0x1020 takes the file's wind limits, gravity and metal and ignores the mission's
+  `minWindSpeed`, `maxWindSpeed`, `gravity` and `surfaceMetal`; the tide is the mission's in both versions.
+- **Q17.** A cell of the height grid that no column of the map reaches (179 of the recorded map's 5712: one each in rows 1 to
+  4 of the grid, two in row 39 and 173 in rows 46 to 50) keeps byte 0 = 0 and byte 1 = 0xff through the passes, and the final pass turns that into
+  0x55 and 0xaa (each raised to the sea level).
+- **Q18.** The border clearing changes only a `feature` of 0xffff or 0xfffe: the cell of a feature's own number, a
+  cell that holds 0xfffc or 0xfffd already, keeps it.
 
 ## 7. Examples
 
@@ -768,9 +1097,48 @@ The native slots run on the module's state, through the region and the block:
   so 0x100. Pass 3: `Unit#252`'s `sonardistancejam` 650: `UnitsInRange (41943040,65536,19660800) 42598400`, ids 1
   and 252, each loses 0x200 and gains 0x400. Ends: `Unit#1.flags 0x90e00521`, `Unit#252.flags 0x10240521`.
 
+- `tests/replay/los_radar/ui-share-chat.txt`, `LoadTntMap` (the load recording, `tests/replay/loads.json`), the map
+  `Maps\\The Pass.TNT` (version 0x2000, size 2597268): *W* 224, *H* 102, *N* 22848, the mission's `surfaceMetal` 3,
+  `minWindSpeed` 100, `maxWindSpeed` 3000, `gravity` 112, `tidalStrength` 0.0 and `lavaWorld` 0, and the file's sea level
+  byte 0. The writes: `Game.width` 224, `Game.height` 102, `Game.baseX` 3584 (224 × 16), `Game.baseY` 1632,
+  `Game.mapWidth` 3552, `Game.mapHeight` 1504, `Game.gravity` 8155 (112 × 65536.0 × 0.0011111111111111111 = 8155.59...), `Game.tidal`
+  `f32:0x00000000`, no line for `Game.seaLevel` (0).
+- The imports of the same call, 1461 in all: `GetMissionParams`, `GetNameSlot 1`, the wind limits `(68,100,3000)`
+  (the recording's scheduler publish line), `SimAllocTagged "PLOT MEMORY" 297024` (22848 × 13), `InitFeatureAnimPool (7)`, seven
+  `LoadFeatureType` (`"RockMetal3"` 0, `"Tree1"` 1, `"Tree2"`, `"Tree3"`, `"Tree4"`, `"Tree6"` 5, `"Tree5"` 6), 550 `Emit` (32, ...),
+  `PlaceMissionFeatures`, 892 `SimAlloc` and `SimFree` of the tables, `AllocateBuckets`, `SimAlloc 11424`, `GetMissionParams`,
+  `SimAllocTagged "MAPPED MEMORY" 11424` (22848 × 2 / 4), `StampFeatureMetal`, `SimAllocTagged "EYEBALL MEMORY" 720`.
+  Of the 22848 cell records, 22298 hold the code 0xffff and 550 a feature (counts by number 0 to 6: 4, 35, 27, 29, 179,
+  128, 148), so 550 events: the first is the cell (50, 1), index 274, number 6; no code from 0xfffb to 0xfffe occurs in
+  this map.
+- Cells of the same call: cell 0 (column 0, row 0): `height` 1, `high` 1, `low` 1, `metal` 3, `flags` 80 (0x50), `feature` 65535. Cell 274 (column 50, row 1): `height` 1, `high` 2, `low` 1 (the cells (51, 1), (50, 2) and (51, 2) hold 2, 1 and 1) and
+  `feature` 6. Cell 11300 (column 100, row 50): `height` 199, `high` 203, `low`
+  176. The last column and row: cell 22847 (223, 101) has `height` 1 and no `high` or `low`; column 222 and 223 of every row, so
+  22847 too, ends with `feature` 65533 (0xfffd): `w Cell#22847.feature 65533`. The clearing reaches 2003 cells (the two right columns 204, the top rows 737 and the bottom rows 1076, which overlap); 6 of
+  them hold a feature's number (cells 21863, 21883, 22100, 22111, 22239 and 22244) and keep it (Q18), so 1997 cells end at 0xfffd.
+- The tables of the same call, from `gamedata\los.TDF` (7888 bytes; the recording's file lines show `gamedata-english\los.TDF` with size 0
+  first): `numtables` 9, so `SimAlloc 144` and nine `SimAlloc 0` (`alloc#2` to `alloc#11`); table 1 has `numlines` 2 and its
+  fields `line1= 1, 0, 1;` and `line2= 1, 1, 1;`: `SimAlloc 128` (`alloc#12`), eight `SimAlloc 0` (`#13` to `#20`), `SimFree alloc#3`;
+  then the lines in the order of the indexes 0, 2, 4, 6 (line 1 in modes 0 to 3) and 1, 3, 5, 7 (line 2): index 0 is line 1
+  in mode 0, so with *n* 1, *p* 0, *q* 1 it has `SimAlloc 4` (`alloc#21`) and `SimFree alloc#13`, and the step (`a` 0, `b` −1): `w
+  SimGlobals.g_losTables[0].lines[0].steps[0].b 65535`. Line index 2 is line 1 in mode 1 (index 1 × 2 + 0): `a` = *q* 1,
+  `b` = *p* 0, the recording's `lines[2].steps[0].a 1` and `.b 0`. All nine tables hold 1600 steps and the call makes 595 allocations and
+  297 frees for them.
+- The height grid of the same call: `grid1.width` 112, `height` 51, `count` 5712 (a multiple of 8), `SimAlloc 11424`. Grid cell
+  (25, 0) is fed by the map's columns 50 (*b* = 25), 51 (*a* = 25) and 52 (*a* = 25): with the cell heights of the recorded map the
+  folds leave the largest value 32 (column 52, row 1: *c* 32, *acc* 16, *v* 16 − 16 = 0, *block* 0, *q* = (31 × 32) / 31 =
+  32) and the smallest 0 (column 50, row 1: *q* = 0); with the sea level 0 the cell is (*u'*, *l'*) = ((2 × 32 + 0) / 3, (32 + 0) / 3) =
+  (21, 10) = `150a`: the recording's bytes 50 and 51 of `Game.grid1.cells`. The cells that no column reaches end as `55aa`.
+- `ui-share-chat.txt`, `InitRadar`: `r Game.flags_142f1 0` and `w Game.flags_142f1 4`: the flags with bit 0 cleared and bit 2 set.
+
 **Not covered by any recording**: the slots `GetOriginCellAtPosition`, `IsUnitVisibleToPlayer` (it is reached
 through `RefreshUnitIndex`), `HasReadyUnitInRange` (reached through pass 4 of the sensors), `IsPointVisible`,
-`GetSeenUnitsInRadius`, `FreeUnitIndex` and `Shutdown`; the circle type's move (only its place, with mask 4, is
+`GetSeenUnitsInRadius`, `FreeUnitIndex` and `Shutdown`; of the load slots, a map file of version 0x1020 (its 8-byte records, its wind limits,
+gravity and metal, no call of `PlaceMissionFeatures`), a mission with a negative `surfaceMetal`, `minWindSpeed`,
+`maxWindSpeed`, `gravity` or `tidalStrength`, a `lavaWorld` other than 0, a cell code of 0xfffb to 0xfffe,
+a `numtables` of 0 or a missing `gamedata\los.TDF`, a table without `numlines` or a line without a field, a line of a count 0,
+the language directory holding the line of sight file, `InitRadar` entering with bit 0 or other bits set, and a
+map of another size than 224 × 102; the circle type's move (only its place, with mask 4, is
 recorded); `Game.seaLevel` above 0; the cloak pass (pass 4) setting `workTime`, the radar-jam branch of pass 3, and
 the allied-share and watch-mode branches of pass 1; interceptor weapon records and nuclear projectiles in the
 snapshot; `hasSpecial` = 1 and the `known` fallback; the `Apply` kinds CELL_HEIGHTS, SHARE_MAPPING,
@@ -787,5 +1155,18 @@ of `ExpireEyeballs`, whose moved eyes the recordings never compare (only the nex
 
 ## 8. Kit version
 
-Kit `interfaces-v74` and `reference-traces-v58`, the versions the gate judges against. Interface `los_radar`
-5.1.
+Kit: the first `interfaces-v*` tag that carries ozgb/byte-tactics-moddable#1766, with the `reference-traces-v*` tag
+paired with it, is the pin of this module. That tag does not exist yet: #1766 adds to the los_radar entry the four
+imports and the `publishes` of section 2 and the routes of the two kinds. It also carries #1755 (the manifest
+entries of the imports of a load, the load-slot exports and the code-word encoding; its pull request #1760 is merged),
+whose first tags are `interfaces-v205` (not made yet when this was written) and `reference-traces-v106` (made). Until
+the #1766 tag exists, this spec is written against the text of #1760 at its merge commit and the manifest changes
+of section 2 that #1766 makes, and the pin moves to the tag when it lands. At `interfaces-v204` the los_radar entry
+has no `LoadTntMap` or `InitRadar` among its exports and no imports of a load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
+(`tests/replay/loads.json`), and the module's other recordings start after the load.
+
+What this spec leaves for the kit, beyond the gaps of section 5: the four imports, the `publishes` table and routes (both
+#1766), and the TNT format in `specs/files.md`. One kit text disagrees with another: `docs/module-abi.md`, section 7.1, says the host copies
+a name into the load region, and section 18.4 has a module allocate what it loads with `LoadAlloc`. This spec follows 18.4:
+the module's two file buffers are its own `LoadAlloc` allocations and no name is copied (a feature name is passed to
+`features.LoadFeatureType` from the map file's buffer, and the recording shows the text).
