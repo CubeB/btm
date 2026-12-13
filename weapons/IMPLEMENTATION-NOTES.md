@@ -5,7 +5,7 @@
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
 `tools/wasm_fuel.py` meters the result (rule v1). All twelve slots of the manifest entry are implemented from the
 spec (nine tick slots, three load slots); the rest are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,740 bytes (after `wasm-tools strip -a` in build.sh).
+pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,758 bytes (after `wasm-tools strip -a` in build.sh).
 The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
 mantissa steps and double-double arctangent).
 
@@ -303,3 +303,13 @@ Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
 - 8 fixed: sizes and slot count above.
 - Verdict: req1 `equal`, all 10 recordings (scenarios, digests, budgets, views `not_judged`).
 - build.sh: exit status 0, last line `metered ...: 93233 -> 93088 bytes`; module.wasm 87,740 bytes.
+
+## Load review round 2: answers
+- 1 fixed: a section deeper than 12 levels is now skipped with the field grammar (`read_head`/`read_field`) and a depth counter in `parse_body`, no recursion, so `}` or `{` inside a value or name no longer ends the skip.
+- 2 fixed (mostly): `fix` writes only at slots inside the GAF's own copy (`copy..copy+size`); a bad slot yields the copy's base. Residual: the `lw8(seq + 2, 0)` that resets a sequence's counter is still bounded only by the load region (the size budget has 42 bytes left); malformed GAFs are outside the contract (files-gate).
+- 3 fixed: the GAF cache key is the name's stem (text up to the last `.`, at most 255 bytes), as the path is built, so `fx` and `fx.gaf` share one copy. Past 512 distinct names a GAF is not cached and reloads on each use (the cache is 6 KB; far above any recording, which uses one name).
+- 4 corrected: the real figure. `LoadWeaponTypes` allocates 2x32,768 (pools) + 17,340 (sounds) + 6,144 (GAF cache) + 512 + 124 = 89,656 bytes before any file, plus every TDF and GAF buffer (kept) and `InitExplosions`' frame pictures. Per match that is about 90 KB plus the files (the recorded game directory's files are a few tens of KB), of 64 MiB, and the host never resets the region (ABI 18.4). The pools are allocated per call, not once, because the module has no persistent allocation of its own except via `LoadAlloc`, which cannot be freed or reused; sizing them to the file would need a pre-scan the size budget does not allow. Accepted.
+- 5 answered: the denormal branch is checked natively against the kit's `double_text` vectors (/data/runtime); a committed test is not possible in this `no_std` wasm-only crate without size cost. Not changed.
+- 6 fixed in part: `trim` lost its base argument; `pool_insert` and `find` share one `lower` search. `eq_ci` stays (it is `cmp_ci` over slices; `cmp_i` in lib.rs works on addresses and does not fit).
+- Sizes: module 87,758 bytes of 87,800.
+- Verdict: req1 `equal` on all 10 recordings (module 87,758 bytes, sha256 421a7f46...0ce181). build.sh: exit status 0, last line `metered /tmp/tmp.jcMAIG/raw.wasm: 93278 -> 93148 bytes`.

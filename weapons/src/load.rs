@@ -128,6 +128,17 @@ fn cmp_ci(a: &[u8], b: &[u8]) -> i32 {
 fn eq_ci(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && cmp_ci(a, b) == 0
 }
+/// The name's text up to its last `.` (all of it without one), at most 255 bytes.
+fn stem(name: &[u8]) -> &[u8] {
+    let mut k = name.len();
+    while k > 0 {
+        if name[k - 1] == b'.' {
+            return cut(&name[..k - 1], 255);
+        }
+        k -= 1;
+    }
+    cut(name, 255)
+}
 fn cut(s: &[u8], n: usize) -> &[u8] {
     if s.len() > n {
         &s[..n]
@@ -218,14 +229,9 @@ fn pvalue(w: usize, i: u32) -> &'static [u8] {
     sl(ru32(e + 8), ru32(e + 12))
 }
 
-/// A field enters the kept list of pool `w`: sorted by name without regard to case, before the first field not
-/// below it; a field of the same name, case included, takes the new value.
-fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
-    let n = cx().pn[w];
-    if n >= POOL_CAP {
-        return;
-    }
-    let (mut lo, mut hi) = (0, n);
+/// The first index of pool `w` whose name is not below `key`.
+fn lower(w: usize, key: &[u8]) -> u32 {
+    let (mut lo, mut hi) = (0, cx().pn[w]);
     while lo < hi {
         let mid = (lo + hi) / 2;
         if cmp_ci(pname(w, mid), key) < 0 {
@@ -234,6 +240,17 @@ fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
             hi = mid;
         }
     }
+    lo
+}
+
+/// A field enters the kept list of pool `w`: sorted by name without regard to case, before the first field not
+/// below it; a field of the same name, case included, takes the new value.
+fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
+    let n = cx().pn[w];
+    if n >= POOL_CAP {
+        return;
+    }
+    let lo = lower(w, key);
     let base = cx().pool[w];
     if lo < n && pname(w, lo) == key {
         let e = base + 16 * lo;
@@ -253,15 +270,7 @@ fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
 /// The value a lookup of `key` finds in pool 0 (the record) or 1 (its DAMAGE section).
 fn find(w: usize, key: &[u8]) -> Option<&'static [u8]> {
     let n = cx().pn[w];
-    let (mut lo, mut hi) = (0, n);
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if cmp_ci(pname(w, mid), key) < 0 {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = lower(w, key);
     if lo < n && eq_ci(pname(w, lo), key) {
         Some(pvalue(w, lo))
     } else {
@@ -281,15 +290,15 @@ fn getd(key: &[u8], def: f64) -> f64 {
     }
 }
 
-fn trim(p: u32, a: u32, b: u32) -> &'static [u8] {
+fn trim(a: u32, b: u32) -> &'static [u8] {
     let (mut a, mut b) = (a, b);
-    while a < b && blank(r8(p + a)) {
+    while a < b && blank(r8(a)) {
         a += 1;
     }
-    while b > a && blank(r8(p + b - 1)) {
+    while b > a && blank(r8(b - 1)) {
         b -= 1;
     }
-    sl(p + a, b - a)
+    sl(a, b - a)
 }
 
 /// One field at `*pos`: key up to the first `=`, value up to the next `;`. None when the text ends first.
@@ -303,7 +312,7 @@ fn read_field(pos: &mut u32, end: u32) -> Option<(&'static [u8], &'static [u8])>
         *pos = end;
         return None;
     }
-    let key = trim(0, s, i);
+    let key = trim(s, i);
     let v0 = i + 1;
     let mut j = v0;
     while j < end && r8(j) != 59 {
@@ -314,7 +323,7 @@ fn read_field(pos: &mut u32, end: u32) -> Option<(&'static [u8], &'static [u8])>
         return None;
     }
     *pos = j + 1;
-    Some((key, trim(0, v0, j)))
+    Some((key, trim(v0, j)))
 }
 
 /// A section's name at `*pos` (on its `[`), then its `{`. False when the text is not a section head.
@@ -328,7 +337,7 @@ fn read_head(pos: &mut u32, end: u32) -> Option<&'static [u8]> {
         *pos = end;
         return None;
     }
-    let name = trim(0, s, i);
+    let name = trim(s, i);
     i += 1;
     while i < end && blank(r8(i)) {
         i += 1;
@@ -344,19 +353,8 @@ fn read_head(pos: &mut u32, end: u32) -> Option<&'static [u8]> {
 /// The inside of a section. `pool` is the pool that takes its fields (-1: none); `level` 1 is a record, whose
 /// first DAMAGE sub-section goes to pool 1.
 fn parse_body(pos: &mut u32, end: u32, pool: i32, level: u32) {
-    if level > 12 {
-        // Too deep to recurse: skip to the section's closing brace and go on after it.
-        let mut d = 1;
-        while *pos < end && d > 0 {
-            match r8(*pos) {
-                123 => d += 1,
-                125 => d -= 1,
-                _ => {}
-            }
-            *pos += 1;
-        }
-        return;
-    }
+    // Deeper than 12: the same grammar, without recursion; `d` counts the open sections.
+    let mut d = 1;
     loop {
         while *pos < end && blank(r8(*pos)) {
             *pos += 1;
@@ -367,14 +365,18 @@ fn parse_body(pos: &mut u32, end: u32, pool: i32, level: u32) {
         let c = r8(*pos);
         if c == 125 {
             *pos += 1;
-            return;
-        }
-        if c == 91 {
+            if d <= 1 {
+                return;
+            }
+            d -= 1;
+        } else if c == 91 {
             let name = match read_head(pos, end) {
                 Some(n) => n,
                 None => return,
             };
-            if level == 1 && !cx().dmg_seen && eq_ci(name, b"damage") {
+            if level > 12 {
+                d += 1;
+            } else if level == 1 && !cx().dmg_seen && eq_ci(name, b"damage") {
                 cx().dmg_seen = true;
                 parse_body(pos, end, 1, 2);
             } else {
@@ -442,18 +444,7 @@ fn build_path(dir: &[u8], name: &[u8], ext: &[u8]) -> u32 {
         n += 1;
         i += 1;
     }
-    let mut stem = name.len();
-    let mut k = name.len();
-    while k > 0 {
-        if name[k - 1] == b'.' {
-            stem = k - 1;
-            break;
-        }
-        k -= 1;
-    }
-    if stem > 255 {
-        stem = 255;
-    }
+    let stem = stem(name).len();
     i = 0;
     while i < stem {
         lw8(p + n, name[i]);
@@ -556,7 +547,10 @@ fn sound_number(key: &[u8]) -> i32 {
 // ---------------------------------------------------------------------------------------------
 
 #[inline(always)]
-fn fix(base: u32, at: u32) -> u32 {
+fn fix(base: u32, size: u32, at: u32) -> u32 {
+    if at < base || at > base.wrapping_add(size).wrapping_sub(4) {
+        return base;
+    }
     let a = base.wrapping_add(ru32(at));
     lw32(at, a);
     a
@@ -564,7 +558,8 @@ fn fix(base: u32, at: u32) -> u32 {
 
 /// The frame table of the sequence named `art` in the GAF `name`, 0 when there is none.
 fn load_gaf(name: &[u8], art: &[u8]) -> u32 {
-    let name = cut(name, 255);
+    let full = cut(name, 255);
+    let name = stem(full);
     let art = cut(art, 255);
     let n = cx().ngafs;
     let mut copy = 0;
@@ -577,8 +572,8 @@ fn load_gaf(name: &[u8], art: &[u8]) -> u32 {
         i += 1;
     }
     if copy == 0 {
-        let path = build_path(b"anims\\", name, b".GAF\0");
-        let (buf, _size) = match read_file(path) {
+        let path = build_path(b"anims\\", full, b".GAF\0");
+        let (buf, size) = match read_file(path) {
             Some(x) => x,
             None => return 0,
         };
@@ -586,17 +581,17 @@ fn load_gaf(name: &[u8], art: &[u8]) -> u32 {
         let nseq = r16(copy + 4);
         let mut k = 0;
         while k < nseq {
-            let seq = fix(copy, copy + 12 + 4 * k as u32);
+            let seq = fix(copy, size, copy + 12 + 4 * k as u32);
             let frames = r16u(seq);
             let mut j = 0;
             while j < frames {
-                let fr = fix(copy, seq + 40 + 8 * j as u32);
-                let data = fix(copy, fr + 16);
+                let fr = fix(copy, size, seq + 40 + 8 * j as u32);
+                let data = fix(copy, size, fr + 16);
                 let subs = r8(fr + 10);
                 let mut s = 0;
                 while s < subs {
-                    let sub = fix(copy, data + 4 * s as u32);
-                    fix(copy, sub + 16);
+                    let sub = fix(copy, size, data + 4 * s as u32);
+                    fix(copy, size, sub + 16);
                     s += 1;
                 }
                 j += 1;
