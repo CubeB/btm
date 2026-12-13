@@ -275,8 +275,9 @@ values the module puts in them.
 
 `LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
 0 and the cells of feature number 0 have none. A field has its line when its value differs from the last one the recording knew, and a field with no known value counts as
-different: `Game.tidal`, `Game.count_14277` and a step's `a` are written as 0 and have their lines, while a field the call reads and
-writes back with the value it read (`Game.seaLevel`, `Game.mapFlags`) has none. The cells' `spot`, which overlays
+different: `Game.tidal`, `Game.count_14277` and a step's `a` are written as 0 and have their lines, while a field whose written value equals the one the call read
+has none (`Game.mapFlags` is read as 7 and written as 7, and `Game.seaLevel` is written from the map file, whose byte is 0 in the recorded map, as
+it was read: the module writes both, and does not preserve them). The cells' `spot`, which overlays
 `offsetX` and `offsetY`, is written by no `w` line of the call, the 32 cells of 0xfffe included: it is not judged. The
 region (`g_region`) is null while `LoadTntMap` and `InitRadar` run, and neither reads or writes it (the `r region null` line of the
 recording is the entry's read set, not a read by the module). `g_extTdf`, which the entry lists in
@@ -1182,8 +1183,8 @@ Kit `interfaces-v205` and `reference-traces-v106`, the first tags that carry ozg
 request is #1760, merged): they are the pin of a module whose own load lands. They hold the manifest entries of the
 imports of a load, the load-slot exports and the code-word encoding. They do not hold what
 ozgb/byte-tactics-moddable#1766 adds to the los_radar entry: the four imports, `publishes` 32 and 68 with their
-routes, and the removal of the `TdfFile` and `TdfRecord` imports and of `services.BuildDataPath`. Until the tag that carries #1766 exists, the
-module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry at `interfaces-v205` and names what #1766 changes in it.
+routes, and the removal of the `TdfFile` and `TdfRecord` imports and of `services.BuildDataPath`. Until the tag that carries ozgb/byte-tactics-moddable#1766 exists, the
+module cannot be judged on those calls (section 5, "Gaps in the kit"); section 2 states the entry at `interfaces-v205` and names what ozgb/byte-tactics-moddable#1766 changes in it.
 At `interfaces-v204` the los_radar entry has no `LoadTntMap` or `InitRadar` among its exports and no imports of a
 load. Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
@@ -1192,7 +1193,7 @@ serves them from the game directory (`docs/replay-format.md`, "The load recordin
 only in a replay with `--game-dir`; the examples of section 7 give what they hold, as far as the module reads it.
 
 What this spec leaves for the kit, beyond the gaps of section 5: the four imports, the `publishes` table and routes (both
-#1766), and the TNT format in `specs/files.md`. One kit text disagrees with another: `docs/module-abi.md`, section 7.1, says the host copies
+ozgb/byte-tactics-moddable#1766), and the TNT format in `specs/files.md`. One kit text disagrees with another: `docs/module-abi.md`, section 7.1, says the host copies
 a name into the load region, and section 18.4 has a module allocate what it loads with `LoadAlloc`. This spec follows 18.4:
 the module's two file buffers are its own `LoadAlloc` allocations and no name is copied (a feature name is passed to
 `features.LoadFeatureType` from the map file's buffer, and the recording shows the text).
