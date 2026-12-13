@@ -37,10 +37,6 @@ pub fn ri16(a: u32) -> i32 {
     unsafe { read_unaligned(a as *const i16) as i32 }
 }
 #[inline(always)]
-pub fn ri8(a: u32) -> i32 {
-    unsafe { read_unaligned(a as *const i8) as i32 }
-}
-#[inline(always)]
 pub fn r32(a: u32) -> u32 {
     unsafe { read_unaligned(a as *const u32) }
 }

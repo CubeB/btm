@@ -83,3 +83,7 @@ The module follows the interface spec (the labels are laid out by step 7's full 
 ## L-Q2. What a COB, GAF or 3DO file that cannot be read gives
 
 **Evidence.** `docs/files-gate.md` ("Malformed COB, GAF and 3DO files") says the game reads outside the file there and no vector calls one, and "Where 3.1c stops the game with an error message" names only a chunk that cannot be unpacked and a TDF file that cannot be parsed. The loader writes the `fatal` line for a COB, GAF or 3DO that its reader refuses (a table past the end, a limit of `GafLimits`), since there is no value to write. If the reference's loader answers `null` there, the two differ on files that no vector holds. No vector is affected.
+
+# orders: blocked entry carries budgets
+
+`/data/wasm/modules.json` entry `orders` has `"blocked": true` and also `fuel_budget` 638590 and `size_budget` 98100. `orders.md:52` and ABI 4.2 say a blocked entry has neither; `/data/README.md` says they are provisional values measured from a clean-room module. Question: are the budgets binding for the module, or ignored (`not_judged`)? The module is 74825 bytes either way.

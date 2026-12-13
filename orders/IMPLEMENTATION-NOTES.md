@@ -49,7 +49,7 @@ Spec change merged: publishes are now recorded as `services.Emit (<kind>,<fields
 
 Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
 
-Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy.
+Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy at the time; they missed the signed heading, which req5 (first submission after the merge) showed as `differs` until the `r16` fix. The claim does not cover that fix.
 
 ## Where the spec or kit was unclear
 
@@ -148,3 +148,13 @@ Other notes:
 - Fixed: `BuildWeapon` masks the slot once (`& 3`), so the read and the ADD_STOCKPILE publish use the same index.
 - Removed dead code (`K_VTOL_LANDING`, `D_UNITNAME`, `alloc_u16_of`, `kind_of`, the `let _ =` leftovers).
 - Not part of this pass: findings 4, 5, 7 to 11 and 13 (see SPEC-QUESTIONS.md for 9, 10, 11, 13).
+
+## Review of the SET_ANGLES fix
+
+- Finding 1 (unchecked spot index in `k_resurrect`): kept. `orders.md:1964` says the spot is used without testing it; a check would diverge from the reference on a bad index. Comment added at the read.
+- Finding 2: fixed. `set_angles` takes `heading: u32`, so the unsigned rule is in the type.
+- Finding 3: fixed (the sentence above is corrected).
+- Findings 4 and 5: fixed (`ri8` removed, extra parentheses removed).
+- Finding 6 (kit: `orders` entry is `blocked` yet has budgets): not a module matter; added to /work/SPEC-QUESTIONS.md. README says such budgets are provisional, ABI 4.2/`orders.md:52` say there are none.
+- Verdict: req10 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
