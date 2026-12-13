@@ -27,13 +27,11 @@
   the stack depth reached (about 1.1 KB of the 4 KB).
 
 ## Update to spec v101/v102 (this session)
-- `SetCob` stores `services.GetCobChecksum(data)`; the checksum code and the relocation guesses are gone
-  (the table words are addresses). The entry's imports are all kept (`RandomInt`, `CanPlaceUnitFootprint`
-  stay imported; only `RandomInt` is unused, `CanPlaceUnitFootprint` is called by DROP_UNIT).
+- (Superseded by the 4.0 section below: `GetCobChecksum` is no longer imported, the module computes the checksum.)
+  The relocation guesses are gone (the table words are addresses). `CanPlaceUnitFootprint` is called by DROP_UNIT.
 - Pose rule: a record is restored when it or any ancestor has `modified` 0 (walk up the parent links).
 - The query, wait, unit value 4, SET_YARD and heading rules of the new spec were already as the code had them.
-- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory, answers
-  `GetCobChecksum` from the recording and checks that a call leaves the load data, the table header and the
+- `tools/replay.js` now puts each script and model in the `load_data` region of a 5136-page memory and checks that a call leaves the load data, the table header and the
   statics/pieces alone unless a `w` line says so. Locally 74 of 78 calls are equal; the other 4 are RunScripts calls flagged by my own extra check (a hash of a fixed 64 bytes of statics / 1344 bytes of pieces, not the real extent), which the gate judged `equal`.
 
 ## Verdicts, in order
@@ -58,7 +56,7 @@ Points the spec left unclear and later settled, or that I resolved by reading it
   tables are linear addresses and `services.GetCobChecksum` gives the checksum.
 
 ## Review round 1 (this session)
-- `RandomInt` is kept by a never-called function pointer in a static (read volatile), not by a call in `draw`.
+- (Superseded: `RANDOM` now calls `services.RandomInt` every time; there is no `KEEP_RANDOM`.)
 - DROP: `CanPlaceUnitFootprint` gets the address of `def` (block base + offset), as spec v102 says.
 - EXPLODE_PIECE/effect piece range: spec now says it is not judged; left as is. Pose rule: the spec now says
   "equivalently, any ancestor with modified 0 at the start of the pass"; kept. `strend` removed.
@@ -102,9 +100,13 @@ Points the spec left unclear and later settled, or that I resolved by reading it
 - Unclear: the kit gap the spec names (no read of `parent` in pose calls) is what caused req1; the spec's ancestor definition
   by child/sibling links resolves it. No open question.
 
-## units (not gated, not submittable this session)
-Only `units/src/lib.rs` changed: the two calls `scripts.SetCob` and `scripts.CreatePlayerObjectState` now pass the unit
-type's `UnitDef` address (`d`) instead of the script data address (`d.data`); the import declarations' parameter names
-changed, their signatures `[block, block]` and `[linear, block, block]` are the same wasm types. Nothing else of units
-changed. `units/build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
-The units module was not submitted or gated.
+## Review round 2 (4.0)
+- `par` (pose ancestors) was O(n) per call. `pose_model` now builds the parent table once per pose
+  (`par_table`, one pass over the child chains, first record in piece order wins, as the scan did) in a 64-entry
+  array on the stack (256 bytes); models of more than 64 pieces fall back to the scan. Result unchanged.
+- `LoadScript`: the unused `r32(ty + UD_DATA)` is deleted; the spec's load sequence does not judge a read of it.
+- The stale `GetCobChecksum` / `KEEP_RANDOM` passages above are marked superseded.
+- The 4.0 notes live here only; the root and units notes point here.
+- Verdict (review round 2 submission, req1, module 30913 bytes): `equal` on all nine recordings (console-iwin included).
+- build.sh: scripts exit 0, last line `metered /tmp/tmp.DFmkfP/raw.wasm: 30089 -> 30913 bytes`; units exit 0, last line
+  `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.

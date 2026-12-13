@@ -113,37 +113,5 @@ Applied by hand from `findings-fmt.txt` (18 hunks, 8 files) and `findings-clippy
 - **Own run**: as in round 1 (L-Q1), 1.87.0 rejects `as_chunks` (committed tree, before and after this round). On a scratch copy outside the repository with only those three calls replaced by `chunks_exact`: `cargo test --locked --workspace` 181 passed, 0 failed; `cargo check --locked --target wasm32-unknown-unknown -p btm-files --no-default-features` passes. I could not run 1.99.1's rustfmt or clippy.
 - **Vectors**: fixtures rebuilt (`check`: every file matches), loader built from the scratch copy, all nine groups equal (mounting 7, lookup 6, listing 8, reading 13, malformed 6, formats 3, cob 3, gaf 3, 3do 3; 0 differ).
 
-## scripts 4.0 update (branch impl/scripts-load)
-- `LoadScript(type, name)`: `files.LengthByName`, one `files.ReadAt` of the whole file into a `LoadAlloc` buffer, a second
-  `LoadAlloc` of a 48-byte header (version, count, pieceCount, checksum, staticCount, 0, entries, names, piece names, code;
-  absolute addresses into the buffer; the name tables are rewritten in place from file offsets to addresses). The checksum
-  is computed by the module (section 5). A missing/empty file or failed read writes `UnitDef.data` 0 and returns 0.
-  `UnitDef.data` is at offset 398 (`layout.json`).
-- `SetCob(script, type)` and `CreatePlayerObjectState(model, type, owner)` read `type.data`; `SetCob` stores the checksum
-  kept in the header. `services.GetCobChecksum` is no longer imported; `files.*` and `services.LoadAlloc` are.
-- `RANDOM` calls `services.RandomInt(range)` every time (the replayer advances `rng.seed`); the module no longer touches the seed.
-- Pose: ancestors are found from the `child`/`sibling` links, not `parent` (the pose recordings hold no read of `parent`;
-  `mission-build-unit` call 21 differed until this). The piece-position slots still use `parent`.
-- Other spec 4.0 behaviour changes (parent rule of the state build, START_WAIT's channel number, INIT_STATE's zeroed extent,
-  rounding) were already as the old code had them.
-- build.sh: exit 0, last line `metered /tmp/tmp.hABoHD/raw.wasm: 29792 -> 30586 bytes` (module 30586 bytes).
-- Verdicts: req1 `differs` (mission-build-unit call 21, `RecordSimEvent 29` y coordinate; 8 recordings equal);
-  req2 `equal` on all nine recordings (console-iwin included).
-- Unclear: the kit gap the spec names (no read of `parent` in pose calls) is what caused req1; the spec's ancestor definition
-  by child/sibling links resolves it. No open question.
-
-## units (not gated, not submittable this session)
-Only `units/src/lib.rs` changed: the two calls `scripts.SetCob` and `scripts.CreatePlayerObjectState` now pass the unit
-type's `UnitDef` address (`d`) instead of the script data address (`d.data`); the import declarations' parameter names
-changed, their signatures `[block, block]` and `[linear, block, block]` are the same wasm types. Nothing else of units
-changed. `units/build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
-The units module was not submitted or gated.
-
-## scripts 4.0 review round
-- 1 (risk, `par` O(n²·depth)): not changed. The rule is as the spec defines it; the change would alter the fuel use of a module already `equal`, and the budget is provisional (spec section 8). A one-pass `parent[]` per call is the fix if the fuel budget proves too tight.
-- 2 (nit): the dead `buf == 0` test is dropped (`LoadAlloc` never returns 0).
-- 3 (nit): `LoadScript` now reads `type.data` first, as the spec's sequence. The value is unused; the compiler may drop the read, and only the write and the result are judged.
-- 4, 5 (nits): the pose comment is back on `pose_model`; `UD_DATA` is in its own UnitDef constants group.
-- Units: the review found no defect; unchanged this round (not gated).
-- Verdict req3: `equal` on all nine recordings (console-iwin included).
-- build.sh: scripts exit 0, last line `metered /tmp/tmp.DeLkmL/raw.wasm: 29779 -> 30573 bytes`; units exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes`.
+## scripts 4.0 and units
+See `scripts/IMPLEMENTATION-NOTES.md` (scripts) and `units/IMPLEMENTATION-NOTES.md` (the units change, not gated).

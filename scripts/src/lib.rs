@@ -432,9 +432,17 @@ fn unit_position(unit: u32, piece: i32, tc: &mut TrigCache) -> [i32; 3] {
     ]
 }
 
-/// The record `m` descends from: the one whose `child` chain (the child and its siblings) holds it.
-/// The pose reads no `parent` field, as the recordings of the pose hold none.
-fn par(state: u32, n: i32, m: u32) -> u32 {
+const PAR_TAB: usize = 64;
+
+/// The record `m` descends from: the one whose `child` chain (the child and its siblings) holds it,
+/// the first such record in piece order. The pose reads no `parent` field, as the recordings of the
+/// pose hold none. `tab` holds the answer for every record, filled once per pose by `par_table`
+/// when the model has at most `PAR_TAB` pieces; larger models scan.
+fn par(state: u32, n: i32, tab: &[u32; PAR_TAB], m: u32) -> u32 {
+    if n as usize <= PAR_TAB {
+        let k = m.wrapping_sub(mp(state, 0)) / MP_SIZE;
+        return if (k as i32) < n && mp(state, k as i32) == m { tab[k as usize] } else { 0 };
+    }
     let mut j = 0;
     while j < n {
         let x = mp(state, j);
@@ -450,10 +458,34 @@ fn par(state: u32, n: i32, m: u32) -> u32 {
     0
 }
 
+/// One pass over the child chains: the parent of each record, the first in piece order winning.
+fn par_table(state: u32, n: i32) -> [u32; PAR_TAB] {
+    let mut tab = [0u32; PAR_TAB];
+    if n as usize > PAR_TAB {
+        return tab;
+    }
+    let base = mp(state, 0);
+    let mut j = 0;
+    while j < n {
+        let x = mp(state, j);
+        let mut c = rf(x + MP_CHILD);
+        while c != 0 {
+            let k = c.wrapping_sub(base) / MP_SIZE;
+            if (k as i32) < n && mp(state, k as i32) == c && tab[k as usize] == 0 {
+                tab[k as usize] = x;
+            }
+            c = rf(c + MP_SIBLING);
+        }
+        j += 1;
+    }
+    tab
+}
+
 /// The pose rule of section 4: restores the pieces and applies each piece's own and its
 /// ancestors' angles and deltas.
 fn pose_model(state: u32, tc: &mut TrigCache) {
     let n = ri(state + M_COUNT);
+    let tab = par_table(state, n);
     let mut i = 0;
     while i < n {
         let m = mp(state, i);
@@ -465,7 +497,7 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
                 restore = true;
                 break;
             }
-            a = par(state, n, a);
+            a = par(state, n, &tab, a);
             if a == 0 {
                 break;
             }
@@ -485,7 +517,7 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
         let m = mp(state, i);
         let mut top = m;
         loop {
-            let up = par(state, n, top);
+            let up = par(state, n, &tab, top);
             if up == 0 {
                 break;
             }
@@ -496,7 +528,7 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
             let pts = rf(m + MP_POINTS);
             let mut v = m;
             loop {
-                let up = par(state, n, v);
+                let up = par(state, n, &tab, v);
                 let (mut bank, mut heading, mut pitch) = (r16(v + MP_ROT + 4), r16(v + MP_ROT + 2), r16(v + MP_ROT));
                 if up == 0 && v == rf(state + M_ROOT) {
                     bank = bank.wrapping_add(r16(pos));
@@ -1877,7 +1909,6 @@ fn file_checksum(buf: u32, n: u32) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn LoadScript(ty: u32, name: u32) -> i32 {
-    let _ = r32(ty + UD_DATA);
     let size = unsafe { length_by_name(name) };
     if size <= 0 {
         w32(ty + UD_DATA, 0);
