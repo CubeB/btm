@@ -2947,8 +2947,8 @@ scenarios would, and those are not played while the entry is blocked ("Gaps in t
 - **Fields the recordings carry.** The recordings carry the cells' `feature`, `offsetX` and `offsetY` words, the features'
   fields and the spots' `rot` as `r` lines (`r Cell#0+2397.feature ...` in `orders-guard-reclaim.txt`, `r Spot#1.rot
   x:0000e19a0000` in `orders-tier2-core.txt`; the kit names a spot `Spot#N` where this spec says `FeatureSpot`). No
-  recording has a line of a `UnitTypeSet` `bits` field or a `Cell.spot` field, so the type set tests of ATTACKED and the
-  guard kinds are judged by no recorded value.
+  recording has a line of a `UnitTypeSet` `bits` field, so the type set tests of ATTACKED and the guard kinds are judged
+  by no recorded value.
 - **The self-destruct slots of 6 and 7.** A `SelfDestruct` order of a unit type with a `selfdestructcountdown` of 6 or
   7 speaks with a voice slot the kit does not give.
 - **Unset position words.** "The site point" and "the feature box" pass `map.GetGroundHeight` a position whose y word
