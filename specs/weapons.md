@@ -251,10 +251,9 @@ copy.
   `lifeRand`, `smokeRate`, `flightTime`, `holdTime`, `damage`, `areaOfEffect`, `edgeDamage`,
   `accuracy`, `tolerance`, `pitchTolerance`, `energyPerShot`, `metalPerShot`, `pitch`,
   `shakeMagnitude`, `shakeDuration`, `sound`, `soundHit`, `soundWater`, `explosionSeq`, `splash`,
-  `fire` and the damage table's entries. `fire` names the weapon's fire handler (the kit's
-  `weaponFire` table); a weapon's handler is the first of `turret`, `vLaunch`, `lineOfSight` or
-  `selfProp`, and `dropped`, and a weapon with none of those flags has none. A tick reads `fire`
-  as the presence test and never writes it; `LoadWeaponTypes` writes it (section 4). The fields
+  `fire` and the damage table's entries. `fire` is the weapon's handler word: 0 for none, else the number of its
+  handler plus 1 (section 4, `LoadWeaponTypes`, "The fire handler", which also says which weapons have one). A
+  tick tests it for 0 and calls the handler it names, and never writes it; `LoadWeaponTypes` writes it. The fields
   `model` and `modelName` are not the module's: it never reads or writes them, and they stay 0.
 - **A weapon's damage table.** `WeaponDef.table` is a block offset (0 when the weapon has none) of a
   `DamageTable`. Its `v` vector (`BlockVector`) holds three block offsets, never addresses: `firstWord`
@@ -274,7 +273,7 @@ copy.
   walks any of it (`docs/module-abi.md`, section 18.4).
 - **Each unit's weapon slots**: `Unit.weapons`, three `UnitWeaponSlot` records of 28 bytes at bytes
   4, 32 and 60 of the `Unit`. Weapons owns every field but the first two (`aimTargetXOrUnitId` and
-  `aimTargetZOrUnitSentinel`, targeting's): `aimCob` (the callback's vtable word and
+  `aimTargetZOrUnitSentinel`, targeting's): `aimCob` (the callback's first word and
   `nAimCobDone`), `weapon`, `muzzleAimFromDeltaZ`, `reloadTimer`, `fireHeading`, `firePitch`,
   `stockpile` and `flags`. The replay names them `weapon{w}Flags`, `weapon{w}ReloadTimer`,
   `weapon{w}FireHeading`, `weapon{w}FirePitch`, `weapon{w}Stockpile`, `weapon{w}MuzzleDelta`,
@@ -362,6 +361,9 @@ The rules use these words for the kit's own maths (`runtime/vectors`, "Rules"):
 - `sine(angle, scale)` and `cosine(angle, scale)`: the scaled sine and cosine ("Scaled sine and
   cosine").
 - `distance(x, y)`: the length of the vector (*x*, *y*) ("hypot").
+- `elevation(dx, dy, dz)`: the pitch angle of a gap, `heading(−w, h)` with *w* the whole part of *dy* (its high 16
+  bits, read as signed 16-bit) and *h* the whole part of the length of the horizontal gap: `truncate(distance(dx,
+  dz))` shifted right by 16 and cut to 16 bits as signed. A distance of 32768 whole units or more wraps negative.
 - `length3(x, y, z)`: the length of a vector of three 32-bit components, an int: each component is converted
   exactly to a double, the three squares and their sum are double operations taken in the order *x*, *y*,
   *z* (*x*² + *y*², then + *z*²), and the result is `truncate` of the correctly rounded square root of that
@@ -404,7 +406,10 @@ The CD activity, the health's effect and the two damage scripts come after ATTAC
 and the two scripts are the last effects.
 
 **The announcement.** A damage of a kind other than 11 is announced through `network.SendUnitDamage`
-when the victim's player is active and of type 3, whatever the application did.
+when the victim's player is active and of type 3, whatever the application did, with the attacker (null for
+none), the victim, the amount after armour (32-bit), the kind and the direction as an unsigned 16-bit value.
+Every use of the rule makes it, so each unit that a weapon's hit or an area's damage hurts is announced like any
+other (no recording has a victim of type 3).
 
 ### A weapon's damage
 
@@ -434,8 +439,9 @@ most one unit it hit) and does this:
    exists and its `high` byte is below `Game.seaLevel`, else 0.
 2. When the weapon does not have `noExplode` set, the projectile is untracked (below) and its `dead`
    bit is set.
-3. When `mission.GetMissionParams().noSeaLevelTrigger` is set, *hostile* is 1 and no unit was hit, the
-   projectile is untracked, its `dead` bit is set and the detonation ends; nothing else happens.
+3. `mission.GetMissionParams` is called, at every detonation whatever *hostile* is. When its
+   `noSeaLevelTrigger` is set, *hostile* is 1 and no unit was hit, the projectile is untracked, its `dead` bit
+   is set and the detonation ends; nothing else happens.
 4. `SIM_EVENT_SCREEN_SHAKE` is recorded with the weapon's `shakeMagnitude` twice and its `shakeDuration`.
 5. When *hostile* is 1 and no unit was hit: `SIM_EVENT_SOUND_AT` with the weapon's `soundWater` and the
    position, then an explosion effect (below) at the position with the weapon's `splash`, index 0 and
@@ -444,7 +450,11 @@ most one unit it hit) and does this:
    explosion effect at the position with `explosionSeq`, index 0 and a last argument of *hostile*
    (so a unit hit over water adds no smoke).
 6. With *p* = the projectile's `owner` byte: when `Game.players[p]` is active and of type 3 the
-   detonation deals no damage (the machine that owns the unit does). Otherwise, when the weapon's
+   detonation deals no damage (the machine that owns the unit does). A projectile created with no unit has
+   *p* 10, which is no record of `Game.players` (10 records): the module reads the bytes where an eleventh
+   record would be, `active` at its byte 0 and `type` at its byte 115 (`layout.json`'s `pad_2851` after the
+   tenth record, 331 bytes), as the block holds them; the block holds them as 0, so such a detonation deals its
+   damage, and no recording detonates one. Otherwise, when the weapon's
    `areaOfEffect` is at most 16 and a unit was hit, the weapon's damage is applied to that unit with
    scale 1 and, if the projectile names an attacker, HIT is published on the attacker with the amount
    (its low 16 bits) as the enemy or the friendly damage (the enemy one when the projectile's owner
@@ -458,10 +468,14 @@ set regardless.
 ### The area damage rule
 
 Given a weapon's definition and a centre (a `Vec3`), the radius is `areaOfEffect ÷ 2` (unsigned 16-bit),
-*r* = radius ÷ 16 + 1, and the cell range is *x* from `centre.x.whole ÷ 16 − r` to that plus `2r` and
-*z* likewise, clamped to 0 and `Game.width` and `Game.height`; the loop visits *x* below the upper
-bound and *z* likewise. For each row *z*, `los_radar.GetMapCell(x0, z)` is called once, and the
-cells from *x0* onward in that row are used; a row whose cell is null is skipped. The rule
+*r* = radius ÷ 16 + 1, and the cell range is *x* from `cx − r` to `cx + r` and *z* likewise (*cx* =
+`centre.x.whole ÷ 16`, with `centre.x.whole` read as signed 16-bit and the division truncating toward zero,
+not flooring: a whole part of −17 gives −1; *z* from `centre.z.whole`), each bound clamped, the lower to 0 and
+the upper to `Game.width` or `Game.height`; the loop visits *x* below the upper bound and *z* likewise. For
+each row *z* from the lower *z* bound up to the upper one, `los_radar.GetMapCell(x0, z)` is called once, with
+*x0* the clamped lower *x* bound, even when the *x* range is empty (the result is then not used), and the
+cells from *x0* onward in that row are used. The cell of a row that has a non-empty *x* range is never null in a
+valid block. The rule
 keeps a list of at most 20 units and a list of at most 64 cells, each one added in the order it
 is met, and only while the list has room: a unit or cell that meets a full list is not stored. "The two
 lists" below says what that does to the damage.
@@ -528,9 +542,8 @@ the table has entries. Two interceptor projectiles, of the same weapon or of two
 the reference has no result for that cycle, and it is outside the contract. So is a chain of more
 than 300 levels, which only a `noExplode` interceptor can make (no weapon of the game's data is both),
 and no recording or vector holds one. The contract is every chain of up to 300 levels, which the
-sweep detonates to its end, in the depth-first order above. The work a module keeps for the nested
-sweeps outside its stack is empty when the outermost sweep starts (a sweep started while none runs)
-and when it ends (`docs/module-abi.md`, section 12).
+sweep detonates to its end, in the depth-first order above. Each sweep has its own two lists, and nothing of
+a sweep is left for the next one (`docs/module-abi.md`, section 12).
 
 Finally, when the weapon's attacker is not null, HIT is published on it with the enemy and then the
 friendly total.
@@ -559,7 +572,9 @@ Given a projectile *p* and its weapon, at its position:
 1. The cell is `los_radar.GetMapCellAtPosition` of the position. Without a cell, *p* is untracked, its
    `dead` bit is set and the rule ends.
 2. When *p* has an `interceptedProjectile`, the squared distance to it (the high 32 bits of each squared
-   difference, summed) below the weapon's `areaOfEffect²` detonates *p* with no unit.
+   difference, summed, as signed 32-bit values) below the weapon's `areaOfEffect²` (a signed 32-bit product,
+   as in the area damage's interceptor test) detonates *p* with no unit. The rule goes on to step 3 whether
+   or not it did: the `dead` bit is not tested, so *p* can detonate again at a later step.
 3. `p.radius` becomes `(cell.high + cell.low) ÷ 2`.
 4. When the cell's `unit` is not 0: the unit whose index it is detonates *p* with itself when its
    `playerIndex` differs from the projectile's owner and the projectile's *y* is below
@@ -579,9 +594,10 @@ Given a projectile *p* and its weapon, at its position:
 8. When the cell's `low` is above the whole *y*: a weapon with `groundBounce` set gets
    `direction.y = −(direction.y >> 2)` (arithmetic shift) and the rule ends without a detonation; any
    other weapon detonates *p* with no unit and the rule ends.
-9. When the cell's `low` is not above the whole *y*: bit 16 of the weapon's `flags` ends the rule; a
-   whole *y* at or above `Game.seaLevel` ends it; `noSeaLevelTrigger` ends it. Any other case detonates
-   *p* with no unit.
+9. When the cell's `low` is not above the whole *y*: in this order, bit 16 of the weapon's `flags` ends the
+   rule; a whole *y* (signed 16-bit) at or above `Game.seaLevel` ends it; `noSeaLevelTrigger` (a
+   `mission.GetMissionParams` call, made only when the two tests before it did not end the rule) ends it. Any
+   other case detonates *p* with no unit.
 
 ### `Apply(event, size)`
 
@@ -592,8 +608,9 @@ and AIM_DONE, a `unit` that is not the block offset of a slot of `Game.units` th
 (`unit − Game.units` a multiple of 280, below `poolCount × 280`); RELEASE or CLAIM a `weapon` outside
 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` that is not `unit offset + 8 +
 28w` for a slot `w` of 0 to 2 of a live unit, or a zero one; SPAWN a `weapon` below −1 or above 255;
-AREA_DAMAGE a `weapon` below 0 or above 255. A SPAWN with `weapon` −1 is refused too: it names no
-weapon, and no scenario reaches one (#25).
+AREA_DAMAGE a `weapon` below 0 or above 255. A SPAWN with `weapon` −1 is not refused (the header allows it: it
+names no weapon); the reference has no result for it, so what it does is outside the contract, no recording or
+scenario holds one, and the module must not trap on it (a module may answer 0 with no change).
 
 | Kind | What happens | Outcome |
 | --- | --- | --- |
@@ -602,12 +619,12 @@ weapon, and no scenario reaches one (#25).
 | DETONATE 258 | `selfDestruct` selects the unit definition's `selfdestructas` when 1 and `explodeas` when 0; when the weapon is not null, a detonation at the unit's position with the unit's `playerIndex` as the owner, no attacker and no unit hit | 1 |
 | RELEASE 259 | for the slots named (one, or 0 to 2 when `weapon` is 3): when the slot has a weapon and is not released, it becomes released and targeting's CLEAR (kind 98) is published with the unit and the slot | 1 |
 | CLAIM 260 | for the slots named: when the slot has a weapon and is released, it stops being released and targeting's CLEAR is published with the unit and the slot | 1 |
-| INIT_SLOTS 261 | each slot's `aimCob` vtable word is set to the aim callback's vtable (the word the replay sets by hand), then the slots are set up as "A unit's slots set up" below says | 1 |
+| INIT_SLOTS 261 | each slot's `aimCob` first word is set to the aim callback's table address (`docs/replay-format.md`, "A vtable pointer the code sets by hand": a replay does not check the store), then the slots are set up as "A unit's slots set up" below says | 1 |
 | REMOVE_PROJECTILES 262 | for each index from 0 while the count stands: a projectile whose `active` is not 0 and whose attacker is the unit is untracked and the table is compacted (below); the index then rises, so the entry that moved into the removed one is skipped (Q9) | 1 |
-| AIM_DONE 263 | when `result` is not 0, the callback's done word (the 4-byte int after its vtable word) becomes 1; when 0 it is left | 1 |
+| AIM_DONE 263 | when `result` is not 0, the callback's done word (the 4-byte int after its first word) becomes 1; when 0 it is left | 1 |
 | EXPLODE_PIECE 264 | a piece explosion, as "An explode opcode" below says | 1 |
-| AREA_DAMAGE 265 | the area damage rule with `Game.weapons[weapon]` and the position, as a projectile whose owner is player 0, with no attacker and no unit hit | 1 |
-| SPAWN 266 | when the projectile table has room, a projectile is created as "A spawned projectile" below says; outcome 1, else 0 with no change | 1 / 0 |
+| AREA_DAMAGE 265 | the area damage rule with `Game.weapons[weapon]` and the position, as a projectile whose `owner` byte is 10 (no unit's `playerIndex`), with no attacker and no unit hit | 1 |
+| SPAWN 266 | when the projectile table has room, a projectile is created as "A spawned projectile" below says; outcome 1, else 0 with no change (a `weapon` of −1: see the refusals above) | 1 / 0 |
 | SET_STOCKPILES 267 | each slot that has a weapon gets the stockpile `stockpiles[w]` (its low 8 bits) | 1 |
 | ADD_STOCKPILE 269 | the slot's stockpile rises by one (8 bits) | 1 |
 
@@ -640,9 +657,9 @@ and the position is `u.pos + o`. When a piece index is given the query is not ma
 - When `flags` bit 5 is clear: six draws are made in this order, `services.RandomInt(3000)` three times
   (the three angular speeds), `services.RandomInt(40)`, `services.RandomInt(10)` and
   `services.RandomInt(40)` (the three velocities). The exploded piece's `bits` word is formed from the
-  flags: bit 0 is the opcode's 0x10; bit 1 is 0x8; bit 3 is 0x4; bit 5 is 0x2 when the opcode has 0x1
-  set, and when it does not, bits 2 and 5 are 0 and bit 4 is 0x2 (bits 6 to 31 zero); `scale` is 1
-  when the opcode has 0x1 set and 0 otherwise; `ticks` 900; `vel_x` = `(20 − r4) << 14`, `vel_y` =
+  flags: bit 0 is the opcode's 0x10; bit 1 is 0x8; bit 3 is 0x4; with the opcode's 0x1 set, bit 2 is 1, bit 4
+  is 0 and bit 5 is the opcode's 0x2; with it clear, bit 2 is 0, bit 4 is the opcode's 0x2 and bit 5 is 0
+  (bits 6 to 31 zero); `scale` is 1 when the opcode has 0x1 set and 0 otherwise; `ticks` 900; `vel_x` = `(20 − r4) << 14`, `vel_y` =
   `r5 << 16`, `vel_z` = `(20 − r6) << 14`; of the angular speeds, `angVelZ` is the first draw,
   `angVelX` the second and `angVelY` the third; then a piece explosion at the unit (below).
 - When `flags` has any of bits 8 to 13 set, the unit's piece position is read once
@@ -706,47 +723,52 @@ becomes it; otherwise the whole total is taken, the cursor becomes the start plu
 slot and its size the size; the slot becomes the start plus 8; the allocation succeeds.
 
 **Compacting the projectile table**: every entry's `compactIndex` becomes its index, and the live
-entries are packed from index 0 in their order — a dead entry is dropped and the live entries after it
-move down, with `Game.tracked` following the entry it pointed at. A live entry that moves and names an
-`interceptedProjectile` remembers its old index and that target's old index; after the packing, the
-entry at the first index names the first entry below the new count whose `compactIndex` is the second
-index; when no entry below the new count has it (the target was dead), the moved entry's
-`interceptedProjectile` stays as it was. The count becomes the number of live entries.
+entries are packed in their order from the first dead entry's place: a dead entry is dropped and every live
+entry after it moves down, whole record (its `compactIndex` with it, so a moved entry's is its index before the
+move), with `Game.tracked` following the entry it pointed at when that moves. The count becomes the number of
+live entries; the entries from the new count on keep what they held. Then each live entry that moved and has an
+`interceptedProjectile` names the entry below the new count whose `compactIndex` equals the index its target
+had before the packing; when no entry below the new count has it (the target was dead), its
+`interceptedProjectile` stays as it was. An entry that did not move keeps its `interceptedProjectile` as it
+was, even when its target moved.
 
 ### `UpdateProjectiles()`
 
 The count is read once, and the entries from 0 below it are stepped in order; a projectile the pass
 adds is not stepped by that pass. Each entry *p*, with *type* = its weapon and its whole *y* on entry:
 
-- **A burst in progress** (`active` not 0): when `Game.ticks` is at or above `spawnTick + burstRate`:
-  when `burstRate` is at least 5 or `active` is odd, *p*'s position becomes its attacker's weapon piece
-  position (with piece *p*'s `piece`), where the weapon slot is the first of the attacker's three whose
-  weapon is *type* (index 3 when none); `active` drops by one and `spawnTick` rises by `burstRate`; a
-  projectile is allocated and, when one was, it becomes a copy of *p* with `spawnTick` the
-  current tick, `active` 0 and `time` the current tick plus `lifetime` when that is not 0, else
-  `(the projectile's range + 0x100000) ÷ its speed` (unsigned) added to the tick; `time` gains
-  `RandomInt(lifeRand) − (lifeRand >> 1)`
-  when `lifeRand` is not 0; a `soundTrigger` weapon records `SIM_EVENT_SOUND_AT` with its `sound` and
-  *p*'s position; and a `spread` weapon draws `RandomInt(spread)` and sets *p*'s direction from the
-  angle `draw + (heading − spread ÷ 2)`, its *x* and *z* the negative sine and cosine of that angle at
-  the scale `cosine(pitch, speed)`. The copy keeps the direction *p* had before the spread. When *p*'s
-  `active` became 0 it
-  is untracked. The pass then goes to the next entry.
+- **A burst in progress** (`active` not 0): the entry is stepped by this rule alone, fired or not: it never
+  moves, never meets the collision rule and gets none of the steps below, and the pass goes on to the next
+  entry. When `Game.ticks` is at or above `spawnTick + burstRate`: when `burstRate` is at least 5 or `active` is
+  odd, *p*'s position becomes its attacker's weapon piece position (with piece *p*'s `piece`), where the weapon
+  slot is the first of the attacker's three whose weapon is *type* (index 3 when none); `active` drops by one and
+  `spawnTick` rises by `burstRate`; a projectile is allocated and, when one was, it becomes a copy of *p* with
+  `spawnTick` the current tick and then, in this order: a `soundTrigger` weapon records `SIM_EVENT_SOUND_AT` with
+  its `sound` and *p*'s position; the copy's `time` is the current tick plus `lifetime` when that is not 0, else
+  `(the projectile's range + 0x100000) ÷ its speed` (unsigned) added to the tick, and gains
+  `RandomInt(lifeRand) − (lifeRand >> 1)` when `lifeRand` is not 0; the copy's `active` is 0; and a `spread`
+  weapon draws `RandomInt(spread)` and sets *p*'s direction from the angle `draw + (heading − spread ÷ 2)`, its
+  *x* and *z* the negative sine and cosine of that angle at the scale `cosine(pitch, speed)`. The copy keeps the
+  direction *p* had before the spread. When *p*'s `active` became 0 it is untracked (whether or not a copy was
+  made).
 - A `propeller` weapon adds 0x400 to `propellerSpin`.
+- Then one kind of step is made, the first of these that the weapon has set, in this order: `selfProp`,
+  `lineOfSight`, `ballistic`, `dropped`, `meteor` (a missile has both `selfProp` and `lineOfSight`, and is
+  stepped as `selfProp` alone); a weapon with none of them is not moved and meets no collision.
 - **A `selfProp` weapon**: when `time` is above the tick: a `waterWeapon` at or above sea level
-  (`positionWords.yWhole`) loses `Game.gravity` from `direction.y` and its pitch becomes 0; otherwise its
-  speed rises by `acceleration` toward `type.speed` (not above it), and when it seeks — a `twoPhase`
-  weapon whose `state` bits are above 0, or any other weapon with `guidance` — its aim point is taken
-  (below) and it is turned toward it (below); a turn of 0 detonates it with no unit, and otherwise its
-  direction is recomputed from its heading and pitch with its speed. When `time` is not above the tick:
-  a `burnBlow` weapon detonates and does not move; otherwise it
-  loses gravity from `direction.y` and, for a `twoPhase` weapon whose `state` bit is 0, its `time`
-  becomes the tick plus `flightTime`, its `state` bit rises by one, and a weapon without `tracks` loses
-  its `interceptedProjectile` and its target unit. Then its position gains its direction, and the
-  collision rule runs.
+  (`positionWords.yWhole`) loses `Game.gravity` from `direction.y` and its pitch becomes 0; any other weapon
+  has its speed rise by `acceleration` when it is below `type.speed` (never above it), then, when it seeks (a
+  `twoPhase` weapon whose `state` bits are above 0, or any other weapon with `guidance`: a `twoPhase` weapon
+  with `guidance` and `state` 0 does not seek), has its aim point taken (below) and is turned toward it
+  (below), a turn of 0 detonating it with no unit, and then, seeking or not and whatever the turn gave, has
+  its direction recomputed from its heading and pitch with its speed. When `time` is not above the tick: a
+  `burnBlow` weapon detonates; otherwise it loses gravity from `direction.y` and, for a `twoPhase` weapon whose
+  `state` bit is 0, its `time` becomes the tick plus `flightTime`, its `state` bit rises by one, and a weapon
+  without `tracks` loses its `interceptedProjectile` and its target unit. In every case above, then, its
+  position gains its direction and the collision rule runs.
 - **A `lineOfSight` weapon**: when `time` is above the tick, its position gains its direction; a
-  `beamWeapon` moves its `start` with the direction once its first bit is set, and sets that bit when
-  the tick is above `spawnTick + duration`; then the collision rule runs. Otherwise it is untracked.
+  `beamWeapon` then, when its first bit is set, moves its `start` with the direction, and otherwise sets that
+  bit when the tick is above `spawnTick + duration`; then the collision rule runs. Otherwise it is untracked.
 - **A `ballistic` weapon**: with a `lifetime` other than 0, while `time` is above the tick its position
   gains its direction and then `Game.wind`, its `direction.y` loses gravity, and the collision rule
   runs; at or below the tick a `burnBlow` weapon detonates, else `SIM_EVENT_WHITE_SMOKE` is recorded
@@ -774,11 +796,12 @@ returned; else the target unit's position when the target unit is alive (its `al
 `p.target`.
 
 **Turning toward a point**: with `dx`, `dy` and `dz` = *p*.position − the point, the target heading is
-`heading(dx, dz)`, and the target pitch is `heading` of minus *dy*'s whole part and of the truncated
-`distance(dx, dz)` cut to 16 bits. The projectile's heading difference, the target heading minus its
-heading (16 bits): when its magnitude is above 27000 and the weapon has `burnBlow`, the turn fails
-(0); when it is below `turnRate` the heading becomes the target heading, else it moves by `turnRate`
-toward it. The pitch is treated the same way with the target pitch. The result is 1.
+`heading(dx, dz)`, and the target pitch is `elevation(dx, dy, dz)`. The projectile's heading difference, the
+target heading minus its heading (16 bits, signed): when its magnitude is above 27000 and the weapon has
+`burnBlow`, the turn fails (0); when it is below `turnRate` the heading becomes the target heading, else it
+moves by `turnRate` toward it (down when the difference is negative, up otherwise). The pitch is treated the
+same way with the target pitch, after the heading is written (a failure on the pitch leaves the heading
+turned). The result is 1.
 
 **Allocating a projectile**: when the count is below 300, the entry at the count is taken and the
 count rises by one, its `dead` bit is cleared and its target unit is nulled; with the count at 300
@@ -807,18 +830,23 @@ so an entry that a landing in the same pass adds is visited too; entries are vis
 
 - A debris piece (`obj` not null): its position gains its `size` and then its `vel` per axis; its
   `vel.y` loses `Game.gravity`; its `angle_x`, `angle_y` and `angle_z` gain its `spin` per axis
-  (16-bit). *r* = `map.GetCellMeanHeight` of its position. When its whole *y* is above
-  `Game.seaLevel << 16` (the sea level read as unsigned) or *r* is at least sea level, and the high 16
-  bits of its *y* (signed 16-bit) are at or below *r*: its position reverts to the old one, `vel.y`
-  becomes `−(vel.y ÷ 2)` (truncating division, then negation), and when the high 16 bits of `vel.y`
-  (signed) are at or below 0 the piece ends: with `flag` set an explosion effect is added at its
-  position with `Game.src3`, index 0 and a last argument of 0, and its pool piece's `state` becomes 0xff and `obj`
-  becomes null. When the first condition does not hold (the whole *y* is not above
-  `seaLevel << 16` and *r* is below sea level): with `flag` set and `mission.GetMissionParams`'s
-  `noSeaLevelTrigger` clear, an explosion effect is added at its position with `Game.src2` when
-  `lavaWorld` is set and `Game.src1` otherwise, index −1 and a last argument of 1; and the piece ends as above
-  (`state` 0xff, `obj` null).
-- `ref1.src` and then `ref2.src`, each when not null, are stepped with `services.StepGafSequence`.
+  (16-bit). *r* = `map.GetCellMeanHeight` of its position. *Above water* means its whole *y* is above
+  `Game.seaLevel << 16` (the sea level read as unsigned) or *r* is at least sea level. Then one of three cases:
+  - *Landing* (above water, and the high 16 bits of its *y*, signed 16-bit, are at or below *r*): its position
+    reverts to the old one and `vel.y` becomes `−(vel.y ÷ 2)` (truncating division, then negation); when the
+    high 16 bits of the new `vel.y` (signed) are at or below 0 the piece ends: with `flag` set an explosion
+    effect is added at its position with `Game.src3`, index 0 and a last argument of 0, and its pool piece's
+    `state` becomes 0xff and `obj` becomes null; otherwise it stays, bouncing.
+  - *In the air* (above water, and the high 16 bits of its *y* above *r*): nothing more happens to it.
+  - *In the water* (not above water: the whole *y* is not above `Game.seaLevel << 16` and *r* is below sea
+    level): with `flag` set, `mission.GetMissionParams` is called and, when its `noSeaLevelTrigger` is clear, an
+    explosion effect is added at its position with `Game.src2` when `lavaWorld` is set and `Game.src1`
+    otherwise, index −1 and a last argument of 1 (with `flag` clear no call is made); in every case the piece
+    ends as above (`state` 0xff, `obj` null).
+- `ref1.src` and then `ref2.src`, each when not null, are stepped with `services.StepGafSequence`. The service
+  writes the cursor (frame index, ticks left and, for an animation that ends and does not loop, `src` 0: the
+  recording's `o` lines of the call); the module writes none of it, and reads `src` after the steps for the
+  removal below.
 
 Then, while any entry is removable, the first entry (from 0) whose `obj` is null and whose `ref1.src` and
 `ref2.src` are both null is removed by moving every later entry down one and lowering the count by one;
@@ -826,14 +854,16 @@ the scan restarts from 0.
 
 **An exploded piece's update**: its `ticks` drops by one and, when it was 0 before the drop, the
 update ends and returns 0 (the slot's `ticks` is then −1).
-When the record's *y* is at or below `Game.seaLevel << 16`: with the exploded piece's bit 4 set and
-`noSeaLevelTrigger` clear, an explosion effect is added at the record's position with `Game.src2` when
-`lavaWorld` is set else `Game.src1`, index −1 and a last argument of 1; the update returns 0. Otherwise *limit* =
+When the record's *y* is at or below `Game.seaLevel << 16`: `mission.GetMissionParams` is called, whatever bit 4
+holds; with the exploded piece's bit 4 set and `noSeaLevelTrigger` clear, an explosion effect is added at the
+record's position with `Game.src2` when `lavaWorld` is set else `Game.src1`, index −1 and a last argument of 1;
+the update returns 0. Otherwise *limit* =
 `map.GetCellMeanHeight(record position) << 16`; when `vel_y + record.y` is at or below *limit*, `vel_y`
 becomes `−(vel_y >> 1)` (arithmetic), `vel_x` and `vel_z` become their halves shifted arithmetically,
 and when the new `vel_y` is below 0x20000: with the exploded piece's bit 4 set, an explosion effect is
 added at the record's position with `Game.src3`, index 0 and a last argument of 0; the update returns 0. Otherwise the
-record's position gains the three velocities, its angles gain the three angular speeds (16-bit), and
+record's position gains the three velocities, its angles `angle_10`, `angle_12` and `angle_14` (the recording's names)
+gain `angVelX`, `angVelY` and `angVelZ` (16-bit), and
 with the exploded piece's bit 3 set `vel_y` loses gravity; the update returns 1.
 
 ### `UpdateUnitWeapons(u)`
@@ -845,19 +875,20 @@ For each slot *w* from 0 to 2, in order:
 3. `targeting.GetWeaponTargetPos(u, &pos, w)` gives the position to aim at; when it returns 0 the slot's
    bit 0 is cleared and the slot is done.
 4. A slot whose weapon names no handler is done.
-5. **A turret weapon** with its bit 0 clear: the aim angles are computed — a `ballistic` weapon's from
-   `scripts.GetAimFromPosition(u, &aim, w)` and the differences to *pos*: the heading is `heading`
-   minus `u.heading` and the pitch the launch angle rule of the raw differences, and a pitch of 0x8000
-   means no aim at all (no script is started, the slot's `firePitch`, `fireHeading`, aim callback and
-   bit 0 are left as they were, and the slot goes on to step 7); a `lineOfSight`
-   weapon's: the heading is `heading` of the differences minus `u.heading`, and the pitch is `heading`
-   of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to 16 bits; any other turret
-   weapon has no aim. With aim angles,
-   the slot's `firePitch` and `fireHeading` become them, the aim callback's done word becomes 0,
-   START_SCRIPT AIM_PRIMARY + *w* is published with the callback's offset, update 0 and two arguments
-   (the heading and the pitch), `network.SendScriptCallByName` is called with the unit, the aim
-   script's name (`"AimPrimary"`, `"AimSecondary"`, `"AimTertiary"`), the count 2, the heading, the
-   pitch and two zeros, and the slot's bit 0 is set.
+5. **A turret weapon** with its bit 0 clear: the aim angles are computed from `scripts.GetAimFromPosition(u,
+   &aim, w)` (made for both kinds that aim) and the differences *aim* − *pos* — for a `ballistic` weapon the
+   heading is `heading` of the differences minus `u.heading` and the pitch the launch angle rule of the raw
+   differences, and a pitch of 0x8000 means no aim at all (no script is started, the slot's `firePitch`,
+   `fireHeading`, aim callback and bit 0 are left as they were, and the slot goes on to step 7); for a
+   `lineOfSight` weapon the heading is `heading` of the differences minus `u.heading`, and the pitch is
+   `elevation` of the differences; any other turret weapon has no aim (and no import call is made). With aim
+   angles, the slot's `firePitch` and `fireHeading` become them (as signed 16-bit), the aim callback's done word
+   becomes 0, START_SCRIPT AIM_PRIMARY + *w* is published with the callback's offset, update 0 and two
+   arguments (the heading and the pitch, each as an unsigned 16-bit value although the slot's fields are signed: a
+   heading of −12062 goes as 53474, `mission-radius` tick 1641),
+   `network.SendScriptCallByName` is called with the unit, the aim script's name (`"AimPrimary"`,
+   `"AimSecondary"`, `"AimTertiary"`), the count 2, the heading and the pitch (unsigned 16-bit as well) and
+   two zeros, and the slot's bit 0 is set.
 6. **Any other weapon** with `vLaunch` set, with a non-zero stockpile when it has `stockpile`, and its
    bit 0 clear: the aim callback's done word becomes 0, START_SCRIPT AIM_PRIMARY + *w* is published
    with the callback's offset, update 0 and two zero arguments, and `network.SendScriptCallByName` is
@@ -867,25 +898,28 @@ For each slot *w* from 0 to 2, in order:
    unit and the slot ends. When it returns 1: the shot is affordable — for a `stockpile` weapon, a
    non-zero stockpile; otherwise the owner's `energy` at least `energyPerShot` and its `metal` at least
    `metalPerShot`, compared in single precision. An unaffordable shot ends the slot.
-9. `targeting.GetWeaponTargetUnit(u, w)` gives the target unit, and the slot's handler is called with
-   the unit, the slot, the target and *pos* (below); a result of 0 ends the slot.
+9. `targeting.GetWeaponTargetUnit(u, w)` gives the target unit, and the handler that the weapon's `fire` word
+   names is called with the unit, the slot, the target and *pos* (below); a result of 0 ends the slot.
 10. A `stockpile` weapon's stockpile drops by one and `SIM_EVENT_BUILD_MENU_UPDATE` is recorded for the
     unit; any other weapon's `reloadTimer` becomes `(120 − healthShare) × (reloadPercent × reloadTime ÷
     100) ÷ 100`, truncated to 16 bits, where *healthShare* = `u.health × 20 ÷ maxHealth` (unsigned
     division), *reloadPercent* = `100 − veteranPart × 6` and *veteranPart* = `killCount ÷ 5` capped at
     5.
 11. COMMAND_SHOT_FIRED when the weapon has `commandFire`, else SHOT_FIRED, is published on the unit; a
-    weapon without `stockpile` then calls `economy.Spend` with a spend of the unit's player, the unit's
-    account, energy and metal, `energyPerShot` and `metalPerShot`.
+    weapon without `stockpile` then calls `economy.Spend` (its result ignored) with the address of an
+    `EconomySpend` (`interfaces/economy.h`) in the module's memory: `kind` `ECONOMY_SPEND` (3), `player` the unit's
+    `playerIndex`, `unit` the unit's block offset, `resources` 3 (`ECON_ENERGY` and `ECON_METAL`, both bits
+    whatever the costs are), `energy` `energyPerShot` and `metal` `metalPerShot` (both single).
 
 **The four handlers.** Each returns 1 when a projectile was created. A turret weapon's handler:
 
 - Only when the slot's bit 0 is set and the aim callback's done word is not 0; otherwise 0.
 - With the slot's weapon `ballistic`: `scripts.GetAimFromPosition` gives the aim point; the differences
-  to *pos* give the heading (`heading(dx, dz) − u.heading`, 16 bits) and the pitch (the launch angle
-  rule of (dx, dy, dz, speed, pitch)); a pitch of 0x8000 means no aim. With `lineOfSight`: the heading
-  is `heading` of the differences minus `u.heading` (16 bits), and the pitch is `heading` of minus *dy*'s whole part and of the
-  truncated `distance(dx, dz)` cut to 16 bits; any other weapon has no aim.
+  *aim* − *pos* give the heading (`heading(dx, dz) − u.heading`, 16 bits) and the pitch (the launch angle
+  rule of (dx, dy, dz, speed, pitch)); a pitch of 0x8000 means no aim. With `lineOfSight`:
+  `scripts.GetAimFromPosition` gives the aim point as well, and the heading is `heading` of the differences
+  minus `u.heading` (16 bits) and the pitch is `elevation` of the differences; any other weapon has no aim
+  (and no import call is made).
 - With no aim: the slot's bit 0 is cleared, OUT_OF_REACH is published and the handler returns 0. When
   the aim tolerance test (below) fails: the slot's bit 0 is cleared and it returns 0.
 - The muzzle is the unit's weapon piece position. The slot's `fireHeading` gains `u.heading` (16-bit).
@@ -902,8 +936,7 @@ For each slot *w* from 0 to 2, in order:
 
 A `vLaunch` weapon's handler: with the aim callback's done word 0 it returns 0. The muzzle is the
 weapon piece position; the slot's `fireHeading` becomes `heading(muzzle.x − pos.x, muzzle.z −
-pos.z)` and its `firePitch` the `heading` of minus the muzzle's *y* less *pos*'s (its whole part) and of
-the truncated `distance` of the muzzle and *pos* on *x* and *z*, cut to 16 bits.
+pos.z)` and its `firePitch` the `elevation` of the differences muzzle − *pos*.
 An `interceptor` weapon asks `FindTargetableProjectile(u, w)` (below) and returns 0 when there is none;
 any other weapon names none. A vertical-launch projectile is created (below); when one was, in a network
 game `network.SendWeaponFire` is called with the unit, the slot, the target, the muzzle and *pos*, the
@@ -931,28 +964,35 @@ the absolute 16-bit `slot.fireHeading − heading` is at most the heading tolera
 `slot.firePitch − pitch` is at most the pitch tolerance.
 
 **The launch angle rule** (*dx*, *height*, *dz*, *speed*, *angle*), the differences and the height the
-raw signed 32-bit values: with *gravity* = `Game.gravity`,
+raw signed 32-bit values, *angle* the weapon's single-precision `pitch`: with *gravity* = `Game.gravity`,
 *horizontal* = `distance(dx, dz)` (a double), *square* = *horizontal*², *gravityHeight* = *gravity* ×
-*height*, *heightSquare* = *height*², *speedSquare* = *speed*² and *sumSquare* = *heightSquare* +
-*square*:
+*height*, *heightSquare* = *height*², *speedSquare* = *speed*², *sumSquare* = *heightSquare* + *square* and
+*gravitySquare* = the 32-bit int product *gravity* × *gravity* (wrapping), converted to double where it is
+multiplied; *gravityHeight*, *heightSquare* and *speedSquare* are products of doubles:
 
-- *discriminant* = ((*speedSquare* + 2·*gravityHeight*)·*speedSquare* + *heightSquare*·*gravity*²) ×
-  *square*² − *square*²·*gravity*²·*sumSquare*; a negative value gives 0x8000.
+- *discriminant* = `((((speedSquare + 2·gravityHeight) × speedSquare) + heightSquare × gravitySquare) ×
+  (square × square)) − (((square × square) × gravitySquare) × sumSquare)`, each operation a double rounded to
+  nearest and none fused; a negative value gives 0x8000 (a NaN does not: it goes on).
 - *discriminant* becomes its square root; *square* becomes (*speedSquare* + *gravityHeight*)·*square*;
   *highShare* = (*discriminant* + *square*) ÷ (2·*sumSquare*); *lowShare* = (*square* −
-  *discriminant*) ÷ (2·*sumSquare*).
-- The high solution is `acos(sqrt(highShare) / speed)` when *highShare* > 0, else π/2; the low
-  solution is the same from *lowShare*.
-- When *angle* is below the high solution and the high solution is at most π/4, the used angle is the
-  high solution; else when the low solution is above *angle* and at most π/4 it is the low solution;
-  else the result is 0x8000.
-- The result is `truncate(used × 32768 ÷ π)` cut to 16 bits as signed.
+  *discriminant*) ÷ (2·*sumSquare*), the divisions double divisions (a zero divisor gives an infinity or a
+  NaN as IEEE says).
+- The high solution is `acos(sqrt(highShare) ÷ speed)` (a double division by the double *speed*) when
+  *highShare* > 0, else π/2; the low solution is the same from *lowShare*. π is the double nearest
+  3.14159265358979; π/2 and π/4 are that double halved and quartered. An `acos` argument outside [−1, 1], and a
+  NaN, give a NaN (section 5).
+- When *angle* (widened to double) is below the high solution and the high solution is at most π/4, the used
+  angle is the high solution; else when the low solution is above *angle* and at most π/4 it is the low
+  solution; else the result is 0x8000: every comparison with a NaN is false, so a NaN solution never wins, and
+  when neither solution wins (there is no solution in range, or the discriminant is negative) the result is
+  0x8000.
+- The result is `truncate(used × 32768 ÷ π)` (the double product, then the double division) cut to 16 bits as
+  signed.
 
 **The line-of-sight projectile**: a free entry is allocated; the created projectile rule runs with the
 slot's weapon, the muzzle, the target position as the aim point, the tick and the unit. Then `dx`, `dy`,
 `dz` = muzzle − target: `range` = the truncated `distance(dx, dz)`; the heading is `heading(dx, dz)`
-and the pitch is `heading` of minus *dy*'s whole part and of the truncated `distance(dx, dz)` cut to
-16 bits; the speed is `startSpeed`, else `speed`
+and the pitch is `elevation(dx, dy, dz)`; the speed is `startSpeed`, else `speed`
 when `acceleration` is 0, else 0; the direction is recomputed from the heading and pitch with that
 speed; `time` is `(the weapon's range << 16) ÷ the weapon's speed field + tick` when that field (not
 the selected speed above, which can be 0 while the field is not) is not 0 and
@@ -1180,8 +1220,10 @@ without regard to case; a second record naming the same GAF gets the same copy, 
 art have the same frame table. The copy is made like the file: the path is `services.BuildDataPath(buffer,
 "anims", name, "GAF")`, the file is read whole into `LoadAlloc` memory exactly as a weapon file is, and the
 words of the file that hold an offset become addresses by adding the address of the first byte of the copy
-(the file's layout is `docs/files-gate.md`, "COB, GAF and 3DO"; the loaded layout is `docs/module-abi.md`, section
-7.1, "A frame table"), as follows and in no other place:
+(the file's layout is `docs/files-gate.md`, "COB, GAF and 3DO"; the kit publishes of the loaded table only the
+count, the 8-byte entries from byte 40 and the loop flag at byte 2, `docs/module-abi.md`, section 9.3, rows
+`GetGafFrame` and `InitGafSequence`, and says its layout is not otherwise published, section 18.7: this spec's
+statement below is the rest), as follows and in no other place:
 
 - the file's count of sequences is the low 16 bits of its second word, read as a signed number; in the word at byte
   12 + 4*k* of the file, for each sequence *k*, the offset of the sequence's record, which becomes its address;
@@ -1260,7 +1302,7 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   size *a* and a last size *b* of (12, 64, 8), (15, 128, 16) and (15, 200, 32), with the step
   *t* = (*b* − *a*) ÷ *c* truncated toward zero (−4, −7 and −11). The list has *c* frames, frame *i* of size
   *s* = *a* + *i* × *t* (64 down to 20, 128 down to 30, 200 down to 46). The list is a frame table of the load
-  region (7.1 of the ABI) of 40 + 8*c* bytes: the 16-bit count *c* at byte 0, the loop flag, byte 2, 0, bytes 3 to
+  region (the entries as `docs/module-abi.md`, section 9.3, `GetGafFrame` says) of 40 + 8*c* bytes: the 16-bit count *c* at byte 0, the loop flag, byte 2, 0, bytes 3 to
   39 zero, and from byte 40, for each frame, the frame's address as a 32-bit word and then a 16-bit duration 2 and a
   16-bit 0. `Game.lists[k]` (the `GafLists#k.ptr` of the recording) is the address of the table, which the
   frames are written into as they are made, one after another, frame 0 first. A frame is a record of 24 bytes
@@ -1315,8 +1357,9 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   `services.GameRand` of the load stream (argument 1), and are the only draws of the load. The explode opcode draws six; a shattered piece's debris entry draws
   three, then three, then two; a spread shot's are one for the heading and one for the pitch when the
   spread is not 0; a `lifeRand` and a `spread` draw are made for a burst projectile's copy only when the
-  copy was allocated and the weapon has them. A bound below 2 gives 0 and leaves the generator alone.
-  Every value is a signed 32-bit int.
+  copy was allocated and the weapon has them. Every draw the sections above name is a call of `services.RandomInt`
+  whatever its bound: a bound below 2 (a `spread` or a `lifeRand` of 1) still makes the call, which gives 0 and
+  leaves the generator alone, and the module never skips it. Every value is a signed 32-bit int.
 - **The load's readings:** the integer and double readings of a weapon file's fields are those of the files
   gate (`docs/files-gate.md`, "The TDF reading"): `atoi` and MSVC 5's `atof`. Every product the load makes is a
   double operation rounded to nearest double before `truncate` or the rounding to single; none is fused with
@@ -1350,8 +1393,8 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   `pitchTolerance` are unsigned 16-bit; `accuracy` is signed 16-bit.
 - **The unsigned divisions:** `u.health × 20 ÷ maxHealth`, `u.health × 100 ÷ maxHealth`,
   `u.health << 11 ÷ maxHealth`, `(muzzleAimFromDeltaZ ÷ speed)` and `(range << 16) ÷ speed` are
-  unsigned in the source's types (the divisor is an unsigned int or a u32 product); the result is an
-  int. A division by 0 is outside the contract.
+  divisions of unsigned 32-bit values (the 32-bit dividend read as unsigned, so a negative one is a large
+  number); the result is an int. A division by 0 is outside the contract.
 - **Floating point:** a single-precision value is an IEEE 754 single, each operation rounded to nearest
   single, and a double is an IEEE 754 double. In "A weapon's damage" `damage × scale` is the exact
   product of the int and the single, which is truncated without being rounded first (see that section). In the area damage's scale, `edgeDamage` is a
@@ -1365,8 +1408,12 @@ state after all of them (`docs/replay-format.md`, "Load slots").
   The 16-bit to single conversion multiplies by the double
   1.5259021893143654e-05 and rounds to single. A comparison of `Player.energy` or `metal` against a
   weapon's cost is a single comparison.
-- **The launch angle rule's doubles:** every operation is a double, `acos` and `sqrt` are the correctly
-  rounded ones, π is the double nearest 3.14159265358979, and the final result is `the truncating conversion` of
+- **The launch angle rule's doubles:** every operation is a double, `sqrt` is correctly rounded, `acos` is the
+  kit's rule (`runtime/vectors`, "Rules", "acos", and `runtime/dd.c`, the arctangent it
+  rounds), which is not the correctly rounded arccosine: the kit's `acos` vectors leave out the 7 cases where
+  the recorded result differs from the rule, and the rule is what a module follows; an argument outside
+  [−1, 1] gives a NaN and a NaN argument is returned. π is the
+  double nearest 3.14159265358979, and the final result is the truncating conversion (`truncate`) of
   `used × 32768 ÷ π`, truncated to 16 bits as signed.
 - **The squared distances:** each difference is taken in 32 bits (wrapping), the product in signed 64
   bits, and the high 32 bits (`>> 32`) are added with 32-bit wrapping; a sum that overflows goes
@@ -1384,8 +1431,6 @@ state after all of them (`docs/replay-format.md`, "Load slots").
 - **Q4:** when the debris pool has no free piece, a shattered piece has already taken its debris entry
   and set its position, and ends without writing `ref1.src` or `ref2.src`; the entry keeps whatever
   those cursors held from the previous use of that entry, and that decides when the entry is removed.
-  This is the maintainer's edge case of the issue, and it is why the two cursors are not cleared before
-  the allocation.
 - **Q5:** the fire heading of a turret is relative to the unit's heading until its handler adds the
   heading; the aim angles the script is given are relative too.
 - **Q6:** a spread shot's two draws use the spread truncated to unsigned 16-bit after the accuracy and
@@ -1409,9 +1454,9 @@ state after all of them (`docs/replay-format.md`, "Load slots").
 - **Q12:** a weapon file is read only when it comes from an archive (the game always uses archives), so a loose
   weapon file that a mod puts beside the archives is ignored. Reading it would be a change of behaviour, a quirk
   flag that is off by default (Milestone 3), not the module's default.
-- **Q13:** 3.1c loads the 3D model a weapon names and builds a lens picture for the explosions, in these same
-  slots. The module does neither: models and the lens picture are presentation's (section 4, `LoadWeaponTypes`,
-  "Not done"), so `model`, `modelName` and `Game.explosionLensFrame` stay 0.
+- **Q13:** the module loads no 3D model for a weapon and builds no lens picture for the explosions: they are
+  presentation's (section 4, `LoadWeaponTypes`, "Not done"), so `model`, `modelName` and
+  `Game.explosionLensFrame` stay 0.
 - **Q14:** a weapon that names the GAF `fx` (most do) gets a frame table of the module's own copy of that
   GAF, which is not the copy that `Game.sources` and `Game.src1` to `Game.src3` point into. How a replay names a
   pointer into such a table is the task "Pointers into any module-built table" of
@@ -1467,8 +1512,9 @@ state after all of them (`docs/replay-format.md`, "Load slots").
    `health × 20 ÷ maxHealth` = 1250 × 20 ÷ 1250 = 20, so `(120 − 20) × (100 × 270 ÷ 100) ÷ 100` = 270.
    The spread is `0 − (1250 << 11) ÷ 1250 + 0x800` = 0, so no draw.
 5. **`tests/replay/weapons/mission-radius.txt`, `UpdateProjectiles` at ticks 1644 and 1645, projectile
-   4.** At 1644 it is a `selfProp` weapon whose `guidance` is set and whose `time` 1794 is above the
-   tick: its speed 0 rises by `acceleration` 2912 to 2912, and the direction from its pitch 16384
+   4.** At 1644 it is a `selfProp` weapon, a `twoPhase` one with `guidance` set whose `state` bits are 0, so it does
+   not seek (no aim point, no turn), and whose `time` 1794 is above the tick: its speed 0 rises by
+   `acceleration` 2912 to 2912, and the direction (recomputed whether the weapon seeks or not) from its pitch 16384
    (a quarter turn) is `y` = `sine(16384, 2912)` = 2912, `x` and `z` = 0 (the cosine is 0); its position
    *y* 5079039 gains 2912 and becomes 5081951. At 1645 the speed rises to 5824, the direction's *y*
    becomes 5824 and the position's *y* 5087775, the same rule. The recordings write exactly these.
@@ -1535,7 +1581,7 @@ of the examples: its removal shifts the later entries down, so the call's `w` li
 final positions, not the rule's arithmetic.
 
 Not recorded in the kit's recordings (`docs/replay-format.md`, "Not recorded"), each with the kit's
-reason:
+reason, or with the note that no recorded call reaches it (found by replaying every recording):
 
 - In the load recording: two records with the same `ID`, a mission with the lava world set (every call of
   `GetMissionParams` has 0), two keys of a `DAMAGE` section that differ only in case, a sound list that reaches 255
@@ -1545,10 +1591,12 @@ reason:
 - An interceptor shot: the recorded interceptor is the anti-nuke of `orders-weapon-build`, which
   searches and finds no projectile, so `FindTargetableProjectile`'s hit and a projectile's chase of its
   `interceptedProjectile` are unrecorded. `ai-antinuke-pair` (ticks 5920 to 5930) holds the
-  detonation of interceptor projectiles and its two `SendProjectileDetonated` calls each, in a chain of
-  two levels.
-- `network.SendWeaponFire`, `network.SendUnitDamage`, `network.SendWeaponFireAt` and
-  `network.SendProjectileDetonated`: they act only in a network game. The kit's stated limits
+  detonation of interceptor projectiles and its two `SendProjectileDetonated` calls each (ten calls, made
+  whatever the game is), in a chain of two levels.
+- `network.SendWeaponFire`, `network.SendUnitDamage` and `network.SendWeaponFireAt`: the module calls
+  them in a network game only (`SendUnitDamage` for a victim of type 3), and no recording is one;
+  `network.SendProjectileDetonated`'s call is made in every game and the host acts on it in a network game
+  only. The kit's stated limits
   (`docs/replay-format.md`, "Not recorded", weapons) also leave unjudged the two points' addresses,
   interceptor chains deeper than two levels, a moved interceptor with a dead target, writes through a corrupt
   pointer of the block and a damage table above 65536 entries.
@@ -1577,6 +1625,25 @@ reason:
   the allocator (`docs/replay-format.md`, "The start state of the debris cache").
 - `WeaponCanReachPos` as a slot call: it is only made inside `UpdateUnitWeapons`, and its last
   argument is the weapon index (the header calls it `flags`).
+- Ballistic weapons: a ballistic turret's aim, the launch angle rule's results (so the grouping of its
+  discriminant, the `acos` rounding, a NaN or negative discriminant and the no-solution and low-solution
+  outcomes are stated from the rule alone), a ballistic projectile's creation and its step with or without a
+  `lifetime`, and the ballistic tests of `WeaponCanReachUnit` and `WeaponCanReachPos`: no recorded call reaches
+  them.
+- `WeaponCanReachUnit`'s `waterWeapon` branch and its `toAirWeapon` test: no recorded call reaches them.
+- The `damagemodifier` armour (a unit with activation bit 1 set, taking an amount below 30000) and the doubling
+  and halving of `Game.uiOptionFlags` bits 7 and 8: no recorded call reaches them. A weapon's damage-table match
+  at hit time (a weapon with a table hitting a unit its table names): no recorded call reaches it either.
+- A projectile's collision with a unit (steps 4 and 5 of "A projectile's collision"), a projectile turned by
+  `turnRate` toward its aim point, a `burnBlow` weapon's detonations (the turn that fails, and the time-out of a
+  `selfProp` or ballistic one) and a `twoPhase` weapon's time-out: no recorded call reaches them.
+- An unaffordable shot (step 8 of `UpdateUnitWeapons` ending at the cost test): no recorded call reaches it.
+- A REMOVE_PROJECTILES that removes a projectile (the recorded ones find none of the unit's with a burst left),
+  and a compaction that moves `Game.tracked` or an `interceptedProjectile`: no recorded call reaches them.
+- An exploded piece whose `ticks` runs out (the lowest recorded value is 713): no recorded call reaches that
+  return of 0.
+- `Game.tracked`, `Game.trackedPos` and `Game.value_1434b`: no recording names them in a call's fields, so
+  what a creation, an untracking and a compaction write there is judged by no recording.
 
 Questions the kit leaves open, which this spec does not answer:
 
@@ -1587,8 +1654,8 @@ Questions the kit leaves open, which this spec does not answer:
   `weaponFire` table), and a tick reads it as the presence test; the word's encoding is this spec's (section 4).
 - The word at byte 32 of a unit's motion, which the dropped handler reads: the kit names it `speed`,
   and the same word serves as a dropped weapon's range.
-- A `SPAWN` naming no weapon: the header allows −1, the reference build cannot create a projectile
-  for it, and no recording holds one; the module refuses it (section 4).
+- A `SPAWN` naming no weapon: the header allows −1 and Apply does not refuse it, but the reference has no
+  result for it and no recording holds one; what it does is outside the contract (section 4).
 - The effect payloads as the replay sees them: a recording carries the scheduler's publish call with the
   outbox and the size only, so the fields of an effect are the interface's, not the recording's
   (`docs/module-abi.md`, "Routes in the recordings").
@@ -1622,7 +1689,10 @@ The gaps this spec works around:
   when any `WeaponFire#N.fire` line, which the recording gives as `weaponFire[k]` or `null`, differs from what the
   replayer reads of the written word;
 - the pointers into a table the module builds with `LoadAlloc` (`explosionSeq`, `splash`, `GafLists.ptr`), and the
-  names of the damage table's entries, which the replayer can name or read only inside a copy it registered;
+  names of the damage table's entries, which the replayer can name or read only inside a copy it registered (the
+  kit gives no way for a module to register a frame table it built: `docs/module-abi.md`, section 18.7, says the
+  layout of frame tables is not published beyond section 9.3's rows, which give the count, the 8-byte entries from
+  byte 40 and the loop flag, so a frame's own fields in section 4 are this spec's statement);
 - `docs/replay-format.md` does not say how the file lines of a load recording are compared with the files a module
   reads: the module reads, besides the files of the recording's lines, the GAF `fx` and any other file a weapon
   names, and the module's own `BuildDataPath` calls are not lines of the recording.
