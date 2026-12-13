@@ -1,10 +1,12 @@
 //! The three load slots: `AllocWeaponArray`, `LoadWeaponTypes` and `InitExplosions` (spec section 4).
 use crate::atof::{atof, atoi};
 use crate::*;
+use core::cell::Cell;
 
 /// The load region (`load_data` of the manifest): what `LoadAlloc` returns lies in it.
-const LD_BASE: u32 = 269_484_032;
-const LD_END: u32 = LD_BASE + 67_108_864;
+/// The load data starts after the class word table (49 words, ABI 7.1), whose bytes a module never writes.
+const LD_BASE: u32 = CLASS_WORDS + 200;
+const LD_END: u32 = CLASS_WORDS + 67_108_864;
 
 const G_VERTICES: u32 = 125071;
 const G_FRAMES: u32 = 153871;
@@ -156,21 +158,35 @@ const SOUND_STRIDE: u32 = 68;
 const GAF_CAP: u32 = 512;
 
 struct Ctx {
-    pool: [u32; 2],
-    pn: [u32; 2],
-    dmg_seen: bool,
-    kind: u32,
-    sounds: u32,
-    nsounds: u32,
-    gafs: u32,
-    ngafs: u32,
-    path: u32,
-    mp: u32,
+    pool: [Cell<u32>; 2],
+    pn: [Cell<u32>; 2],
+    dmg_seen: Cell<bool>,
+    kind: Cell<u32>,
+    sounds: Cell<u32>,
+    nsounds: Cell<u32>,
+    gafs: Cell<u32>,
+    ngafs: Cell<u32>,
+    path: Cell<u32>,
+    mp: Cell<u32>,
 }
-static mut C: Ctx = Ctx { pool: [0; 2], pn: [0; 2], dmg_seen: false, kind: 0, sounds: 0, nsounds: 0, gafs: 0, ngafs: 0, path: 0, mp: 0 };
+struct Shared(Ctx);
+// SAFETY: the module runs on one thread.
+unsafe impl Sync for Shared {}
+static C: Shared = Shared(Ctx {
+    pool: [Cell::new(0), Cell::new(0)],
+    pn: [Cell::new(0), Cell::new(0)],
+    dmg_seen: Cell::new(false),
+    kind: Cell::new(0),
+    sounds: Cell::new(0),
+    nsounds: Cell::new(0),
+    gafs: Cell::new(0),
+    ngafs: Cell::new(0),
+    path: Cell::new(0),
+    mp: Cell::new(0),
+});
 #[inline(always)]
-fn cx() -> &'static mut Ctx {
-    unsafe { &mut *(&raw mut C) }
+fn cx() -> &'static Ctx {
+    &C.0
 }
 /// Read through a volatile load, so that the import is kept and never called.
 static KEEP_BUILD_DATA_PATH: u32 = 0;
@@ -220,18 +236,18 @@ fn blank_comments(p: u32, n: u32) {
 
 #[inline(always)]
 fn pname(w: usize, i: u32) -> &'static [u8] {
-    let e = cx().pool[w] + 16 * i;
+    let e = cx().pool[w].get() + 16 * i;
     sl(ru32(e), ru32(e + 4))
 }
 #[inline(always)]
 fn pvalue(w: usize, i: u32) -> &'static [u8] {
-    let e = cx().pool[w] + 16 * i;
+    let e = cx().pool[w].get() + 16 * i;
     sl(ru32(e + 8), ru32(e + 12))
 }
 
 /// The first index of pool `w` whose name is not below `key`.
 fn lower(w: usize, key: &[u8]) -> u32 {
-    let (mut lo, mut hi) = (0, cx().pn[w]);
+    let (mut lo, mut hi) = (0, cx().pn[w].get());
     while lo < hi {
         let mid = (lo + hi) / 2;
         if cmp_ci(pname(w, mid), key) < 0 {
@@ -246,12 +262,12 @@ fn lower(w: usize, key: &[u8]) -> u32 {
 /// A field enters the kept list of pool `w`: sorted by name without regard to case, before the first field not
 /// below it; a field of the same name, case included, takes the new value.
 fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
-    let n = cx().pn[w];
+    let n = cx().pn[w].get();
     if n >= POOL_CAP {
         return;
     }
     let lo = lower(w, key);
-    let base = cx().pool[w];
+    let base = cx().pool[w].get();
     if lo < n && pname(w, lo) == key {
         let e = base + 16 * lo;
         lw32(e + 8, val.as_ptr() as u32);
@@ -264,12 +280,12 @@ fn pool_insert(w: usize, key: &[u8], val: &[u8]) {
     lw32(e + 4, key.len() as u32);
     lw32(e + 8, val.as_ptr() as u32);
     lw32(e + 12, val.len() as u32);
-    cx().pn[w] = n + 1;
+    cx().pn[w].set(n + 1);
 }
 
 /// The value a lookup of `key` finds in pool 0 (the record) or 1 (its DAMAGE section).
 fn find(w: usize, key: &[u8]) -> Option<&'static [u8]> {
-    let n = cx().pn[w];
+    let n = cx().pn[w].get();
     let lo = lower(w, key);
     if lo < n && eq_ci(pname(w, lo), key) {
         Some(pvalue(w, lo))
@@ -376,8 +392,8 @@ fn parse_body(pos: &mut u32, end: u32, pool: i32, level: u32) {
             };
             if level > 12 {
                 d += 1;
-            } else if level == 1 && !cx().dmg_seen && eq_ci(name, b"damage") {
-                cx().dmg_seen = true;
+            } else if level == 1 && !cx().dmg_seen.get() && eq_ci(name, b"damage") {
+                cx().dmg_seen.set(true);
                 parse_body(pos, end, 1, 2);
             } else {
                 parse_body(pos, end, -1, level + 1);
@@ -416,10 +432,11 @@ fn parse_root(p: u32, n: u32) {
                 Some(n) => n,
                 None => return,
             };
-            cx().pn = [0, 0];
-            cx().dmg_seen = false;
+            cx().pn[0].set(0);
+            cx().pn[1].set(0);
+            cx().dmg_seen.set(false);
             parse_body(&mut pos, end, 0, 1);
-            if cx().kind == 0 {
+            if cx().kind.get() == 0 {
                 sound_record(name);
             } else {
                 weapon_record(name);
@@ -436,7 +453,7 @@ fn parse_root(p: u32, n: u32) {
 
 /// Builds `dir` + the text of `name` up to its last `.` + `ext` at `Ctx.path`.
 fn build_path(dir: &[u8], name: &[u8], ext: &[u8]) -> u32 {
-    let p = cx().path;
+    let p = cx().path.get();
     let mut n = 0u32;
     let mut i = 0;
     while i < dir.len() {
@@ -480,13 +497,13 @@ fn read_file(path: u32) -> Option<(u32, u32)> {
 // ---------------------------------------------------------------------------------------------
 
 fn sound_entry(i: u32) -> u32 {
-    cx().sounds + SOUND_STRIDE * i
+    cx().sounds.get() + SOUND_STRIDE * i
 }
 
 fn sound_add(name: &[u8], text: &[u8]) {
     let name = cut(name, 32);
     let text = cut(text, 32);
-    let n = cx().nsounds;
+    let n = cx().nsounds.get();
     let mut i = 0;
     while i < n {
         let e = sound_entry(i);
@@ -504,12 +521,12 @@ fn sound_add(name: &[u8], text: &[u8]) {
     lw8(e + 1, text.len() as u8);
     lcopy(e + 2, name.as_ptr() as u32, name.len() as u32);
     lcopy(e + 34, text.as_ptr() as u32, text.len() as u32);
-    cx().nsounds = n + 1;
+    cx().nsounds.set(n + 1);
 }
 
 fn sound_find(text: &[u8]) -> i32 {
     let text = cut(text, 32);
-    let n = cx().nsounds;
+    let n = cx().nsounds.get();
     let mut i = 0;
     while i < n {
         let e = sound_entry(i);
@@ -524,7 +541,7 @@ fn sound_find(text: &[u8]) -> i32 {
     let e = sound_entry(n);
     lw8(e + 1, text.len() as u8);
     lcopy(e + 34, text.as_ptr() as u32, text.len() as u32);
-    cx().nsounds = n + 1;
+    cx().nsounds.set(n + 1);
     n as i32
 }
 
@@ -561,11 +578,11 @@ fn load_gaf(name: &[u8], art: &[u8]) -> u32 {
     let full = cut(name, 255);
     let name = stem(full);
     let art = cut(art, 255);
-    let n = cx().ngafs;
+    let n = cx().ngafs.get();
     let mut copy = 0;
     let mut i = 0;
     while i < n {
-        let e = cx().gafs + 12 * i;
+        let e = cx().gafs.get() + 12 * i;
         if eq_ci(sl(ru32(e), ru32(e + 4)), name) {
             copy = ru32(e + 8);
         }
@@ -599,11 +616,11 @@ fn load_gaf(name: &[u8], art: &[u8]) -> u32 {
             k += 1;
         }
         if n < GAF_CAP {
-            let e = cx().gafs + 12 * n;
+            let e = cx().gafs.get() + 12 * n;
             lw32(e, name.as_ptr() as u32);
             lw32(e + 4, name.len() as u32);
             lw32(e + 8, copy);
-            cx().ngafs = n + 1;
+            cx().ngafs.set(n + 1);
         }
     }
     let nseq = r16(copy + 4);
@@ -782,7 +799,7 @@ fn weapon_record(name: &[u8]) {
     w32(wd + W_SPLASH, 0);
     let seq = frame_table(b"explosiongaf", b"explosionart");
     w32(wd + W_EXPLOSION, seq as i32);
-    let mp = cx().mp;
+    let mp = cx().mp.get();
     unsafe { mission_params(mp) };
     let splash = if r32(mp + 20) != 0 {
         frame_table(b"lavaexplosiongaf", b"lavaexplosionart")
@@ -797,13 +814,13 @@ fn weapon_record(name: &[u8]) {
     w16(wd + W_SOUND_WATER, sound_number(b"soundwater"));
 
     // the damage
-    if cx().dmg_seen {
+    if cx().dmg_seen.get() {
         let default = match find(1, b"default") {
             Some(v) => atoi(v),
             None => 0,
         };
         w16(wd + W_DAMAGE, default);
-        let n = cx().pn[1];
+        let n = cx().pn[1].get();
         let mut i = 0;
         while i < n {
             let key = pname(1, i);
@@ -858,30 +875,31 @@ pub extern "C" fn LoadWeaponTypes() {
         w8(wd + W_NAME, 0);
         i += 1;
     }
-    cx().pool = [la(16 * POOL_CAP), la(16 * POOL_CAP)];
-    cx().sounds = la(SOUND_STRIDE * 255);
-    cx().gafs = la(12 * GAF_CAP);
-    cx().path = la(512);
-    cx().mp = la(124);
-    cx().nsounds = 0;
-    cx().ngafs = 0;
+    cx().pool[0].set(la(16 * POOL_CAP));
+    cx().pool[1].set(la(16 * POOL_CAP));
+    cx().sounds.set(la(SOUND_STRIDE * 255));
+    cx().gafs.set(la(12 * GAF_CAP));
+    cx().path.set(la(512));
+    cx().mp.set(la(124));
+    cx().nsounds.set(0);
+    cx().ngafs.set(0);
 
     // the sounds' list
-    cx().kind = 0;
+    cx().kind.set(0);
     let path = build_path(b"gamedata\\", b"allsound", b".TDF\0");
     if let Some((buf, size)) = read_file(path) {
         parse_root(buf, size);
     }
 
     // the weapon files
-    cx().kind = 1;
+    cx().kind.set(1);
     let mut fdbuf = [0u32; 70];
     let fd = fdbuf.as_mut_ptr() as u32;
     let h = unsafe { files_find_first(b"Weapons\\*.tdf\0".as_ptr() as u32, fd, -1, 1) };
     if h != -1 {
         loop {
             let name = cstr(fd + 20);
-            let skip = name == b"." || name == b".." || ru32(fd + 12) != 0 || ru32(fd) & 0x10 != 0;
+            let skip = name == b"." || name == b".." || ru32(fd + 12) != 0;
             if !skip {
                 let path = build_path(b"Weapons\\", name, b".TDF\0");
                 if let Some((buf, size)) = read_file(path) {

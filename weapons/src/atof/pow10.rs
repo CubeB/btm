@@ -1,5 +1,5 @@
 // Powers of ten 10^(d*8^g) and 10^-(d*8^g) as 80-bit mantissas (top 64 bits, low 16 bits) and biased exponents; index (d-1)+7g.
-static POW_POS: [(u64, u16, u16); 29] = [
+pub static POW_POS: [(u64, u16, u16); 29] = [
     (0xa000000000000000, 0x0000, 0x4002),
     (0xc800000000000000, 0x0000, 0x4005),
     (0xfa00000000000000, 0x0000, 0x4008),
@@ -30,7 +30,7 @@ static POW_POS: [(u64, u16, u16); 29] = [
     (0xdd5dc8a2bf27f3f7, 0x95aa, 0x6e80),
     (0xc46052028a20979a, 0xc94c, 0x7525),
 ];
-static POW_NEG: [(u64, u16, u16); 29] = [
+pub static POW_NEG: [(u64, u16, u16); 29] = [
     (0xcccccccccccccccc, 0xcccd, 0x3ffb),
     (0xa3d70a3d70a3d70a, 0x3d71, 0x3ff8),
     (0x83126e978d4fdf3b, 0x645a, 0x3ff5),

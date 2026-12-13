@@ -5,7 +5,7 @@
 link options the ABI forbids, the link uses data base 360448, table base 208 and a 4096-byte stack, and the kit's
 `tools/wasm_fuel.py` meters the result (rule v1). All twelve slots of the manifest entry are implemented from the
 spec (nine tick slots, three load slots); the rest are engine slots. Block reads and writes go through bounds-checked helpers, so a stray
-pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,758 bytes (after `wasm-tools strip -a` in build.sh).
+pointer reads 0 instead of trapping. The manifest entry has `fuel_budget` 3976070 and `size_budget` 87800 (provisional, ABI 11.3); the module is 87,727 bytes (after `wasm-tools strip -a` in build.sh).
 The table import is kept by a volatile read of a one-entry function-pointer table. `sqrt` and `atan2` come from the compiler's built-in libm; `hypot` and `acos` are in `src/kmath.rs` (the kit's 64-bit
 mantissa steps and double-double arctangent).
 
@@ -313,3 +313,12 @@ Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
 - 6 fixed in part: `trim` lost its base argument; `pool_insert` and `find` share one `lower` search. `eq_ci` stays (it is `cmp_ci` over slices; `cmp_i` in lib.rs works on addresses and does not fit).
 - Sizes: module 87,758 bytes of 87,800.
 - Verdict: req1 `equal` on all 10 recordings (module 87,758 bytes, sha256 421a7f46...0ce181). build.sh: exit status 0, last line `metered /tmp/tmp.jcMAIG/raw.wasm: 93278 -> 93148 bytes`.
+
+## Load review round 3: answers
+- 1 fixed: the directory test (`attributes & 0x10`) is gone from the weapon-file skip; a directory entry matching `Weapons\*.tdf` now gets its `LengthByName` call, reads nothing and is skipped then (spec 4).
+- 2 fixed: `cx()` returns a shared `&Ctx` whose fields are `Cell`s (a `Sync` wrapper, one thread); no `&mut` aliasing remains.
+- 3 fixed: the write guards start at the load data base + 200 (the 49-word class table, 8-aligned, ABI 7.1) and use `CLASS_WORDS` of lib.rs.
+- 4 fixed: `atof` is a directory module with `mod pow10;`; the `atoi` doc is corrected.
+- Stale statements fixed above: the module is 87,727 bytes of 87,800; twelve slots (nine tick, three load).
+- Verdict: req1 `equal` on all 10 recordings (module 87,727 bytes, sha256 cbbc949f...214486c).
+- build.sh: exit status 0, last line `metered /tmp/tmp.DgCjKL/raw.wasm: 93247 -> 93117 bytes`.

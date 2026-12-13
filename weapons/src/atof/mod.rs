@@ -1,12 +1,13 @@
 //! The C runtime's `atoi` and `atof` (`runtime/vectors`, "Text to a number"): the 80-bit scanner and multiplier.
-include!("pow10.rs");
+mod pow10;
+use pow10::*;
 
 #[inline(always)]
 fn is_space(c: u8) -> bool {
     (9..=13).contains(&c) || c == 32
 }
 
-/// `atoi` of `n` bytes at `p` (reads stop at the first 0 byte too): the value modulo 2^32.
+/// `atoi` of the bytes of `s` (reads stop at the first 0 byte too): the value modulo 2^32.
 pub fn atoi(s: &[u8]) -> i32 {
     let mut i = 0;
     while i < s.len() && is_space(s[i]) {
