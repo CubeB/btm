@@ -29,6 +29,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod file;
+
+pub use file::{read_file, CobFile, FileError};
+
 /// Nanolathe's host-safety limit for one VM's static storage, in bytes. It is not a
 /// recovered retail limit: COB has no file-backed static data with which to bound its
 /// declared count.
