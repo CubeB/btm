@@ -85,9 +85,9 @@ extern "C" {
     #[link_name = "NewUnitScript"]
     fn scripts_new_unit_script(u: u32);
     #[link_name = "SetCob"]
-    fn scripts_set_cob(s: u32, cob: u32);
+    fn scripts_set_cob(s: u32, def: u32);
     #[link_name = "CreatePlayerObjectState"]
-    fn scripts_create_player_object_state(m: u32, s: u32, u: u32) -> u32;
+    fn scripts_create_player_object_state(m: u32, def: u32, u: u32) -> u32;
     #[link_name = "SetObjectState"]
     fn scripts_set_object_state(s: u32, st: u32);
     #[link_name = "DeleteScript"]
@@ -972,8 +972,8 @@ unsafe fn create(p: u32, ty: u32, pos: [u32; 3], fin: u32, mode: u32, id: u32) -
     if sc != 0 {
         scripts_new_unit_script(u);
         let script = ad(r32(u + U_SCRIPT));
-        scripts_set_cob(script, sc);
-        let st = scripts_create_player_object_state(m, sc, u);
+        scripts_set_cob(script, d);
+        let st = scripts_create_player_object_state(m, d, u);
         w32(u + U_STATE, of(st));
         scripts_set_object_state(script, st);
         start(u, b"Create", 1, None);
