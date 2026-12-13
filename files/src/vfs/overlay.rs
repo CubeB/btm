@@ -903,7 +903,7 @@ impl Fs {
                     _ => return Err(error),
                 };
                 self.notes.push(format!(
-                    "nanolathe: archive rejected: logical path {name}, providers searched [{name}], expected HPI container: {reason}",
+                    "btm-files: archive rejected: logical path {name}, providers searched [{name}], expected HPI container: {reason}",
                     name = entry.name
                 ));
             }
