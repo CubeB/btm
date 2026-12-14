@@ -5,10 +5,10 @@
 - `ld-wrap.sh` (the same linker wrapper as wind_meteors') drops rustc's `--stack-first`, `--allow-undefined`, `__heap_base` and `__data_end`.
 - Link options: data base 524288, table base 368, stack 4096. The stack falls after the data, inside the window (`__stack_pointer` starts at 528560).
 - Fuel: `/data/tools/wasm_fuel.py` runs on the linked module (rule v1); `--check` passes.
-- All eleven exports and the five data words follow the manifest entry; imports are exactly the entry's list.
+- All twelve exports and the five data words follow the manifest entry; imports are exactly the entry's list.
 - All block access is unaligned raw loads and stores at the offsets of `layout.json`. The module has no statics beyond the five data words and a one-entry function-pointer table that keeps the `env.__indirect_function_table` import (read volatile in `Shutdown`).
 - Buffers (path event 28 bytes, 64 waypoints, 256 unit ids, mission params) are on the stack, about 1 KiB at the deepest.
-- The module is 15283 bytes. The entry is `blocked`, so there is no size or fuel budget to meet.
+- The module is 16299 bytes (see the load section). The entry is `blocked`, so there is no size or fuel budget to meet.
 
 ## Verdicts, in order
 1. req1 (first session): `equal` on all 11 recordings (`budgets: not_judged`, scenarios not judged: the entry is blocked).
@@ -48,3 +48,11 @@ Added `InitPlayers` (spec section 4) and the imports `ai.CreateSquads`, `ai.Crea
 Verdicts, in order: req1 (mailbox restarted): `equal` on all 12 recordings, `skirmish2` included.
 `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 15899 -> 16160 bytes`.
 Unclear: none new. The recordings do not judge the clocks, `displayTimer`, `unused_100/102`, the clearing of flags bit 0, nor a `type` 3, an inactive set-up slot or a zero-size `explored`; those follow the spec's text.
+
+## Review of the load slot
+1. Fixed: `PLAYERS_SET_WATCHING` (206) is now in `Apply` (size 16; refused above 9 or for an inactive player; bit 7 of `info.flags_9b` set or cleared; then `network.BroadcastPlayerInfo`; outcome 1). The earlier claim that every unjudged kind was implemented was wrong for this one.
+2. Notes corrected. Left to the text alone, unjudged: a negative size *n* (SimAlloc refuses it), a non-null `econ` (kept) and K9 (a non-null `explored` is overwritten; the old array is dropped, there is no free import).
+3. The `econ` and `displayTimer` offsets are named (`P_ECON`, `P_DISPLAY`); the other offsets in `InitPlayers` are checked against `layout.json` and left bare.
+Verdicts, in order: req1 (mailbox restarted again, with the SET_WATCHING fix, 16299 bytes): `equal` on all 12 recordings, `skirmish2` included.
+`build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 16048 -> 16299 bytes`.
+The kit has no check-module tool in /data/tools; the gate's own check passed.
