@@ -178,32 +178,19 @@ unsafe fn atof(p: u32, n: u32) -> f64 {
 unsafe fn blank_comments(p: u32, n: u32) {
     let mut i = 0;
     while i < n {
-        if r8(p + i) == 47 && i + 1 < n {
-            let d = r8(p + i + 1);
-            if d == 47 {
-                while i < n && r8(p + i) != 10 {
-                    w8(p + i, 32);
-                    i += 1;
-                }
-                continue;
-            }
-            if d == 42 {
-                w8(p + i, 32);
-                w8(p + i + 1, 32);
-                i += 2;
-                while i < n && !(r8(p + i) == 42 && i + 1 < n && r8(p + i + 1) == 47) {
-                    w8(p + i, 32);
-                    i += 1;
-                }
-                if i < n {
-                    w8(p + i, 32);
-                    w8(p + i + 1, 32);
-                    i += 2;
-                }
-                continue;
-            }
-        }
+        let c = r8(p + i + 1) | (r8(p + i) << 8);
         i += 1;
+        if i < n && (c == 0x2f2f || c == 0x2f2a) {
+            let s = i - 1;
+            i += 1;
+            while i < n && if c == 0x2f2f { r8(p + i) != 10 } else { !(r8(p + i - 1) == 42 && r8(p + i) == 47 && i > s + 2) } {
+                i += 1;
+            }
+            if c == 0x2f2a {
+                i = (i + 1).min(n);
+            }
+            core::ptr::write_bytes((p + s) as *mut u8, 32, (i - s) as usize);
+        }
     }
 }
 
@@ -212,7 +199,7 @@ unsafe fn bp(dir: &[u8], name: &[u8], num: u32, ext: &[u8]) -> u32 {
     let mut stem = name.len();
     let mut i = 0;
     while i < name.len() {
-        if name[i] == b'.' {
+        if *name.as_ptr().add(i) == b'.' {
             stem = i;
         }
         i += 1;
@@ -222,19 +209,20 @@ unsafe fn bp(dir: &[u8], name: &[u8], num: u32, ext: &[u8]) -> u32 {
     let mut v = num;
     while num != !0 {
         l -= 1;
-        d[l] = 48 + (v % 10) as u8;
+        *d.as_mut_ptr().add(l) = 48 + (v % 10) as u8;
         v /= 10;
         if v == 0 {
             break;
         }
     }
     let mut n = 0;
-    for part in [dir, &name[..stem], &d[l..], ext] {
-        let k = part.len().min(298 - n);
-        core::ptr::copy_nonoverlapping(part.as_ptr(), PATH.as_mut_ptr().add(n), k);
+    let parts = [(dir.as_ptr(), dir.len()), (name.as_ptr(), stem), (d.as_ptr().add(l), 10 - l), (ext.as_ptr(), ext.len())];
+    for (p, len) in parts {
+        let k = len.min(298 - n);
+        core::ptr::copy_nonoverlapping(p, PATH.as_mut_ptr().add(n), k);
         n += k;
     }
-    PATH[n] = 0;
+    *PATH.as_mut_ptr().add(n) = 0;
     PATH.as_ptr() as u32
 }
 
@@ -297,10 +285,7 @@ unsafe fn trim(a: u32, b: u32) -> R {
 /// The next item of the body at `*pos` up to `end`: 0 at the end of the body, 1 a field, 2 a section; INAME is its name
 /// and IVAL its value (a field's text, a section's body).
 unsafe fn item(pos: &mut u32, end: u32) -> u32 {
-    let mut p = *pos;
-    while p < end && bl(r8(p)) {
-        p += 1;
-    }
+    let p = scan(*pos, end, 0);
     *pos = end;
     if p >= end {
         return 0;
@@ -310,20 +295,15 @@ unsafe fn item(pos: &mut u32, end: u32) -> u32 {
         return 0;
     }
     let sect = r8(p) == 91;
-    let mut q = p + sect as u32;
-    while q < end && r8(q) != if sect { 93 } else { 61 } {
-        q += 1;
-    }
+    let q = scan(p + sect as u32, end, if sect { 93 } else { 61 });
     let name = trim(p + sect as u32, q);
-    q += 1;
+    let q = q + 1;
     if sect {
-        while q < end && bl(r8(q)) {
-            q += 1;
-        }
+        let q = scan(q, end, 0);
         if q >= end || r8(q) != 123 {
             return 0;
         }
-        q += 1;
+        let q = q + 1;
         let mut r = q;
         while item(&mut r, end) != 0 {}
         *pos = r;
@@ -331,10 +311,7 @@ unsafe fn item(pos: &mut u32, end: u32) -> u32 {
         IVAL = mk(q, if r > q && r8(r - 1) == 125 { r - 1 } else { r });
         return 2;
     }
-    let mut e = q;
-    while e < end && r8(e) != 59 {
-        e += 1;
-    }
+    let e = scan(q, end, 59);
     if e >= end {
         return 0;
     }
@@ -342,6 +319,14 @@ unsafe fn item(pos: &mut u32, end: u32) -> u32 {
     INAME = name;
     IVAL = trim(q, e);
     1
+}
+/// The first position from `p` up to `end` that holds the byte `c` (any non-blank when `c` is 0).
+#[inline(never)]
+unsafe fn scan(mut p: u32, end: u32, c: u32) -> u32 {
+    while p < end && if c == 0 { bl(r8(p)) } else { r8(p) != c } {
+        p += 1;
+    }
+    p
 }
 /// The value of the last (or, for a section, the first) item of kind `kind` of `s` named `key`; none when there is no such.
 unsafe fn find(s: R, kind: u32, key: &[u8]) -> R {
@@ -400,7 +385,7 @@ unsafe fn txt(t: R) -> &'static [u8] {
 unsafe fn mask_of(t: &[u8]) -> u32 {
     let mut i = 0;
     while i < CAT_N as usize {
-        let e = CAT[i];
+        let e = *CAT.as_ptr().add(i);
         if eqi(sl(e.0, e.1), t) {
             return e.2;
         }
@@ -408,7 +393,7 @@ unsafe fn mask_of(t: &[u8]) -> u32 {
     }
     let m = of(svc_sim_alloc_tagged(b"CATEGORY MASK\0".as_ptr() as u32, 64));
     if (CAT_N as usize) < CAT_CAP {
-        CAT[CAT_N as usize] = (t.as_ptr() as u32, t.len() as u32, m);
+        *CAT.as_mut_ptr().add(CAT_N as usize) = (t.as_ptr() as u32, t.len() as u32, m);
         CAT_N += 1;
     }
     m
@@ -459,42 +444,32 @@ unsafe fn face_height(n: u32, f: u32) -> i32 {
     s.wrapping_div(c)
 }
 unsafe fn swap_faces(a: u32, b: u32) {
-    let mut i = 0;
-    while i < 32 {
-        let t = r32(a + i);
-        w32(a + i, r32(b + i));
-        w32(b + i, t);
-        i += 4;
+    let t = REC.as_mut_ptr();
+    core::ptr::copy(a as *const u8, t, 32);
+    core::ptr::copy(b as *const u8, a as *mut u8, 32);
+    core::ptr::copy(t as *const u8, b as *mut u8, 32);
+}
+/// Makes the words at `a` + `from` to `a` + `to` (every 4 bytes) addresses of the file at `b`: those at `always` whatever
+/// they hold, the others when they are not 0.
+unsafe fn rel(a: u32, from: u32, to: u32, always: &[u32], b: u32) {
+    let mut o = from;
+    while o <= to {
+        let v = r32(a + o);
+        if v != 0 || always.contains(&o) {
+            w32(a + o, b.wrapping_add(v));
+        }
+        o += 4;
     }
 }
 /// Relocates, sorts and mirrors the node `n` of the file at `b`, its siblings and its children.
 unsafe fn make_model(mut n: u32, b: u32) {
     loop {
         let (sib, ch) = (r32(n + 44), r32(n + 48));
-        for o in [28, 32] {
-            if r32(n + o) != 0 {
-                w32(n + o, b.wrapping_add(r32(n + o)));
-            }
-        }
-        for o in [36, 40] {
-            w32(n + o, b.wrapping_add(r32(n + o)));
-        }
-        if sib != 0 {
-            w32(n + 44, b.wrapping_add(sib));
-        }
-        if ch != 0 {
-            w32(n + 48, b.wrapping_add(ch));
-        }
+        rel(n, 28, 48, &[36, 40], b);
         let (fc, fs) = (r32(n + 8) as i32, r32(n + 40));
         let mut i = 0;
         while i < fc {
-            let f = fs + 32 * i as u32;
-            for o in [8, 16] {
-                if r32(f + o) != 0 {
-                    w32(f + o, b.wrapping_add(r32(f + o)));
-                }
-            }
-            w32(f + 12, b.wrapping_add(r32(f + 12)));
+            rel(fs + 32 * i as u32, 8, 16, &[12], b);
             i += 1;
         }
         let first = r32(n + 12) as i32;
@@ -634,26 +609,26 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     f2 = bits(f2, 13, 1, (geti(s, b"cloakcost", 0) > 0) as i32);
     f2 = bits(f2, 20, 3, geti(s, b"selfdestructcountdown", 5));
     // the categories: the words, the extra words a text of two or more words can have, then ALL
-    let cat = txt(gett(s, b"category", 100));
-    let n = cat.len();
+    let cat = gett(s, b"category", 100);
+    let n = cat.n();
     let (mut s1, mut k, mut p) = (0, 0, 0);
     while p < n {
-        while p < n && bl(cat[p] as u32) {
+        while p < n && bl(r8(cat.a() + p)) {
             p += 1;
         }
         let a = p;
-        while p < n && !bl(cat[p] as u32) {
+        while p < n && !bl(r8(cat.a() + p)) {
             p += 1;
         }
         if p > a {
             k = a - s1;
             s1 = a;
-            add_to(&cat[a..p], id);
+            add_to(sl(cat.a() + a, p - a), id);
         }
     }
     p = s1 + k;
     while k != 0 && p < n {
-        add_to(&cat[p..], id);
+        add_to(sl(cat.a() + p, n - p), id);
         p += k;
     }
     add_to(b"ALL", id);
@@ -662,7 +637,8 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     let mut sc = atoi(t.a(), t.n());
     let mut j = 0;
     while t.a() != 0 && j < SC_N as usize {
-        if eqi(sl(SC[j].0, SC[j].1), txt(t)) {
+        let e = *SC.as_ptr().add(j);
+        if eqi(sl(e.0, e.1), txt(t)) {
             sc = j as i32;
             break;
         }
@@ -830,7 +806,7 @@ pub unsafe extern "C" fn LoadUnitTypes() {
             break;
         }
         if k == 2 {
-            SC[SC_N as usize] = (INAME.a(), INAME.n().min(63));
+            *SC.as_mut_ptr().add(SC_N as usize) = (INAME.a(), INAME.n().min(63));
             SC_N += 1;
         }
     }
@@ -877,7 +853,8 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         w32(d + 342, 0);
         if r32(d + D_FLAGS1) & 0x40 != 0 {
             let s = sec(cb, cs(d + D_NAME, 32));
-            let mut ids = [0u16; 30];
+            let p = svc_sim_alloc_tagged(bp(b"CANBUILD ", cs(d + D_NAME, 32), !0, b""), 60);
+            w32(d + 342, of(p));
             let mut n = 0;
             let mut k = 1;
             while s.a() != 0 && n < 30 {
@@ -887,15 +864,12 @@ pub unsafe extern "C" fn LoadUnitTypes() {
                 }
                 let id = find_type(cz(t));
                 if id != 0 {
-                    ids[n] = id as u16;
+                    w16(p + 2 * n, id);
                     n += 1;
                 }
                 k += 1;
             }
-            let p = svc_sim_alloc_tagged(bp(b"CANBUILD ", cs(d + D_NAME, 32), !0, b""), 60);
-            w32(d + 342, of(p));
-            core::ptr::copy_nonoverlapping(ids.as_ptr() as *const u8, p as *mut u8, 2 * n);
-            w32(d + 338, n as u32);
+            w32(d + 338, n);
         }
         u += 1;
     }
@@ -914,7 +888,7 @@ pub unsafe extern "C" fn LoadDownloadMenus() {
         if nm != b"." && nm != b".." && n < 256 {
             let b = svc_load_alloc(nm.len() as i32 + 1);
             core::ptr::copy(nm.as_ptr(), b as *mut u8, nm.len());
-            DL[n as usize] = b;
+            *DL.as_mut_ptr().add(n as usize) = b;
             n += 1;
         }
         if files_find_next(h, fd) == -1 {
@@ -929,7 +903,7 @@ pub unsafe extern "C" fn LoadDownloadMenus() {
     let mut i = 0;
     while i < n {
         let l = lists + 189 * i;
-        let f = read_tdf(bp(b"download\\", cs(DL[i as usize], 259), !0, b".TDF"));
+        let f = read_tdf(bp(b"download\\", cs(*DL.as_ptr().add(i as usize), 259), !0, b".TDF"));
         let mut p = f.a();
         let mut j = 0;
         loop {
@@ -1032,26 +1006,27 @@ pub unsafe extern "C" fn AllocateUnitMemory() {
     };
     let mut i = 1;
     while i < 10 {
-        let e = l[i];
+        let lp = l.as_mut_ptr();
+        let e = *lp.add(i);
         let mut j = i;
-        if before(e, l[0]) {
+        if before(e, *lp) {
             j = 0;
         } else {
-            while j > 0 && before(e, l[j - 1]) {
+            while j > 0 && before(e, *lp.add(j - 1)) {
                 j -= 1;
             }
         }
         let mut k = i;
         while k > j {
-            l[k] = l[k - 1];
+            *lp.add(k) = *lp.add(k - 1);
             k -= 1;
         }
-        l[j] = e;
+        *lp.add(j) = e;
         i += 1;
     }
     let mut i = 0;
     while i < 10 {
-        let p = pl + PLAYER_SIZE * l[i];
+        let p = pl + PLAYER_SIZE * *l.as_ptr().add(i);
         let c = mx * i as u32 + 1;
         w32(p + P_UBEGIN, of(um + 280 * c));
         w32(p + P_UEND, of(um + 280 * (c + mx - 1)));

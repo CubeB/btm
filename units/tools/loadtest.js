@@ -169,7 +169,7 @@ const typeInputs = [];
 for (let idx = 1; idx < defCount; idx++) {
   const name = sorted[idx - 1];
   const seg = segs[idx - 1];
-  const fbi = ['[UNITINFO]', '{'];
+  const fbi = ['[UNITINFO]', '{', '\t// c1; x=1;', '\t/* c2; x=1;\n weapon1=BAD; */ /**/ /*/ */'];
   const add = (k, v) => fbi.push('\t' + k + '=' + v + ';');
   add('unitname', name);
   const wget = n => wnum(idx, n);
@@ -232,6 +232,7 @@ for (let idx = 1; idx < defCount; idx++) {
     for (let i = 0; i < yard; i++) { t += inv[parseInt(hex.substr(2 * i, 2), 16)]; if ((i + 1) % p[0] === 0) t += ' '; }
     add('yardmap', t);
   }
+  fbi.splice(5, 0, '\t// tail comment');
   fbi.push('}');
   { const pc = wget('buildMenuPageCount'); if (pc !== undefined) for (let n = 1; n < pc; n++) putFile('guis\\' + name + n + '.GUI', 'x'); }
   putFile('units\\' + name + '.FBI', fbi.join('\n') + '\n');
@@ -410,4 +411,73 @@ runCall('AllocateUnitMemory', () => ex.AllocateUnitMemory());
   console.log('ids', h, 'ARMAWAC id', w.toString(16));
   const l = BLOCK + dv.getUint32(gaddr + 233931, true);
   console.log('list0 count', dv.getUint32(l, true), 'entry0', dv.getUint16(l + 4, true), u8[l + 6], u8[l + 7], readStr(l + 8, 33), 'list1 count', dv.getUint32(l + 189, true), 'list2', dv.getUint32(l + 378, true));
+}
+
+// ---- a model with faces, siblings and children, made as the spec says, against the module's copy
+{
+  // layout: node A at 0 (child C at 52, sibling B at 104), vertices and faces after
+  const buf = Buffer.alloc(1200);
+  const node = (o, vc, fc, first, vo, fo, bx, by, bz, sib, ch) => {
+    buf.writeInt32LE(vc, o + 4); buf.writeInt32LE(fc, o + 8); buf.writeInt32LE(first, o + 12);
+    buf.writeInt32LE(bx, o + 16); buf.writeInt32LE(by, o + 20); buf.writeInt32LE(bz, o + 24);
+    buf.writeInt32LE(0, o + 28); buf.writeInt32LE(0, o + 32); buf.writeInt32LE(vo, o + 36); buf.writeInt32LE(fo, o + 40);
+    buf.writeInt32LE(sib, o + 44); buf.writeInt32LE(ch, o + 48);
+  };
+  node(0, 4, 5, 3, 300, 400, 10, 20, 30, 104, 52);
+  node(52, 3, 2, -1, 360, 700, 1, 2, 3, 0, 0);
+  node(104, 2, 0, -1, 400 + 5 * 32 + 100, 0, 5, 6, 7, 0, 0);
+  const vtx = (o, i, x, y, z) => { buf.writeInt32LE(x, o + 12 * i); buf.writeInt32LE(y, o + 12 * i + 4); buf.writeInt32LE(z, o + 12 * i + 8); };
+  vtx(300, 0, 1, 10, 2); vtx(300, 1, 3, -4, 5); vtx(300, 2, 7, 100, 8); vtx(300, 3, 9, 50, 11);
+  vtx(360, 0, 1, 1, 1); vtx(360, 1, 2, 2, 2); vtx(360, 2, 3, 3, 3);
+  vtx(760, 0, 4, 4, 4); vtx(760, 1, 5, 5, 5);
+  // faces of A at 400: vertex counts and index arrays at 600+
+  const idx = [[0, 1], [2, 3], [0, 3], [1, 1], [2, 2]]; // heights 3, 75, 30, -4, 100
+  idx.forEach((v, i) => {
+    const o = 400 + 32 * i; buf.writeInt32LE(100 + i, o); buf.writeInt32LE(v.length, o + 4); buf.writeInt32LE(0, o + 8);
+    buf.writeInt32LE(900 + 8 * i, o + 12); buf.writeInt32LE(i === 2 ? 1000 : 0, o + 16); buf.writeInt32LE(7, o + 20); buf.writeInt32LE(0, o + 24); buf.writeInt32LE(1, o + 28);
+    v.forEach((x, k) => buf.writeUInt16LE(x, 900 + 8 * i + 2 * k));
+  });
+  [[0, 2], [1, 2]].forEach((v, i) => { const o = 700 + 32 * i; buf.writeInt32LE(200 + i, o); buf.writeInt32LE(2, o + 4); buf.writeInt32LE(0, o + 8); buf.writeInt32LE(1100 + 8 * i, o + 12); v.forEach((x, k) => buf.writeUInt16LE(x, 1100 + 8 * i + 2 * k)); });
+  const name = sorted[0];
+  const orig = Buffer.from(buf);
+  putFile('objects3d\\' + (W['UnitDef#1.objectname'] ? parseVal(W['UnitDef#1.objectname']).v : name) + '.3DO', buf);
+  // expected, from the spec
+  const base = 0; // filled below
+  function expect(b) {
+    const e = Buffer.from(orig);
+    const rd = o => e.readInt32LE(o), wr = (o, v) => e.writeInt32LE(v | 0, o);
+    function make(o) {
+      for (;;) {
+        for (const w of [28, 32]) if (rd(o + w) !== 0) wr(o + w, b + rd(o + w));
+        for (const w of [36, 40]) wr(o + w, b + rd(o + w));
+        const sib = rd(o + 44), ch = rd(o + 48);
+        if (sib !== 0) wr(o + 44, b + sib);
+        if (ch !== 0) wr(o + 48, b + ch);
+        const fc = rd(o + 8), fo = rd(o + 40) - b;
+        for (let i = 0; i < fc; i++) { const f = fo + 32 * i; for (const w of [8, 16]) if (rd(f + w) !== 0) wr(f + w, b + rd(f + w)); wr(f + 12, b + rd(f + 12)); }
+        const first = rd(o + 12);
+        if (first !== -1 && fc > 0) { const t = Buffer.from(e.subarray(fo, fo + 32)); e.copy(e, fo, fo + 32 * first, fo + 32 * first + 32); t.copy(e, fo + 32 * first); wr(o + 12, 0); }
+        const vo = rd(o + 36) - b;
+        const h = f => { const n = rd(f + 4); let s = 0; for (let k = 0; k < n; k++) s += rd(vo + 12 * e.readUInt16LE(rd(f + 12) - b + 2 * k) + 4); return (s / n) | 0; };
+        for (;;) { let sw = false; for (let i = 1; i <= fc - 2; i++) { const f = fo + 32 * i, g = f + 32; if (h(f) > h(g)) { const t = Buffer.from(e.subarray(f, f + 32)); e.copy(e, f, g, g + 32); t.copy(e, g); sw = true; } } if (!sw) break; }
+        for (let i = 0; i < rd(o + 4); i++) { wr(vo + 12 * i, -rd(vo + 12 * i)); wr(vo + 12 * i + 8, -rd(vo + 12 * i + 8)); }
+        wr(o + 16, -rd(o + 16)); wr(o + 24, -rd(o + 24));
+        if (ch !== 0) make(ch);
+        if (sib === 0) return;
+        o = sib;
+      }
+    }
+    make(0);
+    return e;
+  }
+  // run again on a fresh state: only the first type's model matters; call the slot's model code through LoadUnitTypes on a copy of the start
+  for (const l of rLines) { const [nm, v] = split1(l); const m = /^(\w+?)(?:#(\d+))?\.(\w+)$/.exec(nm); if (m[1] === 'UnitDef' || m[1] === 'Game' || m[1] === 'MovementClass') setField(m[1], m[2] | 0, m[3], parseVal(v)); }
+  expectI.length = 0; ei = 0; for (const l of iLines) expectI.push(l);
+  ex.InitUnitCategories(); ex.LoadUnitTypes();
+  const types = BLOCK + dv.getUint32(gaddr + 82807, true);
+  const b = dv.getUint32(types + 4, true);
+  const got = Buffer.from(u8.subarray(b, b + 1200));
+  const want = expect(b);
+  let nd = 0; for (let i = 0; i < 1200; i++) if (got[i] !== want[i]) { if (nd++ < 10) console.log('MODEL DIFF at', i, got[i], want[i]); }
+  console.log('model:', nd === 0 ? 'equal to the spec reading' : nd + ' bytes differ', 'height word', dv.getInt32(BLOCK + DEFS + 585 + 366, true));
 }

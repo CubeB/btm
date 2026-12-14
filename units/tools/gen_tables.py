@@ -1,4 +1,4 @@
-"""Print the sine table (512 entries, round(sin(i*2*pi/512)*8192)) as a Rust array."""
+"""Print the sine table (512 entries; src/sine.rs keeps its first 129, round(sin(i*2*pi/512)*8192)) as a Rust array."""
 from fractions import Fraction
 import math
 PREC = 200

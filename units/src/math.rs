@@ -1,12 +1,12 @@
 // The kit runtime's fixed-point and floating-point maths that the units module calls (runtime/vectors/README.md, "Rules").
 // SPDX-License-Identifier: MIT
 
-use crate::sine::SINE;
+use crate::sine::sine;
 
 /// scaled_sine and scaled_cosine share the table; `a` is the angle plus the quarter-turn bias.
 #[inline(always)]
 pub fn scaled_cosine(a: u32, scale: i32) -> i32 {
-    let e = SINE[(((a.wrapping_add(0x4020)) >> 7) & 511) as usize] as i64;
+    let e = sine(((a.wrapping_add(0x4020)) >> 7) as usize & 511) as i64;
     ((e * scale as i64 + 4096) >> 13) as i32
 }
 
@@ -38,6 +38,7 @@ fn mulfix(a: i128, b: i128) -> i128 {
 /// `a / d` truncating toward zero, `d` below 2^32, by 32-bit limbs.
 fn divs(a: i128, d: u32) -> i128 {
     let u = a.unsigned_abs();
+
     let (mut r, mut q, mut i) = (0u64, 0u128, 4);
     while i > 0 {
         i -= 1;
@@ -214,7 +215,7 @@ fn atan_pos(t: f64) -> f64 {
     let k = (t * 16.0 + 0.5) as usize; // 0..=16
     let c = k as f64 / 16.0;
     let s = (t - c) / (1.0 + t * c);
-    ATAN_K[k] + atan_small(s)
+    (unsafe { *ATAN_K.as_ptr().add(k) }) + atan_small(s)
 }
 
 /// The kit's angle_of_vector (x, z).
