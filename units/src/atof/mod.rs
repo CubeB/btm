@@ -8,7 +8,6 @@ fn is_space(c: u8) -> bool {
 }
 
 /// `atoi` of the bytes of `s` (reads stop at the first 0 byte too): the value modulo 2^32.
-#[allow(dead_code)]
 pub fn atoi(s: &[u8]) -> i32 {
     let mut i = 0;
     while i < s.len() && is_space(s[i]) {

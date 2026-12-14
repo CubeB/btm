@@ -126,3 +126,16 @@ evidence for the other writes and the imports.
 ## Final verdict (rebuilt judge)
 - req4 (module unchanged, 44,270 bytes, sha256 e39f410f...fdcd3853fae): `equal` on all nine recordings of `units`, including `orders-guard-reclaim` (`MovementClass#0.name` now judged correctly). So the `alloc#?` of req1 to req3 was the host's out-of-date replayer, not the module. Q3 and Q5 are answered.
 - `build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49305 -> 49910 bytes`.
+
+## Code review of the load (answers)
+Fixed: (1) the `CANBUILD <unitname>` tag is made by `bpx(.., cut = false)`, the whole name; (2) `GetMovementLimits` stops at the first entry whose 16 bytes are
+not in memory (`mem_ok`); (3) `model_ok` checks a 3DO against the file before `make_model` (nodes, vertex, face and index ranges, the first face, vertex indices,
+depth 16, node count by file length; a model that fails is treated as one that is missing: no relocation, no table word) and `item` stops at 24 nested sections;
+(4) the yard cell count is clamped at 0 from below (the product of two `i16` cannot wrap an `i32`); (6) a 0 from `SimAllocTagged` is not written through for the
+`CANBUILD`, `BUILDING YARD` and `CATEGORY MASK` allocations; (7) `load.rs` calls the crate's `atoi` (its own copy, `sgn`, `dig`, `wsp` removed); (8) `tools/gen_tables.py` prints `QSINE`
+(checked identical to `src/sine.rs`).
+Answered: (5) the spec (line 1242) says the category table holds at least 64 texts and the unit files name 57; the table holds 255, the sound-category table 128 and the
+download table 256 (the spec bounds none of them above, the data names far fewer); the caps are a size choice, noted here. (6, rest) a refusal of a load allocation
+is outside the contract (spec "not covered": "a refusal of any of the five load slots"), so `MODEL PTRS`, `DOWNLOADMENU` and the unit memory are not guarded.
+(9) one load costs 105,732,127 fuel units in the local test (`loadtest.js`), 5% of the budget 2,147,483,647; no change.
+Verdict req5 (module 44,873 bytes, budget 48,000): `equal`. `build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49899 -> 50556 bytes`.

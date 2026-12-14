@@ -102,33 +102,8 @@ fn eqi(a: &[u8], b: &[u8]) -> bool {
 fn bl(c: u32) -> bool {
     c == 32 || c == 9 || c == 13 || c == 10
 }
-fn wsp(c: u32) -> bool {
-    c == 32 || (9..=13).contains(&c)
-}
-/// Past the white space and the sign at `*i`: whether it is a minus.
-unsafe fn sgn(p: u32, i: &mut u32, n: u32) -> bool {
-    while *i < n && wsp(r8(p + *i)) {
-        *i += 1;
-    }
-    let neg = *i < n && r8(p + *i) == 45;
-    if *i < n && (neg || r8(p + *i) == 43) {
-        *i += 1;
-    }
-    neg
-}
-#[inline(never)]
-unsafe fn dig(p: u32, i: u32, n: u32) -> bool {
-    i < n && r8(p + i) >= 48 && r8(p + i) <= 57
-}
 unsafe fn atoi(p: u32, n: u32) -> i32 {
-    let mut i = 0;
-    let neg = sgn(p, &mut i, n);
-    let mut v: u32 = 0;
-    while dig(p, i, n) {
-        v = v.wrapping_mul(10).wrapping_add(r8(p + i) - 48);
-        i += 1;
-    }
-    (if neg { v.wrapping_neg() } else { v }) as i32
+    crate::atof::atoi(core::slice::from_raw_parts(p as *const u8, n as usize))
 }
 unsafe fn atof(p: u32, n: u32) -> f64 {
     crate::atof::atof(core::slice::from_raw_parts(p as *const u8, n as usize))
@@ -156,9 +131,14 @@ unsafe fn blank_comments(p: u32, n: u32) {
 
 /// `dir` + `name` up to its last `.` + the decimal `num` (none when `!0`) + `ext`, NUL-ended, in PATH.
 unsafe fn bp(dir: &[u8], name: &[u8], num: u32, ext: &[u8]) -> u32 {
+    bpx(dir, name, num, ext, true)
+}
+/// `dir`, `name` (cut at its last `.` when `cut`), the decimal `num` (none when `!0`) and `ext`, in `PATH`.
+#[inline(never)]
+unsafe fn bpx(dir: &[u8], name: &[u8], num: u32, ext: &[u8], cut: bool) -> u32 {
     let mut stem = name.len();
     let mut i = 0;
-    while i < name.len() {
+    while cut && i < name.len() {
         if *name.as_ptr().add(i) == b'.' {
             stem = i;
         }
@@ -229,6 +209,7 @@ fn mk(a: u32, b: u32) -> R {
 }
 const NOR: R = R(0);
 /// The name and the value of the item `item` found last.
+static mut DEPTH: u32 = 0;
 static mut INAME: R = NOR;
 static mut IVAL: R = NOR;
 
@@ -260,12 +241,14 @@ unsafe fn item(pos: &mut u32, end: u32) -> u32 {
     let q = q + 1;
     if sect {
         let q = scan(q, end, 0);
-        if q >= end || r8(q) != 123 {
+        if q >= end || r8(q) != 123 || DEPTH >= 24 {
             return 0;
         }
         let q = q + 1;
         let mut r = q;
+        DEPTH += 1;
         while item(&mut r, end) != 0 {}
+        DEPTH -= 1;
         *pos = r;
         INAME = name;
         IVAL = mk(q, if r > q && r8(r - 1) == 125 { r - 1 } else { r });
@@ -361,7 +344,11 @@ unsafe fn mask_of(t: &[u8]) -> u32 {
     m
 }
 unsafe fn add_to(t: &[u8], id: u32) {
-    let m = ad(mask_of(t)) + 4 * (id >> 5);
+    let m = ad(mask_of(t));
+    if m == 0 {
+        return;
+    }
+    let m = m + 4 * (id >> 5);
     w32(m, r32(m) | (1 << (id & 31)));
 }
 
@@ -422,6 +409,53 @@ unsafe fn rel(a: u32, from: u32, to: u32, always: &[u32], b: u32) {
             w32(a + o, b.wrapping_add(v));
         }
         o += 4;
+    }
+}
+/// Whether `cnt` records of `sz` bytes at the file offset `o` lie within the `len` bytes of the file.
+fn within(len: u32, o: u32, cnt: i32, sz: u32) -> bool {
+    cnt >= 0 && o as u64 + cnt as u64 * sz as u64 <= len as u64
+}
+/// Whether the node at the file offset `o` of the file at `b` (`len` bytes), its siblings and its children keep to the file
+/// (the nodes, their vertices, faces and index lists, the face a node names as first) and to a depth the stack bears;
+/// `left` bounds the nodes visited.
+unsafe fn model_ok(b: u32, len: u32, mut o: u32, depth: u32, left: &mut u32) -> bool {
+    loop {
+        if depth > 16 || *left == 0 || !within(len, o, 1, 52) {
+            return false;
+        }
+        *left -= 1;
+        let n = b + o;
+        let (vc, fc, first) = (r32(n + 4) as i32, r32(n + 8) as i32, r32(n + 12) as i32);
+        let (vs, fs) = (r32(n + 36), r32(n + 40));
+        if !within(len, vs, vc, 12) || !within(len, fs, fc, 32) || (first != -1 && fc > 0 && (first < 0 || first >= fc)) {
+            return false;
+        }
+        let mut i = 0;
+        while i < fc as u32 {
+            let f = b + fs + 32 * i;
+            let (c, ix) = (r32(f + 4) as i32, r32(f + 12));
+            if c > 0 {
+                if !within(len, ix, c, 2) {
+                    return false;
+                }
+                let mut k = 0;
+                while k < c as u32 {
+                    if r16(b + ix + 2 * k) as i32 >= vc {
+                        return false;
+                    }
+                    k += 1;
+                }
+            }
+            i += 1;
+        }
+        let (sib, ch) = (r32(n + 44), r32(n + 48));
+        if ch != 0 && !model_ok(b, len, ch, depth + 1, left) {
+            return false;
+        }
+        if sib == 0 {
+            return true;
+        }
+        o = sib;
     }
 }
 /// Relocates, sorts and mirrors the node `n` of the file at `b`, its siblings and its children.
@@ -661,12 +695,12 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     w32(d + 334, 0);
     if r8(d + 559) == 0 {
         let y = txt(gett(s, b"YardMap", 1024));
-        let cells = (fx * fz) as u32;
+        let cells = (fx * fz).max(0) as u32;
         let ym = svc_sim_alloc_tagged(b"BUILDING YARD\0".as_ptr() as u32, cells as i32);
         w32(d + 334, of(ym));
         let mut cur = 0;
         let mut i = 0;
-        while i < cells && !y.is_empty() {
+        while ym != 0 && i < cells && !y.is_empty() {
             let mut code = 0;
             while cur < y.len() {
                 let mut k = 0;
@@ -787,7 +821,8 @@ pub unsafe extern "C" fn LoadUnitTypes() {
             fbi(d, u, s);
         }
         let f = read_file(bp(b"objects3d\\", cs(d + 128, 31), !0, b".3DO"));
-        if f.a() != 0 {
+        let mut left = f.n() / 52 + 1;
+        if f.a() != 0 && model_ok(f.a(), f.n(), 0, 0, &mut left) {
             make_model(f.a(), f.a());
             w32(mt + 4 * u, f.a());
             let h = model_height(f.a()) as u32;
@@ -815,11 +850,11 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         w32(d + 342, 0);
         if r32(d + D_FLAGS1) & 0x40 != 0 {
             let s = sec(cb, cs(d + D_NAME, 32));
-            let p = svc_sim_alloc_tagged(bp(b"CANBUILD ", cs(d + D_NAME, 32), !0, b""), 60);
+            let p = svc_sim_alloc_tagged(bpx(b"CANBUILD ", cs(d + D_NAME, 32), !0, b"", false), 60);
             w32(d + 342, of(p));
             let mut n = 0;
             let mut k = 1;
-            while s.a() != 0 && n < 30 {
+            while p != 0 && s.a() != 0 && n < 30 {
                 let t = gett(s, cs(bp(b"canbuild", b"", k, b""), 20), 32);
                 if t.a() == 0 {
                     break;
@@ -993,7 +1028,10 @@ pub unsafe extern "C" fn GetMovementLimits(out: u32, cap: i32) -> i32 {
     while i < 32 && n < cap {
         let c = sim() + S_CLASSES + 16 * i;
         if r32(c) != 0 {
-            let o = out + 16 * n as u32;
+            let o = out.wrapping_add(16 * n as u32);
+            if !mem_ok(o, 16) {
+                break;
+            }
             w32(o, i);
             core::ptr::copy((c + 4) as *const u8, (o + 4) as *mut u8, 12);
             n += 1;
