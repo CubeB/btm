@@ -8,7 +8,7 @@ Q2 (non-blocking). Section 4 gives no result for a `SimAlloc` that returns 0, no
 
 ## Load slots
 
-Q3 (blocking). `MovementClass#N.name` in `LoadUnitTypes` is judged `differs` with the value `alloc#?`. Section 4, "LoadUnitTypes" (step 1 and "What
+Q3 (earlier text, see the last entry). `MovementClass#N.name` in `LoadUnitTypes` is judged `differs` with the value `alloc#?`. Section 4, "LoadUnitTypes" (step 1 and "What
 the recording judges of the call") says the field is "the address of the copy in the load region, which the replayer names `alloc#N`; only that the
 field is written is judged", and section 4 says to make the copy with `services.LoadAlloc`. The module does that: for each class section it calls
 `services.LoadAlloc(n)`, copies the NUL-ended text into it and stores the returned address in `name` (req1 with `LoadAlloc(len + 1)`, req2 with
@@ -31,9 +31,8 @@ Q4 (non-blocking). Section 4, "LoadDownloadMenus", steps 2 to 4 read "for each t
 each list as it reads them (the same result: a page count is a maximum, the flag is a set, and the ids of one type come in the order of the lists and of the
 entries). A `UNITMENU` that names the type `None` (index 0) and an `entries[0].name` equal to `None` are taken as naming no type; the game's data has neither.
 
-Q5 (non-blocking, K15). Section 5, "The load's readings", says *dbl* is the C runtime's `atof` of `runtime/vectors/README.md` ("Text to a number", the 80-bit
-scanner, its truncated multiplication and rule R), "whatever the digits' correct rounding". The module reads the plain decimal (a mantissa of up to 17 digits
-scaled by an exact power of ten, one rounding): it differs from the kit's scanner only where the 80-bit result is a tie of the double rounding, and no value
-of the recording (a float of a double, or a double times 65536 cut to an integer) is within a unit of such a boundary. The kit's own reader, the one the weapons module has
-(`weapons/src/atof`, with its power table), makes this module 44,270 bytes (+3.7 KB) against the entry's 41,000 `size_budget`; the module without it is 40,527. Which is
-to give: the exact reader (and a larger budget), or the plain one?
+Q5 (answered). The kit's exact `atof` is now in the module (`src/atof/`, from the weapons module's reader); 44,270 bytes against the 48,000 budget. Checked off-line against `double_text.bin`: 3203 of 3203 equal.
+
+Q3 (still blocking after the judge fix). req1 (the module unchanged) and req2 (exact `atof`) both give, on `units/orders-guard-reclaim` only,
+`{"call": 1, "field": "MovementClass#0.name", "phase": "LoadUnitTypes", "status": "differs", "tick": 0, "value": "alloc#?"}`; the other eight are `equal`.
+The module stores in `name` (offset 0 of the record, `layout.json`) the address `services.LoadAlloc(104)` returned, with the class's name copied into it: an address of an allocated part of the load region, which "A pointer into a table a module built" says reads `?load`. The verdict still says `alloc#?`, the reading before the fix, and its `kit` is `interfaces: null, reason: no interfaces-v* tag on HEAD`; /data/MANIFEST.json has `version: null`. Is the gate running the fixed judge? If it is, what else must hold of the address for the field to read `?load`?

@@ -131,48 +131,7 @@ unsafe fn atoi(p: u32, n: u32) -> i32 {
     (if neg { v.wrapping_neg() } else { v }) as i32
 }
 unsafe fn atof(p: u32, n: u32) -> f64 {
-    let mut i = 0;
-    let neg = sgn(p, &mut i, n);
-    let mut m: u64 = 0;
-    let mut e: i32 = 0;
-    let mut frac = false;
-    loop {
-        if dig(p, i, n) {
-            if m < 100_000_000_000_000_000 {
-                m = m * 10 + (r8(p + i) - 48) as u64;
-                e -= frac as i32;
-            } else {
-                e += !frac as i32;
-            }
-        } else if frac || i >= n || r8(p + i) != 46 {
-            break;
-        } else {
-            frac = true;
-        }
-        i += 1;
-    }
-    if i < n && (r8(p + i) | 32 == 101 || r8(p + i) | 32 == 100) {
-        i += 1;
-        let en = sgn(p, &mut i, n);
-        let mut x: i32 = 0;
-        while dig(p, i, n) {
-            x = (x * 10 + (r8(p + i) - 48) as i32).min(5200);
-            i += 1;
-        }
-        e += if en { -x } else { x };
-    }
-    let mut s = 1.0f64;
-    let mut k = e.abs().min(400);
-    while k > 0 {
-        s *= 10.0;
-        k -= 1;
-    }
-    let v = if e < 0 { m as f64 / s } else { m as f64 * s };
-    if neg {
-        -v
-    } else {
-        v
-    }
+    crate::atof::atof(core::slice::from_raw_parts(p as *const u8, n as usize))
 }
 // ---------------------------------------------------------------- files
 

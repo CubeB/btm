@@ -117,3 +117,8 @@ evidence for the other writes and the imports.
 - `FBI_T`, the table of the numeric keys, is generated: `python3 tools/gen_fbi.py src/fbi_tab.rs`.
 - Size: K15's 41,000 bytes fit only after the sine table was folded to a quarter, `put_text`, `cz` and `swap_faces` were kept out of line, and the bounds
   checks of the load's static tables were removed; 473 bytes are left.
+
+## Load slots: exact atof and the verdicts (this round)
+- `src/atof/` (from the weapons module's reader: 80-bit scanner, truncated multiplication, rule R, the power tables) replaces the plain decimal reader for every *dbl* reading (`load.rs` `atof` wraps it). Off-line check against `double_text.bin`: 3203 of 3203. Module 44,270 bytes (budget 48,000). `build.sh` exits 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49305 -> 49910 bytes`.
+- Verdicts: req1 (module unchanged): `differs` only on `units/orders-guard-reclaim`, `MovementClass#0.name`, value `alloc#?`; req2 (exact atof): the same, the other eight `equal`.
+- Unclear: the `alloc#?` of a `LoadAlloc` address persists after the announced judge fix (SPEC-QUESTIONS.md, Q3); the verdict's kit says no interfaces tag and /data/MANIFEST.json has `version: null`.
