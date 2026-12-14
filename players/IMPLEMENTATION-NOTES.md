@@ -3,10 +3,10 @@
 ## What was built
 `players/` is a `no_std` Rust cdylib (`src/lib.rs`), built by `build.sh`:
 - `ld-wrap.sh` (the same linker wrapper as wind_meteors') drops rustc's `--stack-first`, `--allow-undefined`, `__heap_base` and `__data_end`.
-- Link options: data base 524288, table base 368, stack 4096. The stack falls after the data, inside the window (`__stack_pointer` starts at 528560).
+- Link options: data base 524288, table base 368, stack 4096. The stack falls after the data, inside the window (`__stack_pointer` starts at 528512).
 - Fuel: `/data/tools/wasm_fuel.py` runs on the linked module (rule v1); `--check` passes.
 - All twelve exports and the five data words follow the manifest entry; imports are exactly the entry's list.
-- All block access is unaligned raw loads and stores at the offsets of `layout.json`. The module has no statics beyond the five data words and a one-entry function-pointer table that keeps the `env.__indirect_function_table` import (read volatile in `Shutdown`).
+- All block access is unaligned raw loads and stores at the offsets of `layout.json`. The module has no statics beyond the five data words and a two-entry function-pointer table (`UpdatePlayers`, `load_alloc`) that keeps the table import and the `services.LoadAlloc` import (two statics read volatile in `Shutdown`).
 - Buffers (path event 28 bytes, 64 waypoints, 256 unit ids, mission params) are on the stack, about 1 KiB at the deepest.
 - The module is 16299 bytes (see the load section). The entry is `blocked`, so there is no size or fuel budget to meet.
 
@@ -56,3 +56,7 @@ Unclear: none new. The recordings do not judge the clocks, `displayTimer`, `unus
 Verdicts, in order: req1 (mailbox restarted again, with the SET_WATCHING fix, 16299 bytes): `equal` on all 12 recordings, `skirmish2` included.
 `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 16048 -> 16299 bytes`.
 The kit has no check-module tool in /data/tools; the gate's own check passed.
+
+## Review round 2 and spec merge
+Merged `spec-load-players` (adds K10: no commander name for a side of 5 or more, left open). Review finding 1 fixed: the respawn with a side of 5 or more skips `FindUnitTypeId` and uses type 0 (open case, K10). Finding 2: notes corrected (stack pointer 528512; two-entry table). Finding 3: left, the slice walk follows the spec's definition and unmetered work is the fuel pass's job.
+`build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 16062 -> 16313 bytes`.

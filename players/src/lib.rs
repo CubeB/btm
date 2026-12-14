@@ -879,7 +879,8 @@ unsafe fn respawn(l: u32) {
     let h = host_slot();
     let hinfo = info_of(h);
     let s = info8(l, I_SIDE);
-    let t = find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff;
+    // K10: a side of 5 or more has no name; the import is not called and the type is 0.
+    let t = if s >= 5 { 0 } else { find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff };
     let d = rf_ref(gr32(DEFS)).wrapping_add(585u32.wrapping_mul(t));
     let bx = gr32(BASE_X) as i32;
     let by = gr32(BASE_Y) as i32;
