@@ -15,6 +15,8 @@ extern "C" {
     fn create_unit(player: i32, ty: i32, pos: *const u32, a: i32, b: i32, c: i32) -> u32;
     #[link_name = "FindUnitTypeId"]
     fn find_unit_type_id(name: u32) -> i32;
+    #[link_name = "CreateFactoryIndex"]
+    fn create_factory_index(i: i32);
     #[link_name = "RefreshFactoryIndex"]
     fn refresh_factory_index(p: i32);
 }
@@ -55,6 +57,8 @@ extern "C" {
     fn update_sensor_radar_and_cloak();
     #[link_name = "RecordRadarMapped"]
     fn record_radar_mapped();
+    #[link_name = "CreateUnitIndex"]
+    fn create_unit_index(i: i32);
     #[link_name = "RefreshUnitIndex"]
     fn refresh_unit_index(p: i32);
 }
@@ -72,6 +76,14 @@ extern "C" {
 }
 #[link(wasm_import_module = "ai")]
 extern "C" {
+    #[link_name = "CreatePlayerAI"]
+    fn create_player_ai(i: i32);
+    #[link_name = "CreateSquads"]
+    fn create_squads(p: u32);
+    #[link_name = "CreateSquadManager"]
+    fn create_squad_manager(p: u32);
+    #[link_name = "LoadProfiles"]
+    fn load_profiles();
     #[link_name = "UpdatePlayerAI"]
     fn update_player_ai(p: i32);
     #[link_name = "UpdateSquads"]
@@ -88,6 +100,8 @@ extern "C" {
 extern "C" {
     #[link_name = "RandomInt"]
     fn random_int(range: i32) -> i32;
+    #[link_name = "LoadAlloc"]
+    fn load_alloc(size: i32) -> u32;
     #[link_name = "SimAlloc"]
     fn sim_alloc(size: i32) -> u32;
     #[link_name = "RecordSimEvent"]
@@ -147,6 +161,8 @@ const P_UEND: u32 = 107;
 const P_TYPE: u32 = 115;
 const P_ENERGY: u32 = 140;
 const P_METAL: u32 = 152;
+const P_ECON: u32 = 236;
+const P_DISPLAY: u32 = 248;
 const P_ESB: u32 = 220;
 const P_MSB: u32 = 224;
 const P_ALLIED: u32 = 264;
@@ -863,6 +879,10 @@ unsafe fn respawn(l: u32) {
     let h = host_slot();
     let hinfo = info_of(h);
     let s = info8(l, I_SIDE);
+    // K10 (open): a side of 5 or more has no commander name, as in `commander_name`, so nothing is respawned.
+    if s >= 5 {
+        return;
+    }
     let t = find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff;
     let d = rf_ref(gr32(DEFS)).wrapping_add(585u32.wrapping_mul(t));
     let bx = gr32(BASE_X) as i32;
@@ -1010,6 +1030,61 @@ pub unsafe extern "C" fn DeactivateConditions(conditions: u32) {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn InitPlayers() {
+    for p in 0..10u32 {
+        let a = player(p);
+        if r8(a + P_TYPE) == 0 {
+            continue;
+        }
+        let t = gr32(TICKS);
+        w32(region() + 4 + 4 * p, t);
+        w32(region() + 44 + 4 * p, t);
+        w32(a + P_DISPLAY, t);
+        if r32(a + P_ECON) == 0 {
+            let e = sim_alloc(52);
+            w32(a + P_ECON, off_of(e));
+        }
+        let ev = [0u32, p, 0];
+        emit(ev.as_ptr(), 12);
+        let w = (gr32(WIDTH) as i32) / 2;
+        let h = (gr32(HEIGHT) as i32) / 2;
+        let n = (h.wrapping_mul(w).wrapping_add(7) & !7) as u32;
+        w32(a + 128, w as u32);
+        w32(a + 132, h as u32);
+        w32(a + 136, n);
+        if n != 0 {
+            let x = sim_alloc(n as i32);
+            w32(a + 124, off_of(x));
+        } else {
+            w32(a + 124, 0);
+        }
+        for o in [140u32, 144, 148, 152, 156, 160, 164, 168, 228, 232] {
+            w32(a + o, 0);
+        }
+        for o in [172u32, 180, 188, 196, 204, 212] {
+            w32(a + o, 0);
+            w32(a + o + 4, 0);
+        }
+        w16(a + P_FLAGS, r16(a + P_FLAGS) & !1);
+        w16(a + 252, 0);
+        w16(a + 254, 0);
+        w16(a + 260, 0);
+        w16(a + 262, 0);
+        w16(a + 256, 0xffff);
+        w16(a + 258, 0xffff);
+        create_squads(a);
+        if r32(a + P_ACTIVE) == 0 || r8(a + P_TYPE) != 3 {
+            let i = r8(a + P_INDEX) as i32;
+            create_squad_manager(a);
+            create_player_ai(i);
+            create_unit_index(i);
+            create_factory_index(i);
+        }
+    }
+    load_profiles();
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn RegionSize(_info: u32) -> i32 {
     84
 }
@@ -1024,23 +1099,28 @@ pub unsafe extern "C" fn Shutdown() -> u32 {
     // Not a spec behaviour: a volatile read of a function pointer keeps the table import and the element segment of ABI 9.1.
     let f = read_volatile(&raw const KEEP_TABLE);
     let _ = f;
+    // Likewise for the import of `LoadAlloc`, which the entry lists and no slot calls.
+    let g = read_volatile(&raw const KEEP_LOAD);
+    let _ = g;
     region()
 }
 
+static KEEP_LOAD: [unsafe extern "C" fn(i32) -> u32; 1] = [load_alloc];
 static KEEP_TABLE: [unsafe extern "C" fn(); 1] = [UpdatePlayers];
 
 // ---- the pass ----
 
 unsafe fn pass(stream: i32) {
     pathfinding_step();
-    let mut pts = [0u32; 64];
+    let mut pts = core::mem::MaybeUninit::<[u32; 64]>::uninit();
+    let pts = pts.as_mut_ptr() as *mut u32;
     loop {
         let mut ev = [0u32; 7];
-        let n = pathfinding_poll(ev.as_mut_ptr(), 28, pts.as_mut_ptr(), 64);
+        let n = pathfinding_poll(ev.as_mut_ptr(), 28, pts, 64);
         if n < 20 {
             break;
         }
-        apply_path_event(ev.as_ptr(), if n > 28 { 28 } else { n }, pts.as_ptr());
+        apply_path_event(ev.as_ptr(), if n > 28 { 28 } else { n }, pts as *const u32);
     }
     for p in 0..10u32 {
         sched_pass_deliver(4);
@@ -1115,6 +1195,7 @@ fn event_size(kind: u32) -> u32 {
         199 => 12,
         201 => 16,
         203 | 204 => 12,
+        206 => 16,
         208 | 209 => 12,
         210 => 48,
         _ => 8,
@@ -1233,6 +1314,20 @@ pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
                 return 0;
             }
             rank_pass();
+            1
+        }
+        206 => {
+            let p = r32(event + 8);
+            if p > 9 || r32(player(p) + P_ACTIVE) == 0 {
+                return 0;
+            }
+            let ip = info_of(p);
+            if ip == 0 {
+                return 0;
+            }
+            let b = r8(ip + I_F9B) & !0x80;
+            w8(ip + I_F9B, if r32(event + 12) != 0 { b | 0x80 } else { b });
+            broadcast_player_info();
             1
         }
         _ => 0,
