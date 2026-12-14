@@ -42,3 +42,9 @@
 3. Fixed in these notes (528560).
 4. Left: `ld-wrap.sh` adds `--no-stack-first` whenever the linker lists it (22.1.8 does); the local 20.1.8 doesn't and already puts the stack after the data. `/data/tools/wasm_fuel.py` is the kit's path.
 5. Shutdown's table read is kept for the table import (ABI 9.1); the source comment says it isn't spec behaviour.
+
+## The load slot (`InitPlayers`)
+Added `InitPlayers` (spec section 4) and the imports `ai.CreateSquads`, `ai.CreateSquadManager`, `ai.CreatePlayerAI`, `ai.LoadProfiles`, `los_radar.CreateUnitIndex`, `units.CreateFactoryIndex` and `services.LoadAlloc`. `LoadAlloc` is never called; a volatile read of a one-entry function-pointer table in `Shutdown` keeps the import (as for the table import). Module: 16160 bytes.
+Verdicts, in order: req1 (mailbox restarted): `equal` on all 12 recordings, `skirmish2` included.
+`build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 15899 -> 16160 bytes`.
+Unclear: none new. The recordings do not judge the clocks, `displayTimer`, `unused_100/102`, the clearing of flags bit 0, nor a `type` 3, an inactive set-up slot or a zero-size `explored`; those follow the spec's text.
