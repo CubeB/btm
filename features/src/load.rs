@@ -75,6 +75,7 @@ struct Tdf {
     n: u32,
 }
 
+#[inline(always)]
 fn byte(t: &Tdf, p: u32) -> u8 {
     if p < t.n {
         r8(t.b + p) as u8
@@ -84,6 +85,7 @@ fn byte(t: &Tdf, p: u32) -> u8 {
 }
 
 // The character at p with comments read as one blank, and the position after it.
+#[inline(always)]
 fn ch(t: &Tdf, p: u32) -> (u8, u32) {
     let c = byte(t, p);
     if c == b'/' {
@@ -109,10 +111,12 @@ fn ch(t: &Tdf, p: u32) -> (u8, u32) {
     (c, p + 1)
 }
 
+#[inline(always)]
 fn blank(c: u8) -> bool {
     c == b' ' || c == b'\t' || c == b'\r' || c == b'\n'
 }
 
+#[inline(always)]
 fn skip_blanks(t: &Tdf, mut p: u32) -> u32 {
     while p < t.n {
         let (c, q) = ch(t, p);
@@ -239,6 +243,82 @@ fn walk(t: &Tdf, mut p: u32, key: Option<&[u8]>) -> (u32, Option<(u32, u32)>) {
     }
 }
 
+
+// The first position at or after p, below t.n, whose byte is a or b; t.n when there is none. Eight bytes at a time.
+fn find2(t: &Tdf, mut p: u32, a: u8, b: u8) -> u32 {
+    const K: u64 = 0x0101_0101_0101_0101;
+    const M7: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+    while p + 8 <= t.n {
+        let w = unsafe { core::ptr::read_unaligned((t.b + p) as *const u64) };
+        let x = w ^ (K * a as u64);
+        let y = w ^ (K * b as u64);
+        let z = !(((x & M7) + M7) | x | M7) | !(((y & M7) + M7) | y | M7);
+        if z != 0 {
+            return p + (z.trailing_zeros() >> 3);
+        }
+        p += 8;
+    }
+    while p < t.n {
+        let c = r8(t.b + p) as u8;
+        if c == a || c == b {
+            return p;
+        }
+        p += 1;
+    }
+    t.n
+}
+
+// Reads as `while p < n { (c, q) = ch(p); p = q; if c == stop { break } }` does, and returns p.
+#[inline(always)]
+fn skip_to(t: &Tdf, mut p: u32, stop: u8) -> u32 {
+    while p < t.n {
+        let s = find2(t, p, stop, b'/');
+        if s >= t.n {
+            return t.n;
+        }
+        let (c, q) = ch(t, s);
+        if c == stop {
+            return q;
+        }
+        p = q;
+    }
+    p
+}
+
+// `walk` without a key: from just after a section's `{` to just after its matching `}`.
+fn walk_end(t: &Tdf, mut p: u32) -> u32 {
+    let mut depth = 1u32;
+    loop {
+        p = skip_blanks(t, p);
+        if p >= t.n {
+            return p;
+        }
+        let (c, q) = ch(t, p);
+        if c == b'}' {
+            p = q;
+            depth -= 1;
+            if depth == 0 {
+                return p;
+            }
+            continue;
+        }
+        if c == b'[' {
+            p = skip_to(t, q, b']');
+            p = skip_blanks(t, p);
+            if p < t.n {
+                let (c3, q3) = ch(t, p);
+                if c3 == b'{' {
+                    p = q3;
+                    depth += 1;
+                }
+            }
+            continue;
+        }
+        p = skip_to(t, p, b'=');
+        p = skip_to(t, p, b';');
+    }
+}
+
 // The root's sections: for each, its hash, body position and name position. Counts them, or writes the entries.
 fn scan_root(t: &Tdf, file: u32, mut out: u32) -> u32 {
     let mut cnt = 0;
@@ -263,7 +343,7 @@ fn scan_root(t: &Tdf, file: u32, mut out: u32) -> u32 {
             break;
         }
         let body = q3;
-        let (e, _) = walk(t, body, None);
+        let e = walk_end(t, body);
         if out != 0 {
             w32(out, hash(&nb[..len]) as i32);
             w32(out + 4, file as i32);
@@ -574,14 +654,18 @@ pub extern "C" fn LoadFeatureFileList() {
     }
     // the index of the records
     let nf = unsafe { FL_N };
-    let mut total = 0;
+    let mut bound = 0;
     let mut f = 0;
     while f < nf {
         let tf = file_at(f);
-        total += scan_root(&tf, f, 0);
+        let mut p = find2(&tf, 0, b'[', b'[');
+        while p < tf.n {
+            bound += 1;
+            p = find2(&tf, p + 1, b'[', b'[');
+        }
         f += 1;
     }
-    let idx = la(16 * total + 16);
+    let idx = la(16 * bound + 16);
     let mut out = idx;
     f = 0;
     while f < nf {
@@ -590,6 +674,7 @@ pub extern "C" fn LoadFeatureFileList() {
         out += 16 * c;
         f += 1;
     }
+    let total = (out - idx) / 16;
     unsafe {
         FL_IDX = idx;
         FL_NIDX = total;

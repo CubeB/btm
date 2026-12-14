@@ -130,3 +130,15 @@ a fault of the host). Whether `mission-build-unit` is now `equal` is therefore u
 Rebuilt: `build.sh` exit 0, last line `metered target/raw.wasm: 26757 -> 27802 bytes` (module unchanged). Submitted three times (req1-req3, same module):
 each answered `host-runtime` ("wine or the wasmtime runtime did not start"), so the host's replayer is still not starting. Whether
 `mission-build-unit` is `equal` is still unknown; no hand-over bundle made, as the last verdict is not `equal`.
+
+## Twelfth session
+Rebuilt (`build.sh` exit 0, last line `metered target/raw.wasm: 29274 -> 30899 bytes`). Verdicts, in order:
+- req1 (module of the last sessions, 27 802 bytes): five tick recordings `equal`; `mission-build-unit` `failed`, `module-trap` class `out_of_fuel`. The index of the 539 feature files
+  (2.4 MB) burned more than the 7 797 520 of the manifest. Fix: the section scan skips with an eight-byte-at-a-time search (`find2`, `skip_to`, `walk_end`), the count pass counts `[` only, and the hot helpers are `inline(always)`.
+  On a made-up 1.5 MB directory the list went from 7.45 M to 1.67 M fuel.
+- req2, req3 (30 899 bytes): `mission-build-unit` `failed`, `unknown` (the same twice).
+- req4: refused (the probe dropped the dead imports); req5 (probe: no index) and req6 (probe: no record found): `failed`, class `fatal`, as made, so the list and the index run.
+- req7 (probe: `Feature.object` 0): `differs` at call 153 (`Feature#18.object`, `null`): calls 0 to 152 are equal.
+- req8, req9 (probes: the file's buffer, an empty `LoadAlloc(64)`): `unknown`; req10 (0x10100004, in no allocation): `differs`, `Object3do#?`.
+Conclusion: the replayer ends with no verdict when `Feature.object` holds an address inside a module's `LoadAlloc` allocation; written to SPEC-QUESTIONS.md as F-Q2.
+The committed module is the req3 module (probes removed). No bundle of an `equal` verdict exists: handed over blocked on F-Q2.

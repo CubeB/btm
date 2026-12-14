@@ -23,3 +23,25 @@ recordings are `equal`; calls 0 to 2, `LoadFeatureFileList`, `NopAfterFeatureEnu
 (section 4, 2 and 7) says it does. If it does not, the module cannot make the field read equal, and no field after it in the call is visible in a verdict (nor the calls 4
 to 480 of the recording: `LoadFeatureType`, `PlaceMissionFeatures`, `StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks`). The module is written from the
 spec for all of them and tested only against a made-up game directory (`features/tools/loadtest.js`).
+
+## F-Q2. A `Feature.object` that holds a module's `LoadAlloc` address crashes the replayer (`features/mission-build-unit`, call 153)
+
+F-Q1 is answered and `Feature.anims` now reads equal: calls 0 to 152 (the file list, the pool, the 17 `LoadFeatureType` calls, the placing, the stamp and the
+first `FindOrLoadFeatureType` calls up to the first model type) are `equal`. (Earlier this session req1 was `out_of_fuel`: the index of the 539 feature files, 2.4 MB, burned
+more than the provisional 7 797 520; fixed by a word-at-a-time scan.) The first model type is call 153, `armaap_dead`, `Feature#18.object`, expected `Object3do#1`.
+
+**Evidence** (kit interfaces-v215; the module is the same but for the value written to `Feature.object`; the other five recordings `equal` throughout):
+- req3 (the module as built, model built in place in a `LoadAlloc` buffer of the file's size, `Feature.object` its address): `failed`, reason `unknown`.
+- req7 (`Feature.object` 0): `differs` at call 153, `Feature#18.object`, value `null`. So everything before call 153 is equal.
+- req8 (file read, nothing changed, the buffer's address written): `failed`, `unknown`.
+- req9 (no file read; the address of a zeroed `LoadAlloc(64)` written): `failed`, `unknown`.
+- req10 (0x10100004, an address of the region that no `LoadAlloc` returned, written): `differs`, value `Object3do#?`.
+
+So the judge answers cleanly for 0 and for an address that is in no allocation, and the run ends with no verdict (no stop message, not `module-trap`) for any address inside
+a `LoadAlloc` allocation of the module, whatever the bytes there are. `docs/replay-format.md`, "A pointer into a table a module built", lists `Feature.anims`, the weapons'
+tables and `GafLists.ptr` "and the like", and does not name `Object3do` among the kinds it binds; "A model in the memory of a WASM module" says a model "made by the replayer from the fields of
+an `Object3do` object (`Feature.object`, which no holder names)" is the replayer's own copy.
+
+**Question.** Does the replayer bind a module's allocation to the recorded name of an `Object3do` `ptr` that no holder names (`Feature.object`)? The spec (section 4, "A loaded model"; E15) says the
+field is the model's first node, an address of a `LoadAlloc` buffer. If the judge cannot take it, which value does it expect there? The module cannot make call 153 and the
+model types after it (145 of the 148 `FindOrLoadFeatureType` calls and the later `ResolveFeatureLinks` links) readable otherwise. The model builder itself (section 4) is written from the text and has run only on made-up files.
