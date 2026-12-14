@@ -879,8 +879,11 @@ unsafe fn respawn(l: u32) {
     let h = host_slot();
     let hinfo = info_of(h);
     let s = info8(l, I_SIDE);
-    // K10: a side of 5 or more has no name; the import is not called and the type is 0.
-    let t = if s >= 5 { 0 } else { find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff };
+    // K10 (open): a side of 5 or more has no commander name, as in `commander_name`, so nothing is respawned.
+    if s >= 5 {
+        return;
+    }
+    let t = find_unit_type_id(game() + SIDEDEFS + 562u32.wrapping_mul(s) + 34) as u32 & 0xffff;
     let d = rf_ref(gr32(DEFS)).wrapping_add(585u32.wrapping_mul(t));
     let bx = gr32(BASE_X) as i32;
     let by = gr32(BASE_Y) as i32;
@@ -1109,14 +1112,15 @@ static KEEP_TABLE: [unsafe extern "C" fn(); 1] = [UpdatePlayers];
 
 unsafe fn pass(stream: i32) {
     pathfinding_step();
-    let mut pts = [0u32; 64];
+    let mut pts = core::mem::MaybeUninit::<[u32; 64]>::uninit();
+    let pts = pts.as_mut_ptr() as *mut u32;
     loop {
         let mut ev = [0u32; 7];
-        let n = pathfinding_poll(ev.as_mut_ptr(), 28, pts.as_mut_ptr(), 64);
+        let n = pathfinding_poll(ev.as_mut_ptr(), 28, pts, 64);
         if n < 20 {
             break;
         }
-        apply_path_event(ev.as_ptr(), if n > 28 { 28 } else { n }, pts.as_ptr());
+        apply_path_event(ev.as_ptr(), if n > 28 { 28 } else { n }, pts as *const u32);
     }
     for p in 0..10u32 {
         sched_pass_deliver(4);
@@ -1318,10 +1322,11 @@ pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
                 return 0;
             }
             let ip = info_of(p);
-            if ip != 0 {
-                let b = r8(ip + I_F9B) & !0x80;
-                w8(ip + I_F9B, if r32(event + 12) != 0 { b | 0x80 } else { b });
+            if ip == 0 {
+                return 0;
             }
+            let b = r8(ip + I_F9B) & !0x80;
+            w8(ip + I_F9B, if r32(event + 12) != 0 { b | 0x80 } else { b });
             broadcast_player_info();
             1
         }
