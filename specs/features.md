@@ -59,9 +59,10 @@ delivers features' inbox before the type loop, before the scan and before each s
 `features` and `features.anim`).
 
 **The three load slots that `los_radar.LoadTntMap` calls.** `InitFeatureAnimPool`, `PlaceMissionFeatures` and
-`StampFeatureMetal` are the module's: `los_radar.LoadTntMap` (step 6) imports each as `features.<slot>`, and the host
-answers the import by running the slot of the features module, at the place in the load where the call stands
-(`docs/module-abi.md`, section 18.3). The order of these calls among `LoadTntMap`'s other calls is los_radar's and is judged
+`StampFeatureMetal` are slots of features' own entry (the entry exports them, and a slot is the module's when the module
+exports it, `docs/module-abi.md`, section 18.1, so none of them is the engine's): `los_radar.LoadTntMap` (step 6) imports
+each as `features.<slot>`, and the host answers the import by running the slot of the features module, at the place in the
+load where the call stands (`docs/module-abi.md`, section 18.3). The order of these calls among `LoadTntMap`'s other calls is los_radar's and is judged
 as its imports; what each does to the block, and the imports it makes, are features' and are judged in features' load
 recording.
 
@@ -655,7 +656,12 @@ module built"). So the `Feature#N.seq` of two types is the same object exactly w
 sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object as the `Feature#N.seq` it started from. `Feature.anims` is a GAF copy the
 module made: its value is an address inside a `services.LoadAlloc` allocation of the module (the replayer binds each name
 the recording gives, `Gaf#1`, `Gaf#2` and so on, to the address of the first field that takes it), and 0 for a type whose
-`anims` the recording leaves null (a type that reuses the copy of the first holder of its file, E13).
+`anims` the recording leaves null (a type that reuses the copy of the first holder of its file, E13). `Feature.object` is
+judged the same way: the address of the first node of the model the module built (section 4, "A loaded model"), an address
+inside a `services.LoadAlloc` allocation, bound to the recording's `Object3do` name, and 0 where the recording has null; two
+types the recording gives different `Object3do` names differ when the module stores one copy in both, and an address no
+`LoadAlloc` of the load made reads `Object3do#?` and differs. The replayer never reads a model's bytes there, so a model
+built wrongly is not found by this recording.
 
 What a module builds for itself, the nodes of a model (section 4, "A loaded model"), the copy of a GAF and its sequence
 records, and the order in which the walk of the file list finds the files, is therefore judged only through which fields
@@ -1351,7 +1357,7 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-Kit `interfaces-v215` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`, and since `interfaces-v215` the one whose replayer binds a module's own GAF copy, `Feature.anims`) whose manifest entry of features exports
+Kit `interfaces-v218` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`; since `interfaces-v215` its replayer binds a module's own GAF copy, `Feature.anims`, and since `interfaces-v218` a model the module built, `Feature.object`) whose manifest entry of features exports
 `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and
 `mission.GetMissionFeature`, and whose load recording `mission-build-unit` holds their calls with their imports and
 writes. `interfaces-v209` (with `reference-traces-v106`) is the tag before the three: it gives features' entry the imports
