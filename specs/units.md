@@ -293,16 +293,18 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   faces of a model keep the file's words, and the picture words that ABI 7.1 and 18.5 describe are the host's and
   presentation's. The recording's `bind` lines are the replayer's.
 - **K12, the inputs of a moved record.** `LoadUnitTypes` moves whole `UnitDef` records when it sorts, so the recording's
-  `w` lines include `UnitDef.side`, `aiWeight` and `maxThisUnit` (for example `w UnitDef#1.side "ARM"`,
-  `w UnitDef#1.maxThisUnit -1`); the recording has no `r` line for these three fields, so a module that starts from the
-  recording's `r` lines has them 0 and writes 0. They are recorded reads of the slot's start state that the kit must give
-  (the repository's change of #1753 adds them, section 8).
+  `w` lines include `UnitDef.side` and `aiWeight` when a record's value changes by the sort (for example
+  `w UnitDef#9.side "ARM"`; `maxThisUnit` has no such line in this recording). The reads of these three fields are in the recording from the repository's change of #1753
+  (an `r` line for each of the 279 records, section 8): a module that starts from the recording's `r` lines has them, and
+  a field whose value after the sort is the start's value has no `w` line. The other fields the sort moves are written as
+  the recording says; their start values are the call's `r` lines.
 - **K13, the engine frees what the module made.** `FreeMovementClasses` and `FreeUnitTypes` free the `name` of each
   movement class and each type's model, which after this load are addresses of the load region (ABI 18.4: never freed). The
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
-- **K14, the lookup of an order type.** `orders.MissionTypeFromName` and `files.FindFirst`, `FindNext` and `FindClose` are
-  imports of this spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them and the
-  pin moves to the first tag that carries it (section 8).
+- **K14, the lookup of an order type.** `orders.MissionTypeFromName` (an import of the entry, recorded: a line `i orders.MissionTypeFromName "<text>" = <n>` for
+  each type) and `files.FindFirst`, `FindNext` and `FindClose` (imports of the module that leave no line) are imports of this
+  spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them and the pin moves to the
+  first tag that carries it (section 8).
 
 ## 3. State
 
@@ -987,6 +989,16 @@ Imports in order: `services.SimAllocTagged("MODEL PTRS", 4 × unitDefCount)` onc
 type *u* from 1 to `unitDefCount` − 1 in order, the calls of "A type" (step 5); then, after the last type,
 `services.SimAllocTagged("CANBUILD <unitname>", 60)` for each builder in order (step 6). The steps:
 
+**What the recording judges of the call.** Every field of every record from 0 to `unitDefCount` − 1 that the slot writes has
+a `w` line, record 0 included and a 0 included, except a field with an `r` line whose start value (the call's `r` lines give the start value of every field the load reads: 0 where "State" says the other fields
+are 0, and `side`, `aiWeight` and `maxThisUnit` of all the 279 records) is the value it ends with; a mask's
+bits are judged only for the masks a type's fields point at, and a mask with no bit set has no line. The 52 other masks
+are judged by their `services.SimAllocTagged` calls alone. Fields that 3.1c prints unsigned in the recording are written
+unsigned (`corpse` and `buildangle` as 16-bit numbers). After each non-null `weapons.FindWeaponByName` the recording has one
+`o weapondef#K.flags` line: it is the replayer's record of the weapon definition the import returns, and the module
+does not write it. `MovementClass#N.name` is the address of the copy in the load region, which the replayer names
+`alloc#N`; only that the field is written is judged.
+
 **1. The movement classes.** The module reads `gamedata\moveinfo.TDF` (a file that does not exist or is empty stops the game: outside the contract). For *i* from 0 to 31: the section lookup of the name `CLASS<i>` (decimal,
 no leading zeros) at the root; when it is found, `MovementClass` *i* of `SimGlobals.g_movementClasses` gets `name` the
 address of a NUL-ended copy of *text*(`name`, 100) (default empty) in the load region, and **the class reading** on that
@@ -1008,7 +1020,7 @@ width: `footprintX`, `footprintZ`, `maxWaterDepth` and `minWaterDepth` signed 16
    `badSlope` becomes `maxSlope`; when `badWaterSlope` > `maxWaterSlope`, `badWaterSlope` becomes `maxWaterSlope`.
 
 The same function makes the movement of a type that names no class (step 5): there *c* is a fresh class with the
-values above (`name` aside) and *r* is the type's FBI record. Example (section 7, Example 9).
+values above (`name` aside) and *r* is the type's FBI record. Example (section 7, Example 10).
 
 **2. Filter, sort and number.** The types are `Game.defs[1]` to `Game.defs[unitDefCount − 1]`. A type whose `flags1` lacks
 0x00800000 is dropped: the later types move down to close the gap, in order, `unitDefCount` falls by one for each, and
@@ -1539,10 +1551,10 @@ type's script from units' load).
 
 **The pin.** This spec is judged at `interfaces-v205` and `reference-traces-v106`, the first tags that carry a module's
 own load for `weapons` and `scripts` (the entry of `units` lists the five load slots from there, with `files` among its
-majors), with the change of #1753's repository pull request on top: units' `module_imports` gain
+majors), with the change of #1753's repository pull request on top: units' imports gain
 `orders.MissionTypeFromName` (the lookup of the `defaultmissiontype` text is a seam call of orders, not units' read of
-orders' table: the maintainer's decision of 2026-12-13), and `files.FindFirst`, `FindNext` and `FindClose` (the
-download listing), and the recording `orders-guard-reclaim` is recorded again. The pin moves to the first tag that
+orders' table: the maintainer's decision of 2026-12-13), and its `module_imports` gain `files.FindFirst`, `FindNext` and
+`FindClose` (the download listing), the reads of `UnitDef.side`, `aiWeight` and `maxThisUnit` of `LoadUnitTypes` are recorded, and the recording `orders-guard-reclaim` is recorded again. The pin moves to the first tag that
 carries that change, which the hand-over names. Before then the entry of `interfaces-v205` lacks those four imports and
 a module that lists them does not match it (ABI 9.1, the lists are exact).
 
