@@ -880,7 +880,8 @@ pub extern "C" fn GetFootprintCentre(cell: u32, def: u32, out: u32) {
     w32(out + 8, p[2]);
 }
 
-fn do_place(e: u32) -> i32 {
+#[no_mangle]
+pub extern "C" fn Place(e: u32) -> i32 {
     let x = r32(e + 4);
     let z = r32(e + 8);
     let feat = r32(e + 12);
@@ -918,10 +919,6 @@ fn do_place(e: u32) -> i32 {
     1
 }
 
-#[no_mangle]
-pub extern "C" fn Place(e: u32) -> i32 {
-    do_place(e)
-}
 
 #[no_mangle]
 pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
@@ -948,7 +945,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
         }
     }
     match kind {
-        32 => do_place(e),
+        32 => Place(e),
         33 => {
             let c = cell_at(r32(e + 8).wrapping_mul(width()).wrapping_add(r32(e + 4)));
             remove(c, r32(e + 12) != 0) as i32
@@ -971,7 +968,8 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             reclaim(base().wrapping_add(unit as u32), r32(e + 8), r32(e + 16))
         }
-        36 => {
+        _ => {
+            // kind 36: the first match above returned for any other kind
             let n = width().wrapping_mul(height());
             for idx in 0..n {
                 let c = cell_at(idx);
@@ -982,18 +980,14 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             1
         }
-        _ => 0,
     }
 }
 
-// Not observable: keeps the table import and element segment ABI 9.1 requires.
-static KEEP: [extern "C" fn() -> i32; 1] = [FeatureTypeCount];
+// Read by FreeFeatureFileList: keeps the table import and element segment ABI 9.1 requires.
+pub static KEEP: [extern "C" fn() -> i32; 1] = [FeatureTypeCount];
 
 #[no_mangle]
 pub extern "C" fn FeatureTypeCount() -> i32 {
-    if unsafe { read_volatile(&raw const KEEP) }[0] as usize == 0 {
-        return 0;
-    }
     gi(G_FEATURE_COUNT)
 }
 

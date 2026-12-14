@@ -1,6 +1,6 @@
 // The load slots (spec section 4, "The load slots"): the feature files, the table of types, the pool, the mission's
 // features and the metal stamp. All that the load keeps lives in the load region (`LoadAlloc`); the only statics are
-// the four words below, cleared by `FreeFeatureFileList`.
+// the five words below, cleared by `FreeFeatureFileList`.
 use super::*;
 
 const G_DEFS: u32 = 82843;
@@ -9,8 +9,9 @@ static mut FL_FILES: u32 = 0; // array of (buffer, size) pairs
 static mut FL_N: u32 = 0;
 static mut FL_IDX: u32 = 0; // array of 16-byte entries: hash, file, body, name
 static mut FL_NIDX: u32 = 0;
+static mut FL_CAP: u32 = 0; // the pairs the array holds
 
-const FILE_CAP: u32 = 4096;
+const FILE_CAP: u32 = 4096; // the first size of the array; it doubles when full
 
 fn la(n: u32) -> u32 {
     unsafe { load_alloc(n as i32) }
@@ -164,34 +165,53 @@ fn hash(s: &[u8]) -> u32 {
     h
 }
 
-// From just after a section's `{` to just after its matching `}`. With a key, also the range (start, end) of the last
+// The keys the loader reads from a record, and the number of them.
+const KEYS: [&[u8]; 34] = [
+    b"burnweapon", b"description", b"footprintx", b"footprintz", b"height", b"spreadchance", b"reproduce",
+    b"reproducearea", b"metal", b"energy", b"damage", b"sparktime", b"animating", b"animtrans", b"shadtrans",
+    b"flamable", b"geothermal", b"blocking", b"reclaimable", b"autoreclaimable", b"indestructible",
+    b"nodisplayinfo", b"nodrawundergray", b"object", b"filename", b"seqname", b"seqnameshad", b"seqnameburn",
+    b"seqnameburnshad", b"seqnamedie", b"seqnamedieshad", b"seqnamereclamate", b"seqnamereclamateshad",
+    b"featuredead",
+];
+const KEYS2: [&[u8]; 2] = [b"featurereclamate", b"featureburnt"];
+const NK: usize = 36;
+
+type Found = [Option<(u32, u32)>; NK];
+
+fn key_slot(key: &[u8]) -> usize {
+    let mut i = 0;
+    while i < NK {
+        let k = if i < 34 { KEYS[i] } else { KEYS2[i - 34] };
+        if k == key {
+            return i;
+        }
+        i += 1;
+    }
+    NK
+}
+
+// One pass over a section from just after its `{`: for every key of KEYS and KEYS2, the range (start, end) of the last
 // field of that name written directly in the section.
-fn walk(t: &Tdf, mut p: u32, key: Option<&[u8]>) -> (u32, Option<(u32, u32)>) {
+fn scan_fields(t: &Tdf, mut p: u32) -> Found {
     let mut depth = 1u32;
-    let mut found = None;
+    let mut found: Found = [None; NK];
     loop {
         p = skip_blanks(t, p);
         if p >= t.n {
-            return (p, found);
+            return found;
         }
         let (c, q) = ch(t, p);
         if c == b'}' {
             p = q;
             depth -= 1;
             if depth == 0 {
-                return (p, found);
+                return found;
             }
             continue;
         }
         if c == b'[' {
-            p = q;
-            while p < t.n {
-                let (c2, q2) = ch(t, p);
-                p = q2;
-                if c2 == b']' {
-                    break;
-                }
-            }
+            p = skip_to(t, q, b']');
             p = skip_blanks(t, p);
             if p < t.n {
                 let (c3, q3) = ch(t, p);
@@ -233,11 +253,15 @@ fn walk(t: &Tdf, mut p: u32, key: Option<&[u8]>) -> (u32, Option<(u32, u32)>) {
             }
             ve = p;
         }
-        if depth == 1 {
-            if let Some(k) = key {
-                if last == k.len() && eq_ic(&kb[..last], k) {
-                    found = Some((vs, ve));
+        if depth == 1 && last <= 20 {
+            let mut i = 0;
+            while i < NK {
+                let k = if i < 34 { KEYS[i] } else { KEYS2[i - 34] };
+                if k.len() == last && eq_ic(&kb[..last], k) {
+                    found[i] = Some((vs, ve));
+                    break;
                 }
+                i += 1;
             }
         }
     }
@@ -364,7 +388,7 @@ fn file_at(i: u32) -> Tdf {
 
 struct Rec {
     t: Tdf,
-    body: u32,
+    f: Found,
 }
 
 // The record named `name`: the first section of the root, over the files in the list's order.
@@ -381,7 +405,8 @@ fn find_record(name: &[u8]) -> Option<Rec> {
             let (len, _) = read_name(&t, r32(e + 12) as u32, &mut nb);
             let m = if name.len() > 64 { 64 } else { name.len() };
             if len == m && eq_ic(&nb[..len], &name[..m]) {
-                return Some(Rec { t, body: r32(e + 8) as u32 });
+                let f = scan_fields(&t, r32(e + 8) as u32);
+                return Some(Rec { t, f });
             }
         }
         i += 1;
@@ -390,7 +415,7 @@ fn find_record(name: &[u8]) -> Option<Rec> {
 }
 
 fn fld(r: &Rec, key: &[u8]) -> Option<(u32, u32)> {
-    walk(&r.t, r.body, Some(key)).1
+    r.f[key_slot(key)]
 }
 
 // The value's text, at most `cap` bytes, NUL-ended at `out`. Returns its length.
@@ -568,9 +593,6 @@ fn field_double(r: &Rec, key: &[u8]) -> f64 {
 
 fn add_file(path: u32) {
     let n = unsafe { FL_N };
-    if n >= FILE_CAP {
-        return;
-    }
     let size = unsafe { length_by_name(path) };
     if size <= 0 {
         return;
@@ -578,6 +600,15 @@ fn add_file(path: u32) {
     let buf = la(size as u32 + 8);
     if unsafe { read_at(path, buf, 0, size) } == 0 {
         return;
+    }
+    if n >= unsafe { FL_CAP } {
+        let cap = 2 * n;
+        let bigger = la(8 * cap);
+        unsafe {
+            core::ptr::copy(FL_FILES as *const u8, bigger as *mut u8, 8 * n as usize);
+            FL_FILES = bigger;
+            FL_CAP = cap;
+        }
     }
     let a = unsafe { FL_FILES } + 8 * n;
     w32(a, buf as i32);
@@ -599,7 +630,8 @@ fn walk_dir(dir: &[u8], state: i32) {
     loop {
         let attrs = r32(fd) as u32;
         let name = cstr(fd + 20);
-        if name != b"." && name != b".." {
+        // a path of more than 255 bytes is refused by the host: such an entry is skipped
+        if name != b"." && name != b".." && dir.len() + 1 + name.len() <= 253 {
             let e = put(child, dir);
             w8(e, b'\\' as u32);
             put(e + 1, name);
@@ -637,6 +669,7 @@ fn count_t(n: i32) -> i32 {
 pub extern "C" fn LoadFeatureFileList() {
     unsafe {
         FL_FILES = la(8 * FILE_CAP);
+        FL_CAP = FILE_CAP;
         FL_N = 0;
         FL_IDX = 0;
         FL_NIDX = 0;
@@ -686,8 +719,12 @@ pub extern "C" fn NopAfterFeatureEnum() {}
 
 #[no_mangle]
 pub extern "C" fn FreeFeatureFileList() {
+    if unsafe { read_volatile(&raw const KEEP) }[0] as usize == 0 {
+        return;
+    }
     unsafe {
         FL_FILES = 0;
+        FL_CAP = 0;
         FL_N = 0;
         FL_IDX = 0;
         FL_NIDX = 0;
@@ -736,32 +773,66 @@ fn read_file(path: u32) -> (u32, u32) {
     (buf, size as u32)
 }
 
+// Whether `len` bytes at the file offset `off` lie inside a file of `size` bytes.
+fn inb(off: u32, len: u32, size: u32) -> bool {
+    off <= size && len <= size - off
+}
+
+// Adds the base to the offset at `a` (checked to be a file offset of `len` bytes inside the file); false when it is not.
+fn fix(a: u32, base: u32, len: u32, size: u32) -> bool {
+    if !inb(r32(a) as u32, len, size) {
+        return false;
+    }
+    add_al(a, base);
+    true
+}
+
+// The file whole, its offsets made addresses; 0 when it does not hold together (the type then has no animation).
 fn load_gaf(path: u32) -> u32 {
-    let (base, _) = read_file(path);
-    if base == 0 {
+    let (base, size) = read_file(path);
+    if base == 0 || size < 12 {
         return 0;
     }
     let c = r16s(base + 4);
+    if c > 0 && !inb(12, 4 * c as u32, size) {
+        return 0;
+    }
     let mut k = 0;
     while k < c {
         let a = base + 12 + 4 * k as u32;
-        add_al(a, base);
+        if !fix(a, base, 46, size) {
+            return 0;
+        }
         let seq = r32(a) as u32;
         let cnt = r16(seq);
+        if !inb(seq - base + 40, 8 * cnt, size) {
+            return 0;
+        }
         let mut j = 0;
         while j < cnt {
             let fa = seq + 40 + 8 * j;
-            add_al(fa, base);
+            if !fix(fa, base, 20, size) {
+                return 0;
+            }
             let fr = r32(fa) as u32;
-            add_al(fr + 16, base);
+            if !fix(fr + 16, base, 0, size) {
+                return 0;
+            }
             let sub = r8(fr + 10);
             if sub != 0 {
                 let list = r32(fr + 16) as u32;
+                if !inb(list - base, 4 * sub, size) {
+                    return 0;
+                }
                 let mut s = 0;
                 while s < sub {
-                    add_al(list + 4 * s, base);
+                    if !fix(list + 4 * s, base, 20, size) {
+                        return 0;
+                    }
                     let sr = r32(list + 4 * s) as u32;
-                    add_al(sr + 16, base);
+                    if !fix(sr + 16, base, 0, size) {
+                        return 0;
+                    }
                     s += 1;
                 }
             }
@@ -792,35 +863,65 @@ fn find_seq(base: u32, name: &[u8]) -> u32 {
 
 // ---- a loaded model ----
 
-fn face_height(face: u32, verts: u32) -> i32 {
+// The mean height of a face's vertices; None when an index leaves the file (`lo`..`hi`).
+fn face_height(face: u32, verts: u32, lo: u32, hi: u32) -> Option<i32> {
     let cnt = r32(face + 4);
     let idx = r32(face + 12) as u32;
     let mut sum: i32 = 0;
     let mut i = 0;
     while i < cnt {
         let v = r16(idx + 2 * i as u32);
-        sum = sum.wrapping_add(r32(verts + 12 * v + 4));
+        let a = verts + 12 * v + 4;
+        if a < lo || a > hi - 4 {
+            return None;
+        }
+        sum = sum.wrapping_add(r32(a));
         i += 1;
     }
-    if cnt == 0 {
-        0
-    } else {
-        sum.wrapping_div(cnt)
-    }
+    Some(if cnt == 0 { 0 } else { sum.wrapping_div(cnt) })
+}
+
+fn bad_model(path: u32) -> u32 {
+    fatal(b"malformed model ", cstr(path));
+    0
 }
 
 fn load_model(path: u32) -> u32 {
-    let (base, _) = read_file(path);
+    let (base, size) = read_file(path);
     if base == 0 {
         fatal(b"missing model ", cstr(path));
         return 0;
     }
-    let stk = la(4096);
+    // a node takes 52 bytes: the file holds at most `max` of them, and each is treated once
+    let max = size / 52;
+    let stk = la(4 * (max + 2));
+    let mut seen = 0;
     let mut sp = 1;
     w32(stk, base as i32);
     while sp > 0 {
         sp -= 1;
         let n = r32(stk + 4 * sp) as u32;
+        seen += 1;
+        if seen > max || !inb(n.wrapping_sub(base), 52, size) {
+            return bad_model(path);
+        }
+        let (fc0, vc0) = (r32(n + 8) as u32, r32(n + 4) as u32);
+        if fc0 > size / 32
+            || vc0 > size / 12
+            || !inb(r32(n + 40) as u32, 32 * fc0, size)
+            || !inb(r32(n + 36) as u32, 12 * vc0, size)
+        {
+            return bad_model(path);
+        }
+        let mut f = 0;
+        while f < fc0 {
+            let fa = base + r32(n + 40) as u32 + 32 * f;
+            let cnt = r32(fa + 4) as u32;
+            if cnt > size / 2 || !inb(r32(fa + 12) as u32, 2 * cnt, size) {
+                return bad_model(path);
+            }
+            f += 1;
+        }
         add_nz(n + 28, base);
         add_nz(n + 32, base);
         add_al(n + 36, base);
@@ -855,7 +956,10 @@ fn load_model(path: u32) -> u32 {
             let hs = la(4 * fc as u32);
             let mut i = 1;
             while i < fc {
-                w32(hs + 4 * i as u32, face_height(faces + 32 * i as u32, verts));
+                match face_height(faces + 32 * i as u32, verts, base, base + size) {
+                    Some(h) => w32(hs + 4 * i as u32, h),
+                    None => return bad_model(path),
+                }
                 i += 1;
             }
             i = 2;
@@ -892,11 +996,11 @@ fn load_model(path: u32) -> u32 {
         w32(n + 24, r32(n + 24).wrapping_neg());
         let sib = r32(n + 44) as u32;
         let chd = r32(n + 48) as u32;
-        if sib != 0 && sp < 1000 {
+        if sib != 0 {
             w32(stk + 4 * sp, sib as i32);
             sp += 1;
         }
-        if chd != 0 && sp < 1000 {
+        if chd != 0 {
             w32(stk + 4 * sp, chd as i32);
             sp += 1;
         }
@@ -922,8 +1026,7 @@ fn load_type(name: u32) -> i32 {
     let a = if fo == 0 { 0 } else { base().wrapping_add(fo) };
     let nb = unsafe { sim_realloc(a, 256i32.wrapping_mul(n + 1)) };
     w32(game() + G_FEATURES, nb.wrapping_sub(base()) as i32);
-    let blen = text(&rec.t, fld(&rec, b"burnweapon"), burn_t, 255);
-    let _ = blen;
+    text(&rec.t, fld(&rec, b"burnweapon"), burn_t, 255);
     let bw = unsafe { find_weapon_by_name(burn_t) };
     let t = ftype(n as u32);
 

@@ -3,8 +3,8 @@
 ## What was built
 `features/` is a `no_std` Rust cdylib (`src/lib.rs`), built by `build.sh` (the wind_meteors build: `ld-wrap.sh` filters
 the linker arguments, data base 262144, table base 112, stack 4096; the fuel pass is the kit's `tools/wasm_fuel.py`).
-It exports the eleven slots of the manifest entry and the four data words, and imports the entry's list exactly
-(checked with `wasm-tools print`). The module is about 12 KB.
+It exports the twenty slots of the manifest entry (eleven tick slots, nine load slots) and the four data words, and imports the entry's list exactly
+(checked with `wasm-tools print`). The module is 32,457 bytes (the tick slots alone were about 12 KB; the size budget is not judged for a blocked entry, spec section 2).
 
 The code follows the spec's definitions one for one: D4 to D19 are `move_spot`, `take_spot`, `remove`, `place`, `light`,
 `fell`, `replace`, `burn_out`, `spread`, `hit`, `reclaim`, `animate` and `scan`; `smoke` is D16's smoke. Block
@@ -99,7 +99,7 @@ imports are the entry's, plus `__fuel_set` and `__fuel_get`. Module 27,802 bytes
 - The TDF reader scans the file text in place (comments read as blanks by one function); an index of the records (hash, file,
   body, name position) is built by `LoadFeatureFileList`, so a lookup does not rescan the files. A field lookup takes the last
   field of the name in the section. The file list, the index and every scratch buffer are `LoadAlloc` memory; the only statics
-  are four words cleared by `FreeFeatureFileList`.
+  are five words cleared by `FreeFeatureFileList`.
 - The walk of `features` is as the spec's E11: the disk (state -1), then each archive position where T(p) > T(p+1).
 - GAF and model copies are built in place in a `LoadAlloc` buffer, as section 4 says. The double reading is a plain decimal
   scanner (exact for the short values the feature files hold); `burnTime` is guarded as the spec says.
@@ -116,7 +116,7 @@ Verdicts, in order (this session): req1 (first build) `differs`: the five tick r
 The call's first difference is the only one reported, so nothing after `Feature#0.anims` (calls 3 to 480) is visible. Written to
 SPEC-QUESTIONS.md as F-Q1: blocked on whether the judge binds a `LoadAlloc` address to a `Gaf`-target `ptr`.
 
-Unclear in the spec: nothing blocking beyond F-Q1. Not judged and written from the text alone: a missing record or model (`FatalError`),
+Unclear in the spec: nothing blocking (F-Q1 and F-Q2 are answered). Not judged and written from the text alone: a missing record or model (`FatalError`),
 a GAF that cannot be read, `burnweapon` text, a mission feature with no name or of a model type, the exact `strtod` rounding of
 `sparktime` for long digit strings.
 
@@ -146,3 +146,20 @@ The committed module is the req3 module (probes removed). No bundle of an `equal
 ## Thirteenth session (kit interfaces-v218)
 Merged `spec-load-features` (F-Q2 answered: `Feature.object` is bound like `Feature.anims`). No code change. `build.sh`: exit 0, last line `metered target/raw.wasm: 29274 -> 30899 bytes`.
 Verdict: req1 (30 899 bytes) `equal` on all six recordings, `mission-build-unit` included. F-Q1 and F-Q2 are both answered; no open question.
+
+## Fourteenth session: the code review
+Request names (req1, ...) restart every session; the verdicts above are read per session. This session's only submission, req1
+(32,457 bytes), is `equal` on all six recordings. `build.sh`: exit status 0, last line `metered target/raw.wasm: 30714 -> 32457 bytes`.
+Findings of the review and what was done:
+1. `load_gaf` now checks every offset and count against the file size (`inb`, `fix`) and gives 0 (no animation, Q19) when the file does not hold together.
+2. `load_model` checks the node, face, vertex and index ranges against the file, treats each node once (the node stack is sized from the file,
+   the 1000 cap is gone) and ends with `FatalError("malformed model ...")` on a bad file or a cycle. The spec leaves a malformed model open; the fatal
+   line is the same one a missing model gets.
+3. Field lookups: one pass over the record (`scan_fields`) fills a table of the 36 keys the loader reads, instead of one walk per lookup. The file
+   list's own cost (`count_t` per archive position) is dictated by the host listing and is unchanged; I have no local count of the whole load's fuel
+   against the budget beyond the review's synthetic 74%, which this lowers.
+4. The file array doubles when full (no 4096 cap).
+5. Dead code removed: the unreachable `_ => 0` arm of `Apply` (the last arm now serves kind 36), the `Option` key of the walk, `blen`, the `Place`
+   wrapper. The table-keeping read of `KEEP` moved from the per-tick `FeatureTypeCount` to `FreeFeatureFileList`.
+6. `walk_dir` skips an entry whose path would pass 253 bytes (ABI 17: 255 with the `\*`).
+7. Notes brought up to date (slot count, size, open questions); the F-Q2 heading is marked answered in `SPEC-QUESTIONS.md`.

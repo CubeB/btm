@@ -1,6 +1,6 @@
 # Spec questions
 
-Open: F-Q1 (the load recording, below). For the record:
+No question is open (F-Q1 and F-Q2 below are answered). For the record:
 - D20's order of writes among imports is not visible in the recordings (the spec says so); the module follows the spec text.
 - Fuel (253430) is judged by the game, not the gate; no local runner exists. By rule 1 the module burns 1 per call and
   per loop iteration; see IMPLEMENTATION-NOTES.md.
@@ -24,7 +24,7 @@ recordings are `equal`; calls 0 to 2, `LoadFeatureFileList`, `NopAfterFeatureEnu
 to 480 of the recording: `LoadFeatureType`, `PlaceMissionFeatures`, `StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks`). The module is written from the
 spec for all of them and tested only against a made-up game directory (`features/tools/loadtest.js`).
 
-## F-Q2. A `Feature.object` that holds a module's `LoadAlloc` address crashes the replayer (`features/mission-build-unit`, call 153)
+## F-Q2 (answered, see the end of this entry). A `Feature.object` that holds a module's `LoadAlloc` address crashes the replayer (`features/mission-build-unit`, call 153)
 
 F-Q1 is answered and `Feature.anims` now reads equal: calls 0 to 152 (the file list, the pool, the 17 `LoadFeatureType` calls, the placing, the stamp and the
 first `FindOrLoadFeatureType` calls up to the first model type) are `equal`. (Earlier this session req1 was `out_of_fuel`: the index of the 539 feature files, 2.4 MB, burned
