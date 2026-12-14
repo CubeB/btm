@@ -161,6 +161,8 @@ const P_UEND: u32 = 107;
 const P_TYPE: u32 = 115;
 const P_ENERGY: u32 = 140;
 const P_METAL: u32 = 152;
+const P_ECON: u32 = 236;
+const P_DISPLAY: u32 = 248;
 const P_ESB: u32 = 220;
 const P_MSB: u32 = 224;
 const P_ALLIED: u32 = 264;
@@ -1033,10 +1035,10 @@ pub unsafe extern "C" fn InitPlayers() {
         let t = gr32(TICKS);
         w32(region() + 4 + 4 * p, t);
         w32(region() + 44 + 4 * p, t);
-        w32(a + 248, t);
-        if r32(a + 236) == 0 {
+        w32(a + P_DISPLAY, t);
+        if r32(a + P_ECON) == 0 {
             let e = sim_alloc(52);
-            w32(a + 236, off_of(e));
+            w32(a + P_ECON, off_of(e));
         }
         let ev = [0u32, p, 0];
         emit(ev.as_ptr(), 12);
@@ -1188,6 +1190,7 @@ fn event_size(kind: u32) -> u32 {
         199 => 12,
         201 => 16,
         203 | 204 => 12,
+        206 => 16,
         208 | 209 => 12,
         210 => 48,
         _ => 8,
@@ -1306,6 +1309,19 @@ pub unsafe extern "C" fn Apply(event: u32, size: i32) -> i32 {
                 return 0;
             }
             rank_pass();
+            1
+        }
+        206 => {
+            let p = r32(event + 8);
+            if p > 9 || r32(player(p) + P_ACTIVE) == 0 {
+                return 0;
+            }
+            let ip = info_of(p);
+            if ip != 0 {
+                let b = r8(ip + I_F9B) & !0x80;
+                w8(ip + I_F9B, if r32(event + 12) != 0 { b | 0x80 } else { b });
+            }
+            broadcast_player_info();
             1
         }
         _ => 0,
