@@ -2,6 +2,7 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
+mod load;
 mod math;
 mod sine;
 

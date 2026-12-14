@@ -5,3 +5,28 @@ None blocking.
 Q1 (non-blocking). Section 4, "Apply": "any kind whose unit is not alive where the table below reads its `state` or its script" names only FINISH_CONSTRUCTION. Which other kinds read `state` or `script`, and what is refused for them? The module refuses only FINISH_CONSTRUCTION with `state` 0.
 
 Q2 (non-blocking). Section 4 gives no result for a `SimAlloc` that returns 0, nor for `Apply`/`GetFactoriesInRadius` arguments outside the module's memory. The module answers 0 / does nothing (ABI 9.3 no-trap rule).
+
+## Load slots
+
+Q3 (blocking). `MovementClass#N.name` in `LoadUnitTypes` is judged `differs` with the value `alloc#?`. Section 4, "LoadUnitTypes" (step 1 and "What
+the recording judges of the call") says the field is "the address of the copy in the load region, which the replayer names `alloc#N`; only that the
+field is written is judged", and section 4 says to make the copy with `services.LoadAlloc`. The module does that: for each class section it calls
+`services.LoadAlloc(n)`, copies the NUL-ended text into it and stores the returned address in `name` (req1 with `LoadAlloc(len + 1)`, req2 with
+`LoadAlloc(104)`: the same verdict). Evidence:
+
+- verdict req1 and req2, `units/orders-guard-reclaim`: `{"call": 1, "field": "MovementClass#0.name", "phase": "LoadUnitTypes", "status": "differs", "tick": 0, "value": "alloc#?"}`;
+  the other eight recordings of `units` are `equal`;
+- `data/replay_schema.json` annotates `MovementClass.name` as `{"name": "name", "kind": "ptr", "target": "alloc"}`, and `docs/replay-format.md` ("Services",
+  `allocated`) names a `ptr` of target `alloc` by the block an earlier `SimAlloc` returned, `alloc#?` when none did; the recording's `alloc#238` to `alloc#252`
+  are numbered by first appearance after the 237 `SimAllocTagged` results of the call (`DOWNLOADMENU` is `alloc#253`), so they are no import's result;
+- `docs/replay-format.md`, "A pointer into a table a module built", binds a recorded name to a module's address only for a field of a load kind, and reads a
+  pointer into an allocated part of the load region as `?load`; the field here is not one of those.
+
+What the module may do is not stated: a `SimAlloc` for the copy would add an import the recording does not hold, and a null `name` would differ from
+`alloc#238`. Is the replayer to bind a `LoadAlloc` address to the recorded name of a `ptr`/`alloc` field of a load slot (as it does for a load-kind field),
+or is this field to be judged in another way? Until then no field that the replayer compares after `MovementClass#0.name` is visible in a verdict (the
+call's first difference is the only one reported), so `LoadUnitTypes`' other writes, `LoadDownloadMenus` and `AllocateUnitMemory` are unjudged.
+
+Q4 (non-blocking). K15: the module is 43,017 bytes against the entry's `size_budget` 41,000 (the entry is blocked and the gate does not judge the budget on
+the recordings route: `budgets: not_judged`). The old tick slots are 25,4xx bytes stripped; the load readers (TDF text, numbers, 3DO relocation and sort,
+the FBI rules) are about 17,600. Raising the provisional budget is the maintainer's (K15).
