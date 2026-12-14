@@ -127,6 +127,7 @@ Answered, not changed:
 ## Session 5 (kit interfaces-v214, reference-traces-v109; review round 4)
 - `spec-load-los_radar` has no commits that `impl/los_radar` lacks; nothing to merge. Spec section 8 and Q14 are as session 4 used them.
 - Review fixes: (2) `blank_comments` now starts the `*/` scan after the opener, so `/*/ x */` is one comment. (5) `4 * 0 + 4` is `+ 4`; the `idx >= n_actual` test is left (dead but harmless). (3), (4) notes and SPEC-QUESTIONS marked closed or corrected.
+- req1: `equal` on all 12 recordings (budgets, scenarios, digest, view not judged).
 - (1) Size: module is 27282 bytes against a `size_budget` of 23800 (the entry is `blocked`, so it is not judged today). `opt-level = "z"` is on already; I did not shrink further. This will fail when the entry is unblocked. Fuel use is not measured here.
 - `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26148 -> 27282 bytes`.
 - The root `/work/IMPLEMENTATION-NOTES.md` holds another module's notes (wind_meteors, from the shared tree); these los_radar notes are in `los_radar/IMPLEMENTATION-NOTES.md`.
