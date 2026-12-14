@@ -114,7 +114,7 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
 | `UpdateFeatureSpot` | `[int] -> int` |
 | `FindFeatureAtPos` | `[linear, linear, linear] -> int` |
 | `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks`, `PlaceMissionFeatures`, `StampFeatureMetal` | `[] -> void` |
-| `InitFeatureAnimPool` | `[linear] -> void` (a copy of the map's information record, which the slot does not read) |
+| `InitFeatureAnimPool` | `[linear] -> void` (the map's information record, an address in the calling module's memory, which the slot does not read) |
 | `FindOrLoadFeatureType`, `LoadFeatureType` | `[linear] -> int` (the name, a NUL-ended text of the caller's memory) |
 
 The `unsigned short` results of `GetCellFeature`, `FindFeatureAtPos` and `FindOrLoadFeatureType` are returned
@@ -675,7 +675,7 @@ ones placed before them), and **a lookup of a name, without regard to case, find
 last in the file (`Name`, `name`, `Name` keeps three fields, the last one first). A field is *present* when a lookup
 finds it, whatever its text, empty included. Text that does not follow this (a field with no `=` or no `;`, a section
 with no `]` or no `{`, a section left open at the end of the file) is a fatal error in the game and outside the
-contract. The *integer reading* of a field is its looked-up value read as a C `atoi` integer: leading blanks (space, tab, line
+contract. The *integer reading* of a field is its looked-up value read as an integer: leading blanks (space, tab, line
 feed, vertical tab, form feed, carriage return) skipped, an optional `+` or `-`, then decimal digits up to the first
 other character; no digit gives 0, and a number past 32 bits wraps modulo 2^32. Its *double reading* is the value read
 as a double: the same blanks and sign, digits with an optional `.` and fraction, and an optional exponent
@@ -939,7 +939,7 @@ every type's `dead`, `reclamate` and `burnt` hold a type number or 0xffff (E17).
 Sets up the pool of spots of section 3 for a match, once, before the first feature type is loaded. The argument is the
 map file's information record (`TntInfo`), an address in the memory of the module that calls the slot (los_radar's, from
 its `LoadTntMap`), and the slot reads nothing of it. The recording's `a info (17)` shows the one word of the record that
-the gate judges, the number of feature names of the map file (17 in this recording). The slot has no result and no import but two allocations, in this order, both returned zeroed (ABI 9.3):
+the gate judges (on los_radar's call of the slot), the number of feature names of the map file (17 in this recording). The slot has no result and no import but two allocations, in this order, both returned zeroed (ABI 9.3):
 
 1. `services.SimAllocTagged("FEATURE ANIM DATA", 98304)`: the 2048 spots of 48 bytes;
 2. `services.SimAllocTagged("Feature Unit", 280)`: the pseudo-unit.
@@ -1068,7 +1068,7 @@ contract.
   0 in x or z visits no cell. The owner is stored as its low 4 bits.
 - PLACE: `feature` is taken as its low 16 bits and `rot` as three signed 16-bit numbers, each the low 16 bits of its
   word.
-- The load (section 4): an integer reading is a C `atoi` of 32 bits, and each field it fills keeps the low bits its
+- The load (section 4): an integer reading is a 32-bit integer reading, and each field it fills keeps the low bits its
   type has: `footprintX` and `footprintZ` the low 16 bits, signed; `height`, `spreadChance`, `seedChance` and
   `seedSpread` the low 8 bits; `damage` the low 16 bits; `metal` and `energy` the low 16 bits of the reading as an
   unsigned number, then converted to single precision exactly (a reading of -1 gives 65535.0); a flag the lowest bit.
