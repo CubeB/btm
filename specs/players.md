@@ -226,6 +226,9 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
 - **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the entry lists no import that frees
   (`services.SimFree`), so what becomes of an old array has no defined result. No load has a non-null `explored`, so
   this spec leaves the case open (section 4, `InitPlayers`).
+- **K10, a commander name for a `side` of 5 or more**: `Game.sideDefs` has 5 entries, so the respawn (section 4, "The
+  respawn") and the conditions (section 4, "Conditions") have no name to read for such a `side`, and no gate can
+  judge one, so this spec leaves it open.
 
 ## 3. State
 
@@ -476,7 +479,7 @@ read the flag).
 **The respawn** (player *L*; *h* is the host slot and *H* is `Game.players[h].info`, for *h* 10 the `info` of
 the record past the ten players, element 10 of `Game.players_1b63`), with these imports in order:
 
-1. `units.FindUnitTypeId` with `Game.sideDefs[s].commander`, *s* the `side` of player *L*'s info; *t* is the
+1. `units.FindUnitTypeId` with `Game.sideDefs[s].commander`, *s* the `side` of player *L*'s info (K10); *t* is the
    result's low 16 bits, and *d* the unit type *t* of `Game.defs` (`Game.defs` plus 585·*t*, for any *t*, 0
    included).
 2. Up to 9999 tries of a position *P*: *cx* = `baseX` / 10 and *cz* = `baseY` / 10 (section 5);
@@ -547,7 +550,7 @@ coordinate sign-extended and the difference a 32-bit signed number.
 
 The events `PLAYERS_UNIT_DIED` and `PLAYERS_GIVE_UNIT` tell every condition of the victory list, in order,
 then every condition of the defeat list, of the unit *u*. Only these classes act; *d* is *u*.`def`, and the
-commander name is `Game.sideDefs[s].commander` with *s* the `side` of *u*.`player`'s info:
+commander name is `Game.sideDefs[s].commander` with *s* the `side` of *u*.`player`'s info (K10):
 
 | Notice | Class | When | Effect |
 | --- | --- | --- | --- |
