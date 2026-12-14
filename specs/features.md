@@ -654,6 +654,11 @@ by which fields share an object, never by an address or an ordinal (`docs/replay
 module built"). So the `Feature#N.seq` of two types is the same object exactly when the two types hold the same
 sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object as the `Feature#N.seq` it started from.
 
+What a module builds for itself, the nodes of a model (section 4, "A loaded model"), the copy of a GAF and its sequence
+records, and the order in which the walk of the file list finds the files, is therefore judged only through which fields
+share an object and through the imports and results that depend on it: the layout of a model's nodes, of a frame table and
+of the table of sequences is this spec's statement, and only a live game shows a module that gets one wrong.
+
 **What the module reads and how.** It reads files only through `files.LengthByName` (the size of a named file, 0 for a
 file that is not found or is empty) and `files.ReadAt(name, buffer, 0, size)` (the whole file into a buffer of the load
 region, returning the buffer, or 0 on a failure), and lists a directory only with `files.FindFirst`, `FindNext` and
@@ -770,7 +775,7 @@ recording shows exactly them for each of its 17 calls.
 
 **The table grows by one record.** Let *n* be `Game.featureCount`. The call is `services.SimRealloc(a, 256 × (n + 1))`,
 *a* being the linear address of `Game.features` (the block base plus the offset), or 0 when `Game.features` is 0 (the
-recording: `i services.SimRealloc null 256 = alloc#1`, then `i services.SimRealloc alloc#1 512 = alloc#1`). Its result
+recording: `i services.SimRealloc null 256 = alloc#3`, then `i services.SimRealloc alloc#3 512 = alloc#3`: `alloc#1` and `alloc#2` are the two allocations of `InitFeatureAnimPool`, which the match's load makes first). Its result
 becomes `Game.features` as a block offset; a result other than *a* means that the table moved, and the old records
 come with it (ABI 9.3, `SimRealloc`). The new record, at index *n*, is all zero bytes, and every field below that no rule
 sets stays 0. `Game.featureCount` becomes *n* + 1 at the end.
@@ -938,7 +943,7 @@ Links each type to the types it turns into, loading those that do not exist. For
    The write goes to the record of type *i* in the table as the call left it (a call that moved the table does not lose it).
 
 The imports of the call are those of the nested loads, in order, each as a `LoadFeatureType`'s two (the recording of
-the call: 122 pairs, the first `i services.SimRealloc alloc#3 41984 = alloc#4`: type 2, `IceChunk02`, names the type
+the call: 122 pairs, the first `i services.SimRealloc alloc#5 41984 = alloc#6`: type 2, `IceChunk02`, names the type
 `icechunk02scar` as its `featuredead`, and 163 types exist). The slot has no other import and no result; at its end
 every type's `dead`, `reclamate` and `burnt` hold a type number or 0xffff (E17). `Game.loadPercent` is not in the write set of the recording and no trace hashes it: a module does not write it.
 
@@ -977,7 +982,9 @@ calls for the recording's three features):
 1. `mission.GetMissionFeature(i, record)`, with *record* a 12-byte area of the module's memory. The call fills *record*
    with `name` (the address of a NUL-ended text in the block, empty for none) at byte 0, `x` (a 32-bit integer, the column)
    at byte 4 and `y` (a 32-bit integer, the row) at byte 8. The area is the module's own memory outside the block, and the
-   module need not clear it: the call fills all three words. The result is 1 for every index below the count, and is not read. A *record* whose text is empty is
+   module need not clear it: the call fills all three words. The result is 1 for every index below the count, and is not read (it is 0 only for an index outside the count,
+   which the loop never passes). The `name` word is the address of the text, and the text is empty for none; a module that
+   also takes a 0 word as no name loses nothing. A *record* whose text is empty is
    skipped: there is no further import for it, and *i* goes on. The *record* is an area of the module's own linear
    memory (a static, or the stack): the import's kinds in the manifest are `[int, linear]`, and ABI 7.2 has the host check
    that a `linear` argument lies inside the memory, so any 12 bytes of the module's own memory outside the block are a
@@ -1251,7 +1258,7 @@ finds the file `CARS2.TDF` (its `filename` is `cars2`). A walk that searched eve
 **E12.** The first `LoadFeatureType`, `name` `IceMetal01`. The record, from `features\ice\METAL.TDF`: `description`
 `Metal Deposit`, `footprintx` 3, `footprintz` 3, `height` 0, `filename` `icemetal`, `seqname` `metal01`, `seqnameshad`
 present and empty, `animating` 0, `animtrans` 0, `shadtrans` 1, `metal` 122, `damage` 32009, `indestructible` 1; no
-`object`, no `burnweapon`. Imports: `services.SimRealloc null 256` (the table is empty, 1 × 256 bytes) giving `alloc#1`,
+`object`, no `burnweapon`. Imports: `services.SimRealloc null 256` (the table is empty, 1 × 256 bytes) giving `alloc#3` (the recording's third allocation, after the two of `InitFeatureAnimPool`),
 then `weapons.FindWeaponByName ""` giving null. The type has no first holder, so the module reads `anims\icemetal.GAF`
 (12844 bytes) and its `anims` is that GAF's copy; `seq` is the sequence `metal01` of it; `seqshad` is 0 (empty text);
 the cursors stay 0 (`animating` 0). `flags16` is noobject (1) + shadtrans (8) + autoreclaimable (256, the default) +
@@ -1260,7 +1267,7 @@ indestructible (512) = 777; `metal` is 122.0, `0x42f40000`. Writes: `Game.featur
 and the other fields stay 0. Result 0.
 
 **E13.** The second call, `IceMetal02` (the same file, `filename` `icemetal`, `seqname` `metal02`, `metal` 76): `i
-services.SimRealloc alloc#1 512 = alloc#1` (the table did not move), `i weapons.FindWeaponByName ""`. The type 0 is the
+services.SimRealloc alloc#3 512 = alloc#3` (the table did not move), `i weapons.FindWeaponByName ""`. The type 0 is the
 first holder, so `filename` is `REUSE`, `anims` stays 0 (no write of it), and `seq` is the sequence `metal02` of type 0's
 GAF copy: `Feature#1.seq` is another sequence of the object that `Feature#0.anims` names. `metal` is 76.0 (`0x42980000`),
 `flags16` 777, result 1.
@@ -1273,7 +1280,7 @@ frame) and `kind` 1 (the loop flag of the sequence, which no key of the record c
 `shadowAnim` stays all zero (no `seqnameshad`).
 
 **E15.** A `FindOrLoadFeatureType` of `armack_dead` (the unit type `armack`'s corpse): no type has the name, so the
-effects of `LoadFeatureType` follow: `i services.SimRealloc alloc#2 5120 = alloc#2` (the table holds 19 types, 20 × 256
+effects of `LoadFeatureType` follow: `i services.SimRealloc alloc#4 5120 = alloc#4` (the table holds 19 types, 20 × 256
 bytes), `i weapons.FindWeaponByName ""`. The record (`features\Corpses\arm_corpses.tdf`) has `object` `armack_dead`, so the
 module reads `objects3d\armack_dead.3DO` (4231 bytes), builds the model and `Feature#19.object` is its first node;
 `noobject` is 0, and `filename`, `anims` and every `seq...` field stay 0. `description` `Wreckage`, footprint (2,2),
@@ -1285,8 +1292,8 @@ and the result is 22.
 
 **E17.** `ResolveFeatureLinks`. The table holds 163 types when it starts. Types 0 and 1 have no `featuredead`,
 `featurereclamate` or `featureburnt`: each of their three fields becomes 0xffff. Type 2, `IceChunk02`, has `featuredead`
-`icechunk02scar`: no type has the name, so one is loaded as type 163 (`i services.SimRealloc alloc#3 41984 =
-alloc#4`, 164 × 256 bytes, the table moved; `i weapons.FindWeaponByName ""`), and `Feature#2.dead` is 163 in the
+`icechunk02scar`: no type has the name, so one is loaded as type 163 (`i services.SimRealloc alloc#5 41984 =
+alloc#6`, 164 × 256 bytes, the table moved; `i weapons.FindWeaponByName ""`), and `Feature#2.dead` is 163 in the
 table as it is after the call. The new type, from the record `IceChunk02Scar` (its `filename` `icescars`, `seqname`
 `chunk02scar`, `animtrans` 1, `reproducearea` 6: `flags16` 261), names `icechunk02scar` as its own `featuredead`, so
 when the loop reaches 163 `Feature#163.dead` is 163 with no import. The call loads 122 types in all (the table goes
