@@ -1045,6 +1045,12 @@ The native slots run on the module's state, through the region and the block:
   `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
   is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
   have none: every cell ends with `flags` 0x50).
+  The replay applies these writes itself, from the recording's `w` lines (`docs/replay-format.md`, "A load publish is
+  delivered"): the feature number of a cell, its owner, bit 0 of its `flags` and the 0xfffe of its footprint as each
+  `Emit` of kind 32 is entered, when the recording holds the event's number in that cell, and the stamped metal as the call
+  of `features.StampFeatureMetal` is entered, when the recording holds one value of `metal` over all the cells of a
+  placed footprint and the module's cells hold another. Those fields are not judged against the module there; a module that
+  writes one of them later overwrites the delivery and is judged on its value, and every other field of the cell is judged.
 - **Q15.** A version 0x2000 cell whose code is 0xfffc is published during the pass that writes the cells, one cell at
   a time; the codes below 0xfffb are published in a second pass, after every cell holds its fields. No recording
   reaches the 0xfffc pass (the recorded map has no such code); the contract is that its events come before
@@ -1175,11 +1181,12 @@ of `ExpireEyeballs`, whose moved eyes the recordings never compare (only the nex
 
 ## 8. Kit version
 
-Kit `interfaces-v211` and `reference-traces-v107`: the tag that carries the load slots of the los_radar entry (`LoadTntMap`
+Kit `interfaces-v214` and `reference-traces-v109`: the tag that carries the load slots of the los_radar entry (`LoadTntMap`
 and `InitRadar`), their imports (the four calls into other subsystems, with no `TdfFile`, `TdfRecord` or path-building
 service and no `g_extTdf`), its `publishes` 32 and 68 with their routes, and the manifest entry that the module's own load needs.
-At this tag the three calls into features are recorded load slots of features' own entry, and the replay answers
-`mission.GetNameSlot` with the recorded text in the module's memory (section 2).
+At this tag the three calls into features are recorded load slots of features' own entry, the replay answers
+`mission.GetNameSlot` with the recorded text in the module's memory (section 2), and the replay delivers a module's load
+publishes at once, applying the handler's writes from the recording (Q14).
 Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
 the game's own data, not in the kit: the recording names each in a file line with its size and hash, and the replay
