@@ -22,12 +22,13 @@ What it reads and builds belongs to features alone, and the other modules reach 
 
 ### Slots (`interfaces/features.h`, version 5.2)
 
-The module exports twenty slots, nine of which are load slots (`docs/module-abi.md`, section 18.1: the engine calls
-each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick). The engine keeps three
+The module exports twenty slots, nine of which are load slots (`docs/module-abi.md`, section 18.1: the host calls
+each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick; the three that
+`los_radar.LoadTntMap` imports are called at the places of its calls). The engine keeps three
 slots (`engine` of the manifest entry, `docs/module-abi.md`, section 6): it runs its own implementation of them and
 the module does not export them.
 
-| Slot | When the engine calls it |
+| Slot | When it is called |
 | --- | --- |
 | `UpdateFeatures` | the features phase (phase 5), once a tick; see `UpdateFeatures` in section 4 |
 | `LoadFeatureFileList` | match load, step 1: the feature definition files, kept until `FreeFeatureFileList` (module, load) |
@@ -54,9 +55,9 @@ the module does not export them.
 
 `docs/schedule.md`, "Routes", and `data/routes.csv` give the routes: units' PLACE, orders' RECLAIM and REMOVE and
 weapons' DAMAGE reach `Apply` at once (synchronous); the engine's PLACE, REMOVE and REMOVE_ALL (the map loader and the
-console) are queued, and are published only outside the tick, where every route delivers at once. The engine
-delivers features' inbox before the type loop, before the scan and before each spot (`docs/schedule.md`, the passes
-`features` and `features.anim`).
+console) and los_radar's PLACE (the features of the map, published from its load) are queued, and are published only outside the tick, where every route delivers at once. The engine
+delivers features' inbox before the type loop, before the scan and before each spot (`interfaces/features.h`, the comment
+of the interface).
 
 **The three load slots that `los_radar.LoadTntMap` calls.** `InitFeatureAnimPool`, `PlaceMissionFeatures` and
 `StampFeatureMetal` are slots of features' own entry (the entry exports them, and a slot is the module's when the module
@@ -631,7 +632,7 @@ The PLACE row of `Apply` for the payload `place`, with its limits, and its outco
 
 `LoadFeatureFileList`, `NopAfterFeatureEnum`, `InitFeatureAnimPool`, `LoadFeatureType`, `PlaceMissionFeatures`,
 `StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks` and `FreeFeatureFileList` are load slots
-(`docs/module-abi.md`, section 18): the engine calls them while a match loads, never in a tick or between ticks, in the
+(`docs/module-abi.md`, section 18): the host calls them while a match loads, never in a tick or between ticks, in the
 order of `docs/schedule.md`, "The load": `LoadFeatureFileList` (step 1), `NopAfterFeatureEnum` (3), then, from
 `los_radar.LoadTntMap` (step 6), `InitFeatureAnimPool` once, `LoadFeatureType` once for each feature name of the map file,
 in the file's order, `PlaceMissionFeatures`, after the last placing of a feature, and `StampFeatureMetal`, after the map's
@@ -1049,7 +1050,9 @@ leaves `Cell.metal` as the map wrote it, and makes no `GetMapCell` import. `Load
 unsigned 16-bit number as a single-precision float (Q20), so a negative or not-a-number `metal` does not occur in a
 type the module loaded; were the table to hold one, it is not 0.0 and is stamped: a negative one is truncated toward zero
 and its low 8 bits kept (-5.0 gives 251), and a not-a-number converts as 0 (section 5, "Integers": the conversion) and
-gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. A
+gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. The replay of the load does not judge one error of a module:
+a `metal` value written on every cell of a placed footprint where the recording holds one other value on every cell of it;
+the core's scenario and match judging catch it. A
 cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
 nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
 cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
