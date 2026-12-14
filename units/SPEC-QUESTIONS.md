@@ -27,6 +27,10 @@ What the module may do is not stated: a `SimAlloc` for the copy would add an imp
 or is this field to be judged in another way? Until then no field that the replayer compares after `MovementClass#0.name` is visible in a verdict (the
 call's first difference is the only one reported), so `LoadUnitTypes`' other writes, `LoadDownloadMenus` and `AllocateUnitMemory` are unjudged.
 
-Q4 (non-blocking). K15: the module is 43,017 bytes against the entry's `size_budget` 41,000 (the entry is blocked and the gate does not judge the budget on
-the recordings route: `budgets: not_judged`). The old tick slots are 25,4xx bytes stripped; the load readers (TDF text, numbers, 3DO relocation and sort,
-the FBI rules) are about 17,600. Raising the provisional budget is the maintainer's (K15).
+Q4 (non-blocking). Section 4, "The categories": the extra words of a text of two or more words. The module reads "the same step is taken again from the start
+of that rest" with the same *k* (the distance of the last two words' starts), which is also what a recomputed *k* gives (the rest starts *k* bytes after the last
+word). The recording has the one case (`ARMVADER`, `CORROACH`).
+
+Q5 (non-blocking). Section 4, "LoadDownloadMenus", steps 2 to 4 read "for each type *t* from 0 up". The module does the three in one pass over the entries of
+each list as it reads them (the same result: a page count is a maximum, the flag is a set, and the ids of one type come in the order of the lists and of the
+entries). A `UNITMENU` that names the type `None` (index 0) and an `entries[0].name` equal to `None` are taken as naming no type; the game's data has neither.

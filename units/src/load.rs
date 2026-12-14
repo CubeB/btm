@@ -116,6 +116,7 @@ unsafe fn sgn(p: u32, i: &mut u32, n: u32) -> bool {
     }
     neg
 }
+#[inline(never)]
 unsafe fn dig(p: u32, i: u32, n: u32) -> bool {
     i < n && r8(p + i) >= 48 && r8(p + i) <= 57
 }
@@ -365,6 +366,7 @@ unsafe fn gett(s: R, key: &[u8], max: u32) -> R {
     mk(v.a(), v.a() + v.n().min(max - 1))
 }
 /// A text as a C string in TXT (at most 131 bytes).
+#[inline(never)]
 unsafe fn cz(t: R) -> u32 {
     let n = t.n().min(131);
     core::ptr::copy(t.a() as *const u8, TXT.as_mut_ptr(), n as usize);
@@ -372,6 +374,7 @@ unsafe fn cz(t: R) -> u32 {
     TXT.as_ptr() as u32
 }
 /// A text into a record's text field of `max` bytes, the rest zero.
+#[inline(never)]
 unsafe fn put_text(dst: u32, max: u32, t: R) {
     core::ptr::write_bytes(dst as *mut u8, 0, max as usize);
     core::ptr::copy(t.a() as *const u8, dst as *mut u8, t.n().min(max - 1) as usize);
@@ -443,6 +446,7 @@ unsafe fn face_height(n: u32, f: u32) -> i32 {
     }
     s.wrapping_div(c)
 }
+#[inline(never)]
 unsafe fn swap_faces(a: u32, b: u32) {
     let t = REC.as_mut_ptr();
     core::ptr::copy(a as *const u8, t, 32);
@@ -663,8 +667,7 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     }
     if c == 0 {
         c = FRESH.as_ptr() as u32;
-        w32(c, 0);
-        w32(c + 4, 0);
+        core::ptr::write_bytes(c as *mut u8, 0, 8);
         w16(c + 8, 10000);
         w16(c + 10, -10000i32 as u32);
         w32(c + 12, 0xffffffff);
@@ -899,7 +902,8 @@ pub unsafe extern "C" fn LoadDownloadMenus() {
     let lists = svc_sim_alloc_tagged(b"DOWNLOADMENU\0".as_ptr() as u32, 189 * n as i32);
     w32(g + G_BLDCOUNT, n);
     w32(g + G_BLDLISTS, of(lists));
-    let cnt = r32(g + G_DEFCOUNT);
+    // each list of each file, then the page counts, the download flag and what builders also build, which the entries
+    // of one list give without the others
     let mut i = 0;
     while i < n {
         let l = lists + 189 * i;
@@ -911,61 +915,40 @@ pub unsafe extern "C" fn LoadDownloadMenus() {
             if k == 0 {
                 break;
             }
-            if k != 2 {
-                continue;
-            }
-            let s = IVAL;
-            w32(l, j + 1);
-            let t = gett(s, b"UNITMENU", 32);
-            let mut ty = 0;
-            while t.a() != 0 && ty < cnt && !eqi(cs(def_at(ty) + D_NAME, 32), txt(t)) {
-                ty += 1;
-            }
-            if t.a() != 0 && ty < cnt && j < 5 {
-                let e = l + 4 + 37 * j;
-                w16(e, ty);
-                w8(e + 2, geti(s, b"MENU", 0) as u32);
-                w8(e + 3, geti(s, b"BUTTON", 0) as u32);
-                put_text(e + 4, 33, gett(s, b"UNITNAME", 32));
-            }
-            j += 1;
-        }
-        i += 1;
-    }
-    // the page counts, the download flag and what builders also build
-    let mut a = 0;
-    while a < cnt {
-        let d = def_at(a);
-        let mut i = 0;
-        while i < n {
-            let l = lists + 189 * i;
-            if eqi(cs(l + 8, 33), cs(d + D_NAME, 32)) {
-                w32(d + D_FLAGS1, r32(d + D_FLAGS1) | 0x20);
-            }
-            let mut j = 0;
-            while j < r32(l).min(5) {
-                let e = l + 4 + 37 * j;
-                j += 1;
-                if r16(e) != a {
-                    continue;
-                }
-                if r8(d + 558) < r8(e + 2) {
-                    w8(d + 558, r8(e + 2));
-                }
-                let c = r32(d + 338);
-                if r32(d + D_IDS) != 0 && c <= 30 {
-                    let id = find_type(e + 4);
-                    if id != 0 {
-                        if c < 30 {
-                            w16(ad(r32(d + D_IDS)) + 2 * c, id);
+            if k == 2 && j < 5 {
+                let s = IVAL;
+                w32(l, j + 1);
+                let t = gett(s, b"UNITMENU", 32);
+                let ty = if t.a() != 0 { find_type(cz(t)) } else { 0 };
+                if ty != 0 {
+                    let e = l + 4 + 37 * j;
+                    let (page, d) = (geti(s, b"MENU", 0) as u32 & 255, def_at(ty));
+                    w16(e, ty);
+                    w8(e + 2, page);
+                    w8(e + 3, geti(s, b"BUTTON", 0) as u32);
+                    put_text(e + 4, 33, gett(s, b"UNITNAME", 32));
+                    if r8(d + 558) < page {
+                        w8(d + 558, page);
+                    }
+                    let c = r32(d + 338);
+                    if r32(d + D_IDS) != 0 && c <= 30 {
+                        let id = find_type(e + 4);
+                        if id != 0 {
+                            if c < 30 {
+                                w16(ad(r32(d + D_IDS)) + 2 * c, id);
+                            }
+                            w32(d + 338, c + 1);
                         }
-                        w32(d + 338, c + 1);
                     }
                 }
+                j += 1;
             }
-            i += 1;
         }
-        a += 1;
+        let t = find_type(l + 8);
+        if t != 0 {
+            w32(def_at(t) + D_FLAGS1, r32(def_at(t) + D_FLAGS1) | 0x20);
+        }
+        i += 1;
     }
 }
 
@@ -1053,11 +1036,7 @@ pub unsafe extern "C" fn GetMovementLimits(out: u32, cap: i32) -> i32 {
         if r32(c) != 0 {
             let o = out + 16 * n as u32;
             w32(o, i);
-            let mut k = 4;
-            while k < 16 {
-                w32(o + k, r32(c + k));
-                k += 4;
-            }
+            core::ptr::copy((c + 4) as *const u8, (o + 4) as *mut u8, 12);
             n += 1;
         }
         i += 1;

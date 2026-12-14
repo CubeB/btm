@@ -61,3 +61,56 @@ changed. `units/build.sh`: exit 0, last line `metered target/wasm32-unknown-unkn
 The units module was not submitted or gated.
 
 The scripts 4.0 behaviour is in `scripts/IMPLEMENTATION-NOTES.md`.
+
+
+# Load slots (branch impl/units-load)
+
+## What was built
+`src/load.rs` has the five load slots of spec section 4 and the readers they need; `src/fbi_tab.rs` (made by `tools/gen_fbi.py`) is the table of the numeric
+FBI fields and flag bits in the order of the spec's table; `src/sine.rs` now keeps a quarter of the sine table (129 entries) and mirrors it, to make room.
+- `InitUnitCategories` empties the table of category names (a static array of text address, length and mask offset; the texts are the FBI buffers kept in
+  the load region, or the module's own `none` and `ALL`).
+- `LoadUnitTypes`: moveinfo classes (`LoadAlloc` copy of the name), filter, `_strcmpi` insertion sort of whole records (stable; a 585-byte static is the
+  spare record), `unitDefCountBits`, the sound category names of `gamedata\sound.TDF` (address and length into the kept file), `MODEL PTRS`, then each type:
+  FBI rules in the spec's order (imports: `MissionTypeFromName`, the category masks, `FindOrLoadFeatureType`, five `FindWeaponByName`, `BUILDING YARD`),
+  3DO (relocation, face order, mirror, height), gui files, `scripts.LoadScript`; then `sidedata.TDF` for the lists of what builders build (`CANBUILD <name>`).
+- `LoadDownloadMenus`: `FindFirst`/`FindNext`/`FindClose` on `download\*.TDF` into a 280-byte static record, `DOWNLOADMENU`, then each file; the page counts,
+  the download flag and the appended ids are done as each entry is read (spec steps 2 to 4 as one pass: same result, see Q5).
+- `AllocateUnitMemory`: three allocations, the pool, the insertion sort of the players with one `GetGameType` call a comparison, the slices.
+- `GetMovementLimits`: the defined classes (`name` not 0) in index order.
+- TDF reading: `item` is the one tokenizer (field, section with its body, end); comments are blanked in place in the kept buffer; a field lookup is the last
+  match among the direct fields of a section, a section lookup the first match; `atoi` wraps; `atof` is a plain decimal reader (mantissa of 17 digits scaled by
+  an exact power of ten, one rounding), not the kit's 80-bit rule: it differs from MSVC's only when the 80-bit result is a double tie, which no FBI value of the
+  recording does (a field read as a float or as 16.16 would have to land within one unit of a rounding boundary).
+- Memory: everything kept is `LoadAlloc` (files read whole, class names); working memory is the window (statics: path, text, find record, spare record, the
+  tables of category names, sound names and download names) and the stack. No `SimAlloc` is made, because the recording holds none.
+- `build.sh` strips the custom sections (`wasm-tools strip -a`), as weapons does: 40,527 bytes of the entry's 41,000.
+
+## A local test of the load (`tools/loadtest.js`)
+`node tools/loadtest.js module.wasm /data/tests/replay/units/orders-guard-reclaim.txt` instantiates the module with stub imports over a block built from the
+recording's `r` lines, makes FBI, 3DO, moveinfo, sound and sidedata files from the recording's own results (inverting the rules), runs `InitUnitCategories`,
+`LoadUnitTypes`, `AllocateUnitMemory`, `GetMovementLimits` and `LoadDownloadMenus`, checks every import in order against the `i` lines and compares the `w`
+lines. Result on the last build: all 2,411 imports of `LoadUnitTypes` in order with their arguments, 21,104 fields equal, `AllocateUnitMemory` 21 imports and
+12,295 fields equal, `GetMovementLimits` equal but for the last two classes (the test's moveinfo lacks a `BadWaterSlope` line), the spec's `ARMAAP` download
+example, and a model with faces, a sibling and a child equal to an independent reading of the spec's model rules. It tests the module against the same
+reading of the spec, with files of the test's own making: it cannot tell whether the real files differ in form.
+
+## Verdicts, in order (this branch)
+1. req1 (first build, 47,652 bytes, the load code at its first size): `differs`; the eight tick recordings `equal`; `orders-guard-reclaim` differs at call 1
+   (`LoadUnitTypes`), field `MovementClass#0.name`, value `alloc#?`. The gate did not refuse the module for its size (the entry is blocked: `budgets` not judged).
+2. req2 (the class name copy made with `LoadAlloc(104)` in place of `LoadAlloc(len + 1)`, a probe): the same verdict. Q3 in SPEC-QUESTIONS.md (blocking).
+3. req3 (final module, 40,527 bytes, after the size work): the same verdict, nine of the ten recordings' results unchanged (the eight tick recordings `equal`).
+The first difference of a call is the only one a verdict names, and the field comes before every field the call writes after it in the verdict's order, so
+nothing of the load beyond `MovementClass#0.name` has been judged. The local test above is the only evidence for the other writes and the imports.
+
+`build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 45582 -> 45998 bytes` (the strip follows it, silently: 40,527 bytes).
+
+## Unclear points in the spec or kit (load)
+- Q3 (blocking): `MovementClass.name` is a `ptr` to an `alloc` in the replay schema; the replayer reads a `LoadAlloc` address as `alloc#?`.
+- Q4, Q5 (non-blocking): the extra words' *k*; steps 2 to 4 of `LoadDownloadMenus` done in one pass.
+- The spec's FBI table says `unitname` is read from the file with the default empty text: a file with no `unitname` key empties the record's name (the module
+  does as written); the path of the FBI is made from the name before the rules, the path of the gui and script files from the name after them.
+- `atof` is not the kit's 80-bit rule (above); the FBI values of the recording do not tell the two apart.
+- `FBI_T`, the table of the numeric keys, is generated: `python3 tools/gen_fbi.py src/fbi_tab.rs`.
+- Size: K15's 41,000 bytes fit only after the sine table was folded to a quarter, `put_text`, `cz` and `swap_faces` were kept out of line, and the bounds
+  checks of the load's static tables were removed; 473 bytes are left.
