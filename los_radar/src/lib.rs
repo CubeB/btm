@@ -16,8 +16,50 @@ extern "C" {
     fn get_ground_height(pos: u32) -> i32;
 }
 
+#[link(wasm_import_module = "map")]
+extern "C" {
+    #[link_name = "AllocateBuckets"]
+    fn allocate_buckets();
+}
+
+#[link(wasm_import_module = "mission")]
+extern "C" {
+    #[link_name = "GetNameSlot"]
+    fn get_name_slot(i: i32) -> u32;
+    #[link_name = "GetMissionParams"]
+    fn get_mission_params(out: u32);
+}
+
+#[link(wasm_import_module = "features")]
+extern "C" {
+    #[link_name = "InitFeatureAnimPool"]
+    fn init_feature_anim_pool(rec: u32);
+    #[link_name = "PlaceMissionFeatures"]
+    fn place_mission_features();
+    #[link_name = "StampFeatureMetal"]
+    fn stamp_feature_metal();
+    #[link_name = "LoadFeatureType"]
+    fn load_feature_type(name: u32) -> i32;
+}
+
+#[link(wasm_import_module = "files")]
+extern "C" {
+    #[link_name = "LengthByName"]
+    fn length_by_name(name: u32) -> i32;
+    #[link_name = "ReadAt"]
+    fn read_at(name: u32, buf: u32, pos: i32, size: i32) -> u32;
+}
+
 #[link(wasm_import_module = "services")]
 extern "C" {
+    #[link_name = "FatalError"]
+    fn fatal_error(text: u32);
+    #[link_name = "SimAllocTagged"]
+    fn sim_alloc_tagged(tag: u32, size: i32) -> u32;
+    #[link_name = "LoadAlloc"]
+    fn load_alloc(size: i32) -> u32;
+    #[link_name = "Emit"]
+    fn emit(payload: u32, size: i32);
     #[link_name = "SimAlloc"]
     fn sim_alloc(size: i32) -> u32;
     #[link_name = "SimFree"]
@@ -34,8 +76,6 @@ extern "C" {
 pub static mut g_game: u32 = 0;
 #[no_mangle]
 pub static mut g_simGlobals: u32 = 0;
-#[no_mangle]
-pub static mut g_extTdf: u32 = 0x0066_6474;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
 #[no_mangle]
@@ -108,6 +148,10 @@ const G_PROJCOUNT: u32 = 82419;
 const G_PROJ: u32 = 82423;
 const G_BASEX: u32 = 82467;
 const G_BASEY: u32 = 82471;
+const G_MAPWIDTH: u32 = 82475;
+const G_MAPHEIGHT: u32 = 82479;
+const G_GRAVITY: u32 = 82531;
+const G_TIDAL: u32 = 82535;
 const G_WIDTH: u32 = 82483;
 const G_HEIGHT: u32 = 82487;
 const G_VISMASK: u32 = 82547;
@@ -1642,3 +1686,680 @@ pub extern "C" fn Shutdown() -> u32 {
 // A function pointer keeps the table import (ABI 9.1).
 fn nop() {}
 static NOP: fn() = nop;
+
+// ---- the load ------------------------------------------------------------
+
+fn sim_alloc_off(size: i32) -> u32 {
+    unsafe { sim_alloc(size) }.wrapping_sub(base())
+}
+
+#[inline(always)]
+fn cell_addr(x: u32, y: u32, w: u32) -> u32 {
+    base().wrapping_add(ru32(gm(G_CELLS))) + 13 * (y * w + x)
+}
+
+fn clear_cell(c: u32) {
+    let f = ru16(c + 8);
+    if f == 0xffff || f == 0xfffe {
+        w16(c + 8, 0xfffd);
+    }
+}
+
+fn set_list(l: u32, first: u32, last: u32, end: u32) {
+    w32(l + 4, first);
+    w32(l + 8, last);
+    w32(l + 12, end);
+}
+
+// -- TDF text (comments blanked in place) --
+
+#[inline(always)]
+fn is_blank(c: u32) -> bool {
+    c == 32 || c == 9 || c == 13 || c == 10
+}
+
+fn blank_comments(p: u32, len: u32) {
+    let mut i = 0;
+    while i < len {
+        if ru8(p + i) == b'/' as u32 && i + 1 < len {
+            let n = ru8(p + i + 1);
+            if n == b'/' as u32 {
+                while i < len && ru8(p + i) != 10 {
+                    w8(p + i, 32);
+                    i += 1;
+                }
+                continue;
+            } else if n == b'*' as u32 {
+                w8(p + i, 32);
+                w8(p + i + 1, 32);
+                i += 2;
+                loop {
+                    if i >= len {
+                        break;
+                    }
+                    if ru8(p + i) == b'*' as u32 && i + 1 < len && ru8(p + i + 1) == b'/' as u32 {
+                        w8(p + i, 32);
+                        w8(p + i + 1, 32);
+                        i += 2;
+                        break;
+                    }
+                    w8(p + i, 32);
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn lower(c: u32) -> u32 {
+    if (b'A' as u32..=b'Z' as u32).contains(&c) {
+        c + 32
+    } else {
+        c
+    }
+}
+
+/// Trims blanks off [s, e) and returns the new bounds.
+fn trim(mut s: u32, mut e: u32) -> (u32, u32) {
+    while s < e && is_blank(ru8(s)) {
+        s += 1;
+    }
+    while e > s && is_blank(ru8(e - 1)) {
+        e -= 1;
+    }
+    (s, e)
+}
+
+fn name_eq(s: u32, e: u32, name: &[u8]) -> bool {
+    if (e - s) as usize != name.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        if lower(ru8(s + i as u32)) != lower(name[i] as u32) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The body (between `{` and `}`) of the first root section of that name.
+fn find_section(p: u32, len: u32, name: &[u8]) -> Option<(u32, u32)> {
+    let end = p + len;
+    let mut i = p;
+    loop {
+        while i < end && ru8(i) != b'[' as u32 {
+            i += 1;
+        }
+        if i >= end {
+            return None;
+        }
+        let ns = i + 1;
+        let mut j = ns;
+        while j < end && ru8(j) != b']' as u32 {
+            j += 1;
+        }
+        if j >= end {
+            return None;
+        }
+        let (ts, te) = trim(ns, j);
+        let mut k = j + 1;
+        while k < end && is_blank(ru8(k)) {
+            k += 1;
+        }
+        if k >= end || ru8(k) != b'{' as u32 {
+            return None;
+        }
+        let bs = k + 1;
+        let mut be = bs;
+        while be < end && ru8(be) != b'}' as u32 {
+            be += 1;
+        }
+        if name_eq(ts, te, name) {
+            return Some((bs, be));
+        }
+        i = be + 1;
+    }
+}
+
+/// The value of the last field of that name in a section body.
+fn find_field(bs: u32, be: u32, key: &[u8]) -> Option<(u32, u32)> {
+    let mut i = bs;
+    let mut found = None;
+    loop {
+        while i < be && is_blank(ru8(i)) {
+            i += 1;
+        }
+        if i >= be {
+            break;
+        }
+        let ks = i;
+        while i < be && ru8(i) != b'=' as u32 {
+            i += 1;
+        }
+        if i >= be {
+            break;
+        }
+        let (a, b) = trim(ks, i);
+        let vs = i + 1;
+        let mut ve = vs;
+        while ve < be && ru8(ve) != b';' as u32 {
+            ve += 1;
+        }
+        if name_eq(a, b, key) {
+            found = Some(trim(vs, ve));
+        }
+        i = ve + 1;
+    }
+    found
+}
+
+fn atoi(mut s: u32, e: u32) -> i32 {
+    while s < e && (is_blank(ru8(s)) || ru8(s) == 11 || ru8(s) == 12) {
+        s += 1;
+    }
+    let mut neg = false;
+    if s < e && (ru8(s) == b'-' as u32 || ru8(s) == b'+' as u32) {
+        neg = ru8(s) == b'-' as u32;
+        s += 1;
+    }
+    let mut v: i32 = 0;
+    while s < e {
+        let c = ru8(s);
+        if !(48..=57).contains(&c) {
+            break;
+        }
+        v = v.wrapping_mul(10).wrapping_add((c - 48) as i32);
+        s += 1;
+    }
+    if neg {
+        v.wrapping_neg()
+    } else {
+        v
+    }
+}
+
+/// Next token of [*pos, e): split at runs of commas and spaces.
+fn next_token(pos: &mut u32, e: u32) -> i32 {
+    let mut i = *pos;
+    while i < e && (ru8(i) == b',' as u32 || ru8(i) == 32) {
+        i += 1;
+    }
+    let s = i;
+    while i < e && ru8(i) != b',' as u32 && ru8(i) != 32 {
+        i += 1;
+    }
+    *pos = i;
+    atoi(s, i)
+}
+
+fn field_int(bs: u32, be: u32, key: &[u8]) -> i32 {
+    match find_field(bs, be, key) {
+        Some((s, e)) => atoi(s, e),
+        None => 0,
+    }
+}
+
+fn load_line(
+    line: u32,
+    bs: u32,
+    be: u32,
+    i: i32,
+    mode: i32,
+) {
+    // field name "line<i+1>"
+    let mut key = [0u8; 16];
+    key[..4].copy_from_slice(b"line");
+    let n = dec(&mut key[4..], (i + 1) as u32);
+    let (vs, mut ve) = match find_field(bs, be, &key[..4 + n]) {
+        Some(v) => v,
+        None => return,
+    };
+    if ve - vs > 511 {
+        ve = vs + 511;
+    }
+    let mut pos = vs;
+    let cnt = next_token(&mut pos, ve) as i16 as i32;
+    if cnt <= 0 {
+        return;
+    }
+    let old = ru32(base() + line + 4);
+    let st = sim_alloc_off(4 * cnt);
+    unsafe { sim_free(base() + old) };
+    let mut k = 0;
+    while k < cnt {
+        let p = next_token(&mut pos, ve);
+        let q = next_token(&mut pos, ve);
+        let (a, b) = match mode {
+            0 => (p, q.wrapping_neg()),
+            1 => (q, p),
+            2 => (p.wrapping_neg(), q),
+            _ => (q.wrapping_neg(), p.wrapping_neg()),
+        };
+        let sa = base() + st + 4 * k as u32;
+        w16(sa, a as u32);
+        w16(sa + 2, b as u32);
+        k += 1;
+    }
+    set_list(base() + line, st, st + 4 * cnt as u32, st + 4 * cnt as u32);
+}
+
+fn dec(out: &mut [u8], mut v: u32) -> usize {
+    let mut tmp = [0u8; 10];
+    let mut n = 0;
+    loop {
+        tmp[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    let mut i = 0;
+    while i < n {
+        out[i] = tmp[n - 1 - i];
+        i += 1;
+    }
+    n
+}
+
+fn build_los_tables() {
+    let name = b"gamedata\\los.TDF\0";
+    let nm = name.as_ptr() as u32;
+    let size = unsafe { length_by_name(nm) };
+    if size <= 0 {
+        return;
+    }
+    let buf = unsafe { load_alloc(size) };
+    unsafe { read_at(nm, buf, 0, size) };
+    blank_comments(buf, size as u32);
+    let len = size as u32;
+    let (is, ie) = match find_section(buf, len, b"TABLEINFO") {
+        Some(v) => v,
+        None => return,
+    };
+    let t = field_int(is, ie, b"numtables") as i16 as i32;
+    if t <= 0 {
+        return;
+    }
+    let gl = sim() + S_LOSTABLES;
+    let first = sim_alloc_off(16 * t);
+    set_list(gl, first, first + 16 * t as u32, first + 16 * t as u32);
+    let mut i = 0;
+    while i < t {
+        let s = sim_alloc_off(0);
+        set_list(base() + first + 16 * i as u32, s, s, s);
+        i += 1;
+    }
+    let mut ti = 0;
+    while ti < t {
+        let tab = base() + first + 16 * ti as u32;
+        ti += 1;
+        let mut key = [0u8; 16];
+        key[..5].copy_from_slice(b"table");
+        let n = dec(&mut key[5..], ti as u32);
+        let (bs, be) = match find_section(buf, len, &key[..5 + n]) {
+            Some(v) => v,
+            None => continue,
+        };
+        let nl = field_int(bs, be, b"numlines") as i16 as i32;
+        if nl <= 0 {
+            continue;
+        }
+        let old = ru32(tab + 4);
+        let ls = sim_alloc_off(64 * nl);
+        let mut j = 0;
+        while j < 4 * nl {
+            let s = sim_alloc_off(0);
+            set_list(base() + ls + 16 * j as u32, s, s, s);
+            j += 1;
+        }
+        unsafe { sim_free(base() + old) };
+        set_list(tab, ls, ls + 64 * nl as u32, ls + 64 * nl as u32);
+        let mut li = 0;
+        while li < nl {
+            let mut mode = 0;
+            while mode < 4 {
+                let line = ls + 16 * (mode * nl + li) as u32;
+                load_line(line, bs, be, li, mode);
+                mode += 1;
+            }
+            li += 1;
+        }
+    }
+}
+
+fn emit_place(x: u32, z: u32, code: u32) {
+    let ev: [u32; 12] = [32, x, z, code, 0, 10, 0, 0, 0, 0, 0, 0];
+    unsafe { emit(ev.as_ptr() as u32, 48) };
+}
+
+fn row_clear(w: u32, h: u32) {
+    let mut y = 0;
+    while y < h {
+        clear_cell(cell_addr(w - 2, y, w));
+        clear_cell(cell_addr(w - 1, y, w));
+        y += 1;
+    }
+}
+
+fn grid_take(g: u32, v: u32) {
+    if g == 0 {
+        return;
+    }
+    if ru8(g) < v {
+        w8(g, v);
+    }
+    if ru8(g + 1) > v {
+        w8(g + 1, v);
+    }
+}
+
+fn build_grid(w: u32, h: u32) {
+    let gw = w / 2;
+    let gh = h / 2;
+    let count = ((gw * gh + 7) & !7) as i32;
+    let cells = unsafe { sim_alloc(2 * count) };
+    let g1 = gm(G_GRID1);
+    w32(g1, cells - base());
+    w32(g1 + 4, gw);
+    w32(g1 + 8, gh);
+    w32(g1 + 12, count as u32);
+    let mut k = 0;
+    while k < count as u32 {
+        w8(cells + 2 * k, 0);
+        w8(cells + 2 * k + 1, 0xff);
+        k += 1;
+    }
+    let mut x = 0u32;
+    while x < w {
+        let a = (x as i32 - 1) >> 1;
+        let b = (x as i32) >> 1;
+        let mut acc: i32 = 0;
+        let mut p1 = 0u32;
+        let mut p2 = 0u32;
+        let mut y = 0u32;
+        while y < h {
+            let c = ru8(cell_addr(x, y, w) + 4) as i32;
+            let v = acc - (c >> 1);
+            let block = v >> 5;
+            if block >= 0 {
+                let q = ((block * 32 + 31) * c) / (v + 31);
+                grid_take(p1, q as u32);
+                grid_take(p2, q as u32);
+                p1 = 0;
+                p2 = 0;
+                if (a as u32) < gw && (block as u32) < gh {
+                    p1 = cells + 2 * (block as u32 * gw + a as u32);
+                    grid_take(p1, q as u32);
+                }
+                if a != b && (b as u32) < gw && (block as u32) < gh {
+                    p2 = cells + 2 * (block as u32 * gw + b as u32);
+                    grid_take(p2, q as u32);
+                }
+            }
+            grid_take(p1, c as u32);
+            grid_take(p2, c as u32);
+            acc += 16;
+            y += 1;
+        }
+        x += 1;
+    }
+    let sea = sea_level() as u32;
+    k = 0;
+    while k < count as u32 {
+        let u = ru8(cells + 2 * k);
+        let l = ru8(cells + 2 * k + 1);
+        let mut u2 = (2 * u + l) / 3;
+        let mut l2 = (u + 2 * l) / 3;
+        if u2 <= sea {
+            u2 = sea;
+        }
+        if l2 <= sea {
+            l2 = sea;
+        }
+        w8(cells + 2 * k, u2);
+        w8(cells + 2 * k + 1, l2);
+        k += 1;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn LoadTntMap() {
+    let mut pbuf = [0u32; 31];
+    let pp = pbuf.as_mut_ptr() as u32;
+    unsafe { get_mission_params(pp) };
+    let p_metal = ri32(pp);
+    let p_min = ri32(pp + 4);
+    let p_max = ri32(pp + 8);
+    let p_grav = ri32(pp + 12);
+    let p_tide = ru32(pp + 16);
+    let name = unsafe { get_name_slot(1) };
+    let size = unsafe { length_by_name(name) };
+    let f = unsafe { load_alloc(size) };
+    unsafe { read_at(name, f, 0, size) };
+    let wd = |k: u32| ru32(f + 4 * k);
+
+    let ver = wd(0);
+    if ver != 0x2000 && ver != 0x1020 {
+        unsafe { fatal_error(b"unknown map version\0".as_ptr() as u32) };
+        return;
+    }
+    let new = ver >= 0x2000;
+    let w = wd(1);
+    let h = wd(2);
+    let n = w * h;
+    let attrs = wd(4);
+    let nfeat = wd(7);
+    let noff = wd(8);
+
+    // 2. wind limits
+    let wmin = if p_min >= 0 && new {
+        p_min
+    } else if !new {
+        wd(10) as i32
+    } else {
+        100
+    };
+    let wmax = if p_max >= 0 && new {
+        p_max
+    } else if !new {
+        wd(11) as i32
+    } else {
+        2000
+    };
+    let ev: [u32; 3] = [68, wmin as u32, wmax as u32];
+    unsafe { emit(ev.as_ptr() as u32, 12) };
+
+    // 3. scalars
+    let g = if p_grav >= 0 && new {
+        Some(p_grav)
+    } else if !new && wd(13) != 0 {
+        Some(wd(13) as i32)
+    } else {
+        None
+    };
+    let gravity: u32 = match g {
+        Some(g) => d2i((g as f64 * 65536.0) * 0.0011111111111111111f64) as u32,
+        None => 0x1fdb,
+    };
+    let gme = game();
+    w32(gme + G_GRAVITY, gravity);
+    let tide = if f32::from_bits(p_tide) >= 0.0 { p_tide } else { 0x3f00_0000 };
+    w32(gme + G_TIDAL, tide);
+    let sea = wd(9) & 0xff;
+    w8(gme + G_SEALEVEL, sea);
+    w32(gme + G_WIDTH, w);
+    w32(gme + G_HEIGHT, h);
+    w32(gme + G_BASEX, w * 16);
+    w32(gme + G_BASEY, h * 16);
+
+    // 4. cells
+    let cells = unsafe { sim_alloc_tagged(b"PLOT MEMORY\0".as_ptr() as u32, (13 * n) as i32) };
+    w32(gme + G_CELLS, cells - base());
+    let fill = if p_metal >= 0 && new { p_metal as u32 } else { 0 };
+    let mut i = 0;
+    while i < n {
+        let c = cells + 13 * i;
+        w16(c + 8, 0xffff);
+        w8(c + 7, fill);
+        i += 1;
+    }
+
+    // 5. feature types
+    let mut rec = [0u32; 17];
+    let mut k = 0;
+    while k < 17 {
+        rec[k] = wd(k as u32);
+        k += 1;
+    }
+    unsafe { init_feature_anim_pool(rec.as_ptr() as u32) };
+    i = 0;
+    while i < nfeat {
+        unsafe { load_feature_type(f + noff + 132 * i + 4) };
+        i += 1;
+    }
+
+    // 6. attributes and the placing of features
+    let rs = if new { 4 } else { 8 };
+    i = 0;
+    while i < n {
+        let r = f + attrs + rs * i;
+        let c = cells + 13 * i;
+        w8(c + 4, ru8(r));
+        w8(c + 12, 0x50);
+        if new {
+            if ru16(r + 1) == 0xfffc {
+                emit_place(i % w, i / w, 0xfffc);
+            }
+        } else {
+            w8(c + 7, ru8(r + 6));
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let r = f + attrs + rs * i;
+        if new {
+            let code = ru16(r + 1);
+            if code < 0xfffb {
+                emit_place(i % w, i / w, code);
+            }
+        } else {
+            let code = ru8(r + 2);
+            if code < 0xfc {
+                emit_place(i % w, i / w, code);
+            }
+        }
+        i += 1;
+    }
+    if new {
+        unsafe { place_mission_features() };
+    }
+
+    // 7. the rest
+    build_los_tables();
+
+    let cells = base() + ru32(gme + G_CELLS);
+    let (ww, hh) = (w, h);
+    let mut y = 0;
+    while y + 1 < hh {
+        let mut x = 0;
+        while x + 1 < ww {
+            let c = cells + 13 * (y * ww + x);
+            let a = ru8(c + 4);
+            let b = ru8(c + 13 + 4);
+            let d = ru8(c + 13 * ww + 4);
+            let e = ru8(c + 13 * ww + 13 + 4);
+            let (mut lo, mut hi) = (a, a);
+            for v in [b, d, e] {
+                if v < lo {
+                    lo = v;
+                }
+                if v > hi {
+                    hi = v;
+                }
+            }
+            w8(c + 5, hi);
+            w8(c + 6, lo);
+            x += 1;
+        }
+        y += 1;
+    }
+    unsafe { allocate_buckets() };
+    build_grid(ww, hh);
+
+    // (d) the border
+    w32(gme + G_MAPWIDTH, w * 16 - 32);
+    let map_height = (h * 16) as i32 - 128;
+    w32(gme + G_MAPHEIGHT, map_height as u32);
+    row_clear(ww, hh);
+    let mut x = 0;
+    while x < ww {
+        let mut y = 0;
+        while y < hh && 16 * y as i32 - (ru8(cell_addr(x, y, ww) + 4) as i32 >> 1) < 0 {
+            clear_cell(cell_addr(x, y, ww));
+            y += 1;
+        }
+        x += 1;
+    }
+    x = 0;
+    while x < ww {
+        let mut y = hh - 1;
+        while y >= 1 && 16 * y as i32 - (ru8(cell_addr(x, y, ww) + 4) as i32 >> 1) > map_height {
+            clear_cell(cell_addr(x, y - 1, ww));
+            y -= 1;
+        }
+        x += 1;
+    }
+    unsafe { get_mission_params(pp) };
+    if ru32(pp + 20) != 0 {
+        i = 0;
+        while i < n {
+            let c = cells + 13 * i;
+            if ru8(c + 6) <= sea {
+                clear_cell(c);
+            }
+            i += 1;
+        }
+    }
+
+    // (e) the mask
+    let vm = unsafe { sim_alloc_tagged(b"MAPPED MEMORY\0".as_ptr() as u32, (n * 2 / 4) as i32) };
+    w32(gme + G_VISMASK, vm - base());
+    unsafe { stamp_feature_metal() };
+
+    // (f) the eyes and the flag
+    w32(gme + G_EYECOUNT, 0);
+    let eyes = unsafe { sim_alloc_tagged(b"EYEBALL MEMORY\0".as_ptr() as u32, 720) };
+    w32(gme + G_EYES, eyes - base());
+    set_map_flags(map_flags() & !8);
+}
+
+/// Double to 64-bit integer by truncation, low 32 bits; 0 for NaN and out of range. Done on the bits, so no
+/// float-to-integer instruction is used.
+fn d2i(d: f64) -> i32 {
+    let b = d.to_bits();
+    let neg = b >> 63 != 0;
+    let e = ((b >> 52) & 0x7ff) as i32;
+    if e == 0x7ff || e >= 1023 + 63 {
+        return 0;
+    }
+    if e < 1023 {
+        return 0;
+    }
+    let m = (b & ((1u64 << 52) - 1)) | (1u64 << 52);
+    let sh = e - 1075;
+    let v = if sh >= 0 { m << sh } else { m >> (-sh) };
+    let v = v as u32;
+    (if neg { v.wrapping_neg() } else { v }) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn InitRadar() {
+    let a = gm(G_FLAGS142F1);
+    w16(a, (ru16(a) & !1) | 4);
+}
