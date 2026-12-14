@@ -5,8 +5,8 @@
 Players is the per-player state the simulation keeps besides the economy: each player's 30-tick update and
 the end of the match, the victory and defeat conditions of a campaign mission, a unit handed to another
 player, the killing of all of a player's units, the transfer of energy and metal between players, and the
-console's and dialogs' changes to a player (its store, its type, the local and viewed player, the cheat
-toggles, the end of the game). The engine runs a player's turn in the players phase in three parts around
+console's and dialogs' changes to a player (its store, its type, the local and viewed player, its watching flag,
+the cheat toggles, the end of the game). The engine runs a player's turn in the players phase in three parts around
 other subsystems' work (the head, the body and the tail), then the finish once per tick. Other modules and
 the engine reach players with events through `Apply`. Players' own writes into units go out as effects to
 units, its grants of resources as events to economy.
@@ -133,9 +133,9 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 - `blocked`: true. By ABI 4.2 an entry with `blocked` has no `.wasm` of the repository's own build, and the host
   runs the native default for every slot unless a clean-room module is beside the exe; the gate judges a module of
   it on the recordings of `tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
-  2147483647 and `size_budget` 19600 (ABI 11.3), which are provisional for a blocked entry and not judged. A
-  module built from this spec meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`, and its `.wasm` stays within `size_budget` bytes.
+  2147483647 and `size_budget` 19600 (ABI 11.3), which are provisional for a blocked entry: the gate does not judge them. A
+  module built from this spec still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
+  `__fuel_get`, and a build keeps its `.wasm` within `size_budget` bytes.
 - Hooks: every slot of `interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
@@ -234,15 +234,15 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
 ### Owned
 
 **The region** (`RegionSize`, `Init`; ABI 8.2 `g_region`), 84 bytes, little-endian. Its layout is fixed by the
-engine slots, which write it too (`InitPlayers` of this module sets each player's clocks at the start of a match,
-`LoadPlayers` restores them, `SavePlayers` stores them):
+the slots that write it: `InitPlayers` sets each player's clocks at the start of a match, and the engine's
+`LoadPlayers` restores them and `SavePlayers` stores them:
 
 | Bytes | Field |
 | --- | --- |
 | 0 to 1 | the *countdown*, a signed 16-bit number; below 0 means not running |
 | 2 to 3 | unused, 0 |
 | 4 to 43 | the *update clock* of players 0 to 9, ten unsigned 32-bit ticks (player *p* at 4 + 4*p*) |
-| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; the module's slots never read or write it |
+| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; the module's slots other than `InitPlayers` never read or write it, and `InitPlayers` only sets it |
 
 **`Player`** (the array `Game.players`, 331 bytes apart from offset 7011; the record past the ten players is
 element 10 of `Game.players_1b63`, the 11-element array at the same offset): `rank` (byte), `energy`, `metal` (floats; written by `PLAYERS_SET_STORE`),
@@ -383,39 +383,40 @@ are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
 For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
 `type` is 0 is left as it is (no import, no write). After the tenth slot, whether or not any was set up, the last
-import is `ai.LoadProfiles()`. The set-up of *p*, with *t* = `Game.ticks` (32 bits):
+import is `ai.LoadProfiles()`. No field of a record other than those named below is written. The set-up of *p*, with
+*t* = `Game.ticks` (32 bits), makes these imports in this order:
 
-1. The update clock and the win clock of *p* (region bytes 4 + 4*p* and 44 + 4*p*, section 3) and `displayTimer`
-   become *t*.
-2. These fields of the record become 0 (floats +0.0, doubles +0.0): `energy`, `energyIncome`, `energyUsage`,
-   `energyCapacity`, `metal`, `metalIncome`, `metalUsage`, `metalCapacity`, `totalEnergyProduced`,
-   `totalMetalProduced`, `totalEnergyConsumed`, `totalMetalConsumed`, `energyWasted`, `metalWasted`, `shareEnergy`
-   and `shareMetal`.
-3. When `econ` is null: `services.SimAlloc(52)`, whose zero block becomes the player's `econ` (as its block offset).
-   When it is not null it is kept and nothing is allocated; no recording shows that case, since the end of a match
+1. When `econ` is null, `services.SimAlloc(52)`; its zero block becomes the player's `econ` (as a block offset). When
+   `econ` is not null it is kept and nothing is allocated; no recording shows that case, since the end of a match
    leaves `econ` null.
-4. `Emit` of a kind 0 event (`ECONOMY_RESET`, 12 bytes): `kind` 0, `player` *p* (the slot number, not the `index`
-   field), `unit` 0. Economy takes the event at once (section 2, `publishes`): it zeroes the record `econ` names and
-   sets that record's `player` to the record of the player whose number is *p*'s `index`. So the writes of steps 1
-   to 3 are in the block when it is delivered, and the module never writes a field of the `UnitResources` itself.
-5. Bit 0 of `flags` is cleared (its other bits are kept). `kills`, `losses`, `commanderKills` and `commanderLosses`
-   become 0, and `unused_100` and `unused_102` become 0xffff.
-6. *w* is `Game.width` ÷ 2 and *h* is `Game.height` ÷ 2 (signed 32 bits, truncating toward 0). `exploredWidth` becomes
-   *w*, `exploredHeight` *h*, and `exploredSize` *n* = (*h*·*w* + 7) with its low three bits cleared (signed 32 bits).
-   When *n* is not 0, `services.SimAlloc(*n*)` and its zero block becomes `explored` (as its block offset); when *n* is
-   0, `explored` becomes null and nothing is allocated. `explored` is null on entry in every load (the end of a match
-   nulls it, and every recording shows null); the reference frees a non-null array first, and this spec leaves that
-   case open (K9).
-7. `ai.CreateSquads` with the record of *p*.
-8. When *p*'s `active` is 0 or its `type` is not 3: `ai.CreateSquadManager` with the record of *p*, then
+2. `Emit` of a kind 0 event (`ECONOMY_RESET`, 12 bytes): `kind` 0, `player` *p* (the slot number, not the `index`
+   field), `unit` 0. Economy takes the event at once (section 2, `publishes`) and resets the record `econ` names, so
+   `econ` is set before this `Emit`.
+3. When *n* below is not 0, `services.SimAlloc(*n*)`; its zero block becomes `explored` (as a block offset).
+4. `ai.CreateSquads` with the record of *p*.
+5. When *p*'s `active` is 0 or its `type` is not 3: `ai.CreateSquadManager` with the record of *p*, then
    `ai.CreatePlayerAI(i)`, `los_radar.CreateUnitIndex(i)` and `units.CreateFactoryIndex(i)`, with *i* the player's
-   `index` field (an unsigned byte, 10 for a slot no one holds). A player that is active with `type`
-   3 gets none of the four.
+   `index` field (an unsigned byte, 10 for a slot no one holds). A player that is active with `type` 3 gets none of
+   the four.
 
-The order of the imports of one set-up is thus `SimAlloc` (when `econ` was null), `Emit`, `SimAlloc` (when *n* is not
-0), `ai.CreateSquads`, then the four of step 8, and the set-ups follow each other in slot order. The order of the
-writes among themselves carries no meaning, except as step 4 says. The recording `skirmish2` shows two set-ups (the
-players 0 and 1, `active` 1, `type` 2) and then `ai.LoadProfiles`; section 7, example 9, recomputes it.
+And these writes, which carry no order among themselves or against the imports except that of step 2:
+
+- The update clock and the win clock of *p* (region bytes 4 + 4*p* and 44 + 4*p*, section 3) and `displayTimer`
+  become *t*.
+- These fields of the record become 0 (floats +0.0, doubles +0.0): `energy`, `energyIncome`, `energyUsage`,
+  `energyCapacity`, `metal`, `metalIncome`, `metalUsage`, `metalCapacity`, `totalEnergyProduced`,
+  `totalMetalProduced`, `totalEnergyConsumed`, `totalMetalConsumed`, `energyWasted`, `metalWasted`, `shareEnergy`
+  and `shareMetal`.
+- Bit 0 of `flags` is cleared (its other bits are kept). `kills`, `losses`, `commanderKills` and `commanderLosses`
+  become 0, and `unused_100` and `unused_102` become 0xffff.
+- *w* is `Game.width` ÷ 2 and *h* is `Game.height` ÷ 2 (signed 32 bits, truncating toward 0). `exploredWidth` becomes
+  *w*, `exploredHeight` *h*, and `exploredSize` *n*, the product *h*·*w* plus 7 with its low three bits cleared
+  (signed 32 bits). When *n* is 0, `explored` becomes null and nothing is allocated. `explored` is null on entry in
+  every load (the end of a match nulls it, and every recording shows null); the reference frees a non-null array
+  first, and this spec leaves that case open (K9).
+
+The set-ups follow each other in slot order, each with its imports in the order above. The recording `skirmish2` shows
+two set-ups (the players 0 and 1, `active` 1, `type` 2) and then `ai.LoadProfiles`; section 7, example 9, recomputes it.
 
 ### `UpdatePlayerHead(player)`
 
@@ -693,7 +694,7 @@ in the order: the recordings set what those calls changed from their `o` lines.
   max(·, 200) is a signed 32-bit comparison of *H*.energy·100 (a 16-bit value times 100, an int). The storage
   bonuses are the exact float of that int. The incomes are float(*H*.energy) × 100.0 in 32-bit float, rounded
   to nearest even.
-- **The explored map's size** is (*h*·*w* + 7) & ~7 in signed 32-bit arithmetic, *w* and *h* the halves of
+- **The explored map's size** is the product *h*·*w* plus 7 with its low three bits cleared, in signed 32-bit arithmetic, *w* and *h* the halves of
   `Game.width` and `Game.height` by integer division truncating toward 0 (224 × 102 gives 112, 51 and 5712). The
   clocks and `displayTimer` copy the 32 bits of `Game.ticks`; the last two words are 0xffff, which `unused_100` and
   `unused_102` hold unsigned.
@@ -814,7 +815,8 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
     (50, above `seaLevel` 35) is the last test and *P* is taken. `units.CreateUnit 0 34 (40304640,0,236388352) 1 1 0`
     gives `Unit#1`; `Player#0.flags` becomes 1, the two `Emit`s of INCOME carry 100000.0 (0x47c35000) as `energy`
     and then as `metal` (the host's 1000 in hundreds, times 100), then `Emit` RECALCULATE and the
-    FOCUS_COMMANDER event; the result is 2 and the countdown becomes −1 (`w region 0:ffff`).
+    FOCUS_COMMANDER event; the countdown becomes −1 and the update clock goes from 360 to 390 (`w region 0:ffff 4:86`);
+    the result is 2.
 
 Not covered by any recording: `UpdatePlayersOnStream`, `DeactivateConditions` and `Shutdown`; a
 `c players.Apply` delivery inside the pass; a `Poll` answer above 28;
