@@ -1,4 +1,4 @@
-"""Print the sine table (512 entries, round(sin(i*2*pi/512)*8192)) as a Rust array."""
+"""Print the sine table (512 entries; src/sine.rs keeps its first 129, round(sin(i*2*pi/512)*8192)) as a Rust array."""
 from fractions import Fraction
 import math
 PREC = 200
@@ -30,7 +30,10 @@ for i in range(512):
     else:
         e = -((-v) // ONE + (1 if 2 * ((-v) % ONE) >= ONE else 0))
     out.append(e)
-print("pub static SINE: [i16; 512] = [")
-for i in range(0, 512, 16):
-    print("    " + ", ".join(str(x) for x in out[i:i + 16]) + ",")
+print("// The first quarter-turn and a half-step of the kit's sine table, round(sin(i * 2 * pi / 512) * 8192): the rest follows by symmetry")
+print("// (made by tools/gen_tables.py).")
+print("pub static QSINE: [u16; 129] = [")
+q = out[:129]
+for i in range(0, 129, 16):
+    print("    " + ", ".join(str(x) for x in q[i:i + 16]) + ",")
 print("];")

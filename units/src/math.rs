@@ -1,12 +1,12 @@
 // The kit runtime's fixed-point and floating-point maths that the units module calls (runtime/vectors/README.md, "Rules").
 // SPDX-License-Identifier: MIT
 
-use crate::sine::SINE;
+use crate::sine::sine;
 
 /// scaled_sine and scaled_cosine share the table; `a` is the angle plus the quarter-turn bias.
 #[inline(always)]
 pub fn scaled_cosine(a: u32, scale: i32) -> i32 {
-    let e = SINE[(((a.wrapping_add(0x4020)) >> 7) & 511) as usize] as i64;
+    let e = sine(((a.wrapping_add(0x4020)) >> 7) as usize & 511) as i64;
     ((e * scale as i64 + 4096) >> 13) as i32
 }
 
@@ -35,6 +35,24 @@ fn mulfix(a: i128, b: i128) -> i128 {
     }
 }
 
+/// `a / d` truncating toward zero, `d` below 2^32, by 32-bit limbs.
+fn divs(a: i128, d: u32) -> i128 {
+    let u = a.unsigned_abs();
+
+    let (mut r, mut q, mut i) = (0u64, 0u128, 4);
+    while i > 0 {
+        i -= 1;
+        let cur = (r << 32) | ((u >> (32 * i)) as u32 as u64);
+        q |= ((cur / d as u64) as u128) << (32 * i);
+        r = cur % d as u64;
+    }
+    if a < 0 {
+        -(q as i128)
+    } else {
+        q as i128
+    }
+}
+
 /// sin and cos of a non-negative double `th` (below 4), each as the 64-bit mantissa, exponent of two
 /// and sign of the correctly rounded 80-bit value. Returns ((sm, se, sneg), (cm, ce, cneg)).
 fn sincos(th: f64) -> ((u64, i32, bool), (u64, i32, bool)) {
@@ -50,7 +68,7 @@ fn sincos(th: f64) -> ((u64, i32, bool), (u64, i32, bool)) {
     let mut t = x;
     let mut n: i128 = 1;
     loop {
-        t = -mulfix(t, x2) / ((2 * n) * (2 * n + 1));
+        t = divs(-mulfix(t, x2), ((2 * n) * (2 * n + 1)) as u32);
         if t == 0 {
             break;
         }
@@ -61,7 +79,7 @@ fn sincos(th: f64) -> ((u64, i32, bool), (u64, i32, bool)) {
     let mut t = one;
     let mut n: i128 = 1;
     loop {
-        t = -mulfix(t, x2) / ((2 * n - 1) * (2 * n));
+        t = divs(-mulfix(t, x2), ((2 * n - 1) * (2 * n)) as u32);
         if t == 0 {
             break;
         }
@@ -197,7 +215,7 @@ fn atan_pos(t: f64) -> f64 {
     let k = (t * 16.0 + 0.5) as usize; // 0..=16
     let c = k as f64 / 16.0;
     let s = (t - c) / (1.0 + t * c);
-    ATAN_K[k] + atan_small(s)
+    (unsafe { *ATAN_K.as_ptr().add(k) }) + atan_small(s)
 }
 
 /// The kit's angle_of_vector (x, z).
