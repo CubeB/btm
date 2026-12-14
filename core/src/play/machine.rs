@@ -1,0 +1,569 @@
+//! The modules of the game: loading them over one shared memory, calling their slots, the router and the inboxes.
+use super::host::*;
+use super::mem::Mem;
+use super::routes::{self, Built, Module, Target};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
+use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, MemoryType, Module as WModule, Ref, RefType, Store, Table, TableType, Val, ValType};
+
+const MANIFEST: &str = include_str!("manifest.json");
+
+macro_rules! wasm_bytes {
+    ($n:expr) => {
+        include_bytes!(concat!("../../modules/", $n, ".wasm")) as &[u8]
+    };
+}
+
+fn module_bytes(name: &str) -> &'static [u8] {
+    match name {
+        "wind_meteors" => wasm_bytes!("wind_meteors"),
+        "economy" => wasm_bytes!("economy"),
+        "features" => wasm_bytes!("features"),
+        "ai" => wasm_bytes!("ai"),
+        "pathfinding" => wasm_bytes!("pathfinding"),
+        "weapons" => wasm_bytes!("weapons"),
+        "targeting" => wasm_bytes!("targeting"),
+        "los_radar" => wasm_bytes!("los_radar"),
+        "orders" => wasm_bytes!("orders"),
+        "units" => wasm_bytes!("units"),
+        "players" => wasm_bytes!("players"),
+        "map" => wasm_bytes!("map"),
+        "scripts" => wasm_bytes!("scripts"),
+        "movement" => wasm_bytes!("movement"),
+        "mission" => wasm_bytes!("mission"),
+        "presentation" => wasm_bytes!("presentation"),
+        _ => &[],
+    }
+}
+
+pub type Native = fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> Result<(), wasmi::Error>;
+
+/// A signature of the manifest: the kinds of the arguments and the result.
+#[derive(Clone, Debug)]
+pub struct Sig {
+    pub args: Vec<ValType>,
+    pub ret: Option<ValType>,
+}
+
+fn val_type(k: &str) -> ValType {
+    match k {
+        "f32" => ValType::F32,
+        "f64" => ValType::F64,
+        _ => ValType::I32,
+    }
+}
+
+fn parse_sig(v: &Value) -> Sig {
+    let args = v[0].as_array().map(|a| a.iter().map(|k| val_type(k.as_str().unwrap_or("int"))).collect()).unwrap_or_default();
+    let r = v[1].as_str().unwrap_or("void");
+    Sig { args, ret: if r == "void" { None } else { Some(val_type(r)) } }
+}
+
+pub fn err(msg: impl Into<String>) -> wasmi::Error {
+    wasmi::Error::new(msg.into())
+}
+
+/// Records the message as the fatal error of the run (the first wins) and returns the error that unwinds the call.
+pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T, wasmi::Error> {
+    let h = host(c);
+    if h.fatal.is_none() {
+        h.fatal = Some(msg.clone());
+    }
+    Err(err(msg))
+}
+
+/// The host data of a store or a caller. The reference is not tied to the borrow of `c`: the caller must not keep it across a call
+/// into a module, which may use the same data through a nested import.
+pub fn host<'a, C: AsContextMut<Data = Host>>(c: &mut C) -> &'a mut Host {
+    let p: *mut Host = c.as_context_mut().data_mut();
+    unsafe { &mut *p }
+}
+
+pub struct Machine {
+    pub store: Store<Host>,
+    pub engine: Engine,
+    pub memory: Memory,
+    pub manifest: Value,
+    pub with_presentation: bool,
+}
+
+struct ImportDesc {
+    group: String,
+    name: String,
+    ty: FuncType,
+}
+
+pub fn pre_deliver(m: Module, slot: &str) -> bool {
+    match m {
+        Module::Economy => matches!(slot, "UpdatePlayerEconomy" | "UpdateMetalExtraction" | "UpdateResourceSharing" | "Spend"),
+        Module::Features => matches!(slot, "UpdateFeatures" | "AnimateFeatureType" | "ScanFeatureCell" | "UpdateFeatureSpot" | "Place"),
+        Module::LosRadar => matches!(
+            slot,
+            "UpdateUnitLineOfSight" | "RecordRadarUnits" | "UpdateSensorRadarAndCloak" | "RecordRadarMapped" | "ExpireEyeballs"
+        ),
+        Module::Map => matches!(slot, "CanBuildAt" | "CanPlaceUnitFootprint" | "PickRandomReclaimableResourcesInRadius" | "RefreshMovedUnits" | "RefreshUnitIfStale"),
+        Module::Players => matches!(slot, "UpdatePlayerHead" | "UpdatePlayerBody" | "UpdatePlayerTail" | "UpdatePlayersFinish" | "UpdatePlayers"),
+        Module::Weapons => matches!(slot, "UpdateProjectiles" | "UpdateExplosions" | "UpdateUnitWeapons"),
+        Module::Targeting => !matches!(slot, "Apply" | "ChooseWeapon"),
+        Module::WindMeteors => matches!(slot, "UpdateWind" | "UpdateMeteors"),
+        Module::Ai => matches!(slot, "UpdateSquads" | "UpdatePlayerAI"),
+        _ => false,
+    }
+}
+
+fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
+    match name {
+        "g_game" => h.game,
+        "g_simGlobals" => h.sim,
+        "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
+        "g_blockBase" => BLOCK_BASE,
+        "g_region" => mi.region,
+        _ => 0,
+    }
+}
+
+/// Calls a slot of a module, delivering its inbox first when the interface says so.
+pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    if pre_deliver(m, slot) {
+        deliver_inbox(c, m)?;
+    }
+    invoke_raw(c, m, slot, args, results)
+}
+
+pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    let h = host(c);
+    let func = match h.mods[m as usize].funcs.get(slot).copied() {
+        Some(f) => f,
+        None => return fatal(c, format!("{}: no slot {}", m.name(), slot)),
+    };
+    if h.stack.len() >= CALL_CAP {
+        let names: Vec<String> = h.stack.iter().map(|(mm, s)| format!("{}.{}", mm.name(), s)).collect();
+        let msg = format!("slot {}: called past the cap of {} module calls on the stack: {} > {}.{}", slot, CALL_CAP, names.join(" > "), m.name(), slot);
+        return fatal(c, msg);
+    }
+    // the data words, before every call
+    {
+        let mi = &h.mods[m as usize];
+        for (n, a) in &mi.data_words {
+            let v = data_word(h, mi, n);
+            h.mem.w32(*a, v);
+        }
+    }
+    if slot == "Init" {
+        // the region argument of the Init slots becomes the module's g_region
+        let idx = match m {
+            Module::Economy => Some(2),
+            Module::Pathfinding | Module::LosRadar | Module::Players => Some(1),
+            _ => None,
+        };
+        if let Some(i) = idx {
+            if let Some(Val::I32(r)) = args.get(i) {
+                h.mods[m as usize].region = *r as u32;
+                let mi = &h.mods[m as usize];
+                for (n, a) in &mi.data_words {
+                    if n == "g_region" {
+                        h.mem.w32(*a, *r as u32);
+                    }
+                }
+            }
+        }
+    }
+    h.stack.push((m, slot.to_string()));
+    let mi = &mut h.mods[m as usize];
+    if mi.on_stack == 0 {
+        mi.handles = 0;
+    }
+    mi.on_stack += 1;
+    let mark = h.scratch_top;
+    h.calls += 1;
+    let r = func.call(&mut *c, args, results);
+    let h = host(c);
+    h.scratch_top = mark;
+    h.stack.pop();
+    let mi = &mut h.mods[m as usize];
+    mi.on_stack -= 1;
+    if mi.on_stack == 0 {
+        mi.handles = 0;
+    }
+    if let Err(e) = &r {
+        if h.fatal.is_none() {
+            h.fatal = Some(format!("{} trapped at tick {}: {}", m.name(), h.tick, e));
+        }
+    }
+    r
+}
+
+pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+    let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
+    let mut r = [Val::I32(0)];
+    invoke(c, m, slot, &a, &mut r)?;
+    Ok(match r[0] {
+        Val::I32(v) => v,
+        _ => 0,
+    })
+}
+
+pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<(), wasmi::Error> {
+    let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
+    invoke(c, m, slot, &a, &mut [])
+}
+
+/// Hands the subscriber an event: through its `Apply` (or the engine's own handler for a module with none).
+pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, wasmi::Error> {
+    if m == Module::Pathfinding {
+        return pathfinding_event(c, ev);
+    }
+    let h = host(c);
+    if !h.mods[m as usize].funcs.contains_key("Apply") {
+        return Ok(0);
+    }
+    let mark = h.scratch_top;
+    let p = match h.scratch_put(ev) {
+        Some(p) => p,
+        None => return fatal(c, format!("slot Apply: the argument does not fit the scratch area ({})", m.name())),
+    };
+    let mut r = [Val::I32(0)];
+    let res = invoke_raw(c, m, "Apply", &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
+    host(c).scratch_top = mark;
+    res?;
+    Ok(match r[0] {
+        Val::I32(v) => v,
+        _ => 0,
+    })
+}
+
+/// The engine's handler of pathfinding's inbox: PATHFINDING_SET_SEARCH (`steps`, `hasScale`, `scale`).
+fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, wasmi::Error> {
+    let kind = ev.get(0..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    if kind != routes::kind::PATHFINDING_SET_SEARCH {
+        return Ok(0);
+    }
+    let (so, _) = routes::field(kind, "steps").unwrap_or((8, 4));
+    let steps = ev.get(so..so + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    if steps != 0 {
+        host(c).pathfinding_search_steps = steps;
+    }
+    Ok(1)
+}
+
+/// Delivers the inbox of one module in full, in the order it was filled.
+pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Result<(), wasmi::Error> {
+    loop {
+        let ev = host(c).inbox[m as usize].pop_front();
+        match ev {
+            Some(ev) => {
+                apply_event(c, m, &ev)?;
+            }
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Every inbox is delivered: in the inbox order, each in full, again from the first while any holds an effect.
+pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::Error> {
+    loop {
+        for m in Module::INBOX_ORDER {
+            if m != Module::Engine {
+                deliver_inbox(c, m)?;
+            }
+        }
+        let h = host(c);
+        if !Module::INBOX_ORDER.iter().any(|m| *m != Module::Engine && !h.inbox[*m as usize].is_empty()) {
+            return Ok(());
+        }
+    }
+}
+
+/// Publishes an effect from `publisher`'s outbox: each row of the route table, in order.
+pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), wasmi::Error> {
+    if effect.len() < 4 {
+        return fatal(c, "an effect has no kind".to_string());
+    }
+    let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
+    if let Some(log) = host(c).emit_log.as_mut() {
+        log.push((publisher, effect.to_vec()));
+    }
+    for row in routes::routes_for(publisher, kind) {
+        let built = {
+            let h = host(c);
+            super::host::build_event(h, row, effect)
+        };
+        let immediate = row.synchronous || !host(c).in_tick;
+        match built {
+            Built::None => {}
+            Built::Event(bytes) => {
+                let sub = row.subscriber;
+                if immediate {
+                    deliver_inbox(c, sub)?;
+                    apply_event(c, sub, &bytes)?;
+                } else {
+                    if host(c).inbox[sub as usize].len() >= INBOX_CAP {
+                        deliver_inbox(c, sub)?;
+                    }
+                    host(c).inbox[sub as usize].push_back(bytes);
+                }
+            }
+            Built::Slot { name, args } => {
+                let a: Vec<Val> = args.iter().map(|v| Val::I32(*v as i32)).collect();
+                if let Target::Slot { .. } = row.target {
+                    deliver_inbox(c, row.subscriber)?;
+                    invoke_raw(c, row.subscriber, name, &a, &mut [])?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ret_val(t: ValType) -> Val {
+    match t {
+        ValType::F32 => Val::F32(0.0f32.into()),
+        ValType::F64 => Val::F64(0.0f64.into()),
+        _ => Val::I32(0),
+    }
+}
+
+/// How an import of an interface group is answered.
+#[derive(Clone)]
+enum Target2 {
+    /// the slot of another module, found by name when first called
+    Slot(Module, String, Arc<OnceLock<Func>>),
+    Native(Native),
+}
+
+fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<(), wasmi::Error> {
+    let ty = imp.ty.clone();
+    let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
+        match &target {
+            Target2::Native(n) => n(&mut caller, params, results),
+            Target2::Slot(m, slot, _) => invoke(&mut caller, *m, slot, params, results),
+        }
+    });
+    linker.define(&imp.group, &imp.name, f)?;
+    Ok(())
+}
+
+impl Machine {
+    pub fn new() -> Result<Machine, String> {
+        let manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        let mut cfg = wasmi::Config::default();
+        cfg.ignore_custom_sections(true);
+        let engine = Engine::new(&cfg);
+        let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
+        let _ = &mut dummy_host;
+        let mut store = Store::new(&engine, dummy_host);
+        let pages = MEMORY_PAGES;
+        let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages))).map_err(|e| format!("memory: {e}"))?;
+        let ptr = memory.data_ptr(&store);
+        let len = memory.data_size(&store);
+        store.data_mut().mem = Mem::new(ptr, len);
+        let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
+        let table = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
+        let ptable = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
+        let mut m = Machine { store, engine, memory, manifest, with_presentation: false };
+        m.load_modules(table, ptable)?;
+        Ok(m)
+    }
+
+    fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {
+        let entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
+        let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
+        let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
+        // host data: one ModInfo per Module index
+        let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
+        let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
+        let mut instances: Vec<(Module, wasmi::Instance, Vec<String>, Vec<String>)> = Vec::new();
+        for e in &entries {
+            let name = e["name"].as_str().unwrap_or("").to_string();
+            if name == "presentation" && !self.with_presentation {
+                continue;
+            }
+            let module = match Module::from_name(&name) {
+                Some(m) => m,
+                None => return Err(format!("unknown module {name}")),
+            };
+            let data_base = e["data_base"].as_u64().unwrap_or(0) as u32;
+            let table_base = e["table_base"].as_u64().unwrap_or(0) as u32;
+            let exports: Vec<String> = e["exports"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let data: Vec<String> = e["data"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let publishes: HashMap<u32, u32> = e["publishes"]
+                .as_object()
+                .map(|o| o.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()? as u32))).collect())
+                .unwrap_or_default();
+            // the window is zeroed before the module is instantiated (it is, in a fresh memory)
+            let mem = self.store.data().mem;
+            mem.fill(data_base, window, 0);
+            let mut linker = <Linker<Host>>::new(&self.engine);
+            linker.allow_shadowing(true);
+            linker.define("env", "memory", self.memory).map_err(|e| e.to_string())?;
+            let t = if module == Module::Presentation { ptable } else { table };
+            linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
+            let wasm = module_bytes(&name);
+            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
+            let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
+            // the imports are those of the binary, with its own types
+            for imp in wm.imports() {
+                let (group, n) = (imp.module(), imp.name());
+                if group == "env" {
+                    continue;
+                }
+                let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
+                let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
+                let target = resolve_import(&d, &mut once)?;
+                define_import(&mut self.store, &mut linker, &d, target).map_err(|e| format!("{name}: {e}"))?;
+            }
+            let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
+            let mut funcs = HashMap::new();
+            for ex in &exports {
+                match instance.get_export(&self.store, ex) {
+                    Some(Extern::Func(f)) => {
+                        funcs.insert(ex.clone(), f);
+                    }
+                    _ => return Err(format!("{name}: missing export {ex}")),
+                }
+            }
+            let mut data_words = Vec::new();
+            for d in &data {
+                match instance.get_export(&self.store, d) {
+                    Some(Extern::Global(g)) => {
+                        if let Val::I32(a) = g.get(&self.store) {
+                            data_words.push((d.clone(), a as u32));
+                        }
+                    }
+                    _ => return Err(format!("{name}: missing data word {d}")),
+                }
+            }
+            // free table entries of the module's range take its slots
+            for (i, ex) in exports.iter().enumerate() {
+                if i as u64 >= table_slots {
+                    break;
+                }
+                let idx = (table_base as u64) + i as u64;
+                if let Some(r) = t.get(&self.store, idx) {
+                    if r.is_null() {
+                        let _ = t.set(&mut self.store, idx, Ref::Func(wasmi::Nullable::Val(funcs[ex])));
+                    }
+                }
+            }
+            let fuel_set = match instance.get_export(&self.store, "__fuel_set") {
+                Some(Extern::Func(f)) => Some(f),
+                _ => None,
+            };
+            if let Some(f) = fuel_set {
+                f.call(&mut self.store, &[Val::I64(i64::MAX / 4)], &mut []).map_err(|e| format!("{name}: fuel: {e}"))?;
+            }
+            for (ex, f) in &funcs {
+                if let Some(cell) = once.get(&(module, ex.clone())) {
+                    let _ = cell.set(*f);
+                }
+            }
+            infos[module as usize] = Some(ModInfo {
+                name: name.clone(),
+                module,
+                data_base,
+                table_base,
+                exports: exports.clone(),
+                data_words,
+                instance: Some(instance),
+                funcs,
+                region: 0,
+                publishes,
+                fuel_set,
+                on_stack: 0,
+                handles: 0,
+            });
+            instances.push((module, instance, exports, data));
+        }
+        let all = Module::INBOX_ORDER.iter().copied().chain([Module::Mission, Module::Presentation]);
+        let mut v: Vec<ModInfo> = Vec::new();
+        let mut order: Vec<Module> = vec![Module::Engine];
+        order.extend(all.filter(|m| *m != Module::Engine));
+        // ModInfo vector indexed by Module as usize
+        for i in 0..17usize {
+            let m = match i {
+                0 => Module::Engine,
+                _ => Module::from_name(MODULE_NAMES[i]).unwrap_or(Module::Engine),
+            };
+            let _ = m;
+            let info = infos[i].take().unwrap_or_else(|| ModInfo {
+                name: MODULE_NAMES[i].to_string(),
+                module: Module::from_name(MODULE_NAMES[i]).unwrap_or(Module::Engine),
+                data_base: 0,
+                table_base: 0,
+                exports: Vec::new(),
+                data_words: Vec::new(),
+                instance: None,
+                funcs: HashMap::new(),
+                region: 0,
+                publishes: HashMap::new(),
+                fuel_set: None,
+                on_stack: 0,
+                handles: 0,
+            });
+            v.push(info);
+        }
+        self.store.data_mut().mods = v;
+        Ok(())
+    }
+}
+
+const MODULE_NAMES: [&str; 17] = [
+    "engine", "economy", "units", "orders", "players", "features", "weapons", "map", "wind_meteors", "targeting", "ai", "los_radar", "pathfinding", "scripts", "movement", "mission",
+    "presentation",
+];
+
+/// The module an import group names, if it is one.
+fn group_module(group: &str) -> Option<Module> {
+    match group {
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" => None,
+        g => Module::from_name(g),
+    }
+}
+
+fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<OnceLock<Func>>>) -> Result<Target2, String> {
+    let g = imp.group.as_str();
+    let n = imp.name.as_str();
+    if let Some(m) = group_module(g) {
+        if let Some(native) = super::engine_slots::native_slot(m, n) {
+            return Ok(Target2::Native(native));
+        }
+        let cell = once.entry((m, n.to_string())).or_default().clone();
+        return Ok(Target2::Slot(m, n.to_string(), cell));
+    }
+    let native = match g {
+        "services" => super::services::resolve(n),
+        "files" => super::files_svc::resolve(n),
+        "network" => Some(super::worlds::network_stub as Native),
+        "econworld" => super::worlds::resolve_econ(n),
+        "pathworld" => super::worlds::resolve_path(n),
+        _ => None,
+    };
+    match native {
+        Some(f) => Ok(Target2::Native(f)),
+        None => Err(format!("no host function for {g}.{n}")),
+    }
+}
+
+/// Reads an i32 argument.
+pub fn ai32(p: &[Val], i: usize) -> i32 {
+    match p.get(i) {
+        Some(Val::I32(v)) => *v,
+        _ => 0,
+    }
+}
+pub fn au32(p: &[Val], i: usize) -> u32 {
+    ai32(p, i) as u32
+}
+pub fn af64(p: &[Val], i: usize) -> f64 {
+    match p.get(i) {
+        Some(Val::F64(v)) => f64::from(*v),
+        _ => 0.0,
+    }
+}
+pub fn ret_i32(r: &mut [Val], v: i32) {
+    if let Some(x) = r.first_mut() {
+        *x = Val::I32(v);
+    }
+}
+pub fn _unused(_: &impl AsContext) {}

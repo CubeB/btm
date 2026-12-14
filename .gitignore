@@ -10,3 +10,6 @@ core/core
 *.xwd
 /host-window/out/
 /host-window/made/
+*.pyc
+__pycache__/
+core/modules/
