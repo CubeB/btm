@@ -87,3 +87,18 @@ cannot be matched by any module.
 Spec section 4 bounds `unit` by `unitSlots` "of Init's map", but section 3 says the module keeps nothing else than the
 region, and `Init` gets only `size`. I use `Game.poolCount` (as `WriteState` does). Recordings agree. Should the
 module store `size / 5` from `Init`?
+
+## Q-place-1 (ANSWERED by spec Q14, closed): no `FEATURES_PLACE` event changes a cell in the gate's LoadTntMap (ui-share-chat)
+req91 and req92 (module 27211 and 27266 bytes): 11 recordings `equal`, `los_radar/ui-share-chat` `differs` at
+`phase LoadTntMap, call 0, tick 0, field Cell#274.feature, value 65535`. Cell 274 is column 50, row 1: the cell of the
+recording's first event `services.Emit (32,50,1,6,0,10,0,0,0,0,0,0) 48`, and the recording ends it with `feature 6`
+(line 6665). The cell is not on the border (its `height` is 1, so 16*1 - 0 is not negative), so the module leaves it
+as the host left it: 0xffff, so the delivered event did not write the cell.
+The module follows section 4 / Q14: before the first event it has written `Game.width`, `Game.height`, `Game.cells` (the offset
+from the block base) and, for every cell, `feature` 0xffff, `metal`, `height` 0x.. and `flags` 0x50 (the first pass
+of step 6 covers all cells before the second pass publishes). The imports before and after (all 550 `Emit` lines, the
+`InitFeatureAnimPool` record, 7 `LoadFeatureType`) are equal, since the verdict names a state field.
+Changes tried between req91 and req92: the `InitFeatureAnimPool` record is the 68-byte copy of the file header (word at byte 28 = 7)
+instead of a 17-word record with only that word set; no change in the verdict.
+**Question.** What does the host's `FEATURES_PLACE` handler need that the spec does not list (a field of `Game`, a cell field,
+a state of the `Game.features` table, the feature pool)? Or is the event not delivered in the gate's replay of this slot?
