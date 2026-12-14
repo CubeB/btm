@@ -655,9 +655,8 @@ extension in upper case. It reads the directories `features\`, `anims\` and `obj
 language: 3.1c reads `anims-<language>\` and `objects3d-<language>\` first for a player who has a preferred language,
 which no import gives a module, so a language directory is outside the contract (section 6, Q15). What it keeps (a
 file's bytes, a copy of a GAF or of a model, a text) it allocates with `services.LoadAlloc` (zeroed, 8-byte aligned,
-never freed, `docs/module-abi.md`, section 18.4), and the working memory a parser needs in the block's allocator is
-freed before the slot returns (none of the load slots makes a call of `SimAlloc`, so a module that does not need one
-makes none: the imports below are the only ones of the recording).
+never freed, `docs/module-abi.md`, section 18.4), and the working memory a parser needs is the module's own (no load slot calls
+`services.SimAlloc`; the imports of each slot are the ones its subsection names).
 
 **The text of a TDF file.** `docs/files-gate.md` gives what the TDF reading yields, and the kit fixes the text's grammar
 only through the `tdf`, `fbi` and `tdf_broken` vectors of its `formats` group (`specs/files.md`, "The parsers"). What the
@@ -945,7 +944,7 @@ record. The slot has no result and no import but two allocations, in this order,
 Written: `Pool.entries` is the first allocation's address (a block offset) and `Pool.featureUnit` the second's, whatever they
 held before (the recording's `r` lines hold null); `Pool.usedHead` and `Pool.restHead` are -1 and `Pool.freeHead` is 0; for
 each spot *i* from 0 to 2047, `prev` is *i* + 1, except that spot 2047's is -1, and `next` is *i* - 1 (spot 0's is -1); every
-other byte of the spots stays 0; and `Game.scanIndex` is 0. That is the state "Between ticks" in section 3 describes. The
+other byte of the spots stays 0; and `Game.scanIndex` is 0. That is the state "Between ticks" in section 3 describes: a list is walked from its head by `prev` (the spot after *i* in a list is spot *i*'s `prev`), and `next` points back. The
 recording holds the writes that differ from the last known value of their field (a spot whose `next` is 0 has no line for it).
 
 The slot also writes, with no line of any recording (the replay judges none of these bytes, and they hold the value written
@@ -953,7 +952,7 @@ already, or are not read in a tick): `Game.featureCount` and `Game.features` bec
 and `names` of `Game.anim`, the view of `Game.pool` that starts 16 bytes earlier (`layout.json`, `FeatureAnimPool`), so
 the first `LoadFeatureType` of a match starts from an empty table. In the pseudo-unit
 (`FeaturePseudoUnit`) the 32-bit word `def` becomes `Game.defs` as the block holds it at the call, `unitDefIndex` becomes 0,
-`flags_110` becomes 0x20000200 and `flags_114` becomes 1.
+`flags_110` becomes 0x20000200 and `flags_114` becomes 1. The replay judges none of these words, nor the two words of the table; a module writes them all.
 
 ### `PlaceMissionFeatures()`
 
@@ -982,7 +981,15 @@ PASS_MAPS `services.Emit` of (50, 257, 106, 3, 3); then, for each of the other t
 `Game.featureCount` 18, the fields of `Feature#17` as `LoadFeatureType` writes them, and, for each of the three
 placings, the origin cell's `Cell.feature` and, for each of the other eight cells of its 3 × 3 footprint, `Cell.feature`
 0xfffe with `Cell.offsetX`, `Cell.offsetY` and `Cell.spot` as D9 gives (`Cell.spot` is the same two bytes as the offsets,
-section 3).
+section 3). The recording holds no line of `Cell.flags` in this call: it does not show whether the owner bits of a placing
+are judged at load (the cells already hold owner 10 and bit 0 clear before the call), and a module writes them as D9 says.
+
+**Not in the recording.** Its three features are sprite types (the `noobject` bit set) of one footprint, and every
+placing is made. For the rest, the slot behaves as written above: a count of 0 makes the one `mission.CountMissionFeatures`
+import and nothing else; an empty name makes no further import for that feature; a name no record holds ends the
+game, as `LoadFeatureType` does; a type without the `noobject` bit takes the cell of step 3 and D9's model row (its imports
+and writes); a placing that D9 refuses (the footprint past the map's edge, or a remove that gives 0) writes and
+imports nothing more than D9 says, and the loop goes on with the next feature.
 
 ### `StampFeatureMetal()`
 
@@ -994,7 +1001,14 @@ row of *c* through the row of *c* + *T*'s `footprintZ` - 1 and, in each row, eac
 the column of *c* + *T*'s `footprintX` - 1: one `los_radar.GetMapCell(x, z)`, in that order, and when the cell it returns is not
 0, its `Cell.metal` becomes *T*'s `metal` truncated to an integer (a float of 122.0 gives 122) and kept to its low 8 bits. The
 slot has no other import. The recording's call holds 90 `GetMapCell` imports, for ten features of 3 × 3 cells, and 90 writes of
-`Cell.metal`: 45 of 122, 36 of 76 and 9 of 223.
+`Cell.metal`: 45 of 122, 36 of 76 and 9 of 223, listed by cell number and not in the order of the imports.
+
+**Not in the recording.** A cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
+nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
+cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
+makes no import. A type with metal and the `indestructible` bit is stamped whether it is a sprite or a model type. A
+`metal` of 256 or more is truncated to an integer and then cut to its low 8 bits. A number of a type that `Cell.feature` holds at or above `Game.featureCount` and below 0xfffb is outside the
+contract.
 
 ### The engine's slots
 
@@ -1246,12 +1260,30 @@ table as it is after the call. The new type, from the record `IceChunk02Scar` (i
 when the loop reaches 163 `Feature#163.dead` is 163 with no import. The call loads 122 types in all (the table goes
 from 163 to 285), each by a pair of imports, and writes 285 `dead`, `burnt` and `reclamate` triples.
 
-**Recorded behaviours.** Beyond E1 to E17, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
+**E18.** `InitFeatureAnimPool`, the call of `tests/replay/features/mission-build-unit.txt` at the start of the map load: `a
+info (17)` is the replay's record and nothing reads it; `i services.SimAllocTagged "FEATURE ANIM DATA" 98304 = alloc#1`,
+`i services.SimAllocTagged "Feature Unit" 280 = alloc#2`; then `w Game.scanIndex 0`, `w Pool#0.entries Spot#0`, `w Pool#0.featureUnit alloc#2`,
+`w Pool#0.usedHead -1`, `w Pool#0.restHead -1`, `w Pool#0.freeHead 0`, and for the spots `w Spot#0.prev
+1`, `w Spot#0.next -1`, `w Spot#1.prev 2` and so on to spot 2047, whose `prev` is -1 and `next` 2046: 4,095 spot writes
+(the `next` of a spot whose `next` is already 0 has no line).
+
+**E19.** `PlaceMissionFeatures`, the second of the mission's three features: `i mission.CountMissionFeatures = 3`, `i
+mission.GetMissionFeature 1 = 1` (the record: `IceMetal01`, 245, 119), a type that exists (type 0, a sprite type of
+footprint 3 × 3, so the cell is (245, 119) itself): `i los_radar.GetMapCell 245 119 = Cell#32851` (cell number 119 × 274 +
+245), `i services.Emit (50,245,119,3,3) 20`; the writes are `Cell#32851.feature 0` and `Cell.feature` 65534 (0xfffe) on the
+other eight cells of the 3 × 3 square, with their offsets.
+
+**E20.** `StampFeatureMetal`, the first feature the call stamps (a type with metal and the `indestructible` bit): its origin cell is (179, 14), number 4,015, on a map 274 cells
+wide; its type has `metal` 122.0, 3 × 3 cells and the `indestructible` bit. The nine imports are `i los_radar.GetMapCell` (179,
+14), (180, 14), (181, 14), (179, 15) to (181, 16), the cells 4,015 to 4,017, 4,289 to 4,291 and 4,563 to 4,565, and each
+cell's `Cell.metal` goes from 3 to 122 (`w Cell#4015.metal 122` and so on).
+
+**Recorded behaviours.** Beyond E1 to E20, `tests/replay/features/edges-targeting-lead.txt` holds the phase driver
 (`UpdateFeatures`, 1,300 calls), a DAMAGE that sets a tree on fire (D10), its smoke, a spread (D17) and two burn-outs
 (D13), the end of a dying animation (D12), scans that draw, and `Place` (9 calls); and
 `tests/replay/features/console-features.txt` a forced REMOVE (D8) at tick 40, a PLACE at tick 50 and the REMOVE_ALL.
-`tests/replay/features/mission-build-unit.txt` holds the load (`LoadFeatureFileList`, `NopAfterFeatureEnum`, 17
-`LoadFeatureType` calls, 148 `FindOrLoadFeatureType`, `ResolveFeatureLinks`, `FreeFeatureFileList`: E11 to E17) and the
+`tests/replay/features/mission-build-unit.txt` holds the load (`LoadFeatureFileList`, `NopAfterFeatureEnum`, `InitFeatureAnimPool`, 17
+`LoadFeatureType` calls, `PlaceMissionFeatures`, `StampFeatureMetal`, 148 `FindOrLoadFeatureType`, `ResolveFeatureLinks`, `FreeFeatureFileList`: E11 to E20) and the
 PLACE events of the match start, a geothermal placement and an animated type among them.
 
 **Not recorded (the load).** The recording judges no byte of the load region: the copies of the GAFs and of the models
