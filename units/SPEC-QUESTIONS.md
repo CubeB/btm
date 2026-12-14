@@ -27,10 +27,13 @@ What the module may do is not stated: a `SimAlloc` for the copy would add an imp
 or is this field to be judged in another way? Until then no field that the replayer compares after `MovementClass#0.name` is visible in a verdict (the
 call's first difference is the only one reported), so `LoadUnitTypes`' other writes, `LoadDownloadMenus` and `AllocateUnitMemory` are unjudged.
 
-Q4 (non-blocking). Section 4, "The categories": the extra words of a text of two or more words. The module reads "the same step is taken again from the start
-of that rest" with the same *k* (the distance of the last two words' starts), which is also what a recomputed *k* gives (the rest starts *k* bytes after the last
-word). The recording has the one case (`ARMVADER`, `CORROACH`).
-
-Q5 (non-blocking). Section 4, "LoadDownloadMenus", steps 2 to 4 read "for each type *t* from 0 up". The module does the three in one pass over the entries of
+Q4 (non-blocking). Section 4, "LoadDownloadMenus", steps 2 to 4 read "for each type *t* from 0 up". The module does the three in one pass over the entries of
 each list as it reads them (the same result: a page count is a maximum, the flag is a set, and the ids of one type come in the order of the lists and of the
 entries). A `UNITMENU` that names the type `None` (index 0) and an `entries[0].name` equal to `None` are taken as naming no type; the game's data has neither.
+
+Q5 (non-blocking, K15). Section 5, "The load's readings", says *dbl* is the C runtime's `atof` of `runtime/vectors/README.md` ("Text to a number", the 80-bit
+scanner, its truncated multiplication and rule R), "whatever the digits' correct rounding". The module reads the plain decimal (a mantissa of up to 17 digits
+scaled by an exact power of ten, one rounding): it differs from the kit's scanner only where the 80-bit result is a tie of the double rounding, and no value
+of the recording (a float of a double, or a double times 65536 cut to an integer) is within a unit of such a boundary. The kit's own reader, the one the weapons module has
+(`weapons/src/atof`, with its power table), makes this module 44,270 bytes (+3.7 KB) against the entry's 41,000 `size_budget`; the module without it is 40,527. Which is
+to give: the exact reader (and a larger budget), or the plain one?

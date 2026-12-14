@@ -107,10 +107,13 @@ evidence for the other writes and the imports.
 
 ## Unclear points in the spec or kit (load)
 - Q3 (blocking): `MovementClass.name` is a `ptr` to an `alloc` in the replay schema; the replayer reads a `LoadAlloc` address as `alloc#?`.
-- Q4, Q5 (non-blocking): the extra words' *k*; steps 2 to 4 of `LoadDownloadMenus` done in one pass.
+- Q4 (steps 2 to 4 of `LoadDownloadMenus` done in one pass) and Q5 (`atof` is not the kit's scanner: the exact one costs 3.7 KB, the size budget has 473 bytes
+  left): non-blocking.
+- The spec branch `spec-load-units` of /work is one commit behind `origin/spec-load-units` ("Answer the third completeness review", same file, 20 lines). The
+  branch merges both (the second as a merge of `origin/spec-load-units`); its amendments (a field lookup sees the fields of the section only, the same *k* for
+  the extra category words, a word of at most 99 bytes, the vacated records not cleared, `atof` of the kit's scanner) are what the module reads.
 - The spec's FBI table says `unitname` is read from the file with the default empty text: a file with no `unitname` key empties the record's name (the module
   does as written); the path of the FBI is made from the name before the rules, the path of the gui and script files from the name after them.
-- `atof` is not the kit's 80-bit rule (above); the FBI values of the recording do not tell the two apart.
 - `FBI_T`, the table of the numeric keys, is generated: `python3 tools/gen_fbi.py src/fbi_tab.rs`.
 - Size: K15's 41,000 bytes fit only after the sine table was folded to a quarter, `put_text`, `cz` and `swap_faces` were kept out of line, and the bounds
   checks of the load's static tables were removed; 473 bytes are left.
