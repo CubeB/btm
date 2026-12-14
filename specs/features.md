@@ -309,8 +309,8 @@ record of `seq` and of `seqshad`, when a cursor runs). 0 is none. The load build
 "A loaded model"); no slot of a tick changes them.
 
 A slot writes the fields it names above and no other byte of the block (`InitFeatureAnimPool` also writes the words of the pseudo-unit and the two words of the table that its section names): the spot bytes a spot's type does not use stay as
-they are. `Cell.spot` is the same two bytes as `Cell.offsetY` and `Cell.offsetX`, so a write of
-one shows in the recording as a write of both.
+they are. `Cell.spot` is the same two bytes as `Cell.offsetY` and `Cell.offsetX` (the 16-bit number `offsetX` × 256 + `offsetY`: a spot
+of 256 is an `offsetX` of 1 and an `offsetY` of 0), so a write of one shows in the recording as a line for each of the fields that changes.
 
 ### Between ticks
 
@@ -653,7 +653,9 @@ and the `TdfFile_*` and `TdfRecord_*` services: the module builds each path itse
 Every path it builds has the directory in the case written below, a `\` as separator, the name as the data gave it and the
 extension in upper case. It reads the directories `features\`, `anims\` and `objects3d\` and no directory of a
 language: 3.1c reads `anims-<language>\` and `objects3d-<language>\` first for a player who has a preferred language,
-which no import gives a module, so a language directory is outside the contract (section 6, Q15). What it keeps (a
+which no import gives a module, so a language directory is outside the contract (section 6, Q15): the `f` lines of the
+recording that name an `anims-english` or an `objects3d-english` file are checked by the replayer before a slot runs,
+whatever the module reads, so a module that makes no such probe passes. What it keeps (a
 file's bytes, a copy of a GAF or of a model, a text) it allocates with `services.LoadAlloc` (zeroed, 8-byte aligned,
 never freed, `docs/module-abi.md`, section 18.4), and the working memory a parser needs is the module's own (no load slot calls
 `services.SimAlloc`; the imports of each slot are the ones its subsection names).
@@ -957,12 +959,13 @@ the first `LoadFeatureType` of a match starts from an empty table. In the pseudo
 ### `PlaceMissionFeatures()`
 
 Places the features that the mission lists, each at the cell it names, after the map's own features are placed. No
-argument and no result. For *i* from 0, as long as *i* is below `mission.CountMissionFeatures()` (the call is made at each
-*i* and once more when *i* reaches the count: the recording holds four calls for its three features):
+argument and no result. For *i* from 0, as long as *i* is below `mission.CountMissionFeatures()` (`mission.CountMissionFeatures` is imported before each record and once more after the last: four
+calls for the recording's three features):
 
 1. `mission.GetMissionFeature(i, record)`, with *record* a 12-byte area of the module's memory. The call fills *record*
    with `name` (the address of a NUL-ended text in the block, empty for none) at byte 0, `x` (a 32-bit integer, the column)
-   at byte 4 and `y` (a 32-bit integer, the row) at byte 8. The result is not read. A *record* whose text is empty is
+   at byte 4 and `y` (a 32-bit integer, the row) at byte 8. The area is the module's own memory outside the block, and the
+   module need not clear it: the call fills all three words. The result is 1 for every index below the count, and is not read. A *record* whose text is empty is
    skipped: there is no further import for it, and *i* goes on.
 2. *t* is the number of the first type, from 0 to `Game.featureCount` - 1, whose `name` equals the text without regard to
    case. When there is none, the type is loaded by the rule of `LoadFeatureType` for that text, with its imports in
@@ -982,9 +985,11 @@ PASS_MAPS `services.Emit` of (50, 257, 106, 3, 3); then, for each of the other t
 placings, the origin cell's `Cell.feature` and, for each of the other eight cells of its 3 × 3 footprint, `Cell.feature`
 0xfffe with `Cell.offsetX`, `Cell.offsetY` and `Cell.spot` as D9 gives (`Cell.spot` is the same two bytes as the offsets,
 section 3). The recording holds no line of `Cell.flags` in this call: it does not show whether the owner bits of a placing
-are judged at load (the cells already hold owner 10 and bit 0 clear before the call), and a module writes them as D9 says.
+are judged at load; the cells already hold owner 10 and bit 0 clear before the call (the recording reads `Cell.flags` 80 on
+every cell in a call of the recording after the load slots, `r Cell#0+41100.flags 80*41100`), so the write changes no byte there, and a
+module writes it as D9 says. A write that gives a field the value it already holds changes no byte and shows in no line.
 
-**Not in the recording.** Its three features are sprite types (the `noobject` bit set) of one footprint, and every
+**Not in the recording.** No recording holds the cases below, and the replay judges none of them. The recording's three features are sprite types (the `noobject` bit set) of one footprint, and every
 placing is made. For the rest, the slot behaves as written above: a count of 0 makes the one `mission.CountMissionFeatures`
 import and nothing else; an empty name makes no further import for that feature; a name no record holds ends the
 game, as `LoadFeatureType` does; a type without the `noobject` bit takes the cell of step 3 and D9's model row (its imports
@@ -1003,7 +1008,7 @@ the column of *c* + *T*'s `footprintX` - 1: one `los_radar.GetMapCell(x, z)`, in
 slot has no other import. The recording's call holds 90 `GetMapCell` imports, for ten features of 3 × 3 cells, and 90 writes of
 `Cell.metal`: 45 of 122, 36 of 76 and 9 of 223, listed by cell number and not in the order of the imports.
 
-**Not in the recording.** A cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
+**Not in the recording.** No recording holds the cases below, and the replay judges none of them. A cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
 nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
 cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
 makes no import. A type with metal and the `indestructible` bit is stamped whether it is a sprite or a model type. A
