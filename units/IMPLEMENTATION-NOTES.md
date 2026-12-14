@@ -122,3 +122,7 @@ evidence for the other writes and the imports.
 - `src/atof/` (from the weapons module's reader: 80-bit scanner, truncated multiplication, rule R, the power tables) replaces the plain decimal reader for every *dbl* reading (`load.rs` `atof` wraps it). Off-line check against `double_text.bin`: 3203 of 3203. Module 44,270 bytes (budget 48,000). `build.sh` exits 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49305 -> 49910 bytes`.
 - Verdicts: req1 (module unchanged): `differs` only on `units/orders-guard-reclaim`, `MovementClass#0.name`, value `alloc#?`; req2 (exact atof): the same, the other eight `equal`.
 - Unclear: the `alloc#?` of a `LoadAlloc` address persists after the announced judge fix (SPEC-QUESTIONS.md, Q3); the verdict's kit says no interfaces tag and /data/MANIFEST.json has `version: null`.
+
+## Final verdict (rebuilt judge)
+- req4 (module unchanged, 44,270 bytes, sha256 e39f410f...fdcd3853fae): `equal` on all nine recordings of `units`, including `orders-guard-reclaim` (`MovementClass#0.name` now judged correctly). So the `alloc#?` of req1 to req3 was the host's out-of-date replayer, not the module. Q3 and Q5 are answered.
+- `build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49305 -> 49910 bytes`.

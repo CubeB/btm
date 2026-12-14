@@ -8,7 +8,7 @@ Q2 (non-blocking). Section 4 gives no result for a `SimAlloc` that returns 0, no
 
 ## Load slots
 
-Q3 (earlier text, see the last entry). `MovementClass#N.name` in `LoadUnitTypes` is judged `differs` with the value `alloc#?`. Section 4, "LoadUnitTypes" (step 1 and "What
+Q3 (answered: the rebuilt judge reads the `LoadAlloc` address; req4 `equal`; earlier text kept below). `MovementClass#N.name` in `LoadUnitTypes` is judged `differs` with the value `alloc#?`. Section 4, "LoadUnitTypes" (step 1 and "What
 the recording judges of the call") says the field is "the address of the copy in the load region, which the replayer names `alloc#N`; only that the
 field is written is judged", and section 4 says to make the copy with `services.LoadAlloc`. The module does that: for each class section it calls
 `services.LoadAlloc(n)`, copies the NUL-ended text into it and stores the returned address in `name` (req1 with `LoadAlloc(len + 1)`, req2 with
@@ -33,6 +33,6 @@ entries). A `UNITMENU` that names the type `None` (index 0) and an `entries[0].n
 
 Q5 (answered). The kit's exact `atof` is now in the module (`src/atof/`, from the weapons module's reader); 44,270 bytes against the 48,000 budget. Checked off-line against `double_text.bin`: 3203 of 3203 equal.
 
-Q3 (still blocking after the judge fix). req1 (the module unchanged) and req2 (exact `atof`) both give, on `units/orders-guard-reclaim` only,
+Q3 (earlier entry, answered by req4). req1 (the module unchanged) and req2 (exact `atof`) both give, on `units/orders-guard-reclaim` only,
 `{"call": 1, "field": "MovementClass#0.name", "phase": "LoadUnitTypes", "status": "differs", "tick": 0, "value": "alloc#?"}`; the other eight are `equal`.
 The module stores in `name` (offset 0 of the record, `layout.json`) the address `services.LoadAlloc(104)` returned, with the class's name copied into it: an address of an allocated part of the load region, which "A pointer into a table a module built" says reads `?load`. The verdict still says `alloc#?`, the reading before the fix, and its `kit` is `interfaces: null, reason: no interfaces-v* tag on HEAD`; /data/MANIFEST.json has `version: null`. Is the gate running the fixed judge? If it is, what else must hold of the address for the field to read `?load`?
