@@ -60,3 +60,4 @@ The kit has no check-module tool in /data/tools; the gate's own check passed.
 ## Review round 2 and spec merge
 Merged `spec-load-players` (adds K10: no commander name for a side of 5 or more, left open). Review finding 1 fixed: the respawn with a side of 5 or more skips `FindUnitTypeId` and uses type 0 (open case, K10). Finding 2: notes corrected (stack pointer 528512; two-entry table). Finding 3: left, the slice walk follows the spec's definition and unmetered work is the fuel pass's job.
 `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 16062 -> 16313 bytes`.
+Verdicts, in order: req1 (mailbox restarted, 16313 bytes): `equal` on all 12 recordings, `skirmish2` included.
