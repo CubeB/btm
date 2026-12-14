@@ -1730,6 +1730,9 @@ fn blank_comments(p: u32, len: u32) {
                 }
                 continue;
             } else if n == b'*' as u32 {
+                w8(p + i, 32);
+                w8(p + i + 1, 32);
+                i += 2;
                 loop {
                     if i >= len {
                         break;
@@ -1923,7 +1926,7 @@ fn load_line(
     if cnt <= 0 {
         return;
     }
-    let old = ru32(base() + line + 4 * 0 + 4);
+    let old = ru32(base() + line + 4);
     let st = sim_alloc_off(4 * cnt);
     unsafe { sim_free(base() + old) };
     let mut k = 0;

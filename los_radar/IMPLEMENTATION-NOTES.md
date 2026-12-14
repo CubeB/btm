@@ -10,7 +10,7 @@ queries, `ClampWorldPosToTerrain`, `SoundHeardMask`, and the cell queries. No st
 result with the kit's `tools/wasm_fuel.py`.
 
 ## Verdicts, in order
-1. req1: `refused`: "has no data segment". Fixed by giving `g_extTdf` the initial value `tdf\0` (a data segment).
+1. req1: `refused`: "has no data segment" (early kit, with `g_extTdf`; that word is gone from the manifest now and the module has a `.rodata` segment).
 2. req2: `refused`: the module did not import `env.__indirect_function_table`. Fixed with a function pointer read
    and called in `Shutdown` (keeps the table import and an element segment at 272).
 3. req3 to req9: no verdict. Each answer is `the gate wrote no usable result (exit 2): No such file or directory:
@@ -28,7 +28,7 @@ result with the kit's `tools/wasm_fuel.py`.
 (Superseded: Q-gate-1 to 3 were answered and the module is now `equal`; see the later sections.)
 
 ## Unclear points
-- The kit's interface tag is `interfaces-v74`, as spec section 8 says (earlier notes saying v69/v70 are obsolete).
+- The kit's interface tag is `interfaces-v214` (earlier notes saying v69, v70, v74 are obsolete).
 - Where `unitSlots` comes from after `Init`: the spec says the limits use `Init`'s map, but no slot gets the map
   later, and the region size is not in a data word. I use `Game.poolCount` (WriteState does too).
 - Behaviours the spec leaves outside the contract are guarded rather than reproduced: a null `def`/`player` of a unit
@@ -116,10 +116,17 @@ Answered, not changed:
 - req91: 11 recordings `equal`, `ui-share-chat` differs (`Cell#274.feature`, value 65535, phase LoadTntMap). The earlier
   uncommitted probe edit (a static record, a copied name) was dropped.
 - req92 (the header copy as the record): same verdict. No recording before this kit had the load slot with features.
-- Open: Q-place-1 in SPEC-QUESTIONS.md (no `FEATURES_PLACE` seems to reach the cells). Not resolved.
+- Q-place-1 was answered in session 4 (spec Q14).
 - `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26132 -> 27266 bytes`.
 
 ## Session 4 (kit interfaces-v214, reference-traces-v109)
 - Merged `spec-load-los_radar`. The spec's Q14 now says the replay applies the `FEATURES_PLACE` cell writes from the recording's `w` lines, so Q-place-1 is answered. No source change was needed.
 - Verdicts: req1 `refused` (I submitted the unmetered `target/` wasm, no `__fuel_*`; my mistake). req2 (the metered `module.wasm`, 27266 bytes): `equal` on all 12 recordings, including `ui-share-chat`.
 - `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26132 -> 27266 bytes`.
+
+## Session 5 (kit interfaces-v214, reference-traces-v109; review round 4)
+- `spec-load-los_radar` has no commits that `impl/los_radar` lacks; nothing to merge. Spec section 8 and Q14 are as session 4 used them.
+- Review fixes: (2) `blank_comments` now starts the `*/` scan after the opener, so `/*/ x */` is one comment. (5) `4 * 0 + 4` is `+ 4`; the `idx >= n_actual` test is left (dead but harmless). (3), (4) notes and SPEC-QUESTIONS marked closed or corrected.
+- (1) Size: module is 27282 bytes against a `size_budget` of 23800 (the entry is `blocked`, so it is not judged today). `opt-level = "z"` is on already; I did not shrink further. This will fail when the entry is unblocked. Fuel use is not measured here.
+- `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26148 -> 27282 bytes`.
+- The root `/work/IMPLEMENTATION-NOTES.md` holds another module's notes (wind_meteors, from the shared tree); these los_radar notes are in `los_radar/IMPLEMENTATION-NOTES.md`.

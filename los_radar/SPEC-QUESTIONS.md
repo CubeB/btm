@@ -88,7 +88,7 @@ Spec section 4 bounds `unit` by `unitSlots` "of Init's map", but section 3 says 
 region, and `Init` gets only `size`. I use `Game.poolCount` (as `WriteState` does). Recordings agree. Should the
 module store `size / 5` from `Init`?
 
-## Q-place-1: no `FEATURES_PLACE` event changes a cell in the gate's LoadTntMap (ui-share-chat)
+## Q-place-1 (ANSWERED by spec Q14, closed): no `FEATURES_PLACE` event changes a cell in the gate's LoadTntMap (ui-share-chat)
 req91 and req92 (module 27211 and 27266 bytes): 11 recordings `equal`, `los_radar/ui-share-chat` `differs` at
 `phase LoadTntMap, call 0, tick 0, field Cell#274.feature, value 65535`. Cell 274 is column 50, row 1: the cell of the
 recording's first event `services.Emit (32,50,1,6,0,10,0,0,0,0,0,0) 48`, and the recording ends it with `feature 6`
