@@ -135,7 +135,7 @@ The kit's entry for players is the module's entry, and this spec follows it exac
   it on the recordings of `tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
   2147483647 and `size_budget` 19600 (ABI 11.3), which are provisional for a blocked entry: the gate does not judge them. A
   module built from this spec still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`, and a build keeps its `.wasm` within `size_budget` bytes.
+  `__fuel_get`.
 - Hooks: every slot of `interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
@@ -227,14 +227,14 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
   gate can judge one, so this spec leaves it open (section 4, "The respawn").
 - **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the reference frees the old array, and the
   entry lists no import that frees (`services.SimFree`). No load has a non-null `explored`, so this spec leaves the
-  case open (section 4, `InitPlayers`, step 6).
+  case open (section 4, `InitPlayers`).
 
 ## 3. State
 
 ### Owned
 
 **The region** (`RegionSize`, `Init`; ABI 8.2 `g_region`), 84 bytes, little-endian. Its layout is fixed by the
-the slots that write it: `InitPlayers` sets each player's clocks at the start of a match, and the engine's
+slots that write it: `InitPlayers` sets each player's clocks at the start of a match, and the engine's
 `LoadPlayers` restores them and `SavePlayers` stores them:
 
 | Bytes | Field |
@@ -242,7 +242,7 @@ the slots that write it: `InitPlayers` sets each player's clocks at the start of
 | 0 to 1 | the *countdown*, a signed 16-bit number; below 0 means not running |
 | 2 to 3 | unused, 0 |
 | 4 to 43 | the *update clock* of players 0 to 9, ten unsigned 32-bit ticks (player *p* at 4 + 4*p*) |
-| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; the module's slots other than `InitPlayers` never read or write it, and `InitPlayers` only sets it |
+| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; only `InitPlayers` writes it, and no slot of the module reads it |
 
 **`Player`** (the array `Game.players`, 331 bytes apart from offset 7011; the record past the ten players is
 element 10 of `Game.players_1b63`, the 11-element array at the same offset): `rank` (byte), `energy`, `metal` (floats; written by `PLAYERS_SET_STORE`),
@@ -383,7 +383,7 @@ are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
 For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
 `type` is 0 is left as it is (no import, no write). After the tenth slot, whether or not any was set up, the last
-import is `ai.LoadProfiles()`. No field of a record other than those named below is written. The set-up of *p*, with
+import is `ai.LoadProfiles()`. The module writes no other field of the player's record. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits), makes these imports in this order:
 
 1. When `econ` is null, `services.SimAlloc(52)`; its zero block becomes the player's `econ` (as a block offset). When
