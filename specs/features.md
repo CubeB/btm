@@ -245,6 +245,15 @@ type:
 | `timer` | 46 | u8: a burning spot's ticks until it spreads (the same byte as `burnTime` and `animBits`) |
 | `flags` | 47 | u8: bit 0 `used` (the spot burns), bit 1 `reclaimed`, bit 2 `hasShadow`, bit 3 `noSend`, bit 4 `bit4`, bits 5 to 7 `bits5` |
 
+**Which record carries each list field.** The spots of the pool are `Spot` records, and the recordings name them `Spot#N`:
+`prev` is at byte 0 and `next` at byte 2. `FeatureSpot`, another record of `layout.json` over the same 48 bytes, has the two
+the other way round (`next` at 0, `prev` at 2), so a module that links the lists through `FeatureSpot` reads each link from
+the wrong field; this spec's `prev` and `next` are those of `Spot`. The list heads are the fields `usedHead`, `restHead`
+and `freeHead` of `Pool` (`Game.pool`, 20 bytes, the lines `Pool#0.usedHead`); `FeatureAnimPool` (`Game.anim`) is the same
+memory seen from 16 bytes earlier, where those words are `activeHead` (the used list), `idleHead` (the rest list) and
+`freeHead`. `Game.pool` and `Game.anim` start 16 bytes apart: `nameCount` and `names` are words of `FeatureAnimPool` only,
+not of `Pool`, and they are `Game.featureCount` and `Game.features` (section 4, `InitFeatureAnimPool`).
+
 A spot whose type has the noobject bit is a **sprite spot**: it uses `anim`, `shadow` and `timer`. Any other is a
 **model spot**: it uses `state`, `pos` and `vel`. The bytes a spot does not use keep what an earlier user of the spot
 left there (Q3, Q4, Q5).
@@ -950,12 +959,14 @@ each spot *i* from 0 to 2047, `prev` is *i* + 1, except that spot 2047's is -1, 
 other byte of the spots stays 0; and `Game.scanIndex` is 0. That is the state "Between ticks" in section 3 describes: a list is walked from its head by `prev` (the spot after *i* in a list is spot *i*'s `prev`), and `next` points back. The
 recording holds the writes that differ from the last known value of their field (a spot whose `next` is 0 has no line for it).
 
-The slot also writes, with no line of any recording (the replay judges none of these bytes, and they hold the value written
-already, or are not read in a tick): `Game.featureCount` and `Game.features` become 0, they being the words `nameCount`
+The slot also writes, with no line of any recording (the replay judges none of these words: they hold the value written
+already, or are not read in a tick, so they are **unjudged**): `Game.featureCount` and `Game.features` become 0, they being the words `nameCount`
 and `names` of `Game.anim`, the view of `Game.pool` that starts 16 bytes earlier (`layout.json`, `FeatureAnimPool`), so
 the first `LoadFeatureType` of a match starts from an empty table. In the pseudo-unit
 (`FeaturePseudoUnit`) the 32-bit word `def` becomes `Game.defs` as the block holds it at the call, `unitDefIndex` becomes 0,
-`flags_110` becomes 0x20000200 and `flags_114` becomes 1. The replay judges none of these words, nor the two words of the table; a module writes them all.
+`flags_110` becomes 0x20000200 and `flags_114` becomes 1. The replay judges none of these words (`def`, `unitDefIndex`, `flags_110`, `flags_114`), nor the two words of the table
+(the zeroing of `Game.featureCount` and `Game.features`); a module writes them all, and only a live game shows one that
+does not.
 
 ### `PlaceMissionFeatures()`
 
@@ -967,7 +978,11 @@ calls for the recording's three features):
    with `name` (the address of a NUL-ended text in the block, empty for none) at byte 0, `x` (a 32-bit integer, the column)
    at byte 4 and `y` (a 32-bit integer, the row) at byte 8. The area is the module's own memory outside the block, and the
    module need not clear it: the call fills all three words. The result is 1 for every index below the count, and is not read. A *record* whose text is empty is
-   skipped: there is no further import for it, and *i* goes on.
+   skipped: there is no further import for it, and *i* goes on. The *record* is an area of the module's own linear
+   memory (a static, or the stack): the import's kinds in the manifest are `[int, linear]`, and ABI 7.2 has the host check
+   that a `linear` argument lies inside the memory, so any 12 bytes of the module's own memory outside the block are a
+   legal address. The host turns the `name` word that the call fills from a native pointer into a linear address (ABI 7.2),
+   an address in the block, at the text of the mission's record; the module reads the text through it and does not write it.
 2. *t* is the number of the first type, from 0 to `Game.featureCount` - 1, whose `name` equals the text without regard to
    case. When there is none, the type is loaded by the rule of `LoadFeatureType` for that text, with its imports in
    order and its writes as that slot gives them (the recording's first listed feature, `IceMetal03`, does so), and *t* is
@@ -993,27 +1008,36 @@ module writes it as D9 says. A write that gives a field the value it already hol
 **Not in the recording.** No recording holds the cases below, and the replay judges none of them. The recording's three features are sprite types (the `noobject` bit set) of one footprint, and every
 placing is made. For the rest, the slot behaves as written above: a count of 0 makes the one `mission.CountMissionFeatures`
 import and nothing else; an empty name makes no further import for that feature; a name no record holds ends the
-game, as `LoadFeatureType` does; a type without the `noobject` bit takes the cell of step 3 and D9's model row (its imports
-and writes); a placing that D9 refuses (the footprint past the map's edge, or a remove that gives 0) writes and
+game, as `LoadFeatureType` does; a type without the `noobject` bit (a model type) takes the cell of step 3 and D9's model row (its imports
+and writes), which no recording judges, so the placing of a model type here is unjudged; a placing that D9 refuses (the footprint past the map's edge, or a remove that gives 0) writes and
 imports nothing more than D9 says, and the loop goes on with the next feature.
 
 ### `StampFeatureMetal()`
 
 Writes the metal of the features that carry some into the cells they cover, after the features of the map and of the
-mission are placed. No argument, no result. For *c* from 0 to `Game.width` × `Game.height` - 1, in
-order, with *T* the type that `Cell.feature` of cell *c* names when it is below 0xfffb (a marker or no feature skips the
-cell): when *T*'s `metal` is not 0.0 and *T* has the `indestructible` bit (bit 9 of `flags16`), then for each row *z* from the
+mission are placed. No argument, no result. It reads `Cell.feature` of every cell of `Game.cells` from the block as the
+call supplies it (what the block holds at the call, which after the load's placings is the map's and the mission's
+features, and not any value of the module's own), and the `metal` and `flags16` of the types in `Game.features`. For *c*
+from 0 to `Game.width` × `Game.height` - 1, in order, with *T* the type that `Cell.feature` of cell *c* names when it is
+below 0xfffb (a marker or no feature skips the cell): when *T*'s `metal` is not 0.0 and *T* has the `indestructible` bit (bit 9 of `flags16`), then for each row *z* from the
 row of *c* through the row of *c* + *T*'s `footprintZ` - 1 and, in each row, each column *x* from the column of *c* through
 the column of *c* + *T*'s `footprintX` - 1: one `los_radar.GetMapCell(x, z)`, in that order, and when the cell it returns is not
 0, its `Cell.metal` becomes *T*'s `metal` truncated to an integer (a float of 122.0 gives 122) and kept to its low 8 bits. The
 slot has no other import. The recording's call holds 90 `GetMapCell` imports, for ten features of 3 × 3 cells, and 90 writes of
 `Cell.metal`: 45 of 122, 36 of 76 and 9 of 223, listed by cell number and not in the order of the imports.
 
-**Not in the recording.** No recording holds the cases below, and the replay judges none of them. A cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
+**Not in the recording.** No recording holds the cases below, and the replay judges none of them. A type with `metal` that
+lacks the `indestructible` bit stamps nothing, and a type with the bit and a `metal` of 0.0 (or -0.0, which equals 0.0)
+stamps nothing, wherever its origin cell is (a placed feature of the map or of `PlaceMissionFeatures` alike); each
+leaves `Cell.metal` as the map wrote it, and makes no `GetMapCell` import. `LoadFeatureType` gives `metal` an
+unsigned 16-bit number as a single-precision float (Q20), so a negative or not-a-number `metal` does not occur in a
+type the module loaded; were the table to hold one, it is not 0.0 and is stamped: a negative one is truncated toward zero
+and its low 8 bits kept (-5.0 gives 251), and a not-a-number converts as 0x80000000 (section 5, "Integers": a result out
+of range) and gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. A
+cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
 nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
 cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
-makes no import. A type with metal and the `indestructible` bit is stamped whether it is a sprite or a model type. A
-`metal` of 256 or more is truncated to an integer and then cut to its low 8 bits. A number of a type that `Cell.feature` holds at or above `Game.featureCount` and below 0xfffb is outside the
+makes no import. A type with metal and the `indestructible` bit is stamped whether it is a sprite or a model type. A number of a type that `Cell.feature` holds at or above `Game.featureCount` and below 0xfffb is outside the
 contract.
 
 ### The engine's slots
@@ -1315,7 +1339,7 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-Kit `interfaces-v211` and `reference-traces-v107`: the first kit whose manifest entry of features exports
+Kit `interfaces-v213` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`) whose manifest entry of features exports
 `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and
 `mission.GetMissionFeature`, and whose load recording `mission-build-unit` holds their calls with their imports and
 writes. `interfaces-v209` (with `reference-traces-v106`) is the tag before the three: it gives features' entry the imports
