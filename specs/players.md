@@ -223,9 +223,9 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
   makes it change nothing with outcome 0 (section 4, `Apply`).
 - **K8, a respawn whose `units.CreateUnit` gives null** has no defined result in the reference, and no
   gate can judge one, so this spec leaves it open (section 4, "The respawn").
-- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the reference frees the old array, and the
-  entry lists no import that frees (`services.SimFree`). No load has a non-null `explored`, so this spec leaves the
-  case open (section 4, `InitPlayers`).
+- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the entry lists no import that frees
+  (`services.SimFree`), so what becomes of an old array has no defined result. No load has a non-null `explored`, so
+  this spec leaves the case open (section 4, `InitPlayers`).
 
 ## 3. State
 
@@ -379,17 +379,18 @@ The load slot (section 2). It takes no argument and returns nothing. It reads no
 `Init`, so the region exists, and the `Game.ticks` it reads is the match's first (0 in every recording). Its imports
 are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
-For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
+For each player slot *p* from 0 to 9, in order, whose `type` is not 0 (whatever its value: a player plays with 1 to 3, section 1), the slot is *set up* as below; a slot whose
 `type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). After the tenth
 slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the mission's AI script and the weight
 scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
 reads taken when its step runs (`Game.width` and `Game.height` before step 3). The record of *p* that an import takes is its
 address in the shared memory (the value of `g_game` plus 7011 plus 331·*p*), and the allocation that `SimAlloc` returns is a linear
-address that `econ` and `explored` store as a block offset (ABI 7.1):
+address that `econ` and `explored` store as a block offset, the address less `g_blockBase` (ABI 7.1). `SimAlloc` never
+returns null, and a size the block cannot hold, which a negative *n* is, ends the game (ABI 13):
 
 1. When `econ` is null, `services.SimAlloc(52)`; the player's `econ` is the allocation it returns (zero-filled; as a block
-   offset). When `econ` is not null it is kept, and nothing is allocated or released (unlike `explored`, K9); no
+   offset). When `econ` is not null it is kept, and nothing is allocated or released; no
    recording shows that case (`econ` is null on entry in every recording).
 2. `Emit` of a kind 0 event (`ECONOMY_RESET`, 12 bytes): `kind` 0, `player` *p* (the slot number, not the `index`
    field), `unit` 0. Economy takes the event at once (section 2, `publishes`) and resets the record `econ` names, so
@@ -794,7 +795,7 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    are `active` 1, `type` 2, `index` 0 and 1, with `econ` and `explored` null, and players 2 to 9 have `type` 0, so
    they are left as they are. Player 0: *t* is 0, so the clocks and `displayTimer` stay 0 (the region has no write
    line, the clocks being 0 already; `displayTimer` is outside the recorded write set), and the figures are 0. `econ` is null, so `i services.SimAlloc 52 = alloc#1`
-   and the player's `econ` is `UnitResources#1`; then `i services.Emit (0,0,null) 12`. *w* is 112 and *h* 51, so
+   and the player's `econ` is `UnitResources#1` (a state object is numbered by first appearance in the recording, not by allocation, `docs/replay-format.md`, "Objects": player 1's is `UnitResources#2`); then `i services.Emit (0,0,null) 12`. *w* is 112 and *h* 51, so
    `exploredWidth` 112, `exploredHeight` 51, `exploredSize` (51·112 + 7) with its low three bits cleared, 5712 (it is
    already a multiple of 8), and `i services.SimAlloc 5712 = alloc#2` gives `explored` (`w Player#0.explored [5712]`,
    every byte 0). The player is active with `type` 2, so after `i ai.CreateSquads Player#0` come
@@ -845,13 +846,11 @@ lines give 0 after the call, and the block holds 0 there. The halving of an odd 
 
 ## 8. Kit version
 
-Kit `interfaces-v209` and `reference-traces-v106`, with players at `interfaces/players.h` version 5.5. The earlier pin
-of this spec was `interfaces-v110` and `reference-traces-v65` (version 5.4); what changed for players since is only
-what this spec now has: the load slot `InitPlayers`, which the entry exports and the engine no longer keeps, with the
-imports of other subsystems and `services.LoadAlloc` the entry lists for it (section 2); `PLAYERS_SET_WATCHING`
-(kind 206); and the entry's provisional budgets. The load recording is `skirmish2` (`tests/replay/loads.json`), and
-the other recordings of `tests/replay/players/` start after the load; their `r` lines are unchanged in what they
-show of the module, and `commander-respawn` is the recording of the respawn (section 7, example 10).
+Kit `interfaces-v209` and `reference-traces-v106`, with players at `interfaces/players.h` version 5.5, whose entry
+exports the load slot `InitPlayers` and lists the imports of other subsystems and `services.LoadAlloc` for it (section 2),
+`PLAYERS_SET_WATCHING` (kind 206) and provisional budgets. The load recording is `skirmish2` (`tests/replay/loads.json`),
+and the other recordings of `tests/replay/players/` start after the load; `commander-respawn` is the recording of the
+respawn (section 7, example 10).
 
 What `interfaces-v209` settles, which this spec relies on:
 
