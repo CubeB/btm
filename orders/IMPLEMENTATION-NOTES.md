@@ -43,7 +43,13 @@
    `units-transport`). Budgets, scenarios, digest and view are `not_judged` (the entry is `blocked`).
 4. req4 (scratch zeroed only by the outermost slot call): `equal` on all eight recordings.
 
-Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy.
+5. req5 (after merging `spec-load-orders`): `equal` on all 20 recordings; budgets, scenarios, digest and view `not_judged`.
+
+Spec change merged: publishes are now recorded as `services.Emit (<kind>,<fields>) <size>` (no code change), and SET_ANGLES `heading` is an unsigned 16-bit word (`bank`, `pitch` stay signed). Fix: `kinds_b.rs` reads the heading with `r16`.
+
+Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
+Three read-only reviews of the code against the spec (ordering, widths, payloads, every kind) found no discrepancy at the time; they missed the signed heading, which req5 (first submission after the merge) showed as `differs` until the `r16` fix. The claim does not cover that fix.
 
 ## Where the spec or kit was unclear
 
@@ -142,3 +148,69 @@ Other notes:
 - Fixed: `BuildWeapon` masks the slot once (`& 3`), so the read and the ADD_STOCKPILE publish use the same index.
 - Removed dead code (`K_VTOL_LANDING`, `D_UNITNAME`, `alloc_u16_of`, `kind_of`, the `let _ =` leftovers).
 - Not part of this pass: findings 4, 5, 7 to 11 and 13 (see SPEC-QUESTIONS.md for 9, 10, 11, 13).
+
+## Review of the SET_ANGLES fix
+
+- Finding 1 (unchecked spot index in `k_resurrect`): kept. `orders.md:1964` says the spot is used without testing it; a check would diverge from the reference on a bad index. Comment added at the read.
+- Finding 2: fixed. `set_angles` takes `heading: u32`, so the unsigned rule is in the type.
+- Finding 3: fixed (the sentence above is corrected).
+- Findings 4 and 5: fixed (`ri8` removed, extra parentheses removed).
+- Finding 6 (kit: `orders` entry is `blocked` yet has budgets): not a module matter; added to /work/SPEC-QUESTIONS.md. README says such budgets are provisional, ABI 4.2/`orders.md:52` say there are none.
+- Verdict: req10 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77631 -> 74825 bytes`.
+
+## Review of the SET_ANGLES fix (second round) and merge of `spec-load-orders`
+
+Merged `spec-load-orders` (f31a7e9: spec clarifications for `buildRange`, `BuildWeapon`, `VTOL_MobileBuild`).
+
+- Finding 1 (line-number cites): fixed; the comment cites "Value widths" and "`Resurrect`, state 5" and is wrapped.
+- Finding 2 (SPEC-QUESTIONS format): fixed; the entry is now `O-Q1` with an **Evidence.** paragraph.
+- Finding 3 (`scripts` major 3 vs 4): spec/kit mismatch, added as `O-Q2`; no code change.
+- Finding 4 (`BuildWeapon` slot 3): kept. The merged spec says any slot other than 0 to 2 "is not specified"; the single `& 3` keeps read and publish on one index.
+- Finding 5 (`VTOL_MobileBuild` T = 0 in states 3/4): kept. The merged spec says that case is not specified (state 2 ends the order with 8 when T is 0).
+- Finding 6 (def read in every state): fixed. The def and footprint are read only in states 1 and 2, as the merged spec says.
+- `buildRange` signedness: the merged spec now says a signed 32-bit comparison with the unsigned 16-bit value; `out_of_build_range` already does that.
+- Verdict: req11 `equal` on all 20 recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77789 -> 74995 bytes`.
+
+## Fifth review
+
+Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth` 0 in the capture time not specified).
+
+- Finding 1 (`VTOL_MobileBuild` T = 0 in states 3/4): fixed. `air_build_pass` ends the order with 8 when T is 0, as state 2 does. The spec leaves the case open, so no recording can differ.
+- Finding 2 (`Resurrect` state 5 unchecked index): kept. The spec says the index is used untested; only corrupt map data reaches it.
+- Finding 3 (`BuildWeapon` slot 3, `capture_time` zero guard): kept. Slot 3 and `maxHealth` 0 are both "not specified" in the merged spec; the guard only avoids a trap.
+- Finding 4 (O-Q1 in the root file): the root `/work/SPEC-QUESTIONS.md` is where spec questions go for the host to answer; kept there.
+- Finding 5 (byte count): O-Q1 now says 75026 (final build). The `77631 -> 74825` line under req5 is superseded by `77789 -> 74995`. Line cites in O-Q1 are by file and kept as evidence of the kit at the time.
+- Finding 6 (`g_extTdf`, `scripts` major): `g_extTdf` stays exported, as the manifest lists it. O-Q2 is settled by the spec change and removed from `/work/SPEC-QUESTIONS.md`.
+
+- Verdict: req1 (this round) `equal` on all recordings (budgets, scenarios, digest, view `not_judged`).
+- Hand-over check: `build.sh` exit 0; last line `metered target/wasm32-unknown-unknown/release/orders.wasm: 77787 -> 75026 bytes`.
+
+## Load slot `RegisterAllOrderTypes`
+
+- `slots::register_all_order_types` (exported in `lib.rs`) makes the imports of the spec in order: `SimAlloc` 25, 575,
+  `SimFree` of the first, `SimAlloc` 1125, `SimFree` of the second, `SimAlloc` 1700, `SimFree` of the third. The 1700-byte
+  storage is the table: for each of the 68 entries `value` and `name` are zero-terminated copies made with
+  `services.LoadAlloc` (entry 0's name is one zero byte), `notify` is j + 1, `draw` stays 0, then `drawMask`, `markerAnim`, `flags`.
+  The vector's `first`, `last`, `end` words (SimGlobals 656, 660, 664) are the block offset of the storage, +1700, +1700.
+- `src/otable.rs` is generated from the spec's table by `tools/gen_otable.py <spec> src/otable.rs`.
+- The slot reads no field and never frees the table; fuel is not judged (blocked entry).
+- Verdict: req2 (the first verified one; no earlier verdict file exists): `equal` on all 20 recordings, including the load recording `orders-reclaim-feature` (call 0).
+- Checked: the module imports all 55 functions of the entry (including `services.LoadAlloc`) and exports all its slots and data words.
+- Unclear: nothing new. The export order in the built file differs from the manifest list (the linker orders them); the gate accepts it.
+
+## Review answers
+
+- Export order (risk): the spec's manifest `exports` list gives the slot order for the manifest; the ABI names no order for
+  the wasm file's export section, which the toolchain's linker fixes. Exports match the entry as a set and the gate loads by name. Not changed.
+- `draw` write removed; `TABLE.len()` and `S_ORDER_TABLE_END` used.
+- Duplicate name storage (`NAMES` and `TABLE`): kept; the cost is rodata only, within the size budget. Size is 78261 bytes (`build.sh`: 80981 -> 78261; before: 75026). The earlier "78276" was a miscount.
+- `LoadAlloc` once per text (136 calls) is kept for simplicity; load fuel is not judged.
+
+## Review round 2
+
+- Storage size of the table is now `TABLE.len() * ENTRY_SIZE` for both the allocation and the vector words.
+- `g_extTdf` carries a comment (exported for the manifest, unused).
+- The verdict line "req2 (the first verified one)" meant: the inbox held no earlier verdict file when the load slot was first verified, so the number is only that session's request id. The re-submission after these fixes is below.
+- Re-submission (req1 of this session, after the fixes): `equal` on all 20 recordings, including `orders-reclaim-feature`; size 78261 bytes.

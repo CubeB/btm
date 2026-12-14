@@ -11,6 +11,7 @@ mod kinds_c;
 mod mem;
 mod names;
 mod ord;
+mod otable;
 mod rt;
 mod slots;
 mod tables;
@@ -64,6 +65,11 @@ pub extern "C" fn GetOrderType(mode: i32, unit: u32, target: u32, pos: u32) -> i
 #[no_mangle]
 pub extern "C" fn MissionTypeFromName(name: u32) -> i32 {
     gettype::mission_type_from_name(name) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn RegisterAllOrderTypes() {
+    slots::register_all_order_types();
 }
 
 #[no_mangle]

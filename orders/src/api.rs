@@ -152,6 +152,8 @@ extern "C" {
     pub fn sim_alloc(n: i32) -> u32;
     #[link_name = "SimFree"]
     pub fn sim_free(p: u32);
+    #[link_name = "LoadAlloc"]
+    pub fn load_alloc(n: i32) -> u32;
     #[link_name = "RecordSimEvent"]
     pub fn record_sim_event(kind: i32, flags: i32, args: u32, n: i32);
     #[link_name = "Emit"]
@@ -219,8 +221,8 @@ pub fn set_flags(u: u32, clear: u32, set: u32) {
 pub fn set_stance(v: u32, fields: u32, mv: u32, fi: u32, g: u32) {
     pub_words(&[315, off(v), fields, mv, fi, g]);
 }
-pub fn set_angles(u: u32, bank: i32, heading: i32, pitch: i32) {
-    pub_words(&[316, off(u), bank as u32, heading as u32, pitch as u32]);
+pub fn set_angles(u: u32, bank: i32, heading: u32, pitch: i32) {
+    pub_words(&[316, off(u), bank as u32, heading, pitch as u32]);
 }
 pub fn set_build_state(u: u32, build_left: f32, health: u32) {
     pub_words(&[317, off(u), build_left.to_bits(), health]);

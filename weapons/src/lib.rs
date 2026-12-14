@@ -3,7 +3,9 @@
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned, write_volatile};
 
+mod atof;
 mod kmath;
+mod load;
 mod sine;
 use sine::SIN;
 

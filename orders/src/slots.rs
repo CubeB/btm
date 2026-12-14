@@ -493,3 +493,40 @@ pub fn run_secondary_orders(u: u32) {
         }
     }
 }
+
+/// Copies a zero-terminated text into the load region and returns its linear address.
+fn load_text(t: &[u8]) -> u32 {
+    let p = unsafe { load_alloc(t.len() as i32) };
+    for (i, b) in t.iter().enumerate() {
+        w8(p + i as u32, *b as u32);
+    }
+    p
+}
+
+/// `RegisterAllOrderTypes`: builds the 68-entry order type table (spec section 4).
+pub fn register_all_order_types() {
+    unsafe {
+        let a1 = sim_alloc(25);
+        let a2 = sim_alloc(575);
+        sim_free(a1);
+        let a3 = sim_alloc(1125);
+        sim_free(a2);
+        let table_size = crate::otable::TABLE.len() as u32 * ENTRY_SIZE;
+        let a4 = sim_alloc(table_size as i32);
+        sim_free(a3);
+        for (k, e) in crate::otable::TABLE.iter().enumerate() {
+            let p = a4 + ENTRY_SIZE * k as u32;
+            w32(p, load_text(e.0));
+            w32(p + 4, e.3);
+            w32(p + 12, e.4);
+            w8(p + 16, e.5);
+            w32(p + 17, e.2);
+            w32(p + 21, load_text(e.1));
+        }
+        let first = off(a4);
+        let s = sim();
+        w32(s + S_ORDER_TABLE_FIRST, first);
+        w32(s + S_ORDER_TABLE_LAST, first + table_size);
+        w32(s + S_ORDER_TABLE_END, first + table_size);
+    }
+}

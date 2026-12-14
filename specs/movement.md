@@ -36,7 +36,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `movement`, and the modul
 and 9.1):
 
 - `name` and `interface`: `movement`.
-- `majors`: `movement` 5, `units` 7, `map` 9, `scripts` 3, `pathfinding` 4, `services` 4.
+- `majors`: `movement` 5, `units` 7, `map` 9, `scripts` 4, `pathfinding` 4, `services` 4.
 - `data_base` 622592 (0x98000) and `table_base` 464: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
 - `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
@@ -666,4 +666,4 @@ SET_FLIGHT_MODE to mode 1 (tick 1230).
 ## 8. Kit version
 
 Kit `interfaces-v112` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
-The imports are against `units` 7, `map` 9, `scripts` 3, `pathfinding` 4 and `services` 4.
+The imports are against `units` 7, `map` 9, `scripts` 4, `pathfinding` 4 and `services` 4.
