@@ -14,6 +14,13 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
     if h.queue.dropped != 0 {
         digest.add_dropped(h.tick, phase, h.queue.dropped);
     }
+    if h.collect {
+        let pend = h.queue.pending();
+        for r in pend {
+            let bytes = if r.kind == 34 || r.kind == 35 { radar_bytes(h.mem, h.arena_base + r.args[0], r.kind) } else { Vec::new() };
+            h.collected.push((r, bytes));
+        }
+    }
     if !recs.is_empty() {
         let mem = h.mem;
         let base = h.arena_base;
@@ -36,6 +43,14 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
     }
     h.queue.head = h.queue.tail;
     h.arena_top = 0;
+}
+
+fn radar_bytes(mem: super::mem::Mem, a: u32, kind: u16) -> Vec<u8> {
+    let n = match kind {
+        34 => 8 + mem.r16(a + 4) as u32 * 12 + mem.r16(a + 6) as u32 * 8,
+        _ => 12 + mem.r16(a + 4) as u32 * mem.r16(a + 6) as u32,
+    };
+    mem.read(a, n as usize)
 }
 
 pub struct Ticker<'a> {

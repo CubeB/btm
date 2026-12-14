@@ -91,6 +91,10 @@ pub struct Host {
     /// the engine-side hooks the router needs (set by the match setup)
     pub quiet_fuel: bool,
     pub pathfinding_search_steps: u32,
+    pub present: Option<Box<super::present::PresentState>>,
+    /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
+    pub collect: bool,
+    pub collected: Vec<(crate::events::Rec, Vec<u8>)>,
 }
 
 impl Host {
@@ -125,6 +129,9 @@ impl Host {
             emit_log: None,
             quiet_fuel: true,
             pathfinding_search_steps: 0,
+            present: None,
+            collect: false,
+            collected: Vec::new(),
         }
     }
 

@@ -8,6 +8,14 @@ fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, was
     fatal(c, format!("import files.{name}: {cause}"))
 }
 
+/// `CORE_FILELOG=1`: every name a module looks up, with the result, on stderr.
+pub fn flog(what: &str, name: &[u8], res: i64) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("CORE_FILELOG").is_some()) {
+        eprintln!("FILELOG {what} {} -> {res}", String::from_utf8_lossy(name));
+    }
+}
+
 fn check(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32, n: usize) -> Result<(), wasmi::Error> {
     if !host(c).mem.ok(a, n) {
         return refuse(c, name, &format!("pointer argument {arg} is outside the module memory"));
@@ -42,6 +50,7 @@ pub fn resolve(name: &str) -> Option<Native> {
         "LengthByName" => |c, p, r| {
             let n = string(c, "LengthByName", 0, au32(p, 0))?;
             let v = host(c).files.as_ref().map(|f| f.length_by_name(&n)).unwrap_or(0);
+            flog("LengthByName", &n, v as i64);
             ret_i32(r, v as i32);
             Ok(())
         },
@@ -53,6 +62,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             }
             check(c, "ReadAt", 1, buf, size as usize)?;
             let out = host(c).files.as_ref().map(|f| f.read_at(&n, pos as i64, size as i64));
+            flog("ReadAt", &n, size as i64);
             match out {
                 Some(ReadAtOutcome::Buffer(b)) => {
                     host(c).mem.write(buf, &b);
@@ -75,6 +85,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             }
             let h = host(c);
             let entries = h.files.as_ref().map(|f| f.find(&path, state as i64, rec as i64)).unwrap_or_default();
+            flog("FindFirst", &path, entries.len() as i64);
             if entries.is_empty() {
                 ret_i32(r, -1);
                 return Ok(());
@@ -120,6 +131,7 @@ pub fn resolve(name: &str) -> Option<Native> {
         "OpenRead" => |c, p, r| {
             let n = string(c, "OpenRead", 0, au32(p, 0))?;
             let v = host(c).files.as_mut().and_then(|f| f.open(&n)).unwrap_or(0);
+            flog("OpenRead", &n, v as i64);
             ret_i32(r, v as i32);
             Ok(())
         },

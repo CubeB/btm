@@ -1,0 +1,285 @@
+//! The view of a frame: the `PlayerView` of `interfaces/view.h` (docs/view.md) filled from the state, the events judged per kind, the radar
+//! snapshots and the poses of a frame (specs/engine-play.md, 4.6), and the hash of the `view` row of the trace.
+//!
+//! Layout: `view/layout.rs` is generated (`tools/gen_view_layout.py`) from the header, `view/fill.rs` fills the block, `view/ser.rs` is the
+//! serialisation S and its hash, `view/events.rs` judges events, `view/poses.rs` keeps the pose baseline.
+//!
+//! What this module cannot source from the state block, and so takes from its owner: the camera's follow point (`ViewCtl::follow`, set by
+//! whoever steps the camera: nothing in the state block holds the hold counter), the model-texture GAF files a face may name
+//! (`ViewCtl::set_texture_gafs`), the unit's `cacheDrawCount` that a drawn model raises (`ViewCtl::note_model_drawn`).
+pub mod layout;
+mod events;
+mod fill;
+mod poses;
+mod rd;
+pub mod ser;
+
+use crate::events::Rec;
+use crate::play::frame_types::{FEvent, FPose, FRadar, FrameParts};
+use crate::play::host::{Host, VIEW_BASE, VIEW_SIZE};
+use crate::play::layout_gen as G;
+use crate::play::machine::host;
+use crate::play::mem::Mem;
+use crate::play::routes::Module;
+use rd::Rd;
+use wasmi::AsContextMut;
+
+/// The camera's follow point (docs/view.md, "The world"): the five fields of the view that the camera's step of a tick leaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Follow {
+    /// 1 while a shot is followed.
+    pub shot: bool,
+    /// The ticks of the hold left after this tick's camera step.
+    pub hold: u16,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+}
+
+/// How an event pushed outside a tick is judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outside {
+    /// Raised between two frames: judged at the end of the next tick, and ahead of that tick's events.
+    Deferred,
+    /// The match load's events: judged when raised, in the first frame after the load, and in the messages of the first view.
+    Load,
+    /// The removal's events (the match has ended): judged when raised, with kind 1 reaching for the viewer's units dead or alive.
+    Removal,
+}
+
+struct Pending {
+    rec: Rec,
+    radar: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ExpDef {
+    block: u32,
+    unit: u32,
+    index: u32,
+    def: u16,
+}
+
+pub struct ViewCtl {
+    poses: poses::Baselines,
+    pending: Vec<Pending>,
+    frame_events: Vec<FEvent>,
+    frame_radar: Vec<FRadar>,
+    frame_poses: Vec<FPose>,
+    /// The messages of the view of the last tick.
+    cur_msgs: Vec<[u8; 28]>,
+    /// The messages of the load's events, which the view of the first tick holds.
+    carry_msgs: Vec<[u8; 28]>,
+    /// No tick has ended since the last frame was taken.
+    first_tick: bool,
+    last_verdict: bool,
+    exp_def: [ExpDef; 100],
+    tex: fill::TexTab,
+    pics: fill::PicMap,
+    tex_gafs: Vec<u32>,
+    pub follow: Follow,
+}
+
+impl Default for ViewCtl {
+    fn default() -> Self {
+        ViewCtl::new()
+    }
+}
+
+fn low<'a>(mem: &'a Mem) -> Rd<'a> {
+    let all = mem.all();
+    Rd { b: &all[..all.len().min(VIEW_BASE as usize)] }
+}
+
+impl ViewCtl {
+    pub fn new() -> ViewCtl {
+        ViewCtl {
+            poses: poses::Baselines::default(),
+            pending: Vec::new(),
+            frame_events: Vec::new(),
+            frame_radar: Vec::new(),
+            frame_poses: Vec::new(),
+            cur_msgs: Vec::new(),
+            carry_msgs: Vec::new(),
+            first_tick: true,
+            last_verdict: true,
+            exp_def: [ExpDef::default(); 100],
+            tex: fill::TexTab::default(),
+            pics: fill::PicMap::empty(),
+            tex_gafs: Vec::new(),
+            follow: Follow::default(),
+        }
+    }
+
+    /// The addresses of the loaded GAF files that hold the textures of the models, in load order (the side logos' file, `Game.logos`, is
+    /// searched after them): a debris face that names a frame by itself finds its animation there.
+    pub fn set_texture_gafs(&mut self, bases: &[u32]) {
+        self.tex_gafs = bases.to_vec();
+    }
+
+    /// The drawing of a model raises its kept picture's count: call it for each unit slot a frame drew (the pose scan reads the count).
+    pub fn note_model_drawn<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, slot: u32) {
+        let h = host(c);
+        let u = h.blk(h.g32(G::Game::units)) + slot * G::Unit::SIZE;
+        let st = h.blk(h.mem.r32(u + G::Unit::state));
+        if st != 0 {
+            let n = h.mem.r32(st + G::ModelState::cacheDrawCount);
+            h.mem.w32(st + G::ModelState::cacheDrawCount, n.wrapping_add(1));
+        }
+    }
+
+    fn accept(&mut self, rd: &Rd, game: u32, viewer: u8, controller: u8, rec: &Rec, radar: Option<Vec<u8>>, removal: bool, msgs: Option<&mut Vec<[u8; 28]>>) {
+        let verdict = if rec.flags & 0x8000 != 0 { self.last_verdict } else { events::judge(rd, game, viewer, controller, rec, removal) };
+        self.last_verdict = verdict;
+        if !verdict {
+            return;
+        }
+        let mut r = *rec;
+        if rec.kind == events::KIND_RADAR_UNITS || rec.kind == events::KIND_RADAR_MAPPED {
+            let idx = self.frame_radar.len() as u32;
+            self.frame_radar.push(FRadar { tick: rec.tick as i32, kind: rec.kind as i32, bytes: radar.unwrap_or_default() });
+            r.args = [idx, 0, 0, 0, 0, 0];
+        }
+        let msg = events::message_bytes(&r);
+        self.frame_events.push(FEvent { tick: rec.tick as i32, msg });
+        if events::is_message_kind(rec.kind) {
+            if let Some(m) = msgs {
+                m.push(msg);
+            }
+        }
+    }
+
+    /// Keeps the unit type each exploded piece broke off (docs/view.md, version 2.3): taken when the piece's block is first seen.
+    fn stash_exploded(&mut self, rd: &Rd, game: u32, sim: u32) {
+        let ub = fill::blk(rd.r32(game + G::Game::units));
+        let pool = rd.r16(game + G::Game::poolCount) as u32;
+        for s in 0..100u32 {
+            let b = fill::blk(rd.r32(sim + G::SimGlobals::g_explodedPieces + 4 * s));
+            let e = &mut self.exp_def[s as usize];
+            if b == 0 {
+                *e = ExpDef::default();
+                continue;
+            }
+            let (unit_ref, index) = (rd.r32(b + G::ExplodedPiece::unit), rd.r32(b + G::ExplodedPiece::index));
+            if e.block == b && e.unit == unit_ref && e.index == index {
+                continue;
+            }
+            let u = fill::blk(unit_ref);
+            let def = if ub != 0 && u >= ub && (u - ub) % G::Unit::SIZE == 0 && (u - ub) / G::Unit::SIZE < pool.max(1) {
+                rd.r16(u + G::Unit::unitDefIndex)
+            } else {
+                0
+            };
+            *e = ExpDef { block: b, unit: unit_ref, index, def };
+        }
+    }
+
+    /// Called after every tick of a pass has run (the state is the end of that tick) with the sim events the tick recorded, in queue order,
+    /// and the resolver of the radar arena: judges the events by the state (docs of `events.rs`), takes the pose scan and keeps the messages
+    /// of this tick's view.
+    pub fn end_of_tick<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, tick: u32, recs: &[Rec], radar: &dyn Fn(u32, u16) -> Vec<u8>) {
+        let h = host(c);
+        let (mem, game, sim) = (h.mem, h.game, h.sim);
+        let rd = low(&mem);
+        let viewer = rd.r8(game + G::Game::playerIndex);
+        let controller = rd.r8(game + G::Game::localPlayer);
+        let mut msgs = std::mem::take(&mut self.cur_msgs);
+        msgs.clear();
+        if self.first_tick {
+            msgs.append(&mut self.carry_msgs);
+            self.first_tick = false;
+        }
+        for p in std::mem::take(&mut self.pending) {
+            self.accept(&rd, game, viewer, controller, &p.rec, p.radar, false, Some(&mut msgs));
+        }
+        for r in recs {
+            let bytes = if r.kind == events::KIND_RADAR_UNITS || r.kind == events::KIND_RADAR_MAPPED { Some(radar(r.args[0], r.kind)) } else { None };
+            self.accept(&rd, game, viewer, controller, r, bytes, false, Some(&mut msgs));
+        }
+        self.cur_msgs = msgs;
+        self.stash_exploded(&rd, game, sim);
+        let mut poses = std::mem::take(&mut self.frame_poses);
+        self.poses.scan(&rd, game, tick, Some(&mut poses));
+        self.frame_poses = poses;
+    }
+
+    /// Events raised outside a tick: the match load's and the removal's, and those raised between two frames (see `Outside`). The radar
+    /// snapshots of their radar events are taken now through `radar` (the arena is emptied by the next drain).
+    pub fn push_outside_events<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, recs: &[Rec], radar: &dyn Fn(u32, u16) -> Vec<u8>, mode: Outside) {
+        let h = host(c);
+        let (mem, game) = (h.mem, h.game);
+        let rd = low(&mem);
+        let viewer = rd.r8(game + G::Game::playerIndex);
+        let controller = rd.r8(game + G::Game::localPlayer);
+        for r in recs {
+            let bytes = if r.kind == events::KIND_RADAR_UNITS || r.kind == events::KIND_RADAR_MAPPED { Some(radar(r.args[0], r.kind)) } else { None };
+            match mode {
+                Outside::Deferred => self.pending.push(Pending { rec: *r, radar: bytes }),
+                Outside::Load => {
+                    let mut carry = std::mem::take(&mut self.carry_msgs);
+                    self.accept(&rd, game, viewer, controller, r, bytes, false, Some(&mut carry));
+                    self.carry_msgs = carry;
+                }
+                Outside::Removal => self.accept(&rd, game, viewer, controller, r, bytes, true, None),
+            }
+        }
+    }
+
+    /// Fills the `PlayerView` in the view region from the state (the view of the end of the last tick that ended: its messages are the ones
+    /// `end_of_tick` kept). The trace's `view` row of every tick is `view_row_hash` of this.
+    pub fn fill_view<C: AsContextMut<Data = Host>>(&mut self, c: &mut C) -> Result<(), String> {
+        let h = host(c);
+        if (h.mem.len() as u64) < VIEW_BASE as u64 + layout::PlayerView::SIZE as u64 || VIEW_SIZE < layout::PlayerView::SIZE as u32 {
+            return Err("the view region is not in the memory".to_string());
+        }
+        let mem = h.mem;
+        let econ_region = h.mods.get(Module::Economy as usize).map_or(0, |m| m.region);
+        let env = fill::Env { game: h.game, sim: h.sim, econ_region };
+        {
+            let rd = low(&mem);
+            self.stash_exploded(&rd, env.game, env.sim);
+        }
+        self.fill_region(mem, &env);
+        Ok(())
+    }
+
+    /// Fills the view for the frame at the end of the pass (`tick` the counter after it, `steps` the ticks it ran) and returns the frame's
+    /// pieces: the events judged since the last frame, the radar snapshots and the poses.
+    pub fn fill_frame<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, tick: u32, steps: u32) -> Result<FrameParts, String> {
+        let _ = (tick, steps);
+        self.fill_view(c)?;
+        Ok(self.take_parts())
+    }
+
+    /// The pieces of a frame that has no view (the load's frame, the frames after the end of the match): the events, radar snapshots and
+    /// poses gathered since the last frame.
+    pub fn take_parts(&mut self) -> FrameParts {
+        self.first_tick = true;
+        FrameParts { events: std::mem::take(&mut self.frame_events), radar: std::mem::take(&mut self.frame_radar), poses: std::mem::take(&mut self.frame_poses) }
+    }
+
+    /// The scan after a frame is drawn: the pose baseline moves to what the draw left (nothing is listed).
+    pub fn after_draw<C: AsContextMut<Data = Host>>(&mut self, c: &mut C) {
+        let h = host(c);
+        let (mem, game) = (h.mem, h.game);
+        let rd = low(&mem);
+        self.poses.scan(&rd, game, 0, None);
+    }
+}
+
+/// The `view` row of the trace: the hash of the serialisation S of the view in the view region (docs/view.md, "The recorded view").
+pub fn view_row_hash(mem: &Mem) -> u64 {
+    let all = mem.all();
+    let v = all.get(VIEW_BASE as usize..).unwrap_or(&[]);
+    ser::hash_region(&v[..v.len().min(VIEW_SIZE as usize)])
+}
+
+/// The serialisation S of the view in the view region (a `views/<tick>.bin` file is `BTVW`, 1, 0, 0 and these bytes).
+pub fn view_bytes(mem: &Mem) -> Vec<u8> {
+    let all = mem.all();
+    let v = all.get(VIEW_BASE as usize..).unwrap_or(&[]);
+    ser::serialise(&v[..v.len().min(VIEW_SIZE as usize)])
+}
+
+#[cfg(test)]
+mod tests;

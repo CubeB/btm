@@ -125,6 +125,9 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
 pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    if calllog() && (host(c).tick == 0 || std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all")) {
+        eprintln!("CALLLOG {}.{}", m.name(), slot);
+    }
     if !host(c).mods[m as usize].funcs.contains_key(slot) {
         // a slot the module does not export is the engine's own
         return match super::engine_slots::call_engine_slot(c, m, slot, args, results) {
@@ -136,6 +139,12 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
         deliver_inbox(c, m)?;
     }
     invoke_raw(c, m, slot, args, results)
+}
+
+/// `CORE_CALLLOG=1`: every slot call of the load (tick 0) on stderr.
+fn calllog() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CORE_CALLLOG").is_some())
 }
 
 pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
@@ -184,7 +193,18 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     mi.on_stack += 1;
     let mark = h.scratch_top;
     h.calls += 1;
-    let r = func.call(&mut *c, args, results);
+    // a caller that asks for one result of a slot that returns none (e.g. a void `Apply`) gets a 0
+    let nres = func.ty(&*c).results().len();
+    let r = if nres == results.len() {
+        func.call(&mut *c, args, results)
+    } else {
+        let mut tmp = vec![Val::I32(0); nres];
+        let r = func.call(&mut *c, args, &mut tmp);
+        for (d, v) in results.iter_mut().zip(tmp.iter()) {
+            *d = v.clone();
+        }
+        r
+    };
     let h = host(c);
     h.scratch_top = mark;
     h.stack.pop();
@@ -288,6 +308,9 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
         return fatal(c, "an effect has no kind".to_string());
     }
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
+    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+        eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
+    }
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));
     }
@@ -344,7 +367,23 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
     let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
         match &target {
             Target2::Native(n) => n(&mut caller, params, results),
-            Target2::Slot(m, slot, _) => invoke(&mut caller, *m, slot, params, results),
+            Target2::Slot(m, slot, _) => {
+                let r = invoke(&mut caller, *m, slot, params, results);
+                if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all") {
+                    eprintln!("CALLLOG   -> {}.{}({:?}) = {:?}", m.name(), slot, params, results);
+                    if slot == "CanPlaceUnitFootprint" || slot == "CanBuildAt" {
+                        if let Some(Val::I32(a)) = params.get(2) {
+                            let h = host(&mut caller);
+                            let t = match params.first() { Some(Val::I32(t)) => *t as u32, _ => 0 };
+                            use super::layout_gen as L;
+                            eprintln!("CALLLOG      cell ({}, {}) tick {} type {} fp {}x{} water {}..{} slope {} wslope {} mobile {}", h.mem.r16(*a as u32) as i16, h.mem.r16(*a as u32 + 2) as i16, h.tick,
+                                String::from_utf8_lossy(&h.mem.field_str(t + L::UnitDef::unitname, 32)), h.mem.r16(t + L::UnitDef::footprintx), h.mem.r16(t + L::UnitDef::footprintz),
+                                h.mem.r16(t + L::UnitDef::minwaterdepth) as i16, h.mem.r16(t + L::UnitDef::maxwaterdepth) as i16, h.mem.r8(t + L::UnitDef::maxslope), h.mem.r8(t + L::UnitDef::maxwaterslope), h.mem.r8(t + L::UnitDef::mobile));
+                        }
+                    }
+                }
+                r
+            }
         }
     });
     linker.define(&imp.group, &imp.name, f)?;
@@ -353,6 +392,11 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
 
 impl Machine {
     pub fn new() -> Result<Machine, String> {
+        Machine::new_with(false)
+    }
+
+    /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
+    pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
         let manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         let mut cfg = wasmi::Config::default();
         cfg.ignore_custom_sections(true);
@@ -368,7 +412,7 @@ impl Machine {
         let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
         let table = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
         let ptable = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
-        let mut m = Machine { store, engine, memory, manifest, with_presentation: false };
+        let mut m = Machine { store, engine, memory, manifest, with_presentation };
         m.load_modules(table, ptable)?;
         Ok(m)
     }
@@ -567,6 +611,7 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "network" => Some(super::worlds::network_stub as Native),
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
+        "display" | "sound" | "interface" | "commands" => super::present::resolve(g, n),
         _ => None,
     };
     match native {

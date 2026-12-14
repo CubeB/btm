@@ -18,9 +18,32 @@ macro_rules! step {
     ($c:expr, $e:expr) => {
         match $e {
             Ok(v) => v,
-            Err(e) => return Err(werr($c, e)),
+            Err(e) => {
+                let m = werr($c, e);
+                if std::env::var_os("CORE_DEBUG").is_some() {
+                    eprintln!("load step failed: {}: {m}", stringify!($e));
+                }
+                return Err(m);
+            }
         }
     };
+}
+
+/// The 32 movement classes as 3.1c's constructor leaves them (units.md, "The movement classes": the start values the class reading
+/// builds on: `maxWaterDepth` 10000, `minWaterDepth` -10000, the slopes 255, the footprints and the name 0).
+pub fn init_movement_classes(h: &mut Host) {
+    for k in 0..32 {
+        let a = h.sim + L::SimGlobals::g_movementClasses + k * L::MovementClass::SIZE;
+        h.mem.w32(a + L::MovementClass::name, 0);
+        h.mem.w16(a + L::MovementClass::footprintX, 0);
+        h.mem.w16(a + L::MovementClass::footprintZ, 0);
+        h.mem.w16(a + L::MovementClass::maxWaterDepth, 10000);
+        h.mem.w16(a + L::MovementClass::minWaterDepth, (-10000i16) as u16);
+        h.mem.w8(a + L::MovementClass::maxSlope, 255);
+        h.mem.w8(a + L::MovementClass::badSlope, 255);
+        h.mem.w8(a + L::MovementClass::maxWaterSlope, 255);
+        h.mem.w8(a + L::MovementClass::badWaterSlope, 255);
+    }
 }
 
 /// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (units.md, "Read").
@@ -71,6 +94,52 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
         }
         m.w32(a + L::UnitDef::flags1, 0x0080_0000);
         m.w32(a + L::UnitDef::flags2, f2);
+    }
+    Ok(())
+}
+
+/// Game type 1: the mission's list of unit types it allows removes the others from the unit definitions (row 2): their `flags1` bit 23.
+/// The kit does not give the format of the list (`camps\useonly\<name>.TDF`, `GetNameSlot(6)`): every section name, key and value of the file counts as a name.
+fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let r = step!(c, call_i(c, Module::Mission, "GetNameSlot", &[6]));
+    let h = host(c);
+    if r == 0 {
+        return Ok(());
+    }
+    let path = h.mem.cstr(r as u32, 255).unwrap_or_default();
+    if path.is_empty() {
+        return Ok(());
+    }
+    let data = match h.files.as_ref().map(|f| f.load(&path)) {
+        Some(files::vfs::LoadOutcome::Data(d)) => d,
+        _ => return Ok(()),
+    };
+    let Ok(doc) = files::tdf::Document::parse(&data) else { return Ok(()) };
+    let mut allowed: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+    fn walk(s: &files::tdf::Section, out: &mut std::collections::HashSet<Vec<u8>>) {
+        out.insert(s.name().to_ascii_lowercase());
+        for a in s.assignments() {
+            out.insert(a.key.clone());
+            out.insert(a.value.trim_ascii().to_ascii_lowercase());
+        }
+        for x in s.sections() {
+            walk(x, out);
+        }
+    }
+    walk(doc.root(), &mut allowed);
+    allowed.remove(&b"".to_vec());
+    if allowed.is_empty() {
+        return Ok(());
+    }
+    let defs = defs_base(h);
+    let n = h.g32(L::Game::unitDefCount);
+    for t in 1..n {
+        let a = defs + L::UnitDef::SIZE * t;
+        let name = h.mem.field_str(a + L::UnitDef::unitname, 32).to_ascii_lowercase();
+        if !allowed.contains(&name) {
+            let f = h.mem.r32(a + L::UnitDef::flags1);
+            h.mem.w32(a + L::UnitDef::flags1, f & !0x0080_0000);
+        }
     }
     Ok(())
 }
@@ -320,6 +389,7 @@ fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: 
 fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
     let mut made: Vec<(u32, u32)> = Vec::new();
+    let mut texts: Vec<(u32, Vec<u8>, Vec<u8>)> = Vec::new();
     for i in 0..n {
         let h = host(c);
         let mark = h.scratch_top;
@@ -377,8 +447,24 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             h2.mem.w16(u + L::Unit::health, (maxh.wrapping_mul(pct) / 100) as u16);
             h2.mem.w16(u + L::Unit::heading, h2.mem.r16(info + 24));
             made.push((i as u32, u));
+            let ident = h2.mem.cstr(h2.mem.r32(info + 4), 255).unwrap_or_default();
+            let init = h2.mem.cstr(h2.mem.r32(info + 8), 4095).unwrap_or_default();
+            texts.push((u, ident, init));
         }
         host(c).scratch_top = mark;
+    }
+    // each unit that was made and has an initial mission runs it, in the mission's order
+    {
+        let mission: Vec<(Vec<u8>, u32)> = texts.iter().map(|(u, id, _)| (id.clone(), *u)).collect();
+        let mut carry = (0.0f64, 0.0f64);
+        for (u, _, init) in &texts {
+            if init.is_empty() {
+                continue;
+            }
+            if let Err(e) = super::initial_missions::run_text(c, *u, init, &mission, &mut carry) {
+                return Err(werr(c, e));
+            }
+        }
     }
     let _ = made;
     if n == 0 {
@@ -394,6 +480,7 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     {
         let h = host(c);
         h.rng.seed_int(sc.game_seed);
+        h.mem.w32(h.sim + L::SimGlobals::g_randomSeed, h.rng.seed);
         h.rng.load = sc.crt_seed;
         h.set_game_tick(0);
         h.load_top = h.load_mark;
@@ -403,10 +490,16 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
         h.in_tick = false;
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
+        h.gw16(L::Game::maxUnits, st.max_units as u16);
     }
+    super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);
     // the engine's own load of the unit files comes before LoadUnitTypes
     load_unit_files(c)?;
+    init_movement_classes(host(c));
+    if st.game_type == 1 {
+        apply_use_only(c)?;
+    }
     // steps 1 to 5
     step!(c, call_void(c, Module::Features, "LoadFeatureFileList", &[]));
     step!(c, call_void(c, Module::Units, "InitUnitCategories", &[]));

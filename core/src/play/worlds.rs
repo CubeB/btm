@@ -103,7 +103,8 @@ pub(crate) fn e_difficulty(h: &Host) -> i32 {
 
 /// `econworld.SharingEnabled`: a network game (`Game.netGameFlags` bit 0, the flag `UpdateResourceSharing` is gated on).
 pub(crate) fn e_sharing(h: &Host) -> i32 {
-    (h.g8(L::Game::netGameFlags) & 1) as i32
+    // a network game, or a test-mode scenario with a remote slot (docs/scenario-format.md, 3.4)
+    (0..10u32).any(|i| h.mem.r8(h.game + L::Game::players + L::Player::SIZE * i + L::Player::type_) == 3) as i32
 }
 
 /// `econworld.Wind`: `Game.windStrength` (the float `UpdateWind` keeps in 0..=1; windGenerator multiplies it).

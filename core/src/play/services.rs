@@ -34,7 +34,9 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "RandomInt" => |c, p, r| {
-            let v = host(c).rng.random_int(ai32(p, 0));
+            let h = host(c);
+            let v = h.rng.random_int(ai32(p, 0));
+            h.mem.w32(h.sim + L::SimGlobals::g_randomSeed, h.rng.seed);
             ret_i32(r, v as i32);
             Ok(())
         },
@@ -317,8 +319,9 @@ fn tdf_load(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), wa
     let path = string(c, "TdfFile_LoadFile", 1, path)?;
     let h = host(c);
     let data = match h.files.as_ref().map(|f| f.load(&path)) {
-        Some(files::vfs::LoadOutcome::Data(d)) => d,
+        Some(files::vfs::LoadOutcome::Data(d)) => { super::files_svc::flog("TdfLoad", &path, d.len() as i64); d }
         _ => {
+            super::files_svc::flog("TdfLoad", &path, -1);
             ret_i32(r, 0);
             return Ok(());
         }
