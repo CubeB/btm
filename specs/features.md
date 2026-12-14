@@ -693,7 +693,7 @@ a number gives 0.0 (`inf` and `nan` are not read). Both are the readings
 of `docs/files-gate.md`, "The TDF reading", whose `integer` and `double` columns the kit's `tdf` vectors fix. A field that
 is absent gives the default of the reading. *Text of n bytes* is the value cut to its first n − 1 bytes (and a NUL); an absent
 field gives the default text, which is empty everywhere below. `truncate` is the truncated conversion of a double to a
-32-bit integer (section 3).
+32-bit integer (section 5, "Integers").
 
 **The record of a name.** The module keeps the files of the list in the list's order. The *record named N* is the
 first section of the file's root, taken file by file in the list's order and in each file in the section order of the
@@ -1032,8 +1032,8 @@ stamps nothing, wherever its origin cell is (a placed feature of the map or of `
 leaves `Cell.metal` as the map wrote it, and makes no `GetMapCell` import. `LoadFeatureType` gives `metal` an
 unsigned 16-bit number as a single-precision float (Q20), so a negative or not-a-number `metal` does not occur in a
 type the module loaded; were the table to hold one, it is not 0.0 and is stamped: a negative one is truncated toward zero
-and its low 8 bits kept (-5.0 gives 251), and a not-a-number converts as 0x80000000 (section 5, "Integers": a result out
-of range) and gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. A
+and its low 8 bits kept (-5.0 gives 251), and a not-a-number converts as 0 (section 5, "Integers": the conversion) and
+gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. A
 cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
 nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
 cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
@@ -1097,7 +1097,9 @@ contract.
   `seedSpread` the low 8 bits; `damage` the low 16 bits; `metal` and `energy` the low 16 bits of the reading as an
   unsigned number, then converted to single precision exactly (a reading of -1 gives 65535.0); a flag the lowest bit.
   `burnTime` is the low 16 bits of `truncate(x × 30.0)`, `x` the double reading and `truncate` the truncated conversion
-  to a 32-bit integer (a result out of range converts as 0x80000000, whose low 16 bits are 0); the product is made in
+  of a double to a 32-bit integer: the value is truncated toward zero to a 64-bit integer and the low 32 bits of that
+  are the result, so a not-a-number, an infinity and a magnitude of 2^63 or more give 0, and a magnitude from 2^31 up to
+  below 2^63 keeps its low 32 bits (3000000000.0 gives 0xB2D05E00, whose low 16 bits are 0x5E00); the product is made in
   double precision.
 - The load's sizes: `SimRealloc` takes 256 × (`Game.featureCount` + 1) bytes, and `Description` keeps 19 bytes and a
   NUL. A `filename` keeps 16 bytes and a NUL only when it is shorter.
