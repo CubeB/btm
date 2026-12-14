@@ -115,3 +115,6 @@ Applied by hand from `findings-fmt.txt` (18 hunks, 8 files) and `findings-clippy
 
 ## scripts 4.0 and units
 See `scripts/IMPLEMENTATION-NOTES.md` (scripts) and `units/IMPLEMENTATION-NOTES.md` (the units change, not gated).
+
+## features, twelfth session
+See `features/IMPLEMENTATION-NOTES.md`: fuel of the file index fixed (build.sh exit 0, `metered target/raw.wasm: 29274 -> 30899 bytes`); `mission-build-unit` stops at call 153 on question F-Q2 (`features/SPEC-QUESTIONS.md`).
