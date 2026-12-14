@@ -181,8 +181,8 @@ which a recording writes `Unit#n`.
   `PLAYERS_SET_VIEW` 12, `PLAYERS_SET_WATCHING` 16, every other kind of the header (the header alone) 8, and the effect kinds 208, 209
   and 210 their payloads' 12, 12 and 48.
 - **`PlayersMapInfo`** (`RegionSize`, `Init`): one `int`, `playerCount`. The module doesn't read it.
-- **`InitPlayers`** takes no argument. What it builds for an import lives on its stack: the 12 bytes of the
-  `Emit` of kind 0 (an `EconomyEventHeader`: `kind` 0, `player`, `unit` 0).
+- **`InitPlayers`** takes no argument. The payload of its `Emit` of kind 0 is 12 bytes (an `EconomyEventHeader`:
+  `kind` 0, `player`, `unit` 0).
 - **What the module builds for an import** lives on its stack or in its window: the `EconomySpend` of
   `economy.Spend` (24 bytes: `kind` 3, `player`, `unit` 0, `resources`, `energy`, `metal`), the effects and
   events it gives `Emit`, the argument array of `services.RecordSimEvent`, the `Vec3` of a position, the
@@ -234,7 +234,7 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
 ### Owned
 
 **The region** (`RegionSize`, `Init`; ABI 8.2 `g_region`), 84 bytes, little-endian. Its layout is fixed by the
-slots that write it: `InitPlayers` sets each player's clocks at the start of a match, and the engine's
+slots that write it: `InitPlayers` sets the clocks of each player it sets up at the start of a match, and the engine's
 `LoadPlayers` restores them and `SavePlayers` stores them:
 
 | Bytes | Field |
@@ -382,17 +382,19 @@ The load slot (section 2). It takes no argument and returns nothing. It reads no
 are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
 For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
-`type` is 0 is left as it is (no import, no write). After the tenth slot, whether or not any was set up, the last
-import is `ai.LoadProfiles()`. The module writes no field of the player's record other than those named below. The set-up of *p*, with
-*t* = `Game.ticks` (32 bits), makes these imports in this order:
+`type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). After the tenth
+slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the mission's AI script and the weight
+scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
+*t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
+reads taken when its step runs (with the `o` lines of the imports before it):
 
-1. When `econ` is null, `services.SimAlloc(52)`; its zero block becomes the player's `econ` (as a block offset). When
-   `econ` is not null it is kept and nothing is allocated; no recording shows that case, since the end of a match
-   leaves `econ` null.
+1. When `econ` is null, `services.SimAlloc(52)`; the player's `econ` is the allocation it returns (zero-filled; as a block
+   offset). When `econ` is not null it is kept, and nothing is allocated or released (unlike `explored`, K9); no
+   recording shows that case, since the end of a match leaves `econ` null.
 2. `Emit` of a kind 0 event (`ECONOMY_RESET`, 12 bytes): `kind` 0, `player` *p* (the slot number, not the `index`
    field), `unit` 0. Economy takes the event at once (section 2, `publishes`) and resets the record `econ` names, so
    `econ` is set before this `Emit`.
-3. When *n* below is not 0, `services.SimAlloc(*n*)`; its zero block becomes `explored` (as a block offset).
+3. When *n* below is not 0, `services.SimAlloc(*n*)`; `explored` is the allocation it returns (zero-filled; as a block offset).
 4. `ai.CreateSquads` with the record of *p*.
 5. When *p*'s `active` is 0 or its `type` is not 3: `ai.CreateSquadManager` with the record of *p*, then
    `ai.CreatePlayerAI(i)`, `los_radar.CreateUnitIndex(i)` and `units.CreateFactoryIndex(i)`, with *i* the player's
@@ -412,8 +414,8 @@ And these writes, which carry no order among themselves or against the imports e
 - *w* is `Game.width` ÷ 2 and *h* is `Game.height` ÷ 2 (signed 32 bits, truncating toward 0). `exploredWidth` becomes
   *w*, `exploredHeight` *h*, and `exploredSize` *n*, the product *h*·*w* plus 7 with its low three bits cleared
   (signed 32 bits). When *n* is 0, `explored` becomes null and nothing is allocated. `explored` is null on entry in
-  every load (the end of a match nulls it, and every recording shows null); the reference frees a non-null array
-  first, and this spec leaves that case open (K9).
+  every load (the end of a match nulls it, and every recording shows null); a non-null `explored` on entry is left
+  open (K9).
 
 The set-ups follow each other in slot order, each with its imports in the order above. The recording `skirmish2` shows
 two set-ups (the players 0 and 1, `active` 1, `type` 2) and then `ai.LoadProfiles`; section 7, example 9, recomputes it.
@@ -798,11 +800,12 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    every byte 0). The player is active with `type` 2, so after `i ai.CreateSquads Player#0` come
    `i ai.CreateSquadManager Player#0`, `i ai.CreatePlayerAI 0`, `i los_radar.CreateUnitIndex 0` and
    `i units.CreateFactoryIndex 0`. Player 1 does the same with `alloc#3` and `alloc#4` and `Emit (0,1,null)`
-   (an `o rng.seed` line sits between its `SimAlloc` of 52 and its `Emit`: the recorder's note of what the imports
-   changed, as in "Routes and the recordings", and the module draws nothing). The call ends with `i ai.LoadProfiles`
+   (an `o rng.seed` line follows its `SimAlloc` of 52: a change of the seed that the recorder noted, which the replayer
+   sets from the line, as in "Routes and the recordings"; the module draws nothing). The call ends with `i ai.LoadProfiles`
    and its `f` line. The `w` lines show `kills`, `losses`, `commanderKills` and `commanderLosses` 0 and the
-   figures 0 for every slot 0 to 9 (a recording lists the write set of the slot for all ten players, the unchanged
-   ones too); `w Player#N.exploredWidth 0` and `exploredHeight 0` are those of the slots left as they are.
+   figures 0 for every slot 0 to 9: a field of the write set with no known value counts as different
+   (`docs/replay-format.md`, "Lines"), so the slots 2 to 9, which the module leaves as they are, show those fields too,
+   and `w Player#N.exploredWidth 0` and `exploredHeight 0` are theirs.
 
 10. `tests/replay/players/commander-respawn.txt`, tick 360, `UpdatePlayerBody(0)`: game type 3, `commanderDeath` 2,
     countdown 0, so after *D* (the second `GetGameType`) the respawn runs. `Game.sideDefs[0].commander` is "ARMCOM":
@@ -833,7 +836,10 @@ a *p* above 9; the advance of the countdown in `UpdatePlayersFinish`; `PLAYERS_S
 a transfer with a NaN amount or store, or with `from` equal to `to`; and an `Apply` whose `size` is too small;
 `PLAYERS_SET_WATCHING`; and, in `InitPlayers`, a player of `type` 3 or 1 (the load recording has only computer
 players), a slot with `type` not 0 and `active` 0, an `econ` or an `explored` that is not null on entry, a map
-whose halves give a size of 0, and a `Game.ticks` that is not 0.
+whose halves give a size of 0, and a `Game.ticks` that is not 0. The recordings do not judge the clocks and
+`displayTimer` (0 at tick 0, so no `w` line), `unused_100` and `unused_102` (outside the recorded write set), or the
+clearing of bit 0 of `flags` (0 on entry); the values this spec gives are the ones to write. The size of a map whose
+halves are odd or whose product needs the rounding is not shown either (224 by 102 gives 5712, a multiple of 8 already).
 
 ## 8. Kit version
 
