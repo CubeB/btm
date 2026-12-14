@@ -100,8 +100,8 @@ reading of the spec, with files of the test's own making: it cannot tell whether
    (`LoadUnitTypes`), field `MovementClass#0.name`, value `alloc#?`. The gate did not refuse the module for its size (the entry is blocked: `budgets` not judged).
 2. req2 (the class name copy made with `LoadAlloc(104)` in place of `LoadAlloc(len + 1)`, a probe): the same verdict. Q3 in SPEC-QUESTIONS.md (blocking).
 3. req3 (final module, 40,527 bytes, after the size work): the same verdict, nine of the ten recordings' results unchanged (the eight tick recordings `equal`).
-The first difference of a call is the only one a verdict names, and the field comes before every field the call writes after it in the verdict's order, so
-nothing of the load beyond `MovementClass#0.name` has been judged. The local test above is the only evidence for the other writes and the imports.
+A verdict names the first difference of a call only, so nothing of the load past `MovementClass#0.name` is visible in it. The local test above is the only
+evidence for the other writes and the imports.
 
 `build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 45582 -> 45998 bytes` (the strip follows it, silently: 40,527 bytes).
 
