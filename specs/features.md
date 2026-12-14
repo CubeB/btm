@@ -22,8 +22,8 @@ What it reads and builds belongs to features alone, and the other modules reach 
 
 ### Slots (`interfaces/features.h`, version 5.2)
 
-The module exports seventeen slots, six of which are load slots (`docs/module-abi.md`, section 18.1: the engine calls
-each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick). The engine keeps six
+The module exports twenty slots, nine of which are load slots (`docs/module-abi.md`, section 18.1: the engine calls
+each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick). The engine keeps three
 slots (`engine` of the manifest entry, `docs/module-abi.md`, section 6): it runs its own implementation of them and
 the module does not export them.
 
@@ -32,11 +32,13 @@ the module does not export them.
 | `UpdateFeatures` | the features phase (phase 5), once a tick; see `UpdateFeatures` in section 4 |
 | `LoadFeatureFileList` | match load, step 1: the feature definition files, kept until `FreeFeatureFileList` (module, load) |
 | `NopAfterFeatureEnum` | match load, step 3: nothing (module, load) |
+| `InitFeatureAnimPool` | match load, step 6, from `los_radar.LoadTntMap`, once, before the first `LoadFeatureType` (module, load) |
 | `LoadFeatureType` | match load, step 6, from `los_radar.LoadTntMap`, once for each feature name of the map file (module, load) |
+| `PlaceMissionFeatures` | match load, step 6, from `los_radar.LoadTntMap`, when it makes the call (once), after its last placing of a feature (module, load) |
+| `StampFeatureMetal` | match load, step 6, from `los_radar.LoadTntMap`, when it makes the call (once), after its mapped memory and before its eyeball memory (module, load) |
 | `FindOrLoadFeatureType` | match load, from `units.LoadUnitTypes` (step 7) once for each unit type's corpse, and from `ResolveFeatureLinks`; also while a unit type reloads during play (module, load) |
 | `ResolveFeatureLinks` | match load, step 10: the dead, reclaimed and burnt types of every type (module, load) |
 | `FreeFeatureFileList` | match load, step 11: the list of files is dropped (module, load) |
-| `InitFeatureAnimPool`, `PlaceMissionFeatures`, `StampFeatureMetal` | at match load, outside the tick; the engine's (below) |
 | `FreeFeaturePool` | when a match shuts down; the engine's (below) |
 | `SaveFeatures`, `LoadFeatures` | when a game is saved or loaded, outside the tick; the engine's (below) |
 | `GetCellFeature` | a query, from map, units, orders, weapons, ai and the engine |
@@ -56,13 +58,19 @@ console) are queued, and are published only outside the tick, where every route 
 delivers features' inbox before the type loop, before the scan and before each spot (`docs/schedule.md`, the passes
 `features` and `features.anim`).
 
-**The engine's slots.** Features' entry in the kit's manifest (`wasm/modules.json`, `engine`) keeps six slots in
-the engine: `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal` (load class: `los_radar.LoadTntMap`
-makes the call of each, and no step of `docs/schedule.md` is its own), `FreeFeaturePool` (the end of a match),
-`LoadFeatures` (a saved game's features, outside the tick and the match load) and `SaveFeatures` (a query of a saved
-game, outside the tick). The module does not export them, and the host calls the engine's native slot instead, with
-features' state in the block as the native slot reads it (ABI section 6, "Engine slots"; section 9.3, "What stays in
-the engine"). Their subsections in section 4 state what each leaves in the block that the module's slots then read.
+**The three load slots that `los_radar.LoadTntMap` calls.** `InitFeatureAnimPool`, `PlaceMissionFeatures` and
+`StampFeatureMetal` are the module's: `los_radar.LoadTntMap` (step 6) imports each as `features.<slot>`, and the host
+answers the import by running the slot of the features module, at the place in the load where the call stands
+(`docs/module-abi.md`, section 18.3). The order of these calls among `LoadTntMap`'s other calls is los_radar's and is judged
+as its imports; what each does to the block, and the imports it makes, are features' and are judged in features' load
+recording.
+
+**The engine's slots.** Features' entry in the kit's manifest (`wasm/modules.json`, `engine`) keeps three slots in
+the engine: `FreeFeaturePool` (the end of a match), `LoadFeatures` (a saved game's features, outside the tick and the
+match load) and `SaveFeatures` (a query of a saved game, outside the tick). The module does not export them, and the host
+calls the engine's native slot instead, with features' state in the block as the native slot reads it (ABI section 6,
+"Engine slots"; section 9.3, "What stays in the engine"). Their subsection in section 4 states what each leaves in the
+block that the module's slots then read.
 
 ### The manifest entry
 
@@ -70,12 +78,12 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
 
 - `name` and `interface`: `features`.
 - `exports`, in this order: `UpdateFeatures`, `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`,
-  `ResolveFeatureLinks`, `GetCellFeature`, `FindOrLoadFeatureType`, `GetFootprintCentre`, `Apply`, `Place`,
-  `FeatureTypeCount`, `AnimateFeatureType`, `ScanFeatureCell`, `FirstFeatureSpot`, `UpdateFeatureSpot`,
-  `FindFeatureAtPos`, `LoadFeatureType`. The other six slots are the engine's (above). The entry lists the load slots
-  as exports, and a module that lacks one is refused, naming it (ABI 18.8).
-- `engine`: `InitFeatureAnimPool`, `FreeFeaturePool`, `PlaceMissionFeatures`, `StampFeatureMetal`, `SaveFeatures`,
-  `LoadFeatures`.
+  `ResolveFeatureLinks`, `InitFeatureAnimPool`, `PlaceMissionFeatures`, `StampFeatureMetal`, `GetCellFeature`,
+  `FindOrLoadFeatureType`, `GetFootprintCentre`, `Apply`, `Place`, `FeatureTypeCount`, `AnimateFeatureType`,
+  `ScanFeatureCell`, `FirstFeatureSpot`, `UpdateFeatureSpot`, `FindFeatureAtPos`, `LoadFeatureType`. The other three
+  slots are the engine's (above). The entry lists the load slots as exports, and a module that lacks one is refused,
+  naming it (ABI 18.8).
+- `engine`: `FreeFeaturePool`, `SaveFeatures`, `LoadFeatures`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads `g_game` and `g_blockBase`.
 - `majors`: `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4, `weapons` 4, `files` 3,
   `services` 4.
@@ -105,7 +113,8 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
 | `AnimateFeatureType` | `[int] -> void` |
 | `UpdateFeatureSpot` | `[int] -> int` |
 | `FindFeatureAtPos` | `[linear, linear, linear] -> int` |
-| `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks` | `[] -> void` |
+| `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks`, `PlaceMissionFeatures`, `StampFeatureMetal` | `[] -> void` |
+| `InitFeatureAnimPool` | `[linear] -> void` (a copy of the map's information record, which the slot does not read) |
 | `FindOrLoadFeatureType`, `LoadFeatureType` | `[linear] -> int` (the name, a NUL-ended text of the caller's memory) |
 
 The `unsigned short` results of `GetCellFeature`, `FindFeatureAtPos` and `FindOrLoadFeatureType` are returned
@@ -115,11 +124,13 @@ zero-extended (ABI 7).
 
 | Import | Kinds | Used for |
 | --- | --- | --- |
-| `los_radar.GetMapCell` | `[int, int] -> block` | the cell at a cell position, or 0 off the map |
+| `los_radar.GetMapCell` | `[int, int] -> block` | the cell at a cell position, or 0 off the map; the cell of a mission feature's placing, and the cells of a footprint that `StampFeatureMetal` writes |
 | `los_radar.SoundHeardMask` | `[linear] -> int` | argument 4 of the sound of a feature that starts to burn |
 | `map.GetCellMeanHeight` | `[linear] -> int` | the ground under a falling spot |
 | `map.GetGroundHeight` | `[linear] -> int` | the height of a footprint's centre |
 | `mission.GetGameType` | `[] -> int` | whether the match runs the multiplayer rules (game type 3) |
+| `mission.CountMissionFeatures` | `[] -> int` | the number of features the mission places (`PlaceMissionFeatures`) |
+| `mission.GetMissionFeature` | `[int, linear] -> int` | the mission's feature of an index, into a 12-byte record of the module's memory (`PlaceMissionFeatures`) |
 | `network.SendFeatureHit` | `[block, int, int] -> void` | a hit that this machine does not apply (arguments: the weapon definition, x, z) |
 | `network.SendFeatureKilled` | `[int, int] -> void` | a feature that a hit killed, in game type 3 (x, z) |
 | `network.SendFeatureBurning` | `[int, int] -> void` | a feature that started to burn (x, z) |
@@ -127,7 +138,7 @@ zero-extended (ABI 7).
 | `scripts.ObjectStateSize` | `[linear] -> int` | the size of the piece state of a feature type's model |
 | `services.GameRand` | `[int] -> int` | the two draws of a burning feature's smoke, from stream 0 (section 5, "Draws") |
 | `services.RandomInt` | `[int] -> int` | the scan's seeding, a fire's burn time and its spread (section 5, "Draws") |
-| `services.SimAllocTagged` | `[linear, int] -> linear` | the piece state of a placed feature with a model, tag `"Object State"` |
+| `services.SimAllocTagged` | `[linear, int] -> linear` | the piece state of a placed feature with a model, tag `"Object State"`; the spots and the pseudo-unit of the pool, tags `"FEATURE ANIM DATA"` and `"Feature Unit"` (`InitFeatureAnimPool`) |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the three sim event kinds below |
 | `services.InitGafSequence` | `[linear, linear, int] -> void` | starting a spot's animation and its shadow on a sequence of the type |
 | `services.StepGafSequence` | `[linear] -> int` | advancing a type's or a spot's animation by a tick |
@@ -139,22 +150,14 @@ zero-extended (ABI 7).
 | `services.FatalError` | `[linear] -> void` | ending the game when a record is missing from the feature files |
 | `files.LengthByName` | `[linear] -> int` | the size of a file the load reads |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the load region |
-| `services.BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | as `interfaces/services.h` gives them | none: the entry lists each and the module imports each (the lists are exact, ABI 5.2) and makes no call of any (section 4, "The load slots") |
-| `files.FindFirst`, `files.FindNext`, `files.FindClose` | `[linear, linear, int, int] -> int`, `[int, linear] -> int`, `[int] -> int` | listing the feature files (`LoadFeatureFileList`); the entry of `interfaces-v205` does not list them (section 8) |
+| `files.FindFirst`, `files.FindNext`, `files.FindClose` | `[linear, linear, int, int] -> int`, `[int, linear] -> int`, `[int] -> int` | listing the feature files (`LoadFeatureFileList`) |
 
 - Hooks: every slot of `interfaces/features.h` says "Hooks: none", and the module raises none.
 
 ### Kit gaps
 
-At `interfaces-v205` the kit has these gaps, which this spec works around or states:
+At the kit of section 8 these are the gaps, which this spec works around or states:
 
-- **The files calls of the listing.** The entry lists `files.LengthByName` and `files.ReadAt` and not `files.FindFirst`,
-  `FindNext` and `FindClose`, which the load of the feature files needs to list `features\` (section 4,
-  "`LoadFeatureFileList()`"). The kit issue that gives features' entry those three, and gives `los_radar.LoadTntMap`
-  its calls of `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, is ozgb/byte-tactics-moddable#1766
-  (pull request #1773, not merged when this spec was written); its interfaces tag is the one that this spec's pin moves
-  to. Until then a module built from the spec's imports cannot pass `check-module` against the entry, and the
-  implementer run waits.
 - **State between the load slots.** The file list that `LoadFeatureFileList` reads is used by `LoadFeatureType`,
   `FindOrLoadFeatureType` and `ResolveFeatureLinks` until `FreeFeatureFileList`. ABI section 12 says a module keeps
   nothing between ticks outside the block; it does not say what a module keeps between the calls of a load. The module
@@ -165,18 +168,9 @@ At `interfaces-v205` the kit has these gaps, which this spec works around or sta
   builds the model (section 4, "A loaded model").
 - **The budgets.** `size_budget` 15800 predates the load slots (above).
 - **Load data of a module.** ABI section 13 words the load data error of a GAF service as an address that is "no copy the
-  host made", and the in-repo host maps the copies it made; the tables a module builds with `LoadAlloc` are in the same
+  host made", and the gate's host maps the copies it made; the tables a module builds with `LoadAlloc` are in the same
   region (ABI 9.3, 18.7), and the replay answers the GAF imports from the recording, so only a live game shows whether
   the host takes them.
-- **Writes of an engine slot between two calls.** The engine's own mission placement adds type 17 in
-  `mission-build-unit` (section 4, "The load slots"). The recording's first `FindOrLoadFeatureType` call, `armaap_dead`,
-  lists with its own writes three of that type's: `Feature#17.footprint` (3,3), `Feature#17.damage` 32009 and
-  `Feature#17.metal` 0x435f0000 (its `r` lines restore the fields the slot reads, and not these three). The slot does not
-  write them and a module cannot derive them from this spec; a module writes none of them. The native replay of the recording
-  compares no `w` line (a changed value of these three, or of a field the slot does write, still replays equal); the kit says a module's block writes are judged, and not how
-  three writes that no slot of the module makes are treated, so the first implementer run settles it. A difference at
-  them is a defect of the recording or the replayer, and no behaviour of the slots.
-
 - **The order of writes among imports.** The recordings do not hold the order of a module's writes among its imports (a
   recording lists an import's call in order, and the call's writes at its end, `docs/replay-format.md`), so a replay
   cannot judge what a publish's subscriber reads from the block. D20 states that order, and only the game judges it.
@@ -226,11 +220,12 @@ Features keeps no region of its own. Its state is view state in the block, hashe
 | `Cell.feature` | u16 | on a feature's origin cell, the feature type's number (an index of `Game.features`); 0xffff for no feature, 0xfffe for a cell that another cell's feature covers, 0xfffd for a border cell that the map's load leaves with no feature (the recordings hold many), 0xfffc for what a placement of type 0xfffc writes (D9); the values 0xfffb to 0xffff are markers, not numbers (feature number 0xfffb) |
 | `Cell.spot` | u16 | on an origin cell whose spot flag (`Cell.flag0`) is set, the spot's index; on an origin cell without it, the damage the feature has taken (D14); on a covered cell, the two bytes `Cell.offsetY` (low byte) and `Cell.offsetX` (high byte), the distance from the origin in rows and columns |
 | `Cell.flags` | u8 | bit 0 (`Cell.flag0`): the origin cell holds a spot; bits 3 to 6 (`Cell.owner`): the player that owns the feature, 10 for none. Features writes these bits only; bits 1, 2 and 7 are map's and stay as they are |
-| `Game.pool` (`Pool`) | | `entries` (a block offset: the 2048 spots), `usedHead`, `restHead`, `freeHead`: the spot at the head of each list, or -1 |
+| `Game.pool` (`Pool`) | | `entries` (a block offset: the 2048 spots), `usedHead`, `restHead`, `freeHead`: the spot at the head of each list, or -1; `featureUnit` (a block offset: the 280-byte pseudo-unit that `InitFeatureAnimPool` allocates), written by `InitFeatureAnimPool` and, as 0 at the end of a match, by the engine's `FreeFeaturePool`, and by no other slot |
+| `Cell.metal` | u8 | the metal of the ground under a cell, which the map's load wrote; `StampFeatureMetal` replaces it under the footprint of a feature with metal, and no other slot of features writes it |
 | `Spot` (48 bytes) | | the spots, below |
 | `Game.scanIndex` | int | the cell the scan last visited, as an index of `Game.cells` |
 | `Feature.anim`, `Feature.shadowAnim` | `Handle` | the animation cursors of a type that animates; the load starts them, and `AnimateFeatureType` steps them |
-| `Game.features`, `Game.featureCount` | a block offset, int | the feature types, 256 bytes each (`Feature`), and their count: the load slots (section 4) build them, one type at a time; every other slot only reads them. No line of a recording names `Game.features`: the replay judges the table through `Feature#N` and the sharing of pointers, and the module keeps the table's address in the field, where its next call (and the engine's own additions) find it |
+| `Game.features`, `Game.featureCount` | a block offset, int | the feature types, 256 bytes each (`Feature`), and their count: the load slots (section 4) build them, one type at a time; every other slot only reads them. No line of a recording names `Game.features`: the replay judges the table through `Feature#N` and the sharing of pointers, and the module keeps the table's address in the field, where its next call finds it |
 | `Feature` | 256 bytes | the fields of a type below; the load slots write each of them |
 
 A spot's fields, by `layout.json`'s `Spot`; several overlay each other, and which ones a spot uses depends on its
@@ -261,6 +256,7 @@ left there (Q3, Q4, Q5).
 | `Game.cells` | a block offset: the cells, `Game.width` times `Game.height` of 13 bytes, row by row; the cell at (x, z) has index z × width + x |
 | `Game.width`, `Game.height` | the map's size in cells |
 | `Game.features`, `Game.featureCount` | a block offset: the feature types, 256 bytes each, and their count (owned above: the load slots write them) |
+| `Game.defs` | a block offset: the unit definitions; `InitFeatureAnimPool` copies it into the pseudo-unit (section 4) |
 | `Game.weapons` | the 256 weapon definitions, `WeaponDef`, 277 bytes each: `damage` (u16) and `fireStarter` (u8) |
 | `Game.ticks` | the tick |
 | `Game.uiOptionFlags` | bit 3 (value 8): features can be damaged |
@@ -312,15 +308,15 @@ loaded GAF), the eight `seq...` fields (a sequence record of that GAF) and `anim
 record of `seq` and of `seqshad`, when a cursor runs). 0 is none. The load builds these (section 4, "A loaded GAF" and
 "A loaded model"); no slot of a tick changes them.
 
-A slot writes the fields it names above and no other byte of the block: `Pool.featureUnit` and the spot bytes a spot's
-type does not use stay as they are. `Cell.spot` is the same two bytes as `Cell.offsetY` and `Cell.offsetX`, so a write of
+A slot writes the fields it names above and no other byte of the block (`InitFeatureAnimPool` also writes the words of the pseudo-unit and the two words of the table that its section names): the spot bytes a spot's type does not use stay as
+they are. `Cell.spot` is the same two bytes as `Cell.offsetY` and `Cell.offsetX`, so a write of
 one shows in the recording as a write of both.
 
 ### Between ticks
 
 - Every spot is on exactly one of the three lists, and `Pool.usedHead`, `restHead` and `freeHead` name their heads.
 - A cell whose `Cell.flag0` is set is an origin cell whose spot is `Cell.spot`, and that spot's `cell` is that cell.
-- At match start (`InitFeatureAnimPool`, the engine's) every spot is free: `freeHead` is 0, spot i has `prev` i + 1
+- At match start (`InitFeatureAnimPool`) every spot is free: `freeHead` is 0, spot i has `prev` i + 1
   and `next` i - 1, spot 0 has `next` -1 and spot 2047 has `prev` -1, `usedHead` and `restHead` are -1, every other
   byte of the 2048 spots is 0, and `Game.scanIndex` is 0.
 
@@ -623,19 +619,21 @@ The PLACE row of `Apply` for the payload `place`, with its limits, and its outco
 
 ### The load slots
 
-`LoadFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks`, `FreeFeatureFileList`, `LoadFeatureType` and
-`FindOrLoadFeatureType` are load slots (`docs/module-abi.md`, section 18): the engine calls them while a match loads,
-never in a tick or between ticks, in the order of `docs/schedule.md`, "The load": `LoadFeatureFileList` (step 1),
-`NopAfterFeatureEnum` (3), `LoadFeatureType` (from `los_radar.LoadTntMap`, step 6, once for each feature name of the map
-file, in the file's order, after `InitFeatureAnimPool`), `FindOrLoadFeatureType` (from `units.LoadUnitTypes`, step 7, for
-each unit type's corpse), `ResolveFeatureLinks` (10) and `FreeFeatureFileList` (11). `FindOrLoadFeatureType` is also
-called while a unit type reloads during play (ABI 18.6) and by `ResolveFeatureLinks`. The engine's own
-`PlaceMissionFeatures` (step 6) adds the types that the mission names and the map does not, in the engine's code and
-with no call of these slots (the recording `mission-build-unit` shows type 17 added that way: its fields are in the
-block when the call after it begins, and no line of the recording holds the addition; section 2, "Kit gaps"). Between them these slots publish nothing, record no sim event,
-draw nothing from any stream (the load stream's `rng.load` is the same before and after them) and make no call of
-another subsystem but `weapons.FindWeaponByName`. They write only the fields this section names, and they start from the
-block as the calls before them left it: `Game.featureCount` is 0 and `Game.features` is 0 at the first call of a match.
+`LoadFeatureFileList`, `NopAfterFeatureEnum`, `InitFeatureAnimPool`, `LoadFeatureType`, `PlaceMissionFeatures`,
+`StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks` and `FreeFeatureFileList` are load slots
+(`docs/module-abi.md`, section 18): the engine calls them while a match loads, never in a tick or between ticks, in the
+order of `docs/schedule.md`, "The load": `LoadFeatureFileList` (step 1), `NopAfterFeatureEnum` (3), then, from
+`los_radar.LoadTntMap` (step 6), `InitFeatureAnimPool` once, `LoadFeatureType` once for each feature name of the map file,
+in the file's order, `PlaceMissionFeatures`, after the last placing of a feature, and `StampFeatureMetal`, after the map's
+mapped memory (the last two once each, when `LoadTntMap` makes their calls); then `FindOrLoadFeatureType` (from `units.LoadUnitTypes`, step 7, for each unit type's
+corpse), `ResolveFeatureLinks` (10) and `FreeFeatureFileList` (11). `FindOrLoadFeatureType` is also called while a unit
+type reloads during play (ABI 18.6) and by `ResolveFeatureLinks`. `PlaceMissionFeatures` adds the types that the mission
+names and the map does not, by the rule of `LoadFeatureType`, before it places them: the recording `mission-build-unit`
+holds type 17, `IceMetal03`, added that way. Apart from the placings of `PlaceMissionFeatures`, which publish and record
+as D9 says, these slots publish nothing, record no sim event, draw nothing from any stream (the load stream's `rng.load`
+is the same before and after any of them) and make no call of another subsystem but those each slot's section names.
+They write only the fields this section names, and they start from the block as the calls before them left it:
+`Game.featureCount` and `Game.features` are 0 at the first call of `LoadFeatureType` of a match (`InitFeatureAnimPool` writes them).
 
 The load recording `mission-build-unit` (`tests/replay/loads.json`) holds their calls, and the gate judges the block
 writes, the imports in order, the results and the draws (`docs/replay-format.md`, "Load slots"). It does not judge the
@@ -650,9 +648,8 @@ sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object a
 **What the module reads and how.** It reads files only through `files.LengthByName` (the size of a named file, 0 for a
 file that is not found or is empty) and `files.ReadAt(name, buffer, 0, size)` (the whole file into a buffer of the load
 region, returning the buffer, or 0 on a failure), and lists a directory only with `files.FindFirst`, `FindNext` and
-`FindClose` (the find record is `docs/module-abi.md`, section 17). It calls none of `services.BuildDataPath` and the
-`TdfFile_*` and `TdfRecord_*` services, which the entry lists (the replayer has no run of them in a load,
-`docs/replay-format.md`, "Quiet services"): the module builds each path itself and reads each TDF text itself, as below.
+`FindClose` (the find record is `docs/module-abi.md`, section 17). The entry lists none of `services.BuildDataPath`
+and the `TdfFile_*` and `TdfRecord_*` services: the module builds each path itself and reads each TDF text itself, as below.
 Every path it builds has the directory in the case written below, a `\` as separator, the name as the data gave it and the
 extension in upper case. It reads the directories `features\`, `anims\` and `objects3d\` and no directory of a
 language: 3.1c reads `anims-<language>\` and `objects3d-<language>\` first for a player who has a preferred language,
@@ -936,15 +933,71 @@ the call: 122 pairs, the first `i services.SimRealloc alloc#3 41984 = alloc#4`: 
 every type's `dead`, `reclamate` and `burnt` hold a type number or 0xffff (E17). `Game.loadPercent` is not in the write set of the recording and no trace hashes it: a module does not write it.
 
 
+### `InitFeatureAnimPool(info)`
+
+Sets up the pool of spots of section 3 for a match, once, before the first feature type is loaded. The argument is a copy
+of the map file's information record in the module's memory, and the slot reads nothing of it. The recording's `a info (17)` is the replay's own
+record. The slot has no result and no import but two allocations, in this order, both returned zeroed (ABI 9.3):
+
+1. `services.SimAllocTagged("FEATURE ANIM DATA", 98304)`: the 2048 spots of 48 bytes;
+2. `services.SimAllocTagged("Feature Unit", 280)`: the pseudo-unit.
+
+Written: `Pool.entries` is the first allocation's address (a block offset) and `Pool.featureUnit` the second's, whatever they
+held before (the recording's `r` lines hold null); `Pool.usedHead` and `Pool.restHead` are -1 and `Pool.freeHead` is 0; for
+each spot *i* from 0 to 2047, `prev` is *i* + 1, except that spot 2047's is -1, and `next` is *i* - 1 (spot 0's is -1); every
+other byte of the spots stays 0; and `Game.scanIndex` is 0. That is the state "Between ticks" in section 3 describes. The
+recording holds the writes that differ from the last known value of their field (a spot whose `next` is 0 has no line for it).
+
+The slot also writes, with no line of any recording (the replay judges none of these bytes, and they hold the value written
+already, or are not read in a tick): `Game.featureCount` and `Game.features` become 0, they being the words `nameCount`
+and `names` of `Game.anim`, the view of `Game.pool` that starts 16 bytes earlier (`layout.json`, `FeatureAnimPool`), so
+the first `LoadFeatureType` of a match starts from an empty table. In the pseudo-unit
+(`FeaturePseudoUnit`) the 32-bit word `def` becomes `Game.defs` as the block holds it at the call, `unitDefIndex` becomes 0,
+`flags_110` becomes 0x20000200 and `flags_114` becomes 1.
+
+### `PlaceMissionFeatures()`
+
+Places the features that the mission lists, each at the cell it names, after the map's own features are placed. No
+argument and no result. For *i* from 0, as long as *i* is below `mission.CountMissionFeatures()` (the call is made at each
+*i* and once more when *i* reaches the count: the recording holds four calls for its three features):
+
+1. `mission.GetMissionFeature(i, record)`, with *record* a 12-byte area of the module's memory. The call fills *record*
+   with `name` (the address of a NUL-ended text in the block, empty for none) at byte 0, `x` (a 32-bit integer, the column)
+   at byte 4 and `y` (a 32-bit integer, the row) at byte 8. The result is not read. A *record* whose text is empty is
+   skipped: there is no further import for it, and *i* goes on.
+2. *t* is the number of the first type, from 0 to `Game.featureCount` - 1, whose `name` equals the text without regard to
+   case. When there is none, the type is loaded by the rule of `LoadFeatureType` for that text, with its imports in
+   order and its writes as that slot gives them (the recording's first listed feature, `IceMetal03`, does so), and *t* is
+   its number.
+3. The cell is the cell from `los_radar.GetMapCell` (D1; one import) of (`x`, `y`) when type *t* has the `noobject` bit
+   (bit 0 of `flags16`), and of (`x` - `footprintX` ÷ 2, `y` - `footprintZ` ÷ 2) otherwise, each division truncating
+   toward zero. A cell off the map is outside the contract.
+4. *t* is placed on that cell with no position, no rotation and owner 10 (D9), with the imports and the writes D9 gives.
+
+The recording's call has these imports, in order: `mission.CountMissionFeatures`, `mission.GetMissionFeature` 0,
+`services.SimRealloc` and `weapons.FindWeaponByName` (the load of `IceMetal03`), `los_radar.GetMapCell` 257 106, a
+PASS_MAPS `services.Emit` of (50, 257, 106, 3, 3); then, for each of the other two features (`IceMetal01`, type 0, and
+`IceMetal02`, type 1, both found), `mission.CountMissionFeatures`, `mission.GetMissionFeature` (1, then 2),
+`los_radar.GetMapCell` and `services.Emit`; and a last `mission.CountMissionFeatures`. Its writes are
+`Game.featureCount` 18, the fields of `Feature#17` as `LoadFeatureType` writes them, and, for each of the three
+placings, the origin cell's `Cell.feature` and, for each of the other eight cells of its 3 × 3 footprint, `Cell.feature`
+0xfffe with `Cell.offsetX`, `Cell.offsetY` and `Cell.spot` as D9 gives (`Cell.spot` is the same two bytes as the offsets,
+section 3).
+
+### `StampFeatureMetal()`
+
+Writes the metal of the features that carry some into the cells they cover, after the features of the map and of the
+mission are placed. No argument, no result. For *c* from 0 to `Game.width` × `Game.height` - 1, in
+order, with *T* the type that `Cell.feature` of cell *c* names when it is below 0xfffb (a marker or no feature skips the
+cell): when *T*'s `metal` is not 0.0 and *T* has the `indestructible` bit (bit 9 of `flags16`), then for each row *z* from the
+row of *c* through the row of *c* + *T*'s `footprintZ` - 1 and, in each row, each column *x* from the column of *c* through
+the column of *c* + *T*'s `footprintX` - 1: one `los_radar.GetMapCell(x, z)`, in that order, and when the cell it returns is not
+0, its `Cell.metal` becomes *T*'s `metal` truncated to an integer (a float of 122.0 gives 122) and kept to its low 8 bits. The
+slot has no other import. The recording's call holds 90 `GetMapCell` imports, for ten features of 3 × 3 cells, and 90 writes of
+`Cell.metal`: 45 of 122, 36 of 76 and 9 of 223.
+
 ### The engine's slots
 
-- **`InitFeatureAnimPool(info)`** allocates the 2048 spots and a pseudo-unit (`Pool.featureUnit`) and leaves the pool
-  as section 3, "Between ticks", gives. It loads no feature type: `los_radar.LoadTntMap` hands the map's names to
-  `LoadFeatureType`.
-- **`PlaceMissionFeatures`** places the mission's features as D9 does, with no position, no rotation and owner 10. It
-  adds the types the mission names that no type of the table has, by the rule of `LoadFeatureType` and in the engine's own
-  code, before it places them (section 4, "The load slots").
-- **`StampFeatureMetal`** writes `Cell.metal` of the footprint of each indestructible feature with metal.
 - **`FreeFeaturePool`** frees the spots, the piece states (FREE_STATE for each model spot of the rest list, then of
   the used list) and the types, and leaves `Game.features` 0 and `Game.featureCount` 0.
 - **`SaveFeatures`** reads the cells and spots; **`LoadFeatures`** places the saved features as D9, D10 and D11 do.
@@ -1224,27 +1277,25 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-Kit `interfaces-v205` (ozgb/byte-tactics-moddable 80fd1301f) and `reference-traces-v106` (450d9bb50), the first tags
-that carry a replay's judgement of a module's own load; the gate judges against them. Features interface 5.2
-(`interfaces/features.h`, version 5.2), whose load slots `LoadFeatureFileList`, `FreeFeatureFileList`,
-`NopAfterFeatureEnum`, `ResolveFeatureLinks`, `FindOrLoadFeatureType` and `LoadFeatureType` the module exports (the
-entry lists them). The load recording is `mission-build-unit` (`tests/replay/loads.json`), and the module's other
-recordings of `tests/replay/features/` start after the load.
+The kit is the `interfaces` tag after the merge of pull request ozgb/byte-tactics-moddable#1777, paired with
+`reference-traces-v107`: the first kit whose manifest entry of features exports `InitFeatureAnimPool`,
+`PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and `mission.GetMissionFeature`,
+and whose load recording `mission-build-unit` holds their calls with their imports and writes. `interfaces-v209`
+(with `reference-traces-v106`) is the tag before it: it gives features' entry the
+imports `files.FindFirst`, `files.FindNext` and `files.FindClose` that `LoadFeatureFileList` needs, and gives
+`los_radar.LoadTntMap` its calls of the three slots, but leaves the three to the engine. The gate judges against the
+kit's tag; the implementer run waits for it. Features interface 5.2 (`interfaces/features.h`, version 5.2), whose
+load slots `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks`,
+`InitFeatureAnimPool`, `PlaceMissionFeatures`, `StampFeatureMetal`, `FindOrLoadFeatureType` and `LoadFeatureType` the
+module exports (the entry lists them). The load recording is `mission-build-unit` (`tests/replay/loads.json`), and the
+module's other recordings of `tests/replay/features/` start after the load.
 
-**The pin moves with ozgb/byte-tactics-moddable#1766.** The tag of `interfaces-v205` does not give features' entry the
-imports `files.FindFirst`, `files.FindNext` and `files.FindClose` that `LoadFeatureFileList` needs, and gives `los_radar`'s
-entry none of the calls of `features.InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal` that
-`LoadTntMap` makes. #1766 (pull request #1773, unmerged when this spec was written) adds them, and the interfaces tag
-after its merge is the one to pin: the module's own imports of section 2 and the gate's `check-module` of the entry
-then agree, and the implementer run waits for it. The pin changes with a fresh review of this spec.
-
-What `interfaces-v205` settles, which this spec relies on:
+What the kit settles, which this spec relies on:
 
 - the manifest entry lists `weapons.FindWeaponByName`, `services.SimRealloc`, `services.LoadAlloc`,
-  `services.FatalError`, `files.LengthByName` and `files.ReadAt`, and `files`, `weapons` among its `majors`; it
-  lists `services.BuildDataPath` and the `TdfFile_*` and `TdfRecord_*` services although a load slot may not call them
-  (services with no line in a load recording and no run in the replayer, `docs/replay-format.md`, "Quiet services"),
-  so the module imports each and calls none;
+  `services.FatalError`, `files.LengthByName`, `files.ReadAt`, `files.FindFirst`, `files.FindNext` and `files.FindClose`,
+  and `files`, `weapons` among its `majors`; it lists none of `services.BuildDataPath` and the `TdfFile_*` and
+  `TdfRecord_*` services, which a load recording has no line of (`docs/replay-format.md`, "Quiet services");
 - how a replay names a pointer into a table the module builds with `LoadAlloc` (`Feature.anims`, the `seq...` fields,
   `Feature.object`, the cursors' `src`), by which fields share a table and not by its address
   (`docs/replay-format.md`, "A pointer into a table a module built");
