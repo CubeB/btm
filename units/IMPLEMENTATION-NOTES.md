@@ -151,3 +151,7 @@ Budget (6): the kit in /data says 48000; the module is 45,332 bytes. It targets 
 7. Fixed: `add_to` ignores ids of 512 and over. 8. Fixed: past the table's 255 texts `mask_of` gives 0 (no mask) instead of a new mask a call.
 9a. Kept: spec line 1221 says bits 9 and 10 both get `canreclamate`'s bit 0; the two rows are how the table says that, and removing one would cost code to save 20 bytes. 9b. Fixed: `sl` returns an empty slice for 0 bytes and the copies skip 0 bytes.
 Verdict req11 (module 45,332 bytes): `equal`. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
+
+## Kit move to interfaces-v212 / reference-traces-v108
+Merged `spec-load-units` (pin moved to the new kit; K14 and K15 settled, size budget 48000). No module change.
+Verdict req1 (kit interfaces-v212 / reference-traces-v108, module 45,332 bytes): `equal` on all 9 `units` recordings. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
