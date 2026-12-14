@@ -386,7 +386,7 @@ For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot 
 slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the mission's AI script and the weight
 scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
-reads taken when its step runs (with the `o` lines of the imports before it):
+reads taken when its step runs (with the `o` lines of the imports before it; `Game.width` and `Game.height` before step 3):
 
 1. When `econ` is null, `services.SimAlloc(52)`; the player's `econ` is the allocation it returns (zero-filled; as a block
    offset). When `econ` is not null it is kept, and nothing is allocated or released (unlike `explored`, K9); no
@@ -793,7 +793,7 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
 9. `tests/replay/players/skirmish2.txt`, `InitPlayers` at tick 0 (the load): the game is 224 by 102, players 0 and 1
    are `active` 1, `type` 2, `index` 0 and 1, with `econ` and `explored` null, and players 2 to 9 have `type` 0, so
    they are left as they are. Player 0: *t* is 0, so the clocks and `displayTimer` stay 0 (the region has no write
-   line, the clocks being 0 already), and the figures are 0. `econ` is null, so `i services.SimAlloc 52 = alloc#1`
+   line, the clocks being 0 already; `displayTimer` is outside the recorded write set), and the figures are 0. `econ` is null, so `i services.SimAlloc 52 = alloc#1`
    and the player's `econ` is `UnitResources#1`; then `i services.Emit (0,0,null) 12`. *w* is 112 and *h* 51, so
    `exploredWidth` 112, `exploredHeight` 51, `exploredSize` (51·112 + 7) with its low three bits cleared, 5712 (it is
    already a multiple of 8), and `i services.SimAlloc 5712 = alloc#2` gives `explored` (`w Player#0.explored [5712]`,
@@ -836,10 +836,10 @@ a *p* above 9; the advance of the countdown in `UpdatePlayersFinish`; `PLAYERS_S
 a transfer with a NaN amount or store, or with `from` equal to `to`; and an `Apply` whose `size` is too small;
 `PLAYERS_SET_WATCHING`; and, in `InitPlayers`, a player of `type` 3 or 1 (the load recording has only computer
 players), a slot with `type` not 0 and `active` 0, an `econ` or an `explored` that is not null on entry, a map
-whose halves give a size of 0, and a `Game.ticks` that is not 0. The recordings do not judge the clocks and
-`displayTimer` (0 at tick 0, so no `w` line), `unused_100` and `unused_102` (outside the recorded write set), or the
-clearing of bit 0 of `flags` (0 on entry); the values this spec gives are the ones to write. The size of a map whose
-halves are odd or whose product needs the rounding is not shown either (224 by 102 gives 5712, a multiple of 8 already).
+whose halves give a size of 0, and a `Game.ticks` that is not 0. The recordings do not judge the clocks
+(0 at tick 0, so no `w` line), `displayTimer`, `unused_100` and `unused_102` (outside the recorded write set), or the
+clearing of bit 0 of `flags` (0 on entry); the values this spec gives are the ones to write. The halving of an odd
+width or height and the rounding of the size are not shown either (224 by 102 gives 5712, a multiple of 8 already).
 
 ## 8. Kit version
 
