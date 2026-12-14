@@ -134,12 +134,20 @@ The sim event queue is drained between the phases, as `docs/sim-events.md`, "Dra
   **queued** (the effect waits in the subscriber's inbox) or **synchronous** (the effect is delivered before the
   publishing call returns). Outside the tick (between ticks, and before the first) every route delivers at
   once (`docs/commands.md`, section 1, and `docs/schedule.md`, "Routes").
-- **Inboxes and `Apply`.** A delivery copies the effect into the subscriber's inbox and calls its `Apply` slot
-  with the event and its size (`docs/module-abi.md`, section 6.1). The subscriber's interface header gives the
-  payload of each kind it handles.
-- **The route table** is `docs/schedule.md`, "Routes": a row for each publisher, kind and subscriber, in the
-  order the effect is delivered, with whether the route is queued or synchronous, the size of an inbox, and when
-  each inbox is delivered (`docs/module-abi.md`, section 6.1, "Where routes are stated"). The core keeps that
+- **Inboxes and `Apply`.** A delivery calls the subscriber's `Apply` slot with an event and its size
+  (`docs/module-abi.md`, section 6.1). The event is what the route's row builds: on a row that says `as published` the
+  effect itself, with the size its publisher gave; on any other row the event of the subscriber's own kind that the row's
+  `subscriber_kind` names, its fields set by the row's `mapping` (the rules `docs/schedule.md`, "Routes", names), of the size
+  of that kind's payload. A row whose `subscriber_kind` is a slot calls that slot instead. An effect with two rows to one
+  subscriber is delivered twice, each time as its row's event. The subscriber's interface header gives the payload of each
+  kind it handles.
+- **The route table** is `docs/schedule.md`, "Routes", and its file `data/routes.csv`: a row for each publisher, kind and
+  subscriber, in the order the effect is delivered, with whether the route is queued or synchronous, the kind the subscriber
+  is handed and how its fields are filled (`docs/module-abi.md`, section 6.1, "Where routes are stated"). The size of an
+  inbox, the one order of the inboxes (engine, economy, units, orders, players, features, weapons, map, wind_meteors,
+  targeting, ai, los_radar, pathfinding, scripts, movement) and the rules of "every inbox is delivered" and "the inbox of a subsystem is
+  delivered" are the page's, and where the tick delivers is `docs/schedule.md`, "The tick" (every phase ends with a delivery
+  of every inbox; the tail's last step delivers every inbox once more, and none holds an effect when the tick ends). The core keeps that
   table and those rules.
 
 ### 4.3 Calling a slot

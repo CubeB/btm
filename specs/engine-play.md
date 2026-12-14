@@ -13,7 +13,7 @@ pass, takes the module's requests and commands, ends the match and writes what a
 alone:
 
 - the **match load**: the calls of the load's steps in order (`docs/schedule.md`, "The load"), the engine's own work between
-  them, and the four load slots that no module runs (4.3);
+  them, and the load slots that no module runs (4.3);
 - the **loop**: how many ticks each pass runs, what runs before and after each tick, and what ends a run (4.4, 4.5);
 - the **frame**: what a presentation module is given after a pass and in what order its calls are taken (4.6);
 - the **frontend**: a session that starts at the menus, the module's `StartMatch` and the end of a match (4.7, 4.8).
@@ -201,9 +201,9 @@ the table's rows marked *engine*.
 | 1 | The generator of `RandomInt` is seeded with `game_seed`, the load stream with `crt_seed` (`specs/engine-core.md`, 4.1); the tick counter is 0 | in a live session 4.11 |
 | 2 | *engine:* the game type's settings are applied: for type 1, the mission's option flags; for types 2 and 3, `maxUnits` from the options and the options' mission flags (commander death, mapping, line of sight, line-of-sight type); for type 1, the mission's list of the unit types it allows removes the others from the unit definitions (`units.LoadUnitTypes` then keeps only the allowed ones); for type 3, the host slot is found and the host's map and settings used | the flags are `mapFlags` bits 0 to 2 and `commanderDeath` |
 | 3 | *engine:* the sizes of the block and of the search are applied | `docs/module-abi.md`, section 18 |
-| 4 | The sim event queue and the radar arena are cleared; the load region opens | |
+| 4 | The sim event queue and the radar arena are cleared; the load region opens at its mark | |
 | 5 | Steps 1 to 5 of the schedule: `features.LoadFeatureFileList`, `units.InitUnitCategories`, `features.NopAfterFeatureEnum`, `weapons.AllocWeaponArray`, `weapons.LoadWeaponTypes` | |
-| 6 | Step 6, `los_radar.LoadTntMap`, makes in its own order: the mission's parameters, the map file, the wind limits (`WIND_METEORS_LIMITS`), the cells, **`features.InitFeatureAnimPool`**, the feature types of the map's list, the features of the map, **`features.PlaceMissionFeatures`** (a map file of the newer version only), the tiles, the line-of-sight tables, the derived layers, **`features.StampFeatureMetal`** | the three bold slots are run by no module (below) |
+| 6 | Step 6, `los_radar.LoadTntMap`, makes in its own order: the mission's parameters, the map file, the wind limits (`WIND_METEORS_LIMITS`), the cells, **`features.InitFeatureAnimPool`**, the feature types of the map's list, the features of the map, **`features.PlaceMissionFeatures`** (a map file of the newer version only), the tiles, the line-of-sight tables, the derived layers, **`features.StampFeatureMetal`** | the three bold slots are slots of features' own entry (`interfaces/features.h` 5.2), which `LoadTntMap`'s calls reach (below) |
 | 7 | Steps 7 to 13: `units.LoadUnitTypes`, `units.LoadDownloadMenus`, `units.AllocateUnitMemory`, `features.ResolveFeatureLinks`, `features.FreeFeatureFileList`, `units.GetMovementLimits`, `map.BuildAllPassMaps` | |
 | 8 | *engine:* `WIND_METEORS_RESET` is published; step 14, `wind_meteors.UpdateWind`, runs on the load stream | |
 | 9 | *engine:* the tick counter is 0, the owed-tick remainder 0 and, for type 3, both game speeds 10 | |
@@ -290,7 +290,9 @@ core runs these inside the match load where the table puts them; the class's oth
 `players.NewConditions`, `players.RegisterConditions` and the `mission` loaders) run before the load, in the setup of 4.2 and the
 mission's own loading, `players.LoadDefaultAIScript` is never called in a match (the AI profiles load inside `players.InitPlayers`), `units.UnitTypeSetAddTypeOrCategory` is
 called by the AI's profile load and by console commands, `map.AllocateBuckets` is the first step of the derived layers inside the map load (row 6),
-and `mission.AdvanceMission` is not called in a match:
+and `mission.AdvanceMission` is not called in a match. Three slots of features' own entry are not in that class: `LoadTntMap`
+calls them at the places row 6 gives (they are imports of the module), and the host answers each by running features' slot there,
+the module's when features has one. What those three do, and `players.InitPlayerResources`, which the engine runs:
 
 - `features.InitFeatureAnimPool(info)` makes the pool of 2048 feature animation spots and its pseudo-unit, as `specs/features.md`, the
   engine's slots, says, after the map's size is known and before the first feature type of the map's list loads.
@@ -339,13 +341,23 @@ counter as it stands. Then for each tick of the pass:
    (`specs/engine-core-transition.md`); then the scripted lines whose tick is this tick, as `specs/engine-core.md`, 4.3,
    says: all `spawn` lines, then all `order` lines, then all `console` lines, then the `input` lines with no frame part,
    each in file order, each delivered to the end of its effects before the tick's logic;
-3. the logic of the tick (`specs/engine-core.md`, 4.2, step 4; the phases and their order are `docs/schedule.md`, "The
-   tick"). Between the phases the sim events are handed to the presentation's handlers at the places the schedule gives; the
-   module's inboxes are delivered at the end of each phase and of the tail, in the order of the page's "Routes" prose;
-4. **the engine's write.** In the tail, after the particles and the players' blink step and before the expiry of the tail's
-   last effects, whether or not a presentation module is present, the core adds 30 to the `displayTimer` of the viewed player's record (`playerIndex`) when that field, as a signed 32-bit
+3. the logic of the tick (`specs/engine-core.md`, 4.2, step 4; the phases, their order and the deliveries between them are
+   `docs/schedule.md`, "The tick" and "Routes"). The sim events are handed to the presentation's handlers at the places
+   the schedule gives. The inboxes are delivered as the schedule states, one order stated once: every phase ends with a
+   delivery of every inbox (phase 0, when it runs, after the packets it applies); before the pass of phases 2 and 3 the
+   inbox of weapons alone is delivered, and before that of phases 6 and 7 the inbox of wind_meteors alone; no other inbox
+   is delivered there. A delivery hands the subscriber the event its route's row builds (`subscriber_kind` and `mapping` of
+   `data/routes.csv`, with the rules `docs/schedule.md`, "Routes", names), or the effect itself on a row that says
+   `as published`; an effect with two rows to one subscriber is delivered twice, each time as its row's event;
+4. **the engine's write.** In the tail, after the particles and the players' blink step and before the delivery of the
+   los_radar inbox that precedes `los_radar.ExpireEyeballs`, whether or not a presentation module is present, the core adds 30 to the `displayTimer` of the viewed player's record (`playerIndex`) when that field, as a signed 32-bit
    value, is less than the tick counter. At most one add is made in a tick (Q1);
-5. the tick's end: the effects published in the tail are delivered, and the sim events of the tick are drained;
+5. the tick's end: the tail's last step delivers every inbox, after `economy.UpdateResourceSharing` and the sending of the
+   queued packets, and no inbox holds an effect when it returns (the reference stops with an error if one does). The tail's delivery of the
+   economy inbox, `economy.UpdateResourceSharing`, the delivery of every inbox that follows it and the sending of the packets run
+   only when the game exchanges packets (network play) or in a test-mode run of a scenario with a remote slot
+   (`docs/scenario-format.md`, 3.4); an effect `economy.UpdateResourceSharing` publishes to players is delivered before the packets go.
+   Then the sim events of the tick are drained;
 6. **after the step:** the tick's `tick` row is written and, when the core fills the view, the `view` row; the roundtrip, the
    hidden-state checks and the seal check of `docs/module-abi.md`, sections 12 and 18.5, run; the UI log's records of the
    tick are written (4.10); then the end test of 4.5.
@@ -670,8 +682,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   the kind's name without its `PRESENTATION_COMMAND_` prefix, and the payload as lowercase hex, little endian, from the kind
   field. A unit field of a payload is 0 for none, else 3315584 + 280 x the unit's `id` in the view (`docs/commands.md`,
   "A unit ref written by a presentation module"). After the match is over nothing is recorded: the mission loads behind the end-of-mission screens publish no record here, and the
-  stored `commands/frontend-endmission.txt` has none (the sentence of `docs/commands.md`, section 2, about three `WIND_METEORS`
-  records at tick 31 does not hold for the stored file).
+  stored `commands/frontend-endmission.txt` holds the header line only (`docs/commands.md`, section 2).
 - **`setup.txt`.** As 4.7 says; a scenario with no `frontend 1` writes none.
 
 ### 4.11 The live loop
@@ -892,5 +903,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v208` and `reference-traces-v106`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v217` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.7, `sim_events` 1.0 and `host` 3.2.
