@@ -242,7 +242,7 @@ slots that write it: `InitPlayers` sets each player's clocks at the start of a m
 | 0 to 1 | the *countdown*, a signed 16-bit number; below 0 means not running |
 | 2 to 3 | unused, 0 |
 | 4 to 43 | the *update clock* of players 0 to 9, ten unsigned 32-bit ticks (player *p* at 4 + 4*p*) |
-| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; only `InitPlayers` writes it, and no slot of the module reads it |
+| 44 to 83 | the *win clock* of players 0 to 9, ten 32-bit ticks; of the module's slots only `InitPlayers` writes it and none reads it; the engine's `LoadPlayers` and `SavePlayers` restore and store it |
 
 **`Player`** (the array `Game.players`, 331 bytes apart from offset 7011; the record past the ten players is
 element 10 of `Game.players_1b63`, the 11-element array at the same offset): `rank` (byte), `energy`, `metal` (floats; written by `PLAYERS_SET_STORE`),
@@ -383,7 +383,7 @@ are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
 For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
 `type` is 0 is left as it is (no import, no write). After the tenth slot, whether or not any was set up, the last
-import is `ai.LoadProfiles()`. The module writes no other field of the player's record. The set-up of *p*, with
+import is `ai.LoadProfiles()`. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits), makes these imports in this order:
 
 1. When `econ` is null, `services.SimAlloc(52)`; its zero block becomes the player's `econ` (as a block offset). When
