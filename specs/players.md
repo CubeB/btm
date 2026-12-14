@@ -385,7 +385,7 @@ slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the
 scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
 reads taken when its step runs (`Game.width` and `Game.height` before step 3). The record of *p* that an import takes is its
-address in the shared memory (`g_game` plus 7011 plus 331·*p*), and the allocation that `SimAlloc` returns is a linear
+address in the shared memory (the value of `g_game` plus 7011 plus 331·*p*), and the allocation that `SimAlloc` returns is a linear
 address that `econ` and `explored` store as a block offset (ABI 7.1):
 
 1. When `econ` is null, `services.SimAlloc(52)`; the player's `econ` is the allocation it returns (zero-filled; as a block
@@ -838,9 +838,9 @@ a transfer with a NaN amount or store, or with `from` equal to `to`; and an `App
 players), a slot with `type` not 0 and `active` 0, an `econ` or an `explored` that is not null on entry, a map
 whose halves give a size of 0, and a `Game.ticks` that is not 0. The recordings do not judge the clocks
 (0 at tick 0, so no `w` line), `displayTimer`, `unused_100` and `unused_102` (outside the recorded write set), or the
-clearing of bit 0 of `flags` (0 on entry). The values this spec gives are the ones to write. A module that writes 0 to
-the fields of a `type` 0 slot cannot be told from one that leaves them: the recording has no `r` line for them, and
-its `w` lines give 0. The halving of an odd width or height and the rounding of the size are not shown either
+clearing of bit 0 of `flags` (0 on entry). The values this spec gives are the ones to write. A module that zeroes the figures, `kills`,
+`losses`, `commanderKills` and `commanderLosses` of a `type` 0 slot cannot be told from one that leaves them: the `w`
+lines give 0 after the call, and the block holds 0 there. The halving of an odd width or height and the rounding of the size are not shown either
 (224 by 102 gives 5712, a multiple of 8 already).
 
 ## 8. Kit version
