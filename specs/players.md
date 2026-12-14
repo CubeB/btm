@@ -379,8 +379,9 @@ The load slot (section 2). It takes no argument and returns nothing. It reads no
 `Init`, so the region exists, and the `Game.ticks` it reads is the match's first (0 in every recording). Its imports
 are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
 
-For each player slot *p* from 0 to 9, in order, whose `type` is not 0 (whatever its value: a player plays with 1 to 3, section 1), the slot is *set up* as below; a slot whose
-`type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). After the tenth
+For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
+`type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). Any other value of `type` sets the slot up (a
+player plays only with 1 to 3, section 3). After the tenth
 slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the mission's AI script and the weight
 scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
@@ -847,8 +848,8 @@ lines give 0 after the call, and the block holds 0 there. The halving of an odd 
 ## 8. Kit version
 
 Kit `interfaces-v209` and `reference-traces-v106`, with players at `interfaces/players.h` version 5.5, whose entry
-exports the load slot `InitPlayers` and lists the imports of other subsystems and `services.LoadAlloc` for it (section 2),
-`PLAYERS_SET_WATCHING` (kind 206) and provisional budgets. The load recording is `skirmish2` (`tests/replay/loads.json`),
+exports the load slot `InitPlayers`, lists the imports of other subsystems and `services.LoadAlloc` for it (section 2) and
+gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`tests/replay/loads.json`),
 and the other recordings of `tests/replay/players/` start after the load; `commander-respawn` is the recording of the
 respawn (section 7, example 10).
 
