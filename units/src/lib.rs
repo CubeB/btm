@@ -2,6 +2,8 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
+mod atof;
+mod load;
 mod math;
 mod sine;
 
@@ -540,7 +542,13 @@ unsafe fn align(u: u32) {
     if first < 0 {
         return;
     }
+    if first >= r32(m + 8) as i32 {
+        return;
+    }
     let f = r32(m + 40).wrapping_add((first as u32).wrapping_mul(32));
+    if (r32(f + 4) as i32) < 4 {
+        return;
+    }
     let idx = r32(f + 12);
     let verts = r32(m + 36);
     let width = r32(g + G_WIDTH);
