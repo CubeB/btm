@@ -295,7 +295,7 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
 - **K12, the inputs of a moved record.** `LoadUnitTypes` moves whole `UnitDef` records when it sorts, so the recording's
   `w` lines include `UnitDef.side` and `aiWeight` when a record's value changes by the sort (for example
   `w UnitDef#9.side "ARM"`; `maxThisUnit` has no such line in this recording). The reads of these three fields are in the recording from the repository's change of #1753
-  (an `r` line for each of the 279 records, section 8): a module that starts from the recording's `r` lines has them, and
+  (an `r` line for each of the 279 records, record 0 included with `""`, `""` and 0, section 8): a module that starts from the recording's `r` lines has them, and
   a field whose value after the sort is the start's value has no `w` line. The other fields the sort moves are written as
   the recording says; their start values are the call's `r` lines.
 - **K13, the engine frees what the module made.** `FreeMovementClasses` and `FreeUnitTypes` free the `name` of each
@@ -303,8 +303,11 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
 - **K14, the lookup of an order type.** `orders.MissionTypeFromName` (an import of the entry, recorded: a line `i orders.MissionTypeFromName "<text>" = <n>` for
   each type) and `files.FindFirst`, `FindNext` and `FindClose` (imports of the module that leave no line) are imports of this
-  spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them and the pin moves to the
-  first tag that carries it (section 8).
+  spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them (in the entry's `imports`;
+  `module_imports` is the replay schema's own list, which the manifest merges) and the pin moves to the first tag that
+  carries it (section 8); a kit exported from that change, untagged, already has them.
+- **K15, the size budget.** The entry's `size_budget` 41000 is the kit's figure. The load's readers (number parsing, the TDF
+  and FBI text, the 3DO tree) count against it; if the first module does not fit, raising it is the maintainer's.
 
 ## 3. State
 
@@ -943,7 +946,9 @@ module reads files through the files service with the imports of section 2 and n
 a line the gate compares: the gate answers a read of a name that one of the recording's `load` lines holds from that
 line's bytes, and a read of any other name from the game directory (`docs/replay-format.md`, "A module's own load"
 and "The imports of a load"). The recording's `f` lines name each file the 3.1c code touched, including files it
-looked for in a language directory and did not find: the module reads the plain directory only (section 6, Q9).
+looked for in a language directory and did not find: the module reads the plain directory only (section 6, Q9). The
+files are those of the game directory the gate is given (`--game-dir`): the gate needs it for a load recording, and a kit read
+without it holds none of the game's files, only the recording's `f` lines (size and hash).
 
 **Paths.** The module builds each path in its own memory and makes no call of `services.BuildDataPath`. A path is
 the directory, `\`, the name with the text from its last `.` on dropped (when it has a `.`), then `.` and the
@@ -990,8 +995,8 @@ type *u* from 1 to `unitDefCount` − 1 in order, the calls of "A type" (step 5)
 `services.SimAllocTagged("CANBUILD <unitname>", 60)` for each builder in order (step 6). The steps:
 
 **What the recording judges of the call.** Every field of every record from 0 to `unitDefCount` − 1 that the slot writes has
-a `w` line, record 0 included and a 0 included, except a field with an `r` line whose start value (the call's `r` lines give the start value of every field the load reads: 0 where "State" says the other fields
-are 0, and `side`, `aiWeight` and `maxThisUnit` of all the 279 records) is the value it ends with; a mask's
+a `w` line, record 0 included and a 0 included (an unwritten field of the zeroed block is 0, so a module that leaves a field at 0 satisfies a `w` line of 0, and one that writes it satisfies it too), except a field with an `r` line whose start value (the call's `r` lines give the start value of every field the load reads: 0 where "State" says the other fields
+are 0, and `side`, `aiWeight` and `maxThisUnit` of each of the 279 records) is the value it ends with; a mask's
 bits are judged only for the masks a type's fields point at, and a mask with no bit set has no line. The 52 other masks
 are judged by their `services.SimAllocTagged` calls alone. Fields that 3.1c prints unsigned in the recording are written
 unsigned (`corpse` and `buildangle` as 16-bit numbers). After each non-null `weapons.FindWeaponByName` the recording has one
@@ -1002,9 +1007,9 @@ does not write it. `MovementClass#N.name` is the address of the copy in the load
 **1. The movement classes.** The module reads `gamedata\moveinfo.TDF` (a file that does not exist or is empty stops the game: outside the contract). For *i* from 0 to 31: the section lookup of the name `CLASS<i>` (decimal,
 no leading zeros) at the root; when it is found, `MovementClass` *i* of `SimGlobals.g_movementClasses` gets `name` the
 address of a NUL-ended copy of *text*(`name`, 100) (default empty) in the load region, and **the class reading** on that
-section, on the class's existing fields (the recording restores each as 3.1c's constructor leaves it: `footprintX` 0,
+section, on the class's existing fields (the call's `r` lines give the start of each of the 32 classes, `r MovementClass#<i>.<field>`, the block's values as 3.1c's constructor leaves them, and a module reads them in the block: `footprintX` 0,
 `footprintZ` 0, `maxWaterDepth` 10000, `minWaterDepth` −10000, `maxSlope` 255, `badSlope` 255, `maxWaterSlope` 255,
-`badWaterSlope` 255, `name` 0). A class whose section is not found is not touched (its `name` stays 0).
+`badWaterSlope` 255, `name` 0; a field whose value after the call is its start value has no `w` line, which is why `MovementClass#0` has no `maxWaterSlope` line). A class whose section is not found is not touched (its `name` stays 0).
 
 **The class reading(*r*)**, on a record *r* of the file and a class *c*, in this order (each int kept to the field's
 width: `footprintX`, `footprintZ`, `maxWaterDepth` and `minWaterDepth` signed 16-bit, the others unsigned 8-bit):
@@ -1071,7 +1076,7 @@ game: outside the contract). The list of a builder holds at most 30 ids (a build
   is appended to the temporary list when it is not 0 (a name that is no type, or the type `None`, adds nothing; the
   field numbering must have no gap); `count` becomes the number of ids appended;
 - `services.SimAllocTagged("CANBUILD <unitname>", 60)` gives `ids`; its first `count` 16-bit entries are the list's.
-  The rest of the 60 bytes is not judged (the module may leave it 0). A type with `canbuild` and no `CANBUILD` section has `count` 0 and
+  The rest of the 60 bytes is not judged (the module may leave it 0). A type with `canbuild` and no child section of `CANBUILD` named like it has `count` 0 and
   still gets `ids`.
 
 Last, `Game.loadPctUnits` becomes 100 and `Game.unitDefEnumDirty` 1. The call returns nothing.
@@ -1301,7 +1306,7 @@ maxUnitsSetting × 20)` (`Game.list_1435f`) and `services.SimAllocTagged("HOT RA
 - for each record *n* from 0 to `poolCount` − 1: `id` is *n* and `def` is `Game.defs` (the block offset of type 0);
 - record 0 has `playerIndex` 255 and `player` 0;
 - the 10 players (`Game.players`) are put in an order by a **sort** that calls `mission.GetGameType()` once for each comparison it
-  makes: the comparison of players *p* and *q* is "*p* before *q*" when `GetGameType()` is 3 and `p.id` < `q.id` (unsigned), else
+  makes (the sort orders a list of the ten players, the `Player` records themselves do not move; in a comparison *p* is the element being placed and *q* the one it is compared with): the comparison of players *p* and *q* is "*p* before *q*" when `GetGameType()` is 3 and `p.id` < `q.id` (both as unsigned numbers), else
   when `GetGameType()` is not 3 and *p*'s record is below *q*'s in the block. The sort is an insertion sort: for each element *e* from the second on, in order: when
   *e* is not before the first, *e* is moved down past each element that *e* is before, the comparisons made from the element
   just below *e* downwards until one is false; otherwise (*e* is before the first) the elements below *e* are moved up one place
@@ -1403,7 +1408,8 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
 - **Q9**: the load reads each file from its plain directory (`units`, `objects3d`, `scripts`, `guis`, `gamedata`,
   `download`). 3.1c first looks in the directory of the player's preferred language (`units-english`) and reads the
   language's variants of `name` and `description` (`frenchname`), which no import gives a module; a language directory and
-  the language keys are outside the contract (the recording's `f` lines for the language directories show size 0).
+  the language keys are outside the contract (the recording's `f` lines for the language directories, `units-english\...`, and
+  for the listing `download-english\*.TDF`, show size 0).
 - **Q10**: `buildMenuPageCount` is the number of consecutive gui files `<base>1.GUI`, `<base>2.GUI`, … plus 1, so a type
   with `<base>1.GUI` and `<base>2.GUI` has 3 and one with only `<base>1.GUI` has 2; with none it is 1 when `<base>0.GUI`
   exists and 0 when not. The download menus then raise it to the highest `page` of an entry that names the type.
@@ -1496,7 +1502,7 @@ lines, or the last value an earlier line gave).
    The network step is made only in a network game, which no recording holds.
 
 9. **A type's load.** `tests/replay/units/orders-guard-reclaim.txt`, `LoadUnitTypes`, `UnitDef#1` (`ARMAAP`, after the
-   sort), from `units\armaap.fbi`: `SoundCategory=AIRPLANT`, `ExplodeAs=LARGE_BUILDINGEX`, `Category=ARM PLANT CTRL_F LEVEL2
+   sort), from `units\ARMAAP.FBI` (the name keeps its case, section 4, "Paths"): `SoundCategory=AIRPLANT`, `ExplodeAs=LARGE_BUILDINGEX`, `Category=ARM PLANT CTRL_F LEVEL2
    NOWEAPON NOTAIR NOTSUB ` (the blank before the `;` is not part of the text read: no extra word, *k* is 7 and `NOTSUB` has 6 bytes), `YardMap=ooooooo ooooooo occccco occccco occccco occccco;`,
    `Corpse=armaap_dead`, `BMcode` 0 (so `mobile` 0), `FootprintX` 7 and `FootprintZ` 6. The type's imports: `orders.MissionTypeFromName
    ""` (the field is absent), `services.SimAllocTagged("CATEGORY MASK", 64)` for each category text not met before,
@@ -1539,7 +1545,7 @@ PLAYER_TOOK_LEAD; the last unit of a player; a death with cargo or a carrier; Ki
 that grows, and a refill that admits a unit; Build with a negative amount and a refused request; a refused
 Repair; the activation bits 2 and 3 and the loss of bit 1 (Bits); Occupy's states 1, 2 and 3; SCRIPT_VALUE with
 `which` 1, 19 or 20; KILL with `selfDestruct` 1; NOTIFY_REFS with references; `CanLoad` and `CanReclaim`
-answering 0, and `CanLoad` with cargo; `LoadUnitTypes` for a type with no FBI file or no `UNITINFO` record (every type of the recording has both), a Category text of one word, a `download` file listed under another order, and a refusal of any of the five load slots (the game's data holds no refusal). Some writes are in no `w` line, so a replay does not compare them:
+answering 0, and `CanLoad` with cargo; `LoadUnitTypes` for a type whose `flags1` lacks 0x00800000 (dropped), a `soundcategory` that is absent or a number, a `<base>0.GUI` that exists (every probe of the recording has size 0, so `gui` is 0 for all 278 types), a `sidedata.TDF` with no root `CANBUILD` section, or a name that is no type (a builder with no child section named like it is covered: eight of the 53 builders) `GetMovementLimits` with a `capacity` below 15, and `LoadDownloadMenus` with `FindFirst` returning −1; `AllocateUnitMemory` with game type 3 (the sort of the players; the recording has game type 2); the unit record fields no `w` line judges (`Game.types`, `Game.units`, `Game.list_1435f`, `Game.hotRadar`, `Game.buildLists`, the entries of a list: `typeId`, `page`, `slot` and `name`); `LoadUnitTypes` for a type with no FBI file or no `UNITINFO` record (every type of the recording has both), a Category text of one word, a `download` file listed under another order, and a refusal of any of the five load slots (the game's data holds no refusal). Some writes are in no `w` line, so a replay does not compare them:
 Create's `heading`, `bank` and `pitch`, `UnitRefInit`'s `value`, and a death's reset of its references (for
 example `Order#N.link.owner`).
 
@@ -1570,4 +1576,4 @@ starts and the host copies them into the region; ABI 18.4 and 18.7 say a module 
 itself, in 3.1c's layout. This spec follows 18.4 and 18.7: units owns the unit types' models and makes them as "Making a
 model" says.
 
-The kit gaps of section 2 (K10 to K14) are the maintainer's to route.
+The kit gaps of section 2 (K10 to K15) are the maintainer's to route.
