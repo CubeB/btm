@@ -6,6 +6,7 @@ use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 pub static mut g_game: u32 = 0;
 #[no_mangle]
 pub static mut g_simGlobals: u32 = 0;
+// Exported for the manifest; nothing reads it.
 #[no_mangle]
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
@@ -35,10 +36,6 @@ pub fn r16(a: u32) -> u32 {
 #[inline(always)]
 pub fn ri16(a: u32) -> i32 {
     unsafe { read_unaligned(a as *const i16) as i32 }
-}
-#[inline(always)]
-pub fn ri8(a: u32) -> i32 {
-    unsafe { read_unaligned(a as *const i8) as i32 }
 }
 #[inline(always)]
 pub fn r32(a: u32) -> u32 {
@@ -114,6 +111,7 @@ pub const DEF_SIZE: u32 = 585;
 // ---- SimGlobals ----
 pub const S_ORDER_TABLE_FIRST: u32 = 656;
 pub const S_ORDER_TABLE_LAST: u32 = 660;
+pub const S_ORDER_TABLE_END: u32 = 664;
 pub const ENTRY_SIZE: u32 = 25;
 pub const E_FLAGS: u32 = 17;
 pub const E_NAME: u32 = 21;

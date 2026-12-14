@@ -135,7 +135,9 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   The four calls into other subsystems (`features.InitFeatureAnimPool`, `map.AllocateBuckets`, `features.PlaceMissionFeatures`
   and `features.StampFeatureMetal`) are `i` lines of the recording and imports of the entry (`docs/module-abi.md` 18.3): the
   host answers each by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4
-  states where `LoadTntMap` calls each. `features.InitFeatureAnimPool` takes one record argument (`linear`) and gives no result.
+  states where `LoadTntMap` calls each. The three of features are load slots of features' own entry (`interfaces/features.h` 5.2),
+  whose load recording judges what they write; `map.AllocateBuckets` stays in map's `engine`. `features.InitFeatureAnimPool`
+  takes one record argument (`linear`) and gives no result, as the kit's entry says.
 - What each import gives, as the kit's headers say: `map.UnitsInRange`, given a position, a range, a skip, `ids` and a capacity,
   writes to `ids` (unsigned 16-bit unit slot numbers) up to `capacity` of the units within `range` of `pos`,
   after skipping the first `skip`, and returns how many it wrote (`interfaces/map.h`). `map.GetGroundHeight(pos)`
@@ -148,7 +150,9 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   such allocation and makes no line of the recording for a null address. `services.GetGafFrame(table, i)` returns
   frame `i` of a frame table, or null outside it. `mission.GetMissionParams(out)` writes the 31 words of
   `MissionParams` (`interfaces/mission.h`) to `out`. `mission.GetNameSlot(i)` returns the address of the name of
-  the mission's file number `i` (0 the campaign file, 1 the terrain file, 2 the briefing), a NUL-terminated text.
+  the mission's file number `i` (0 the campaign file, 1 the terrain file, 2 the briefing), a NUL-terminated text, as an
+  address in the module's memory; the text is valid until the slot that called the import returns, so the module reads it in
+  place during the slot and copies what it keeps (`docs/module-abi.md` 9.2, "An import's text result").
   `features.LoadFeatureType(name)` loads the feature type of the name and returns its number (`interfaces/features.h`).
   `files.LengthByName(name)` returns the size of the named file, or 0, and `files.ReadAt` takes the name, the buffer, *pos* and *size* in that order and reads *size* bytes from byte
   *pos* of the named file into *buffer* and returns *buffer*, or 0 (`interfaces/files.h`).
@@ -1169,9 +1173,11 @@ of `ExpireEyeballs`, whose moved eyes the recordings never compare (only the nex
 
 ## 8. Kit version
 
-Kit `interfaces-v209` and `reference-traces-v106`: the tag that carries the load slots of the los_radar entry (`LoadTntMap`
+Kit `interfaces-v211` and `reference-traces-v107`: the tag that carries the load slots of the los_radar entry (`LoadTntMap`
 and `InitRadar`), their imports (the four calls into other subsystems, with no `TdfFile`, `TdfRecord` or path-building
 service and no `g_extTdf`), its `publishes` 32 and 68 with their routes, and the manifest entry that the module's own load needs.
+At this tag the three calls into features are recorded load slots of features' own entry, and the replay answers
+`mission.GetNameSlot` with the recorded text in the module's memory (section 2).
 Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 (`tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
 the game's own data, not in the kit: the recording names each in a file line with its size and hash, and the replay

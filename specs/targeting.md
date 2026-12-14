@@ -56,7 +56,7 @@ the entry:
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI section 8.2), the four data words every
   module exports. The module uses `g_game` and `g_blockBase`.
 - `majors`: the majors the module is built against (ABI 10.1, the values of the manifest's `majors`):
-  `targeting` 4, and for its import groups `map` 9, `scripts` 3, `weapons` 4, `los_radar` 5, `services` 4.
+  `targeting` 4, and for its import groups `map` 9, `scripts` 4, `weapons` 4, `los_radar` 5, `services` 4.
 - `publishes`: `{"112": 12}` (ABI section 4.2): the one kind the module publishes through `services.Emit`,
   CLEARED (`TARGETING_EFFECT_CLEARED`, 112), with its payload size, 12 bytes, the size of
   `TargetingEventHeader` in `interfaces/targeting.h` (an `int`, an `unsigned int` and an `int`). The route

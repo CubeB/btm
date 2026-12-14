@@ -112,3 +112,6 @@ Applied by hand from `findings-fmt.txt` (18 hunks, 8 files) and `findings-clippy
   Layout only; no behaviour changed. The 1.87 `cargo test` result below was re-run after it.
 - **Own run**: as in round 1 (L-Q1), 1.87.0 rejects `as_chunks` (committed tree, before and after this round). On a scratch copy outside the repository with only those three calls replaced by `chunks_exact`: `cargo test --locked --workspace` 181 passed, 0 failed; `cargo check --locked --target wasm32-unknown-unknown -p btm-files --no-default-features` passes. I could not run 1.99.1's rustfmt or clippy.
 - **Vectors**: fixtures rebuilt (`check`: every file matches), loader built from the scratch copy, all nine groups equal (mounting 7, lookup 6, listing 8, reading 13, malformed 6, formats 3, cob 3, gaf 3, 3do 3; 0 differ).
+
+## scripts 4.0 and units
+See `scripts/IMPLEMENTATION-NOTES.md` (scripts) and `units/IMPLEMENTATION-NOTES.md` (the units change, not gated).
