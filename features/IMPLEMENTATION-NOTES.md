@@ -125,3 +125,8 @@ Merged `spec-load-features` (only the F-Q1 answer: `Feature.anims` is a `LoadAll
 does so; no code change. `build.sh`: exit 0, last line `metered target/raw.wasm: 26757 -> 27802 bytes`.
 Verdicts: req1, req2, req3 (same 27,802-byte module): no verdict on the module, each answered `host-runtime` ("wine or the wasmtime runtime did not start",
 a fault of the host). Whether `mission-build-unit` is now `equal` is therefore unknown; it needs a submission that reaches the replayer.
+
+## Eleventh session
+Rebuilt: `build.sh` exit 0, last line `metered target/raw.wasm: 26757 -> 27802 bytes` (module unchanged). Submitted three times (req1-req3, same module):
+each answered `host-runtime` ("wine or the wasmtime runtime did not start"), so the host's replayer is still not starting. Whether
+`mission-build-unit` is `equal` is still unknown; no hand-over bundle made, as the last verdict is not `equal`.
