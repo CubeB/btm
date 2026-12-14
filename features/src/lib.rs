@@ -978,7 +978,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             1
         }
-        _ => 0,
+        _ => unreachable!(),
     }
 }
 

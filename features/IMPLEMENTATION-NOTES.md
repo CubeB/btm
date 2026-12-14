@@ -159,7 +159,7 @@ Findings of the review and what was done:
    list's own cost (`count_t` per archive position) is dictated by the host listing and is unchanged; I have no local count of the whole load's fuel
    against the budget beyond the review's synthetic 74%, which this lowers.
 4. The file array doubles when full (no 4096 cap).
-5. Dead code removed: the unreachable `_ => 0` arm of `Apply` (the last arm now serves kind 36), the `Option` key of the walk, `blen`, the `Place`
+5. Dead code removed: the `Option` key of the walk, `blen`, the `Place`
    wrapper. The table-keeping read of `KEEP` moved from the per-tick `FeatureTypeCount` to `FreeFeatureFileList`.
 6. `walk_dir` skips an entry whose path would pass 253 bytes (ABI 17: 255 with the `\*`).
 7. Notes brought up to date (slot count, size, open questions); the F-Q2 heading is marked answered in `SPEC-QUESTIONS.md`.
@@ -170,11 +170,18 @@ Findings and what was done:
 2. `FreeFeatureFileList` no longer branches on `KEEP`: the volatile read is discarded, so the table import stays and the five statics are always reset.
 3. `walk_dir`: files now pass up to 255 bytes of path; only a directory needs 253 (the `\*` of `FindFirst`).
 4. `add_file` still doubles the array (the spec has no limit; a full region is the host's fatal error). Kept; a fixed step would walk the list more often for no spec gain.
-5. `load_gaf` asks for 40 bytes per sequence record (the name's end), not 46; the frame table is range-checked right after.
+5. (superseded in the sixteenth session) `load_gaf` asked for 40 bytes per sequence record.
 6. `NK = KEYS.len() + KEYS2.len()`, `MAXKEY` names the longest key, `key_slot` returns `Option`, so an unknown key gives `None` and cannot index out of range.
 7. Malformed or shared 3DO nodes end in `FatalError`: allowed by Q19; kept.
-8. `Apply`: `36 =>` restored and `_ => 0` (unknown kind, spec ~614).
+8. `Apply`: `36 =>` restored; the final arm is `unreachable!()` (the first `match` already gives 0 for kinds outside 32..=36, spec ~614).
 9. The blank line is gone. `Place` stays the one function, exported and called by `Apply` (kind 32); no wrapper, no behaviour change.
 Not measured by anyone: the fuel of a whole load against the budget (the spec has the game judge it).
+`build.sh`: exit status 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.
+Verdict: req1 (32,461 bytes) `equal` on all six recordings.
+
+## Sixteenth session: the third code review
+1. (risk) `load_gaf` asks for 46 bytes per sequence record again, so the duration word at byte 44 is always inside the file (spec ~869, ~885); supersedes fifteenth-session item 5.
+2. (nit) The final arm of `Apply`'s second `match` is `unreachable!()`; the notes' citation of spec ~614 now points at the first `match`.
+3. (nit) Fourteenth-session item 5 corrected.
 `build.sh`: exit status 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.
 Verdict: req1 (32,461 bytes) `equal` on all six recordings.

@@ -803,7 +803,7 @@ fn load_gaf(path: u32) -> u32 {
     let mut k = 0;
     while k < c {
         let a = base + 12 + 4 * k as u32;
-        if !fix(a, base, 40, size) {
+        if !fix(a, base, 46, size) {
             return 0;
         }
         let seq = r32(a) as u32;
