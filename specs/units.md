@@ -81,7 +81,7 @@ and 9.1):
   `LoadUnits` and `LoadUnit` ("saved game"), `SaveUnits` ("a query of a saved game, outside the tick"),
   `FindMissionUnit` ("only units itself calls it, through the seam, while it places the units of a mission at the
   mission's load, which no recording holds") and `WriteState` ("a dump query, called from the harness only").
-- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads `g_game` (the `Game`
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2; `g_extTdf` is exported and the module does not read it). The module reads `g_game` (the `Game`
   record), `g_simGlobals` (the `SimGlobals` record, for `g_factoryIndex`) and `g_blockBase` (to turn a block
   offset into an address and back). The module reads `g_simGlobals` also for `g_movementClasses`, which the load
   writes (section 3).
@@ -291,7 +291,7 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   maintainer decides whether the table is published (a block table), or the two slots move to the module.
 - **K11, the texture words of a model.** The binding of textures to the faces of a model is not the module's (the maintainer's decision, 2026-12-13): the
   faces of a model keep the file's words, and the picture words that ABI 7.1 and 18.5 describe are the host's and
-  presentation's. The recording's `bind` lines are the replayer's.
+  presentation's. The recording's `bind` lines are the replayer's. Weapons' debris reads words 0 (fill colour), 16, 20 and 24 (the picture, kind and sequence; the one at 24 is `DebrisFace.texTeamSrc`) and 28 (flags) of a model's faces, and with the file's words left in place what it reads there, flags included, is not judged by any units recording.
 - **K12, the inputs of a moved record.** `LoadUnitTypes` moves whole `UnitDef` records when it sorts, so the recording's
   `w` lines include `UnitDef.side` and `aiWeight` when a record's value changes by the sort (for example
   `w UnitDef#9.side "ARM"`; `maxThisUnit` has no such line in this recording). The reads of these three fields are in the recording from the repository's change of #1753
@@ -460,7 +460,7 @@ The bits of the type's words that the module reads:
 ### Between ticks
 
 Everything is in the block: the unit table, the players' counters, the factory index and its vectors, the
-references. The module keeps nothing in its window between calls of the tick slots; what the load keeps (the table of category names, section 4) is written during the load alone, before the statics are hashed (ABI 12), in its statics or in `LoadAlloc` memory, and read by the load's own slots (`LoadUnitTypes`). `rng.seed`, the state of
+references. The module keeps nothing in its window between calls of the tick slots; what the load keeps (the table of category names, section 4) is written during the load alone, before the statics are hashed (ABI 12), in its statics, and read by the load's own slots (`LoadUnitTypes`). `rng.seed`, the state of
 `services.RandomInt`, is the engine's.
 
 ## 4. Behaviour
@@ -965,7 +965,7 @@ next `*/`) are read as blanks wherever they stand; a blank is a space, a tab, a 
 section is `[`, its name, `]`, then `{`, its fields and sections, and `}`; a section's name is the text between `[` and
 the next `]` without its leading and trailing blanks. A field is a key, `=`, a value and `;`: the key is the text up to
 the first `=` and the value the text after it up to the next `;`, each without its leading and trailing blanks (a value
-may hold `=`, brackets and inner blanks, and may be empty). **A lookup of a field name, without regard to case, finds the last field of that name in the file.** A *section lookup* by name finds the first child section, in
+may hold `=`, brackets and inner blanks, and may be empty). **A lookup of a field name, without regard to case, finds the last field of that name in the section the lookup is made in** (the fields of nested sections are not seen). A *section lookup* by name finds the first child section, in
 the file's order, whose name equals the name without regard to case. Text that does not follow this is a fatal error
 in the game and outside the contract. In this section:
 
@@ -973,14 +973,14 @@ in the game and outside the contract. In this section:
   when the field exists; when it does not, the result is the default text and "not found". A field with an empty
   value is found.
 - *int*(*k*, *d*) is the C `atoi` reading (`runtime/vectors/README.md`, "Bytes above 127") of the value of *k* (*d* when the field is absent), *dbl*(*k*, *d*) its
-  `atof` reading as `docs/files-gate.md` gives it, and *fixed*(*k*, *d*) its 16.16 reading (the `atof` value times
+  `atof` reading (`runtime/vectors/README.md`, "Text to a number"), and *fixed*(*k*, *d*) its 16.16 reading (the `atof` value times
   65536, converted as the kit runtime's `ftol`, the low 32 bits of the 64-bit truncation toward zero; *d* when
   absent). A narrow target keeps the low bits of the integer (a signed 8-bit field is the low 8 bits as signed, and
   so on: section 5).
 - *float*(*x*) rounds a double or an integer to the nearest 32-bit float, ties to even.
 
-**Imports and their order.** The only calls of other subsystems are these. They keep the order in which a slot's text
-below makes them, and the recording carries each as written here, except the calls of `files` (`LengthByName`, `ReadAt`, `FindFirst`, `FindNext`, `FindClose`), which leave no line in a load (`docs/replay-format.md`, "The imports of a load").
+**Imports and their order.** The only calls of other subsystems are those each slot's text below names. They keep the order in which that text
+makes them, and the recording carries each as the slot's text writes it, except the calls of `files` (`LengthByName`, `ReadAt`, `FindFirst`, `FindNext`, `FindClose`), which leave no line in a load (`docs/replay-format.md`, "The imports of a load").
 
 ### `InitUnitCategories()`
 
@@ -1027,7 +1027,7 @@ values above (`name` aside) and *r* is the type's FBI record. Example (section 7
 
 **2. Filter, sort and number.** The types are `Game.defs[1]` to `Game.defs[unitDefCount − 1]`. A type whose `flags1` lacks
 0x00800000 is dropped: the later types move down to close the gap, in order, `unitDefCount` falls by one for each, and
-each moves whole (all 585 bytes of its record). The recording keeps all 278 types of the game. The remaining types are
+each moves whole (all 585 bytes of its record). The recording keeps all 278 types of the game. The vacated records at the end of the table are not cleared (their old contents stay; no type is dropped in the recording). The remaining types are
 sorted into ascending order of `unitname` compared with `_strcmpi` (case-insensitive, the kit runtime's `strcmpi`), each
 record moving whole, and **a type's `id` becomes its new index** (type *k* of the table has `id` *k*, and record 0 keeps 0).
 The order of two types whose names compare equal is outside the contract (the game's data has none). Then
@@ -1134,13 +1134,14 @@ the plain key only (section 6, Q9). Then, in this order:
 - **The self-destruct countdown**: `selfdestructcountdown` (bits 20 to 22 of `flags2`) takes the low 3 bits of
   *int*(`selfdestructcountdown`, 5), 5 when the field is absent.
 - **The categories.** *text*(`category`, 100) (default empty) is split into words at blanks (any run of space, tab,
-  carriage return and line feed; a word has at most 255 bytes); for each word in order, and then for the word `ALL`,
+  carriage return and line feed; a word has at most 99 bytes, the text being read into 100); for each word in order, and then for the word `ALL`,
   bit (*id* & 31) of word (*id* >> 5) of the word's category mask is set, *id* the type's `id` (below, "The category
   names"). **A text of two or more words can have extra words.** Let *k* be the number of bytes from the start of the
   second to last word to the start of the last word (the second to last word's length and the blanks after it). When the point *k* bytes after the start of the last word is
   before the end of the text (it is inside the last word, which has no blank), the text from that point to the end is read as
-  one more word, after the last word and before `ALL`; and the same step is taken again from the start of that rest, until the
-  point reaches or passes the end of the text. A text of one word is outside the contract (the game's data has none). 3.1c
+  one more word, after the last word and before `ALL`; and the same step is taken again from the start of that rest with the same *k* (it is not recomputed from the extra word), until
+  the point reaches or passes the end of the text (a rest read at or past byte 100 of the text buffer is outside the contract); a last word of 17 bytes after a word of 6 bytes and one blank (*k* = 7)
+  would give the rests from its byte 7 and from its byte 14 (derived from the rule; the recording has only `E`). A text of one word is outside the contract (the game's data has none). 3.1c
   does this (the game's data has it for `ARMVADER` and `CORROACH`, whose last word `KAMIKAZE` is 8 bytes long and follows a
   6-byte word and one blank, so *k* is 7 and the rest is `E`: a category `E`, with its own mask, made at `ARMVADER`, the first
   type to read it).
@@ -1231,18 +1232,18 @@ Bits 22 and 23 of `flags1` and bit 16 of `flags2` stay as they were; bit 16 of `
 31 (`gui`) by the gui files; bit 23 is the "kept" mark that step 2 reads and the load leaves set.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
-mask, compared without regard to case (the first spelling met is the table's). The **category mask of a text** is the mask
+mask, compared without regard to case. The **category mask of a text** is the mask
 the table holds for it; when it holds none, `services.SimAllocTagged("CATEGORY MASK", 64)` gives a new mask (64 zero bytes, all
 types absent) which the table then holds for the text, and the new mask is the result. The masks are made in the order of
 first use: for each type, its four category fields in the order of the table above (a field that is absent uses the text
 `none`, so the mask of `none` is the first mask made), then its category words in the order they come (and the extra words a text can have, section 4, "The categories"), then `ALL`. A
 type's mask fields hold the block offset of the mask. The masks are the only state of the table that anyone judges, by
 which fields share one and by the bits each holds at the end of the call (a mask holds the ids of the types whose
-`category` words, or `ALL`, name it). The table itself is the module's (section 8, K10): it holds as many texts as the unit files name (57 in the recording, each at
-most 255 bytes), and where the module keeps it is its own (section 3, "Between ticks").
+`category` words, or `ALL`, name it). The table itself is the module's (section 8, K10): it holds at least 64 texts of at most 99 bytes each (the unit files name 57; a module may hold more), in
+the module's statics (written during the load alone, ABI 12).
 
 **Making a model.** The file read whole is the model's data, a tree of nodes (`docs/files-gate.md`, "COB, GAF and 3DO", gives
-the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*, the node at offset 0 is the model, and:
+the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*, the node at offset 0 is the model (a node's `vertexCount` is its word at byte 4, `faceCount` at byte 8 and `firstFace` at byte 12), and:
 
 1. **Relocation**, for each node, its siblings and its children, each node's work done in this order: the word at byte 28 (`name`)
    and the word at byte 32 (`active`) each become *b* plus the word when not 0; the word at byte 36 (`vertices`) and the word at
@@ -1308,7 +1309,7 @@ maxUnitsSetting × 20)` (`Game.list_1435f`) and `services.SimAllocTagged("HOT RA
 - record 0 has `playerIndex` 255 and `player` 0;
 - the 10 players (`Game.players`) are put in an order by a **sort** that calls `mission.GetGameType()` once for each comparison it
   makes (the sort orders a list of the ten players, the `Player` records themselves do not move; in a comparison *p* is the element being placed and *q* the one it is compared with): the comparison of players *p* and *q* is "*p* before *q*" when `GetGameType()` is 3 and `p.id` < `q.id` (both as unsigned numbers), else
-  when `GetGameType()` is not 3 and *p*'s record is below *q*'s in the block. The sort is an insertion sort of a list *L*[0] to *L*[9] that starts as the players in the block's order: for *i* from 1 to 9 in
+  when `GetGameType()` is not 3 and *p*'s record is below *q*'s in the block. The calls are what the replay compares, and the final order gives the slices; they are those of an insertion sort of a list *L*[0] to *L*[9] that starts as the players in the block's order: for *i* from 1 to 9 in
   order, with *e* = *L*[*i*]: first *before*(*e*, *L*[0]) is asked (one call); when it holds, *L*[0] to *L*[*i* − 1] move up to *L*[1] to *L*[*i*]
   and *e* becomes *L*[0]; when it does not, *j* starts at *i* and, while *before*(*e*, *L*[*j* − 1]) holds (one call each, the call against *L*[0] included), *L*[*j*] becomes *L*[*j* − 1] and *j* falls by 1, and
   at the first call that does not hold *e* becomes *L*[*j*]. With game type 2 the order is the players' own, nothing holds, and
@@ -1379,8 +1380,8 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
   made even when the old storage is 0, the first growth); *first*,
   *last* and *end* then point into the new storage.
 - **Cell(p, f)**, Place and Wreck's indices: as section 4 states them.
-- **The load's readings.** *int* is the C `atoi` (MSVC 5's, which wraps on overflow), *dbl* the `atof` of
-  `docs/files-gate.md` ("The TDF reading": its `double` column is the value to match, whatever the digits' correct rounding),
+- **The load's readings.** *int* is the C `atoi` (MSVC 5's, which wraps on overflow), *dbl* the C runtime's `atof` (`runtime/vectors/README.md`, "Text to a number", the `double_text` vectors; the value to match is that
+  scanner's, whatever the digits' correct rounding; `docs/files-gate.md`, "The TDF reading" has fixture values),
   and *fixed* the `atof` double times 65536.0 converted by the kit runtime's `ftol`. *float* of an integer or of a double rounds to nearest, ties to even.
   A narrow field keeps the low bits of the value (section 4, "The load slots"); the 8-bit and 16-bit fields `draft`,
   `capacity`, `makesMetal`, `mobile` take the value's low byte or word, the signed ones (`transportcapacity`, `turnrate`,
@@ -1571,7 +1572,7 @@ entry's number plus 1 and 0 for none; a pointer to load data is a linear address
 offset; the `find` record tells an entry of an archive (last write time 0) from one on the disk, which the download files
 do not need (the load reads a download file wherever the files service finds it); the load takes the branch of no saved
 game (the maintainer's decision of 2026-12-13: `Game.pendingSaveStore` is outside the contract); and the sound
-categories are read by the module from `gamedata\sound.tdf` (the same decision: `Game.entries_37e13` is not an input).
+categories are read by the module from `gamedata\sound.TDF` (the same decision: `Game.entries_37e13` is not an input).
 
 **Where the ABI sections differ.** ABI 7.1 says the engine loads or makes a frame table or a model before the match
 starts and the host copies them into the region; ABI 18.4 and 18.7 say a module that loads its own data makes them
