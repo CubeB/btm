@@ -108,3 +108,7 @@ recordings are `equal`; calls 0 to 2, `LoadFeatureFileList`, `NopAfterFeatureEnu
 (section 4, 2 and 7) says it does. If it does not, the module cannot make the field read equal, and no field after it in the call is visible in a verdict (nor the calls 4
 to 480 of the recording: `LoadFeatureType`, `PlaceMissionFeatures`, `StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks`). The module is written from the
 spec for all of them and tested only against a made-up game directory (`features/tools/loadtest.js`).
+
+**Answered (tenth session):** the kit `interfaces-v215` has a replayer that binds a module's own GAF copy: `Feature.anims` must be an address inside a `LoadAlloc`
+allocation of the module, and 0 for a type whose `anims` the recording leaves null (`docs/replay-format.md`, "A pointer into a table a module built"; spec section 4
+and 7 now say so). The module already stores a `LoadAlloc` address (and 0 for a `REUSE` type); resubmitted at v215.
