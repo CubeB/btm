@@ -22,12 +22,13 @@ What it reads and builds belongs to features alone, and the other modules reach 
 
 ### Slots (`interfaces/features.h`, version 5.2)
 
-The module exports twenty slots, nine of which are load slots (`docs/module-abi.md`, section 18.1: the engine calls
-each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick). The engine keeps three
+The module exports twenty slots, nine of which are load slots (`docs/module-abi.md`, section 18.1: the host calls
+each, in the order of `docs/schedule.md`, "The load", while a match loads, never in a tick; the three that
+`los_radar.LoadTntMap` imports are called at the places of its calls). The engine keeps three
 slots (`engine` of the manifest entry, `docs/module-abi.md`, section 6): it runs its own implementation of them and
 the module does not export them.
 
-| Slot | When the engine calls it |
+| Slot | When it is called |
 | --- | --- |
 | `UpdateFeatures` | the features phase (phase 5), once a tick; see `UpdateFeatures` in section 4 |
 | `LoadFeatureFileList` | match load, step 1: the feature definition files, kept until `FreeFeatureFileList` (module, load) |
@@ -54,14 +55,15 @@ the module does not export them.
 
 `docs/schedule.md`, "Routes", and `data/routes.csv` give the routes: units' PLACE, orders' RECLAIM and REMOVE and
 weapons' DAMAGE reach `Apply` at once (synchronous); the engine's PLACE, REMOVE and REMOVE_ALL (the map loader and the
-console) are queued, and are published only outside the tick, where every route delivers at once. The engine
-delivers features' inbox before the type loop, before the scan and before each spot (`docs/schedule.md`, the passes
-`features` and `features.anim`).
+console) and los_radar's PLACE (the features of the map, published from its load) are queued, and are published only outside the tick, where every route delivers at once. The engine
+delivers features' inbox before the type loop, before the scan and before each spot (`interfaces/features.h`, the comment
+of the interface).
 
 **The three load slots that `los_radar.LoadTntMap` calls.** `InitFeatureAnimPool`, `PlaceMissionFeatures` and
-`StampFeatureMetal` are the module's: `los_radar.LoadTntMap` (step 6) imports each as `features.<slot>`, and the host
-answers the import by running the slot of the features module, at the place in the load where the call stands
-(`docs/module-abi.md`, section 18.3). The order of these calls among `LoadTntMap`'s other calls is los_radar's and is judged
+`StampFeatureMetal` are slots of features' own entry (the entry exports them, and a slot is the module's when the module
+exports it, `docs/module-abi.md`, section 18.1, so none of them is the engine's): `los_radar.LoadTntMap` (step 6) imports
+each as `features.<slot>`, and the host answers the import by running the slot of the features module, at the place in the
+load where the call stands (`docs/module-abi.md`, section 18.3). The order of these calls among `LoadTntMap`'s other calls is los_radar's and is judged
 as its imports; what each does to the block, and the imports it makes, are features' and are judged in features' load
 recording.
 
@@ -630,7 +632,7 @@ The PLACE row of `Apply` for the payload `place`, with its limits, and its outco
 
 `LoadFeatureFileList`, `NopAfterFeatureEnum`, `InitFeatureAnimPool`, `LoadFeatureType`, `PlaceMissionFeatures`,
 `StampFeatureMetal`, `FindOrLoadFeatureType`, `ResolveFeatureLinks` and `FreeFeatureFileList` are load slots
-(`docs/module-abi.md`, section 18): the engine calls them while a match loads, never in a tick or between ticks, in the
+(`docs/module-abi.md`, section 18): the host calls them while a match loads, never in a tick or between ticks, in the
 order of `docs/schedule.md`, "The load": `LoadFeatureFileList` (step 1), `NopAfterFeatureEnum` (3), then, from
 `los_radar.LoadTntMap` (step 6), `InitFeatureAnimPool` once, `LoadFeatureType` once for each feature name of the map file,
 in the file's order, `PlaceMissionFeatures`, after the last placing of a feature, and `StampFeatureMetal`, after the map's
@@ -655,7 +657,12 @@ module built"). So the `Feature#N.seq` of two types is the same object exactly w
 sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object as the `Feature#N.seq` it started from. `Feature.anims` is a GAF copy the
 module made: its value is an address inside a `services.LoadAlloc` allocation of the module (the replayer binds each name
 the recording gives, `Gaf#1`, `Gaf#2` and so on, to the address of the first field that takes it), and 0 for a type whose
-`anims` the recording leaves null (a type that reuses the copy of the first holder of its file, E13).
+`anims` the recording leaves null (a type that reuses the copy of the first holder of its file, E13). `Feature.object` is
+judged the same way: the address of the first node of the model the module built (section 4, "A loaded model"), an address
+inside a `services.LoadAlloc` allocation, bound to the recording's `Object3do` name, and 0 where the recording has null; two
+types the recording gives different `Object3do` names differ when the module stores one copy in both, and an address no
+`LoadAlloc` of the load made reads `Object3do#?` and differs. The replayer never reads a model's bytes there, so a model
+built wrongly is not found by this recording.
 
 What a module builds for itself, the nodes of a model (section 4, "A loaded model"), the copy of a GAF and its sequence
 records, and the order in which the walk of the file list finds the files, is therefore judged only through which fields
@@ -1043,7 +1050,9 @@ leaves `Cell.metal` as the map wrote it, and makes no `GetMapCell` import. `Load
 unsigned 16-bit number as a single-precision float (Q20), so a negative or not-a-number `metal` does not occur in a
 type the module loaded; were the table to hold one, it is not 0.0 and is stamped: a negative one is truncated toward zero
 and its low 8 bits kept (-5.0 gives 251), and a not-a-number converts as 0 (section 5, "Integers": the conversion) and
-gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. A
+gives 0. The cut to 8 bits wraps and never saturates: 256.0 gives 0, 300.0 gives 44, 65535.0 gives 255. The replay of the load does not judge one error of a module:
+a `metal` value written on every cell of a placed footprint where the recording holds one other value on every cell of it;
+the core's scenario and match judging catch it. A
 cell that the walk reaches past the right edge or below the last row is a `GetMapCell` that returns 0 (the import is made):
 nothing is written for it, and the walk goes on (a footprint never wraps to the next row). A cell that two footprints
 cover takes the value of the later cell *c* of the walk. A footprint of 0 or less in either direction walks no cell and
@@ -1351,7 +1360,7 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-Kit `interfaces-v215` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`, and since `interfaces-v215` the one whose replayer binds a module's own GAF copy, `Feature.anims`) whose manifest entry of features exports
+Kit `interfaces-v218` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`; since `interfaces-v215` its replayer binds a module's own GAF copy, `Feature.anims`, and since `interfaces-v218` a model the module built, `Feature.object`) whose manifest entry of features exports
 `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and
 `mission.GetMissionFeature`, and whose load recording `mission-build-unit` holds their calls with their imports and
 writes. `interfaces-v209` (with `reference-traces-v106`) is the tag before the three: it gives features' entry the imports
