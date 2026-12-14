@@ -64,9 +64,9 @@ and 9.1):
   and `orders` is the major of `orders.MissionTypeFromName` (section 8).
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 41000 (ABI sections
-  11.1 and 11.3): both provisional while the entry is blocked, and the module's `.wasm` stays within
-  `size_budget` bytes. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
+- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 41000 in `interfaces-v205`, 48000 in
+  a kit that carries the change of #1753 (ABI sections 11.1 and 11.3, and K15 below): both provisional while the entry is
+  blocked, and the module's `.wasm` stays within the `size_budget` of the kit it is judged by. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
   section 15).
 - `exports`, in this order: `Apply`, `UpdateAllUnits`, `AllocateUnitMemory`, `LoadUnitTypes`,
   `LoadDownloadMenus`, `InitUnitCategories`, `KillUnit`, `CreateUnit`, `FindUnitType`, `FindUnitTypeId`,
@@ -306,8 +306,8 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them (in the entry's `imports`;
   `module_imports` is the replay schema's own list, which the manifest merges) and the pin moves to the first tag that
   carries it (section 8); a kit exported from that change, untagged, already has them.
-- **K15, the size budget.** The entry's `size_budget` 41000 is the kit's figure. The load's readers (number parsing, the TDF
-  and FBI text, the 3DO tree) count against it; if the first module does not fit, raising it is the maintainer's.
+- **K15, the size budget.** The entry's `size_budget` is 41000 in `interfaces-v205` and 48000 in a kit exported from the change of #1753. The load's readers
+  (the exact number parsing, the TDF and FBI text, the 3DO tree) count against it, and the module stays within the budget of its kit.
 
 ## 3. State
 
@@ -1281,8 +1281,8 @@ is read; the files read are no imports). Then:
 1. **The lists.** For each entry *i*, its path is `download\` + the entry's name with the text from its last `.` dropped + `.TDF`;
    the file is read whole. When it does not exist or is empty, list *i* stays zero. Otherwise for each child section *j* of the
    file's root (0, 1, … in the file's order), list *i*'s `count` becomes *j* + 1, and the section's field `UNITMENU`
-   (*text*(…, 32)): when it exists, the type *t* is the first type from 0 up whose `unitname` equals the text without regard to
-   case (a linear search of the table from index 0; none when no type equals it); when there is one, entry *j* of list *i* is
+   (*text*(…, 32)): when it exists, the type *t* is the type of the table whose `unitname` equals the text without regard to
+   case (none when no type equals it; the game's type names are all different, and which of two equal names is found is outside the contract, so any search of the table finds the type); when there is one, entry *j* of list *i* is
    set: `typeId` *t*, `page` the low 8 bits of *int*(`MENU`, 0), `slot` the low 8 bits of *int*(`BUTTON`, 0), `name` *text*(`UNITNAME`, 32)
    (default empty). A section with no `UNITMENU`, or one that names no type, leaves its entry zero. More than 5
    sections in a file is outside the contract.
