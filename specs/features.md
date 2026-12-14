@@ -652,7 +652,10 @@ reads is answered from the game directory the replay runs with, which the replay
 the module built (`Feature.anims`, the `seq...` fields, `Feature.object`, `anim.src` and `shadowAnim.src`) are judged
 by which fields share an object, never by an address or an ordinal (`docs/replay-format.md`, "A pointer into a table a
 module built"). So the `Feature#N.seq` of two types is the same object exactly when the two types hold the same
-sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object as the `Feature#N.seq` it started from.
+sequence record of one loaded GAF, and `Feature#N.anim.src` is the same object as the `Feature#N.seq` it started from. `Feature.anims` is a GAF copy the
+module made: its value is an address inside a `services.LoadAlloc` allocation of the module (the replayer binds each name
+the recording gives, `Gaf#1`, `Gaf#2` and so on, to the address of the first field that takes it), and 0 for a type whose
+`anims` the recording leaves null (a type that reuses the copy of the first holder of its file, E13).
 
 What a module builds for itself, the nodes of a model (section 4, "A loaded model"), the copy of a GAF and its sequence
 records, and the order in which the walk of the file list finds the files, is therefore judged only through which fields
@@ -1348,7 +1351,7 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-Kit `interfaces-v213` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`) whose manifest entry of features exports
+Kit `interfaces-v215` and `reference-traces-v109` (the kit since `interfaces-v211` and `reference-traces-v107`, and since `interfaces-v215` the one whose replayer binds a module's own GAF copy, `Feature.anims`) whose manifest entry of features exports
 `InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and
 `mission.GetMissionFeature`, and whose load recording `mission-build-unit` holds their calls with their imports and
 writes. `interfaces-v209` (with `reference-traces-v106`) is the tag before the three: it gives features' entry the imports
