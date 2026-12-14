@@ -678,7 +678,7 @@ with no `]` or no `{`, a section left open at the end of the file) is a fatal er
 contract. The *integer reading* of a field is its looked-up value read as a C `atoi` integer: leading blanks (space, tab, line
 feed, vertical tab, form feed, carriage return) skipped, an optional `+` or `-`, then decimal digits up to the first
 other character; no digit gives 0, and a number past 32 bits wraps modulo 2^32. Its *double reading* is the value read
-as MSVC 5's `atof` double: the same blanks and sign, digits with an optional `.` and fraction, and an optional exponent
+as a double: the same blanks and sign, digits with an optional `.` and fraction, and an optional exponent
 (`e`, `E`, `d` or `D`, a sign, digits; a number too large for a double reads as plus or minus infinity); text that is not
 a number gives 0.0 (`inf` and `nan` are not read). Both are the readings
 of `docs/files-gate.md`, "The TDF reading", whose `integer` and `double` columns the kit's `tdf` vectors fix. A field that
@@ -936,9 +936,10 @@ every type's `dead`, `reclamate` and `burnt` hold a type number or 0xffff (E17).
 
 ### `InitFeatureAnimPool(info)`
 
-Sets up the pool of spots of section 3 for a match, once, before the first feature type is loaded. The argument is a copy
-of the map file's information record in the module's memory, and the slot reads nothing of it. The recording's `a info (17)` is the replay's own
-record. The slot has no result and no import but two allocations, in this order, both returned zeroed (ABI 9.3):
+Sets up the pool of spots of section 3 for a match, once, before the first feature type is loaded. The argument is the
+map file's information record (`TntInfo`), an address in the memory of the module that calls the slot (los_radar's, from
+its `LoadTntMap`), and the slot reads nothing of it. The recording's `a info (17)` shows the one word of the record that
+the gate judges, the number of feature names of the map file (17 in this recording). The slot has no result and no import but two allocations, in this order, both returned zeroed (ABI 9.3):
 
 1. `services.SimAllocTagged("FEATURE ANIM DATA", 98304)`: the 2048 spots of 48 bytes;
 2. `services.SimAllocTagged("Feature Unit", 280)`: the pseudo-unit.
@@ -1314,18 +1315,17 @@ last cell of `Game.cells`: no recording holds one, and the module's behaviour th
 
 ## 8. Kit version
 
-The kit is the `interfaces` tag after the merge of pull request ozgb/byte-tactics-moddable#1777, paired with
-`reference-traces-v107`: the first kit whose manifest entry of features exports `InitFeatureAnimPool`,
-`PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and `mission.GetMissionFeature`,
-and whose load recording `mission-build-unit` holds their calls with their imports and writes. `interfaces-v209`
-(with `reference-traces-v106`) is the tag before it: it gives features' entry the
-imports `files.FindFirst`, `files.FindNext` and `files.FindClose` that `LoadFeatureFileList` needs, and gives
-`los_radar.LoadTntMap` its calls of the three slots, but leaves the three to the engine. The gate judges against the
-kit's tag; the implementer run waits for it. Features interface 5.2 (`interfaces/features.h`, version 5.2), whose
-load slots `LoadFeatureFileList`, `FreeFeatureFileList`, `NopAfterFeatureEnum`, `ResolveFeatureLinks`,
-`InitFeatureAnimPool`, `PlaceMissionFeatures`, `StampFeatureMetal`, `FindOrLoadFeatureType` and `LoadFeatureType` the
-module exports (the entry lists them). The load recording is `mission-build-unit` (`tests/replay/loads.json`), and the
-module's other recordings of `tests/replay/features/` start after the load.
+Kit `interfaces-v211` and `reference-traces-v107`: the first kit whose manifest entry of features exports
+`InitFeatureAnimPool`, `PlaceMissionFeatures` and `StampFeatureMetal`, imports `mission.CountMissionFeatures` and
+`mission.GetMissionFeature`, and whose load recording `mission-build-unit` holds their calls with their imports and
+writes. `interfaces-v209` (with `reference-traces-v106`) is the tag before the three: it gives features' entry the imports
+`files.FindFirst`, `files.FindNext` and `files.FindClose` that `LoadFeatureFileList` needs, and gives `los_radar.LoadTntMap`
+its calls of the three slots, but leaves the three to the engine. The gate judges against these tags. Features interface
+5.2 (`interfaces/features.h`, version 5.2), whose load slots `LoadFeatureFileList`, `FreeFeatureFileList`,
+`NopAfterFeatureEnum`, `ResolveFeatureLinks`, `InitFeatureAnimPool`, `PlaceMissionFeatures`, `StampFeatureMetal`,
+`FindOrLoadFeatureType` and `LoadFeatureType` the module exports (the entry lists them). The load recording is
+`mission-build-unit` (`tests/replay/loads.json`), and the module's other recordings of `tests/replay/features/` start
+after the load.
 
 What the kit settles, which this spec relies on:
 
