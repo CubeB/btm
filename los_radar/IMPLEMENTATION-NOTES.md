@@ -109,3 +109,12 @@ Answered, not changed:
 - 9 (`Shutdown` NOP call, empty `Init`): the function pointer is what keeps the table import and element segment
   (ABI 9.1); `Init` is empty because the host writes the `g_region` data word (ABI 8.2).
 - Import order (10): ABI 9.1 requires only the set.
+
+## Session 3 (spec: the count record; kit interfaces-v211, reference-traces-v107)
+- Merged `spec-load-los_radar` (the count record of `InitFeatureAnimPool`: a 68-byte `TntInfo`, the judged word is the i32 at byte 28).
+  `LoadTntMap` now passes a 17-word record on its stack holding the file's header words 0 to 16 (word 7 = the feature count).
+- req91: 11 recordings `equal`, `ui-share-chat` differs (`Cell#274.feature`, value 65535, phase LoadTntMap). The earlier
+  uncommitted probe edit (a static record, a copied name) was dropped.
+- req92 (the header copy as the record): same verdict. No recording before this kit had the load slot with features.
+- Open: Q-place-1 in SPEC-QUESTIONS.md (no `FEATURES_PLACE` seems to reach the cells). Not resolved.
+- `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26132 -> 27266 bytes`.

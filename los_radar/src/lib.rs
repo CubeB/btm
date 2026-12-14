@@ -2207,7 +2207,12 @@ pub extern "C" fn LoadTntMap() {
     }
 
     // 5. feature types
-    let rec = [nfeat];
+    let mut rec = [0u32; 17];
+    let mut k = 0;
+    while k < 17 {
+        rec[k] = wd(k as u32);
+        k += 1;
+    }
     unsafe { init_feature_anim_pool(rec.as_ptr() as u32) };
     i = 0;
     while i < nfeat {
