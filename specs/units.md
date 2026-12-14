@@ -64,7 +64,7 @@ and 9.1):
   file imports of the load and `orders` the major of `orders.MissionTypeFromName` (section 8).
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 48000 (ABI sections 11.1 and 11.3, and K15 below): both provisional while the entry is
+- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 48000 (ABI sections 11.1 and 11.3, and the note after K13 below): both provisional while the entry is
   blocked, and the module's `.wasm` stays within `size_budget` bytes. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
   section 15).
 - `exports`, in this order: `Apply`, `UpdateAllUnits`, `AllocateUnitMemory`, `LoadUnitTypes`,
@@ -293,18 +293,17 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   presentation's. The recording's `bind` lines are the replayer's. Weapons' debris reads words 0 (fill colour), 16, 20 and 24 (the picture, kind and sequence; the one at 24 is `DebrisFace.texTeamSrc`) and 28 (flags) of a model's faces, and with the file's words left in place what it reads there, flags included, is not judged by any units recording.
 - **K12, the inputs of a moved record.** `LoadUnitTypes` moves whole `UnitDef` records when it sorts, so the recording's
   `w` lines include `UnitDef.side` and `aiWeight` when a record's value changes by the sort (for example
-  `w UnitDef#9.side "ARM"`; `maxThisUnit` has no such line in this recording). The reads of these three fields are in the recording from the repository's change of #1753
+  `w UnitDef#9.side "ARM"`; `maxThisUnit` has no such line in this recording). The reads of these three fields are in the recording of `reference-traces-v108`
   (an `r` line for each of the 279 records, record 0 included with `""`, `""` and 0, section 8): a module that starts from the recording's `r` lines has them, and
   a field whose value after the sort is the start's value has no `w` line. The other fields the sort moves are written as
   the recording says; their start values are the call's `r` lines.
 - **K13, the engine frees what the module made.** `FreeMovementClasses` and `FreeUnitTypes` free the `name` of each
   movement class and each type's model, which after this load are addresses of the load region (ABI 18.4: never freed). The
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
-- **K14, the lookup of an order type.** `orders.MissionTypeFromName` (an import of the entry, recorded: a line `i orders.MissionTypeFromName "<text>" = <n>` for
-  each type) and `files.FindFirst`, `FindNext` and `FindClose` (imports of the module that leave no line) are imports of the entry of `interfaces-v212`
-  (in the entry's `imports`; `module_imports` is the replay schema's own list, which the manifest merges).
-- **K15, the size budget.** The entry's `size_budget` is 48000 at `interfaces-v212`. The load's readers
-  (the exact number parsing, the TDF and FBI text, the 3DO tree) count against it, and the module stays within it.
+
+Settled at `interfaces-v212` (once K14 and K15): the entry lists `orders.MissionTypeFromName`, `files.FindFirst`, `FindNext` and `FindClose`
+(in its `imports`; `module_imports` is the replay schema's own list, which the manifest merges), and its `size_budget` is 48000. The load's readers
+(the exact number parsing, the TDF and FBI text, the 3DO tree) count against it, and the module stays within it.
 
 ## 3. State
 
@@ -1556,9 +1555,9 @@ The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINO
 type's script from units' load).
 
 **The pin.** This spec is judged at `interfaces-v212` and `reference-traces-v108`, the first tags that carry the change of
-#1753: the entry of `units` lists the five load slots, with `files` among its majors; its imports include
+#1753: the entry of `units` lists the five load slots, with `files` among its majors; its `imports` include
 `orders.MissionTypeFromName` (the lookup of the `defaultmissiontype` text is a seam call of orders, not units' read of
-orders' table: the maintainer's decision of 2026-12-13) and its `module_imports` include `files.FindFirst`, `FindNext` and
+orders' table: the maintainer's decision of 2026-12-13) and so do `files.FindFirst`, `FindNext` and
 `FindClose` (the download listing); the reads of `UnitDef.side`, `aiWeight` and `maxThisUnit` of `LoadUnitTypes` are
 recorded, and the recording `orders-guard-reclaim` is recorded again; the entry's `size_budget` is 48000; and a replay reads
 a field of the `alloc` kind that holds an address of the load region as `?load`.
@@ -1575,4 +1574,4 @@ starts and the host copies them into the region; ABI 18.4 and 18.7 say a module 
 itself, in 3.1c's layout. This spec follows 18.4 and 18.7: units owns the unit types' models and makes them as "Making a
 model" says.
 
-The kit gaps of section 2 (K10 to K15) are the maintainer's to route.
+The kit gaps of section 2 (K10 to K13) are the maintainer's to route.
