@@ -611,7 +611,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `commands.txt` is made. Only the module unpauses, with `Pause(0)`; a scenario that pauses and never unpauses meets the
   300-frame guard (4.5).
 - **`Speed(speed)`** clamps `speed` to 1 to 20 and sets both game speeds to it; it prints no chat line (the module does). The
-  `speed` record of `ui.txt` carries the value asked for (the module asks only 1 to 20 in every stored run). Both speeds
+  `speed` record of `ui.txt` carries the speed after that clamp (a request of 21 is logged as 20, one of 0 as 1; the module asks only 1 to 20 in every stored run, and a gate fixture of the kit judges the clamp). Both speeds
   are 10 until a request changes them. The view's
   `gameSpeed` and `effectiveGameSpeed` hold it from the next frame that runs a tick. In a test-mode run it does not change
   the ticks of a pass.
@@ -899,10 +899,10 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 
 **Not covered by a stored recording:** the live loop (4.11) in full; the pacer's lag branch; a refusal of `StartMatch` and
 its conditions other than the equal-digest rule; game type 3 after `StartMatch`; a second match in a session; the frame number of a campaign's call when the
-module calls in the click's frame; the speed record for a request outside 1 to 20; the `ui.txt` records of a multi-step pass other than the first `select`; a value
+module calls in the click's frame; the speed record for a request outside 1 to 20 (the kit states the clamp); the `ui.txt` records of a multi-step pass other than the first `select`; a value
 of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11).
 
 ## 8. Kit version
 
-Kit `interfaces-v217` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
-`mission` 2.0, `los_radar` 5.1, `services` 4.7, `sim_events` 1.0 and `host` 3.2.
+Kit `interfaces-v220` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+`mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
