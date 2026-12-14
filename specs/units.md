@@ -60,13 +60,12 @@ and 9.1):
 
 - `name` and `interface`: `units`.
 - `majors`: `units` 7, `economy` 5, `features` 5, `files` 3, `los_radar` 5, `map` 9, `mission` 2, `movement` 5,
-  `network` 2, `orders` 6, `scripts` 4, `services` 4, `weapons` 4. The `files` major is new in `interfaces-v205`
-  and `orders` is the major of `orders.MissionTypeFromName` (section 8).
+  `network` 2, `orders` 6, `scripts` 4, `services` 4, `weapons` 4. `files` is the major of the
+  file imports of the load and `orders` the major of `orders.MissionTypeFromName` (section 8).
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 41000 in `interfaces-v205`, 48000 in
-  a kit that carries the change of #1753 (ABI sections 11.1 and 11.3, and K15 below): both provisional while the entry is
-  blocked, and the module's `.wasm` stays within the `size_budget` of the kit it is judged by. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
+- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 48000 (ABI sections 11.1 and 11.3, and K15 below): both provisional while the entry is
+  blocked, and the module's `.wasm` stays within `size_budget` bytes. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
   section 15).
 - `exports`, in this order: `Apply`, `UpdateAllUnits`, `AllocateUnitMemory`, `LoadUnitTypes`,
   `LoadDownloadMenus`, `InitUnitCategories`, `KillUnit`, `CreateUnit`, `FindUnitType`, `FindUnitTypeId`,
@@ -302,12 +301,10 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   movement class and each type's model, which after this load are addresses of the load region (ABI 18.4: never freed). The
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
 - **K14, the lookup of an order type.** `orders.MissionTypeFromName` (an import of the entry, recorded: a line `i orders.MissionTypeFromName "<text>" = <n>` for
-  each type) and `files.FindFirst`, `FindNext` and `FindClose` (imports of the module that leave no line) are imports of this
-  spec that `interfaces-v205`'s entry does not list; the repository's change of #1753 lists them (in the entry's `imports`;
-  `module_imports` is the replay schema's own list, which the manifest merges) and the pin moves to the first tag that
-  carries it (section 8); a kit exported from that change, untagged, already has them.
-- **K15, the size budget.** The entry's `size_budget` is 41000 in `interfaces-v205` and 48000 in a kit exported from the change of #1753. The load's readers
-  (the exact number parsing, the TDF and FBI text, the 3DO tree) count against it, and the module stays within the budget of its kit.
+  each type) and `files.FindFirst`, `FindNext` and `FindClose` (imports of the module that leave no line) are imports of the entry of `interfaces-v212`
+  (in the entry's `imports`; `module_imports` is the replay schema's own list, which the manifest merges).
+- **K15, the size budget.** The entry's `size_budget` is 48000 at `interfaces-v212`. The load's readers
+  (the exact number parsing, the TDF and FBI text, the 3DO tree) count against it, and the module stays within it.
 
 ## 3. State
 
@@ -1558,16 +1555,15 @@ The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINO
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a
 type's script from units' load).
 
-**The pin.** This spec is judged at `interfaces-v205` and `reference-traces-v106`, the first tags that carry a module's
-own load for `weapons` and `scripts` (the entry of `units` lists the five load slots from there, with `files` among its
-majors), with the change of #1753's repository pull request on top: units' imports gain
+**The pin.** This spec is judged at `interfaces-v212` and `reference-traces-v108`, the first tags that carry the change of
+#1753: the entry of `units` lists the five load slots, with `files` among its majors; its imports include
 `orders.MissionTypeFromName` (the lookup of the `defaultmissiontype` text is a seam call of orders, not units' read of
-orders' table: the maintainer's decision of 2026-12-13), and its `module_imports` gain `files.FindFirst`, `FindNext` and
-`FindClose` (the download listing), the reads of `UnitDef.side`, `aiWeight` and `maxThisUnit` of `LoadUnitTypes` are recorded, and the recording `orders-guard-reclaim` is recorded again. The pin moves to the first tag that
-carries that change, which the hand-over names. Before then the entry of `interfaces-v205` lacks those four imports and
-a module that lists them does not match it (ABI 9.1, the lists are exact).
+orders' table: the maintainer's decision of 2026-12-13) and its `module_imports` include `files.FindFirst`, `FindNext` and
+`FindClose` (the download listing); the reads of `UnitDef.side`, `aiWeight` and `maxThisUnit` of `LoadUnitTypes` are
+recorded, and the recording `orders-guard-reclaim` is recorded again; the entry's `size_budget` is 48000; and a replay reads
+a field of the `alloc` kind that holds an address of the load region as `?load`.
 
-**What `interfaces-v205` settles.** The load slots (ABI 18): `LoadAlloc` for what the load keeps; a code field is the
+**What `interfaces-v212` settles.** The load slots (ABI 18): `LoadAlloc` for what the load keeps; a code field is the
 entry's number plus 1 and 0 for none; a pointer to load data is a linear address (ABI 7.1) and a block pointer is an
 offset; the `find` record tells an entry of an archive (last write time 0) from one on the disk, which the download files
 do not need (the load reads a download file wherever the files service finds it); the load takes the branch of no saved
