@@ -291,7 +291,7 @@ core runs these inside the match load where the table puts them; the class's oth
 mission's own loading, `players.LoadDefaultAIScript` is never called in a match (the AI profiles load inside `players.InitPlayers`), `units.UnitTypeSetAddTypeOrCategory` is
 called by the AI's profile load and by console commands, `map.AllocateBuckets` is the first step of the derived layers inside the map load (row 6),
 and `mission.AdvanceMission` is not called in a match. Three slots of features' own entry are not in that class: `LoadTntMap`
-calls them at the places row 6 gives (they are imports of the module), and the host answers each by running features' slot there,
+calls them at the places row 6 gives (they are imports of that load module), and the host answers each by running features' slot there,
 the module's when features has one. What those three do, and `players.InitPlayerResources`, which the engine runs:
 
 - `features.InitFeatureAnimPool(info)` makes the pool of 2048 feature animation spots and its pseudo-unit, as `specs/features.md`, the
@@ -312,8 +312,9 @@ the module's when features has one. What those three do, and `players.InitPlayer
 
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
-- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the scenario or the module's menus made
-  the match (the five `frontend-*` scenarios), and 0x0004 (bit 2) for type 3 made by a scenario; nothing clears either bit during the load or
+- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x0008 (bit 3) for game types 1 and 2 made by a scenario,
+  0 for type 3 made by a scenario, and 0x000C (bits 2 and 3) for a match the module's menus start (the five `frontend-*` scenarios;
+  `docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"); nothing clears a bit during the load or
   a tick, and bit 0 and bit 1 stay 0 (the menus' Single Player choice sets bit 3, the Start click bit 2);
 - `mapFlags` bits 0 to 2 from the setting, `commanderDeath`, `endGameFlags` 0 (its debug bits 0 and 1 are masked);
 - `displayTimer` of every player slot of type other than 0 is the tick counter when its record was set up, that is 0
