@@ -115,3 +115,15 @@ Applied by hand from `findings-fmt.txt` (18 hunks, 8 files) and `findings-clippy
 
 ## scripts 4.0 and units
 See `scripts/IMPLEMENTATION-NOTES.md` (scripts) and `units/IMPLEMENTATION-NOTES.md` (the units change, not gated).
+
+## features, twelfth session
+See `features/IMPLEMENTATION-NOTES.md`: fuel of the file index fixed (build.sh exit 0, `metered target/raw.wasm: 29274 -> 30899 bytes`); `mission-build-unit` stops at call 153 on question F-Q2 (`features/SPEC-QUESTIONS.md`).
+
+## features, thirteenth session
+req1 `equal` on all six features recordings (see `features/IMPLEMENTATION-NOTES.md`).
+
+## features, fourteenth session
+Code review applied (see `features/IMPLEMENTATION-NOTES.md`); req1 `equal` on all six recordings; `features/build.sh` exit 0, last line `metered target/raw.wasm: 30714 -> 32457 bytes`.
+
+## features, fifteenth session
+Second code review applied (see `features/IMPLEMENTATION-NOTES.md`); `features/build.sh` exit 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.
