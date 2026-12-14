@@ -126,7 +126,7 @@ are taken as their low 16 bits, unsigned.
 | --- | --- | --- |
 | `los_radar.GetMapCell` | `[int, int] -> block` | the cell under a dying unit, for its wreck |
 | `map.GetGroundHeight` | `[linear] -> int` | the ground under a unit, given the address of its `pos` (Height, Align's callers, Wreck) |
-| `mission.GetGameType` | `[] -> int` | the rank pass and the last unit of a player, in a death |
+| `mission.GetGameType` | `[] -> int` | the rank pass and the last unit of a player, in a death, and the sort of the players in `AllocateUnitMemory` |
 | `mission.GetMissionParams` | `[linear] -> void` | the sea's damage, in `UpdateUnitBody` |
 | `orders.MissionTypeFromName` | `[linear] -> int` | the order type a unit type's `defaultmissiontype` names (`LoadUnitTypes`) |
 | `network.SendNewUnit` | `[block] -> void` | every created unit |
@@ -460,7 +460,7 @@ The bits of the type's words that the module reads:
 ### Between ticks
 
 Everything is in the block: the unit table, the players' counters, the factory index and its vectors, the
-references. The module keeps nothing in its window between calls. `rng.seed`, the state of
+references. The module keeps nothing in its window between calls of the tick slots; what the load keeps (the table of category names, section 4) is written during the load alone, before the statics are hashed (ABI 12), in its statics or in `LoadAlloc` memory, and read by the load's own slots (`LoadUnitTypes`). `rng.seed`, the state of
 `services.RandomInt`, is the engine's.
 
 ## 4. Behaviour
@@ -960,21 +960,19 @@ into a buffer of `LoadAlloc` memory that is never freed (a size of 0 or a read t
 there); the module keeps no other copy.
 
 **The TDF text.** The FBI, TDF files and `gamedata` files are read with the TDF reading (`docs/files-gate.md`, "The
-TDF reading"; `specs/files.md`). What the load needs of it: comments (`//` up to the end of the line and `/*` up to the
+TDF reading"). What the load needs of it: comments (`//` up to the end of the line and `/*` up to the
 next `*/`) are read as blanks wherever they stand; a blank is a space, a tab, a carriage return or a line feed. A
 section is `[`, its name, `]`, then `{`, its fields and sections, and `}`; a section's name is the text between `[` and
 the next `]` without its leading and trailing blanks. A field is a key, `=`, a value and `;`: the key is the text up to
 the first `=` and the value the text after it up to the next `;`, each without its leading and trailing blanks (a value
-may hold `=`, brackets and inner blanks, and may be empty). Fields are kept sorted by name without regard to case, a
-name that differs only in case from earlier ones placed before them, and **a lookup of a name finds the first field kept
-for it**, which is the one that arrived last in the file. A *section lookup* by name finds the first child section, in
+may hold `=`, brackets and inner blanks, and may be empty). **A lookup of a field name, without regard to case, finds the last field of that name in the file.** A *section lookup* by name finds the first child section, in
 the file's order, whose name equals the name without regard to case. Text that does not follow this is a fatal error
 in the game and outside the contract. In this section:
 
 - *text*(*k*, *n*) is the value of the field *k* copied to at most *n* − 1 bytes (a longer value is cut), and "found"
   when the field exists; when it does not, the result is the default text and "not found". A field with an empty
   value is found.
-- *int*(*k*, *d*) is the C `atoi` reading of the value of *k* (*d* when the field is absent), *dbl*(*k*, *d*) its
+- *int*(*k*, *d*) is the C `atoi` reading (`runtime/vectors/README.md`, "Bytes above 127") of the value of *k* (*d* when the field is absent), *dbl*(*k*, *d*) its
   `atof` reading as `docs/files-gate.md` gives it, and *fixed*(*k*, *d*) its 16.16 reading (the `atof` value times
   65536, converted as the kit runtime's `ftol`, the low 32 bits of the 64-bit truncation toward zero; *d* when
   absent). A narrow target keeps the low bits of the integer (a signed 8-bit field is the low 8 bits as signed, and
@@ -986,7 +984,7 @@ below makes them, and the recording carries each as written here, except the cal
 
 ### `InitUnitCategories()`
 
-**The table of category names** (below, "The category names") is the module's own, and this slot empties it. It writes nothing in the block and makes no import. In the recording it is a call with no line.
+**The table of category names** (below, "The category names") is the module's own, and this slot empties it (`interfaces/units.h` says the slot builds the table and the schedule says the engine's slot does nothing). It writes nothing in the block and makes no import. In the recording it is a call with no line.
 
 ### `LoadUnitTypes()`
 
@@ -1240,7 +1238,8 @@ first use: for each type, its four category fields in the order of the table abo
 `none`, so the mask of `none` is the first mask made), then its category words in the order they come (and the extra words a text can have, section 4, "The categories"), then `ALL`. A
 type's mask fields hold the block offset of the mask. The masks are the only state of the table that anyone judges, by
 which fields share one and by the bits each holds at the end of the call (a mask holds the ids of the types whose
-`category` words, or `ALL`, name it). The table itself is the module's (section 8, K10).
+`category` words, or `ALL`, name it). The table itself is the module's (section 8, K10): it holds as many texts as the unit files name (57 in the recording, each at
+most 255 bytes), and where the module keeps it is its own (section 3, "Between ticks").
 
 **Making a model.** The file read whole is the model's data, a tree of nodes (`docs/files-gate.md`, "COB, GAF and 3DO", gives
 the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*, the node at offset 0 is the model, and:
@@ -1255,8 +1254,10 @@ the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*
    exchange places (whole 32-byte records) and `firstFace` becomes 0. Then the faces from the second on are put in
    order by the passes the files gate states ("The game reorders each piece's primitives"): a pass compares each face
    *i* from 1 to `faceCount` − 2 with face *i* + 1 and exchanges the two when the first's height is greater, and passes repeat
-   until one exchanges nothing; a face's height is the sum of its vertices' `y` (the vertices of its indices in the node's
-   vertex array) divided by its vertex count, truncated toward zero. The first face never moves in this sort.
+   until one exchanges nothing (the faces from the second on end in ascending order of height, faces of equal height keeping
+   their order); a face's height is the sum of its vertices' `y` (the vertices of its indices in the node's vertex array)
+   divided by its vertex count (the face's word at byte 4), truncated toward zero; a face with no vertex is outside the contract.
+   The first face never moves in this sort.
 3. **Mirroring**, for each node, sibling and child: the `x` and the `z` of each of its `vertexCount` vertices, and the box words
    at bytes 16 and 24, are negated (32-bit).
 
@@ -1298,7 +1299,7 @@ is read; the files read are no imports). Then:
 
 Builds the unit table of the match. In order: `Game.focusUnitId` becomes 0, bit 1 of `Game.autoFollowFlags_14373` is cleared,
 `Game.unitsPerPlayer` becomes `maxUnitsSetting` and `Game.poolCount` becomes `maxUnitsSetting` × 10 + 1, as 16 bits. Then three
-imports: `services.SimAllocTagged("UNIT MEMORY", poolCount × 280)` (`Game.units`), `services.SimAllocTagged("HOT UNITS",
+imports: `services.SimAllocTagged("UNIT MEMORY", poolCount × 280)` (`Game.units`; the product uses the 16-bit `poolCount`), `services.SimAllocTagged("HOT UNITS",
 maxUnitsSetting × 20)` (`Game.list_1435f`) and `services.SimAllocTagged("HOT RADAR UNITS", maxUnitsSetting × 100)` (`Game.hotRadar`);
 `Game.unitsEnd` is the last of the `poolCount` records. In the recording `maxUnitsSetting` is 250: 2501 records, 700280, 5000 and
 25000 bytes. Then:
@@ -1307,11 +1308,12 @@ maxUnitsSetting × 20)` (`Game.list_1435f`) and `services.SimAllocTagged("HOT RA
 - record 0 has `playerIndex` 255 and `player` 0;
 - the 10 players (`Game.players`) are put in an order by a **sort** that calls `mission.GetGameType()` once for each comparison it
   makes (the sort orders a list of the ten players, the `Player` records themselves do not move; in a comparison *p* is the element being placed and *q* the one it is compared with): the comparison of players *p* and *q* is "*p* before *q*" when `GetGameType()` is 3 and `p.id` < `q.id` (both as unsigned numbers), else
-  when `GetGameType()` is not 3 and *p*'s record is below *q*'s in the block. The sort is an insertion sort: for each element *e* from the second on, in order: when
-  *e* is not before the first, *e* is moved down past each element that *e* is before, the comparisons made from the element
-  just below *e* downwards until one is false; otherwise (*e* is before the first) the elements below *e* are moved up one place
-  and *e* becomes the first. With game type 2 the order is the players' own and every element makes two comparisons (the
-  first, and the one with its neighbour): 18 calls, as the recording shows;
+  when `GetGameType()` is not 3 and *p*'s record is below *q*'s in the block. The sort is an insertion sort of a list *L*[0] to *L*[9] that starts as the players in the block's order: for *i* from 1 to 9 in
+  order, with *e* = *L*[*i*]: first *before*(*e*, *L*[0]) is asked (one call); when it holds, *L*[0] to *L*[*i* − 1] move up to *L*[1] to *L*[*i*]
+  and *e* becomes *L*[0]; when it does not, *j* starts at *i* and, while *before*(*e*, *L*[*j* − 1]) holds (one call each, the call against *L*[0] included), *L*[*j*] becomes *L*[*j* − 1] and *j* falls by 1, and
+  at the first call that does not hold *e* becomes *L*[*j*]. With game type 2 the order is the players' own, nothing holds, and
+  every *i* makes two calls (*e* against *L*[0], and *e* against *L*[*i* − 1]): 18 calls, as the recording shows. With game
+  type 3 the order is ascending `id`, and the calls follow from the rule above (the recording has game type 2);
 - the player at position *i* (0 to 9) of that order gets the slice *i*: with *c* = `maxUnitsSetting` × *i* + 1, `unitsBegin` is
   record *c*, `unitsEnd` is record *c* + `maxUnitsSetting` − 1, `firstIndex` and `lastIndex` are those two records' ids;
   each record of the slice has `player` that player, `playerIndex` its `index`, and `group` −1.
@@ -1545,7 +1547,7 @@ PLAYER_TOOK_LEAD; the last unit of a player; a death with cargo or a carrier; Ki
 that grows, and a refill that admits a unit; Build with a negative amount and a refused request; a refused
 Repair; the activation bits 2 and 3 and the loss of bit 1 (Bits); Occupy's states 1, 2 and 3; SCRIPT_VALUE with
 `which` 1, 19 or 20; KILL with `selfDestruct` 1; NOTIFY_REFS with references; `CanLoad` and `CanReclaim`
-answering 0, and `CanLoad` with cargo; `LoadUnitTypes` for a type whose `flags1` lacks 0x00800000 (dropped), a `soundcategory` that is absent or a number, a `<base>0.GUI` that exists (every probe of the recording has size 0, so `gui` is 0 for all 278 types), a `sidedata.TDF` with no root `CANBUILD` section, or a name that is no type (a builder with no child section named like it is covered: eight of the 53 builders) `GetMovementLimits` with a `capacity` below 15, and `LoadDownloadMenus` with `FindFirst` returning −1; `AllocateUnitMemory` with game type 3 (the sort of the players; the recording has game type 2); the unit record fields no `w` line judges (`Game.types`, `Game.units`, `Game.list_1435f`, `Game.hotRadar`, `Game.buildLists`, the entries of a list: `typeId`, `page`, `slot` and `name`); `LoadUnitTypes` for a type with no FBI file or no `UNITINFO` record (every type of the recording has both), a Category text of one word, a `download` file listed under another order, and a refusal of any of the five load slots (the game's data holds no refusal). Some writes are in no `w` line, so a replay does not compare them:
+answering 0, and `CanLoad` with cargo; the faces, vertices and mirroring of a model (no units recording reads them; only the height of each model is judged, through `modelMaxY` and its sizes); `LoadUnitTypes` for a type whose `flags1` lacks 0x00800000 (dropped), a `soundcategory` that is absent or a number, a `<base>0.GUI` that exists (every `<base>0.GUI` probe of the recording has size 0, so `gui` is 0 for all 278 types), a `sidedata.TDF` with no root `CANBUILD` section, or a name that is no type (a builder with no child section named like it is covered: eight of the 53 builders) `GetMovementLimits` with a `capacity` below 15, and `LoadDownloadMenus` with `FindFirst` returning −1; `AllocateUnitMemory` with game type 3 (the sort of the players; the recording has game type 2); the unit record fields no `w` line judges (`Game.types`, `Game.units`, `Game.list_1435f`, `Game.hotRadar`, `Game.buildLists`, the entries of a list: `typeId`, `page`, `slot` and `name`); `LoadUnitTypes` for a type with no FBI file or no `UNITINFO` record (every type of the recording has both), a Category text of one word, a `download` file listed under another order, and a refusal of any of the five load slots (the game's data holds no refusal). Some writes are in no `w` line, so a replay does not compare them:
 Create's `heading`, `bank` and `pitch`, `UnitRefInit`'s `value`, and a death's reset of its references (for
 example `Order#N.link.owner`).
 
