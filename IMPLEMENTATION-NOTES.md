@@ -118,3 +118,6 @@ See `scripts/IMPLEMENTATION-NOTES.md` (scripts) and `units/IMPLEMENTATION-NOTES.
 
 ## features, twelfth session
 See `features/IMPLEMENTATION-NOTES.md`: fuel of the file index fixed (build.sh exit 0, `metered target/raw.wasm: 29274 -> 30899 bytes`); `mission-build-unit` stops at call 153 on question F-Q2 (`features/SPEC-QUESTIONS.md`).
+
+## features, thirteenth session
+req1 `equal` on all six features recordings (see `features/IMPLEMENTATION-NOTES.md`); `features/build.sh` exit 0, last line `metered target/raw.wasm: 29274 -> 30899 bytes`.

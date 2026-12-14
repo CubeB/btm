@@ -142,3 +142,7 @@ Rebuilt (`build.sh` exit 0, last line `metered target/raw.wasm: 29274 -> 30899 b
 - req8, req9 (probes: the file's buffer, an empty `LoadAlloc(64)`): `unknown`; req10 (0x10100004, in no allocation): `differs`, `Object3do#?`.
 Conclusion: the replayer ends with no verdict when `Feature.object` holds an address inside a module's `LoadAlloc` allocation; written to SPEC-QUESTIONS.md as F-Q2.
 The committed module is the req3 module (probes removed). No bundle of an `equal` verdict exists: handed over blocked on F-Q2.
+
+## Thirteenth session (kit interfaces-v218)
+Merged `spec-load-features` (F-Q2 answered: `Feature.object` is bound like `Feature.anims`). No code change. `build.sh`: exit 0, last line `metered target/raw.wasm: 29274 -> 30899 bytes`.
+Verdict: req1 (30 899 bytes) `equal` on all six recordings, `mission-build-unit` included. F-Q1 and F-Q2 are both answered; no open question.

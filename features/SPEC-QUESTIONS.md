@@ -45,3 +45,5 @@ an `Object3do` object (`Feature.object`, which no holder names)" is the replayer
 **Question.** Does the replayer bind a module's allocation to the recorded name of an `Object3do` `ptr` that no holder names (`Feature.object`)? The spec (section 4, "A loaded model"; E15) says the
 field is the model's first node, an address of a `LoadAlloc` buffer. If the judge cannot take it, which value does it expect there? The module cannot make call 153 and the
 model types after it (145 of the 148 `FindOrLoadFeatureType` calls and the later `ResolveFeatureLinks` links) readable otherwise. The model builder itself (section 4) is written from the text and has run only on made-up files.
+
+**F-Q2 answer (kit interfaces-v218, spec merged):** the replayer binds a module's own `Object3do` copy as it binds a `Gaf` copy; `Feature.object` is judged by the name its field bound (spec section 2/4). No code change on our side; resubmitted.
