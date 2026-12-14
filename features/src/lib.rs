@@ -1,6 +1,8 @@
 #![no_std]
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
+mod load;
+
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
 #[panic_handler]
@@ -27,6 +29,31 @@ extern "C" {
     #[link_name = "GetGameType"]
     fn get_game_type() -> i32;
 }
+#[link(wasm_import_module = "mission")]
+extern "C" {
+    #[link_name = "CountMissionFeatures"]
+    fn count_mission_features() -> i32;
+    #[link_name = "GetMissionFeature"]
+    fn get_mission_feature(i: i32, rec: *mut i32) -> i32;
+}
+#[link(wasm_import_module = "weapons")]
+extern "C" {
+    #[link_name = "FindWeaponByName"]
+    fn find_weapon_by_name(name: u32) -> u32;
+}
+#[link(wasm_import_module = "files")]
+extern "C" {
+    #[link_name = "LengthByName"]
+    fn length_by_name(name: u32) -> i32;
+    #[link_name = "ReadAt"]
+    fn read_at(name: u32, buf: u32, pos: i32, size: i32) -> u32;
+    #[link_name = "FindFirst"]
+    fn find_first(path: u32, fd: u32, state: i32, recursive: i32) -> i32;
+    #[link_name = "FindNext"]
+    fn find_next(h: i32, fd: u32) -> i32;
+    #[link_name = "FindClose"]
+    fn find_close(h: i32) -> i32;
+}
 #[link(wasm_import_module = "network")]
 extern "C" {
     #[link_name = "SendFeatureHit"]
@@ -49,6 +76,12 @@ extern "C" {
     fn game_rand(stream: i32) -> i32;
     #[link_name = "RandomInt"]
     fn random_int(n: i32) -> i32;
+    #[link_name = "SimRealloc"]
+    fn sim_realloc(p: u32, size: i32) -> u32;
+    #[link_name = "LoadAlloc"]
+    fn load_alloc(size: i32) -> u32;
+    #[link_name = "FatalError"]
+    fn fatal_error(msg: u32);
     #[link_name = "SimAllocTagged"]
     fn sim_alloc_tagged(tag: *const u8, size: i32) -> u32;
     #[link_name = "RecordSimEvent"]
