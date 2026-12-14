@@ -79,6 +79,9 @@ static mut DL: [u32; 256] = [0; 256];
 
 #[inline(always)]
 unsafe fn sl(p: u32, n: u32) -> &'static [u8] {
+    if n == 0 {
+        return &[];
+    }
     core::slice::from_raw_parts(p as *const u8, n as usize)
 }
 /// The NUL-terminated text at `p`, at most `max` bytes.
@@ -103,10 +106,10 @@ fn bl(c: u32) -> bool {
     c == 32 || c == 9 || c == 13 || c == 10
 }
 unsafe fn atoi(p: u32, n: u32) -> i32 {
-    crate::atof::atoi(core::slice::from_raw_parts(p as *const u8, n as usize))
+    crate::atof::atoi(sl(p, n))
 }
 unsafe fn atof(p: u32, n: u32) -> f64 {
-    crate::atof::atof(core::slice::from_raw_parts(p as *const u8, n as usize))
+    crate::atof::atof(sl(p, n))
 }
 // ---------------------------------------------------------------- files
 
@@ -307,11 +310,17 @@ unsafe fn gett(s: R, key: &[u8], max: u32) -> R {
     let v = fld(s, key);
     mk(v.a(), v.a() + v.n().min(max - 1))
 }
+/// A copy that does nothing for 0 bytes (an absent field has no address).
+unsafe fn cpy(dst: *mut u8, src: *const u8, n: usize) {
+    if n != 0 {
+        core::ptr::copy(src, dst, n);
+    }
+}
 /// A text as a C string in TXT (at most 131 bytes).
 #[inline(never)]
 unsafe fn cz(t: R) -> u32 {
     let n = t.n().min(131);
-    core::ptr::copy(t.a() as *const u8, TXT.as_mut_ptr(), n as usize);
+    cpy(TXT.as_mut_ptr(), t.a() as *const u8, n as usize);
     TXT[n as usize] = 0;
     TXT.as_ptr() as u32
 }
@@ -319,7 +328,7 @@ unsafe fn cz(t: R) -> u32 {
 #[inline(never)]
 unsafe fn put_text(dst: u32, max: u32, t: R) {
     core::ptr::write_bytes(dst as *mut u8, 0, max as usize);
-    core::ptr::copy(t.a() as *const u8, dst as *mut u8, t.n().min(max - 1) as usize);
+    cpy(dst as *mut u8, t.a() as *const u8, t.n().min(max - 1) as usize);
 }
 unsafe fn txt(t: R) -> &'static [u8] {
     sl(t.a(), t.n())
@@ -336,16 +345,17 @@ unsafe fn mask_of(t: &[u8]) -> u32 {
         }
         i += 1;
     }
-    let m = of(svc_sim_alloc_tagged(b"CATEGORY MASK\0".as_ptr() as u32, 64));
-    if (CAT_N as usize) < CAT_CAP {
-        *CAT.as_mut_ptr().add(CAT_N as usize) = (t.as_ptr() as u32, t.len() as u32, m);
-        CAT_N += 1;
+    if CAT_N as usize >= CAT_CAP {
+        return 0;
     }
+    let m = of(svc_sim_alloc_tagged(b"CATEGORY MASK\0".as_ptr() as u32, 64));
+    *CAT.as_mut_ptr().add(CAT_N as usize) = (t.as_ptr() as u32, t.len() as u32, m);
+    CAT_N += 1;
     m
 }
 unsafe fn add_to(t: &[u8], id: u32) {
     let m = ad(mask_of(t));
-    if m == 0 {
+    if m == 0 || id >= 512 {
         return;
     }
     let m = m + 4 * (id >> 5);
@@ -415,6 +425,26 @@ unsafe fn rel(a: u32, from: u32, to: u32, always: &[u32], b: u32) {
 fn within(len: u32, o: u32, cnt: i32, sz: u32) -> bool {
     cnt >= 0 && o as u64 + cnt as u64 * sz as u64 <= len as u64
 }
+static mut CLAIM: [(u32, u32); 512] = [(0, 0); 512];
+static mut CLAIM_N: usize = 0;
+/// Records the file bytes `a..z` as relocated by `make_model`; false when they overlap bytes recorded before (a node or a
+/// face list reached twice would be relocated twice) or the record is full.
+unsafe fn claim(a: u32, z: u32) -> bool {
+    let mut i = 0;
+    while i < CLAIM_N {
+        let e = *CLAIM.as_ptr().add(i);
+        if a < e.1 && e.0 < z {
+            return false;
+        }
+        i += 1;
+    }
+    if CLAIM_N == 512 {
+        return false;
+    }
+    *CLAIM.as_mut_ptr().add(CLAIM_N) = (a, z);
+    CLAIM_N += 1;
+    true
+}
 /// Whether the node at the file offset `o` of the file at `b` (`len` bytes), its siblings and its children keep to the file
 /// (the nodes, their vertices, faces and index lists, the face a node names as first) and to a depth the stack bears;
 /// `left` bounds the nodes visited.
@@ -424,10 +454,16 @@ unsafe fn model_ok(b: u32, len: u32, mut o: u32, depth: u32, left: &mut u32) -> 
             return false;
         }
         *left -= 1;
+        if !claim(o, o + 52) {
+            return false;
+        }
         let n = b + o;
         let (vc, fc, first) = (r32(n + 4) as i32, r32(n + 8) as i32, r32(n + 12) as i32);
         let (vs, fs) = (r32(n + 36), r32(n + 40));
         if !within(len, vs, vc, 12) || !within(len, fs, fc, 32) || (first != -1 && fc > 0 && (first < 0 || first >= fc)) {
+            return false;
+        }
+        if fc > 0 && !claim(fs, fs + 32 * fc as u32) {
             return false;
         }
         let mut i = 0;
@@ -724,12 +760,13 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     let (fx, fz) = (fx as i32, fz as i32);
     let ex = fx.wrapping_mul(0x100000) / 2;
     let ez = fz.wrapping_mul(0x100000) / 2;
-    w32(d + 350, ex.wrapping_neg() as u32);
-    w32(d + 358, ez.wrapping_neg() as u32);
+    let (nx, nz) = (fx.wrapping_mul(-0x100000) / 2, fz.wrapping_mul(-0x100000) / 2);
+    w32(d + 350, nx as u32);
+    w32(d + 358, nz as u32);
     w32(d + 362, ex as u32);
     w32(d + 370, ez as u32);
-    let sx = ex.wrapping_sub(ex.wrapping_neg());
-    let sz = ez.wrapping_sub(ez.wrapping_neg());
+    let sx = ex.wrapping_sub(nx);
+    let sz = ez.wrapping_sub(nz);
     w32(d + 374, sx as u32);
     w32(d + 382, sz as u32);
     w32(d + 378, r32(d + 366).wrapping_sub(r32(d + 354)));
@@ -760,7 +797,7 @@ pub unsafe extern "C" fn LoadUnitTypes() {
             let c = sim() + S_CLASSES + 16 * i;
             let t = gett(s, b"name", 100);
             let b = svc_load_alloc(104);
-            core::ptr::copy(t.a() as *const u8, b as *mut u8, (t.n()) as usize);
+            cpy(b as *mut u8, t.a() as *const u8, t.n() as usize);
             w32(c, b);
             class_read(c, s);
         }
@@ -822,6 +859,7 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         }
         let f = read_file(bp(b"objects3d\\", cs(d + 128, 31), !0, b".3DO"));
         let mut left = f.n() / 52 + 1;
+        CLAIM_N = 0;
         if f.a() != 0 && model_ok(f.a(), f.n(), 0, 0, &mut left) {
             make_model(f.a(), f.a());
             w32(mt + 4 * u, f.a());
@@ -1010,7 +1048,7 @@ pub unsafe extern "C" fn AllocateUnitMemory() {
         w16(p + P_FIRST, c);
         w16(p + P_LAST, c + mx - 1);
         let mut k = c;
-        while k < c + mx {
+        while k < c + mx && k < pool {
             let u = um + 280 * k;
             w32(u + U_PLAYER, of(p));
             w8(u + U_PINDEX, r8(p + P_INDEX8));

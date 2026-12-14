@@ -139,3 +139,15 @@ download table 256 (the spec bounds none of them above, the data names far fewer
 is outside the contract (spec "not covered": "a refusal of any of the five load slots"), so `MODEL PTRS`, `DOWNLOADMENU` and the unit memory are not guarded.
 (9) one load costs 105,732,127 fuel units in the local test (`loadtest.js`), 5% of the budget 2,147,483,647; no change.
 Verdict req5 (module 44,873 bytes, budget 48,000): `equal`. `build.sh`: exit status 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 49899 -> 50556 bytes`.
+
+## Second code review of the load (answers)
+Spec merge: `spec-load-units` gained a commit (`bb0c132`); merged into this branch. Its diff: K15 and the manifest bullet now name both budgets (41000 in `interfaces-v205`, 48000 in the kit with #1753; the module stays within its kit's), and `LoadDownloadMenus` step 1 says any search of the table finds the type.
+Budget (6): the kit in /data says 48000; the module is 45,332 bytes. It targets the kit's figure, as the spec now says.
+1. Fixed: `model_ok` records every node (52 bytes) and face list it reaches as a file range (`claim`, up to 512) and refuses a model in which two ranges overlap, so no node or face is relocated twice.
+2. Fixed: the slice loop stops at `poolCount`; allocations use the 16-bit pool.
+3. Fixed: min corners are `fx * -0x100000 / 2` in 32-bit wrapping arithmetic; sizes and radius follow from them.
+4. Fixed: `align` returns when `first` is not below the node's face count or the face has fewer than 4 indices (vertex indices are checked by `model_ok`).
+5. Answered: the spec now says the game's type names are all different and any search of the table finds the type; the binary search stays.
+7. Fixed: `add_to` ignores ids of 512 and over. 8. Fixed: past the table's 255 texts `mask_of` gives 0 (no mask) instead of a new mask a call.
+9a. Kept: spec line 1221 says bits 9 and 10 both get `canreclamate`'s bit 0; the two rows are how the table says that, and removing one would cost code to save 20 bytes. 9b. Fixed: `sl` returns an empty slice for 0 bytes and the copies skip 0 bytes.
+Verdict req11 (module 45,332 bytes): `equal`. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
