@@ -1,6 +1,17 @@
 //! `CORE play`: plays a scenario with the modules of the game.
 #![allow(dead_code)]
+pub mod cmds;
+pub mod scenario;
+pub mod setup;
+pub mod events_digest;
+pub mod run;
+pub mod load;
+pub mod tick;
 pub mod engine_slots;
+pub mod eslots_ai;
+pub mod eslots_misc;
+pub mod eslots_mission;
+pub mod eslots_players;
 pub mod files_svc;
 pub mod host;
 pub mod layout_gen;
@@ -14,23 +25,10 @@ pub mod worlds;
 pub fn run(args: &[String]) -> i32 {
     let child = std::thread::Builder::new().stack_size(1 << 30).spawn({
         let args = args.to_vec();
-        move || run_inner(&args)
+        move || run::run(&args)
     });
     match child {
         Ok(h) => h.join().unwrap_or(2),
         Err(_) => 2,
-    }
-}
-
-fn run_inner(_args: &[String]) -> i32 {
-    match machine::Machine::new() {
-        Ok(_m) => {
-            eprintln!("machine ok");
-            0
-        }
-        Err(e) => {
-            eprintln!("machine: {e}");
-            2
-        }
     }
 }

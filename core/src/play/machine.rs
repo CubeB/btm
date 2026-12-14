@@ -125,6 +125,13 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
 pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    if !host(c).mods[m as usize].funcs.contains_key(slot) {
+        // a slot the module does not export is the engine's own
+        return match super::engine_slots::call_engine_slot(c, m, slot, args, results) {
+            Some(r) => r,
+            None => fatal(c, format!("{}: no slot {}", m.name(), slot)),
+        };
+    }
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
@@ -364,6 +371,29 @@ impl Machine {
         let mut m = Machine { store, engine, memory, manifest, with_presentation: false };
         m.load_modules(table, ptable)?;
         Ok(m)
+    }
+
+    /// Places the Game and SimGlobals records in the block, the radar arena and the class word table of the load region.
+    pub fn init_state(&mut self) {
+        use super::layout_gen as L;
+        let layout: Value = serde_json::from_str(include_str!("class_words.json")).unwrap_or(Value::Null);
+        let h = self.store.data_mut();
+        h.game = BLOCK_BASE + GAME_OFF;
+        h.sim = (h.game + L::Game::SIZE + 15) & !15;
+        h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
+        h.arena_base = h.sim_alloc(ARENA_SIZE).unwrap_or(0);
+        // the class word table: a distinct nonzero word for every entry that is not removed
+        let words = layout["class_words"].as_array().cloned().unwrap_or_default();
+        let mut n = 0u32;
+        for e in &words {
+            let idx = e["index"].as_u64().unwrap_or(0) as u32;
+            n = n.max(idx + 1);
+            if e.get("removed").is_none() {
+                h.mem.w32(LOAD_BASE + 4 * idx, 0x0050_0000 + 0x40 * (idx + 1));
+            }
+        }
+        h.load_top = (LOAD_BASE + 4 * n + 7) & !7;
+        h.load_mark = h.load_top;
     }
 
     fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {

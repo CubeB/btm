@@ -1,0 +1,283 @@
+//! The match setup of engine-play.md 4.2: the options and the player records, before the load.
+use super::host::*;
+use super::layout_gen as L;
+use super::machine::*;
+use super::scenario::Scenario;
+use wasmi::AsContextMut;
+
+/// One side of the game's side data.
+#[derive(Clone, Debug, Default)]
+pub struct Side {
+    pub name: Vec<u8>,
+    pub prefix: Vec<u8>,
+    pub commander: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Setup {
+    pub game_type: u32,
+    pub player_count: u32,
+    pub num_players: u32,
+    pub local_player: u32,
+    /// per slot: the game-record type (0 open, 1 human, 2 computer, 3 remote)
+    pub types: [u8; 10],
+    pub sides: Vec<Side>,
+    pub slot_side: [u32; 10],
+    pub slot_color: [u32; 10],
+    pub slot_team: [u32; 10],
+    pub slot_metal: [f32; 10],
+    pub slot_energy: [f32; 10],
+    pub start_random: bool,
+    pub difficulty: u32,
+    /// the record of the map's own name as the scenario spells it
+    pub map: String,
+    pub campaign: Option<String>,
+    pub netgame_flags: u16,
+    pub max_units: u32,
+}
+
+/// The block offset of the array of eleven `PlayerInfo` records and of the skirmish options, allocated once.
+pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let h = host(c);
+    let mut first = 0;
+    for i in 0..11u32 {
+        let a = h.sim_alloc(L::PlayerInfo::SIZE)?;
+        if i == 0 {
+            first = a;
+        }
+        h.mem.w32(h.game + L::Game::infos + 4 * i, h.off(a));
+        h.mem.w32(h.game + L::Game::players + L::Player::SIZE * i + L::Player::info, h.off(a));
+    }
+    let _ = first;
+    let o = h.sim_alloc(32 * 10)?;
+    h.gw32(L::Game::options, h.off(o));
+    Ok(())
+}
+
+/// Reads `gamedata\sidedata.tdf` into `Game.sideDefs` and returns the sides.
+pub fn load_sides<C: AsContextMut<Data = Host>>(c: &mut C) -> Vec<Side> {
+    let h = host(c);
+    let data = match h.files.as_ref().map(|f| f.load(b"gamedata\\sidedata.tdf")) {
+        Some(files::vfs::LoadOutcome::Data(d)) => d,
+        _ => return Vec::new(),
+    };
+    let Ok(doc) = files::tdf::Document::parse(&data) else { return Vec::new() };
+    let mut sides = Vec::new();
+    for (i, sec) in doc.root().sections().enumerate() {
+        if i >= 5 {
+            break;
+        }
+        let get = |k: &str| sec.string_value(k, b"").0.to_vec();
+        let side = Side { name: get("name"), prefix: get("nameprefix"), commander: get("commander") };
+        let base = h.game + L::Game::sideDefs + L::SideDef::SIZE * i as u32;
+        let put = |off: u32, n: usize, v: &[u8]| {
+            let m = v.len().min(n - 1);
+            h.mem.write(base + off, &v[..m]);
+        };
+        put(L::SideDef::name, 30, &side.name);
+        put(L::SideDef::nameprefix, 4, &side.prefix);
+        put(L::SideDef::commander, 32, &side.commander);
+        sides.push(side);
+    }
+    h.gw32(L::Game::sides, sides.len() as u32);
+    sides
+}
+
+fn put_name(h: &Host, p: u32, off: u32, text: &[u8]) {
+    // the text and its terminator; the bytes after it are left as they were
+    h.mem.write(p + off, text);
+    h.mem.w8(p + off + text.len() as u32, 0);
+}
+
+/// Engine-play 4.2 items 1 to 9 for a scenario that starts in a match.
+pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides: Vec<Side>) -> Result<Setup, String> {
+    let mut st = Setup { game_type: sc.game_type, sides, start_random: sc.start_random, difficulty: sc.difficulty, ..Default::default() };
+    st.map = sc.map.clone().unwrap_or_default();
+    st.campaign = sc.campaign.clone();
+    st.max_units = 250;
+    let highest = (0..10).filter(|i| sc.slots[*i].named).max();
+    let count = match sc.player_slots {
+        Some(n) => n.min(10),
+        None => highest.map(|h| h as u32 + 1).unwrap_or(0),
+    };
+    st.player_count = count;
+    // the players' controllers, sides, groups, colours and resources
+    let mut num_players = 0;
+    for i in 0..count as usize {
+        let k = &sc.slots[i];
+        let t = if k.named {
+            match k.controller.as_deref() {
+                Some("human") => 1,
+                _ => 2,
+            }
+        } else {
+            0
+        };
+        st.types[i] = t;
+        if t != 0 {
+            num_players += 1;
+        }
+        let nsides = st.sides.len().max(1) as u32;
+        let def_side = if (i as u32 % 2) < nsides { i as u32 % 2 } else { 0 };
+        let side = match &k.side {
+            Some(name) => match st.sides.iter().position(|s| s.name.eq_ignore_ascii_case(name.as_bytes())) {
+                Some(p) => p as u32,
+                None => return Err(format!("testmode: the game has no side \"{name}\"")),
+            },
+            None => def_side,
+        };
+        st.slot_side[i] = side;
+        st.slot_team[i] = k.team.map(|t| t as u32).unwrap_or(5);
+        st.slot_color[i] = k.color.map(|t| t as u32).unwrap_or(i as u32);
+        st.slot_metal[i] = k.metal.map(|v| v as f32).unwrap_or(1000.0);
+        st.slot_energy[i] = k.energy.map(|v| v as f32).unwrap_or(1000.0);
+        if k.remote {
+            st.types[i] = 3;
+        }
+    }
+    st.num_players = num_players;
+    let h = host(c);
+    // the options table
+    let opt = h.blk(h.g32(L::Game::options));
+    for i in 0..10u32 {
+        let o = opt + 32 * i;
+        h.mem.fill(o, 32, 0);
+        if i < count {
+            let ctrl = match st.types[i as usize] {
+                0 => 0,
+                1 | 3 => 1,
+                _ => 2,
+            };
+            h.mem.w32(o, ctrl);
+            h.mem.w32(o + 4, st.slot_side[i as usize]);
+            h.mem.w32(o + 8, st.slot_color[i as usize]);
+            h.mem.w32(o + 12, st.slot_team[i as usize]);
+            h.mem.wf32(o + 16, st.slot_metal[i as usize]);
+            h.mem.wf32(o + 20, st.slot_energy[i as usize]);
+        }
+    }
+    // the player records: cleared but for the info link, named, with only themselves for allies
+    for i in 0..11u32 {
+        let p = h.game + L::Game::players + L::Player::SIZE * i;
+        let info = h.mem.r32(p + L::Player::info);
+        h.mem.fill(p, L::Player::SIZE as usize, 0);
+        h.mem.w32(p + L::Player::info, info);
+        put_name(h, p, L::Player::name, format!("Player {i} First").as_bytes());
+        put_name(h, p, L::Player::fullName, format!("Player {i} Second").as_bytes());
+        h.mem.w8(p + L::Player::allied + i, 1);
+        h.mem.w8(p + L::Player::alliedBy + i, 1);
+        h.mem.w32(p + L::Player::id, 0xffff_ffff);
+        h.mem.w8(p + L::Player::index, 10);
+        h.mem.w8(p + L::Player::alliance, 5);
+    }
+    // the player info records
+    for i in 0..11u32 {
+        let p = h.game + L::Game::players + L::Player::SIZE * i;
+        let info = h.blk(h.mem.r32(p + L::Player::info));
+        h.mem.fill(info, L::PlayerInfo::SIZE as usize, 0);
+    }
+    Ok(st)
+}
+
+/// Sets slot `i` up (players' `SetupPlayerSlot`, engine-play 4.2 item 5).
+pub fn setup_slot(h: &Host, st: &Setup, i: usize) {
+    let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+    let t = st.types[i];
+    let m = h.mem;
+    for (off, _) in [(L::Player::allied, 0), (L::Player::alliedBy, 0), (L::Player::shareLos, 0), (L::Player::shareVision, 0), (L::Player::shareMapping, 0)] {
+        m.fill(p + off, 11, 0);
+    }
+    m.w8(p + L::Player::type_, if t == 3 { 3 } else { t });
+    m.w8(p + L::Player::allied + i as u32, 1);
+    m.w8(p + L::Player::alliedBy + i as u32, 1);
+    m.w32(p + L::Player::ai, 0);
+    m.w8(p + L::Player::index, i as u8);
+    m.w8(p + L::Player::rank, i as u8);
+    m.w8(p + L::Player::startPos, i as u8);
+    m.w32(p + L::Player::active, 1);
+    m.w8(p + L::Player::alliance, 5);
+    m.w32(p + L::Player::id, i as u32);
+    m.w32(p + L::Player::lobbyDataSynced, 0);
+    m.w8(p + L::Player::rejectReason, 0);
+    if (t == 1 || t == 2) && st.game_type != 3 {
+        let text: Vec<u8> = if t == 1 {
+            b"Player".to_vec()
+        } else if st.slot_side[i] == 0 {
+            b"Arm".to_vec()
+        } else {
+            b"Core".to_vec()
+        };
+        put_name(h, p, L::Player::name, &text);
+        put_name(h, p, L::Player::fullName, &text);
+    }
+}
+
+/// The player record's fields that depend on the options, set for the slots below the count (items 5 and 6).
+pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc: &Scenario) {
+    let h = host(c);
+    let mut local = None;
+    for i in 0..st.player_count as usize {
+        let t = st.types[i];
+        // an open slot is set up as type 0, with no colour or side taken
+        setup_slot(h, st, i);
+        let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+        let info = h.blk(h.mem.r32(p + L::Player::info));
+        if t != 0 {
+            h.mem.w8(info + L::PlayerInfo::side, st.slot_side[i] as u8);
+            h.mem.w8(info + L::PlayerInfo::color, st.slot_color[i] as u8);
+        }
+        if t == 1 {
+            local = Some(i as u32);
+        }
+    }
+    // the ally groups
+    for i in 0..st.player_count as usize {
+        if st.types[i] == 0 || st.slot_team[i] == 5 || st.game_type == 1 {
+            continue;
+        }
+        let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+        for k in 0..st.player_count as usize {
+            if st.types[k] != 0 && st.slot_team[k] == st.slot_team[i] {
+                h.mem.w8(p + L::Player::allied + k as u32, 1);
+            }
+        }
+    }
+    if st.game_type == 1 {
+        // a campaign mission has two players
+        st.num_players = 2;
+        for i in 0..2usize {
+            st.types[i] = if i == 0 { 1 } else { 2 };
+            let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+            let nsides = st.sides.len().max(1) as u32;
+            let side = sc.slots[i].side.as_ref().and_then(|n| st.sides.iter().position(|s| s.name.eq_ignore_ascii_case(n.as_bytes())).map(|p| p as u32)).unwrap_or(if (i as u32 % 2) < nsides { i as u32 % 2 } else { 0 });
+            st.slot_side[i] = side;
+            st.slot_color[i] = sc.slots[i].color.map(|v| v as u32).unwrap_or(i as u32);
+            setup_slot(h, st, i);
+            h.mem.fill(p + L::Player::allied, 11, 0);
+            h.mem.fill(p + L::Player::alliedBy, 11, 0);
+            h.mem.w8(p + L::Player::allied + i as u32, 1);
+            h.mem.w8(p + L::Player::alliedBy + i as u32, 1);
+            let info = h.blk(h.mem.r32(p + L::Player::info));
+            h.mem.w8(info + L::PlayerInfo::side, side as u8);
+            h.mem.w8(info + L::PlayerInfo::color, st.slot_color[i] as u8);
+        }
+        for i in 2..10u32 {
+            let p = h.game + L::Game::players + L::Player::SIZE * i;
+            h.mem.w32(p + L::Player::active, 0);
+            h.mem.w8(p + L::Player::type_, 0);
+            h.mem.w8(p + L::Player::index, 10);
+            h.mem.w32(p + L::Player::id, 0xffff_ffff);
+        }
+    }
+    // the local player
+    let lp = match sc.local_player {
+        Some(l) => l,
+        None => (0..st.player_count as usize).find(|i| st.types[*i] == 1).map(|i| i as u32).unwrap_or(0),
+    };
+    let _ = local;
+    st.local_player = lp;
+    h.gw8(L::Game::localPlayer, lp as u8);
+    h.gw8(L::Game::playerIndex, lp as u8);
+    h.mem.w16(h.game + L::Game::numPlayers, st.num_players as u16);
+    h.gw32(L::Game::playerCount, st.player_count);
+}

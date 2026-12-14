@@ -13,3 +13,4 @@ core/core
 *.pyc
 __pycache__/
 core/modules/
+core/tools/statehash-test/target/

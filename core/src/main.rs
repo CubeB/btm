@@ -9,6 +9,7 @@ mod nan;
 mod play;
 mod rand;
 mod runtime;
+mod statehash;
 
 #[global_allocator]
 static ALLOC: bigalloc::BigAlloc = bigalloc::BigAlloc;

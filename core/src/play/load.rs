@@ -1,0 +1,485 @@
+//! The match load (engine-play.md 4.3, docs/schedule.md "The load").
+use super::cmds::{defs_base, player_addr};
+use super::events_digest::Digest;
+use super::host::*;
+use super::layout_gen as L;
+use super::machine::*;
+use super::routes::{kind, Module};
+use super::scenario::Scenario;
+use super::setup::Setup;
+use super::tick::drain;
+use wasmi::{AsContextMut, Val};
+
+fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
+    host(c).fatal.clone().unwrap_or_else(|| e.to_string())
+}
+
+macro_rules! step {
+    ($c:expr, $e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(e) => return Err(werr($c, e)),
+        }
+    };
+}
+
+/// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (units.md, "Read").
+pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let h = host(c);
+    let entries = h.files.as_ref().map(|f| f.find(b"units\\*.fbi", -1, 1)).unwrap_or_default();
+    let names: Vec<Vec<u8>> = entries.into_iter().filter(|e| !e.is_dir()).map(|e| e.name).collect();
+    let count = names.len() as u32 + 1;
+    let defs = h.sim_alloc(count * L::UnitDef::SIZE)?;
+    h.gw32(L::Game::defs, h.off(defs));
+    h.gw32(L::Game::unitDefCount, count);
+    let m = h.mem;
+    let put = |a: u32, n: usize, v: &[u8]| {
+        let k = v.len().min(n - 1);
+        m.write(a, &v[..k]);
+    };
+    // record 0 is the type None
+    put(defs + L::UnitDef::unitname, 32, b"None");
+    m.w32(defs + L::UnitDef::flags1, 0x0080_0000);
+    for (i, n) in names.iter().enumerate() {
+        let a = defs + L::UnitDef::SIZE * (i as u32 + 1);
+        let mut path = b"units\\".to_vec();
+        path.extend_from_slice(n);
+        let data = match h.files.as_ref().map(|f| f.load(&path)) {
+            Some(files::vfs::LoadOutcome::Data(d)) => d,
+            Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
+            _ => Vec::new(),
+        };
+        let doc = files::tdf::Document::parse(&data).map_err(|e| format!("{e}"))?;
+        let root = doc.root();
+        let sec = root.sections().find(|s| s.name().eq_ignore_ascii_case(b"UNITINFO"));
+        let get = |k: &str| sec.map(|s| s.string_value(k, b"").0.to_vec()).unwrap_or_default();
+        let geti = |k: &str| sec.map(|s| s.int_value(k, 0)).unwrap_or(0);
+        put(a + L::UnitDef::name, 32, &get("name"));
+        put(a + L::UnitDef::unitname, 32, &get("unitname"));
+        put(a + L::UnitDef::objectname, 32, &get("objectname"));
+        put(a + L::UnitDef::side, 30, &get("side"));
+        put(a + L::UnitDef::aiWeight, 64, &get("aiweight"));
+        put(a + L::UnitDef::aiLimit, 64, &get("ailimit"));
+        m.w16(a + L::UnitDef::id, i as u16 + 1);
+        m.w32(a + L::UnitDef::maxThisUnit, 0xffff_ffff);
+        let mut f2 = 0u32;
+        if geti("norestrict") != 0 {
+            f2 |= 0x8000;
+        }
+        if geti("wacky") != 0 {
+            f2 |= 0x10000;
+        }
+        m.w32(a + L::UnitDef::flags1, 0x0080_0000);
+        m.w32(a + L::UnitDef::flags2, f2);
+    }
+    Ok(())
+}
+
+/// The match settings of row 2.
+fn apply_settings<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
+    let h = host(c);
+    let (mapping, los, lostype, death);
+    match st.game_type {
+        1 => {
+            mapping = h.g32(L::Game::singleMapping);
+            los = h.g32(L::Game::singleLineOfSight);
+            lostype = h.g32(L::Game::singleLOSType);
+            death = h.g32(L::Game::singleCommanderDeath);
+        }
+        3 => {
+            // the host slot's settings
+            let mut flags = (sc.mapping & 1) | (sc.line_of_sight & 1) << 1 | (sc.los_type & 1) << 2;
+            let mut d = sc.commander_death;
+            for i in 0..10u32 {
+                let info = h.blk(h.mem.r32(player_addr(h, i) + L::Player::info));
+                if info != 0 && h.mem.r8(info + L::PlayerInfo::host) & 1 != 0 {
+                    let b = h.mem.r8(info + 156) as u32;
+                    flags = (b & 1) | ((b >> 1) & 1) << 1 | ((b >> 2) & 1) << 2;
+                    d = (b >> 3) & 3;
+                    break;
+                }
+            }
+            mapping = flags & 1;
+            los = (flags >> 1) & 1;
+            lostype = (flags >> 2) & 1;
+            death = d;
+        }
+        _ => {
+            mapping = sc.mapping;
+            los = sc.line_of_sight;
+            lostype = sc.los_type;
+            death = sc.commander_death;
+        }
+    }
+    let f = h.g16(L::Game::mapFlags) & !7;
+    h.gw16(L::Game::mapFlags, f | (mapping & 1) as u16 | ((los & 1) << 1) as u16 | ((lostype & 1) << 2) as u16);
+    h.gw32(L::Game::commanderDeath, death);
+    if st.game_type != 1 {
+        h.gw16(L::Game::maxUnitsSetting, st.max_units as u16);
+    }
+}
+
+fn call_regions<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
+    let h = host(c);
+    let (w, hh) = (h.g32(L::Game::width) as i32, h.g32(L::Game::height) as i32);
+    let slots = h.g16(L::Game::poolCount) as i32;
+    // the movement classes the units loaded
+    let mut classes = 0;
+    for k in 0..32u32 {
+        let a = h.sim + L::SimGlobals::g_movementClasses + k * L::MovementClass::SIZE;
+        if h.mem.r32(a + L::MovementClass::name) != 0 {
+            classes += 1;
+        } else {
+            break;
+        }
+    }
+    let mark = h.scratch_top;
+    let mk = |h: &mut Host, words: &[i32]| -> u32 {
+        let mut v = Vec::new();
+        for w in words {
+            v.extend_from_slice(&w.to_le_bytes());
+        }
+        h.scratch_put(&v).unwrap_or(0)
+    };
+    let pinfo = mk(h, &[w, hh, slots, classes]);
+    let einfo = mk(h, &[slots, st.player_count as i32]);
+    let plinfo = mk(h, &[st.player_count as i32]);
+    let linfo = mk(h, &[slots]);
+    let psz = step!(c, call_i(c, Module::Pathfinding, "RegionSize", &[pinfo as i32]));
+    let esz = step!(c, call_i(c, Module::Economy, "RegionSize", &[einfo as i32]));
+    let plsz = step!(c, call_i(c, Module::Players, "RegionSize", &[plinfo as i32]));
+    let lsz = step!(c, call_i(c, Module::LosRadar, "RegionSize", &[linfo as i32]));
+    let h = host(c);
+    let er = h.sim_alloc(esz as u32)?;
+    let lr = h.sim_alloc(lsz as u32)?;
+    let plr = h.sim_alloc(plsz as u32)?;
+    let pr = h.sim_alloc(psz as u32)?;
+    step!(c, call_void(c, Module::Economy, "Init", &[einfo as i32, 0, er as i32, esz]));
+    step!(c, call_void(c, Module::LosRadar, "Init", &[linfo as i32, lr as i32, lsz]));
+    step!(c, call_void(c, Module::Players, "Init", &[plinfo as i32, plr as i32, plsz]));
+    step!(c, call_void(c, Module::Players, "InitPlayers", &[]));
+    step!(c, call_void(c, Module::Pathfinding, "Init", &[pinfo as i32, pr as i32, psz]));
+    host(c).scratch_top = mark;
+    Ok(())
+}
+
+/// A commander for a start: its side's commander type at a start position.
+fn make_commander<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: u32, start: u32) -> Result<(), String> {
+    let h = host(c);
+    let mark = h.scratch_top;
+    let out = h.scratch_zero(12).unwrap_or(0);
+    let ok = step!(c, call_i(c, Module::Mission, "GetStartPosition", &[out as i32, start as i32]));
+    if ok == 0 {
+        return Err(format!("Error: Could not find start position number {start} on the map!"));
+    }
+    let h = host(c);
+    let pos = [h.mem.r32(out), h.mem.r32(out + 4), h.mem.r32(out + 8)];
+    let a = player_addr(h, slot);
+    let info = h.blk(h.mem.r32(a + L::Player::info));
+    h.mem.w8(info + L::PlayerInfo::side, st.slot_side[slot as usize] as u8);
+    h.mem.w8(info + L::PlayerInfo::color, st.slot_color[slot as usize] as u8);
+    let b = h.mem.r8(info + 155);
+    h.mem.w8(info + 155, b | 0x10);
+    let bonus = |v: f32| if v < 200.0 { 200.0 } else { v };
+    h.mem.wf32(a + L::Player::energyStorageBonus, bonus(st.slot_energy[slot as usize]));
+    h.mem.wf32(a + L::Player::metalStorageBonus, bonus(st.slot_metal[slot as usize]));
+    // the commander type of the side
+    let side = st.slot_side[slot as usize];
+    let cname = h.mem.field_str(h.game + L::Game::sideDefs + L::SideDef::SIZE * side + L::SideDef::commander, 32);
+    let np = scratch_put_str(h, &cname);
+    let t = step!(c, call_i(c, Module::Units, "FindUnitTypeId", &[np as i32]));
+    let h = host(c);
+    let p = h.scratch_put(&{
+        let mut v = Vec::new();
+        for x in pos {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v
+    });
+    let p = p.unwrap_or(0);
+    let u = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, p as i32, 1, 1, 0]));
+    let h = host(c);
+    h.scratch_top = mark;
+    let _ = u;
+    Ok(())
+}
+
+fn scratch_put_str(h: &mut Host, s: &[u8]) -> u32 {
+    let mut v = s.to_vec();
+    v.push(0);
+    h.scratch_put(&v).unwrap_or(0)
+}
+
+fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
+    let h = host(c);
+    let placed: Vec<u32> = (0..10u32)
+        .filter(|i| {
+            let a = player_addr(h, *i);
+            h.mem.r32(a + L::Player::active) != 0 && (1..=3).contains(&h.mem.r8(a + L::Player::type_)) && h.mem.r8(a + L::Player::index) != 10
+        })
+        .collect();
+    match st.game_type {
+        2 => {
+            let n = placed.len();
+            let mut order: Vec<u32> = placed.clone();
+            if st.start_random {
+                let mut do_shuffle = n > 2;
+                if n <= 2 {
+                    let v = host(c).rng.game_rand(1).0;
+                    do_shuffle = (v * 2) / 0x8000 != 0;
+                }
+                if do_shuffle {
+                    for d in 1..n {
+                        let j = host(c).rng.shuffle_draw(1, d as u32).0 as usize;
+                        order.swap(d, j);
+                    }
+                }
+            }
+            for (k, slot) in placed.iter().enumerate() {
+                make_commander(c, st, *slot, order[k])?;
+            }
+            super::eslots_players::init_player_resources(c);
+        }
+        3 => {
+            let (bx, by) = {
+                let h = host(c);
+                (h.g32(L::Game::baseX), h.g32(L::Game::baseY))
+            };
+            let mut cam = None;
+            for slot in placed.iter().copied() {
+                let h = host(c);
+                let a = player_addr(h, slot);
+                let ty = h.mem.r8(a + L::Player::type_);
+                if ty != 1 && ty != 2 {
+                    continue;
+                }
+                let x = h.rng.random_int(bx as i32 - 160) as i32 + 80;
+                let z = h.rng.random_int(by as i32 - 160) as i32 + 80;
+                let info = h.blk(h.mem.r32(a + L::Player::info));
+                if h.mem.r8(info + 155) & 0x80 != 0 {
+                    continue;
+                }
+                // the slot's own start position, when the mission has one, replaces the draw
+                let mark = h.scratch_top;
+                let out = h.scratch_zero(12).unwrap_or(0);
+                let ok = step!(c, call_i(c, Module::Mission, "GetStartPosition", &[out as i32, slot as i32]));
+                let h = host(c);
+                let (px, pz) = if ok != 0 { (h.mem.r32(out) as i32, h.mem.r32(out + 8) as i32) } else { (x << 16, z << 16) };
+                h.scratch_top = mark;
+                if ty == 1 {
+                    cam = Some((px, pz));
+                }
+                make_commander_at(c, st, slot, px, pz)?;
+                let h = host(c);
+                let (e, m) = host_resources(h);
+                let a = player_addr(h, slot);
+                h.mem.wf32(a + L::Player::energyStorageBonus, (e * 100.0).max(200.0));
+                h.mem.wf32(a + L::Player::metalStorageBonus, (m * 100.0).max(200.0));
+            }
+            let _ = cam;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn host_resources(h: &Host) -> (f32, f32) {
+    for i in 0..10u32 {
+        let info = h.blk(h.mem.r32(player_addr(h, i) + L::Player::info));
+        if info != 0 && h.mem.r8(info + L::PlayerInfo::host) & 1 != 0 {
+            return (h.mem.r16(info + L::PlayerInfo::energy) as f32, h.mem.r16(info + L::PlayerInfo::metal) as f32);
+        }
+    }
+    (0.0, 0.0)
+}
+
+fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: u32, px: i32, pz: i32) -> Result<(), String> {
+    let h = host(c);
+    let mark = h.scratch_top;
+    let a = player_addr(h, slot);
+    let info = h.blk(h.mem.r32(a + L::Player::info));
+    let b = h.mem.r8(info + 155);
+    h.mem.w8(info + 155, b | 0x10);
+    let side = h.mem.r8(info + L::PlayerInfo::side) as u32;
+    let _ = st;
+    let cname = h.mem.field_str(h.game + L::Game::sideDefs + L::SideDef::SIZE * side + L::SideDef::commander, 32);
+    let np = scratch_put_str(h, &cname);
+    let t = step!(c, call_i(c, Module::Units, "FindUnitTypeId", &[np as i32]));
+    let h = host(c);
+    let mut v = Vec::new();
+    for x in [px, 0, pz] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    let p = h.scratch_put(&v).unwrap_or(0);
+    step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, p as i32, 1, 1, 0]));
+    host(c).scratch_top = mark;
+    Ok(())
+}
+
+/// The mission's units (game type 1) and their initial missions.
+fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
+    let mut made: Vec<(u32, u32)> = Vec::new();
+    for i in 0..n {
+        let h = host(c);
+        let mark = h.scratch_top;
+        let info = h.scratch_zero(36).unwrap_or(0);
+        let r = step!(c, call_i(c, Module::Mission, "GetMissionUnit", &[i, info as i32]));
+        let h = host(c);
+        if r == 0 {
+            h.scratch_top = mark;
+            continue;
+        }
+        let m = h.mem;
+        let name = m.cstr(m.r32(info), 255).unwrap_or_default();
+        let owner = m.r8(info + 34) as u32;
+        let ptr = scratch_put_str(h, &name);
+        let t = step!(c, call_i(c, Module::Units, "FindUnitTypeId", &[ptr as i32]));
+        let h = host(c);
+        if t <= 0 {
+            h.scratch_top = mark;
+            continue;
+        }
+        let slot = owner.wrapping_sub(1);
+        let ok = slot < 10 && {
+            let a = player_addr(h, slot);
+            h.mem.r32(a + L::Player::active) != 0 && (1..=3).contains(&h.mem.r8(a + L::Player::type_)) && h.mem.r8(a + L::Player::index) != 10
+        };
+        if !ok {
+            return Err(format!("Player number {owner} invalid for unit {}", String::from_utf8_lossy(&name)));
+        }
+        // the position snapped to the footprint and written back to the mission
+        let pos = [m.r32(info + 12), m.r32(info + 16), m.r32(info + 20)];
+        let mut v = Vec::new();
+        for x in pos {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        let pp = h.scratch_put(&v).unwrap_or(0);
+        let def = defs_base(h) + L::UnitDef::SIZE * t as u32;
+        step!(c, call_void(c, Module::Map, "SnapWorldPosToFootprint", &[def as i32, pp as i32]));
+        step!(c, call_void(c, Module::Mission, "SetMissionUnitPosition", &[i, pp as i32]).or_else(|e| {
+            // an engine slot: the engine's native one
+            let _ = e;
+            Ok::<(), wasmi::Error>(())
+        }));
+        let h = host(c);
+        let uaddr = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, pp as i32, 1, 1, 0]));
+        let h2 = host(c);
+        let _ = h;
+        if uaddr != 0 {
+            let u = uaddr as u32;
+            let flags = h2.mem.r32(u + L::Unit::flags);
+            let mflags = h2.mem.r8(info + 35) as u32;
+            let nf = (flags & !0x8000) | ((mflags & !0x7f) << 8);
+            h2.mem.w32(u + L::Unit::flags, nf);
+            let maxh = h2.mem.r32(def + L::UnitDef::maxHealth);
+            let pct = h2.mem.r16(info + 26) as u32;
+            h2.mem.w16(u + L::Unit::health, (maxh.wrapping_mul(pct) / 100) as u16);
+            h2.mem.w16(u + L::Unit::heading, h2.mem.r16(info + 24));
+            made.push((i as u32, u));
+        }
+        host(c).scratch_top = mark;
+    }
+    let _ = made;
+    if n == 0 {
+        // the mission lists no unit: the conditions are deactivated
+        let conds = host(c).blk(host(c).g32(L::Game::list_391ed));
+        step!(c, call_void(c, Module::Players, "DeactivateConditions", &[conds as i32]));
+    }
+    Ok(())
+}
+
+/// The whole load, rows 1 to 21.
+pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
+    {
+        let h = host(c);
+        h.rng.seed_int(sc.game_seed);
+        h.rng.load = sc.crt_seed;
+        h.set_game_tick(0);
+        h.load_top = h.load_mark;
+        h.load_depth += 1;
+        h.queue = crate::events::Queue::new();
+        h.arena_top = 0;
+        h.in_tick = false;
+        h.gw16(L::Game::gameSpeed, 10);
+        h.gw16(L::Game::effectiveGameSpeed, 10);
+    }
+    apply_settings(c, sc, st);
+    // the engine's own load of the unit files comes before LoadUnitTypes
+    load_unit_files(c)?;
+    // steps 1 to 5
+    step!(c, call_void(c, Module::Features, "LoadFeatureFileList", &[]));
+    step!(c, call_void(c, Module::Units, "InitUnitCategories", &[]));
+    step!(c, call_void(c, Module::Features, "NopAfterFeatureEnum", &[]));
+    step!(c, call_void(c, Module::Weapons, "AllocWeaponArray", &[]));
+    step!(c, call_void(c, Module::Weapons, "LoadWeaponTypes", &[]));
+    // 6
+    step!(c, call_void(c, Module::LosRadar, "LoadTntMap", &[]));
+    // 7 to 13
+    step!(c, call_void(c, Module::Units, "LoadUnitTypes", &[]));
+    step!(c, call_void(c, Module::Units, "LoadDownloadMenus", &[]));
+    step!(c, call_void(c, Module::Units, "AllocateUnitMemory", &[]));
+    step!(c, call_void(c, Module::Features, "ResolveFeatureLinks", &[]));
+    step!(c, call_void(c, Module::Features, "FreeFeatureFileList", &[]));
+    {
+        let h = host(c);
+        let mark = h.scratch_top;
+        let buf = h.scratch_zero(16 * 32).unwrap_or(0);
+        let n = step!(c, call_i(c, Module::Units, "GetMovementLimits", &[buf as i32, 32]));
+        step!(c, call_void(c, Module::Map, "BuildAllPassMaps", &[buf as i32, n]));
+        host(c).scratch_top = mark;
+    }
+    // 14
+    publish_ev(c, kind::WIND_METEORS_RESET).map_err(|e| werr(c, e))?;
+    step!(c, call_void(c, Module::WindMeteors, "UpdateWind", &[1]));
+    // 15 to 17
+    step!(c, call_i(c, Module::Mission, "GetGameType", &[]));
+    step!(c, call_void(c, Module::WindMeteors, "InitMeteors", &[]));
+    step!(c, call_void(c, Module::LosRadar, "InitRadar", &[]));
+    // 18 to 27
+    call_regions(c, st)?;
+    step!(c, call_void(c, Module::Weapons, "InitExplosions", &[]));
+    // row 13
+    {
+        let h = host(c);
+        for i in 0..10u32 {
+            h.mem.w32(player_addr(h, i) + L::Player::unitsCreated, 0);
+        }
+        h.gw8(L::Game::endGameVictory, 0);
+        let f = h.g16(L::Game::endGameFlags);
+        h.gw16(L::Game::endGameFlags, f & !0x0064);
+    }
+    // row 14
+    start_units(c, st)?;
+    // row 15
+    publish_recalc(c).map_err(|e| werr(c, e))?;
+    // row 16
+    if st.game_type == 1 {
+        mission_units(c)?;
+    }
+    // row 17
+    step!(c, call_void(c, Module::Players, "UpdatePlayersOnStream", &[1]));
+    // row 18: the load region is sealed
+    host(c).load_depth -= 1;
+    // row 19
+    super::eslots_players::init_player_resources(c);
+    // row 20
+    if let Some(r) = super::engine_slots::call_engine_slot(c, Module::Players, "RebuildAIFeatureCells", &[], &mut []) {
+        step!(c, r);
+    }
+    // row 21
+    drain(c, digest, "load");
+    Ok(())
+}
+
+fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, k: u32) -> Result<(), wasmi::Error> {
+    let b = super::cmds::Ev::new(k).b;
+    publish(c, Module::Engine, &b)
+}
+
+fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::Error> {
+    let b = super::cmds::Ev::new(kind::LOS_RADAR_RECALCULATE).u("reset", 1).b;
+    publish(c, Module::Engine, &b)
+}
+
+pub fn _unused(_: Val) {}
