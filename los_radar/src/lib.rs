@@ -2331,12 +2331,23 @@ pub extern "C" fn LoadTntMap() {
     set_map_flags(map_flags() & !8);
 }
 
-/// Double to 64-bit integer by truncation, low 32 bits; 0 for NaN and out of range.
+/// Double to 64-bit integer by truncation, low 32 bits; 0 for NaN and out of range. Done on the bits, so no
+/// float-to-integer instruction is used.
 fn d2i(d: f64) -> i32 {
-    if d != d || d >= 9.223372036854775807e18 || d <= -9.223372036854775808e18 {
+    let b = d.to_bits();
+    let neg = b >> 63 != 0;
+    let e = ((b >> 52) & 0x7ff) as i32;
+    if e == 0x7ff || e >= 1023 + 63 {
         return 0;
     }
-    (d as i64) as i32
+    if e < 1023 {
+        return 0;
+    }
+    let m = (b & ((1u64 << 52) - 1)) | (1u64 << 52);
+    let sh = e - 1075;
+    let v = if sh >= 0 { m << sh } else { m >> (-sh) };
+    let v = v as u32;
+    (if neg { v.wrapping_neg() } else { v }) as i32
 }
 
 #[no_mangle]
