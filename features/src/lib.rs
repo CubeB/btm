@@ -919,7 +919,6 @@ pub extern "C" fn Place(e: u32) -> i32 {
     1
 }
 
-
 #[no_mangle]
 pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
     if size < 4 {
@@ -968,8 +967,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             reclaim(base().wrapping_add(unit as u32), r32(e + 8), r32(e + 16))
         }
-        _ => {
-            // kind 36: the first match above returned for any other kind
+        36 => {
             let n = width().wrapping_mul(height());
             for idx in 0..n {
                 let c = cell_at(idx);
@@ -980,6 +978,7 @@ pub extern "C" fn Apply(e: u32, size: i32) -> i32 {
             }
             1
         }
+        _ => 0,
     }
 }
 

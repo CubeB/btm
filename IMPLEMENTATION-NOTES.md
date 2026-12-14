@@ -124,3 +124,6 @@ req1 `equal` on all six features recordings (see `features/IMPLEMENTATION-NOTES.
 
 ## features, fourteenth session
 Code review applied (see `features/IMPLEMENTATION-NOTES.md`); req1 `equal` on all six recordings; `features/build.sh` exit 0, last line `metered target/raw.wasm: 30714 -> 32457 bytes`.
+
+## features, fifteenth session
+Second code review applied (see `features/IMPLEMENTATION-NOTES.md`); `features/build.sh` exit 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.

@@ -175,20 +175,22 @@ const KEYS: [&[u8]; 34] = [
     b"featuredead",
 ];
 const KEYS2: [&[u8]; 2] = [b"featurereclamate", b"featureburnt"];
-const NK: usize = 36;
+const NK: usize = KEYS.len() + KEYS2.len();
+// the longest key of the two tables
+const MAXKEY: usize = 20;
 
 type Found = [Option<(u32, u32)>; NK];
 
-fn key_slot(key: &[u8]) -> usize {
+fn key_slot(key: &[u8]) -> Option<usize> {
     let mut i = 0;
     while i < NK {
-        let k = if i < 34 { KEYS[i] } else { KEYS2[i - 34] };
+        let k = if i < KEYS.len() { KEYS[i] } else { KEYS2[i - KEYS.len()] };
         if k == key {
-            return i;
+            return Some(i);
         }
         i += 1;
     }
-    NK
+    None
 }
 
 // One pass over a section from just after its `{`: for every key of KEYS and KEYS2, the range (start, end) of the last
@@ -253,10 +255,10 @@ fn scan_fields(t: &Tdf, mut p: u32) -> Found {
             }
             ve = p;
         }
-        if depth == 1 && last <= 20 {
+        if depth == 1 && last <= MAXKEY {
             let mut i = 0;
             while i < NK {
-                let k = if i < 34 { KEYS[i] } else { KEYS2[i - 34] };
+                let k = if i < KEYS.len() { KEYS[i] } else { KEYS2[i - KEYS.len()] };
                 if k.len() == last && eq_ic(&kb[..last], k) {
                     found[i] = Some((vs, ve));
                     break;
@@ -415,7 +417,7 @@ fn find_record(name: &[u8]) -> Option<Rec> {
 }
 
 fn fld(r: &Rec, key: &[u8]) -> Option<(u32, u32)> {
-    r.f[key_slot(key)]
+    key_slot(key).and_then(|i| r.f[i])
 }
 
 // The value's text, at most `cap` bytes, NUL-ended at `out`. Returns its length.
@@ -630,14 +632,16 @@ fn walk_dir(dir: &[u8], state: i32) {
     loop {
         let attrs = r32(fd) as u32;
         let name = cstr(fd + 20);
-        // a path of more than 255 bytes is refused by the host: such an entry is skipped
-        if name != b"." && name != b".." && dir.len() + 1 + name.len() <= 253 {
+        // a path of more than 255 bytes is refused by the host: such an entry is skipped; a directory also needs the `\*`
+        if name != b"." && name != b".." && dir.len() + 1 + name.len() <= 255 {
             let e = put(child, dir);
             w8(e, b'\\' as u32);
             put(e + 1, name);
             let cp = cstr(child);
             if attrs & 0x10 != 0 {
-                walk_dir(cp, state);
+                if cp.len() <= 253 {
+                    walk_dir(cp, state);
+                }
             } else if name.len() >= 4 && eq_ic(&name[name.len() - 4..], b".tdf") {
                 add_file(child);
             }
@@ -719,9 +723,8 @@ pub extern "C" fn NopAfterFeatureEnum() {}
 
 #[no_mangle]
 pub extern "C" fn FreeFeatureFileList() {
-    if unsafe { read_volatile(&raw const KEEP) }[0] as usize == 0 {
-        return;
-    }
+    // the read keeps the table import alive (ABI 9.1); its value is not used
+    let _ = unsafe { read_volatile(&raw const KEEP) };
     unsafe {
         FL_FILES = 0;
         FL_CAP = 0;
@@ -800,7 +803,7 @@ fn load_gaf(path: u32) -> u32 {
     let mut k = 0;
     while k < c {
         let a = base + 12 + 4 * k as u32;
-        if !fix(a, base, 46, size) {
+        if !fix(a, base, 40, size) {
             return 0;
         }
         let seq = r32(a) as u32;
