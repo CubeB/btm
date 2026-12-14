@@ -89,3 +89,33 @@ PASS_MAPS): the code already does so. No code change. Verdict: req1 `equal` on s
   map), not 3. The review's finding 1 (about 1,580 simultaneous spreads would exceed 253430 in one tick, ~160 per
   spread) is accepted as a limit: no recording or realistic fire reaches it; not optimised.
 - Review nits 2 and 3: answered as before (spec gives no clamp; dead branches are harmless).
+
+## Ninth session (load slots, kit interfaces-v213, branch impl/features-load)
+Built: `src/load.rs` holds the nine load slots (`LoadFeatureFileList`, `NopAfterFeatureEnum`, `FreeFeatureFileList`,
+`InitFeatureAnimPool`, `LoadFeatureType`, `FindOrLoadFeatureType`, `ResolveFeatureLinks`, `PlaceMissionFeatures`,
+`StampFeatureMetal`) with the manifest's new imports (`files.*`, `weapons.FindWeaponByName`, `mission.CountMissionFeatures`,
+`mission.GetMissionFeature`, `services.SimRealloc`, `LoadAlloc`, `FatalError`). Checked with `wasm-tools print`: the exports and
+imports are the entry's, plus `__fuel_set` and `__fuel_get`. Module 27,802 bytes (the entry's 15,800 is provisional and not judged).
+- The TDF reader scans the file text in place (comments read as blanks by one function); an index of the records (hash, file,
+  body, name position) is built by `LoadFeatureFileList`, so a lookup does not rescan the files. A field lookup takes the last
+  field of the name in the section. The file list, the index and every scratch buffer are `LoadAlloc` memory; the only statics
+  are four words cleared by `FreeFeatureFileList`.
+- The walk of `features` is as the spec's E11: the disk (state -1), then each archive position where T(p) > T(p+1).
+- GAF and model copies are built in place in a `LoadAlloc` buffer, as section 4 says. The double reading is a plain decimal
+  scanner (exact for the short values the feature files hold); `burnTime` is guarded as the spec says.
+- `build.sh`: exit status 0, last line `metered target/raw.wasm: 26757 -> 27802 bytes`.
+- `tools/loadtest.js`: a node host with made-up files (a two-archive directory, TDF text with comments and repeated keys, two GAFs,
+  a two-node model). It runs the slots, and the results agree with the spec's rules by hand (types, shared GAF, cursors, links
+  with nested loads, mission placing, metal stamp, model face order and mirror). It cannot say whether the real files differ in form.
+
+Verdicts, in order (this session): req1 (first build) `differs`: the five tick recordings `equal`; `mission-build-unit` at call 3
+(`LoadFeatureType`), field `Feature#0.anims`, value `Gaf#?`; calls 0 to 2 (`LoadFeatureFileList`, `NopAfterFeatureEnum`,
+`InitFeatureAnimPool`) pass. req2 (probe: the GAF address and size written into `Feature#0.description`; the value
+`"101b85b00000322c"` shows the address is in the load region and the size is the file's 12844). req3 (copy in a second
+`LoadAlloc` buffer) and req4 (address 8 bytes inside the allocation): the same verdict as req1. req5 (final): the same as req1.
+The call's first difference is the only one reported, so nothing after `Feature#0.anims` (calls 3 to 480) is visible. Written to
+SPEC-QUESTIONS.md as F-Q1: blocked on whether the judge binds a `LoadAlloc` address to a `Gaf`-target `ptr`.
+
+Unclear in the spec: nothing blocking beyond F-Q1. Not judged and written from the text alone: a missing record or model (`FatalError`),
+a GAF that cannot be read, `burnweapon` text, a mission feature with no name or of a model type, the exact `strtod` rounding of
+`sparktime` for long digit strings.
