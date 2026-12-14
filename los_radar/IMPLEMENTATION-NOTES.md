@@ -118,3 +118,8 @@ Answered, not changed:
 - req92 (the header copy as the record): same verdict. No recording before this kit had the load slot with features.
 - Open: Q-place-1 in SPEC-QUESTIONS.md (no `FEATURES_PLACE` seems to reach the cells). Not resolved.
 - `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26132 -> 27266 bytes`.
+
+## Session 4 (kit interfaces-v214, reference-traces-v109)
+- Merged `spec-load-los_radar`. The spec's Q14 now says the replay applies the `FEATURES_PLACE` cell writes from the recording's `w` lines, so Q-place-1 is answered. No source change was needed.
+- Verdicts: req1 `refused` (I submitted the unmetered `target/` wasm, no `__fuel_*`; my mistake). req2 (the metered `module.wasm`, 27266 bytes): `equal` on all 12 recordings, including `ui-share-chat`.
+- `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26132 -> 27266 bytes`.
