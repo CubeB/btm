@@ -226,6 +226,9 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
 - **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the entry lists no import that frees
   (`services.SimFree`), so what becomes of an old array has no defined result. No load has a non-null `explored`, so
   this spec leaves the case open (section 4, `InitPlayers`).
+- **K10, a commander name for a `side` of 5 or more**: `Game.sideDefs` has 5 entries, so the respawn (section 4, "The
+  respawn") and the conditions (section 4, "Conditions") have no name to read for a player whose info has a larger
+  `side`, no gate can judge one, and this spec leaves it open.
 
 ## 3. State
 
