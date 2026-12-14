@@ -205,8 +205,10 @@ All of these are in the caller's memory (`linear`), read or written in place, li
 - **A name** (`LoadTntMap`): the text `mission.GetNameSlot(1)` returns, which the module passes to the `files`
   imports as it is, and each feature name of the map file, the text that `features.LoadFeatureType` is given (a
   NUL-terminated text in the module's memory; the recording writes it as `"Tree1"`).
-- **The count record** of `features.InitFeatureAnimPool`: a record of one i32 in the module's memory, the number of
-  feature names of the map file; the recording writes it as `(7)`.
+- **The count record** of `features.InitFeatureAnimPool`: the argument is the map's `TntInfo` record, an address in the
+  module's memory of a record of 68 bytes. The gate judges one word of it, the i32 at byte 28 (little-endian), which holds
+  the number of feature names of the map file; the other words are not compared, and the recording writes the word it
+  judges as `(7)`. A module that puts the number at another place of the record differs at that import.
 - **A published event** (`services.Emit`): the payload is the event's record, 4-byte fields, as section 4, "The
   events", gives it; the recording writes it as `(32,50,1,6,0,10,0,0,0,0,0,0) 48`, the words and then the size.
 
@@ -989,8 +991,8 @@ The native slots run on the module's state, through the region and the block:
   leaves one of the four calls out differs at the missing import, and a `services.Emit` of kind 32 or 68 from the module is
   judged by its kind and bytes against the recorded line (the wind limits are recorded as the scheduler's publish line
   `0 x:4400000064000000b80b0000 12`, whose first word is the outbox number (0, the engine's), each placing as
-  `services.Emit (32,...) 48`). The record `features.InitFeatureAnimPool` takes, one i32, has no layout in `layout.json` (the
-  recording's `TntInfo` is one `featureCount`).
+  `services.Emit (32,...) 48`). The record `features.InitFeatureAnimPool` takes has no layout in `layout.json` and no byte
+  offset in the kit (the recording's `TntInfo` shows one field, `featureCount`): this spec states where the host reads it (section 2).
 - **The language directory of the line of sight file is outside the contract** (`docs/module-abi.md` 18.3, "The data language
   directory"). The reference tries the file in the directory of the player's preferred language first, and no import gives a
   module that language; the module reads `gamedata\los.TDF` only, as section 4 says.
