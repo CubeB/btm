@@ -342,8 +342,14 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 if sc.path.contains("mission-") || sc.path.contains("ui-restart") {
                     let uo = super::run::USEONLY.with(|d| d.borrow().clone());
                     let defs = host(c).g32(L::Game::unitDefCount);
-                    let keep = if sc.path.contains("mission-build-unit") { 400 } else { 60 };
-                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} {}", uo.chars().take(keep).collect::<String>()));
+                    let h = host(c);
+                    let m = h.blk(h.g32(L::Game::net));
+                    let (units, n) = (h.blk(h.mem.r32(m + L::Mission::units)), h.mem.r32(m + L::Mission::unitCount));
+                    let im = (0..n).filter(|k| h.mem.r32(units + 36 * k + 8) != 0).count();
+                    let ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
+                    let feats = h.mem.r32(m + L::Mission::featureCount);
+                    let rules = h.mem.r32(m + L::Mission::ruleCount);
+                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} units {n} im {im} ident {ident} feat {feats} rules {rules} {}", uo.chars().take(40).collect::<String>()));
                 }
                 if n == 1 && sc.path.contains("combat-deaths") {
                     super::run::ROW_DIAG.with(|d| d.borrow_mut().clear());
