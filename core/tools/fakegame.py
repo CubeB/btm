@@ -139,7 +139,7 @@ def model_for(half, height):
     barrel_p = ff.Piece("barrel", (0, q, q), barrel, bfaces, children=[flare])
     turret_p = ff.Piece("turret", (0, ht, 0), tur, tfaces, children=[barrel_p])
     padp = ff.Piece("pad", (0, 0, (half + 48) * 65536), [(0, 0, 0)], [(1, [0], None)])
-    base = ff.Piece("base", (0, 0, 0), box, faces, children=[turret_p, padp])
+    base = ff.Piece("base", (0, 0, 0), box, faces, selection=0, children=[turret_p, padp])  # face 0: the footprint on the ground (Align)
     return ff.model([base])
 
 
@@ -175,10 +175,17 @@ def scan_scenarios(d):
                 break
         if not m:
             continue
-        r = res.setdefault(m, {"max": (0, 0), "land": [], "water": []})
+        r = res.setdefault(m, {"max": (0, 0), "land": [], "water": [], "starts": {}, "reclaim": []})
         for ln in lines:
             if ln.startswith("#"):
                 continue
+            # a commander's first orders show where its player starts
+            sm = re.match(r"order\s+(\d+)\s+(\d+):(?:ARM|COR)COM:1\s+(?:build|move|reclaim)\s+(?:\w+\s+)?(\d{3,5})\s+(\d{3,5})\s*$", ln)
+            if sm and int(sm.group(1)) <= 30:
+                r["starts"].setdefault(int(sm.group(2)), (int(sm.group(3)), int(sm.group(4))))
+            rm = re.match(r"order\s+\d+\s+\d+:\w+:\d+\s+reclaim\s+(\d{3,5})\s+(\d{3,5})\s*$", ln)
+            if rm:
+                r["reclaim"].append((int(rm.group(1)), int(rm.group(2))))
             mm = re.match(r"(spawn|order)\s+\d+\s+(.*)", ln)
             if not mm:
                 continue
@@ -195,7 +202,7 @@ def scan_scenarios(d):
 # ---------------------------------------------------------------------------------------------------------------
 # TNT (canonical 0x2000) and OTA
 SEA = 50
-FEATURE_NAMES = ["Tree1", "Rock1", "MetalSpot", "SlateVent02"]
+FEATURE_NAMES = ["Tree1", "Rock1", "MetalSpot", "SlateVent02", "Bush1"]
 
 # the maps the reference scenarios name: (name, players the map is made for, style)
 #   style: "land" (hills), "water" (a sea band), "lava" (land, lavaworld 1)
@@ -212,20 +219,36 @@ MAPS = [("The Pass", 4, "land")] + [(n, p, st) for n, p, st in [
     ("Anteer Strait", 3, "water"), ("Lightning Recon", 2, "land")]]
 
 
-def layout(nplayers, name, need):
-    """(W, H, starts): the map size in cells and the start positions (world units)"""
+def toward(p, cx, cz, d=110):
+    """a position d units from p toward the map centre: the commander stands a little away from where the scenarios build"""
+    return (p[0] + (d if p[0] < cx else -d), p[1] + (d if p[1] < cz else -d))
+
+
+def layout(nplayers, name, need, known=None):
+    """(W, H, starts): the map size in cells and the start positions (world units); `known` are the positions the
+    scenarios' first commander orders reveal, by player number"""
+    known = known or {}
     if name == "The Pass":
-        return 224, 102, [(320, 800), (3264, 800), (1000, 360), (2600, 1240)]
+        st = [(560, 300), (3200, 1330), (1792, 420), (1792, 1220)]
+        known = {i: toward(p, 224 * 8, 102 * 8) for i, p in known.items()}
+        for i, p in known.items():
+            if i < len(st):
+                st[i] = p
+        return 224, 102, st
     side = 160 if nplayers <= 4 else 256
     w = max(side, (need[0] + 400) // 16 + 2)
     h = max(side, (need[1] + 400) // 16 + 2)
     w, h = w & ~1, h & ~1
     cx, cz = w * 8, h * 8
-    if nplayers <= 2:
-        return w, h, [(w * 2, cz), (w * 16 - w * 2, cz)]
-    rx, rz = w * 16 * 0.36, h * 16 * 0.36
-    return w, h, [(int(cx + rx * math.cos(2 * math.pi * i / nplayers + 0.3)), int(cz + rz * math.sin(2 * math.pi * i / nplayers + 0.3)))
-                  for i in range(nplayers)]
+    n = max([nplayers] + [i + 1 for i in known])
+    if n <= 2:
+        st = [(w * 2, cz), (w * 16 - w * 2, cz)]
+    else:
+        rx, rz = w * 16 * 0.36, h * 16 * 0.36
+        st = [(int(cx + rx * math.cos(2 * math.pi * i / n + 0.3)), int(cz + rz * math.sin(2 * math.pi * i / n + 0.3))) for i in range(n)]
+    for i, p in known.items():
+        st[i] = toward(p, cx, cz)
+    return w, h, st
 
 
 def tnt_map(W, H, heights, features_at, minimap_seed=0):
@@ -275,7 +298,9 @@ def tnt_map(W, H, heights, features_at, minimap_seed=0):
 
 def make_map(name, nplayers, style, info):
     need = info.get("max", (0, 0)) if info else (0, 0)
-    W, H, starts = layout(nplayers, name, need)
+    for p in (info or {}).get("starts", {}).values():
+        need = (max(need[0], p[0]), max(need[1], p[1]))
+    W, H, starts = layout(nplayers, name, need, (info or {}).get("starts"))
     cellstarts = [(sx // 16, sz // 16) for sx, sz in starts]
     land_pts = [(x // 16, z // 16) for x, z in (info or {}).get("land", [])]
     water_pts = [(x // 16, z // 16) for x, z in (info or {}).get("water", [])]
@@ -323,6 +348,8 @@ def make_map(name, nplayers, style, info):
                 if (x + y) % 4 == 0 and k < 1411 and clear(x, y):
                     feats[(x, y)] = 0
                     k += 1
+    for x, z in (info or {}).get("reclaim", []):  # what the scenarios reclaim: a small feature that does not block building
+        feats[(x // 16, z // 16)] = 4
     if name in ("Etorrep Glacier", "Slated Fate"):
         feats[(W // 2 + 7, H // 2 + 7)] = 3
     for sx, sz in starts:
@@ -425,8 +452,20 @@ def make_weapons():
                                       ("BUILD1", [("sound", "build1")])]))
     put("gamedata/meteor.tdf", tdf([("Default", [("MeteorWeapon", "METEOR"), ("MeteorRadius", 64), ("MeteorDensity", 0.01),
                                                  ("MeteorDuration", 20), ("MeteorInterval", 10)])]))
+    # the weapons' explosion art and the sequences the core's tables (Game.explode2 ...) name
     put("anims/fx.gaf", ff.gaf([(n, 0, [(frame(s, s, k + f), 2) for f in range(4)])
-                                for k, (n, s) in enumerate([("explode1", 24), ("explode2", 48), ("explode3", 96), ("water1", 32)])]))
+                                for k, (n, s) in enumerate([("explode1", 24), ("explode2", 48), ("explode3", 96), ("water1", 32),
+                                                            ("H2oBoom2", 40), ("lavasplash", 40), ("flamestream", 16),
+                                                            ("Explosion", 48), ("Explode2", 48), ("Explode3", 64), ("Explode4", 80),
+                                                            ("Explode5", 96), ("Nuke1", 128)])]))
+    # the sight masks (los_radar): ten circles, mask i for a sight distance of 32 * (i + 5) (19 x 19 for i = 4)
+    masks = []
+    for i in range(10):
+        r = i + 5
+        wd = 2 * r + 1
+        rows = [[1 if math.hypot(x - r, y - r) <= r + 0.5 else 0 for x in range(wd)] for y in range(wd)]
+        masks.append((ff.Frame(wd, wd, r, r, 0, rows=rows), 1))
+    put("anims/vismasks.gaf", ff.gaf([("vismasks", 0, masks)]))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -591,7 +630,7 @@ def fbi(u):
     f = [("UnitName", n), ("Version", 1), ("Side", u["side"]), ("Name", n.title()), ("Description", "Synthetic " + n),
          ("Category", cat), ("ObjectName", n), ("FootprintX", u["fp"]), ("FootprintZ", u["fp"]),
          ("BuildCostMetal", u["metal"]), ("BuildCostEnergy", u["energy"]), ("BuildTime", u["time"]), ("MaxDamage", u["hp"]),
-         ("SightDistance", 260), ("Corpse", n + "_DEAD"), ("SoundCategory", "%s_%s" % (u["side"], k.upper())),
+         ("SightDistance", u["x"].get("sightdistance", 450 if k == "commander" else 260)), ("Corpse", n + "_DEAD"), ("SoundCategory", "%s_%s" % (u["side"], k.upper())),
          ("ExplodeAs", u.get("explode", "MEDIUM_UNITEX")), ("SelfDestructAs", u.get("selfd", "MEDIUM_UNIT")),
          ("DamageModifier", 1), ("IconType", "default"), ("HealTime", 20)]
     if mobile:
@@ -623,7 +662,7 @@ def fbi(u):
         f += [(["wpri", "wsec", "wspe"][i] + "_badTargetCategory", bad)]
     if "NUKE" in u["w"] or "ANTINUKE" in u["w"]:
         f += [("CanStockpile", 1)]
-    f += list(u["x"].items())
+    f += [kv for kv in u["x"].items() if kv[0] != "sightdistance"]
     return tdf([("UNITINFO", f)])
 
 
@@ -693,6 +732,10 @@ def make_features():
                        ("metal", 80), ("energy", 0), ("indestructible", 1), ("reclaimable", 0), ("blocking", 0),
                        ("autoreclaimable", 0), ("nodisplayinfo", 1)]),
     ]))
+    put("features/Green/bush.tdf", tdf([
+        ("Bush1", [("world", "Green"), ("description", "Bush"), ("category", "bushes"), ("filename", "trees"),
+                   ("seqname", "tree1s"), ("footprintx", 1), ("footprintz", 1), ("height", 8), ("damage", 10), ("metal", 8),
+                   ("energy", 4), ("reclaimable", 1), ("autoreclaimable", 1), ("blocking", 0), ("flamable", 1), ("sparktime", 3)])]))
     put("features/Green/trees.tdf", tdf([
         ("Tree1", [("world", "Green"), ("description", "Tree"), ("category", "trees"), ("filename", "trees"),
                    ("seqname", "tree1"), ("seqnameshad", "tree1s"), ("seqnameburn", "tree1b"), ("seqnamedie", "tree1d"),
@@ -715,16 +758,23 @@ def make_features():
 
 # ---------------------------------------------------------------------------------------------------------------
 def make_misc():
-    # the line of sight tables: T tables, table t holds numlines rays out to radius ~ t+2 sight units
-    nt = 12
+    # the line of sight tables (los_radar.md, "The line of sight tables"): table t (from 1) is used by sights of 32 * (t + 1)
+    # units and holds rays that cover a disc of radius t cells of the 32-unit height grid.  The four modes of a line are the line
+    # turned by 0, 90, 180 and 270 degrees, so the lines cover a quarter turn: one ray to each cell of the edge of a square.
+    nt = 36
     secs = [("TABLEINFO", [("numtables", nt)])]
     for t in range(1, nt + 1):
-        r = t + 2
         lines = []
-        for i in range(1, r + 1):  # ray i: slope i/r in the first octant
-            pts = [(j, round(j * i / r)) for j in range(1, r + 1)]
-            lines.append(("line%d" % i, "%d, %s" % (len(pts), ", ".join("%d, %d" % p for p in pts))))
-        secs.append(("TABLE%d" % t, [("numlines", len(lines))] + lines))
+        for e in range(0, t + 1):  # to (t, e): steps (j, round(j * e / t))
+            pts = [(j, (2 * j * e + t) // (2 * t)) for j in range(1, t + 1)]
+            lines.append(pts)
+        for e in range(0, t):  # to (e, t)
+            pts = [((2 * j * e + t) // (2 * t), j) for j in range(1, t + 1)]
+            lines.append(pts)
+        body = [("numlines", len(lines))]
+        for i, pts in enumerate(lines):
+            body.append(("line%d" % (i + 1), "%d, %s" % (len(pts), ", ".join("%d, %d" % p for p in pts))))
+        secs.append(("TABLE%d" % t, body))
     put("gamedata/los.tdf", tdf(secs))
     put("ai/default.txt", "// synthetic ai profile\nplan any hard\n"
         "weight ARMSOLAR 1.5\nweight CORSOLAR 1.5\nweight ARMMEX 2\nweight CORMEX 2\nweight ARMLAB 1.2\nweight CORLAB 1.2\n"
@@ -734,6 +784,22 @@ def make_misc():
         pal += bytes([i, (i * 3) & 255, (255 - i) & 255, 0])
     put("palettes/palette.pal", bytes(pal))
     put("palettes/pal1.pal", bytes(pal))
+    put("palettes/guipal.pal", bytes(pal))
+    # a bitmap font: height 8, codes 32 to 255, every glyph a 6 x 8 box; and a PCX picture for the load screen
+    first, gh, gw = 32, 8, 6
+    gbits = bytes([0xFC, 0x86, 0x61, 0xA8, 0x1A, 0x86])  # 6 x 8 bits
+    glyph = bytes([gw]) + gbits
+    table = b"".join(struct.pack("<H", 4 + 2 * (256 - first) + (c - first) * len(glyph)) for c in range(first, 256))
+    put("fonts/console.fnt", bytes([gh, 0, 6, first]) + table + glyph * (256 - first))
+    put("fonts/small.fnt", bytes([gh, 0, 6, first]) + table + glyph * (256 - first))
+    w, hgt = 64, 48
+    body = bytearray()
+    for y in range(hgt):
+        row = bytes((x + y) % 200 + 16 for x in range(w))
+        for b in row:  # the RLE of PCX: a byte 0xC0 or above is a count, so those values are escaped
+            body += bytes([0xC1, b]) if b >= 0xC0 else bytes([b])
+    hdr = struct.pack("<BBBBHHHHHH48sBBHHHH54s", 10, 5, 1, 8, 0, 0, w - 1, hgt - 1, 72, 72, b"\0" * 48, 0, 1, w, 1, 0, 0, b"\0" * 54)
+    put("bitmaps/loadgame2bg.PCX", bytes(hdr) + bytes(body) + b"\x0c" + b"".join(bytes([i, (i * 3) & 255, 255 - i]) for i in range(256)))
 
 
 def build(out, loose=False, all_maps=False, scen=SCEN_DIR):

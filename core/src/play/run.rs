@@ -101,6 +101,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         );
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
         eprintln!("{msg}");
+        print_profile(store);
         write_out(&a.out, "trace.txt", trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
@@ -131,9 +132,15 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         if host(store).fatal.is_some() {
             break;
         }
+        let t_l = std::time::Instant::now();
         tick::logic(store, &mut digest).map_err(|e| host(store).fatal.clone().unwrap_or_else(|| e.to_string()))?;
         tick::drain(store, &mut digest, "sharing");
+        let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
+        if host(store).prof.is_some() {
+            host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
+            host(store).prof_hash_ns += t_h.elapsed().as_nanos() as u64;
+        }
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
         if let Some(k) = dump_every {
             if k > 0 && (n % k == 0 || n == 1) {
@@ -149,6 +156,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         }
     }
     eprintln!("{last_msg}");
+    print_profile(store);
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
     write_out(&a.out, "events.txt", digest.text().as_bytes())?;
     Ok(())
@@ -184,10 +192,12 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
                 k += 1;
             }
             eprintln!(
-                "  unit {i} {name} grp {} p{p} at ({},{}) hp {} fl {:x} act {:x} cob {:x} orders{orders}",
+                "  unit {i} {name} grp {} p{p} at ({},{},y{} mh{}) hp {} fl {:x} act {:x} cob {:x} orders{orders}",
                 h.mem.r16(u + L::Unit::group) as i16,
                 h.mem.r16(u + L::Unit::xWhole) as i16,
                 h.mem.r16(u + L::Unit::zWhole) as i16,
+                h.mem.r16(u + L::Unit::yWhole) as i16,
+                h.mem.r16(d + L::UnitDef::modelMaxYHigh),
                 h.mem.r16(u + L::Unit::health) as i16,
                 fl,
                 h.mem.r8(u + L::Unit::activateFlags),
@@ -196,6 +206,47 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
         }
     }
     let _ = defs;
+    if let Ok(v) = std::env::var("CORE_VIS") {
+        let xy: Vec<i32> = v.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+        if xy.len() == 2 {
+            let a = cmds::player_addr(h, 0);
+            let ew = h.mem.r32(a + L::Player::exploredWidth) as i32;
+            let eh = h.mem.r32(a + L::Player::exploredHeight) as i32;
+            let vm = h.blk(h.g32(L::Game::visibilityMask));
+            let idx = (ew * xy[1] + xy[0]) as u32;
+            eprintln!("  vis: mapFlags {:x} playerIndex {} explored {}x{} mask word at ({},{}) = {:x}  (4 bytes before/after: {:x} {:x})", h.g16(L::Game::mapFlags), h.g8(L::Game::playerIndex), ew, eh, xy[0], xy[1],
+                h.mem.r16(vm + 2 * idx), h.mem.r16(vm + 2 * idx.saturating_sub(1)), h.mem.r16(vm + 2 * (idx + 1)));
+            let nz = (0..(ew * eh) as u32).filter(|i| h.mem.r16(vm + 2 * i) != 0).count();
+            let ex = h.blk(h.mem.r32(a + L::Player::explored));
+            let ex0 = ex;
+            let nze = (0..(ew * eh) as u32).filter(|i| h.mem.r8(ex + i) != 0).count();
+            for y in 0..ew.min(60).min(eh) as u32 {
+                let row: String = (0..ew.min(64) as u32).map(|x| match h.mem.r8(ex0 + y * ew as u32 + x) { 0 => '.', 1 => '1', 2 => '2', _ => '#' }).collect();
+                eprintln!("  explored {y:2} {row}");
+            }
+            eprintln!("  vis: {nz} of {} mask words are not 0; player 0 explored bytes not 0: {nze}", ew * eh);
+        }
+    }
+    if let Ok(v) = std::env::var("CORE_GRID") {
+        let xy: Vec<i32> = v.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+        if xy.len() == 2 {
+            let g = h.g32(L::Game::grid1 + L::Grid::cells);
+            let gw = h.g32(L::Game::grid1 + L::Grid::width) as i32;
+            let cells = h.blk(g);
+            for y in xy[1] - 3..xy[1] + 6 {
+                let mut line = format!("  grid y={y}:");
+                for x in xy[0] - 3..xy[0] + 4 {
+                    let c = cells + 2 * (y * gw + x) as u32;
+                    line += &format!(" {:3}/{:3}", h.mem.r8(c), h.mem.r8(c + 1));
+                }
+                eprintln!("{line}");
+            }
+            for i in 0..2 {
+                let a = cmds::player_addr(h, i);
+                let _ = a;
+            }
+        }
+    }
     if let Ok(v) = std::env::var("CORE_CELLS") {
         let xy: Vec<i32> = v.split(',').filter_map(|t| t.trim().parse().ok()).collect();
         if xy.len() == 2 {
@@ -216,6 +267,20 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
         let a = cmds::player_addr(h, i);
         eprintln!("  player {i}: type {} ai {:x} active {}", h.mem.r8(a + L::Player::type_), h.mem.r32(a + L::Player::ai), h.mem.r32(a + L::Player::active));
         eprintln!("  player {i}: metal {} energy {} units {}", h.mem.rf32(a + L::Player::metal), h.mem.rf32(a + L::Player::energy), h.mem.r16(a + L::Player::unitCount));
+    }
+}
+
+/// `CORE_PROFILE=1`: where the time went, by module slot (self time = the module's own code and the engine's services).
+fn print_profile(store: &mut Store<Host>) {
+    if let Some(p) = host(store).prof.take() {
+        let mut v: Vec<_> = p.into_iter().collect();
+        v.sort_by_key(|(_, e)| std::cmp::Reverse(e.2));
+        let tot: u64 = v.iter().map(|(_, e)| e.2).sum();
+        eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
+        for (k, e) in v.iter().take(25) {
+            eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
+        }
+        eprintln!("  tick logic (modules and engine): {:.1} ms; statehash rows: {:.1} ms", host(store).prof_logic_ns as f64 / 1e6, host(store).prof_hash_ns as f64 / 1e6);
     }
 }
 

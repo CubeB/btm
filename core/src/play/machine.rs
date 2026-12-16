@@ -194,6 +194,7 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     let mark = h.scratch_top;
     h.calls += 1;
     // a caller that asks for one result of a slot that returns none (e.g. a void `Apply`) gets a 0
+    let t0 = if h.prof.is_some() { h.prof_child.push(0); Some(std::time::Instant::now()) } else { None };
     let nres = func.ty(&*c).results().len();
     let r = if nres == results.len() {
         func.call(&mut *c, args, results)
@@ -206,6 +207,19 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
         r
     };
     let h = host(c);
+    if let Some(t0) = t0 {
+        let total = t0.elapsed().as_nanos() as u64;
+        let child = h.prof_child.pop().unwrap_or(0);
+        if let Some(l) = h.prof_child.last_mut() {
+            *l += total;
+        }
+        if let Some(p) = h.prof.as_mut() {
+            let e = p.entry(format!("{}.{}", m.name(), slot)).or_default();
+            e.0 += 1;
+            e.1 += total;
+            e.2 += total.saturating_sub(child);
+        }
+    }
     h.scratch_top = mark;
     h.stack.pop();
     let mi = &mut h.mods[m as usize];
@@ -251,8 +265,16 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
         None => return fatal(c, format!("slot Apply: the argument does not fit the scratch area ({})", m.name())),
     };
     let mut r = [Val::I32(0)];
-    let res = invoke_raw(c, m, "Apply", &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
+    // orders' ORDERS_GROUP_COMMAND (297) and ORDERS_GROUP_BUILD (298) are consumed by `ExpandGroupCommand`, not `Apply`
+    // (docs/schedule.md, Routes: "as published"); `Apply` refuses them
+    let kind0 = if ev.len() >= 4 { u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]) } else { 0 };
+    let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
+    let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
+    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+        let kind = u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]);
+        eprintln!("CALLLOG apply {}.Apply(kind {}, {} bytes) = {:?} tick {}", m.name(), kind, ev.len(), r[0], host(c).tick);
+    }
     res?;
     Ok(match r[0] {
         Val::I32(v) => v,
@@ -364,9 +386,29 @@ enum Target2 {
 
 fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<(), wasmi::Error> {
     let ty = imp.ty.clone();
+    let iname = format!("import {}.{}", imp.group, imp.name);
     let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
         match &target {
-            Target2::Native(n) => n(&mut caller, params, results),
+            Target2::Native(n) => {
+                if host(&mut caller).prof.is_none() {
+                    return n(&mut caller, params, results);
+                }
+                let t0 = std::time::Instant::now();
+                let r = n(&mut caller, params, results);
+                let dt = t0.elapsed().as_nanos() as u64;
+                let h = host(&mut caller);
+                // the import's time is not the module's own: take it off the caller's self time
+                if let Some(l) = h.prof_child.last_mut() {
+                    *l += dt;
+                }
+                if let Some(p) = h.prof.as_mut() {
+                    let e = p.entry(iname.clone()).or_default();
+                    e.0 += 1;
+                    e.1 += dt;
+                    e.2 += dt;
+                }
+                r
+            }
             Target2::Slot(m, slot, _) => {
                 let r = invoke(&mut caller, *m, slot, params, results);
                 if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all") {

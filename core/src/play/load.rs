@@ -252,6 +252,8 @@ fn make_commander<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: u32
     let bonus = |v: f32| if v < 200.0 { 200.0 } else { v };
     h.mem.wf32(a + L::Player::energyStorageBonus, bonus(st.slot_energy[slot as usize]));
     h.mem.wf32(a + L::Player::metalStorageBonus, bonus(st.slot_metal[slot as usize]));
+    let pf = h.mem.r16(a + L::Player::flags);
+    h.mem.w16(a + L::Player::flags, pf | 1);
     // the commander type of the side
     let side = st.slot_side[slot as usize];
     let cname = h.mem.field_str(h.game + L::Game::sideDefs + L::SideDef::SIZE * side + L::SideDef::commander, 32);
@@ -344,6 +346,8 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
                 let a = player_addr(h, slot);
                 h.mem.wf32(a + L::Player::energyStorageBonus, (e * 100.0).max(200.0));
                 h.mem.wf32(a + L::Player::metalStorageBonus, (m * 100.0).max(200.0));
+                let pf = h.mem.r16(a + L::Player::flags);
+                h.mem.w16(a + L::Player::flags, pf | 1);
             }
             let _ = cam;
         }

@@ -732,6 +732,9 @@ fn build_order<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
     let ok = call_i(c, Module::Map, "CanBuildAt", &[def as i32, pc as i32, 0, player as i32]).map_err(e)?;
     let h = host(c);
     h.scratch_top = mark;
+    if std::env::var_os("CORE_DEBUG").is_some() {
+        eprintln!("CanBuildAt type {t} cell ({cx},{cz}) fx {fx} fz {fz} -> {ok}");
+    }
     if ok == 0 {
         return Err("testmode: the build site is refused".to_string());
     }

@@ -86,6 +86,11 @@ pub struct Host {
     // counters for the run
     pub unit_has_script_cache: (),
     pub calls: u64,
+    /// `CORE_PROFILE=1`: per slot (module.slot): calls, total ns, self ns (total minus the nested module calls)
+    pub prof: Option<HashMap<String, (u64, u64, u64)>>,
+    pub prof_child: Vec<u64>,
+    pub prof_hash_ns: u64,
+    pub prof_logic_ns: u64,
     /// when set, every Emit of an effect is also listed here (for the commands log of the engine's own publishes)
     pub emit_log: Option<Vec<(Module, Vec<u8>)>>,
     /// the engine-side hooks the router needs (set by the match setup)
@@ -126,6 +131,10 @@ impl Host {
             tdf: Vec::new(),
             unit_has_script_cache: (),
             calls: 0,
+            prof: if std::env::var_os("CORE_PROFILE").is_some() { Some(HashMap::new()) } else { None },
+            prof_child: Vec::new(),
+            prof_hash_ns: 0,
+            prof_logic_ns: 0,
             emit_log: None,
             quiet_fuel: true,
             pathfinding_search_steps: 0,

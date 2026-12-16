@@ -223,6 +223,17 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
+            if n == 1 {
+                if let Ok(p) = std::env::var("CORE_MEMDUMP") {
+                    let h = host(c);
+                    let mut v = h.mem.read(h.game, L::Game::SIZE as usize);
+                    v.extend(h.mem.read(h.sim, L::SimGlobals::SIZE as usize));
+                    let ub = h.blk(h.g32(L::Game::units));
+                    let pc = h.g16(L::Game::poolCount) as usize;
+                    let _ = std::fs::write(format!("{p}.units"), h.mem.read(ub, 280 * pc));
+                    let _ = std::fs::write(p, v);
+                }
+            }
             let (recs, radar) = take_collected(c);
             let i = Cell::new(0usize);
             s.view.end_of_tick(c, n, &recs, &|_, _| {

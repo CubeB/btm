@@ -112,12 +112,40 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
             h.gw32(off, a);
         }
     }
-    // the sight masks: the first entry of the visibility masks file
-    for p in [&b"anims\\vismasks.gaf"[..], &b"anims\\vismask.gaf"[..]] {
-        if let Some(b) = load_in_place(h, p)? {
-            let e = entry_at(h, b, 0);
+    // the sight masks: the first entry of the visibility masks file (the file and entry names are not in the kit: look for a name that says so)
+    let mut found: Option<(Vec<u8>, u32)> = None;
+    let list = h.files.as_ref().map(|f| f.find(b"anims\\*.gaf", -1, 1)).unwrap_or_default();
+    'outer: for pat in [&b"vismask"[..], &b"sight"[..], &b"los"[..]] {
+        for e in &list {
+            if e.is_dir() {
+                continue;
+            }
+            let mut path = b"anims\\".to_vec();
+            path.extend_from_slice(&e.name);
+            let data = match h.files.as_ref().map(|f| f.load(&path)) {
+                Some(files::vfs::LoadOutcome::Data(d)) => d,
+                _ => continue,
+            };
+            let rd = |o: usize| -> u32 { data.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0) };
+            let n = (rd(4) & 0xffff) as i16;
+            let fname = e.name.to_ascii_lowercase();
+            for i in 0..n.max(0) as usize {
+                let eo = rd(12 + 4 * i) as usize;
+                let nm = data.get(eo + 8..eo + 40).unwrap_or(&[]);
+                let end = nm.iter().position(|b| *b == 0).unwrap_or(nm.len());
+                let nm = nm[..end].to_ascii_lowercase();
+                let hit = nm.windows(pat.len()).any(|w| w == pat) || (i == 0 && fname.windows(pat.len()).any(|w| w == pat));
+                if hit {
+                    found = Some((path.clone(), i as u32));
+                    break 'outer;
+                }
+            }
+        }
+    }
+    if let Some((path, i)) = found {
+        if let Some(b) = load_in_place(h, &path)? {
+            let e = entry_at(h, b, i);
             h.gw32(L::Game::losTable, e);
-            break;
         }
     }
     Ok(())
