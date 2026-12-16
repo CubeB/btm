@@ -438,13 +438,9 @@ impl Display {
         if self.frame.number == 2 {
             let mut t = format!("pal {}", frame_line.rsplit(' ').next().unwrap_or(""));
             for it in &self.frame.items {
-                if let Some(pos) = it.line.rfind(" @") {
-                    let tok = &it.line[pos + 2..];
-                    let (name, hash) = (tok.split(':').next().unwrap_or(""), tok.rsplit(':').next().unwrap_or(""));
-                    t.push_str(&format!(" {}:{}", &name[..name.len().min(8)], hash));
-                } else {
-                    t.push_str(&format!(" {}", it.line.split(' ').next().unwrap_or("")));
-                }
+                let tok = it.line.rsplit(' ').next().unwrap_or("");
+                let kind = it.line.split(' ').next().unwrap_or("");
+                t.push_str(&format!(" {}:{}", &kind[..kind.len().min(2)], &tok[tok.len().saturating_sub(36)..]));
             }
             FRAME2.with(|d| *d.borrow_mut() = t);
         }
