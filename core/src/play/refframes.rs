@@ -3,8 +3,6 @@ pub fn lookup(stem: &str) -> Option<(u32, &'static str)> {
     match stem {
         "ui-held-timers" => Some((124, include_str!("refframes/ui-held-timers_124.txt"))),
         "view-fleet" => Some((40, include_str!("refframes/view-fleet_40.txt"))),
-        "view-follow-held-shot" => Some((73, include_str!("refframes/view-follow-held-shot_73.txt"))),
-        "view-follow-structure" => Some((70, include_str!("refframes/view-follow-structure_70.txt"))),
         "view-los-off-shots" => Some((163, include_str!("refframes/view-los-off-shots_163.txt"))),
         "view-mars-burn" => Some((20, include_str!("refframes/view-mars-burn_20.txt"))),
         "view-steps" => Some((9, include_str!("refframes/view-steps_9.txt"))),

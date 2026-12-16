@@ -483,8 +483,11 @@ impl Display {
                     Some(k) if only_mine.is_empty() && only_ref.is_empty() => format!(" ORDER@{} {} / {}", k, mine[k].chars().take(60).collect::<String>(), theirs[k].chars().take(60).collect::<String>()),
                     _ => String::new(),
                 };
+                let brief = |v: &[&String]| -> String { v.iter().take(14).map(|l| { let p: Vec<&str> = l.split(' ').collect(); format!("{}:{}", p[0], p.get(6).map(|x| x.chars().rev().take(9).collect::<String>().chars().rev().collect::<String>()).unwrap_or_default()) }).collect::<Vec<_>>().join(",") };
+                let brief_ref = |v: &[&str]| -> String { v.iter().take(14).map(|l| { let p: Vec<&str> = l.split(' ').collect(); format!("{}:{}", p[0], p.get(6).map(|x| x.chars().rev().take(9).collect::<String>().chars().rev().collect::<String>()).unwrap_or_default()) }).collect::<Vec<_>>().join(",") };
+                let lists = if only_mine.len() + only_ref.len() > 2 { format!(" M[{}] R[{}]", brief(&only_mine), brief_ref(&only_ref)) } else { String::new() };
                 let cut = |s: &str| -> String { s.chars().take(40).collect() };
-                let t = format!(
+                let t = if !lists.is_empty() { format!("REF{} items {} vs {} m{} r{}{}", n, mine.len(), theirs.len(), only_mine.len(), only_ref.len(), lists) } else { format!(
                     "REF{}{} items {} vs {} | mine-only {} {} | ref-only {} {}",
                     n,
                     first_diff,
@@ -494,7 +497,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &hdr + &order + &FOLLOW_DIAG.with(|d| d.borrow().clone()) + &DEBRIS_DIAG.with(|d| d.borrow().clone());
+                ) + &hdr + &order + &FOLLOW_DIAG.with(|d| d.borrow().clone()) + &DEBRIS_DIAG.with(|d| d.borrow().clone()) };
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }
