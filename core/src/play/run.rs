@@ -458,6 +458,10 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
             }
         }
         t.push_str(&format!(" S {} {:06x}", cnt, sh >> 8));
+        for k in [4u32, 5, 12, 13, 14, 15] {
+            let u = units + 36 * k;
+            t.push_str(&format!(" k{k}:{},{},{}", h.mem.r32(u + 12) as i32, h.mem.r32(u + 16) as i32, h.mem.r32(u + 20) as i32));
+        }
     }
     t.push_str(&format!(" A {a:08x} B {b:08x} C"));
     for v in cols {
