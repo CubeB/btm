@@ -114,5 +114,5 @@ or the first row differs in a way the recording's single frame does not show, `G
 ## Q-sides-listing (session 2)
 
 `Game.defs` is "the unit files in the order of a listing of the `units` directory" (units.md, "Read"). The core lists `units\*.fbi` with `FindFirst(state -1, recursive 1)` (the disk,
-then every archive, hidden entries left out) and keeps the first file of each name. The recording `orders-guard-reclaim` shows an order that is neither sorted nor the order of one
+then every archive, hidden entries left out) and keeps every file it lists. The recording `orders-guard-reclaim` shows an order that is neither sorted nor the order of one
 archive that this reader can check without the retail data: is the listing of the game exactly this call?
