@@ -469,6 +469,11 @@ impl Display {
                     }
                     _ => String::new(),
                 };
+                let hdr = {
+                    let rc = text.lines().find(|l| l.starts_with("cursor")).unwrap_or("");
+                    let rf = text.lines().next().unwrap_or("");
+                    format!("{}{}", if rf != frame_line { format!(" FRAME {} / {}", frame_line, rf) } else { String::new() }, if rc != cursor { format!(" CUR {} / {}", cursor, rc) } else { String::new() })
+                };
                 let order = match (0..mine.len().min(theirs.len())).find(|&k| mine[k] != theirs[k]) {
                     Some(k) if only_mine.is_empty() && only_ref.is_empty() => format!(" ORDER@{} {} / {}", k, mine[k].chars().take(60).collect::<String>(), theirs[k].chars().take(60).collect::<String>()),
                     _ => String::new(),
@@ -484,7 +489,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &order + &DEBRIS_DIAG.with(|d| d.borrow().clone());
+                ) + &hdr + &order + &DEBRIS_DIAG.with(|d| d.borrow().clone());
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }
