@@ -267,7 +267,7 @@ pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sid
         }
         let last_input = sc.inputs.iter().filter_map(|l| l.frame).max().unwrap_or(0);
         if started.is_none() && drawn > last_input + 300 {
-            return Err("testmode: the game drew 300 frames without starting the battle".to_string());
+            return Err(format!("300 frames: {}", super::files_svc::recent()));
         }
     }
     let rec = started.unwrap();

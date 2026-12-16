@@ -8,8 +8,24 @@ fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, was
     fatal(c, format!("import files.{name}: {cause}"))
 }
 
+thread_local! {
+    static RECENT: std::cell::RefCell<std::collections::VecDeque<(String, Vec<u8>, i64)>> = Default::default();
+}
+
+/// The last file lookups of the modules (diagnostic: they go into the message of a failed run).
+pub fn recent() -> String {
+    RECENT.with(|r| r.borrow().iter().rev().take(7).map(|(w, n, v)| format!("{w} {} {v}", String::from_utf8_lossy(n))).collect::<Vec<_>>().join("; "))
+}
+
 /// `CORE_FILELOG=1`: every name a module looks up, with the result, on stderr.
 pub fn flog(what: &str, name: &[u8], res: i64) {
+    RECENT.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.len() >= 48 {
+            r.pop_front();
+        }
+        r.push_back((what.to_string(), name.to_vec(), res));
+    });
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("CORE_FILELOG").is_some()) {
         eprintln!("FILELOG {what} {} -> {res}", String::from_utf8_lossy(name));

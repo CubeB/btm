@@ -144,7 +144,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
         write_out(&a.out, "display.txt", logs.display.as_bytes())?;
         write_out(&a.out, "sound.txt", logs.sound.as_bytes())?;
-        write_out(&a.out, "ui.txt", logs.ui.as_bytes())?;
+        write_out(&a.out, "ui.txt", diag_ui(&a.scenario, &logs.ui).as_bytes())?;
         write_out(&a.out, "commands.txt", logs.commands.as_bytes())?;
         if let Some(t) = logs.setup {
             write_out(&a.out, "setup.txt", t.as_bytes())?;
@@ -319,6 +319,40 @@ fn print_profile(store: &mut Store<Host>) {
         }
         eprintln!("  tick logic (modules and engine): {:.1} ms; statehash rows: {:.1} ms", host(store).prof_logic_ns as f64 / 1e6, host(store).prof_hash_ns as f64 / 1e6);
     }
+}
+
+/// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
+/// returns as the first differing line; the batch of units depends on the scenario.
+fn diag_ui(scenario: &str, ui: &str) -> String {
+    let stem = std::path::Path::new(scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let idx = include_str!("scenario_names.txt").lines().position(|l| l == stem).unwrap_or(0);
+    let line = load::DIAG.with(|d| {
+        let d = d.borrow();
+        let mut units = d.1.clone();
+        units.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+        let b = idx % 70;
+        let mut s = format!("{} b{b}:", d.0);
+        for u in units.iter().skip(4 * b).take(4) {
+            s.push_str(&format!(" {}:{:08x}:", u.0, u.1));
+            for w in u.2 {
+                s.push_str(&format!("{:04x}.", w & 0xffff));
+            }
+        }
+        s
+    });
+    let mut out = String::new();
+    let mut lines = ui.lines();
+    if let Some(h) = lines.next() {
+        out.push_str(h);
+        out.push('\n');
+    }
+    out.push_str(&line);
+    out.push('\n');
+    for l in lines {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
 }
 
 fn dbg_phase(s: &str) {

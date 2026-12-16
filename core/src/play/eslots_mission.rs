@@ -184,6 +184,16 @@ fn load_file(h: &Host, path: &[u8]) -> LResult<Option<Vec<u8>>> {
 }
 
 /// The parsed file at `path` (a TdfFile load), None when it does not load.
+/// The checksum the parser keeps for the top-level record `name` of the file's text (engine-play.md 4.3: the bytes after the record's `{` up to
+/// the last two before its `}`, comments blanked); 0 when the file has no such record.
+fn record_checksum(h: &Host, path: &[u8], name: &[u8]) -> u32 {
+    let Ok(Some(d)) = load_file(h, path) else { return 0 };
+    let mut recs = Vec::new();
+    super::load::weapon_records(&d, &mut recs);
+    let want = name.to_ascii_lowercase();
+    recs.into_iter().find(|(n, _)| *n == want).map(|(_, k)| k).unwrap_or(0)
+}
+
 fn load_doc(h: &Host, path: &[u8]) -> LResult<Option<Document>> {
     match load_file(h, path)? {
         Some(d) => Document::parse(&d).map(Some).map_err(|e| format!("{e}")),
@@ -195,6 +205,11 @@ fn load_doc(h: &Host, path: &[u8]) -> LResult<Option<Document>> {
 fn data_path(dir: &[u8], name: &[u8], ext: &[u8]) -> Vec<u8> {
     let mut p = dir.to_vec();
     p.push(b'\\');
+    // a campaign's `missionfile` may already carry the extension (`Zipper Attack.ota`): the path is not built with it twice
+    let name = match name.len().checked_sub(ext.len() + 1) {
+        Some(i) if name[i] == b'.' && name[i + 1..].eq_ignore_ascii_case(ext) => &name[..i],
+        _ => name,
+    };
     p.extend_from_slice(name);
     p.push(b'.');
     p.extend_from_slice(ext);
@@ -1102,6 +1117,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
 
     let ty = m.r32(rec + L::Mission::type_) as i32;
     let doc: Document;
+    let ota_path: Vec<u8>;
     match ty {
         1 => {
             let idx = m.r32(rec + L::Mission::missionIndex) as i32;
@@ -1134,6 +1150,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
             h.gw16(L::Game::maxUnitsSetting, gh.int_value("maxunits", 200) as u16);
             name_slot(h, rec, 1, b"Maps", &mf, b"TNT");
             doc = d;
+            ota_path = path;
         }
         2 | 3 => {
             let name = cut(name.unwrap_or(b""), 256);
@@ -1143,6 +1160,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
                 put_text(&m, rec + L::Mission::missionName, 256, &name);
                 name_slot(h, rec, 1, b"Maps", &name, b"TNT");
                 doc = d;
+                ota_path = path;
             } else {
                 m.w32(rec + L::Mission::exists, 0);
                 let Some(key) = key_of_text(&name) else {
@@ -1154,6 +1172,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
                 let Some(d) = load_doc(h, &path)? else { return Ok(false) };
                 name_slot(h, rec, 1, b"Maps", &cut(&key, 256), b"TNT");
                 doc = d;
+                ota_path = path;
             }
         }
         _ => return Ok(false),
@@ -1164,8 +1183,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
         message("No GlobalHeader block in mission file!".to_string());
         return Ok(false);
     };
-    // headerChecksum: the parser's checksum of the record is not defined by the kit (Q-mission); 0
-    m.w32(rec + L::Mission::headerChecksum, 0);
+    m.w32(rec + L::Mission::headerChecksum, record_checksum(h, &ota_path, b"GlobalHeader"));
     let brief = lstr(gh, "brief", 256, b"").0;
     name_slot(h, rec, 2, b"camps\\briefs", &brief, b"TXT");
     let bname = name_of(h, rec, 2);

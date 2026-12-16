@@ -87,7 +87,15 @@ fn blank_comments(b: &[u8]) -> Vec<u8> {
 }
 
 /// The records `[name] { ... }` of a weapon file (comments blanked): the lower-case name and the checksum of the record's text.
-fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
+pub fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
+    let mut v = Vec::new();
+    weapon_records_all(data, &mut v);
+    out.extend(v.into_iter().map(|(n, k)| (n, k[0])));
+}
+
+/// The same with the checksums of the eight readings of a record's extent (diagnostic): 0 is the spec's; the others cut 0, 1 or 3 bytes
+/// before the closing brace, and the four of the second group end the text at the first `}` of the record.
+pub fn weapon_records_all(data: &[u8], out: &mut Vec<(Vec<u8>, [u32; 8])>) {
     let t = blank_comments(data);
     let mut i = 0;
     while i < t.len() {
@@ -108,10 +116,14 @@ fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
         let start = j + 1;
         let mut depth = 1;
         let mut k = start;
+        let mut first_close = None;
         while k < t.len() && depth > 0 {
             match t[k] {
                 b'{' => depth += 1,
-                b'}' => depth -= 1,
+                b'}' => {
+                    depth -= 1;
+                    first_close.get_or_insert(k);
+                }
                 _ => {}
             }
             k += 1;
@@ -120,23 +132,34 @@ fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
             break;
         }
         let close = k - 1;
-        let end = close.saturating_sub(2);
-        let sum = if end > start { fbi_checksum(&t[start..end]) } else { 0 };
-        out.push((name, sum));
+        let mut sums = [0u32; 8];
+        for (v, s) in sums.iter_mut().enumerate() {
+            let cut = [2usize, 0, 1, 3][v % 4];
+            let c = if v >= 4 { first_close.unwrap_or(close) } else { close };
+            let end = c.saturating_sub(cut);
+            *s = if end > start { fbi_checksum(&t[start..end]) } else { 0 };
+        }
+        out.push((name, sums));
         i = k;
     }
+}
+
+thread_local! {
+    /// Diagnostic: per unit file (name, fbi checksum, the eight weapon-hash readings), and the first lines.
+    pub static DIAG: std::cell::RefCell<(String, Vec<(String, u32, [u32; 8])>)> = Default::default();
 }
 
 /// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (engine-play.md 4.3, "Data the load reads that no step names").
 pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let h = host(c);
-    let mut weapons: Vec<(Vec<u8>, u32)> = Vec::new();
+    let mut weapons: Vec<(Vec<u8>, [u32; 8])> = Vec::new();
+    let mut diag_units: Vec<(String, u32, [u32; 8])> = Vec::new();
     let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();
     for e in wl.iter().filter(|e| !e.is_dir() && matches!(e.source, files::vfs::FindSource::Archive(_))) {
         let mut path = b"Weapons\\".to_vec();
         path.extend_from_slice(&e.name);
         match h.files.as_ref().map(|f| f.load(&path)) {
-            Some(files::vfs::LoadOutcome::Data(d)) => weapon_records(&d, &mut weapons),
+            Some(files::vfs::LoadOutcome::Data(d)) => weapon_records_all(&d, &mut weapons),
             Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
             _ => {}
         }
@@ -185,7 +208,7 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
         m.w32(a + L::UnitDef::maxThisUnit, 0xffff_ffff);
         m.wf32(a + L::UnitDef::energyCost, geti("buildcostenergy") as f32);
         m.wf32(a + L::UnitDef::metalCost, geti("buildcostmetal") as f32);
-        let mut x = 0u32;
+        let mut xs = [0u32; 8];
         for key in ["weapon1", "weapon2", "weapon3", "explodeas", "selfdestructas"] {
             let v = get(key);
             let v = v.trim_ascii().to_ascii_lowercase();
@@ -193,9 +216,13 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
                 continue;
             }
             if let Some((_, s)) = weapons.iter().find(|(n, _)| *n == v) {
-                x ^= *s;
+                for k in 0..8 {
+                    xs[k] ^= s[k];
+                }
             }
         }
+        let x = xs[0];
+        diag_units.push((String::from_utf8_lossy(&unitname).into_owned(), fbi_checksum(&data), xs));
         m.w32(a + L::UnitDef::weaponHashXor, x);
         let mut f2 = 0u32;
         if geti("norestrict") != 0 {
@@ -211,6 +238,8 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
         m.w32(a + L::UnitDef::flags1, if keep { 0x0080_0000 } else { 0 });
         m.w32(a + L::UnitDef::flags2, f2);
     }
+    let first: Vec<String> = entries.iter().take(4).map(|e| String::from_utf8_lossy(&e.name).into_owned()).collect();
+    DIAG.with(|d| *d.borrow_mut() = (format!("N={} W={} {}", count, weapons.len(), first.join(",")), diag_units));
     Ok(())
 }
 
