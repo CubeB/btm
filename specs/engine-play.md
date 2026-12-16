@@ -314,12 +314,37 @@ the module's when features has one. What those three do, and `players.InitPlayer
 
 - **The sight masks.** `Game.losTable` is the address of the frame table of the entry `vismask` of the animation file
   `anims\vismasks.gaf`, found through the files service like any data file (a frame table is load data, `docs/module-abi.md`,
-  section 7.1). The core sets it before the steps of the load, as it loads the game's other animation files; los_radar's
-  `GetGafFrame` calls read the masks from it. A core that cannot find the file or the entry ends the run with a fatal error.
-- **The unit files.** `units.LoadUnitTypes` lists the unit files itself, through the files service: `units\*.FBI` with `files.FindFirst`
-  and `files.FindNext`, state -1 and recursive 1, leaving out `.` and `..`, and keeps each file listed. The order of the listing is the
-  files service's, as `docs/files-gate.md` states it ("The order of a disk listing", and the mount sequence of `mount`): the disk's entries
-  first, then each mounted archive's in search order. The core adds nothing to the call and sorts nothing.
+  section 7.1). The core sets it before the steps of the load, as it loads the game's other animation files at program start; los_radar's
+  `GetGafFrame` calls read the masks from it. A file the core cannot find ends the run with a fatal error. An entry the file lacks is not
+  an error of its own: the address stays 0 (`GetGafFrame` of a null table answers 0).
+- **The unit table, made before the match.** `units.LoadUnitTypes` takes the table of unit types as input (`specs/units.md`, "Read":
+  `Game.defs`, `Game.unitDefCount`); it is not a step of the load. The core makes it once, at its first menu frame, before any match (a
+  scenario run goes through that frame too), and again only when a load of the unit files is asked for again. It lists each directory with
+  `files.FindFirst` and `files.FindNext` (state -1, recursive 1, `.` and `..` left out), keeps the order of the listing, and does not sort
+  or filter the names (the load sorts the types by name afterwards, `specs/units.md`, "Filter, sort and number"):
+  - `Weapons\*.tdf` is listed and each file is parsed that comes from an archive (the game always uses archives: a loose file is
+    left out, `specs/weapons.md`, "Read"), in the order of the listing.
+  - `units\*.FBI` is listed. `unitDefCount` is the number of files plus 1, and the table is that many 585-byte records, all zero.
+    Record 0 has `unitname` `None` and `flags1` 0x00800000.
+  - Record *i*, for the *i*-th file of the listing, from 1: `id` is *i*; `fbiChecksum` is the checksum of every byte of the file (four
+    running bytes over the bytes *b*[0..*n*-1]: *A* the sum of *b*[k], *B* the xor of *b*[k], *C* the sum of *k* xor *b*[k], *D* the xor of
+    *k* + *b*[k], each modulo 256, and the checksum is *D* \<\< 24 | *C* \<\< 16 | *B* \<\< 8 | *A*); then the record `UNITINFO` of the file
+    (a TDF file, read as the files service reads it) gives `name` (the game first tries the key `name` with the game's language name in front,
+    and falls back to `name`), `unitname`, `side`, `ai_weight`, `ai_limit` and `objectname`, each cut to the field's size less one byte
+    (32, 32, 30, 64, 64 and 32; an `objectname` the file lacks is `unitname`; the others default to the empty text), `energyCost` and
+    `metalCost` (the integers `buildcostenergy` and `buildcostmetal`, default 0, as floats), `norestrict` and `wacky` (integers, default 0, in
+    the record as `specs/units.md` says), and `weaponHashXor`; `maxThisUnit` is -1. A file with no `UNITINFO` record ends the run
+    with a fatal error.
+  - `weaponHashXor` is the xor of five checksums, one for each of the values of the keys of the `UNITINFO` record that name the type's first, second and third weapon (the key
+    `weapon` and the digit 1, 2 or 3), `explodeas` and `selfdestructas`: the checksum of the first record, in the weapon files in their order, whose name equals the value
+    (case-blind); 0 for an empty or absent value or a record not found. A record's checksum is the checksum above over the bytes of the
+    record's text that follow its opening `{`, up to but not including the last two bytes before its closing `}` (0 when the record's text is shorter).
+  - `flags1` has bit 0x00800000 set when the file's `Version` (a decimal number, default 0) has an integer part below 3, or equal to 3
+    with the tenth digit (the integer part of the fraction times 10) at most 1; the bit is cleared when the file does not come from an
+    archive, or when its `Copyright` text (default `Run to the Village!  Warn your brother!`), with the four bytes at offset 10 replaced by
+    `0000`, is not `Copyright 0000 Humongous Entertainment. All rights reserved.`. No unit file of the game directories judged has a bit
+    cleared; a core need not reproduce what 3.1c does with such a record (it drops it, with a message).
+  - The checksum a `.OVR` file beside a unit file may replace is outside the contract: no judged game directory has one.
 
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
