@@ -478,7 +478,7 @@ impl Display {
                     Some(k) if only_mine.is_empty() && only_ref.is_empty() => format!(" ORDER@{} {} / {}", k, mine[k].chars().take(60).collect::<String>(), theirs[k].chars().take(60).collect::<String>()),
                     _ => String::new(),
                 };
-                let cut = |s: &str| -> String { s.chars().take(70).collect() };
+                let cut = |s: &str| -> String { s.chars().take(40).collect() };
                 let t = format!(
                     "REF{}{} items {} vs {} | mine-only {} {} | ref-only {} {}",
                     n,

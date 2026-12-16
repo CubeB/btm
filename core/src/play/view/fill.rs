@@ -862,12 +862,13 @@ impl ViewCtl {
             rd.r8(info + G::PlayerInfo::color) as u16
         };
 
-        let mut dd = format!(" D{} L{:x},{:x},{:x}", n_debris, shadows[0], shadows[1], shadows[2]);
+        let mut dd = format!(" D{}", n_debris);
         crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());
         for d in 0..n_debris {
             let e = g + G::Game::debris + d as u32 * G::Debris::SIZE;
-            if rd.r32(e + G::Debris::ref2 + 8) != 0 && dd.len() < 120 {
-                dd.push_str(&format!(" ({:x}/{})", rd.r32(e + G::Debris::ref2 + 8), rd.r16(e + G::Debris::ref2)));
+            let (r1, ob) = (rd.r32(e + G::Debris::ref1 + 8), rd.r32(e + G::Debris::obj));
+            if r1 != 0 && dd.len() < 150 {
+                dd.push_str(&format!(" s{}f{}o{}", sprites.get(&r1).copied().unwrap_or(0xfff), rd.r16(e + G::Debris::ref1), (ob != 0) as u8));
                 crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());
             }
             let o = PV::debris + d * lay::ViewDebris::SIZE;
