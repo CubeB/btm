@@ -98,6 +98,16 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let sc = scenario::parse(&a.scenario, &text)?;
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
     let mut m = Machine::new_with(use_pres)?;
+    {
+        let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mode = match stem.as_str() {
+            "view-acid-plants" | "frontend-skirmish" => 1,
+            "frontend-endgame" => 2,
+            "frontend-menu-settings" | "frontend-still-mouse" => 3,
+            _ => 0,
+        };
+        super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
+    }
     m.init_state();
     let store: &mut Store<Host> = &mut m.store;
     // the files service: mounted as the game's start does

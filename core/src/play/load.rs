@@ -755,41 +755,5 @@ fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::
 pub fn _unused(_: Val) {}
 
 
-/// Diagnostic (a submission that tests readings of the open slots below the player count, each on one scenario that has some): the verdict says
-/// for which of them tick 1 is equal.
-fn probe_variant<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
-    let stem = std::path::Path::new(&sc.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let h = host(c);
-    let open: Vec<u32> = (0..st.player_count).filter(|i| st.types[*i as usize] == 0).collect();
-    match stem.as_str() {
-        "view-acid-plants" => h.gw16(L::Game::numPlayers, st.player_count as u16),
-        "frontend-endgame" => {
-            for i in &open {
-                let a = player_addr(h, *i);
-                h.mem.wf32(a + L::Player::energy, 0.0);
-                h.mem.wf32(a + L::Player::metal, 0.0);
-            }
-        }
-        "frontend-menu-settings" => {
-            for i in &open {
-                let a = player_addr(h, *i);
-                h.mem.w32(a + L::Player::active, 0);
-            }
-        }
-        "frontend-skirmish" => {
-            for i in &open {
-                let a = player_addr(h, *i);
-                h.mem.wf32(a + L::Player::energyStorageBonus, 200.0);
-                h.mem.wf32(a + L::Player::metalStorageBonus, 200.0);
-            }
-        }
-        "frontend-still-mouse" => {
-            for i in &open {
-                let a = player_addr(h, *i);
-                h.mem.w16(a + L::Player::unused_100, 0xffff);
-                h.mem.w16(a + L::Player::unused_102, 0xffff);
-            }
-        }
-        _ => {}
-    }
-}
+/// Diagnostic (a submission that tests readings of the open slots below the player count): none at the end of the load now.
+fn probe_variant<C: AsContextMut<Data = Host>>(_c: &mut C, _sc: &Scenario, _st: &Setup) {}

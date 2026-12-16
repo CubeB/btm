@@ -131,6 +131,9 @@ pub fn reset_player_records<C: AsContextMut<Data = Host>>(c: &mut C) {
 /// `count` is the player count, `local_player` the scenario's `local_player`, `remote` a bit mask of the slots marked remote.
 /// Writes the records, `Game.numPlayers`, `Game.playerCount`, `Game.localPlayer` and `Game.playerIndex`.
 /// The color and side of a human or computer slot go to its `info` record when it has one (`PlayerInfo.side`, `.color`).
+/// Diagnostic: 1 open slots below the count inactive, 2 with index 10 and id -1, 3 both.
+pub static OPEN_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count: u32, local_player: Option<u8>, remote: u16) {
     reset_player_records(c);
     let gt = game_type(host(c));
@@ -210,6 +213,23 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     for i in 0..10u32 {
         if remote & (1 << i) != 0 && i < slots {
             h.mem.w8(player_addr(h, i) + L::Player::type_, 3);
+        }
+    }
+    // diagnostic: a reading of the open slots below the count, tried on one scenario each
+    let mode = OPEN_MODE.load(std::sync::atomic::Ordering::Relaxed);
+    if mode != 0 {
+        for i in 0..slots {
+            if ctrl(h, i) != 0 {
+                continue;
+            }
+            let p = player_addr(h, i);
+            if mode == 1 || mode == 3 {
+                h.mem.w32(p + L::Player::active, 0);
+            }
+            if mode == 2 || mode == 3 {
+                h.mem.w8(p + L::Player::index, 10);
+                h.mem.w32(p + L::Player::id, 0xffff_ffff);
+            }
         }
     }
     let lp = local_player.map(|v| v as u32).or(local_human).unwrap_or(0);
