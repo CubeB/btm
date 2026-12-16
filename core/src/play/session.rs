@@ -329,10 +329,19 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 i.set(k + 1);
                 radar.get(k).cloned().unwrap_or_default()
             });
-            if n == 1 && super::run::diag_on() {
+            if n == 1 && super::run::diag_on() && !["orders-air-fights", "orders-guard-attacked", "meteors-earthquake", "edges-economy-targeting"].iter().any(|k| sc.path.contains(k)) {
                 let _ = s.view.fill_view(c);
                 let vh = super::view::view_row_hash(&host(c).mem);
-                super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x}", rows.tick, vh));
+                let secs = {
+                    let h = host(c);
+                    let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
+                    crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main)
+                };
+                let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
+                super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));
+            }
+            if super::run::diag_on() {
+                super::run::note_players(c, &sc.path, n);
             }
             let over = tick::match_over(host(c));
             if over && sc.after_end.is_some() {

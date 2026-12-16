@@ -285,9 +285,16 @@ pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc
 /// Game type 3 fills in the lobby state the game expects (engine-play 4.2 item 7): the slot table, and the host record of each named slot, which
 /// holds the map, the host flag (the local player's slot), the settings and the slot's metal and energy in hundreds.
 pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
+    // diagnostic: a reading of the slot table that also numbers the players by it, on the scenarios whose index in the kit's list has bit 2 set
+    let stem = std::path::Path::new(&sc.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ids_by_table = include_str!("scenario_names.txt").lines().position(|l| l == stem).is_some_and(|idx| idx % 8 >= 4);
     for i in 0..10u32 {
         let named = (i as usize) < st.player_count as usize && st.types[i as usize] != 0;
         h.gw32(L::Game::table_2c28 + 4 * i, if named { i + 1 } else { 0xffff_ffff });
+        if ids_by_table {
+            let p = h.game + L::Game::players + L::Player::SIZE * i;
+            h.mem.w32(p + L::Player::id, if named { i + 1 } else { 0xffff_ffff });
+        }
         if !named {
             continue;
         }

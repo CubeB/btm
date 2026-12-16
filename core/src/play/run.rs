@@ -345,6 +345,34 @@ thread_local! {
     pub static ROW_DIAG: std::cell::RefCell<String> = Default::default();
 }
 
+/// Diagnostic: the economy words of players 0 and 1 at the tick of the scenario's stored dump (`reference/core/hash`), to compare with it.
+pub fn note_players<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32) {
+    let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let want = match stem.as_str() {
+        "orders-air-fights" => 700,
+        "orders-guard-attacked" => 300,
+        "meteors-earthquake" => 102,
+        "edges-economy-targeting" => 200,
+        _ => return,
+    };
+    if n != want {
+        return;
+    }
+    let h = host(c);
+    let mut t = format!("t{n}");
+    for i in 0..2u32 {
+        let a = cmds::player_addr(h, i);
+        t.push_str(&format!(" p{i}:"));
+        for off in [L::Player::energy, L::Player::energyIncome, L::Player::energyUsage, L::Player::metal, L::Player::metalIncome, L::Player::metalUsage, L::Player::energyCapacity, L::Player::metalCapacity] {
+            t.push_str(&format!("{:08x} ", h.mem.r32(a + off)));
+        }
+        for off in [L::Player::totalEnergyProduced, L::Player::totalMetalProduced, L::Player::totalEnergyConsumed, L::Player::totalMetalConsumed, L::Player::energyWasted, L::Player::metalWasted] {
+            t.push_str(&format!("{:08x} ", h.mem.r32(a + off + 4)));
+        }
+    }
+    ROW_DIAG.with(|d| *d.borrow_mut() = t);
+}
+
 pub fn diag_on() -> bool {
     std::env::var_os("CORE_NODIAG").is_none()
 }
