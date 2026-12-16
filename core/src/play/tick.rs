@@ -11,6 +11,9 @@ use wasmi::AsContextMut;
 pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase: &str) {
     let h = host(c);
     let recs: Vec<Rec> = h.queue.pending().iter().map(|r| Rec { tick: r.tick, kind: r.kind, flags: r.flags, args: r.args }).collect();
+    if std::env::var_os("CORE_RNG").is_some() {
+        eprintln!("RNG tick {} {} seed {:#x} main {:#x} load {:#x}", h.tick, phase, h.rng.seed, h.rng.main, h.rng.load);
+    }
     if std::env::var_os("CORE_EVLOG").is_some() {
         for r in h.queue.pending() {
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);

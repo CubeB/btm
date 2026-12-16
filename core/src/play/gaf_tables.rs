@@ -112,32 +112,68 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
             h.gw32(off, a);
         }
     }
-    // the sight masks: the first entry of the visibility masks file (the file and entry names are not in the kit: look for a name that says so)
+    // the sight masks: the file and entry names are not in the kit, so the entry is found by what the recording of los_radar shows of it:
+    // ten frames, the fifth of them 19 by 19 cells with the centre at (9, 9), transparency 9, and a first row of 7 transparent cells, 5 covered, 7 transparent
     let mut found: Option<(Vec<u8>, u32)> = None;
     let list = h.files.as_ref().map(|f| f.find(b"anims\\*.gaf", -1, 1)).unwrap_or_default();
-    'outer: for pat in [&b"vismask"[..], &b"sight"[..], &b"los"[..]] {
-        for e in &list {
-            if e.is_dir() {
+    let mut loaded: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for e in &list {
+        if e.is_dir() {
+            continue;
+        }
+        let mut path = b"anims\\".to_vec();
+        path.extend_from_slice(&e.name);
+        if loaded.iter().any(|(p, _)| p.eq_ignore_ascii_case(&path)) {
+            continue;
+        }
+        let data = match h.files.as_ref().map(|f| f.load(&path)) {
+            Some(files::vfs::LoadOutcome::Data(d)) => d,
+            _ => continue,
+        };
+        loaded.push((path, data));
+    }
+    'content: for (path, data) in &loaded {
+        let rd = |o: usize, n: usize| -> u64 { data.get(o..o + n).map(|b| b.iter().rev().fold(0u64, |a, x| (a << 8) | *x as u64)).unwrap_or(u64::MAX) };
+        let n = (rd(4, 4) & 0xffff) as i16;
+        for i in 0..n.max(0) as usize {
+            let eo = rd(12 + 4 * i, 4) as usize;
+            if rd(eo, 2) != 10 {
                 continue;
             }
-            let mut path = b"anims\\".to_vec();
-            path.extend_from_slice(&e.name);
-            let data = match h.files.as_ref().map(|f| f.load(&path)) {
-                Some(files::vfs::LoadOutcome::Data(d)) => d,
-                _ => continue,
-            };
-            let rd = |o: usize| -> u32 { data.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0) };
-            let n = (rd(4) & 0xffff) as i16;
-            let fname = e.name.to_ascii_lowercase();
-            for i in 0..n.max(0) as usize {
-                let eo = rd(12 + 4 * i) as usize;
-                let nm = data.get(eo + 8..eo + 40).unwrap_or(&[]);
-                let end = nm.iter().position(|b| *b == 0).unwrap_or(nm.len());
-                let nm = nm[..end].to_ascii_lowercase();
-                let hit = nm.windows(pat.len()).any(|w| w == pat) || (i == 0 && fname.windows(pat.len()).any(|w| w == pat));
-                if hit {
-                    found = Some((path.clone(), i as u32));
-                    break 'outer;
+            let fo = rd(eo + 40 + 8 * 4, 4) as usize;
+            let (w, hh, xo, yo, tr, comp) = (rd(fo, 2), rd(fo + 2, 2), rd(fo + 4, 2), rd(fo + 6, 2), rd(fo + 8, 1), rd(fo + 9, 1));
+            if (w, hh, xo, yo, tr, comp) != (19, 19, 9, 9, 9, 0) {
+                continue;
+            }
+            let po = rd(fo + 16, 4) as usize;
+            let row = data.get(po..po + 19).unwrap_or(&[]);
+            let want: Vec<u8> = [vec![9u8; 7], vec![0xff; 5], vec![9u8; 7]].concat();
+            if row == &want[..] {
+                found = Some((path.clone(), i as u32));
+                break 'content;
+            }
+        }
+    }
+    if std::env::var_os("CORE_FILELOG").is_some() {
+        eprintln!("sight masks: {:?}", found.as_ref().map(|(p, i)| (String::from_utf8_lossy(p).into_owned(), *i)));
+    }
+    if found.is_none() {
+        // the names a fixture may use
+        'outer: for pat in [&b"vismask"[..], &b"sight"[..]] {
+            for (path, data) in &loaded {
+                let rd = |o: usize| -> u32 { data.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0) };
+                let n = (rd(4) & 0xffff) as i16;
+                let fname = path.to_ascii_lowercase();
+                for i in 0..n.max(0) as usize {
+                    let eo = rd(12 + 4 * i) as usize;
+                    let nm = data.get(eo + 8..eo + 40).unwrap_or(&[]);
+                    let end = nm.iter().position(|b| *b == 0).unwrap_or(nm.len());
+                    let nm = nm[..end].to_ascii_lowercase();
+                    let hit = nm.windows(pat.len()).any(|w| w == pat) || (i == 0 && fname.windows(pat.len()).any(|w| w == pat));
+                    if hit {
+                        found = Some((path.clone(), i as u32));
+                        break 'outer;
+                    }
                 }
             }
         }

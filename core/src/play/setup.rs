@@ -63,10 +63,10 @@ pub fn load_sides<C: AsContextMut<Data = Host>>(c: &mut C) -> Vec<Side> {
     };
     let Ok(doc) = files::tdf::Document::parse(&data) else { return Vec::new() };
     let mut sides = Vec::new();
-    for (i, sec) in doc.root().sections().enumerate() {
-        if i >= 5 {
-            break;
-        }
+    // the sides are the sections SIDE0, SIDE1, ... up to the first one that is missing, at most 5
+    for i in 0..5usize {
+        let want = format!("SIDE{i}");
+        let Some(sec) = doc.root().sections().find(|s| s.name().eq_ignore_ascii_case(want.as_bytes())) else { break };
         let get = |k: &str| sec.string_value(k, b"").0.to_vec();
         let side = Side { name: get("name"), prefix: get("nameprefix"), commander: get("commander") };
         let base = h.game + L::Game::sideDefs + L::SideDef::SIZE * i as u32;
