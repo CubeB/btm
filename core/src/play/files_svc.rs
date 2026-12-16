@@ -38,7 +38,8 @@ fn fill_record(h: &Host, fd: u32, e: &files::vfs::FindEntry) {
     m.w32(fd, attrs);
     m.w32(fd + 4, 0);
     m.w32(fd + 8, 0);
-    m.w32(fd + 12, 0);
+    // a disk entry has the file system's write time, which the weapons module tells a loose file by: it is nonzero
+    m.w32(fd + 12, if from_archive { 0 } else { 1_000_000_000 });
     m.w32(fd + 16, if e.is_dir() { 0 } else { e.size as u32 });
     let n = e.name.len().min(259);
     m.write(fd + 20, &e.name[..n]);
