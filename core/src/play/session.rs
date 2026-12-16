@@ -73,6 +73,10 @@ struct Sess<'a> {
     first_view: bool,
     /// events raised outside a tick not yet drained
     host_events: Vec<FInput>,
+    /// The local player's selection as the module last reported it, and the unit the camera follows (the `t` and `T` keys, 4.E.6).
+    selected: Vec<i32>,
+    followed: Option<i32>,
+    keys_in_frame: Vec<i32>,
 }
 
 fn take_collected<C: AsContextMut<Data = Host>>(c: &mut C) -> (Vec<crate::events::Rec>, Vec<Vec<u8>>) {
@@ -115,6 +119,7 @@ impl Sess<'_> {
         let parts = if with_view { self.view.fill_frame(c, tick, steps)? } else { self.view.take_parts() };
         let mut inputs = std::mem::take(&mut self.pending_inputs);
         inputs.append(&mut self.host_events);
+        self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: 0, inputs, parts })?;
         if with_view {
             for &slot in &out.drawn_units {
@@ -132,7 +137,41 @@ impl Sess<'_> {
         Ok(out)
     }
 
+    /// The follow keys: the game follows the first shot a unit fires while the camera follows it, which the sim knows as `Game.value_142f3`.
+    fn follow_keys<C: AsContextMut<Data = Host>>(&mut self, c: &mut C) {
+        let keys = std::mem::take(&mut self.keys_in_frame);
+        for k in keys {
+            if k != 't' as i32 && k != 'T' as i32 {
+                continue;
+            }
+            let h = host(c);
+            let controller = h.g8(L::Game::localPlayer) as u32;
+            let p = h.game + L::Game::players + L::Player::SIZE * controller.min(10);
+            let (f, l) = (h.mem.r16(p + L::Player::firstIndex) as i32, h.mem.r16(p + L::Player::lastIndex) as i32);
+            let sel = |id: i32| self.selected.contains(&id);
+            let cur = match self.followed {
+                Some(id) if f <= id && id <= l => id,
+                _ => f,
+            };
+            let order: Vec<i32> = if k == 't' as i32 { (cur + 1..=l).chain(f..=cur).collect() } else { (f..cur).rev().chain((cur..=l).rev()).collect() };
+            self.followed = order.into_iter().find(|id| sel(*id));
+            let h = host(c);
+            let ub = h.blk(h.g32(L::Game::units));
+            let v = match self.followed {
+                Some(id) if ub != 0 => h.off(ub + id as u32 * L::Unit::SIZE),
+                _ => 0,
+            };
+            h.gw32(L::Game::value_142f3, v);
+        }
+    }
+
     fn apply_requests<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, out: &present::FrameOutcome) -> Result<(), String> {
+        for r in &out.requests {
+            if let Request::Select(v) = r {
+                self.selected = v.clone();
+            }
+        }
+        self.follow_keys(c);
         for r in &out.requests {
             match r {
                 Request::Pause(p) => self.paused = *p,
@@ -177,6 +216,9 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         leave: false,
         first_view: true,
         host_events: Vec::new(),
+        selected: Vec::new(),
+        followed: None,
+        keys_in_frame: Vec::new(),
     }
 }
 
