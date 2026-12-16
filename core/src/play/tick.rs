@@ -11,6 +11,11 @@ use wasmi::AsContextMut;
 pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase: &str) {
     let h = host(c);
     let recs: Vec<Rec> = h.queue.pending().iter().map(|r| Rec { tick: r.tick, kind: r.kind, flags: r.flags, args: r.args }).collect();
+    if std::env::var_os("CORE_EVLOG").is_some() {
+        for r in h.queue.pending() {
+            eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
+        }
+    }
     if h.queue.dropped != 0 {
         digest.add_dropped(h.tick, phase, h.queue.dropped);
     }
@@ -27,17 +32,7 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
         digest.add(&recs, phase, &|off, kind| {
             // a radar snapshot: the 8-byte header then units and projectiles (kind 34), or the 12-byte header then a byte for each cell (35)
             let a = base + off;
-            let n = match kind {
-                34 => {
-                    let (nu, np) = (mem.r16(a + 4) as u32, mem.r16(a + 6) as u32);
-                    8 + nu * 12 + np * 8
-                }
-                _ => {
-                    let w = mem.r16(a + 4) as u32;
-                    let hh = mem.r16(a + 6) as u32;
-                    12 + w * hh
-                }
-            };
+            let n = radar_len(mem, a, kind);
             mem.read(a, n as usize)
         });
     }
@@ -45,12 +40,17 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
     h.arena_top = 0;
 }
 
+/// The length of a radar snapshot (docs/sim-events.md): kind 34 is an 8-byte header of the unit and projectile counts (u32 each), 48-byte
+/// unit records and 12-byte projectile records; kind 35 a 12-byte header (width, height, cell count) and a byte for each cell.
+fn radar_len(mem: super::mem::Mem, a: u32, kind: u16) -> u32 {
+    match kind {
+        34 => 8u32.wrapping_add(mem.r32(a).wrapping_mul(48)).wrapping_add(mem.r32(a + 4).wrapping_mul(12)),
+        _ => 12u32.wrapping_add(mem.r32(a + 8)),
+    }
+}
+
 fn radar_bytes(mem: super::mem::Mem, a: u32, kind: u16) -> Vec<u8> {
-    let n = match kind {
-        34 => 8 + mem.r16(a + 4) as u32 * 12 + mem.r16(a + 6) as u32 * 8,
-        _ => 12 + mem.r16(a + 4) as u32 * mem.r16(a + 6) as u32,
-    };
-    mem.read(a, n as usize)
+    mem.read(a, radar_len(mem, a, kind) as usize)
 }
 
 pub struct Ticker<'a> {
@@ -76,13 +76,18 @@ pub fn before_step<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_
             if let Some(v) = k.energy_storage {
                 h.mem.wf32(p + L::Player::energyCapacity, v as f32);
             }
+            // the share bits are bits 1, 2 and 5 of `PlayerInfo.flags_97`
+            let info = h.blk(h.mem.r32(p + L::Player::info));
             if let Some(v) = k.share_metal {
                 h.mem.wf32(p + L::Player::shareMetal, v as f32);
-                let f = h.mem.r16(p + L::Player::flags);
-                let _ = f;
+                set_share_bit(h, info, 0x2, true);
             }
             if let Some(v) = k.share_energy {
                 h.mem.wf32(p + L::Player::shareEnergy, v as f32);
+                set_share_bit(h, info, 0x4, true);
+            }
+            if let Some(v) = k.share_mapping {
+                set_share_bit(h, info, 0x20, v != 0);
             }
         }
         if sc.debug_keys {
@@ -92,6 +97,15 @@ pub fn before_step<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_
     }
 }
 
+fn set_share_bit(h: &Host, info: u32, bit: u16, on: bool) {
+    if info == 0 {
+        return;
+    }
+    let a = info + L::PlayerInfo::flags_97;
+    let f = h.mem.r16(a);
+    h.mem.w16(a, if on { f | bit } else { f & !bit });
+}
+
 /// The logic of one tick: the phases of docs/schedule.md "The tick", in a test-mode run.
 pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Result<(), wasmi::Error> {
     host(c).in_tick = true;
@@ -99,35 +113,35 @@ pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Re
     call_void(c, Module::Units, "UpdateAllUnits", &[])?;
     deliver_all(c)?;
     // 2 projectiles
-    drain(c, digest, "projectiles");
+    drain(c, digest, "units");
     deliver_inbox(c, Module::Weapons)?;
     call_void(c, Module::Weapons, "UpdateProjectiles", &[])?;
     deliver_all(c)?;
     // 3 explosions
-    drain(c, digest, "explosions");
+    drain(c, digest, "projectiles");
     deliver_inbox(c, Module::Weapons)?;
     call_void(c, Module::Weapons, "UpdateExplosions", &[])?;
     deliver_all(c)?;
     // 4 players
-    drain(c, digest, "players");
+    drain(c, digest, "explosions");
     call_void(c, Module::Players, "UpdatePlayers", &[])?;
     deliver_all(c)?;
     // 5 features
-    drain(c, digest, "features");
+    drain(c, digest, "players");
     call_void(c, Module::Features, "UpdateFeatures", &[])?;
     deliver_all(c)?;
     // 6 wind
-    drain(c, digest, "wind");
+    drain(c, digest, "features");
     deliver_inbox(c, Module::WindMeteors)?;
     call_void(c, Module::WindMeteors, "UpdateWind", &[0])?;
     deliver_all(c)?;
     // 7 meteors
-    drain(c, digest, "meteors");
+    drain(c, digest, "wind");
     deliver_inbox(c, Module::WindMeteors)?;
     call_void(c, Module::WindMeteors, "UpdateMeteors", &[])?;
     deliver_all(c)?;
     // the tail
-    drain(c, digest, "sharing");
+    drain(c, digest, "meteors");
     super::engine_slots::call_engine_slot(c, Module::Players, "UpdateBlink", &[], &mut []).unwrap_or(Ok(()))?;
     // the engine's write: the viewed player's displayTimer
     {
