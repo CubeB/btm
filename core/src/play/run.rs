@@ -74,7 +74,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         host(store).gw16(L::Game::uiOptionFlags, 0x000c);
     }
     let mut digest = Digest::new();
-    if sc.frontend {
+    if sc.frontend && !use_pres {
         return Err("testmode: a session that starts at the menus needs the presentation module".to_string());
     }
     // process start: the sides, the records, the order types
@@ -89,6 +89,25 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let h = host(store);
         h.load_depth -= 1;
         h.load_mark = h.load_top;
+    }
+    if sc.frontend {
+        let mut trace = format!(
+            "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
+            sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
+        );
+        let msg = super::session::play_frontend(store, &sc, sides, &mut digest, &mut trace)?;
+        eprintln!("{msg}");
+        write_out(&a.out, "trace.txt", trace.as_bytes())?;
+        write_out(&a.out, "events.txt", digest.text().as_bytes())?;
+        let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
+        write_out(&a.out, "display.txt", logs.display.as_bytes())?;
+        write_out(&a.out, "sound.txt", logs.sound.as_bytes())?;
+        write_out(&a.out, "ui.txt", logs.ui.as_bytes())?;
+        write_out(&a.out, "commands.txt", logs.commands.as_bytes())?;
+        if let Some(t) = logs.setup {
+            write_out(&a.out, "setup.txt", t.as_bytes())?;
+        }
+        return Ok(());
     }
     // the match setup (4.2)
     let mut st = setup::setup_match(store, &sc, sides)?;
@@ -315,7 +334,7 @@ fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32
 }
 
 /// The part of 4.2 that sets the game record: the players (items 5 to 9) and the mission.
-fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
+pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
     use super::eslots_mission as em;
     {
         let h = host(c);

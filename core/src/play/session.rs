@@ -8,7 +8,7 @@ use super::present::{self, FrameInput, LoadRecord, Request};
 use super::scenario::{Line, Scenario};
 use super::setup::Setup;
 use super::view::{Outside, ViewCtl};
-use super::{cmds, iface_cmds, load, removal, tick};
+use super::{cmds, iface_cmds, load, removal, setup, tick};
 use std::cell::Cell;
 use wasmi::AsContextMut;
 
@@ -60,7 +60,6 @@ pub fn parse_input(text: &str) -> Option<FInput> {
 
 struct Sess<'a> {
     sc: &'a Scenario,
-    st: &'a Setup,
     view: ViewCtl,
     frame: u32,
     paused: bool,
@@ -158,11 +157,9 @@ impl Sess<'_> {
     }
 }
 
-/// Plays the match: frames 1 to 3, the passes, the end. Returns the last message.
-pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest, trace: &mut String) -> Result<String, String> {
-    let mut s = Sess {
+fn new_sess(sc: &Scenario) -> Sess<'_> {
+    Sess {
         sc,
-        st,
         view: ViewCtl::new(),
         frame: 0,
         paused: false,
@@ -174,8 +171,12 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
         leave: false,
         first_view: true,
         host_events: Vec::new(),
-    };
-    let _ = s.st;
+    }
+}
+
+/// Plays the match: frames 1 to 3, the passes, the end. Returns the last message.
+pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest, trace: &mut String) -> Result<String, String> {
+    let mut s = new_sess(sc);
     // the module's Load, then frame 1
     let side = {
         let h = host(c);
@@ -202,6 +203,88 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
     s.push_outside(c, Outside::Load);
     s.draw(c, 0, 0, false, 0)?;
     s.draw(c, 0, 0, false, 0)?;
+    passes(c, sc, st, s, digest, trace)
+}
+
+/// The scenario a `StartMatch` record makes (4.7, "What the record becomes"): the seeds, the length and the inputs are the file's.
+fn scenario_from_record(sc: &Scenario, r: &present::MatchRecord) -> Scenario {
+    let mut m = sc.clone();
+    m.game_type = r.game_type as u32;
+    m.campaign = r.campaign.clone().filter(|c| !c.is_empty());
+    m.map = r.map.clone();
+    m.difficulty = r.difficulty as u32;
+    m.commander_death = r.commander_death as u32;
+    m.mapping = r.mapping as u32;
+    m.line_of_sight = r.line_of_sight as u32;
+    m.los_type = r.los_type as u32;
+    m.start_random = r.start_positions == 1;
+    m.player_slots = Some(r.player_slots.clamp(0, 10) as u32);
+    m.local_player = Some(r.local_player.clamp(0, 10) as u32);
+    m.slots = Default::default();
+    for (i, p) in r.players.iter().enumerate().take(10) {
+        if p.controller == 0 {
+            continue;
+        }
+        let k = &mut m.slots[i];
+        k.named = true;
+        k.controller = Some(if p.controller == 2 { "human" } else { "ai" }.to_string());
+        k.side = p.side.clone();
+        k.team = Some(p.team as i64);
+        k.color = Some(p.color as i64);
+        k.metal = Some(p.metal as f64);
+        k.energy = Some(p.energy as f64);
+    }
+    m
+}
+
+/// A session that starts at the menus (4.7): frames until the module's `StartMatch` is accepted, then the setup, the load and the passes.
+pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides: Vec<setup::Side>, digest: &mut Digest, trace: &mut String) -> Result<String, String> {
+    let mut s = new_sess(sc);
+    host(c).present.get_or_insert_with(Default::default).sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
+    let rec = LoadRecord {
+        view_seed: sc.view_seed as i32,
+        width: 640,
+        height: 480,
+        crt_seed: sc.crt_seed as i32,
+        debug_keys: sc.debug_keys as i32,
+        ..Default::default()
+    };
+    present::load(c, &rec)?;
+    let mut started: Option<present::MatchRecord> = None;
+    let mut drawn = 0u32;
+    while started.is_none() {
+        let out = s.draw(c, 0, 0, false, 0)?;
+        drawn += 1;
+        s.apply_requests(c, &out)?;
+        if let Some(Request::StartMatch(m)) = out.requests.iter().find(|r| matches!(r, Request::StartMatch(_))) {
+            started = Some(m.clone());
+        }
+        if out.ret != 0 {
+            return Ok(String::new());
+        }
+        let last_input = sc.inputs.iter().filter_map(|l| l.frame).max().unwrap_or(0);
+        if started.is_none() && drawn > last_input + 300 {
+            return Err("testmode: the game drew 300 frames without starting the battle".to_string());
+        }
+    }
+    let rec = started.unwrap();
+    let sc2 = scenario_from_record(sc, &rec);
+    let mut st = setup::setup_match(c, &sc2, sides)?;
+    super::run::setup_game_record(c, &sc2, &mut st)?;
+    if st.game_type != 3 {
+        host(c).gw16(L::Game::netGameFlags, 0x000c);
+    }
+    host(c).collect = true;
+    load::load_match(c, &sc2, &st, digest)?;
+    host(c).present.get_or_insert_with(Default::default).match_started();
+    s.sc = &sc2;
+    s.push_outside(c, Outside::Load);
+    s.draw(c, 0, 0, false, 0)?;
+    s.draw(c, 0, 0, false, 0)?;
+    passes(c, &sc2, &st, s, digest, trace)
+}
+
+fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mut s: Sess<'_>, digest: &mut Digest, trace: &mut String) -> Result<String, String> {
     let mut last_msg = String::new();
     let mut n = 0u32;
     let mut end: Option<bool> = None; // Some(match over)
@@ -310,6 +393,7 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
     }
     Ok(last_msg)
 }
+
 
 fn n_check_leave(msg: &mut String, n: u32) {
     *msg = format!("testmode: game over at tick {n}");
