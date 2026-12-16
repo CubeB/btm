@@ -170,6 +170,9 @@ pub(crate) fn e_allied(h: &Host, from: i32, to: i32) -> i32 {
 ///  player = `playerIndex`; type = `unitDefIndex`; structure = flags 0x20000000 (immobile); active = `activateFlags` bit 0;
 ///  cloakOn = flags 0x800; cloakBlocked = flags 0x1000 (near an enemy that decloaks it, los_radar step 4); moving = flags
 ///  0x10000 (`moved`); workTime, buildLeft, extraction as stored; cell and footprint the two `Point16`; hasScript = `script` != 0.
+/// Diagnostic: the reading of `EconUnitInfo.moving` (0: bit 16 of the flags, 5: the motion's last move tick is this tick, 2: its speed is not 0).
+pub static MOVING_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 thread_local! {
     /// Diagnostic: what `UnitInfo` said of the first five units at each 30th tick.
     pub static UINFO_DIAG: std::cell::RefCell<Vec<String>> = Default::default();
@@ -198,6 +201,14 @@ pub(crate) fn e_unit_info(h: &Host, unit: u32, out: u32) -> i32 {
     }
     let (cx, cy) = point16(h, a + L::Unit::cell);
     let (fx, fy) = point16(h, a + L::Unit::footprint);
+    let moving = {
+        let mo = h.blk(m.r32(a + L::Unit::motion));
+        match MOVING_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+            5 => (mo != 0 && m.r32(mo + L::UnitMotion::lastMoveTick) == h.tick) as u32,
+            2 => (mo != 0 && m.r32(mo + L::UnitMotion::speed) != 0) as u32,
+            _ => (fl >> 16) & 1,
+        }
+    };
     let w = [
         player,
         ty,
@@ -205,7 +216,7 @@ pub(crate) fn e_unit_info(h: &Host, unit: u32, out: u32) -> i32 {
         (m.r8(a + L::Unit::activateFlags) & 1) as u32,
         (fl >> 11) & 1,
         (fl >> 12) & 1,
-        (fl >> 16) & 1,
+        moving,
         m.r32(a + L::Unit::workTime),
         m.r32(a + L::Unit::buildLeft),
         m.r32(a + L::Unit::extraction),
