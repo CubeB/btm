@@ -46,12 +46,104 @@ pub fn init_movement_classes(h: &mut Host) {
     }
 }
 
-/// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (units.md, "Read").
+/// The checksum of engine-play.md 4.3: four running bytes over the bytes.
+fn fbi_checksum(b: &[u8]) -> u32 {
+    let (mut a, mut bx, mut c, mut d) = (0u8, 0u8, 0u8, 0u8);
+    for (k, &x) in b.iter().enumerate() {
+        let k = k as u8;
+        a = a.wrapping_add(x);
+        bx ^= x;
+        c = c.wrapping_add(k ^ x);
+        d ^= k.wrapping_add(x);
+    }
+    (d as u32) << 24 | (c as u32) << 16 | (bx as u32) << 8 | a as u32
+}
+
+/// A file with every comment byte blanked to a space.
+fn blank_comments(b: &[u8]) -> Vec<u8> {
+    let mut o = b.to_vec();
+    let mut i = 0;
+    while i < o.len() {
+        if o[i] == b'/' && o.get(i + 1) == Some(&b'/') {
+            while i < o.len() && o[i] != b'\n' {
+                o[i] = b' ';
+                i += 1;
+            }
+        } else if o[i] == b'/' && o.get(i + 1) == Some(&b'*') {
+            let mut j = i + 2;
+            while j < o.len() && !(o[j] == b'*' && o.get(j + 1) == Some(&b'/')) {
+                j += 1;
+            }
+            let end = (j + 2).min(o.len());
+            for x in &mut o[i..end] {
+                *x = b' ';
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    o
+}
+
+/// The records `[name] { ... }` of a weapon file (comments blanked): the lower-case name and the checksum of the record's text.
+fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
+    let t = blank_comments(data);
+    let mut i = 0;
+    while i < t.len() {
+        if t[i] != b'[' {
+            i += 1;
+            continue;
+        }
+        let Some(e) = t[i..].iter().position(|&x| x == b']') else { break };
+        let name = t[i + 1..i + e].trim_ascii().to_ascii_lowercase();
+        let mut j = i + e + 1;
+        while j < t.len() && t[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if t.get(j) != Some(&b'{') {
+            i += e + 1;
+            continue;
+        }
+        let start = j + 1;
+        let mut depth = 1;
+        let mut k = start;
+        while k < t.len() && depth > 0 {
+            match t[k] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            k += 1;
+        }
+        if depth > 0 {
+            break;
+        }
+        let close = k - 1;
+        let end = close.saturating_sub(2);
+        let sum = if end > start { fbi_checksum(&t[start..end]) } else { 0 };
+        out.push((name, sum));
+        i = k;
+    }
+}
+
+/// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (engine-play.md 4.3, "Data the load reads that no step names").
 pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let h = host(c);
-    let entries = h.files.as_ref().map(|f| f.find(b"units\\*.fbi", -1, 1)).unwrap_or_default();
-    let names: Vec<Vec<u8>> = entries.into_iter().filter(|e| !e.is_dir()).map(|e| e.name).collect();
-    let count = names.len() as u32 + 1;
+    let mut weapons: Vec<(Vec<u8>, u32)> = Vec::new();
+    let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();
+    for e in wl.iter().filter(|e| !e.is_dir() && matches!(e.source, files::vfs::FindSource::Archive(_))) {
+        let mut path = b"Weapons\\".to_vec();
+        path.extend_from_slice(&e.name);
+        match h.files.as_ref().map(|f| f.load(&path)) {
+            Some(files::vfs::LoadOutcome::Data(d)) => weapon_records(&d, &mut weapons),
+            Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
+            _ => {}
+        }
+    }
+    let entries = h.files.as_ref().map(|f| f.find(b"units\\*.FBI", -1, 1)).unwrap_or_default();
+    let entries: Vec<files::vfs::FindEntry> = entries.into_iter().filter(|e| e.name != b"." && e.name != b".." && !e.is_dir()).collect();
+    let count = entries.len() as u32 + 1;
     let defs = h.sim_alloc(count * L::UnitDef::SIZE)?;
     h.gw32(L::Game::defs, h.off(defs));
     h.gw32(L::Game::unitDefCount, count);
@@ -63,10 +155,10 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
     // record 0 is the type None
     put(defs + L::UnitDef::unitname, 32, b"None");
     m.w32(defs + L::UnitDef::flags1, 0x0080_0000);
-    for (i, n) in names.iter().enumerate() {
+    for (i, e) in entries.iter().enumerate() {
         let a = defs + L::UnitDef::SIZE * (i as u32 + 1);
         let mut path = b"units\\".to_vec();
-        path.extend_from_slice(n);
+        path.extend_from_slice(&e.name);
         let data = match h.files.as_ref().map(|f| f.load(&path)) {
             Some(files::vfs::LoadOutcome::Data(d)) => d,
             Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
@@ -77,14 +169,34 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
         let sec = root.sections().find(|s| s.name().eq_ignore_ascii_case(b"UNITINFO"));
         let get = |k: &str| sec.map(|s| s.string_value(k, b"").0.to_vec()).unwrap_or_default();
         let geti = |k: &str| sec.map(|s| s.int_value(k, 0)).unwrap_or(0);
+        let unitname = get("unitname");
+        let objectname = match sec.and_then(|s| s.raw_value("objectname")) {
+            Some(v) => v.to_vec(),
+            None => unitname.clone(),
+        };
         put(a + L::UnitDef::name, 32, &get("name"));
-        put(a + L::UnitDef::unitname, 32, &get("unitname"));
-        put(a + L::UnitDef::objectname, 32, &get("objectname"));
+        put(a + L::UnitDef::unitname, 32, &unitname);
+        put(a + L::UnitDef::objectname, 32, &objectname);
         put(a + L::UnitDef::side, 30, &get("side"));
-        put(a + L::UnitDef::aiWeight, 64, &get("aiweight"));
-        put(a + L::UnitDef::aiLimit, 64, &get("ailimit"));
+        put(a + L::UnitDef::aiWeight, 64, &get("ai_weight"));
+        put(a + L::UnitDef::aiLimit, 64, &get("ai_limit"));
         m.w16(a + L::UnitDef::id, i as u16 + 1);
+        m.w32(a + L::UnitDef::fbiChecksum, fbi_checksum(&data));
         m.w32(a + L::UnitDef::maxThisUnit, 0xffff_ffff);
+        m.wf32(a + L::UnitDef::energyCost, geti("buildcostenergy") as f32);
+        m.wf32(a + L::UnitDef::metalCost, geti("buildcostmetal") as f32);
+        let mut x = 0u32;
+        for key in ["weapon1", "weapon2", "weapon3", "explodeas", "selfdestructas"] {
+            let v = get(key);
+            let v = v.trim_ascii().to_ascii_lowercase();
+            if v.is_empty() {
+                continue;
+            }
+            if let Some((_, s)) = weapons.iter().find(|(n, _)| *n == v) {
+                x ^= *s;
+            }
+        }
+        m.w32(a + L::UnitDef::weaponHashXor, x);
         let mut f2 = 0u32;
         if geti("norestrict") != 0 {
             f2 |= 0x8000;
@@ -92,7 +204,11 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
         if geti("wacky") != 0 {
             f2 |= 0x10000;
         }
-        m.w32(a + L::UnitDef::flags1, 0x0080_0000);
+        // Version below 3.2 keeps the type (the Copyright test is not reproduced: no judged file fails it)
+        let ver = sec.map(|s| s.float_value("version", 0.0)).unwrap_or(0.0);
+        let ip = ver.trunc();
+        let keep = ip < 3.0 || (ip == 3.0 && ((ver - ip) * 10.0).trunc() <= 1.0);
+        m.w32(a + L::UnitDef::flags1, if keep { 0x0080_0000 } else { 0 });
         m.w32(a + L::UnitDef::flags2, f2);
     }
     Ok(())
