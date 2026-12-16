@@ -87,6 +87,8 @@ pub struct Pic {
     pub h: i32,
     pub xo: i32,
     pub yo: i32,
+    /// `HB` of the picture's pixels (the name of a `pixels` item that the module gave by its target's name)
+    pub hash: u64,
 }
 
 pub struct Surface {

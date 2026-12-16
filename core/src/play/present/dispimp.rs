@@ -260,8 +260,12 @@ pub fn resolve(name: &str) -> Option<Native> {
                 return refuse(c, "Picture", "the size is outside 1 to 16384");
             }
             check(c, "Picture", 6, au32(p, 6), (w as usize) * (h as usize))?;
+            if std::env::var_os("CORE_PICLOG").is_some() {
+                eprintln!("PICTURE {:?} {w}x{h}", String::from_utf8_lossy(&name));
+            }
+            let pix = host(c).mem.read(au32(p, 6), (w as usize) * (h as usize));
             let (_, st) = ctx!(c);
-            st.disp.pictures.insert(name, Pic { w, h, xo, yo });
+            st.disp.pictures.insert(name, Pic { w, h, xo, yo, hash: super::display::hb(&pix) });
             Ok(())
         },
         "Cursor" => |c, p, _| {
@@ -447,7 +451,9 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (_, st) = ctx!(c);
             let Some(pic) = st.disp.pictures.get(&name).copied() else { return refuse(c, "Pixels", "the picture is not defined") };
             let area = inter([x0, y0, x0.wrapping_add(pic.w), y0.wrapping_add(pic.h)], st.disp.clip);
-            st.disp.add("pixels", area, &name_field(&name), None);
+            // a picture the module gave by its target's name is spelled `@<name>:<w>x<h>:<hash>` in the list (presentation-battle.md, 4.E.11)
+            let shown = if name.first() == Some(&b'@') || name.first() == Some(&b'?') { name_field(&name) } else { format!("@{}:{}x{}:{:016x}", name_field(&name), pic.w, pic.h, pic.hash) };
+            st.disp.add("pixels", area, &shown, None);
             Ok(())
         },
         "Terrain" => |c, p, _| {
@@ -511,7 +517,7 @@ pub fn resolve(name: &str) -> Option<Native> {
                 return refuse(c, "PictureFromTarget", "a picture whose rectangle is outside its target");
             }
             st.disp.mark_read(i);
-            st.disp.pictures.insert(name, Pic { w: sx1 - sx0 + 1, h: sy1 - sy0 + 1, xo: 0, yo: 0 });
+            st.disp.pictures.insert(name, Pic { w: sx1 - sx0 + 1, h: sy1 - sy0 + 1, xo: 0, yo: 0, hash: 0 });
             Ok(())
         },
         _ => return None,
