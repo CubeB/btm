@@ -471,6 +471,11 @@ pub fn note_frame2() {
     ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" F2 {t}")));
 }
 
+thread_local! {
+    /// Diagnostic: the start of the use-only list of a campaign mission.
+    pub static USEONLY: std::cell::RefCell<String> = Default::default();
+}
+
 pub fn diag_on() -> bool {
     std::env::var_os("CORE_NODIAG").is_none()
 }

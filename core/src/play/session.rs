@@ -339,15 +339,11 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 };
                 let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
                 super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));
-                if sc.path.contains("mission-build-unit") {
-                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = String::new());
-                    super::run::note_mission(c);
-                }
-            }
-            if super::run::diag_on() {
-                super::run::note_players(c, &sc.path, n);
-                if n == 300 && (sc.path.contains("guard-attacked") || sc.path.contains("edges-economy")) {
-                    super::run::note_uinfo();
+                if sc.path.contains("mission-") || sc.path.contains("ui-restart") {
+                    let uo = super::run::USEONLY.with(|d| d.borrow().clone());
+                    let defs = host(c).g32(L::Game::unitDefCount);
+                    let keep = if sc.path.contains("mission-build-unit") { 400 } else { 60 };
+                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} {}", uo.chars().take(keep).collect::<String>()));
                 }
                 if n == 1 && sc.path.contains("combat-deaths") {
                     super::run::ROW_DIAG.with(|d| d.borrow_mut().clear());

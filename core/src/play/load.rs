@@ -259,6 +259,10 @@ fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String>
         Some(files::vfs::LoadOutcome::Data(d)) => d,
         _ => return Ok(()),
     };
+    super::run::USEONLY.with(|d| {
+        let t: String = data.iter().take(230).map(|b| if *b == b'\n' || *b == b'\r' { '|' } else if b.is_ascii_graphic() || *b == b' ' { *b as char } else { '?' }).collect();
+        *d.borrow_mut() = format!("USEONLY {} bytes: {}", data.len(), t);
+    });
     let Ok(doc) = files::tdf::Document::parse(&data) else { return Ok(()) };
     let mut allowed: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
     fn walk(s: &files::tdf::Section, out: &mut std::collections::HashSet<Vec<u8>>) {
