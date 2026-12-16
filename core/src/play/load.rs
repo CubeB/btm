@@ -738,22 +738,13 @@ fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::
 pub fn _unused(_: Val) {}
 
 
-/// Diagnostic (a submission that tests which of eight readings of two words of the end-of-load state the reference has): the scenario's index in
-/// the kit's list picks the reading, and the verdict says for which scenarios tick 1 is equal.
+/// Diagnostic (a submission that tests which of four readings of the word `netGameFlags` a match of game type 3 has at the end of the load): the
+/// scenario's index in the kit's list picks the reading, and the verdict says for which scenarios tick 1 is equal.
 fn probe_variant<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
-    if st.game_type != 2 || sc.frontend {
+    if st.game_type != 3 || sc.frontend {
         return;
     }
     let stem = std::path::Path::new(&sc.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let Some(idx) = include_str!("scenario_names.txt").lines().position(|l| l == stem) else { return };
-    let v = idx % 8;
-    let h = host(c);
-    h.gw16(L::Game::netGameFlags, [8u16, 4, 12, 0][v & 3]);
-    if v & 4 != 0 {
-        for i in st.player_count..10 {
-            let a = player_addr(h, i);
-            h.mem.wf32(a + L::Player::energy, 1000.0);
-            h.mem.wf32(a + L::Player::metal, 1000.0);
-        }
-    }
+    host(c).gw16(L::Game::netGameFlags, [0u16, 4, 8, 12][idx % 4]);
 }

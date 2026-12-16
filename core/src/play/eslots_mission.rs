@@ -554,6 +554,10 @@ pub fn load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, file: &[u8]) -> LR
     if file.is_empty() {
         return Ok(());
     }
+    // the game registers the rest of its data archives before it loads a campaign (the files service mounts ten `.hpi` files at a time)
+    if let Some(f) = h.files.as_mut() {
+        f.mount();
+    }
     name_slot(h, rec, 0, b"camps", file, b"TDF");
     let path = name_of(h, rec, 0);
     match load_doc(h, &path)? {

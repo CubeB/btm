@@ -311,7 +311,9 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
-            super::run::note_sections(c, n);
+            if std::env::var_os("CORE_DIAG_UI").is_some() {
+                super::run::note_sections(c, n);
+            }
             if n == 1 {
                 if let Ok(p) = std::env::var("CORE_MEMDUMP") {
                     let h = host(c);
