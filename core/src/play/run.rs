@@ -47,6 +47,23 @@ pub fn rows_for<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<crate::stateh
     crate::statehash::compute_tick(&ctx, h.rng.seed, h.rng.main)
 }
 
+thread_local! {
+    /// Diagnostic: the standalone section hashes of the ticks a stored dump holds, and of tick 1.
+    pub static SECTION_DIAG: std::cell::RefCell<Vec<(u32, String)>> = Default::default();
+}
+
+/// Diagnostic: at the ticks of the kit's dumps (and tick 1) the standalone hash of each section of the `tick` row.
+pub fn note_sections<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
+    if ![1, 102, 200, 300, 700].contains(&tick) {
+        return;
+    }
+    let h = host(c);
+    let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
+    let secs = crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main);
+    let t: String = secs.iter().skip(3).map(|(_, v)| format!("{:06x} ", (*v >> 40) as u32)).collect();
+    SECTION_DIAG.with(|d| d.borrow_mut().push((tick, t)));
+}
+
 pub fn run(args: &[String]) -> i32 {
     match run_inner(args) {
         Ok(()) => 0,
@@ -325,21 +342,14 @@ fn print_profile(store: &mut Store<Host>) {
 /// returns as the first differing line; the batch of units depends on the scenario.
 fn diag_ui(scenario: &str, ui: &str) -> String {
     let stem = std::path::Path::new(scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let idx = include_str!("scenario_names.txt").lines().position(|l| l == stem).unwrap_or(0);
-    let line = load::DIAG.with(|d| {
-        let d = d.borrow();
-        let mut units = d.1.clone();
-        units.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
-        let b = idx % 70;
-        let mut s = format!("{} b{b}:", d.0);
-        for u in units.iter().skip(4 * b).take(4) {
-            s.push_str(&format!(" {}:{:08x}:", u.0, u.1));
-            for w in u.2 {
-                s.push_str(&format!("{:04x}.", w & 0xffff));
-            }
-        }
-        s
-    });
+    let want = match stem.as_str() {
+        "orders-air-fights" => 700,
+        "orders-guard-attacked" => 300,
+        "meteors-earthquake" => 102,
+        "edges-economy-targeting" => 200,
+        _ => 1,
+    };
+    let line = SECTION_DIAG.with(|d| d.borrow().iter().find(|(t, _)| *t == want).map(|(t, s)| format!("t{t} {s}")).unwrap_or_default());
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {

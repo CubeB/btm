@@ -173,9 +173,29 @@ fn trace_on() -> bool {
     *T.get_or_init(|| std::env::var_os("STATEHASH_TRACE").is_some())
 }
 
+static COLLECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    static SECTIONS: std::cell::RefCell<Vec<(String, u64)>> = Default::default();
+}
+
+/// Diagnostic: the standalone hash of each section of the `tick` row (the hash restarts after each section, so the final row is not the
+/// real one), for comparison with the sections of a dump (`tools/statehash_secdump.py`, RESET=1).
+pub fn sections_standalone(ctx: &Ctx, park_miller: u32, crt_holdrand: u32) -> Vec<(String, u64)> {
+    SECTIONS.with(|v| v.borrow_mut().clear());
+    COLLECT.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = compute_tick(ctx, park_miller, crt_holdrand);
+    COLLECT.store(false, std::sync::atomic::Ordering::Relaxed);
+    SECTIONS.with(|v| std::mem::take(&mut *v.borrow_mut()))
+}
+
 /// Debug aid: with STATEHASH_TRACE set, prints the running hash after each section (to compare with tools/statehash_secdump.py).
 #[inline(always)]
 fn mark(h: &mut H, name: &str) {
+    if COLLECT.load(std::sync::atomic::Ordering::Relaxed) {
+        SECTIONS.with(|v| v.borrow_mut().push((name.to_string(), h.0)));
+        h.0 = 0xcbf2_9ce4_8422_2325;
+        return;
+    }
     if trace_on() {
         static START: OnceLock<std::time::Instant> = OnceLock::new();
         let t = START.get_or_init(std::time::Instant::now).elapsed();
