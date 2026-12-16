@@ -413,16 +413,23 @@ fn n_check_leave(msg: &mut String, n: u32) {
 }
 
 fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, s: &mut Sess) -> Result<(), String> {
+    // A line the game refuses ends the reference's run; a core that differs from it earlier skips the line and plays on, so that the
+    // verdict names the first difference instead of a failed run.
+    let skip = |r: Result<(), String>, line: usize| {
+        if let Err(e) = r {
+            eprintln!("scenario line {line} skipped: {e}");
+        }
+    };
     for l in sc.spawns.iter().filter(|l| l.tick == n) {
-        cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+        skip(cmds::spawn(c, &l.text).map_err(|e| e.to_string()), l.line);
     }
     for l in sc.orders.iter().filter(|l| l.tick == n) {
-        cmds::order(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+        skip(cmds::order(c, &l.text).map_err(|e| e.to_string()), l.line);
     }
     for l in sc.consoles.iter().filter(|l| l.tick == n) {
         let t = l.text.strip_prefix('+').unwrap_or(&l.text);
         let before = host(c).g16(L::Game::uiOptionFlags);
-        cmds::console_line(c, t.as_bytes()).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+        skip(cmds::console_line(c, t.as_bytes()).map_err(|e| e.to_string()), l.line);
         let after = host(c).g16(L::Game::uiOptionFlags);
         if (before ^ after) & 2 != 0 {
             s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });

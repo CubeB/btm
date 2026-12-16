@@ -3,8 +3,8 @@
 import re,sys,zlib,glob
 codes=set(map(int,sys.argv[1:]))
 def code(m):
-    m=m.split(b'{')[0]
-    b=bytes(x for x in m if not 48<=x<=57)[:10]
+    m=m.split(b'{')[0].split(b'"')[0]
+    b=bytes(x for x in m if not 48<=x<=57)[:40]
     return 16+(zlib.crc32(b)%200)
 lits=set()
 for f in glob.glob('/work/core/src/**/*.rs',recursive=True):
