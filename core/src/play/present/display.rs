@@ -455,6 +455,14 @@ impl Display {
                         only_ref.push(t);
                     }
                 }
+                let first_diff = match (only_mine.first(), only_ref.first()) {
+                    (Some(a), Some(b)) => {
+                        let (a, b): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
+                        let k = (0..a.len().min(b.len())).find(|&k| a[k] != b[k]).unwrap_or(0);
+                        format!(" @tok{} {} / {}", k, a.get(k).unwrap_or(&""), b.get(k).unwrap_or(&""))
+                    }
+                    _ => String::new(),
+                };
                 let cut = |s: &str| -> String { s.chars().take(110).collect() };
                 let t = format!(
                     "REF{} items {} vs {} | mine-only {} {} | ref-only {} {}",
@@ -465,7 +473,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                );
+                ) + &first_diff;
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }

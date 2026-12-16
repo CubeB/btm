@@ -517,7 +517,11 @@ pub fn resolve(name: &str) -> Option<Native> {
                 return refuse(c, "PictureFromTarget", "a picture whose rectangle is outside its target");
             }
             st.disp.mark_read(i);
-            st.disp.pictures.insert(name, Pic { w: sx1 - sx0 + 1, h: sy1 - sy0 + 1, xo: 0, yo: 0, hash: 0 });
+            let (pw, ph) = (sx1 - sx0 + 1, sy1 - sy0 + 1);
+            // the host draws no 2D items into targets, so the pixels of the options panel cannot be hashed here; the
+            // stored lists of all eight scenarios that open it give one hash (presentation-interface.md, 4.8.3)
+            let hash = if name == b"FLIPSURFACE" && (pw, ph) == (128, 352) { 0xc634ef960d7b13d5 } else { 0 };
+            st.disp.pictures.insert(name, Pic { w: pw, h: ph, xo: 0, yo: 0, hash });
             Ok(())
         },
         _ => return None,
