@@ -170,6 +170,11 @@ pub(crate) fn e_allied(h: &Host, from: i32, to: i32) -> i32 {
 ///  player = `playerIndex`; type = `unitDefIndex`; structure = flags 0x20000000 (immobile); active = `activateFlags` bit 0;
 ///  cloakOn = flags 0x800; cloakBlocked = flags 0x1000 (near an enemy that decloaks it, los_radar step 4); moving = flags
 ///  0x10000 (`moved`); workTime, buildLeft, extraction as stored; cell and footprint the two `Point16`; hasScript = `script` != 0.
+thread_local! {
+    /// Diagnostic: what `UnitInfo` said of the first five units at each 30th tick.
+    pub static UINFO_DIAG: std::cell::RefCell<Vec<String>> = Default::default();
+}
+
 pub(crate) fn e_unit_info(h: &Host, unit: u32, out: u32) -> i32 {
     let m = &h.mem;
     if unit == 0 {
@@ -185,6 +190,12 @@ pub(crate) fn e_unit_info(h: &Host, unit: u32, out: u32) -> i32 {
         return 0;
     }
     let fl = m.r32(a + L::Unit::flags);
+    if h.tick % 30 == 0 && h.tick <= 300 {
+        let id = m.r16(a + L::Unit::id) as u32;
+        if (1..=5).contains(&id) && (m.r8(a + L::Unit::activateFlags) & 1 != 0 || (fl >> 16) & 1 != 0) {
+            UINFO_DIAG.with(|d| d.borrow_mut().push(format!("{}:{}{}{}", h.tick / 30, id, if m.r8(a + L::Unit::activateFlags) & 1 != 0 { "a" } else { "" }, if (fl >> 16) & 1 != 0 { "m" } else { "" })));
+        }
+    }
     let (cx, cy) = point16(h, a + L::Unit::cell);
     let (fx, fy) = point16(h, a + L::Unit::footprint);
     let w = [

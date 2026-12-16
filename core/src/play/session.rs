@@ -346,7 +346,9 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             }
             if super::run::diag_on() {
                 super::run::note_players(c, &sc.path, n);
-                super::run::note_upkeep(c, &sc.path, n);
+                if n == 300 && (sc.path.contains("guard-attacked") || sc.path.contains("edges-economy")) {
+                    super::run::note_uinfo();
+                }
             }
             let over = tick::match_over(host(c));
             if over && sc.after_end.is_some() {

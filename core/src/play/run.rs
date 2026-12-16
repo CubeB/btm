@@ -453,12 +453,17 @@ pub fn note_upkeep<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32) 
         let m = (h.mem.r32(u + L::Unit::flags) >> 16) & 1;
         let st = (h.mem.r32(u + L::Unit::flags) >> 29) & 1;
         let eu = f32::from_bits(h.mem.r32(defs + L::UnitDef::SIZE * d + L::UnitDef::energyuse));
-        if (a != 0 || (m != 0 && st == 0)) && eu != 0.0 {
+        if (a != 0 || (m != 0 && st == 0)) && (eu != 0.0 || std::env::var_os("CORE_UPKEEP_ALL").is_some()) {
             t.push_str(&format!("{id}{}{} ", if a != 0 { "a" } else { "" }, if m != 0 { "m" } else { "" }));
         }
     }
     t.push(']');
     ROW_DIAG.with(|d| d.borrow_mut().push_str(&t));
+}
+
+pub fn note_uinfo() {
+    let t = super::worlds::UINFO_DIAG.with(|d| d.borrow().join(" "));
+    ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" U {t}")));
 }
 
 pub fn diag_on() -> bool {
