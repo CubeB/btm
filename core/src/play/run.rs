@@ -373,6 +373,58 @@ pub fn note_players<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32)
     ROW_DIAG.with(|d| *d.borrow_mut() = t);
 }
 
+fn fnv32(h: u32, b: &[u8]) -> u32 {
+    let mut h = h;
+    for x in b {
+        h = (h ^ *x as u32).wrapping_mul(16777619);
+    }
+    h
+}
+
+/// Diagnostic: my mission record in the form of `tools/mission_expect.py --fields` (a campaign mission's recording holds the reference's).
+pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
+    let h = host(c);
+    let m = h.blk(h.g32(L::Game::net));
+    if m == 0 || h.mem.r32(m) != 1 {
+        return;
+    }
+    let r = |o: u32| h.mem.r32(m + o);
+    let mut t = format!("m {} {} {:x} {} {:x} {} {} {} {} {:x} {:x} sm {:x} {:x} {:x} {:x} n {} {} {}", r(0), r(L::Mission::multi), r(L::Mission::surfaceMetal), r(L::Mission::gravity) as i32, r(L::Mission::tidalStrength), r(L::Mission::lavaWorld), r(L::Mission::noSeaLevelTrigger), r(L::Mission::waterDoesDamage), r(L::Mission::waterDamage), r(L::Mission::killMul), r(L::Mission::timeMul), r(L::Mission::startMetal), r(L::Mission::startMetal + 4), r(L::Mission::startEnergy), r(L::Mission::startEnergy + 4), r(L::Mission::unitCount), r(L::Mission::ruleCount), r(L::Mission::featureCount));
+    let units = h.blk(r(L::Mission::units));
+    let (mut a, mut b) = (2166136261u32, 2166136261u32);
+    let s = |p: u32| -> Option<Vec<u8>> { if p == 0 { None } else { Some(h.mem.cstr(h.blk(p), 4096).unwrap_or_default()) } };
+    for k in 0..r(L::Mission::unitCount).min(65536) {
+        let u = units + 36 * k;
+        for off in [0u32, 4, 8] {
+            match s(h.mem.r32(u + off)) {
+                None => a = fnv32(a, &[0xff]),
+                Some(v) => {
+                    a = fnv32(a, &v);
+                    a = fnv32(a, &[0]);
+                }
+            }
+        }
+        b = fnv32(b, &h.mem.read(u + 12, 24));
+        if k == 0 {
+            t.push_str(&format!(" u0 {} {} {} {} {} {} {}", h.mem.r32(u + 12) as i32, h.mem.r32(u + 16) as i32, h.mem.r32(u + 20) as i32, h.mem.r16(u + 24) as i16, h.mem.r16(u + 26), h.mem.r8(u + 34), h.mem.r8(u + 35)));
+        }
+    }
+    t.push_str(&format!(" A {a:08x} B {b:08x}"));
+    let rules = h.blk(r(L::Mission::rules));
+    if rules != 0 && r(L::Mission::ruleCount) > 0 {
+        t.push_str(&format!(" r0 {} {} {} {}", h.mem.r32(rules), h.mem.r32(rules + 4), h.mem.r16(rules + 8) as i16, h.mem.r16(rules + 10) as i16));
+    }
+    let feats = h.blk(r(L::Mission::features));
+    if feats != 0 && r(L::Mission::featureCount) > 0 {
+        t.push_str(&format!(" f0 {} {} {}", String::from_utf8_lossy(&h.mem.field_str(feats, 128)), h.mem.r32(feats + 128), h.mem.r32(feats + 132)));
+    }
+    ROW_DIAG.with(|d| {
+        let mut d = d.borrow_mut();
+        d.push_str(" | ");
+        d.push_str(&t);
+    });
+}
+
 pub fn diag_on() -> bool {
     std::env::var_os("CORE_NODIAG").is_none()
 }

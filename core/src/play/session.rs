@@ -339,6 +339,10 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 };
                 let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
                 super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));
+                if sc.path.contains("mission-build-unit") {
+                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = String::new());
+                    super::run::note_mission(c);
+                }
             }
             if super::run::diag_on() {
                 super::run::note_players(c, &sc.path, n);
