@@ -140,7 +140,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         let o = opt_addr(h, i);
         if o == 0 { 0 } else { h.mem.r32(o + opt::CONTROLLER) }
     };
-    let take = |h: &Host, i: u32| {
+    let take = |h: &Host, i: u32, ty: u32| {
         // a human or computer slot takes its color and side from the options
         let o = opt_addr(h, i);
         let info = h.mem.r32(player_addr(h, i) + L::Player::info);
@@ -148,6 +148,8 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
             let ia = h.blk(info);
             h.mem.w8(ia + L::PlayerInfo::side, h.mem.r32(o + opt::SIDE) as u8);
             h.mem.w8(ia + L::PlayerInfo::color, h.mem.r32(o + opt::COLOR) as u8);
+            // the kind of player: 1 for a human (`econworld.PlayerInfo.human` reads it), 2 for a computer player
+            h.mem.w8(ia + L::PlayerInfo::kind, if ty == 1 { 1 } else { 2 });
         }
     };
     let mut local_human: Option<u32> = None;
@@ -159,7 +161,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         }
         let ty = match k { 1 => 1, 2 => 2, _ => 0 };
         if ty != 0 {
-            take(host(c), i);
+            take(host(c), i, ty as u32);
         }
         setup_player(c, i as i32, ty);
         if k == 1 {
@@ -200,7 +202,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         // item 8: two players, slot 0 a human, slot 1 a computer, whatever the scenario says
         num = 2;
         for (i, ty) in [(0i32, 1i32), (1, 2)] {
-            take(host(c), i as u32);
+            take(host(c), i as u32, ty as u32);
             setup_player(c, i, ty);
         }
     }
