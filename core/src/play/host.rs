@@ -53,6 +53,8 @@ pub struct Search {
 }
 
 pub struct Host {
+    /// The loaded model-texture GAF files (their base addresses), in the order a face's texture is searched.
+    pub tex_gafs: Vec<u32>,
     pub mem: Mem,
     pub mods: Vec<ModInfo>,
     pub game: u32,
@@ -112,6 +114,7 @@ impl Host {
             rng: Rng::default(),
             queue: Queue::new(),
             fatal: None,
+            tex_gafs: Vec::new(),
             tick: 0,
             in_tick: false,
             alloc_top: 0,

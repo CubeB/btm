@@ -686,6 +686,7 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     step!(c, call_void(c, Module::LosRadar, "LoadTntMap", &[]));
     // 7 to 13
     step!(c, call_void(c, Module::Units, "LoadUnitTypes", &[]));
+    super::gaf_tables::bind_models(c)?;
     step!(c, call_void(c, Module::Units, "LoadDownloadMenus", &[]));
     step!(c, call_void(c, Module::Units, "AllocateUnitMemory", &[]));
     step!(c, call_void(c, Module::Features, "ResolveFeatureLinks", &[]));

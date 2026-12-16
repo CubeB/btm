@@ -267,6 +267,7 @@ impl ViewCtl {
         }
         let mem = h.mem;
         let econ_region = h.mods.get(Module::Economy as usize).map_or(0, |m| m.region);
+        self.tex_gafs = h.tex_gafs.clone();
         let env = fill::Env { game: h.game, sim: h.sim, econ_region };
         {
             let rd = low(&mem);

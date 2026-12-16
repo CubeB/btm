@@ -186,3 +186,106 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
     }
     Ok(())
 }
+
+/// Loads the model-texture GAF files (`textures\*.gaf` in listing order, `logos.gaf` last) in place and binds the textures of the faces of
+/// every unit model, as the game's load does after it reads a model (docs/replay-format.md, "Faces a later load step bound"): a face with
+/// the name of a texture takes the first animation of that name: a one-frame animation is its picture (the picture word is the frame, no
+/// sequence), a longer one is a sequence (bit 1 of the flags, bit 2 for the team-colour ones, the sequence cursor in the picture, kind and
+/// source words); a face with no texture is filled (bit 0).
+pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let h = host(c);
+    let mut names: Vec<Vec<u8>> = h
+        .files
+        .as_ref()
+        .map(|f| f.find(b"textures\\*.gaf", -1, 1))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_dir())
+        .map(|e| e.name)
+        .collect();
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    names.retain(|n| {
+        let l = n.to_ascii_lowercase();
+        if seen.contains(&l) {
+            false
+        } else {
+            seen.push(l);
+            true
+        }
+    });
+    let (logos, rest): (Vec<Vec<u8>>, Vec<Vec<u8>>) = names.into_iter().partition(|n| n.eq_ignore_ascii_case(b"logos.gaf"));
+    let mut bases: Vec<u32> = Vec::new();
+    let mut team: Vec<bool> = Vec::new();
+    for (k, n) in rest.iter().chain(logos.iter()).enumerate() {
+        let mut path = b"textures\\".to_vec();
+        path.extend_from_slice(n);
+        if let Some(b) = load_in_place(h, &path)? {
+            bases.push(b);
+            team.push(k >= rest.len());
+        }
+    }
+    h.tex_gafs = bases.clone();
+    let m = h.mem;
+    let find = |name: &[u8]| -> Option<(u32, bool)> {
+        for (i, &b) in bases.iter().enumerate() {
+            let count = (m.r32(b + 4) & 0xffff) as i16;
+            for e in 0..count.max(0) as u32 {
+                let entry = m.r32(b + 12 + 4 * e);
+                if entry != 0 && m.field_str(entry + 8, 32).eq_ignore_ascii_case(name) {
+                    return Some((entry, team[i]));
+                }
+            }
+        }
+        None
+    };
+    let count = h.g32(L::Game::unitDefCount);
+    let types = h.blk(h.g32(L::Game::types));
+    let mut done: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for t in 0..count {
+        let model = if types == 0 { 0 } else { m.r32(types + 4 * t) };
+        let mut stack = vec![model];
+        while let Some(node) = stack.pop() {
+            if node < LOAD_BASE || node >= LOAD_BASE + LOAD_SIZE || !done.insert(node) {
+                continue;
+            }
+            stack.push(m.r32(node + 44));
+            stack.push(m.r32(node + 48));
+            let (faces, n) = (m.r32(node + 40), m.r32(node + 8));
+            if faces == 0 || n > 4096 {
+                continue;
+            }
+            for k in 0..n {
+                let f = faces + 32 * k;
+                let flags = m.r32(f + 28) & !7;
+                let np = m.r32(f + 16);
+                let name = if np >= LOAD_BASE && np < LOAD_BASE + LOAD_SIZE { m.cstr(np, 64).unwrap_or_default() } else { Vec::new() };
+                match if name.is_empty() { None } else { find(&name) } {
+                    Some((entry, _)) => {
+                        let frames = m.r16(entry) as u32;
+                        if frames > 1 {
+                            let dur = m.r32(entry + 40 + 4) as u16;
+                            m.w16(f + 16, 0);
+                            m.w16(f + 18, dur);
+                            m.w8(f + 20, m.r8(entry + 2));
+                            m.w32(f + 24, entry);
+                            m.w32(f + 28, flags | 2 | if frames >= 10 { 4 } else { 0 });
+                        } else {
+                            m.w32(f + 16, m.r32(entry + 40));
+                            m.w32(f + 24, 0);
+                            m.w32(f + 28, flags);
+                        }
+                    }
+                    None => {
+                        if name.is_empty() {
+                            m.w32(f + 28, m.r32(f + 28) | 1);
+                        } else {
+                            m.w32(f, 209);
+                            m.w32(f + 28, flags | 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
