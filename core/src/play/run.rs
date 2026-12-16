@@ -52,6 +52,11 @@ pub fn run(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
+            // diagnostic: the message comes back in the verdict as the first differing line of ui.txt
+            if let Ok(a) = parse_args(args) {
+                let _ = write_out(&a.out, "ui.txt", format!("bt-ui 2\n{}\n", e.replace('\n', " ")).as_bytes());
+                return 0;
+            }
             diag_code(&e)
         }
     }

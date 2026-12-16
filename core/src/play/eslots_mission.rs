@@ -1376,7 +1376,13 @@ pub fn load_match_mission<C: AsContextMut<Data = Host>>(c: &mut C, game_type: u3
             return Err(MissionError::NoCampaign);
         }
         if !load_mission_by_name(c, map)? {
-            return Err(MissionError::NoMission);
+            let h = host(c);
+            let rec = mrec(h);
+            let names: Vec<String> = match list_doc(h, rec) {
+                Some(doc) => (0..campaign_count(h, rec)).filter_map(|i| mission_record_name(&doc, i, 256)).map(|n| String::from_utf8_lossy(&n).into_owned()).collect(),
+                None => Vec::new(),
+            };
+            return Err(MissionError::Fatal(format!("no mission {:?}; messages {:?}; campaign missions {:?}", String::from_utf8_lossy(map), take_messages(), names)));
         }
     } else if !load_mission_by_name(c, map)? {
         return Err(MissionError::NoMap);
