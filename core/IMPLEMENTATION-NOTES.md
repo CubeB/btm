@@ -241,3 +241,33 @@ SimGlobals records and the unit table after tick 1, compared by `tools/cmp_dump.
 `CORE_RNG` (the generator words at each drain), `CORE_PROFILE`. With the fake game the generator words at tick 1 equal those of the stored
 dump of `orders-attack-nomove` (the `RandomInt` word 0x46edd510 before the wind phase, 0x4cdfa4fb after it, the main stream 0x583 then
 0x12265a3a), which says that the draws of the load and of tick 1 are in the right places.
+
+
+# Session 3 (reference-traces-v109, interfaces-v220): the play mode against the retail data
+
+No retail data is on this machine; every finding below came from the gate's verdicts and from the kit's recordings. The verdicts were read
+through the one channel a submission has: the `value` of a differing `ui` line (about 300 characters of what the core wrote there), which the
+core used as a probe of its own state (see "Probes" below; they are off with `CORE_NODIAG=1` and a final build must not carry them).
+
+## What changed, and what each fix was found by
+
+| Fix | Found by |
+| --- | --- |
+| The unit table of 4.3 ("Data the load reads that no step names"): `fbiChecksum`, `weaponHashXor`, costs, `Version` bit, keys `ai_weight`/`ai_limit` | spec; checked against the stored dump of `orders-attack-nomove` (all 209 probed units equal) |
+| `iface <n>` console line also tells the presentation module (host event kind 9) | `ui-*` scenarios: the right-click order did not happen |
+| A last frame is called for the pass that ends the run, with its display, sound and command records dropped (its UI records are kept) | the stored UI logs hold records of the last tick |
+| Scenario lines the game refuses are skipped instead of ending the run | diagnosis (the reference never refuses one) |
+| `data_path`: a campaign's `missionfile` that already ends in `.ota` is not given the extension twice; the archives are mounted again (second `mount()`) at `LoadCampaign` | `no mission named` of every campaign scenario |
+| `Game.fogGrid` (the trace's `spotField_1421f`) is a non-null pointer at the end of the load | section hashes of the stored dump against the core's |
+| Movement classes: the schema's `MoveClass` record is the 16 bytes of `SimGlobals.g_movementClasses` followed by the last 16 of `g_passMaps`; refs to a class point into the first table | `unit_definitions`, `motions` and `move_classes` sections differed |
+| `netGameFlags` 0x000c for game types 1 and 2 of a scenario, 0x0004 for type 3 (the docs say 0x0008 and 0) | a probe on eight readings, one per scenario |
+| Game type 3: the lobby state (`Game.table_2c28`, the host record of every named slot in `PlayerInfo`: map, host flag, settings, unit limit, `energy` and `metal` as the slot's value, not in hundreds); start resources and storage bonuses are those times 100 | the players recording of `allied-victory` (storage bonus 100000) |
+| `PlayerInfo.kind` is 1 for a human slot and 2 for a computer slot (`econworld.PlayerInfo.human`); it was 0 for everybody | the economy recording of `share-all` and the difficulty handicap |
+| `EconUnitInfo.moving` is "the unit's motion has a speed" (not bit 16 of its flags) | the stored dump of `edges-economy-targeting` (players' totals equal at tick 200) |
+| The display host names the picture of a `pixels` item `@<name>:<w>x<h>:<HB of the pixels>` when the module gave the target's name | frame 2 of every scenario |
+
+## Probes (diagnostic code, to remove at the end)
+
+`run.rs` (`diag_ui`, `note_*`), `session.rs`, `statehash.rs` (`sections_standalone`, `mark_i`), `load.rs` (`probe_variant`, `MISSION_TOGGLE`,
+`PRE_XYZ`), `eslots_players.rs` (`OPEN_MODE`), `present/display.rs` (`REF_FRAME`, `FRAME2`), `refframes/` (frames of stored display lists), `tools/`
+(`secdump_items.py`, `mission_fields.py`, `mission_struct.py`, `verdict.py`). `CORE_NODIAG=1` turns the `ui.txt` line off.
