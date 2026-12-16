@@ -971,8 +971,10 @@ impl ViewCtl {
         crate::play::present::display::DEBRIS_DIAG.with(|x| {
             let mut t = x.borrow().clone();
             t.push_str(&format!(" E{}", blocks.len()));
-            for (slot, _) in blocks.iter().take(4) {
-                t.push_str(&format!(" d{}", self.exp_def[*slot as usize].def));
+            for (slot, b) in blocks.iter().take(2) {
+                let ur = rd.r32(*b + G::ExplodedPiece::unit);
+                let u = blk(ur);
+                t.push_str(&format!(" d{} ur{:x} ub{:x} p{} ud{}", self.exp_def[*slot as usize].def, ur, units_base(rd, g), pool_count(rd, g), rd.r16(u + G::Unit::unitDefIndex)));
             }
             *x.borrow_mut() = t;
         });
