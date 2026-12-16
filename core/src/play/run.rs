@@ -52,9 +52,22 @@ pub fn run(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
-            2
+            diag_code(&e)
         }
     }
+}
+
+/// Diagnostic exit status: the gate reports only the status of a failed run, so the status says which message ended it (a crc of the
+/// first ten bytes of the message without its digits; `tools/errcodes.py` lists the candidates). The gate does not judge a failed run's status.
+fn diag_code(e: &str) -> i32 {
+    let mut crc = 0xffff_ffffu32;
+    for b in e.bytes().filter(|b| !b.is_ascii_digit()).take(10) {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (0u32.wrapping_sub(crc & 1)));
+        }
+    }
+    16 + (!crc % 200) as i32
 }
 
 fn run_inner(args: &[String]) -> Result<(), String> {

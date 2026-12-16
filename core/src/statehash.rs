@@ -175,11 +175,14 @@ fn trace_on() -> bool {
 
 /// Debug aid: with STATEHASH_TRACE set, prints the running hash after each section (to compare with tools/statehash_secdump.py).
 #[inline(always)]
-fn mark(h: &H, name: &str) {
+fn mark(h: &mut H, name: &str) {
     if trace_on() {
         static START: OnceLock<std::time::Instant> = OnceLock::new();
         let t = START.get_or_init(std::time::Instant::now).elapsed();
         eprintln!("SEC {name} {:016x} @{}us", h.0, t.as_micros());
+        if std::env::var_os("STATEHASH_TRACE").is_some_and(|v| v == "3") {
+            h.0 = 0xcbf2_9ce4_8422_2325;
+        }
     }
 }
 
@@ -1316,16 +1319,16 @@ impl<'a, 's> Walk<'a, 's> {
 
 fn run(ctx: &Ctx, pm: u32, crt: u32, want_world: bool) -> R<Rows> {
     let s = schema()?;
-    mark(&H(0), "start");
+    mark(&mut H(0), "start");
     let mut w = Walk::new(ctx, s)?;
-    mark(&H(0), "walk_new");
+    mark(&mut H(0), "walk_new");
     if trace_on() {
         eprintln!("PLAN unit {:?}", s.unit.ents);
         eprintln!("units base {:#x} count {} live {}", w.e.unit_base, w.e.unit_count, w.live.len());
     }
     let tick1 = w.e.g32(G_TICK)? == 1;
     w.build_maps()?;
-    mark(&H(0), "maps");
+    mark(&mut H(0), "maps");
     let mut h = H(BASIS);
     w.phase(&mut h, pm, crt)?;
     let p = h.0;

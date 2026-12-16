@@ -21,6 +21,7 @@ for key, lines in blocks:
             def f(*a, **k):
                 r = orig(*a, **k)
                 print('SEC', n, '%016x' % w.hash.h)
+                if __import__('os').environ.get('RESET'): w.hash.h = 0xcbf29ce484222325
                 return r
             return f
         setattr(w, n, mk(orig, n))

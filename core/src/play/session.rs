@@ -146,6 +146,9 @@ impl Sess<'_> {
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
                     }
+                    if let Some(a) = iface_arg(t) {
+                        self.host_events.push(FInput { kind: 9, a, b: 0 });
+                    }
                 }
                 Request::Send { payload, .. } => {
                     iface_cmds::deliver(c, payload).map_err(|e| err(c, e))?;
@@ -395,6 +398,16 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
 }
 
 
+/// The argument of an `iface` console line (the interface type the presentation module is told of), when the line is one.
+fn iface_arg(line: &[u8]) -> Option<i32> {
+    let mut w = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty());
+    if !w.next()?.eq_ignore_ascii_case(b"iface") {
+        return None;
+    }
+    let n = w.next().map(|a| files::tdf::parse_tdf_integer(a)).unwrap_or(0);
+    Some(n)
+}
+
 fn n_check_leave(msg: &mut String, n: u32) {
     *msg = format!("testmode: game over at tick {n}");
 }
@@ -413,6 +426,9 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         let after = host(c).g16(L::Game::uiOptionFlags);
         if (before ^ after) & 2 != 0 {
             s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
+        }
+        if let Some(a) = iface_arg(t.as_bytes()) {
+            s.host_events.push(FInput { kind: 9, a, b: 0 });
         }
     }
     for l in sc.inputs.iter().filter(|l| l.tick == n && l.frame.is_none()) {
