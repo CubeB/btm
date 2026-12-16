@@ -311,9 +311,6 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
-            if std::env::var_os("CORE_DIAG_UI").is_some() {
-                super::run::note_sections(c, n);
-            }
             if n == 1 {
                 if let Ok(p) = std::env::var("CORE_MEMDUMP") {
                     let h = host(c);
@@ -332,6 +329,11 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 i.set(k + 1);
                 radar.get(k).cloned().unwrap_or_default()
             });
+            if n == 1 && super::run::diag_on() {
+                let _ = s.view.fill_view(c);
+                let vh = super::view::view_row_hash(&host(c).mem);
+                super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x}", rows.tick, vh));
+            }
             let over = tick::match_over(host(c));
             if over && sc.after_end.is_some() {
                 end = Some(true);

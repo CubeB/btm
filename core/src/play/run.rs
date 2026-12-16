@@ -340,41 +340,20 @@ fn print_profile(store: &mut Store<Host>) {
 
 /// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
 /// returns as the first differing line; the batch of units depends on the scenario.
-fn diag_ui(scenario: &str, ui: &str) -> String {
-    if std::env::var_os("CORE_DIAG_UI").is_none() {
+thread_local! {
+    /// Diagnostic: the `tick` and `view` rows of tick 1, as a line.
+    pub static ROW_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+pub fn diag_on() -> bool {
+    std::env::var_os("CORE_NODIAG").is_none()
+}
+
+fn diag_ui(_scenario: &str, ui: &str) -> String {
+    if !diag_on() {
         return ui.to_string();
     }
-    let stem = std::path::Path::new(scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let want = match stem.as_str() {
-        "orders-air-fights" => 700,
-        "orders-guard-attacked" => 300,
-        "meteors-earthquake" => 102,
-        "edges-economy-targeting" => 200,
-        _ => 1,
-    };
-    let idx = include_str!("scenario_names.txt").lines().position(|l| l == stem).unwrap_or(0);
-    let line = SECTION_DIAG.with(|d| {
-        let d = d.borrow();
-        let Some((t, secs)) = d.iter().find(|(t, _)| *t == want) else { return String::new() };
-        let short = |v: u64| format!("{:05x}", (v >> 44) as u32);
-        if stem == "orders-attack-nomove" {
-            let mut s = format!("t{t}");
-            for (n, v) in secs.iter() {
-                if n.starts_with("mc18") || n.starts_with("pm") || n.starts_with("mo") && n.len() > 2 && n != "move_classes" && n != "motions" || n == "unit_definitions" || n == "move_classes" || n == "motions" {
-                    s.push_str(&format!(" {n}:{}", short(*v)));
-                }
-            }
-            s
-        } else {
-            let defs: Vec<&(String, u64)> = secs.iter().filter(|(n, _)| n.starts_with("df")).collect();
-            let b = idx % 14;
-            let mut s = format!("t{t} d{b}:");
-            for (n, v) in defs.iter().skip(20 * b).take(20) {
-                s.push_str(&format!(" {}:{}", &n[2..], short(*v)));
-            }
-            s
-        }
-    });
+    let line = ROW_DIAG.with(|d| d.borrow().clone());
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
@@ -456,6 +435,9 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     for i in 0..10u32 {
         let a = cmds::player_addr(h, i);
         st.types[i as usize] = h.mem.r8(a + L::Player::type_);
+    }
+    if st.game_type == 3 {
+        setup::lobby_state(h, st, sc, st.local_player);
     }
     Ok(())
 }

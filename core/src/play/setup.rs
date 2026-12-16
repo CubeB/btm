@@ -281,3 +281,33 @@ pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc
     h.mem.w16(h.game + L::Game::numPlayers, st.num_players as u16);
     h.gw32(L::Game::playerCount, st.player_count);
 }
+
+/// Game type 3 fills in the lobby state the game expects (engine-play 4.2 item 7): the slot table, and the host record of each named slot, which
+/// holds the map, the host flag (the local player's slot), the settings and the slot's metal and energy in hundreds.
+pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
+    for i in 0..10u32 {
+        let named = (i as usize) < st.player_count as usize && st.types[i as usize] != 0;
+        h.gw32(L::Game::table_2c28 + 4 * i, if named { i + 1 } else { 0xffff_ffff });
+        if !named {
+            continue;
+        }
+        let p = h.game + L::Game::players + L::Player::SIZE * i;
+        let info = h.blk(h.mem.r32(p + L::Player::info));
+        let name = st.map.as_bytes();
+        let n = name.len().min(127);
+        h.mem.write(info + L::PlayerInfo::map, &name[..n]);
+        h.mem.w8(info + L::PlayerInfo::map + n as u32, 0);
+        if i == local {
+            let b = h.mem.r8(info + 151);
+            h.mem.w8(info + 151, b | 1);
+        }
+        let mut b = (sc.mapping & 1) | (sc.line_of_sight & 1) << 1 | (sc.los_type & 1) << 2 | (sc.commander_death & 3) << 3;
+        if !st.start_random {
+            b |= 1 << 6;
+        }
+        h.mem.w8(info + 156, b as u8);
+        h.mem.w16(info + L::PlayerInfo::maxUnits, st.max_units as u16);
+        h.mem.w16(info + L::PlayerInfo::energy, (st.slot_energy[i as usize] / 100.0) as u16);
+        h.mem.w16(info + L::PlayerInfo::metal, (st.slot_metal[i as usize] / 100.0) as u16);
+    }
+}
