@@ -122,6 +122,11 @@ thread_local! {
 }
 
 thread_local! {
+    /// Diagnostic: the camera's follow fields of the last view.
+    pub static FOLLOW_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: the pictures of frame 2 (the load frame) by name and hash.
     pub static FRAME2: std::cell::RefCell<String> = Default::default();
 }
@@ -489,7 +494,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &hdr + &order + &DEBRIS_DIAG.with(|d| d.borrow().clone());
+                ) + &hdr + &order + &FOLLOW_DIAG.with(|d| d.borrow().clone()) + &DEBRIS_DIAG.with(|d| d.borrow().clone());
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }

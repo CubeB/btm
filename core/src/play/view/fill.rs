@@ -800,6 +800,7 @@ impl ViewCtl {
         w.w16(PV::gameSpeed, rd.r16(g + G::Game::gameSpeed));
         w.w16(PV::effectiveGameSpeed, rd.r16(g + G::Game::effectiveGameSpeed));
         let f = self.follow;
+        crate::play::present::display::FOLLOW_DIAG.with(|d| *d.borrow_mut() = format!(" F{}/{}/{}/{}/{}", f.shot as u8, f.hold, f.x, f.y, f.z));
         w.w16(PV::followShot, f.shot as u16);
         w.w16(PV::followHold, f.hold);
         w.w32(PV::followX, f.x as u32);
