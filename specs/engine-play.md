@@ -310,6 +310,17 @@ the module's when features has one. What those three do, and `players.InitPlayer
   each slot. The call runs **twice** in a game type 2 load (after the commanders, and after the seal) and once in the
   others (after the seal); the second call restores what the players phase of row 17 changed (Q2).
 
+**Data the load reads that no step names.**
+
+- **The sight masks.** `Game.losTable` is the address of the frame table of the entry `vismask` of the animation file
+  `anims\vismasks.gaf`, found through the files service like any data file (a frame table is load data, `docs/module-abi.md`,
+  section 7.1). The core sets it before the steps of the load, as it loads the game's other animation files; los_radar's
+  `GetGafFrame` calls read the masks from it. A core that cannot find the file or the entry ends the run with a fatal error.
+- **The unit files.** `units.LoadUnitTypes` lists the unit files itself, through the files service: `units\*.FBI` with `files.FindFirst`
+  and `files.FindNext`, state -1 and recursive 1, leaving out `.` and `..`, and keeps each file listed. The order of the listing is the
+  files service's, as `docs/files-gate.md` states it ("The order of a disk listing", and the mount sequence of `mount`): the disk's entries
+  first, then each mounted archive's in search order. The core adds nothing to the call and sorts nothing.
+
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
 - `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x0008 (bit 3) for game types 1 and 2 made by a scenario,
