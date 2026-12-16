@@ -188,6 +188,14 @@ pub fn sections_standalone(ctx: &Ctx, park_miller: u32, crt_holdrand: u32) -> Ve
     SECTIONS.with(|v| std::mem::take(&mut *v.borrow_mut()))
 }
 
+/// Diagnostic: a mark with an index, only while sections are collected.
+#[inline(always)]
+fn mark_i(h: &mut H, name: &str, i: u32) {
+    if COLLECT.load(std::sync::atomic::Ordering::Relaxed) {
+        mark(h, &format!("{name}{i}"));
+    }
+}
+
 /// Debug aid: with STATEHASH_TRACE set, prints the running hash after each section (to compare with tools/statehash_secdump.py).
 #[inline(always)]
 fn mark(h: &mut H, name: &str) {
@@ -938,6 +946,7 @@ impl<'a, 's> Walk<'a, 's> {
             e.table(h, &s.move_class, e.mc_base + c * 0x20)?;
         }
         h.end();
+        mark(h, "mc18");
         self.pass_maps(h)?;
         mark(h, "move_classes");
         // 20 orders
@@ -953,6 +962,7 @@ impl<'a, 's> Walk<'a, 's> {
             if m != 0 {
                 e.table(h, &s.unit_motion, m)?;
             }
+            mark_i(h, "mo", i);
         }
         h.end();
         mark(h, "motions");
@@ -1054,6 +1064,7 @@ impl<'a, 's> Walk<'a, 's> {
                 }
                 h.run(&row);
             }
+            mark_i(h, "pm", c);
         }
         h.end();
         Ok(())
@@ -1248,6 +1259,7 @@ impl<'a, 's> Walk<'a, 's> {
                     h.run(e.slice(mask, 0x40)?);
                 }
             }
+            mark_i(h, "df", i);
         }
         h.end();
         Ok(())

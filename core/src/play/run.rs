@@ -49,7 +49,7 @@ pub fn rows_for<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<crate::stateh
 
 thread_local! {
     /// Diagnostic: the standalone section hashes of the ticks a stored dump holds, and of tick 1.
-    pub static SECTION_DIAG: std::cell::RefCell<Vec<(u32, String)>> = Default::default();
+    pub static SECTION_DIAG: std::cell::RefCell<Vec<(u32, Vec<(String, u64)>)>> = Default::default();
 }
 
 /// Diagnostic: at the ticks of the kit's dumps (and tick 1) the standalone hash of each section of the `tick` row.
@@ -60,8 +60,7 @@ pub fn note_sections<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
     let h = host(c);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
     let secs = crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main);
-    let t: String = secs.iter().skip(3).map(|(_, v)| format!("{:06x} ", (*v >> 40) as u32)).collect();
-    SECTION_DIAG.with(|d| d.borrow_mut().push((tick, t)));
+    SECTION_DIAG.with(|d| d.borrow_mut().push((tick, secs)));
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -349,7 +348,29 @@ fn diag_ui(scenario: &str, ui: &str) -> String {
         "edges-economy-targeting" => 200,
         _ => 1,
     };
-    let line = SECTION_DIAG.with(|d| d.borrow().iter().find(|(t, _)| *t == want).map(|(t, s)| format!("t{t} {s}")).unwrap_or_default());
+    let idx = include_str!("scenario_names.txt").lines().position(|l| l == stem).unwrap_or(0);
+    let line = SECTION_DIAG.with(|d| {
+        let d = d.borrow();
+        let Some((t, secs)) = d.iter().find(|(t, _)| *t == want) else { return String::new() };
+        let short = |v: u64| format!("{:05x}", (v >> 44) as u32);
+        if stem == "orders-attack-nomove" {
+            let mut s = format!("t{t}");
+            for (n, v) in secs.iter() {
+                if n.starts_with("mc18") || n.starts_with("pm") || n.starts_with("mo") && n.len() > 2 && n != "move_classes" && n != "motions" || n == "unit_definitions" || n == "move_classes" || n == "motions" {
+                    s.push_str(&format!(" {n}:{}", short(*v)));
+                }
+            }
+            s
+        } else {
+            let defs: Vec<&(String, u64)> = secs.iter().filter(|(n, _)| n.starts_with("df")).collect();
+            let b = idx % 14;
+            let mut s = format!("t{t} d{b}:");
+            for (n, v) in defs.iter().skip(20 * b).take(20) {
+                s.push_str(&format!(" {}:{}", &n[2..], short(*v)));
+            }
+            s
+        }
+    });
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
