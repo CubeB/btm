@@ -173,6 +173,22 @@ fn trace_on() -> bool {
     *T.get_or_init(|| std::env::var_os("STATEHASH_TRACE").is_some())
 }
 
+static SPLIT_CLASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A core that hosts the modules keeps the movement classes in two tables (`SimGlobals.g_movementClasses`, 16-byte `MovementClass` records
+/// that `UnitDef.movementclass` and `UnitMotion.movementClass` point at, and `g_passMaps`, 32-byte `PassMap` records), where the reference has
+/// one table of 32-byte records (the schema's `MoveClass`): with this set, a record is read as the 16 bytes of the first table followed by the
+/// last 16 bytes of the second, and a ref to a class is an element of the first.
+pub fn set_split_classes(on: bool) {
+    SPLIT_CLASSES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn split_classes() -> bool {
+    SPLIT_CLASSES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+const S_MOVEMENT_CLASSES: u32 = 676;
+
 static COLLECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 thread_local! {
     static SECTIONS: std::cell::RefCell<Vec<(String, u64)>> = Default::default();
@@ -472,6 +488,7 @@ struct Env<'a> {
     rec_count: u32,
     ovf: u32,
     mc_base: u32,
+    mc_head: u32,
     maps: Option<Maps>,
 }
 
@@ -549,6 +566,7 @@ impl<'a> Env<'a> {
                 }
                 arr(a, self.rec_base, 10, self.rec_count as u64, T_REC)
             }
+            T_MOVECLASS if split_classes() => arr(a, self.mc_head, 16, 32, T_MOVECLASS),
             T_MOVECLASS => arr(a, self.mc_base, 0x20, 32, T_MOVECLASS),
             T_ORDER | T_ORDERFX | T_LINK => {
                 if let Some(mp) = &self.maps {
@@ -657,6 +675,7 @@ impl<'a, 's> Walk<'a, 's> {
             rec_count: 0,
             ovf: 0,
             mc_base: ctx.sim.wrapping_add(S_PASSMAPS),
+            mc_head: ctx.sim.wrapping_add(S_MOVEMENT_CLASSES),
             maps: None,
         };
         e.unit_base = e.ref_at(e.game.wrapping_add(G_UNITS))?;
@@ -943,7 +962,13 @@ impl<'a, 's> Walk<'a, 's> {
         // 18, 19 move classes and pass maps
         h.h8(18);
         for c in 0..32u32 {
-            e.table(h, &s.move_class, e.mc_base + c * 0x20)?;
+            if split_classes() {
+                let mut rec = e.slice(e.mc_head + c * 16, 16)?.to_vec();
+                rec.extend_from_slice(e.slice(e.mc_base + c * 0x20 + 16, 16)?);
+                e.table_rec(h, &s.move_class, &rec);
+            } else {
+                e.table(h, &s.move_class, e.mc_base + c * 0x20)?;
+            }
         }
         h.end();
         mark(h, "mc18");

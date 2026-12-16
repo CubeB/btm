@@ -709,6 +709,16 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     if let Some(r) = super::engine_slots::call_engine_slot(c, Module::Players, "RebuildAIFeatureCells", &[], &mut []) {
         step!(c, r);
     }
+    // `Game.fogGrid` (the trace's `spotField_1421f`, a pointer hashed as non-null or null): the original's map load allocates the fog grid, which
+    // no module owns; here it is an allocation of the block (a table of row pointers, never read).
+    {
+        let h = host(c);
+        if h.g32(L::Game::fogGrid) == 0 {
+            let rows = (h.g32(L::Game::height) / 2 + 2) * 4;
+            let a = h.sim_alloc(rows.max(16))?;
+            h.gw32(L::Game::fogGrid, h.off(a));
+        }
+    }
     // row 21
     drain(c, digest, "load");
     Ok(())

@@ -42,6 +42,7 @@ struct Files {
 }
 
 pub fn rows_for<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<crate::statehash::Rows, String> {
+    crate::statehash::set_split_classes(true);
     let h = host(c);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
     crate::statehash::compute_tick(&ctx, h.rng.seed, h.rng.main)
