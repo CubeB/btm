@@ -15,7 +15,7 @@ use super::routes::Module;
 use wasmi::{AsContextMut, Val};
 
 mod dispimp;
-mod display;
+pub mod display;
 mod otherimp;
 pub mod test;
 

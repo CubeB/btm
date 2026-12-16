@@ -109,6 +109,11 @@ pub struct Frame {
     pub has_view: bool,
 }
 
+thread_local! {
+    /// Diagnostic: the pictures of frame 2 (the load frame) by name and hash.
+    pub static FRAME2: std::cell::RefCell<String> = Default::default();
+}
+
 /// What a frame's digest gives: the digest line and the scopes line fields.
 pub struct Closed {
     pub digest: String,
@@ -429,6 +434,19 @@ impl Display {
             }
             list.push_str(&cursor);
             list.push('\n');
+        }
+        if self.frame.number == 2 {
+            let mut t = format!("pal {}", frame_line.rsplit(' ').next().unwrap_or(""));
+            for it in &self.frame.items {
+                if let Some(pos) = it.line.rfind(" @") {
+                    let tok = &it.line[pos + 2..];
+                    let (name, hash) = (tok.split(':').next().unwrap_or(""), tok.rsplit(':').next().unwrap_or(""));
+                    t.push_str(&format!(" {}:{}", &name[..name.len().min(8)], hash));
+                } else {
+                    t.push_str(&format!(" {}", it.line.split(' ').next().unwrap_or("")));
+                }
+            }
+            FRAME2.with(|d| *d.borrow_mut() = t);
         }
         lines.push(frame_line.clone());
         self.frame.open = false;

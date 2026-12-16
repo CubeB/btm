@@ -349,6 +349,10 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 if n == 300 && (sc.path.contains("guard-attacked") || sc.path.contains("edges-economy")) {
                     super::run::note_uinfo();
                 }
+                if n == 1 && sc.path.contains("combat-deaths") {
+                    super::run::ROW_DIAG.with(|d| d.borrow_mut().clear());
+                    super::run::note_frame2();
+                }
             }
             let over = tick::match_over(host(c));
             if over && sc.after_end.is_some() {

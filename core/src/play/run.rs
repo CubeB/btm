@@ -466,6 +466,11 @@ pub fn note_uinfo() {
     ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" U {t}")));
 }
 
+pub fn note_frame2() {
+    let t = super::present::display::FRAME2.with(|d| d.borrow().clone());
+    ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" F2 {t}")));
+}
+
 pub fn diag_on() -> bool {
     std::env::var_os("CORE_NODIAG").is_none()
 }
