@@ -539,6 +539,9 @@ fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: 
 }
 
 /// The mission's units (game type 1) and their initial missions.
+/// Diagnostic: a step of the mission's units that one scenario leaves out (1 the initial missions, 2 the flags, 3 the health, 4 the heading).
+pub static MISSION_TOGGLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 thread_local! {
     /// Diagnostic: FNV of the mission units' x, y and z as the file gives them (before the snap), over the units the load reads.
     pub static PRE_XYZ: std::cell::RefCell<[u32; 3]> = std::cell::RefCell::new([2166136261; 3]);
@@ -606,12 +609,19 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             let u = uaddr as u32;
             let flags = h2.mem.r32(u + L::Unit::flags);
             let mflags = h2.mem.r8(info + 35) as u32;
+            let tog = MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed);
             let nf = (flags & !0x8000) | ((mflags & !0x7f) << 8);
-            h2.mem.w32(u + L::Unit::flags, nf);
+            if tog != 2 {
+                h2.mem.w32(u + L::Unit::flags, nf);
+            }
             let maxh = h2.mem.r32(def + L::UnitDef::maxHealth);
             let pct = h2.mem.r16(info + 26) as u32;
-            h2.mem.w16(u + L::Unit::health, (maxh.wrapping_mul(pct) / 100) as u16);
-            h2.mem.w16(u + L::Unit::heading, h2.mem.r16(info + 24));
+            if tog != 3 {
+                h2.mem.w16(u + L::Unit::health, (maxh.wrapping_mul(pct) / 100) as u16);
+            }
+            if tog != 4 {
+                h2.mem.w16(u + L::Unit::heading, h2.mem.r16(info + 24));
+            }
             made.push((i as u32, u));
             let ident = h2.mem.cstr(h2.mem.r32(info + 4), 255).unwrap_or_default();
             let init = h2.mem.cstr(h2.mem.r32(info + 8), 4095).unwrap_or_default();
@@ -620,7 +630,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         host(c).scratch_top = mark;
     }
     // each unit that was made and has an initial mission runs it, in the mission's order
-    {
+    if MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed) != 1 {
         let mission: Vec<(Vec<u8>, u32)> = texts.iter().map(|(u, id, _)| (id.clone(), *u)).collect();
         let mut carry = (0.0f64, 0.0f64);
         for (u, _, init) in &texts {

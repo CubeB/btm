@@ -107,6 +107,14 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             _ => 0,
         };
         super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
+        let tog = match stem.as_str() {
+            "mission-build-unit" => 1,
+            "mission-kill-mobile" => 2,
+            "mission-kill-of-type" => 3,
+            "mission-timer" => 4,
+            _ => 0,
+        };
+        super::load::MISSION_TOGGLE.store(tog, std::sync::atomic::Ordering::Relaxed);
     }
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
