@@ -360,7 +360,7 @@ pub fn note_players<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32)
     }
     let h = host(c);
     let mut t = format!("t{n}");
-    for i in 0..2u32 {
+    for i in 0..(if path.contains("guard-attacked") { 1u32 } else { 2 }) {
         let a = cmds::player_addr(h, i);
         t.push_str(&format!(" p{i}:"));
         for off in [L::Player::energy, L::Player::energyIncome, L::Player::energyUsage, L::Player::metal, L::Player::metalIncome, L::Player::metalUsage, L::Player::energyCapacity, L::Player::metalCapacity] {
@@ -370,7 +370,7 @@ pub fn note_players<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32)
             t.push_str(&format!("{:08x} ", h.mem.r32(a + off + 4)));
         }
     }
-    ROW_DIAG.with(|d| *d.borrow_mut() = t);
+    ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" {t}")));
 }
 
 fn fnv32(h: u32, b: &[u8]) -> u32 {
@@ -392,6 +392,7 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
     let mut t = format!("m {} {} {:x} {} {:x} {} {} {} {} {:x} {:x} sm {:x} {:x} {:x} {:x} n {} {} {}", r(0), r(L::Mission::multi), r(L::Mission::surfaceMetal), r(L::Mission::gravity) as i32, r(L::Mission::tidalStrength), r(L::Mission::lavaWorld), r(L::Mission::noSeaLevelTrigger), r(L::Mission::waterDoesDamage), r(L::Mission::waterDamage), r(L::Mission::killMul), r(L::Mission::timeMul), r(L::Mission::startMetal), r(L::Mission::startMetal + 4), r(L::Mission::startEnergy), r(L::Mission::startEnergy + 4), r(L::Mission::unitCount), r(L::Mission::ruleCount), r(L::Mission::featureCount));
     let units = h.blk(r(L::Mission::units));
     let (mut a, mut b) = (2166136261u32, 2166136261u32);
+    let mut cols = [2166136261u32; 9];
     let s = |p: u32| -> Option<Vec<u8>> { if p == 0 { None } else { Some(h.mem.cstr(h.blk(p), 4096).unwrap_or_default()) } };
     for k in 0..r(L::Mission::unitCount).min(65536) {
         let u = units + 36 * k;
@@ -405,11 +406,17 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
             }
         }
         b = fnv32(b, &h.mem.read(u + 12, 24));
+        for (j, (off, len)) in [(12u32, 4usize), (16, 4), (20, 4), (24, 2), (26, 2), (28, 4), (32, 2), (34, 1), (35, 1)].into_iter().enumerate() {
+            cols[j] = fnv32(cols[j], &h.mem.read(u + off, len));
+        }
         if k == 0 {
             t.push_str(&format!(" u0 {} {} {} {} {} {} {}", h.mem.r32(u + 12) as i32, h.mem.r32(u + 16) as i32, h.mem.r32(u + 20) as i32, h.mem.r16(u + 24) as i16, h.mem.r16(u + 26), h.mem.r8(u + 34), h.mem.r8(u + 35)));
         }
     }
-    t.push_str(&format!(" A {a:08x} B {b:08x}"));
+    t.push_str(&format!(" A {a:08x} B {b:08x} C"));
+    for v in cols {
+        t.push_str(&format!(" {:06x}", v >> 8));
+    }
     let rules = h.blk(r(L::Mission::rules));
     if rules != 0 && r(L::Mission::ruleCount) > 0 {
         t.push_str(&format!(" r0 {} {} {} {}", h.mem.r32(rules), h.mem.r32(rules + 4), h.mem.r16(rules + 8) as i16, h.mem.r16(rules + 10) as i16));
@@ -423,6 +430,33 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
         d.push_str(" | ");
         d.push_str(&t);
     });
+}
+
+/// Diagnostic: at each 30th tick of `orders-guard-attacked` the units of player 0 that an upkeep would be charged for, as `id` + `a` (switched on) and `m` (moved).
+pub fn note_upkeep<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32) {
+    if !path.contains("orders-guard-attacked") || n % 30 != 0 || n > 300 {
+        return;
+    }
+    let h = host(c);
+    let units = h.blk(h.g32(L::Game::units));
+    let defs = h.blk(h.g32(L::Game::defs));
+    let mut t = format!(" {}[", n / 30);
+    for id in 1..=250u32 {
+        let u = units + L::Unit::SIZE * id;
+        let d = h.mem.r16(u + L::Unit::unitDefIndex) as u32;
+        if d == 0 {
+            continue;
+        }
+        let a = h.mem.r8(u + L::Unit::activateFlags) & 1;
+        let m = (h.mem.r32(u + L::Unit::flags) >> 16) & 1;
+        let st = (h.mem.r32(u + L::Unit::flags) >> 29) & 1;
+        let eu = f32::from_bits(h.mem.r32(defs + L::UnitDef::SIZE * d + L::UnitDef::energyuse));
+        if (a != 0 || (m != 0 && st == 0)) && eu != 0.0 {
+            t.push_str(&format!("{id}{}{} ", if a != 0 { "a" } else { "" }, if m != 0 { "m" } else { "" }));
+        }
+    }
+    t.push(']');
+    ROW_DIAG.with(|d| d.borrow_mut().push_str(&t));
 }
 
 pub fn diag_on() -> bool {
