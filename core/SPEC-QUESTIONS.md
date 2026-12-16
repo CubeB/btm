@@ -103,3 +103,16 @@ What `specs/mission.md` leaves to the engine and the core takes a position on (a
 5. **The campaign file's "current record"** after a lookup (section 4, "Campaign records": "nothing else reads that") is not kept; `Mission.list`'s second word stays 0.
 6. **A TDF that fails to parse** (not a missing file) is a fatal error of the load, as `TdfFile_LoadFile` makes it in `services.rs`.
 7. **Side data**: `gamedata\sidedata.tdf` is not in `mission.md`; the mission module does not read it (the engine-play setup's "the game's side data" belongs to units/players' set-up).
+
+## Q-sightmasks (session 2)
+
+`Game.losTable` is "a frame table loaded from a GAF" (module-abi.md 7.1; los_radar.md, "The sight masks"), and los_radar.md says "where they are read from is not final
+(ozgb/btm#41)". No spec or kit file names the GAF file or the entry. The core finds the entry by what the los_radar recordings show of it (ten frames, frame 4 is 19 by 19 with
+centre (9, 9), transparency 9, first row 7 transparent / 5 covered / 7 transparent, `console-sight`), scanning every `anims\*.gaf`. If the retail data keeps the masks elsewhere,
+or the first row differs in a way the recording's single frame does not show, `Game.losTable` stays 0 and every sight is empty. Which file and entry hold them?
+
+## Q-sides-listing (session 2)
+
+`Game.defs` is "the unit files in the order of a listing of the `units` directory" (units.md, "Read"). The core lists `units\*.fbi` with `FindFirst(state -1, recursive 1)` (the disk,
+then every archive, hidden entries left out) and keeps the first file of each name. The recording `orders-guard-reclaim` shows an order that is neither sorted nor the order of one
+archive that this reader can check without the retail data: is the listing of the game exactly this call?
