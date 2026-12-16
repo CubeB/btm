@@ -125,6 +125,10 @@ fn model_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str) -> R {
     }
     if kind == "model" {
         st.last_model = true;
+        // a model item whose unit keeps a picture raises the unit's draw count (the pose scan reads it)
+        if m.r32(a + 64) == 0 && m.r32(a + 72) != 0 {
+            st.drawn_units.push(m.r32(a + 68));
+        }
     }
     let i = |o: u32| m.r32(a + o) as i32;
     let hexf = |o: u32| format!("{:08x}", m.r32(a + o));

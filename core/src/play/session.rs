@@ -117,6 +117,9 @@ impl Sess<'_> {
         inputs.append(&mut self.host_events);
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: 0, inputs, parts })?;
         if with_view {
+            for &slot in &out.drawn_units {
+                self.view.note_model_drawn(c, slot);
+            }
             self.view.after_draw(c);
         }
         // the input lines of this frame, queued after it

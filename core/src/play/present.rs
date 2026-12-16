@@ -121,6 +121,8 @@ pub struct FrameOutcome {
     /// `Frame`'s return value (1: the module is done, the run ends after this frame).
     pub ret: i32,
     pub requests: Vec<Request>,
+    /// The unit slots of the `model` items that kept a picture in this frame.
+    pub drawn_units: Vec<u32>,
 }
 
 /// The exact text of the five files a presentation run writes.
@@ -191,6 +193,7 @@ pub struct PresentState {
     pub(crate) closed: Option<display::Closed>,
     pub(crate) sound_lines_at_start: usize,
     pub(crate) last_model: bool,
+    pub(crate) drawn_units: Vec<u32>,
 }
 
 impl PresentState {
@@ -458,5 +461,5 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         "{} {} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x}",
         input.frame, input.tick, s[0].0, s[0].1, s[0].2, s[1].0, s[1].1, s[1].2, s[2].0, s[2].1, s[2].2, sc, fnv1a(&sh)
     ));
-    Ok(FrameOutcome { ret, requests: std::mem::take(&mut st.requests) })
+    Ok(FrameOutcome { ret, requests: std::mem::take(&mut st.requests), drawn_units: std::mem::take(&mut st.drawn_units) })
 }
