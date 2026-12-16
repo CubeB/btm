@@ -296,8 +296,10 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         tick::drain(c, digest, "outside");
         s.push_outside(c, Outside::Deferred);
         let steps = if s.paused { 0 } else { sc.steps_per_frame };
+        let mut ran = 0u32;
         for _ in 0..steps {
             n += 1;
+            ran += 1;
             {
                 let h = host(c);
                 h.set_game_tick(n);
@@ -344,7 +346,12 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             }
         }
         match end {
-            Some(over) if !(over && sc.after_end.is_some()) => break,
+            Some(over) if !(over && sc.after_end.is_some()) => {
+                // The last pass draws no frame, yet the reference's UI log has the records of its ticks: the module is called once
+                // for it and everything but its UI records is dropped.
+                final_frame(c, &mut s, n, ran)?;
+                break;
+            }
             Some(_) => {
                 // the match is over and the run goes on drawing frames
                 s.match_over = true;
@@ -397,6 +404,21 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
     Ok(last_msg)
 }
 
+
+/// The module's call for the pass the run ends in: its display, sound and command records are dropped, its UI records stay.
+fn final_frame<C: AsContextMut<Data = Host>>(c: &mut C, s: &mut Sess, n: u32, steps: u32) -> Result<(), String> {
+    let (d, so, co, sc) = {
+        let st = host(c).present.get_or_insert_with(Default::default);
+        (st.display.len(), st.sound.len(), st.commands.len(), st.scopes.len())
+    };
+    s.draw(c, n, steps, true, 0)?;
+    let st = host(c).present.get_or_insert_with(Default::default);
+    st.display.truncate(d);
+    st.sound.truncate(so);
+    st.commands.truncate(co);
+    st.scopes.truncate(sc);
+    Ok(())
+}
 
 /// The argument of an `iface` console line (the interface type the presentation module is told of), when the line is one.
 fn iface_arg(line: &[u8]) -> Option<i32> {
