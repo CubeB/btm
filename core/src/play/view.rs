@@ -123,6 +123,9 @@ impl ViewCtl {
         let u = h.blk(h.g32(G::Game::units)) + slot * G::Unit::SIZE;
         let st = h.blk(h.mem.r32(u + G::Unit::state));
         if st != 0 {
+            // the draw poses the model first (scripts.md, "UpdateObjectState"), then raises the count
+            let _ = crate::play::machine::call_void(c, crate::play::routes::Module::Scripts, "UpdateObjectState", &[u as i32]);
+            let h = host(c);
             let n = h.mem.r32(st + G::ModelState::cacheDrawCount);
             h.mem.w32(st + G::ModelState::cacheDrawCount, n.wrapping_add(1));
         }

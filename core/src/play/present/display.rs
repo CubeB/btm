@@ -117,6 +117,11 @@ thread_local! {
 }
 
 thread_local! {
+    /// Diagnostic: what the last view's debris rows hold (shadow animation tables and the first rows with a shadow).
+    pub static DEBRIS_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: the pictures of frame 2 (the load frame) by name and hash.
     pub static FRAME2: std::cell::RefCell<String> = Default::default();
 }
@@ -464,7 +469,7 @@ impl Display {
                     }
                     _ => String::new(),
                 };
-                let cut = |s: &str| -> String { s.chars().take(110).collect() };
+                let cut = |s: &str| -> String { s.chars().take(70).collect() };
                 let t = format!(
                     "REF{}{} items {} vs {} | mine-only {} {} | ref-only {} {}",
                     n,
@@ -475,7 +480,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                );
+                ) + &DEBRIS_DIAG.with(|d| d.borrow().clone());
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }
