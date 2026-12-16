@@ -74,6 +74,8 @@ pub struct ViewCtl {
     first_tick: bool,
     last_verdict: bool,
     exp_def: [ExpDef; 100],
+    /// The last nonzero `unitDefIndex` each unit slot held at the end of a tick (a dying unit's record is cleared before its pieces are seen).
+    last_def: Vec<u16>,
     tex: fill::TexTab,
     pics: fill::PicMap,
     tex_gafs: Vec<u32>,
@@ -104,6 +106,7 @@ impl ViewCtl {
             first_tick: true,
             last_verdict: true,
             exp_def: [ExpDef::default(); 100],
+            last_def: Vec::new(),
             tex: fill::TexTab::default(),
             pics: fill::PicMap::empty(),
             tex_gafs: Vec::new(),
@@ -156,6 +159,33 @@ impl ViewCtl {
     fn stash_exploded(&mut self, rd: &Rd, game: u32, sim: u32) {
         let ub = fill::blk(rd.r32(game + G::Game::units));
         let pool = rd.r16(game + G::Game::poolCount) as u32;
+        if self.last_def.len() < pool as usize {
+            self.last_def.resize(pool as usize, 0);
+        }
+        if ub != 0 {
+            let seen: Vec<(usize, u16)> = (0..pool).map(|k| (k as usize, rd.r16(ub + k * G::Unit::SIZE + G::Unit::unitDefIndex))).collect();
+            // slots seen with a definition now are kept after the pieces below have been taken from the previous ones
+            for s in 0..100u32 {
+                let b = fill::blk(rd.r32(sim + G::SimGlobals::g_explodedPieces + 4 * s));
+                if b == 0 || self.exp_def[s as usize].block == b {
+                    continue;
+                }
+                let u = fill::blk(rd.r32(b + G::ExplodedPiece::unit));
+                if u >= ub && (u - ub) % G::Unit::SIZE == 0 && (u - ub) / G::Unit::SIZE < pool.max(1) {
+                    let k = ((u - ub) / G::Unit::SIZE) as usize;
+                    if seen[k].1 == 0 {
+                        let e = &mut self.exp_def[s as usize];
+                        let index = rd.r32(b + G::ExplodedPiece::index);
+                        *e = ExpDef { block: b, unit: rd.r32(b + G::ExplodedPiece::unit), index, def: self.last_def[k] };
+                    }
+                }
+            }
+            for (k, d) in seen {
+                if d != 0 {
+                    self.last_def[k] = d;
+                }
+            }
+        }
         for s in 0..100u32 {
             let b = fill::blk(rd.r32(sim + G::SimGlobals::g_explodedPieces + 4 * s));
             let e = &mut self.exp_def[s as usize];
