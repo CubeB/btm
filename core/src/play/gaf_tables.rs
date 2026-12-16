@@ -109,6 +109,10 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
         ];
         for (n, off) in names {
             let a = find_entry(h, fx, n);
+            // an explosion's sequence ends (the stored lists show no frame of any of these coming round again)
+            if a != 0 {
+                h.mem.w8(a + 2, 0);
+            }
             h.gw32(off, a);
         }
     }

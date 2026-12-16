@@ -76,6 +76,9 @@ pub struct ViewCtl {
     exp_def: [ExpDef; 100],
     /// The last nonzero `unitDefIndex` each unit slot held at the end of a tick (a dying unit's record is cleared before its pieces are seen).
     last_def: Vec<u16>,
+    /// The camera's follow state: the shot tracked at the end of the tick before, and the ticks of the hold still to take.
+    prev_tracked: u32,
+    hold: u16,
     tex: fill::TexTab,
     pics: fill::PicMap,
     tex_gafs: Vec<u32>,
@@ -107,6 +110,8 @@ impl ViewCtl {
             last_verdict: true,
             exp_def: [ExpDef::default(); 100],
             last_def: Vec::new(),
+            prev_tracked: 0,
+            hold: 0,
             tex: fill::TexTab::default(),
             pics: fill::PicMap::empty(),
             tex_gafs: Vec::new(),
@@ -153,6 +158,30 @@ impl ViewCtl {
                 m.push(msg);
             }
         }
+    }
+
+    /// The camera's step of a tick for the shot it follows (presentation-interface.md, 4.10): a shot untracked in this tick starts the
+    /// hold of its weapon, the step takes one tick of it, and the view shows the held place while the hold is not over, else the
+    /// shot's position while a shot is tracked.
+    fn update_follow(&mut self, rd: &Rd, game: u32) {
+        let tracked = rd.r32(game + G::Game::tracked);
+        if self.prev_tracked != 0 && tracked == 0 {
+            self.hold = rd.r16(game + G::Game::value_1434b);
+        }
+        self.prev_tracked = tracked;
+        if self.hold > 0 {
+            self.hold -= 1;
+        }
+        let at = |a: u32| (rd.r32(a) as i32, rd.r32(a + 4) as i32, rd.r32(a + 8) as i32);
+        self.follow = if self.hold != 0 {
+            let (x, y, z) = at(game + G::Game::trackedPos);
+            Follow { shot: false, hold: self.hold, x, y, z }
+        } else if tracked != 0 {
+            let (x, y, z) = at(fill::blk(tracked) + G::Projectile::position);
+            Follow { shot: true, hold: 0, x, y, z }
+        } else {
+            Follow::default()
+        };
     }
 
     /// Keeps the unit type each exploded piece broke off (docs/view.md, version 2.3): taken when the piece's block is first seen.
@@ -231,6 +260,7 @@ impl ViewCtl {
         }
         self.cur_msgs = msgs;
         self.stash_exploded(&rd, game, sim);
+        self.update_follow(&rd, game);
         let mut poses = std::mem::take(&mut self.frame_poses);
         self.poses.scan(&rd, game, tick, Some(&mut poses));
         self.frame_poses = poses;
