@@ -450,7 +450,7 @@ impl Display {
         if let Some((n, text)) = REF_FRAME.with(|r| r.get()) {
             if self.frame.number == n as i32 {
                 let mine: Vec<String> = self.frame.items.iter().map(|i| i.line.clone()).collect();
-                let theirs: Vec<&str> = text.lines().skip(1).filter(|l| !l.starts_with("cursor")).collect();
+                let theirs: Vec<&str> = text.lines().skip(1).filter(|l| !l.starts_with("cursor") && !l.starts_with("picture ")).collect();
                 let mut only_mine: Vec<&String> = mine.iter().collect();
                 let mut only_ref: Vec<&str> = Vec::new();
                 for t in &theirs {
@@ -469,6 +469,10 @@ impl Display {
                     }
                     _ => String::new(),
                 };
+                let order = match (0..mine.len().min(theirs.len())).find(|&k| mine[k] != theirs[k]) {
+                    Some(k) if only_mine.is_empty() && only_ref.is_empty() => format!(" ORDER@{} {} / {}", k, mine[k].chars().take(60).collect::<String>(), theirs[k].chars().take(60).collect::<String>()),
+                    _ => String::new(),
+                };
                 let cut = |s: &str| -> String { s.chars().take(70).collect() };
                 let t = format!(
                     "REF{}{} items {} vs {} | mine-only {} {} | ref-only {} {}",
@@ -480,7 +484,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &DEBRIS_DIAG.with(|d| d.borrow().clone());
+                ) + &order;
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }

@@ -877,7 +877,7 @@ impl ViewCtl {
             let r2 = rd.r32(e + G::Debris::ref2 + 8);
             w.w16(o + VD::sprite, if r1 == 0 { 0xffff } else { sprites.get(&r1).copied().unwrap_or(0xffff) });
             w.w16(o + VD::frame, rd.r16(e + G::Debris::ref1));
-            w.w16(o + VD::shadowSprite, if r2 == 0 { 0xffff } else { shadows.iter().position(|s| *s == r2).map_or(0xffff, |p| p as u16) });
+            w.w16(o + VD::shadowSprite, if r2 == 0 { 0xffff } else if let Some(v) = std::env::var_os("CORE_FORCE_SHADOW") { v.to_string_lossy().parse().unwrap_or(0) } else { shadows.iter().position(|s| *s == r2).map_or(0xffff, |p| p as u16) });
             w.w16(o + VD::shadowFrame, rd.r16(e + G::Debris::ref2));
             w.w32(o + VD::x, rd.r32(e + G::Debris::pos));
             w.w32(o + VD::y, rd.r32(e + G::Debris::pos + 4));

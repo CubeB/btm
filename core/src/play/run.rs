@@ -184,6 +184,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
         write_out(&a.out, "display.txt", logs.display.as_bytes())?;
         write_out(&a.out, "sound.txt", logs.sound.as_bytes())?;
+        if let Some(p) = std::env::var_os("CORE_DISPLAYLIST") {
+            let _ = std::fs::write(p, host(store).present.as_ref().map(|s| s.display_list().to_string()).unwrap_or_default());
+        }
         write_out(&a.out, "ui.txt", diag_ui(&a.scenario, &logs.ui).as_bytes())?;
         write_out(&a.out, "commands.txt", logs.commands.as_bytes())?;
         if let Some(t) = logs.setup {

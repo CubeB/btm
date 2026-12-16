@@ -253,7 +253,11 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
 }
 
 pub(crate) fn state<'a>(h: &'a mut Host) -> &'a mut PresentState {
-    h.present.get_or_insert_with(Default::default)
+    let st = h.present.get_or_insert_with(Default::default);
+    if st.disp.list.is_none() && std::env::var_os("CORE_DISPLAYLIST").is_some() {
+        st.keep_display_list();
+    }
+    st
 }
 
 fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
