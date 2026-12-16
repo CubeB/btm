@@ -465,15 +465,16 @@ impl Display {
                 };
                 let cut = |s: &str| -> String { s.chars().take(110).collect() };
                 let t = format!(
-                    "REF{} items {} vs {} | mine-only {} {} | ref-only {} {}",
+                    "REF{}{} items {} vs {} | mine-only {} {} | ref-only {} {}",
                     n,
+                    first_diff,
                     mine.len(),
                     theirs.len(),
                     only_mine.len(),
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &first_diff;
+                );
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }
