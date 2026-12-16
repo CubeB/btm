@@ -291,7 +291,7 @@ pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
     for i in 0..10u32 {
         let named = (i as usize) < st.player_count as usize && st.types[i as usize] != 0;
         h.gw32(L::Game::table_2c28 + 4 * i, if named { i + 1 } else { 0xffff_ffff });
-        if ids_by_table {
+        if false && ids_by_table {
             let p = h.game + L::Game::players + L::Player::SIZE * i;
             h.mem.w32(p + L::Player::id, if named { i + 1 } else { 0xffff_ffff });
         }

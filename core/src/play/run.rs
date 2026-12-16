@@ -529,7 +529,8 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         // the mission status of a campaign: 25 bytes of 0x55 and a terminator
         h.mem.fill(h.game + L::Game::campaignMissionStatus, 25, 0x55);
         h.mem.w8(h.game + L::Game::campaignMissionStatus + 25, 0);
-        h.gw16(L::Game::netGameFlags, if st.game_type == 3 { 0 } else { 0x000c });
+        // a match built from a scenario: bits 2 and 3 for game types 1 and 2, bit 2 for game type 3 (what `docs/scenario-format.md` says of 0x0008 is not what the traces hold)
+        h.gw16(L::Game::netGameFlags, if st.game_type == 3 { 0x0004 } else { 0x000c });
     }
     em::set_mission_type(host(c), st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));

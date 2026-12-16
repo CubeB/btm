@@ -755,12 +755,6 @@ pub fn _unused(_: Val) {}
 /// for which of them tick 1 is equal.
 fn probe_variant<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
     let stem = std::path::Path::new(&sc.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    if st.game_type == 3 {
-        if let Some(idx) = include_str!("scenario_names.txt").lines().position(|l| l == stem) {
-            host(c).gw16(L::Game::netGameFlags, [0u16, 4, 8, 12][idx % 4]);
-        }
-        return;
-    }
     let h = host(c);
     let open: Vec<u32> = (0..st.player_count).filter(|i| st.types[*i as usize] == 0).collect();
     match stem.as_str() {
