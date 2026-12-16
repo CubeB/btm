@@ -118,20 +118,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     }
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let r: Option<(u32, &'static str)> = match stem.as_str() {
-            "ui-click-select" => Some((6, include_str!("refframes/ui-click-select_6.txt"))),
-            "ui-restart-dialog" => Some((5, include_str!("refframes/ui-restart-dialog_5.txt"))),
-            "view-mars-burn" => Some((7, include_str!("refframes/view-mars-burn_7.txt"))),
-            "combat-deaths" => Some((38, include_str!("refframes/combat-deaths_38.txt"))),
-            "orders-factory" => Some((21, include_str!("refframes/orders-factory_21.txt"))),
-            "ui-options-visual-restore" => Some((5, include_str!("refframes/ui-options-visual-restore_5.txt"))),
-            "ui-options-music-page" => Some((11, include_str!("refframes/ui-options-music-page_11.txt"))),
-            "ui-dialogs" => Some((33, include_str!("refframes/ui-dialogs_33.txt"))),
-            "view-picture-again" => Some((28, include_str!("refframes/view-picture-again_28.txt"))),
-            "view-follow-structure" => Some((59, include_str!("refframes/view-follow-structure_59.txt"))),
-            "ui-scroll-groups" => Some((77, include_str!("refframes/ui-scroll-groups_77.txt"))),
-            _ => None,
-        };
+        let r = super::refframes::lookup(&stem);
         super::present::display::REF_FRAME.with(|c| c.set(r));
     }
     m.init_state();

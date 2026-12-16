@@ -1,19 +1,24 @@
-frame 7 4 1 28d82e7e3b99a38e
+frame 20 17 1 28d82e7e3b99a38e
 blit RADAR%20FINAL 0 0 59 126 RADAR%20MAPPED 0 0
 sprite RADAR%20FINAL 27 5 31 9 anims/fx.gaf:radlogo:0 28 6
 sprite RADAR%20FINAL 28 4 32 8 anims/fx.gaf:radlogo:0 29 5
 sprite RADAR%20FINAL 29 4 33 8 anims/fx.gaf:radlogo:0 30 5
+pixel RADAR%20FINAL 29 5 30 6 29 5 194
+pixel RADAR%20FINAL 29 5 30 6 29 5 194
+pixel RADAR%20FINAL 29 5 30 6 29 5 194
+pixel RADAR%20FINAL 29 5 30 6 29 5 194
+pixel RADAR%20FINAL 29 5 30 6 29 5 194
 terrain screen 128 32 640 448 Mounds%20of%20Mars 1712 256
 sprite screen 129 0 640 32 anims/corint.gaf:PANELTOP:0 98 39
 quad screen 132 5 153 26 textures/logos.gaf:32xlogos:0 132,5 152,5 152,25 132,25 0,0,32,0,32,32,0,32
-fill screen 471 12 524 15 208
-text screen 529 18 547 29 console 255 254 254 529 18 412
+fill screen 471 12 585 15 208
+text screen 529 18 547 29 console 255 254 254 529 18 894
 text screen 468 1 474 12 console 255 254 254 468 1 0
 text screen 571 1 595 12 console 255 254 254 571 1 1000
 text screen 609 5 621 16 console 233 254 254 609 5 25
 text screen 609 17 615 28 console 211 254 254 609 17 1
-fill screen 218 12 271 15 224
-text screen 278 18 296 29 console 255 254 254 278 18 412
+fill screen 218 12 332 15 224
+text screen 278 18 296 29 console 255 254 254 278 18 894
 text screen 215 1 221 12 console 255 254 254 215 1 0
 text screen 317 1 341 12 console 255 254 254 317 1 1000
 text screen 358 5 373 16 console 233 254 254 358 5 1.0
@@ -26,9 +31,12 @@ sprite screen 384 369 432 423 anims/marsglyphs.gaf:metal02:0 408 398
 sprite screen 128 447 148 448 anims/marsplants.gaf:plant05:0 64 534
 sprite_blend screen 183 119 208 151 anims/marsrocks2.gaf:rock25shad:0 176 134
 sprite screen 158 118 195 151 anims/marsrocks2.gaf:rock25:0 176 134
-model screen 128 32 640 448 corpyro corpyro 506 154 136970240 5570560 27525120 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 3 n tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 lloarm,7,0,0,0,0,0,0 firept,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 flame1,6,0,0,0,0,0,0 flame2,7,0,0,0,0,0,0 flame3,6,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
-model screen 128 32 640 448 corpyro corpyro 440 174 132644864 5570560 28835840 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 2 n tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 lloarm,7,0,0,0,0,0,0 firept,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 flame1,7,0,0,0,0,0,0 flame2,6,0,0,0,0,0,0 flame3,6,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 corpyro corpyro 506 154 136970240 5570560 27525120 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 3 n tzu torso,7,0,4914,0,0,0,0 ruparm,7,-345,0,0,0,0,0 luparm,7,-345,0,0,0,0,0 lloarm,7,0,0,0,0,0,0 firept,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 flame1,7,0,0,0,0,0,0 flame2,6,0,0,0,0,0,0 flame3,6,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 corpyro corpyro 440 174 132644864 5570560 28835840 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 2 k tzu torso,7,0,0,0,0,0,0 ruparm,7,-330,0,0,0,0,0 luparm,7,-330,0,0,0,0,0 lloarm,7,0,0,0,0,0,0 firept,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 flame1,7,0,0,0,0,0,0 flame2,6,0,0,0,0,0,0 flame3,6,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
 model screen 128 32 640 448 corcom corcom 384 198 128974848 5570560 30408704 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 1 k tzu torso,7,0,0,0,0,0,0 mlasflsh,6,0,0,0,0,0,0 bigflsh,6,0,0,0,0,0,0 nanospray,7,0,0,0,0,0,0 nanogun,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 biggun,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+sprite_blend screen 445 132 451 137 anims/fx.gaf:flamestream:4 447 133
+sprite_blend screen 446 139 448 141 anims/fx.gaf:flamestream:0 447 140
+sprite_blend screen 446 150 448 152 anims/fx.gaf:flamestream:0 447 151
 fill screen 128 32 160 48 0
 sprite_gray screen 160 32 180 48 anims/fog.gaf:Gray4:4 160 16
 sprite screen 160 32 178 48 anims/fog.gaf:Black4:4 160 16

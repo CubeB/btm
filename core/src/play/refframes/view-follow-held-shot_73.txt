@@ -1,0 +1,136 @@
+frame 73 70 1 28d82e7e3b99a38e
+blit RADAR%20FINAL 0 0 126 53 RADAR%20MAPPED 0 0
+sprite RADAR%20FINAL 18 7 22 11 anims/fx.gaf:radlogo:0 19 8
+sprite RADAR%20FINAL 20 9 24 13 anims/fx.gaf:radlogo:0 21 10
+sprite RADAR%20FINAL 20 20 24 24 anims/fx.gaf:radlogo:1 21 21
+sprite RADAR%20FINAL 20 20 24 24 anims/fx.gaf:radlogo:1 21 21
+pixel RADAR%20FINAL 21 12 22 13 21 12 194
+terrain screen 128 32 640 448 The%20Pass 343 111
+sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0
+quad screen 132 5 153 26 textures/logos.gaf:32xlogos:0 132,5 152,5 152,25 132,25 0,0,32,0,32,32,0,32
+fill screen 471 12 594 15 208
+text screen 529 18 553 29 console 255 254 254 529 18 4813
+text screen 468 1 474 12 console 255 254 254 468 1 0
+text screen 571 1 595 12 console 255 254 254 571 1 5000
+text screen 609 5 621 16 console 233 254 254 609 5 25
+text screen 609 17 615 28 console 211 254 254 609 17 0
+fill screen 218 12 346 15 224
+text screen 278 18 302 29 console 255 254 254 278 18 1000
+text screen 215 1 221 12 console 255 254 254 215 1 0
+text screen 317 1 341 12 console 255 254 254 317 1 1000
+text screen 358 5 373 16 console 233 254 254 358 5 1.0
+text screen 358 17 373 28 console 211 254 254 358 17 0.0
+blit screen 0 36 126 89 RADAR%20FINAL 0 36
+outline screen 12 39 30 53 12 39 29 52 194
+sprite screen 310 219 369 285 anims/rocks.gaf:rockmetal3:0 337 249
+sprite_blend screen 588 43 638 90 anims/trees.gaf:leafshad:0 593 89
+sprite screen 571 32 618 92 anims/trees.gaf:leaf3:0 593 89
+sprite_blend screen 626 60 640 107 anims/trees.gaf:treeshad2:0 641 105
+sprite screen 622 46 640 106 anims/trees.gaf:tree2:0 641 105
+model screen 128 32 640 448 armcom armcom 345 161 36700160 65536 15728640 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 1 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rbigflash,6,0,0,0,0,0,0 nanospray,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 lfirept,6,0,0,0,0,0,0 head,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 nanolath,7,0,0,0,0,0,0 biggun,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+sprite_blend screen 476 107 526 154 anims/trees.gaf:leafshad:0 481 153
+sprite screen 453 83 505 154 anims/trees.gaf:leaf1:0 481 153
+line screen 358 190 407 196 406 190 358 195 233
+line screen 358 195 364 244 358 195 363 243 233
+line screen 363 238 412 244 363 243 411 238 233
+line screen 406 190 412 239 411 238 406 190 233
+model screen 128 32 640 448 armbrtha armbrtha 385 217 39321600 65536 19398656 0 -31743 0 0 00000000 0 bf4ccccd,3f800000,3e800000 2 k stzu base,7,0,0,0,0,0,0 flare,5,0,0,0,0,0,0 turret,5,0,-1033,0,0,0,0 barrel,5,0,0,0,0,0,-819200 sleeve,5,-446,0,0,0,0,0
+sprite_blend screen 626 156 640 203 anims/trees.gaf:treeshad2:0 641 201
+sprite screen 622 142 640 202 anims/trees.gaf:tree2:0 641 201
+sprite_blend screen 540 171 590 218 anims/trees.gaf:leafshad:0 545 217
+sprite screen 523 153 570 220 anims/trees.gaf:leaf3:0 545 217
+sprite_blend screen 540 251 590 298 anims/trees.gaf:leafshad:0 545 297
+sprite screen 520 229 567 298 anims/trees.gaf:leaf2:0 545 297
+sprite_blend screen 636 267 640 314 anims/trees.gaf:leafshad:0 641 313
+sprite screen 613 243 640 314 anims/trees.gaf:leaf1:0 641 313
+sprite_blend screen 382 290 386 293 anims/fx.gaf:shadow:0 384 291
+sprite screen 383 265 387 269 anims/fx.gaf:cannonshell:0 384 266
+sprite_blend screen 382 237 386 241 anims/fx.gaf:smoke%201:0 385 239
+sprite screen 569 32 601 33 anims/fog.gaf:Black1:10 569 1
+fill screen 601 32 633 33 0
+fill screen 633 32 640 33 0
+sprite screen 585 33 601 49 anims/fog.gaf:Black2:1 569 33
+sprite screen 601 33 633 65 anims/fog.gaf:Black3:10 601 33
+fill screen 633 33 640 65 0
+sprite screen 612 65 633 97 anims/fog.gaf:Black4:9 601 65
+fill screen 633 65 640 97 0
+sprite screen 617 97 633 129 anims/fog.gaf:Black1:9 601 97
+fill screen 633 97 640 129 0
+sprite screen 616 129 633 161 anims/fog.gaf:Black2:9 601 129
+fill screen 633 129 640 161 0
+sprite screen 617 161 633 193 anims/fog.gaf:Black3:9 601 161
+fill screen 633 161 640 193 0
+sprite screen 585 209 601 225 anims/fog.gaf:Black3:7 569 193
+sprite screen 601 193 633 225 anims/fog.gaf:Black4:13 601 193
+fill screen 633 193 640 225 0
+sprite screen 128 241 138 257 anims/fog.gaf:Black2:3 121 225
+sprite screen 580 225 601 257 anims/fog.gaf:Black4:9 569 225
+fill screen 601 225 633 257 0
+fill screen 633 225 640 257 0
+sprite screen 128 257 137 289 anims/fog.gaf:Black3:4 121 257
+sprite screen 552 271 569 289 anims/fog.gaf:Black4:7 537 257
+sprite screen 569 257 601 289 anims/fog.gaf:Black1:13 569 257
+fill screen 601 257 633 289 0
+fill screen 633 257 640 289 0
+sprite screen 128 289 153 321 anims/fog.gaf:Black4:12 121 289
+sprite screen 153 305 169 321 anims/fog.gaf:Black1:3 153 289
+sprite screen 553 289 569 321 anims/fog.gaf:Black1:9 537 289
+fill screen 569 289 601 321 0
+fill screen 601 289 633 321 0
+fill screen 633 289 640 321 0
+fill screen 128 321 153 353 0
+sprite screen 153 321 185 353 anims/fog.gaf:Black2:12 153 321
+sprite screen 185 337 217 353 anims/fog.gaf:Black3:11 185 321
+sprite screen 217 336 233 353 anims/fog.gaf:Black4:3 217 321
+sprite screen 521 337 537 353 anims/fog.gaf:Black1:7 505 321
+sprite screen 537 321 569 353 anims/fog.gaf:Black2:13 537 321
+fill screen 569 321 601 353 0
+fill screen 601 321 633 353 0
+fill screen 633 321 640 353 0
+fill screen 128 353 153 385 0
+fill screen 153 353 185 385 0
+fill screen 185 353 217 385 0
+sprite screen 217 353 249 385 anims/fog.gaf:Black1:12 217 353
+sprite screen 249 369 266 385 anims/fog.gaf:Black2:3 249 353
+sprite screen 456 367 473 385 anims/fog.gaf:Black4:7 441 353
+sprite screen 473 369 505 385 anims/fog.gaf:Black1:11 473 353
+sprite screen 505 353 537 385 anims/fog.gaf:Black2:13 505 353
+fill screen 537 353 569 385 0
+fill screen 569 353 601 385 0
+fill screen 601 353 633 385 0
+fill screen 633 353 640 385 0
+fill screen 128 385 153 417 0
+fill screen 153 385 185 417 0
+fill screen 185 385 217 417 0
+fill screen 217 385 249 417 0
+sprite screen 249 385 281 417 anims/fog.gaf:Black3:12 249 385
+sprite screen 281 401 313 417 anims/fog.gaf:Black4:11 281 385
+sprite screen 313 401 345 417 anims/fog.gaf:Black1:11 313 385
+sprite screen 345 399 377 417 anims/fog.gaf:Black2:11 345 385
+sprite screen 377 401 409 417 anims/fog.gaf:Black3:11 377 385
+sprite screen 409 401 441 417 anims/fog.gaf:Black4:11 409 385
+sprite screen 441 385 473 417 anims/fog.gaf:Black1:13 441 385
+fill screen 473 385 505 417 0
+fill screen 505 385 537 417 0
+fill screen 537 385 569 417 0
+fill screen 569 385 601 417 0
+fill screen 601 385 633 417 0
+fill screen 633 385 640 417 0
+fill screen 128 417 153 448 0
+fill screen 153 417 185 448 0
+fill screen 185 417 217 448 0
+fill screen 217 417 249 448 0
+fill screen 249 417 281 448 0
+fill screen 281 417 313 448 0
+fill screen 313 417 345 448 0
+fill screen 345 417 377 448 0
+fill screen 377 417 409 448 0
+fill screen 409 417 441 448 0
+fill screen 441 417 473 448 0
+fill screen 473 417 505 448 0
+fill screen 505 417 537 448 0
+fill screen 537 417 569 448 0
+fill screen 569 417 601 448 0
+fill screen 601 417 633 448 0
+fill screen 633 417 640 448 0
+cursor anims/cursors.gaf:cursornormal 432 300
