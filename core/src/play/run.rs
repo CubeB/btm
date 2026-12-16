@@ -417,6 +417,8 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
     for v in cols {
         t.push_str(&format!(" {:06x}", v >> 8));
     }
+    let pre = super::load::PRE_XYZ.with(|d| *d.borrow());
+    t.push_str(&format!(" P {:06x} {:06x} {:06x}", pre[0] >> 8, pre[1] >> 8, pre[2] >> 8));
     let rules = h.blk(r(L::Mission::rules));
     if rules != 0 && r(L::Mission::ruleCount) > 0 {
         t.push_str(&format!(" r0 {} {} {} {}", h.mem.r32(rules), h.mem.r32(rules + 4), h.mem.r16(rules + 8) as i16, h.mem.r16(rules + 10) as i16));

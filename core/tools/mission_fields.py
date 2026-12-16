@@ -17,6 +17,7 @@ def fnv(h, b):
     return h
 A = B = 2166136261
 cols=[2166136261]*9
+pre=[2166136261]*3
 for k in range(nu):
     p = f'units[{k}]'
     for f in ('name', 'ident', 'initialMission'):
@@ -28,9 +29,11 @@ for k in range(nu):
     b = struct.pack('<iiihhihBB', int(g(p+'.x')), int(g(p+'.y')), int(g(p+'.z')), int(g(p+'.angle')), int(g(p+'.health')), int(g(p+'.creationCountdown')), int(g(p+'.buildPriority')), int(g(p+'.player')), int(g(p+'.flags')))
     B = fnv(B, b)
     for j,(o,l) in enumerate([(0,4),(4,4),(8,4),(12,2),(14,2),(16,4),(20,2),(22,1),(23,1)]): cols[j]=fnv(cols[j], b[o:o+l])
+    for j,(o,l) in enumerate([(0,4),(4,4),(8,4)]): pre[j]=fnv(pre[j], b[o:o+l])
     if k == 0:
         t += ' u0 %d %d %d %d %d %d %d' % (int(g(p+'.x')), int(g(p+'.y')), int(g(p+'.z')), int(g(p+'.angle')), int(g(p+'.health')), int(g(p+'.player')), int(g(p+'.flags')))
 t += ' A %08x B %08x C' % (A, B) + ''.join(' %06x' % (c>>8) for c in cols)
+t += ' P %06x %06x %06x' % tuple(c>>8 for c in pre)
 if nr: t += ' r0 %s %s %s %s' % (g('rules[0].type'), g('rules[0].id'), g('rules[0].x'), g('rules[0].z'))
 if nf: t += ' f0 %s %s %s' % (g('features[0].name').strip('"'), g('features[0].x'), g('features[0].y'))
 print(t)

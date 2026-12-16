@@ -535,6 +535,11 @@ fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: 
 }
 
 /// The mission's units (game type 1) and their initial missions.
+thread_local! {
+    /// Diagnostic: FNV of the mission units' x, y and z as the file gives them (before the snap), over the units the load reads.
+    pub static PRE_XYZ: std::cell::RefCell<[u32; 3]> = std::cell::RefCell::new([2166136261; 3]);
+}
+
 fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
     let mut made: Vec<(u32, u32)> = Vec::new();
@@ -569,6 +574,14 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         }
         // the position snapped to the footprint and written back to the mission
         let pos = [m.r32(info + 12), m.r32(info + 16), m.r32(info + 20)];
+        PRE_XYZ.with(|d| {
+            let mut d = d.borrow_mut();
+            for k in 0..3 {
+                for b in pos[k].to_le_bytes() {
+                    d[k] = (d[k] ^ b as u32).wrapping_mul(16777619);
+                }
+            }
+        });
         let mut v = Vec::new();
         for x in pos {
             v.extend_from_slice(&x.to_le_bytes());

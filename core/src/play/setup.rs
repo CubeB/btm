@@ -283,7 +283,7 @@ pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc
 }
 
 /// Game type 3 fills in the lobby state the game expects (engine-play 4.2 item 7): the slot table, and the host record of each named slot, which
-/// holds the map, the host flag (the local player's slot), the settings and the slot's metal and energy in hundreds.
+/// holds the map, the host flag (the local player's slot), the settings and the slot's metal and energy (the start resources are those times 100: players' recording of `allied-victory` has storage bonuses of 100000 for the default 1000).
 pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
     // diagnostic: a reading of the slot table that also numbers the players by it, on the scenarios whose index in the kit's list has bit 2 set
     let stem = std::path::Path::new(&sc.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -314,7 +314,7 @@ pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
         }
         h.mem.w8(info + 156, b as u8);
         h.mem.w16(info + L::PlayerInfo::maxUnits, st.max_units as u16);
-        h.mem.w16(info + L::PlayerInfo::energy, (st.slot_energy[i as usize] / 100.0) as u16);
-        h.mem.w16(info + L::PlayerInfo::metal, (st.slot_metal[i as usize] / 100.0) as u16);
+        h.mem.w16(info + L::PlayerInfo::energy, st.slot_energy[i as usize] as u16);
+        h.mem.w16(info + L::PlayerInfo::metal, st.slot_metal[i as usize] as u16);
     }
 }
