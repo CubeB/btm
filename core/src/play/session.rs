@@ -350,6 +350,12 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                     let feats = h.mem.r32(m + L::Mission::featureCount);
                     let rules = h.mem.r32(m + L::Mission::ruleCount);
                     super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} units {n} im {im} ident {ident} feat {feats} rules {rules} {}", uo.chars().take(40).collect::<String>()));
+                    if sc.path.contains("mission-build-unit") {
+                        super::run::note_mission(c);
+                        let t = super::run::ROW_DIAG.with(|d| d.borrow().clone());
+                        let (a, b) = (t.find(" | m ").unwrap_or(0), t.len());
+                        super::run::ROW_DIAG.with(|d| *d.borrow_mut() = t[a..b].to_string());
+                    }
                 }
                 if n == 1 && sc.path.contains("combat-deaths") {
                     super::run::ROW_DIAG.with(|d| d.borrow_mut().clear());

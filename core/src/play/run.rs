@@ -423,6 +423,24 @@ pub fn note_mission<C: AsContextMut<Data = Host>>(c: &mut C) {
             t.push_str(&format!(" u0 {} {} {} {} {} {} {}", h.mem.r32(u + 12) as i32, h.mem.r32(u + 16) as i32, h.mem.r32(u + 20) as i32, h.mem.r16(u + 24) as i16, h.mem.r16(u + 26), h.mem.r8(u + 34), h.mem.r8(u + 35)));
         }
     }
+    {
+        // the immobile units' positions as the record holds them after the snap (to compare with `tools/mission_struct.py`)
+        let defs = h.blk(h.g32(L::Game::defs));
+        let ndefs = h.g32(L::Game::unitDefCount);
+        let (mut sh, mut cnt) = (2166136261u32, 0);
+        for k in 0..r(L::Mission::unitCount).min(65536) {
+            let u = units + 36 * k;
+            let nm = s(h.mem.r32(u)).unwrap_or_default();
+            let ty = (1..ndefs).find(|d| h.mem.field_str(defs + L::UnitDef::SIZE * d + L::UnitDef::unitname, 32).eq_ignore_ascii_case(&nm));
+            if let Some(d) = ty {
+                if h.mem.r32(defs + L::UnitDef::SIZE * d + L::UnitDef::yardmap) != 0 {
+                    sh = fnv32(sh, &h.mem.read(u + 12, 12));
+                    cnt += 1;
+                }
+            }
+        }
+        t.push_str(&format!(" S {} {:06x}", cnt, sh >> 8));
+    }
     t.push_str(&format!(" A {a:08x} B {b:08x} C"));
     for v in cols {
         t.push_str(&format!(" {:06x}", v >> 8));
