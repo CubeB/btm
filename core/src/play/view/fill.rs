@@ -968,6 +968,14 @@ impl ViewCtl {
                 }
             }
         }
+        crate::play::present::display::DEBRIS_DIAG.with(|x| {
+            let mut t = x.borrow().clone();
+            t.push_str(&format!(" E{}", blocks.len()));
+            for (slot, _) in blocks.iter().take(4) {
+                t.push_str(&format!(" d{}", self.exp_def[*slot as usize].def));
+            }
+            *x.borrow_mut() = t;
+        });
         w.w32(PV::explodedPieceCount, blocks.len() as u32);
         w.w32(PV::debrisVertexCount, geo.v as u32);
         w.w32(PV::debrisFaceCount, geo.f as u32);

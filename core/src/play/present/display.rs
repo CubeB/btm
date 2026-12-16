@@ -484,7 +484,7 @@ impl Display {
                     only_mine.first().map(|s| cut(s)).unwrap_or_default(),
                     only_ref.len(),
                     only_ref.first().map(|s| cut(s)).unwrap_or_default()
-                ) + &order;
+                ) + &order + &DEBRIS_DIAG.with(|d| d.borrow().clone());
                 FRAME2.with(|d| *d.borrow_mut() = t);
             }
         }
