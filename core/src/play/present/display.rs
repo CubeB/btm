@@ -459,7 +459,8 @@ impl Display {
                     (Some(a), Some(b)) => {
                         let (a, b): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
                         let k = (0..a.len().min(b.len())).find(|&k| a[k] != b[k]).unwrap_or(0);
-                        format!(" @tok{} {} / {}", k, a.get(k).unwrap_or(&""), b.get(k).unwrap_or(&""))
+                        let more: Vec<String> = (k..a.len().min(b.len())).filter(|&j| a[j] != b[j]).take(4).map(|j| format!("{}:{}/{}", j, a[j], b[j])).collect();
+                        format!(" @{}", more.join(" "))
                     }
                     _ => String::new(),
                 };
