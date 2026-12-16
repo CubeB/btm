@@ -112,6 +112,11 @@ pub struct Frame {
 }
 
 thread_local! {
+    /// Diagnostic: a frame of the stored display list of the scenario to compare with (its number and its lines).
+    pub static REF_FRAME: std::cell::Cell<Option<(u32, &'static str)>> = std::cell::Cell::new(None);
+}
+
+thread_local! {
     /// Diagnostic: the pictures of frame 2 (the load frame) by name and hash.
     pub static FRAME2: std::cell::RefCell<String> = Default::default();
 }
@@ -437,7 +442,34 @@ impl Display {
             list.push_str(&cursor);
             list.push('\n');
         }
-        if self.frame.number == 2 {
+        if let Some((n, text)) = REF_FRAME.with(|r| r.get()) {
+            if self.frame.number == n as i32 {
+                let mine: Vec<String> = self.frame.items.iter().map(|i| i.line.clone()).collect();
+                let theirs: Vec<&str> = text.lines().skip(1).filter(|l| !l.starts_with("cursor")).collect();
+                let mut only_mine: Vec<&String> = mine.iter().collect();
+                let mut only_ref: Vec<&str> = Vec::new();
+                for t in &theirs {
+                    if let Some(p) = only_mine.iter().position(|m| m.as_str() == *t) {
+                        only_mine.remove(p);
+                    } else {
+                        only_ref.push(t);
+                    }
+                }
+                let cut = |s: &str| -> String { s.chars().take(110).collect() };
+                let t = format!(
+                    "REF{} items {} vs {} | mine-only {} {} | ref-only {} {}",
+                    n,
+                    mine.len(),
+                    theirs.len(),
+                    only_mine.len(),
+                    only_mine.first().map(|s| cut(s)).unwrap_or_default(),
+                    only_ref.len(),
+                    only_ref.first().map(|s| cut(s)).unwrap_or_default()
+                );
+                FRAME2.with(|d| *d.borrow_mut() = t);
+            }
+        }
+        if self.frame.number == 2 && REF_FRAME.with(|r| r.get()).is_none() {
             let mut t = format!("pal {}", frame_line.rsplit(' ').next().unwrap_or(""));
             for it in &self.frame.items {
                 let tok = it.line.rsplit(' ').next().unwrap_or("");

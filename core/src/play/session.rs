@@ -357,9 +357,8 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                         super::run::ROW_DIAG.with(|d| *d.borrow_mut() = t[a..b].to_string());
                     }
                 }
-                if n == 1 && sc.path.contains("combat-deaths") {
+                if n == 1 && super::present::display::REF_FRAME.with(|c| c.get()).is_some() {
                     super::run::ROW_DIAG.with(|d| d.borrow_mut().clear());
-                    super::run::note_frame2();
                 }
             }
             let over = tick::match_over(host(c));

@@ -1,0 +1,317 @@
+frame 11 4 0 28d82e7e3b99a38e
+sprite ARMOPT.GUI 0 0 64 64 anims/commongui.gaf:BackTile:0:0,0 0 0
+sprite ARMOPT.GUI 64 0 128 64 anims/commongui.gaf:BackTile:2:0,0 64 0
+sprite ARMOPT.GUI 0 64 64 128 anims/commongui.gaf:BackTile:3:0,0 0 64
+sprite ARMOPT.GUI 64 64 128 128 anims/commongui.gaf:BackTile:5:0,0 64 64
+sprite ARMOPT.GUI 0 128 64 192 anims/commongui.gaf:BackTile:3:0,0 0 128
+sprite ARMOPT.GUI 64 128 128 192 anims/commongui.gaf:BackTile:5:0,0 64 128
+sprite ARMOPT.GUI 0 192 64 256 anims/commongui.gaf:BackTile:3:0,0 0 192
+sprite ARMOPT.GUI 64 192 128 256 anims/commongui.gaf:BackTile:5:0,0 64 192
+sprite ARMOPT.GUI 0 256 64 320 anims/commongui.gaf:BackTile:3:0,0 0 256
+sprite ARMOPT.GUI 64 256 128 320 anims/commongui.gaf:BackTile:5:0,0 64 256
+sprite ARMOPT.GUI 0 288 64 352 anims/commongui.gaf:BackTile:6:0,0 0 288
+sprite ARMOPT.GUI 64 288 128 352 anims/commongui.gaf:BackTile:8:0,0 64 288
+sprite ARMOPT.GUI 0 0 128 352 anims/armopt.gaf:OPTBG:0 320 240
+sprite ARMOPT.GUI 14 291 110 322 anims/commongui.gaf:BUTTONS0:24:0,0 14 291
+sprite ARMOPT.GUI 40 300 47 312 anims/hattfont12.gaf:Haettenschweiler%20(120):82:0,-1 40 299
+line ARMOPT.GUI 40 312 47 313 40 312 46 312 2
+sprite ARMOPT.GUI 47 302 54 312 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 47 299
+sprite ARMOPT.GUI 54 302 61 312 anims/hattfont12.gaf:Haettenschweiler%20(120):115:0,-3 54 299
+sprite ARMOPT.GUI 61 302 68 312 anims/hattfont12.gaf:Haettenschweiler%20(120):117:0,-3 61 299
+sprite ARMOPT.GUI 68 302 78 312 anims/hattfont12.gaf:Haettenschweiler%20(120):109:0,-3 68 299
+sprite ARMOPT.GUI 78 302 85 312 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 78 299
+sprite ARMOPT.GUI 13 64 109 95 anims/commongui.gaf:BUTTONS0:24:0,0 13 64
+sprite ARMOPT.GUI 27 73 35 85 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 27 72
+line ARMOPT.GUI 27 85 35 86 27 85 34 85 2
+sprite ARMOPT.GUI 35 75 42 85 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 35 72
+sprite ARMOPT.GUI 42 75 50 85 anims/hattfont12.gaf:Haettenschweiler%20(120):118:0,-3 42 72
+sprite ARMOPT.GUI 50 75 57 85 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 50 72
+sprite ARMOPT.GUI 64 73 72 85 anims/hattfont12.gaf:Haettenschweiler%20(120):71:0,-1 64 72
+sprite ARMOPT.GUI 72 75 79 85 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 72 72
+sprite ARMOPT.GUI 79 75 89 85 anims/hattfont12.gaf:Haettenschweiler%20(120):109:0,-3 79 72
+sprite ARMOPT.GUI 89 75 96 85 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 89 72
+sprite ARMOPT.GUI 13 105 109 136 anims/commongui.gaf:BUTTONS0:25:0,0 13 105
+sprite ARMOPT.GUI 38 115 46 127 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 38 114
+line ARMOPT.GUI 38 127 46 128 38 127 45 127 0
+sprite ARMOPT.GUI 46 117 53 129 anims/hattfont12.gaf:Haettenschweiler%20(120):112:0,-3 46 114
+sprite ARMOPT.GUI 53 115 60 127 anims/hattfont12.gaf:Haettenschweiler%20(120):116:0,-1 53 114
+sprite ARMOPT.GUI 60 115 65 127 anims/hattfont12.gaf:Haettenschweiler%20(120):105:0,-1 60 114
+sprite ARMOPT.GUI 65 117 72 127 anims/hattfont12.gaf:Haettenschweiler%20(120):111:0,-3 65 114
+sprite ARMOPT.GUI 72 117 80 127 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 72 114
+sprite ARMOPT.GUI 80 117 87 127 anims/hattfont12.gaf:Haettenschweiler%20(120):115:0,-3 80 114
+sprite ARMOPT.GUI 13 231 109 262 anims/commongui.gaf:BUTTONS0:24:0,0 13 231
+sprite ARMOPT.GUI 48 240 55 252 anims/hattfont12.gaf:Haettenschweiler%20(120):69:0,-1 48 239
+line ARMOPT.GUI 48 252 55 253 48 252 54 252 2
+sprite ARMOPT.GUI 55 242 63 252 anims/hattfont12.gaf:Haettenschweiler%20(120):120:0,-3 55 239
+sprite ARMOPT.GUI 63 240 68 252 anims/hattfont12.gaf:Haettenschweiler%20(120):105:0,-1 63 239
+sprite ARMOPT.GUI 68 240 75 252 anims/hattfont12.gaf:Haettenschweiler%20(120):116:0,-1 68 239
+sprite ARMOPT.GUI 13 147 109 178 anims/commongui.gaf:BUTTONS0:24:0,0 13 147
+sprite ARMOPT.GUI 33 156 41 168 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 33 155
+sprite ARMOPT.GUI 41 158 48 168 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 41 155
+sprite ARMOPT.GUI 48 156 55 168 anims/hattfont12.gaf:Haettenschweiler%20(120):116:0,-1 48 155
+line ARMOPT.GUI 48 168 55 169 48 168 54 168 2
+sprite ARMOPT.GUI 55 156 62 168 anims/hattfont12.gaf:Haettenschweiler%20(120):116:0,-1 55 155
+sprite ARMOPT.GUI 62 156 67 168 anims/hattfont12.gaf:Haettenschweiler%20(120):105:0,-1 62 155
+sprite ARMOPT.GUI 67 158 75 168 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 67 155
+sprite ARMOPT.GUI 75 158 82 170 anims/hattfont12.gaf:Haettenschweiler%20(120):103:0,-3 75 155
+sprite ARMOPT.GUI 82 158 89 168 anims/hattfont12.gaf:Haettenschweiler%20(120):115:0,-3 82 155
+sprite ARMOPT.GUI 13 22 109 53 anims/commongui.gaf:BUTTONS0:24:0,0 13 22
+sprite ARMOPT.GUI 28 31 34 43 anims/hattfont12.gaf:Haettenschweiler%20(120):76:0,-1 28 30
+line ARMOPT.GUI 28 43 34 44 28 43 33 43 2
+sprite ARMOPT.GUI 34 33 41 43 anims/hattfont12.gaf:Haettenschweiler%20(120):111:0,-3 34 30
+sprite ARMOPT.GUI 41 33 48 43 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 41 30
+sprite ARMOPT.GUI 48 31 55 43 anims/hattfont12.gaf:Haettenschweiler%20(120):100:0,-1 48 30
+sprite ARMOPT.GUI 62 31 70 43 anims/hattfont12.gaf:Haettenschweiler%20(120):71:0,-1 62 30
+sprite ARMOPT.GUI 70 33 77 43 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 70 30
+sprite ARMOPT.GUI 77 33 87 43 anims/hattfont12.gaf:Haettenschweiler%20(120):109:0,-3 77 30
+sprite ARMOPT.GUI 87 33 94 43 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 87 30
+sprite ARMOPT.GUI 13 189 109 220 anims/commongui.gaf:BUTTONS0:24:0,0 13 189
+sprite ARMOPT.GUI 48 198 55 210 anims/hattfont12.gaf:Haettenschweiler%20(120):72:0,-1 48 197
+line ARMOPT.GUI 48 210 55 211 48 210 54 210 2
+sprite ARMOPT.GUI 55 200 62 210 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 55 197
+sprite ARMOPT.GUI 62 198 67 210 anims/hattfont12.gaf:Haettenschweiler%20(120):108:0,-1 62 197
+sprite ARMOPT.GUI 67 200 74 212 anims/hattfont12.gaf:Haettenschweiler%20(120):112:0,-3 67 197
+outline_lit ARMOPT.GUI 13 290 111 323 13 290 110 322 31
+outline_lit ARMOPT.GUI 12 289 112 324 12 289 111 323 28
+outline_lit ARMOPT.GUI 11 288 113 325 11 288 112 324 24
+outline_lit ARMOPT.GUI 10 287 114 326 10 287 113 325 19
+outline_lit ARMOPT.GUI 9 286 115 327 9 286 114 326 13
+outline_lit ARMOPT.GUI 8 285 116 328 8 285 115 327 6
+sprite ARMOPT.GUI 13 105 109 136 anims/commongui.gaf:BUTTONS0:24:0,0 13 105
+sprite ARMOPT.GUI 37 114 45 126 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 37 113
+line ARMOPT.GUI 37 126 45 127 37 126 44 126 2
+sprite ARMOPT.GUI 45 116 52 128 anims/hattfont12.gaf:Haettenschweiler%20(120):112:0,-3 45 113
+sprite ARMOPT.GUI 52 114 59 126 anims/hattfont12.gaf:Haettenschweiler%20(120):116:0,-1 52 113
+sprite ARMOPT.GUI 59 114 64 126 anims/hattfont12.gaf:Haettenschweiler%20(120):105:0,-1 59 113
+sprite ARMOPT.GUI 64 116 71 126 anims/hattfont12.gaf:Haettenschweiler%20(120):111:0,-3 64 113
+sprite ARMOPT.GUI 71 116 79 126 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 71 113
+sprite ARMOPT.GUI 79 116 86 126 anims/hattfont12.gaf:Haettenschweiler%20(120):115:0,-3 79 113
+pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:c634ef960d7b13d5
+blit BKUPSURFACE 0 0 300 480 screen 0 0
+blit PREFS.GUI 0 0 128 354 screen 0 -126
+blit SAVE%20UNDER#2 0 0 128 354 PREFS.GUI 0 0
+sprite PREFS.GUI 0 2 128 354 anims/commongui.gaf:IGOPT:0 320 242
+sprite PREFS.GUI 13 24 109 55 anims/commongui.gaf:BUTTONS0:24:0,0 13 24
+sprite PREFS.GUI 41 33 49 45 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 41 32
+line PREFS.GUI 41 45 49 46 41 45 48 45 2
+sprite PREFS.GUI 49 33 57 45 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 49 32
+sprite PREFS.GUI 57 33 65 45 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 57 32
+sprite PREFS.GUI 65 33 73 45 anims/hattfont12.gaf:Haettenschweiler%20(120):78:0,-1 65 32
+sprite PREFS.GUI 73 33 81 45 anims/hattfont12.gaf:Haettenschweiler%20(120):68:0,-1 73 32
+sprite PREFS.GUI 13 108 109 139 anims/commongui.gaf:BUTTONS0:24:0,0 13 108
+sprite PREFS.GUI 29 117 34 129 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 29 116
+line PREFS.GUI 29 129 34 130 29 129 33 129 2
+sprite PREFS.GUI 34 117 42 129 anims/hattfont12.gaf:Haettenschweiler%20(120):78:0,-1 34 116
+sprite PREFS.GUI 42 117 50 129 anims/hattfont12.gaf:Haettenschweiler%20(120):84:0,-1 42 116
+sprite PREFS.GUI 50 117 57 129 anims/hattfont12.gaf:Haettenschweiler%20(120):69:0,-1 50 116
+sprite PREFS.GUI 57 117 64 129 anims/hattfont12.gaf:Haettenschweiler%20(120):82:0,-1 57 116
+sprite PREFS.GUI 64 117 71 129 anims/hattfont12.gaf:Haettenschweiler%20(120):70:0,-1 64 116
+sprite PREFS.GUI 71 117 79 129 anims/hattfont12.gaf:Haettenschweiler%20(120):65:0,-1 71 116
+sprite PREFS.GUI 79 117 87 129 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 79 116
+sprite PREFS.GUI 87 117 94 129 anims/hattfont12.gaf:Haettenschweiler%20(120):69:0,-1 87 116
+sprite PREFS.GUI 13 150 109 181 anims/commongui.gaf:BUTTONS0:24:0,0 13 150
+sprite PREFS.GUI 36 159 44 171 anims/hattfont12.gaf:Haettenschweiler%20(120):86:0,-1 36 158
+line PREFS.GUI 36 171 44 172 36 171 43 171 2
+sprite PREFS.GUI 44 159 49 171 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 44 158
+sprite PREFS.GUI 49 159 57 171 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 49 158
+sprite PREFS.GUI 57 159 65 171 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 57 158
+sprite PREFS.GUI 65 159 73 171 anims/hattfont12.gaf:Haettenschweiler%20(120):65:0,-1 65 158
+sprite PREFS.GUI 73 159 79 171 anims/hattfont12.gaf:Haettenschweiler%20(120):76:0,-1 73 158
+sprite PREFS.GUI 79 159 87 171 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 79 158
+sprite PREFS.GUI 13 251 109 282 anims/commongui.gaf:BUTTONS0:24:0,0 13 251
+sprite PREFS.GUI 53 260 61 272 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 53 259
+line PREFS.GUI 53 272 61 273 53 272 60 272 2
+sprite PREFS.GUI 61 260 69 272 anims/hattfont12.gaf:Haettenschweiler%20(120):75:0,-1 61 259
+sprite PREFS.GUI 13 293 109 324 anims/commongui.gaf:BUTTONS0:24:0,0 13 293
+sprite PREFS.GUI 40 302 48 314 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 40 301
+line PREFS.GUI 40 314 48 315 40 314 47 314 2
+sprite PREFS.GUI 48 304 55 314 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 48 301
+sprite PREFS.GUI 55 304 63 314 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 55 301
+sprite PREFS.GUI 63 304 70 314 anims/hattfont12.gaf:Haettenschweiler%20(120):99:0,-3 63 301
+sprite PREFS.GUI 70 304 77 314 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 70 301
+sprite PREFS.GUI 77 302 82 314 anims/hattfont12.gaf:Haettenschweiler%20(120):108:0,-1 77 301
+sprite PREFS.GUI 13 66 109 97 anims/commongui.gaf:BUTTONS0:24:0,0 13 66
+sprite PREFS.GUI 41 75 52 87 anims/hattfont12.gaf:Haettenschweiler%20(120):77:0,-1 41 74
+line PREFS.GUI 41 87 52 88 41 87 51 87 2
+sprite PREFS.GUI 52 75 60 87 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 52 74
+sprite PREFS.GUI 60 75 68 87 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 60 74
+sprite PREFS.GUI 68 75 73 87 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 68 74
+sprite PREFS.GUI 73 75 81 87 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 73 74
+outline_lit PREFS.GUI 0 0 128 354 -1 -1 128 354 31
+outline_lit PREFS.GUI 0 0 128 354 -2 -2 129 355 28
+outline_lit PREFS.GUI 0 0 128 354 -3 -3 130 356 24
+outline_lit PREFS.GUI 0 0 128 354 -4 -4 131 357 19
+outline_lit PREFS.GUI 0 0 128 354 -5 -5 132 358 13
+outline_lit PREFS.GUI 0 0 128 354 -6 -6 133 359 6
+sprite PREFS.GUI 0 2 128 354 anims/commongui.gaf:IGOPT:0 320 242
+sprite PREFS.GUI 13 24 109 55 anims/commongui.gaf:BUTTONS0:24:0,0 13 24
+sprite PREFS.GUI 41 33 49 45 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 41 32
+line PREFS.GUI 41 45 49 46 41 45 48 45 2
+sprite PREFS.GUI 49 33 57 45 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 49 32
+sprite PREFS.GUI 57 33 65 45 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 57 32
+sprite PREFS.GUI 65 33 73 45 anims/hattfont12.gaf:Haettenschweiler%20(120):78:0,-1 65 32
+sprite PREFS.GUI 73 33 81 45 anims/hattfont12.gaf:Haettenschweiler%20(120):68:0,-1 73 32
+sprite PREFS.GUI 13 108 109 139 anims/commongui.gaf:BUTTONS0:24:0,0 13 108
+sprite PREFS.GUI 29 117 34 129 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 29 116
+line PREFS.GUI 29 129 34 130 29 129 33 129 2
+sprite PREFS.GUI 34 117 42 129 anims/hattfont12.gaf:Haettenschweiler%20(120):78:0,-1 34 116
+sprite PREFS.GUI 42 117 50 129 anims/hattfont12.gaf:Haettenschweiler%20(120):84:0,-1 42 116
+sprite PREFS.GUI 50 117 57 129 anims/hattfont12.gaf:Haettenschweiler%20(120):69:0,-1 50 116
+sprite PREFS.GUI 57 117 64 129 anims/hattfont12.gaf:Haettenschweiler%20(120):82:0,-1 57 116
+sprite PREFS.GUI 64 117 71 129 anims/hattfont12.gaf:Haettenschweiler%20(120):70:0,-1 64 116
+sprite PREFS.GUI 71 117 79 129 anims/hattfont12.gaf:Haettenschweiler%20(120):65:0,-1 71 116
+sprite PREFS.GUI 79 117 87 129 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 79 116
+sprite PREFS.GUI 87 117 94 129 anims/hattfont12.gaf:Haettenschweiler%20(120):69:0,-1 87 116
+sprite PREFS.GUI 13 150 109 181 anims/commongui.gaf:BUTTONS0:24:0,0 13 150
+sprite PREFS.GUI 36 159 44 171 anims/hattfont12.gaf:Haettenschweiler%20(120):86:0,-1 36 158
+line PREFS.GUI 36 171 44 172 36 171 43 171 2
+sprite PREFS.GUI 44 159 49 171 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 44 158
+sprite PREFS.GUI 49 159 57 171 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 49 158
+sprite PREFS.GUI 57 159 65 171 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 57 158
+sprite PREFS.GUI 65 159 73 171 anims/hattfont12.gaf:Haettenschweiler%20(120):65:0,-1 65 158
+sprite PREFS.GUI 73 159 79 171 anims/hattfont12.gaf:Haettenschweiler%20(120):76:0,-1 73 158
+sprite PREFS.GUI 79 159 87 171 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 79 158
+sprite PREFS.GUI 13 251 109 282 anims/commongui.gaf:BUTTONS0:24:0,0 13 251
+sprite PREFS.GUI 53 260 61 272 anims/hattfont12.gaf:Haettenschweiler%20(120):79:0,-1 53 259
+line PREFS.GUI 53 272 61 273 53 272 60 272 2
+sprite PREFS.GUI 61 260 69 272 anims/hattfont12.gaf:Haettenschweiler%20(120):75:0,-1 61 259
+sprite PREFS.GUI 13 293 109 324 anims/commongui.gaf:BUTTONS0:24:0,0 13 293
+sprite PREFS.GUI 40 302 48 314 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 40 301
+line PREFS.GUI 40 314 48 315 40 314 47 314 2
+sprite PREFS.GUI 48 304 55 314 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 48 301
+sprite PREFS.GUI 55 304 63 314 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 55 301
+sprite PREFS.GUI 63 304 70 314 anims/hattfont12.gaf:Haettenschweiler%20(120):99:0,-3 63 301
+sprite PREFS.GUI 70 304 77 314 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 70 301
+sprite PREFS.GUI 77 302 82 314 anims/hattfont12.gaf:Haettenschweiler%20(120):108:0,-1 77 301
+sprite PREFS.GUI 13 66 109 97 anims/commongui.gaf:BUTTONS0:24:0,0 13 66
+sprite PREFS.GUI 41 75 52 87 anims/hattfont12.gaf:Haettenschweiler%20(120):77:0,-1 41 74
+line PREFS.GUI 41 87 52 88 41 87 51 87 2
+sprite PREFS.GUI 52 75 60 87 anims/hattfont12.gaf:Haettenschweiler%20(120):85:0,-1 52 74
+sprite PREFS.GUI 60 75 68 87 anims/hattfont12.gaf:Haettenschweiler%20(120):83:0,-1 60 74
+sprite PREFS.GUI 68 75 73 87 anims/hattfont12.gaf:Haettenschweiler%20(120):73:0,-1 68 74
+sprite PREFS.GUI 73 75 81 87 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 73 74
+outline_lit PREFS.GUI 12 250 110 283 12 250 109 282 31
+outline_lit PREFS.GUI 11 249 111 284 11 249 110 283 28
+outline_lit PREFS.GUI 10 248 112 285 10 248 111 284 24
+outline_lit PREFS.GUI 9 247 113 286 9 247 112 285 19
+outline_lit PREFS.GUI 8 246 114 287 8 246 113 286 13
+outline_lit PREFS.GUI 7 245 115 288 7 245 114 287 6
+terrain screen 128 32 640 448 The%20Pass 304 32
+sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0
+quad screen 132 5 153 26 textures/logos.gaf:32xlogos:0 132,5 152,5 152,25 132,25 0,0,32,0,32,32,0,32
+fill screen 471 12 555 15 208
+text screen 529 18 547 29 console 255 254 254 529 18 654
+text screen 468 1 474 12 console 255 254 254 468 1 0
+text screen 571 1 595 12 console 255 254 254 571 1 1000
+text screen 609 5 621 16 console 233 254 254 609 5 25
+text screen 609 17 615 28 console 211 254 254 609 17 0
+fill screen 218 12 302 15 224
+text screen 278 18 296 29 console 255 254 254 278 18 654
+text screen 215 1 221 12 console 255 254 254 215 1 0
+text screen 317 1 341 12 console 255 254 254 317 1 1000
+text screen 358 5 373 16 console 233 254 254 358 5 1.0
+text screen 358 17 373 28 console 211 254 254 358 17 0.0
+sprite screen 349 298 408 364 anims/rocks.gaf:rockmetal3:0 376 328
+sprite_blend screen 553 43 598 90 anims/trees.gaf:treeshad2:0 568 88
+sprite screen 549 32 586 89 anims/trees.gaf:tree2:0 568 88
+sprite_blend screen 627 42 640 89 anims/trees.gaf:leafshad:0 632 88
+sprite screen 607 32 640 89 anims/trees.gaf:leaf2:0 632 88
+sprite_blend screen 627 122 640 169 anims/trees.gaf:leafshad:0 632 168
+sprite screen 610 104 640 171 anims/trees.gaf:leaf3:0 632 168
+sprite_blend screen 515 186 565 233 anims/trees.gaf:leafshad:0 520 232
+sprite screen 492 162 544 233 anims/trees.gaf:leaf1:0 520 232
+model screen 128 32 640 448 armcom armcom 384 240 36700160 65536 15728640 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 1 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rbigflash,6,0,0,0,0,0,0 nanospray,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 lfirept,6,0,0,0,0,0,0 head,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 nanolath,7,0,0,0,0,0,0 biggun,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+sprite_blend screen 128 218 133 265 anims/trees.gaf:leafshad:0 88 264
+sprite_blend screen 579 250 629 297 anims/trees.gaf:leafshad:0 584 296
+sprite screen 562 232 609 299 anims/trees.gaf:leaf3:0 584 296
+sprite_blend screen 579 330 629 377 anims/trees.gaf:leafshad:0 584 376
+sprite screen 559 308 606 377 anims/trees.gaf:leaf2:0 584 376
+fill screen 128 32 160 48 0
+sprite_gray screen 160 32 192 48 anims/fog.gaf:Gray1:6 160 16
+sprite screen 160 32 192 48 anims/fog.gaf:Black1:6 160 16
+sprite_gray screen 192 32 210 34 anims/fog.gaf:Gray2:0 192 16
+sprite_gray screen 556 32 576 37 anims/fog.gaf:Gray1:1 544 16
+sprite_gray screen 576 32 608 48 anims/fog.gaf:Gray2:10 576 16
+sprite screen 576 32 608 48 anims/fog.gaf:Black2:10 576 16
+fill screen 608 32 640 48 0
+fill screen 128 48 160 80 0
+sprite_gray screen 160 48 180 80 anims/fog.gaf:Gray2:4 160 48
+sprite screen 160 48 176 80 anims/fog.gaf:Black2:4 160 48
+sprite_gray screen 585 48 608 80 anims/fog.gaf:Gray3:9 576 48
+sprite screen 592 48 608 80 anims/fog.gaf:Black3:9 576 48
+fill screen 608 48 640 80 0
+sprite_gray screen 128 80 160 112 anims/fog.gaf:Gray2:6 128 80
+sprite screen 128 80 160 112 anims/fog.gaf:Black2:6 128 80
+sprite_gray screen 160 80 178 98 anims/fog.gaf:Gray3:0 160 80
+sprite screen 160 80 176 96 anims/fog.gaf:Black3:0 160 80
+sprite_gray screen 588 80 608 101 anims/fog.gaf:Gray4:1 576 80
+sprite screen 592 80 608 96 anims/fog.gaf:Black4:1 576 80
+sprite_gray screen 608 80 640 112 anims/fog.gaf:Gray1:10 608 80
+sprite screen 608 80 640 112 anims/fog.gaf:Black1:10 608 80
+sprite_gray screen 128 112 146 130 anims/fog.gaf:Gray3:0 128 112
+sprite screen 128 112 144 128 anims/fog.gaf:Black3:0 128 112
+sprite_gray screen 620 112 640 133 anims/fog.gaf:Gray2:1 608 112
+sprite screen 624 112 640 128 anims/fog.gaf:Black2:1 608 112
+sprite_gray screen 128 285 147 304 anims/fog.gaf:Gray4:3 128 272
+sprite screen 128 287 144 304 anims/fog.gaf:Black4:3 128 272
+sprite_gray screen 621 283 640 305 anims/fog.gaf:Gray3:7 608 272
+sprite screen 624 288 640 304 anims/fog.gaf:Black3:7 608 272
+sprite_gray screen 128 304 160 336 anims/fog.gaf:Gray1:12 128 304
+sprite screen 128 304 160 336 anims/fog.gaf:Black1:12 128 304
+sprite_gray screen 160 317 179 336 anims/fog.gaf:Gray2:3 160 304
+sprite screen 160 320 177 336 anims/fog.gaf:Black2:3 160 304
+sprite_gray screen 589 315 608 337 anims/fog.gaf:Gray3:7 576 304
+sprite screen 592 320 608 336 anims/fog.gaf:Black3:7 576 304
+sprite_gray screen 608 304 640 336 anims/fog.gaf:Gray4:13 608 304
+sprite screen 608 304 640 336 anims/fog.gaf:Black4:13 608 304
+fill screen 128 336 160 368 0
+sprite_gray screen 160 336 182 368 anims/fog.gaf:Gray3:4 160 336
+sprite screen 160 336 176 368 anims/fog.gaf:Black3:4 160 336
+sprite_gray screen 588 336 608 368 anims/fog.gaf:Gray4:9 576 336
+sprite screen 587 336 608 368 anims/fog.gaf:Black4:9 576 336
+fill screen 608 336 640 368 0
+fill screen 128 368 160 400 0
+sprite_gray screen 160 368 192 400 anims/fog.gaf:Gray4:12 160 368
+sprite screen 160 368 192 400 anims/fog.gaf:Black4:12 160 368
+sprite_gray screen 192 381 211 400 anims/fog.gaf:Gray1:3 192 368
+sprite screen 192 384 208 400 anims/fog.gaf:Black1:3 192 368
+sprite_gray screen 557 381 576 401 anims/fog.gaf:Gray4:7 544 368
+sprite screen 559 382 576 400 anims/fog.gaf:Black4:7 544 368
+sprite_gray screen 576 368 608 400 anims/fog.gaf:Gray1:13 576 368
+sprite screen 576 368 608 400 anims/fog.gaf:Black1:13 576 368
+fill screen 608 368 640 400 0
+fill screen 128 400 160 432 0
+fill screen 160 400 192 432 0
+sprite_gray screen 192 400 224 432 anims/fog.gaf:Gray2:12 192 400
+sprite screen 192 400 224 432 anims/fog.gaf:Black2:12 192 400
+sprite_gray screen 224 413 257 432 anims/fog.gaf:Gray3:11 224 400
+sprite screen 224 416 256 432 anims/fog.gaf:Black3:11 224 400
+sprite_gray screen 256 413 275 432 anims/fog.gaf:Gray4:3 256 400
+sprite screen 256 415 272 432 anims/fog.gaf:Black4:3 256 400
+sprite_gray screen 493 411 512 433 anims/fog.gaf:Gray3:7 480 400
+sprite screen 496 416 512 432 anims/fog.gaf:Black3:7 480 400
+sprite_gray screen 512 413 545 432 anims/fog.gaf:Gray4:11 512 400
+sprite screen 512 416 544 432 anims/fog.gaf:Black4:11 512 400
+sprite_gray screen 544 400 576 432 anims/fog.gaf:Gray1:13 544 400
+sprite screen 544 400 576 432 anims/fog.gaf:Black1:13 544 400
+fill screen 576 400 608 432 0
+fill screen 608 400 640 432 0
+fill screen 128 432 160 448 0
+fill screen 160 432 192 448 0
+fill screen 192 432 224 448 0
+fill screen 224 432 256 448 0
+sprite_gray screen 256 432 288 448 anims/fog.gaf:Gray1:12 256 432
+sprite screen 256 432 288 448 anims/fog.gaf:Black1:12 256 432
+sprite_gray screen 288 445 307 448 anims/fog.gaf:Gray2:3 288 432
+sprite_gray screen 461 443 480 448 anims/fog.gaf:Gray3:7 448 432
+sprite_gray screen 480 432 512 448 anims/fog.gaf:Gray4:13 480 432
+sprite screen 480 432 512 448 anims/fog.gaf:Black4:13 480 432
+fill screen 512 432 544 448 0
+fill screen 544 432 576 448 0
+fill screen 576 432 608 448 0
+fill screen 608 432 640 448 0
+sprite screen 328 228 445 257 anims/igtitles.gaf:igpaused:0 384 240
+blit screen 0 128 128 480 ARMOPT.GUI 0 128
+blit screen 0 126 128 480 PREFS.GUI 0 126
+quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 1,1,127,1,127,351,1,351
+cursor anims/cursors.gaf:cursornormal 61 248

@@ -108,6 +108,24 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         };
         super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
     }
+    {
+        let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let r: Option<(u32, &'static str)> = match stem.as_str() {
+            "ui-click-select" => Some((6, include_str!("refframes/ui-click-select_6.txt"))),
+            "ui-restart-dialog" => Some((5, include_str!("refframes/ui-restart-dialog_5.txt"))),
+            "view-mars-burn" => Some((7, include_str!("refframes/view-mars-burn_7.txt"))),
+            "combat-deaths" => Some((38, include_str!("refframes/combat-deaths_38.txt"))),
+            "orders-factory" => Some((21, include_str!("refframes/orders-factory_21.txt"))),
+            "ui-options-visual-restore" => Some((5, include_str!("refframes/ui-options-visual-restore_5.txt"))),
+            "ui-options-music-page" => Some((11, include_str!("refframes/ui-options-music-page_11.txt"))),
+            "ui-dialogs" => Some((33, include_str!("refframes/ui-dialogs_33.txt"))),
+            "view-picture-again" => Some((28, include_str!("refframes/view-picture-again_28.txt"))),
+            "view-follow-structure" => Some((59, include_str!("refframes/view-follow-structure_59.txt"))),
+            "ui-scroll-groups" => Some((77, include_str!("refframes/ui-scroll-groups_77.txt"))),
+            _ => None,
+        };
+        super::present::display::REF_FRAME.with(|c| c.set(r));
+    }
     m.init_state();
     let store: &mut Store<Host> = &mut m.store;
     // the files service: mounted as the game's start does
@@ -512,7 +530,7 @@ fn diag_ui(_scenario: &str, ui: &str) -> String {
     if !diag_on() {
         return ui.to_string();
     }
-    let line = ROW_DIAG.with(|d| d.borrow().clone());
+    let line = if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
