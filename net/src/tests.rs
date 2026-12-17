@@ -696,3 +696,22 @@ fn a_guest_that_cannot_keep_up_is_told_and_the_command_limit_holds() {
     assert_eq!(closed, crate::session::BEHIND_TICKS + 1);
     assert_eq!(h.stalled(), Some(1));
 }
+
+#[test]
+fn a_pause_is_acted_on_by_the_host_and_is_in_no_bundle() {
+    use crate::sequencer::PAUSE;
+    let mut m = Match::new(2, Net::new(21, 100, 0, 10, 30));
+    m.run(1_000, true, true);
+    // a guest asks, then the host
+    assert!(m.guests[1].submit(PAUSE.to_vec()));
+    m.run(500, true, false);
+    assert_eq!(m.host.take_pause_requests(), 1);
+    m.host.submit(PAUSE.to_vec());
+    assert_eq!(m.host.take_pause_requests(), 1);
+    assert_eq!(m.host.take_pause_requests(), 0);
+    m.run(2_000, true, true);
+    m.run(3_000, true, false);
+    m.run(3_000, false, false);
+    check_all_equal(&m, &[1, 2]);
+    assert!(m.played[0].iter().all(|(_, b)| b.0.iter().all(|(_, c)| *c != PAUSE.to_vec())));
+}

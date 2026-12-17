@@ -7,6 +7,9 @@ use std::collections::VecDeque;
 pub const MAX_PER_SLOT: usize = 64;
 /// The wire form of the command that takes a player out of the match (the core's `Cmd::Leave`).
 pub const LEAVE: [u8; 1] = [3];
+/// The wire form of a player's request to pause or to go on (the core's `Cmd::Pause`). It is not put in a bundle: while the match is
+/// paused no bundle is closed, so a bundle could never carry the request to go on. The host acts on it when it arrives (section 4.9).
+pub const PAUSE: [u8; 1] = [1];
 
 pub struct Sequencer {
     /// the tick of the next bundle

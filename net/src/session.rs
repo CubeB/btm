@@ -69,6 +69,7 @@ pub struct Host<A> {
     events: Vec<Event>,
     /// how many guests' hashes of a tick were compared with the host's
     reported: BTreeMap<u32, usize>,
+    pause_requests: u32,
     /// 0 waits for ever
     pub drop_ms: u64,
     /// datagrams that were not a packet of a link of this match
@@ -89,6 +90,7 @@ impl<A: Clone + PartialEq> Host<A> {
             desync: None,
             events: Vec::new(),
             reported: BTreeMap::new(),
+            pause_requests: 0,
             drop_ms: DROP_MS,
             rejected: 0,
         }
@@ -118,7 +120,16 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// A command of the host's own player.
     pub fn submit(&mut self, cmd: Command) {
-        self.seq.push_host(cmd);
+        if cmd == crate::sequencer::PAUSE {
+            self.pause_requests += 1;
+        } else {
+            self.seq.push_host(cmd);
+        }
+    }
+
+    /// How many times a player asked to pause or to go on since the last call. Each request turns the pause over.
+    pub fn take_pause_requests(&mut self) -> u32 {
+        std::mem::take(&mut self.pause_requests)
     }
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
@@ -232,7 +243,9 @@ impl<A: Clone + PartialEq> Host<A> {
                 }
                 for c in fresh {
                     // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than that waiting here is not an honest guest
-                    if self.seq.waiting(slot) < MAX_PENDING_COMMANDS * 2 {
+                    if c == crate::sequencer::PAUSE {
+                        self.pause_requests += 1;
+                    } else if self.seq.waiting(slot) < MAX_PENDING_COMMANDS * 2 {
                         self.seq.push(slot, c);
                     }
                 }
