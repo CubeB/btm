@@ -1,0 +1,21 @@
+# Two human players; tanks of each are put beside the other's commander and fight.
+ticks 3000
+game_type 3
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+spawn 5 1 CORRAID 1950 1050
+spawn 5 1 CORRAID 1990 1090
+spawn 5 1 CORRAID 1950 1130
+spawn 5 0 ARMSTUMP 2100 1050
+spawn 5 0 ARMSTUMP 2100 1130
+spawn 5 0 ARMSTUMP 7700 8400
+spawn 5 0 ARMSTUMP 7700 8480
+spawn 5 1 CORRAID 7600 8300
+order 40 0:all move 2000 1100
+order 60 1:CORRAID:1 attack 1824 1008

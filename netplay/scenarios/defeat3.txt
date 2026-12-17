@@ -1,0 +1,23 @@
+# Three human players; the tanks of player 0 destroy the commander of player 2, who is defeated.
+ticks 3000
+game_type 3
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+player2.controller human
+player2.side ARM
+spawn 5 0 ARMSTUMP 800 4100
+spawn 5 0 ARMSTUMP 860 4100
+spawn 5 0 ARMSTUMP 920 4100
+spawn 5 0 ARMSTUMP 800 4300
+spawn 5 0 ARMSTUMP 860 4300
+spawn 5 0 ARMSTUMP 920 4300
+spawn 5 0 ARMSTUMP 900 4200
+spawn 5 0 ARMSTUMP 960 4200
+order 30 0:ARMSTUMP:1 attack 736 4192
+order 40 1:all move 7500 8000

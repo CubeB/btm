@@ -197,6 +197,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
         );
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
+        super::syncdiag::finish();
         eprintln!("{msg}");
         print_profile(store);
         write_out(&a.out, "trace.txt", trace.as_bytes())?;
@@ -242,6 +243,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             host(store).prof_hash_ns += t_h.elapsed().as_nanos() as u64;
         }
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
+        super::syncdiag::after_tick(store, n);
         if let Some(k) = dump_every {
             if k > 0 && (n % k == 0 || n == 1) {
                 dump_state(store, n);
@@ -255,6 +257,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             last_msg = format!("testmode: reached tick {}", sc.ticks);
         }
     }
+    super::syncdiag::finish();
     eprintln!("{last_msg}");
     print_profile(store);
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;

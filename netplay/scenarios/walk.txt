@@ -1,0 +1,15 @@
+# Two human players walk.
+ticks 900
+game_type 3
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+order 30 0:all move 1000 1000
+order 45 1:all move 1200 900
+order 300 0:all move 1500 1400
+order 320 1:all move 800 1300
