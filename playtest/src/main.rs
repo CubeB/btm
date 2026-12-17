@@ -32,6 +32,9 @@ struct Queues {
     /// The latest move that the game has not been sent; a move replaces it.
     latest_move: Option<FInput>,
     keys: VecDeque<FInput>,
+    /// The keys the game has been sent down and not up, as the queue holds them: the presentation module keeps its own
+    /// Shift, Ctrl and Alt from these events (engine-play.md 4.11, "The input").
+    down: Vec<i32>,
     /// Ctrl and Alt as the key events sent to the game leave them.
     ctrl: bool,
     alt: bool,
@@ -41,13 +44,29 @@ impl Queues {
     fn push(&mut self, kind: i32, a: i32, b: i32) {
         let e = FInput { kind, a, b };
         if kind <= 3 {
-            if self.keys.len() < 29 {
+            // The release of a key the game holds is never dropped, so a full queue cannot leave a key down for the module. It
+            // passes the limit at most once for each key held (the key leaves `down`), so the queue stays bounded.
+            let release = kind == 2 && self.down.contains(&a);
+            if self.keys.len() < 29 || release {
                 self.keys.push_back(e);
+                match kind {
+                    1 if !self.down.contains(&a) => self.down.push(a),
+                    2 => self.down.retain(|&k| k != a),
+                    _ => {}
+                }
             }
         } else if kind == 4 {
             self.latest_move = Some(e);
         } else if self.mouse.len() < 19 {
             self.mouse.push_back(e);
+        }
+    }
+
+    /// The window lost the focus: the host takes every key as released with no event (host-window.md 4.6), so the game is sent
+    /// the key-ups itself. Without them a key held at the loss, the Alt of an Alt+Tab, stays down for the module.
+    fn release_keys(&mut self) {
+        for k in self.down.clone() {
+            self.push(2, k, 0);
         }
     }
 
@@ -285,6 +304,7 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
         let mut q = link.queues.lock().unwrap();
         match e.kind {
             hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
+            hi::EVENT_FOCUS if e.a == 0 => q.release_keys(),
             hi::EVENT_SYS_KEY_DOWN if e.a == VK_RETURN => {
                 if !std::mem::replace(switching, true) {
                     host_window::winsys::toggle_fullscreen();
@@ -417,6 +437,59 @@ mod tests {
         assert_eq!(cursor_at(line, Some((320, 240))), CursorAt::Pointer);
         assert_eq!(cursor_at(line, Some((10, 20))), CursorAt::Fixed(320, 240));
         assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
+    }
+
+    fn keys(q: &mut Queues) -> Vec<(i32, i32)> {
+        q.keys.drain(..).map(|e| (e.kind, e.a)).collect()
+    }
+
+    #[test]
+    fn a_focus_loss_sends_the_keys_the_game_holds_up() {
+        // Alt+Tab: Alt goes down in the window, its release is in another window.
+        let mut q = Queues::default();
+        q.push(1, 18, 0);
+        q.push(1, 65, 0);
+        q.push(3, 97, 0);
+        q.push(2, 65, 0);
+        keys(&mut q);
+        q.release_keys();
+        assert_eq!(keys(&mut q), vec![(2, 18)]);
+        q.release_keys();
+        assert_eq!(keys(&mut q), vec![]);
+    }
+
+    #[test]
+    fn a_full_queue_takes_the_release_of_a_held_key() {
+        // Ctrl goes down, the queue fills (a held key), and Ctrl comes up: the release is queued past the limit.
+        let mut q = Queues::default();
+        q.push(1, 17, 0);
+        for _ in 0..28 {
+            q.push(3, 61, 0);
+        }
+        q.push(2, 17, 0);
+        assert_eq!(q.keys.len(), 30);
+        assert_eq!(q.keys.back().map(|e| (e.kind, e.a)), Some((2, 17)));
+        assert!(q.down.is_empty());
+        // A second release of it, a key-up of a key the game never got down and a key-down are still held to the limit.
+        q.push(2, 17, 0);
+        q.push(2, 65, 0);
+        q.push(1, 66, 0);
+        assert_eq!(q.keys.len(), 30);
+    }
+
+    #[test]
+    fn a_focus_loss_on_a_full_queue_sends_every_release() {
+        let mut q = Queues::default();
+        q.push(1, 16, 0);
+        q.push(1, 18, 0);
+        for _ in 0..27 {
+            q.push(3, 61, 0);
+        }
+        q.release_keys();
+        assert_eq!(q.keys.len(), 31);
+        assert!(q.down.is_empty());
+        let tail: Vec<_> = q.keys.iter().skip(29).map(|e| (e.kind, e.a)).collect();
+        assert_eq!(tail, vec![(2, 16), (2, 18)]);
     }
 
     fn ka(v: Vec<FInput>) -> Vec<(i32, i32)> {
