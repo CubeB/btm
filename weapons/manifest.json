@@ -1,0 +1,114 @@
+{
+  "name": "weapons",
+  "interface": "weapons",
+  "majors": {
+    "weapons": 4,
+    "features": 5,
+    "los_radar": 5,
+    "map": 9,
+    "mission": 2,
+    "network": 2,
+    "scripts": 4,
+    "files": 3,
+    "targeting": 4,
+    "economy": 5,
+    "services": 4
+  },
+  "layout": 1,
+  "fuel_budget": 3976070,
+  "size_budget": 182000,
+  "exports": [
+    "Apply",
+    "UpdateProjectiles",
+    "UpdateExplosions",
+    "UpdateUnitWeapons",
+    "FindWeaponByName",
+    "GetWeaponRange",
+    "WeaponCanReachUnit",
+    "FindTargetableProjectile",
+    "WeaponCanReachPos",
+    "AllocWeaponArray",
+    "LoadWeaponTypes",
+    "InitExplosions"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "UpdateProjectiles": [[], "void"],
+    "UpdateExplosions": [[], "void"],
+    "UpdateUnitWeapons": [["block"], "void"],
+    "FindWeaponByName": [["linear"], "block"],
+    "GetWeaponRange": [["block", "int"], "int"],
+    "WeaponCanReachUnit": [["block", "block", "int"], "int"],
+    "FindTargetableProjectile": [["block", "int"], "block"],
+    "WeaponCanReachPos": [["block", "linear", "linear", "int"], "int"],
+    "AllocWeaponArray": [[], "void"],
+    "LoadWeaponTypes": [[], "void"],
+    "InitExplosions": [[], "void"]
+  },
+  "imports": {
+    "features": {"GetFootprintCentre": [["linear", "block", "linear"], "void"]},
+    "los_radar": {
+      "GetMapCell": [["int", "int"], "block"],
+      "GetMapCellAtPosition": [["linear"], "block"],
+      "SoundHeardMask": [["linear"], "int"]
+    },
+    "map": {"GetCellMeanHeight": [["linear"], "int"], "GetGroundHeight": [["linear"], "int"]},
+    "mission": {"GetMissionParams": [["linear"], "void"]},
+    "network": {
+      "SendUnitDamage": [["block", "block", "int", "int", "int"], "void"],
+      "SendWeaponFire": [["block", "block", "block", "linear", "linear"], "void"],
+      "SendWeaponFireAt": [["int", "linear", "linear"], "void"],
+      "SendProjectileDetonated": [["block", "block"], "void"],
+      "SendScriptCallByName": [["block", "linear", "int", "int", "int", "int", "int"], "int"]
+    },
+    "scripts": {
+      "QueryScript": [["block", "linear", "linear", "linear", "linear", "linear"], "int"],
+      "GetPieceOffset": [["block", "int", "linear"], "void"],
+      "GetPiecePosition": [["block", "int", "linear"], "void"],
+      "GetAimFromPosition": [["linear", "linear", "int"], "void"]
+    },
+    "files": {
+      "LengthByName": [["linear"], "int"],
+      "ReadAt": [["linear", "linear", "int", "int"], "linear"],
+      "FindFirst": [["linear", "linear", "int", "int"], "int"],
+      "FindNext": [["int", "linear"], "int"],
+      "FindClose": [["int"], "int"]
+    },
+    "targeting": {
+      "GetWeaponTargetUnit": [["block", "int"], "block"],
+      "GetWeaponTargetPos": [["block", "linear", "int"], "int"]
+    },
+    "economy": {"Spend": [["linear"], "int"]},
+    "services": {
+      "GameRand": [["int"], "int"],
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimAllocTagged": [["linear", "int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "LoadAlloc": [["int"], "linear"],
+      "BuildDataPath": [["linear", "linear", "linear", "linear"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "GetGafFrame": [["linear", "int"], "linear"],
+      "InitGafSequence": [["linear", "linear", "int"], "void"],
+      "StepGafSequence": [["linear"], "int"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "FEATURES_DAMAGE": 16,
+    "TARGETING_CLEAR": 12,
+    "WEAPONS_EFFECT_ATTACKED": 16,
+    "WEAPONS_EFFECT_HIT": 16,
+    "WEAPONS_EFFECT_MARK_DAMAGED": 8,
+    "WEAPONS_EFFECT_DAMAGE_RECORD": 16,
+    "WEAPONS_EFFECT_HEALTH": 16,
+    "WEAPONS_EFFECT_PARALYZE": 12,
+    "WEAPONS_EFFECT_START_SCRIPT": 44,
+    "WEAPONS_EFFECT_DETACH_PIECE": 16,
+    "WEAPONS_EFFECT_SHOT_FIRED": 8,
+    "WEAPONS_EFFECT_BUSY": 12,
+    "WEAPONS_EFFECT_COMMAND_SHOT_FIRED": 8,
+    "WEAPONS_EFFECT_OUT_OF_REACH": 8
+  }
+}

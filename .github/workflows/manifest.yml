@@ -1,0 +1,24 @@
+name: manifest
+
+on:
+  pull_request:
+    paths:
+      - "**/manifest.json"
+      - "tools/manifest*.py"
+      - "core/src/play/routes_gen.rs"
+      - ".github/workflows/manifest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check that the combined manifest is up to date
+        run: python3 -I tools/manifest.py check
+      - name: Test the tool
+        run: python3 tools/manifest_test.py

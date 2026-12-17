@@ -14,3 +14,4 @@ P=$(wasm-tools print module.wasm)
 for need in '(import "mission" "GetNameSlot"' '(import "env" "__indirect_function_table"'; do
   printf '%s\n' "$P" | grep -qF "$need" || { echo "build: $need was dropped" >&2; exit 1; }
 done
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

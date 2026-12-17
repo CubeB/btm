@@ -1,0 +1,50 @@
+{
+  "name": "wind_meteors",
+  "interface": "wind_meteors",
+  "majors": {"wind_meteors": 3, "weapons": 4, "services": 4},
+  "layout": 1,
+  "fuel_budget": 920,
+  "size_budget": 27000,
+  "exports": [
+    "UpdateWind",
+    "UpdateMeteors",
+    "Apply",
+    "InitMeteors",
+    "EmptyShutdownPreCleanup",
+    "LoadMeteorDefaults",
+    "SaveMeteors",
+    "LoadMeteors"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "UpdateWind": [["int"], "void"],
+    "UpdateMeteors": [[], "void"],
+    "Apply": [["linear", "int"], "void"],
+    "InitMeteors": [[], "void"],
+    "EmptyShutdownPreCleanup": [[], "void"],
+    "LoadMeteorDefaults": [["linear"], "void"],
+    "SaveMeteors": [["handle"], "void"],
+    "LoadMeteors": [["handle"], "void"]
+  },
+  "imports": {
+    "weapons": {"FindWeaponByName": [["linear"], "block"]},
+    "services": {
+      "GameRand": [["int"], "int"],
+      "RandomInt": [["int"], "int"],
+      "FatalError": [["linear"], "void"],
+      "BuildDataPath": [["linear", "linear", "linear", "linear"], "linear"],
+      "TdfFile_Construct": [["linear"], "void"],
+      "TdfFile_Destruct": [["linear"], "void"],
+      "TdfFile_LoadFile": [["linear", "linear"], "int"],
+      "TdfFile_SelectRecord": [["linear", "linear"], "int"],
+      "TdfRecord_GetFieldInt": [["handle", "linear", "int"], "int"],
+      "TdfRecord_GetFieldDouble": [["handle", "linear", "f64"], "f64"],
+      "TdfRecord_GetFieldString": [["handle", "linear", "linear", "int", "linear"], "int"],
+      "HapiBank_OpenAccount": [["handle", "linear"], "int"],
+      "HapiBank_SetIntegerItem": [["handle", "linear", "int"], "int"],
+      "HapiBank_GetIntegerItem": [["handle", "linear", "int"], "int"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {"WIND_METEORS_EFFECT_SPAWN": 36}
+}

@@ -7,3 +7,4 @@ cargo rustc --release --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.
 T=$(mktemp -d)
 cp target/wasm32-unknown-unknown/release/wind_meteors.wasm "$T/raw.wasm"
 python3 -I fuel.py "$T/raw.wasm" module.wasm
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

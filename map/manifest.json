@@ -1,0 +1,54 @@
+{
+  "name": "map",
+  "interface": "map",
+  "majors": {"map": 9, "los_radar": 5, "features": 5, "services": 4},
+  "layout": 1,
+  "fuel_budget": 2147483647,
+  "size_budget": 44000,
+  "exports": [
+    "Apply",
+    "UnitsInRange",
+    "GetCellMeanHeight",
+    "CanBuildAt",
+    "CanPlaceUnitFootprint",
+    "BuildAllPassMaps",
+    "SnapWorldPosToFootprint",
+    "CanPlaceFootprintAt",
+    "IsPadSlotFree",
+    "PickRandomReclaimableResourcesInRadius",
+    "GetGroundHeight",
+    "PassMapGet",
+    "PassMapInBounds",
+    "RefreshMovedUnits",
+    "RefreshUnitIfStale"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "UnitsInRange": [["linear", "int", "int", "linear", "int"], "int"],
+    "GetCellMeanHeight": [["linear"], "int"],
+    "CanBuildAt": [["block", "linear", "int", "block"], "int"],
+    "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"],
+    "BuildAllPassMaps": [["linear", "int"], "void"],
+    "SnapWorldPosToFootprint": [["block", "linear"], "void"],
+    "CanPlaceFootprintAt": [["block", "linear"], "int"],
+    "IsPadSlotFree": [["block", "int"], "int"],
+    "PickRandomReclaimableResourcesInRadius": [["linear", "int", "linear", "linear", "linear", "linear"], "int"],
+    "GetGroundHeight": [["linear"], "int"],
+    "PassMapGet": [["int", "int", "int"], "int"],
+    "PassMapInBounds": [["int", "int", "int"], "int"],
+    "RefreshMovedUnits": [["int", "block"], "void"],
+    "RefreshUnitIfStale": [["int", "block"], "void"]
+  },
+  "imports": {
+    "los_radar": {"GetMapCell": [["int", "int"], "block"], "GetMapCellAtPosition": [["linear"], "block"]},
+    "features": {"GetCellFeature": [["block"], "int"]},
+    "services": {
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {"LOS_RADAR_CELL_HEIGHTS": 20, "MAP_EFFECT_CELLS_CHANGED": 32}
+}

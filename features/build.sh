@@ -8,3 +8,4 @@ RAW=target/raw.wasm
 cp target/wasm32-unknown-unknown/release/features.wasm "$RAW"
 python3 -I /data/tools/wasm_fuel.py "$RAW" -o module.wasm
 rm -f "$RAW"
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

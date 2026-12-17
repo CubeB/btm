@@ -5,6 +5,7 @@ on:
     paths:
       - "presentation/**"
       - "tools/meter.py"
+      - "tools/manifest.py"
       - ".github/workflows/presentation.yml"
 
 permissions:

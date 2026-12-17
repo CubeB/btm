@@ -1,0 +1,38 @@
+{
+  "name": "mission",
+  "interface": "mission",
+  "majors": {"mission": 2},
+  "layout": 1,
+  "fuel_budget": 55620,
+  "size_budget": 7000,
+  "exports": [
+    "GetGameType",
+    "GetNameSlot",
+    "GetMissionIndex",
+    "GetMissionName",
+    "GetStartPosition",
+    "CountStartPositions",
+    "HasMissionName",
+    "GetMissionParams",
+    "CountMissionUnits",
+    "GetMissionUnit",
+    "CountMissionFeatures",
+    "GetMissionFeature"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "GetGameType": [[], "int"],
+    "GetNameSlot": [["int"], "linear"],
+    "GetMissionIndex": [[], "int"],
+    "GetMissionName": [[], "linear"],
+    "GetStartPosition": [["linear", "int"], "int"],
+    "CountStartPositions": [[], "int"],
+    "HasMissionName": [[], "int"],
+    "GetMissionParams": [["linear"], "void"],
+    "CountMissionUnits": [[], "int"],
+    "GetMissionUnit": [["int", "linear"], "int"],
+    "CountMissionFeatures": [[], "int"],
+    "GetMissionFeature": [["int", "linear"], "int"]
+  },
+  "imports": {}
+}

@@ -10,6 +10,8 @@ use wasmi::{AsContextMut, Val};
 
 macro_rules! engine_slots {
     ($( ($module:ident, $name:literal, $f:ident) ),* $(,)?) => {
+        #[cfg(test)]
+        pub const NATIVE: &[(Module, &str)] = &[$( (Module::$module, $name) ),*];
         pub fn native(m: Module, name: &str) -> Option<Native> {
             match (m, name) {
                 $( (Module::$module, $name) => Some(|c, a, r| $f(c, a, r)), )*

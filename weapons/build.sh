@@ -10,3 +10,4 @@ cp target/wasm32-unknown-unknown/release/weapons.wasm "$T/raw.wasm"
 python3 -I "${WASM_FUEL:-/data/tools/wasm_fuel.py}" "$T/raw.wasm" -o module.wasm
 wasm-tools strip -a module.wasm -o module.wasm
 rm -rf "$T"
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

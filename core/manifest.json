@@ -1,0 +1,562 @@
+{
+  "layout": 1,
+  "tools": {"clang": "22.1.8", "wasm-tools": "1.262.0"},
+  "build_flags": ["-mno-nontrapping-fptoint"],
+  "fuel": {
+    "rule": "The counter drops by 1 at each function entry and at the top of each loop body (once per call and once per iteration). When it goes below zero the module traps (unreachable).",
+    "version": 1
+  },
+  "block_base": 1048576,
+  "block_size": 33554432,
+  "block_max": 268435456,
+  "scratch": [720896, 327680],
+  "load_data": [269484032, 67108864],
+  "view": [336592896, 17432576],
+  "presentation_memory": [354025472, 67108864],
+  "memory_pages": 6426,
+  "table_size": 560,
+  "stack_size": 4096,
+  "window": 32768,
+  "table_slots": 32,
+  "majors": {
+    "files": 3,
+    "host": 3,
+    "network": 2,
+    "quirks": 1,
+    "rand_stream": 1,
+    "ref": 3,
+    "services": 4,
+    "sim_events": 1,
+    "state_writer": 1,
+    "view": 3,
+    "econworld": 5,
+    "pathworld": 4,
+    "display": 1,
+    "sound": 1,
+    "interface": 1,
+    "commands": 1
+  },
+  "signatures": {
+    "ai": {"LoadProfiles": [[], "void"]},
+    "commands": {"Send": [["linear", "int"], "void"]},
+    "display": {
+      "FrameBegin": [["int", "int", "int"], "void"],
+      "FrameEnd": [[], "void"],
+      "Palette": [["linear"], "void"],
+      "TargetCreate": [["linear", "int", "int"], "void"],
+      "TargetFree": [["linear"], "void"],
+      "Target": [["linear"], "void"],
+      "Clip": [["int", "int", "int", "int"], "void"],
+      "Picture": [["linear", "int", "int", "int", "int", "int", "linear"], "void"],
+      "Cursor": [["linear", "int", "int"], "void"],
+      "Sprite": [["linear", "int", "int"], "void"],
+      "SpriteOpaque": [["linear", "int", "int"], "void"],
+      "SpriteBlend": [["linear", "int", "int"], "void"],
+      "SpriteGray": [["linear", "int", "int"], "void"],
+      "SpriteShadow": [["linear", "int", "int"], "void"],
+      "SpriteLit": [["linear", "int", "int", "int"], "void"],
+      "SpriteErase": [["linear", "int", "int", "int"], "void"],
+      "Lens": [["linear", "int", "int"], "void"],
+      "Quad": [["linear", "linear", "linear"], "void"],
+      "Blit": [["linear", "int", "int"], "void"],
+      "Copy": [["linear", "int", "int", "int", "int", "int", "int"], "void"],
+      "Clear": [["int"], "void"],
+      "Fill": [["int", "int", "int", "int", "int"], "void"],
+      "Fade": [["int", "int", "int", "int", "int"], "void"],
+      "Gray": [["int", "int", "int", "int"], "void"],
+      "Dither": [["int", "int", "int", "int", "int"], "void"],
+      "Outline": [["int", "int", "int", "int", "int"], "void"],
+      "OutlineLit": [["int", "int", "int", "int", "int"], "void"],
+      "Line": [["int", "int", "int", "int", "int"], "void"],
+      "Pixel": [["int", "int", "int"], "void"],
+      "Circle": [["int", "int", "int", "int"], "void"],
+      "CircleDashed": [["int", "int", "int", "int", "int", "int"], "void"],
+      "Polygon": [["int", "linear", "int"], "void"],
+      "Text": [["linear", "int", "int", "int", "int", "int", "linear"], "void"],
+      "Pixels": [["int", "int", "linear"], "void"],
+      "Terrain": [["linear", "int", "int", "int", "int", "int", "int"], "void"],
+      "Model": [["linear"], "void"],
+      "Cargo": [["linear"], "void"],
+      "Projectile": [["linear", "int", "int", "int", "int", "int", "int", "int"], "void"],
+      "Debris": [["linear", "int", "int", "int", "int", "int", "int", "int"], "void"],
+      "Shard": [["linear", "int", "int", "int", "int", "int", "int", "int", "linear"], "void"],
+      "PictureFromTarget": [["linear", "linear", "int", "int", "int", "int"], "void"]
+    },
+    "econworld": {
+      "Tick": [[], "int"],
+      "Difficulty": [[], "int"],
+      "SharingEnabled": [[], "int"],
+      "Wind": [[], "f32"],
+      "Tide": [[], "f32"],
+      "PlayerInfo": [["int", "linear"], "void"],
+      "Allied": [["int", "int"], "int"],
+      "FirstUnit": [["int"], "int"],
+      "LastUnit": [["int"], "int"],
+      "NextUnit": [["int"], "int"],
+      "UnitSlot": [["int"], "int"],
+      "UnitInfo": [["int", "linear"], "int"],
+      "TypeInfo": [["int", "linear"], "void"],
+      "CellMetal": [["int", "int"], "int"],
+      "Emit": [["linear", "int"], "void"]
+    },
+    "files": {
+      "OpenRead": [["linear"], "handle"],
+      "Close": [["handle"], "int"],
+      "Seek": [["handle", "int"], "int"],
+      "Tell": [["handle"], "int"],
+      "Read": [["handle", "linear", "int"], "int"],
+      "Length": [["handle"], "int"],
+      "LengthByName": [["linear"], "int"],
+      "ReadAt": [["linear", "linear", "int", "int"], "linear"],
+      "MatchWildcard": [["linear", "linear"], "int"],
+      "FindFirst": [["linear", "linear", "int", "int"], "int"],
+      "FindNext": [["int", "linear"], "int"],
+      "FindClose": [["int"], "int"],
+      "CountDirectoryEntries": [["linear", "int"], "int"]
+    },
+    "interface": {
+      "Scroll": [["int", "int", "int"], "void"],
+      "View": [["int", "int"], "void"],
+      "Select": [["int", "linear"], "void"],
+      "Group": [["int", "int", "linear"], "void"],
+      "Groupsel": [["int", "int", "linear"], "void"],
+      "Pause": [["int"], "void"],
+      "Console": [["linear"], "void"],
+      "StartMatch": [["linear"], "int"],
+      "Speed": [["int"], "void"],
+      "RestoreSpeed": [["int"], "void"]
+    },
+    "map": {"AllocateBuckets": [[], "void"]},
+    "network": {
+      "SendShareMapInfo": [["int", "int"], "void"],
+      "SendFeatureHit": [["block", "int", "int"], "void"],
+      "SendFeatureKilled": [["int", "int"], "void"],
+      "SendFeatureBurning": [["int", "int"], "void"],
+      "SendFeatureReclaimed": [["block", "int", "int"], "void"],
+      "SendUnitDamage": [["block", "block", "int", "int", "int"], "void"],
+      "SendWeaponFire": [["block", "block", "block", "linear", "linear"], "void"],
+      "SendWeaponFireAt": [["int", "linear", "linear"], "void"],
+      "SendProjectileDetonated": [["block", "block"], "void"],
+      "SendScriptCallByName": [["block", "linear", "int", "int", "int", "int", "int"], "int"],
+      "BroadcastPlayerInfo": [[], "void"],
+      "SendScriptCall": [["block", "int", "int", "int", "int", "int", "int"], "int"],
+      "SendNewUnit": [["block"], "void"],
+      "SendBuilderLink": [["block", "block"], "void"],
+      "SendUnitKilled": [["block", "int", "int", "int"], "void"],
+      "SendAttach": [["block", "block", "int", "int"], "void"],
+      "SendOwnershipTransfer": [["block", "block"], "void"],
+      "SendActivateFlags": [["block"], "void"],
+      "SendShareMetal": [["int", "int", "f32"], "void"],
+      "SendShareEnergy": [["int", "int", "f32"], "void"],
+      "BroadcastPlayerEconomy": [["block"], "void"],
+      "SendUnitStates": [["block"], "void"]
+    },
+    "pathworld": {
+      "Tick": [[], "int"],
+      "SearchStepLimit": [[], "int"],
+      "PlayerCount": [[], "int"],
+      "IsPlaying": [["int"], "int"],
+      "UnitsPerPlayer": [[], "int"],
+      "FirstUnit": [["int"], "int"],
+      "LastUnit": [["int"], "int"],
+      "NextUnit": [["int"], "int"],
+      "UnitState": [["int", "linear"], "int"],
+      "MoveClass": [["int"], "int"],
+      "InBounds": [["int", "int", "int"], "int"],
+      "Pass": [["int", "int", "int"], "int"],
+      "SeenSize": [["linear", "linear"], "void"],
+      "Seen": [["int", "int", "int"], "int"],
+      "LineOfSight": [["int", "int", "int", "int", "int"], "int"],
+      "TerrainPass": [["int", "int", "int"], "int"],
+      "BeginSearch": [["int"], "void"],
+      "EndSearch": [["int"], "void"]
+    },
+    "services": {
+      "GameRand": [["int"], "int"],
+      "RandomInt": [["int"], "int"],
+      "FatalError": [["linear"], "void"],
+      "BuildDataPath": [["linear", "linear", "linear", "linear"], "linear"],
+      "TdfFile_Construct": [["linear"], "void"],
+      "TdfFile_Destruct": [["linear"], "void"],
+      "TdfFile_LoadFile": [["linear", "linear"], "int"],
+      "TdfFile_SelectRecord": [["linear", "linear"], "int"],
+      "TdfRecord_GetFieldInt": [["handle", "linear", "int"], "int"],
+      "TdfRecord_GetFieldDouble": [["handle", "linear", "f64"], "f64"],
+      "TdfRecord_GetFieldString": [["handle", "linear", "linear", "int", "linear"], "int"],
+      "HapiBank_OpenAccount": [["handle", "linear"], "int"],
+      "HapiBank_SetIntegerItem": [["handle", "linear", "int"], "int"],
+      "HapiBank_GetIntegerItem": [["handle", "linear", "int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimAllocTagged": [["linear", "int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "SimRealloc": [["linear", "int"], "linear"],
+      "LoadAlloc": [["int"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "SimCaptureAlloc": [["int", "linear"], "linear"],
+      "GetGafFrame": [["linear", "int"], "linear"],
+      "InitGafSequence": [["linear", "linear", "int"], "void"],
+      "StepGafSequence": [["linear"], "int"],
+      "GetGafSequenceFrame": [["linear"], "linear"],
+      "GetCobChecksum": [["linear"], "int"],
+      "GetSlotDpid": [["int"], "int"],
+      "FindSlotByDpid": [["int"], "int"],
+      "SchedPassDeliver": [["int"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    },
+    "sound": {
+      "Play": [["linear", "int", "int", "int", "int", "int"], "void"],
+      "Loop": [["linear", "int", "int", "int", "int", "int"], "void"],
+      "PlayFile": [["linear", "int"], "void"],
+      "Wav": [["linear"], "void"],
+      "WavLoop": [["linear"], "void"],
+      "WavFile": [["linear"], "void"],
+      "StopAll": [[], "void"],
+      "StopStream": [[], "void"]
+    }
+  },
+  "calls": {
+    "wind_meteors": {
+      "major": 3,
+      "slots": {
+        "UpdateWind": [["int"], "void"],
+        "UpdateMeteors": [[], "void"],
+        "Apply": [["linear", "int"], "void"],
+        "InitMeteors": [[], "void"],
+        "LoadMeteorDefaults": [["linear"], "void"]
+      }
+    },
+    "economy": {
+      "major": 5,
+      "slots": {
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "linear", "block", "int"], "void"],
+        "Apply": [["linear", "int"], "int"],
+        "UpdateResourceSharing": [["int"], "void"]
+      }
+    },
+    "features": {
+      "major": 5,
+      "slots": {
+        "UpdateFeatures": [[], "void"],
+        "LoadFeatureFileList": [[], "void"],
+        "FreeFeatureFileList": [[], "void"],
+        "NopAfterFeatureEnum": [[], "void"],
+        "ResolveFeatureLinks": [[], "void"],
+        "GetCellFeature": [["block"], "int"],
+        "Apply": [["linear", "int"], "int"]
+      }
+    },
+    "ai": {
+      "major": 6,
+      "slots": {"Apply": [["linear", "int"], "int"], "RebuildFeatureCells": [["int"], "void"]}
+    },
+    "pathfinding": {
+      "major": 4,
+      "slots": {
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"],
+        "CellsChanged": [["int", "int", "int", "int", "int", "int"], "void"]
+      }
+    },
+    "weapons": {
+      "major": 4,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdateProjectiles": [[], "void"],
+        "UpdateExplosions": [[], "void"],
+        "AllocWeaponArray": [[], "void"],
+        "LoadWeaponTypes": [[], "void"],
+        "InitExplosions": [[], "void"]
+      }
+    },
+    "targeting": {"major": 4, "slots": {"Apply": [["linear", "int"], "int"]}},
+    "los_radar": {
+      "major": 5,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "ExpireEyeballs": [[], "void"],
+        "LoadTntMap": [[], "void"],
+        "InitRadar": [[], "void"],
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"]
+      }
+    },
+    "orders": {
+      "major": 6,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "GetOrderType": [["int", "block", "block", "linear"], "int"],
+        "MissionTypeFromName": [["linear"], "int"],
+        "RegisterAllOrderTypes": [[], "void"],
+        "ExpandGroupCommand": [["linear", "int"], "int"]
+      }
+    },
+    "units": {
+      "major": 7,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdateAllUnits": [[], "void"],
+        "AllocateUnitMemory": [[], "void"],
+        "LoadUnitTypes": [[], "void"],
+        "LoadDownloadMenus": [[], "void"],
+        "InitUnitCategories": [[], "void"],
+        "KillUnit": [["block", "int"], "void"],
+        "CreateUnit": [["int", "int", "linear", "int", "int", "int"], "block"],
+        "FindUnitTypeId": [["linear"], "int"],
+        "GetMovementLimits": [["linear", "int"], "int"]
+      }
+    },
+    "players": {
+      "major": 5,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdatePlayers": [[], "void"],
+        "InitPlayers": [[], "void"],
+        "DeactivateConditions": [["block"], "void"],
+        "UpdatePlayersOnStream": [["int"], "void"],
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"]
+      }
+    },
+    "map": {
+      "major": 9,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "CanBuildAt": [["block", "linear", "int", "block"], "int"],
+        "BuildAllPassMaps": [["linear", "int"], "void"],
+        "SnapWorldPosToFootprint": [["block", "linear"], "void"],
+        "GetGroundHeight": [["linear"], "int"],
+        "RefreshMovedUnits": [["int", "block"], "void"],
+        "RefreshUnitIfStale": [["int", "block"], "void"]
+      }
+    },
+    "scripts": {
+      "major": 4,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "GetSweetSpot": [["linear", "linear"], "void"],
+        "UpdateObjectState": [["linear"], "void"]
+      }
+    },
+    "movement": {"major": 5, "slots": {"Apply": [["linear", "int"], "int"]}},
+    "mission": {
+      "major": 2,
+      "slots": {
+        "GetGameType": [[], "int"],
+        "GetNameSlot": [["int"], "linear"],
+        "GetStartPosition": [["linear", "int"], "int"],
+        "CountMissionUnits": [[], "int"],
+        "GetMissionUnit": [["int", "linear"], "int"]
+      }
+    },
+    "presentation": {"major": 1, "slots": {"Load": [["linear"], "int"], "Frame": [["linear"], "int"]}}
+  },
+  "adapters": [],
+  "modules": [
+    {"name": "wind_meteors", "data_base": 196608, "table_base": 48},
+    {
+      "name": "economy",
+      "data_base": 229376,
+      "table_base": 80,
+      "blocked": true,
+      "engine": {"WriteState": "a dump query, called from the harness only"}
+    },
+    {
+      "name": "features",
+      "data_base": 262144,
+      "table_base": 112,
+      "blocked": true,
+      "engine": {
+        "FreeFeaturePool": "engine free: releases the pool of feature animations at the end of a match, which the engine keeps",
+        "SaveFeatures": "a query of a saved game, outside the tick",
+        "LoadFeatures": "saved game: reads the features of a saved game, outside the tick and the match load"
+      }
+    },
+    {
+      "name": "ai",
+      "data_base": 294912,
+      "table_base": 144,
+      "engine": {
+        "DumpPlayerAI": "a dump query: writes its report to a file, which no import gives a module",
+        "ResetAIPlayers": "reload: resets the computer players' unit tables as AI_RELOAD_PROFILES does (docs/module-abi.md 18.6), outside the load",
+        "ParseDownloadableAiWeightScripts": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
+        "ReparseAiWeightScriptsIfLimitNotSticky": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
+        "WriteState": "a dump query, called from the harness only",
+        "LoadProfiles": "reload: runs after AI_RELOAD_PROFILES (docs/module-abi.md 18.6); players.InitPlayers (step 25) calls it too, as its own import"
+      }
+    },
+    {
+      "name": "pathfinding",
+      "data_base": 327680,
+      "table_base": 176,
+      "blocked": true,
+      "engine": {
+        "WriteState": "a dump query, called from the harness only",
+        "SetSearchScale": "optional, null for an implementation without it; called by a console command",
+        "DebugCell": "optional, null for an implementation without it; called by the debug overlay"
+      }
+    },
+    {
+      "name": "weapons",
+      "data_base": 360448,
+      "table_base": 208,
+      "blocked": true,
+      "engine": {
+        "FreeWeaponArray": "engine free: frees the table of projectiles at the end of a match, which the engine keeps",
+        "FreeWeaponTypes": "engine free: frees the weapon definitions at the end of a match, which the engine keeps",
+        "FreeExplosions": "engine free: frees the explosion tables at the end of a match, which the engine keeps",
+        "LoadState": "saved game: sets a weapon slot to the state a saved game keeps, outside the tick and the match load",
+        "WriteState": "a dump query, called from the harness only",
+        "SaveState": "a query of a saved game, outside the tick"
+      }
+    },
+    {"name": "targeting", "data_base": 393216, "table_base": 240, "blocked": true},
+    {
+      "name": "los_radar",
+      "data_base": 425984,
+      "table_base": 272,
+      "blocked": true,
+      "engine": {
+        "FreeRadar": "engine free: releases the radar picture surfaces at the end of a match, which the engine keeps",
+        "FreeMapResources": "engine free: releases the map's line of sight, sorting and icon data at the end of a match, which the engine keeps",
+        "SightCache": "a query of a saved game, outside the tick",
+        "WriteState": "a dump query, called from the harness only",
+        "LoadMappingData": "saved game: reads the visibility layer of a saved game from a bank",
+        "SaveMappingData": "saved game: writes the visibility layer of a saved game to a bank"
+      }
+    },
+    {
+      "name": "orders",
+      "data_base": 458752,
+      "table_base": 304,
+      "blocked": true,
+      "engine": {
+        "ClearOrderTypeTable": "engine free: empties the order type table when the game shuts down, which the engine keeps",
+        "LoadOrders": "save class: reads the banks of a saved game",
+        "SaveOrders": "save class: writes the banks of a saved game",
+        "WriteState": "a dump query, called from the harness only"
+      }
+    },
+    {
+      "name": "units",
+      "data_base": 491520,
+      "table_base": 336,
+      "blocked": true,
+      "engine": {
+        "UnitTypeSetAddTypeOrCategory": "engine load: a name lookup that ai.LoadProfiles and the console call, and no step of docs/schedule.md is its own",
+        "FreeUnitMemory": "engine free: frees the unit table at the end of a match, which the engine keeps",
+        "FreeUnitInfo": "engine free: frees the unit type information at the end of a match, which the engine keeps",
+        "RefreshUnitInfo": "reload: reads the unit type information again from the unit files, between menu frames",
+        "FreeUnitTypes": "engine free: frees every unit type at the end of a match, which the engine keeps",
+        "FreeDownloadMenus": "engine free: frees the build menus at the end of a match, which the engine keeps",
+        "FreeMovementClasses": "engine free: frees the movement classes at the end of a match, which the engine keeps",
+        "FreeUnitCategories": "engine free: frees the table of unit categories at the end of a match, which the engine keeps",
+        "KillAllUnits": "engine free: kills every unit (the UNITS_KILL_ALL event), which the engine keeps",
+        "KillUnitsOfType": "reload: kills the units of a type inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
+        "ReloadUnitType": "reload: loads a unit type again from its file inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
+        "LoadUnits": "saved game: reads the units of a saved game from a bank",
+        "SaveUnits": "a query of a saved game, outside the tick",
+        "LoadUnit": "saved game: reads one unit of a saved game from a bank",
+        "FindMissionUnit": "only units itself calls it, through the seam, while it places the units of a mission at the mission's load, which no recording holds",
+        "WriteState": "a dump query, called from the harness only"
+      }
+    },
+    {
+      "name": "players",
+      "data_base": 524288,
+      "table_base": 368,
+      "blocked": true,
+      "engine": {
+        "LoadDefaultAIScript": "engine load: no step of docs/schedule.md calls it: it runs ai.LoadProfiles, which step 25 reaches through players.InitPlayers",
+        "FreePlayers": "engine free: frees the player slots at the end of a match, which the engine keeps",
+        "InitPlayerResources": "engine load: the engine's match setup gives each player the starting metal and energy of its game type (the mission's under game type 1, once; the options' under game type 2, twice; the host slot's under game type 3, once) after the steps of docs/schedule.md",
+        "LoadPlayerControllers": "saved game: reads which player is a human and which a computer from a saved game",
+        "LoadPlayers": "saved game: reads the players of a saved game from a bank",
+        "SavePlayers": "saved game: writes the players of a saved game to a bank",
+        "RebuildAIFeatureCells": "engine load: the engine's match setup rebuilds the computer players' feature cells after the steps of docs/schedule.md",
+        "SetupPlayerSlot": "engine load: the menus and the main loop fill the player slots before the steps of docs/schedule.md",
+        "UpdateBlink": "presentation: steps the blink of the player markers, called by the in-game dialogs",
+        "LoadConditions": "saved game: reads the conditions state of a saved game from a bank",
+        "SaveConditions": "saved game: writes the conditions state of a saved game to a bank",
+        "RegisterConditions": "engine load: the mission loader reads the conditions of a mission file, before the steps of docs/schedule.md",
+        "FreeConditions": "engine free: frees the condition objects, which the engine keeps",
+        "DeleteConditions": "engine free: frees the condition objects and the conditions object, which the engine keeps",
+        "NewConditions": "engine load: the mission loader builds the conditions object, before the steps of docs/schedule.md",
+        "WriteState": "a dump query, called from the harness only"
+      }
+    },
+    {
+      "name": "map",
+      "data_base": 557056,
+      "table_base": 400,
+      "blocked": true,
+      "engine": {
+        "FreePassMaps": "engine free: frees the pass maps when the map is unloaded",
+        "LoadMetalPlotmap": "save class: reads the metal plot map of a saved game into a width x height buffer of the engine",
+        "LoadPlayerFeaturesPlotmap": "save class: reads a player's feature plot map of a saved game into a buffer of the engine",
+        "SaveMetalPlotmap": "save class: writes the metal plot map of a saved game from a width x height buffer of the engine",
+        "SavePlayerFeaturesPlotmap": "save class: writes a player's feature plot map of a saved game from a buffer of the engine",
+        "AllocateBuckets": "engine load: allocates the spatial buckets when the map is loaded",
+        "FreeBuckets": "engine free: frees the spatial buckets when the map is unloaded",
+        "WriteState": "a dump query, called from the harness only",
+        "PathLockStamp": "a query of a saved game, outside the tick"
+      }
+    },
+    {
+      "name": "scripts",
+      "data_base": 589824,
+      "table_base": 432,
+      "blocked": true,
+      "engine": {
+        "SaveScriptState": "save class: a saved game",
+        "LoadScriptState": "save class: a saved game",
+        "WriteState": "a query for the trace dump, outside the tick"
+      }
+    },
+    {
+      "name": "movement",
+      "data_base": 622592,
+      "table_base": 464,
+      "blocked": true,
+      "engine": {
+        "GetMotionState": "a query of a saved game, outside the tick",
+        "ReadNetState": "network class: reads a bit stream of a network game",
+        "WriteNetState": "network class: writes a bit stream of a network game",
+        "LoadTarget": "save class: reads the banks of a saved game",
+        "SaveTarget": "save class: writes the banks of a saved game",
+        "WriteState": "a dump query, called from the harness only"
+      }
+    },
+    {
+      "name": "mission",
+      "data_base": 655360,
+      "table_base": 496,
+      "blocked": true,
+      "engine": {
+        "SetMissionType": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "FreeOtaEnumCacheAndMission": "engine free: frees the cache of map names and the mission, which the engine keeps",
+        "AdvanceMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "GetCampaignName": "a query no match makes: it serves the menus and the map list",
+        "LoadCampaign": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "LoadMissionByName": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "MissionExists": "a campaign query no match makes: it reads the campaign file",
+        "RefreshMapList": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "SelectMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "ComputeMapChecksum": "a query no match makes: it serves the menus and the map list",
+        "GetTerrainLength": "a query no match makes: it serves the menus and the map list",
+        "CountMissions": "a query no match makes: it serves the menus and the map list",
+        "GetCampaignMissionName": "a query no match makes: it serves the menus and the map list",
+        "GetBriefing": "a query no match makes: it serves the menus and the map list",
+        "GetDescription": "a query no match makes: it serves the menus and the map list",
+        "GetPlanet": "a query no match makes: it serves the menus and the map list",
+        "GetTerrainSizeTier": "a query no match makes: it serves the menus and the map list",
+        "GetTranslatedName": "a query no match makes: it serves the menus and the map list",
+        "SelectSchema": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "SetMissionUnitPosition": "engine load: the engine places the start units after the steps of docs/schedule.md",
+        "GetMemory": "a query no match makes: it serves the menus and the map list",
+        "GetNumPlayers": "a query no match makes: it serves the menus and the map list"
+      }
+    },
+    {"name": "presentation", "data_base": 688128, "table_base": 528, "blocked": true}
+  ]
+}
