@@ -1148,8 +1148,7 @@ Built and checked on this machine, with every socket on loopback or on this mach
 
 1. ~~The reply code and the punch (5.4, steps 4 and 5)~~: built, 9.11. The STUN keepalive of the lobby is not.
 2. ~~Pause and speed (4.9)~~: built, 9.11.
-3. The digests of the build and the data in the join (section 7), and with them the test of a guest whose
-   module binary differs.
+3. ~~The digests of the build and the data in the join (section 7)~~: built, 9.11.
 4. ~~`live::run_match` and `--host`, `--join` in `btm-playtest`~~: built the same evening, 9.11.
 5. A lobby on the terminal (5.1): today the host starts when `--players` peers have joined and loaded.
 
@@ -1216,11 +1215,52 @@ presentation module with input does not disturb the shared state (8's row on the
   the match is played with one record. **Whether this opens a real router is not known:** the test shows the
   two programs do their parts, not what a router does. That is the manual checklist of 9.5.
 
-**`netplay_check.py` now has 67 checks and `playtest_check.py` 7; all pass.**
+- **The digests** (section 7). A guest's hello carries the digest of its build (the join's protocol and the
+  hash of each built-in module binary) and of its game data. A host whose digests differ refuses with the
+  reason: another build, or other game data. `BTM_NET_ALLOW_MISMATCH=1` on the host takes the guest all the
+  same. **The data digest is weaker than section 7 planned:** it is the names and sizes of the archives in the
+  game directory, not their contents, which are gigabytes to hash. It is there to give a reason early; what
+  proves two machines loaded one match is the sync hash of tick 0, compared before the first tick. The check
+  makes a guest's digest another with a test knob, since two different builds are not at hand: both refusals
+  are given with their reason, and with the override the match is played.
+- **The real window.** Two `btm-playtest` windows on this machine, host and guest on loopback, ran a match of
+  two people for 25 seconds at the real pace of 33 ms a tick: 450 ticks, 17 sync hashes, equal on both. Nobody
+  sat at them.
+
+**`netplay_check.py` now has 70 checks and `playtest_check.py` 7.**
 
 **Not yet seen by a person.** Nobody has played this in a window. What a person will find that a script cannot:
 whether the display is right in every panel when the tick ran with nobody viewed (8.2), how an input delay of
 two ticks and more feels, and what the end of a match looks like.
+
+### 9.12 Trying it on two machines of one network
+
+Each machine needs the game's data and `btm-playtest` of the same commit (the module binaries are inside the
+program; a different build is refused at the join with that reason).
+
+```
+host:   btm-playtest --game "<game data>" --host --map "Painted Desert" --lan
+guest:  btm-playtest --game "<game data>" --join
+```
+
+The host prints an invite code of 43 characters; the guest is asked for it. The match starts when the guest
+has joined and loaded: each window then shows its own commander. Windows may ask, when the host starts,
+whether the program may receive on the network: it must be allowed for private networks, or the guest's
+hello never arrives and the guest gives up after 20 seconds with "no answer from the host's address".
+
+What to look at, and what each machine leaves in `./btm-net`:
+
+- `replays/match-<date>-slot<p>.btmrec`, the record. If both players close their windows, the two records
+  should be equal as far as both go; `btm-netplay --game DIR --out DIR --replay FILE` plays one headless and
+  checks every sync hash.
+- A desync stops both machines and leaves `desync-<tick>-slot<p>/` on each. Keep both directories and both
+  records: they are what finds the cause.
+- The terminal of the host says who joined, when the match starts, a pause, a dropped guest.
+
+Known before anyone has tried: the pause key pauses for everyone and the other player is not told why the
+match stands still; a console line and chat are not carried; closing a window does not tell the other machine
+at once (the host waits 15 seconds); the match's end is decided by the lockstep layer and what the display
+shows of it has not been seen; `--commander-death` is 0 or 1.
 
 ## 10. Milestones
 
