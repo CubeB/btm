@@ -15,27 +15,39 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
+  --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
+/// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
+/// event and one key press a frame.
 #[derive(Default)]
 struct Queues {
+    /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
+    /// The latest move that the game has not been sent; a move replaces it.
+    latest_move: Option<FInput>,
     keys: VecDeque<FInput>,
     /// The keys the game has been sent down and not up, as the queue holds them: the presentation module keeps its own
     /// Shift, Ctrl and Alt from these events (engine-play.md 4.11, "The input").
     down: Vec<i32>,
+    /// Ctrl and Alt as the key events sent to the game leave them.
+    ctrl: bool,
+    alt: bool,
 }
 
 impl Queues {
     fn push(&mut self, kind: i32, a: i32, b: i32) {
         let e = FInput { kind, a, b };
         if kind <= 3 {
-            if self.keys.len() < 29 {
+            // The release of a key the game holds is never dropped, so a full queue cannot leave a key down for the module. It
+            // passes the limit at most once for each key held (the key leaves `down`), so the queue stays bounded.
+            let release = kind == 2 && self.down.contains(&a);
+            if self.keys.len() < 29 || release {
                 self.keys.push_back(e);
                 match kind {
                     1 if !self.down.contains(&a) => self.down.push(a),
@@ -43,8 +55,8 @@ impl Queues {
                     _ => {}
                 }
             }
-        } else if kind == 4 && self.mouse.back().is_some_and(|m| m.kind == 4) {
-            *self.mouse.back_mut().unwrap() = e;
+        } else if kind == 4 {
+            self.latest_move = Some(e);
         } else if self.mouse.len() < 19 {
             self.mouse.push_back(e);
         }
@@ -53,10 +65,51 @@ impl Queues {
     /// The window lost the focus: the host takes every key as released with no event (host-window.md 4.6), so the game is sent
     /// the key-ups itself. Without them a key held at the loss, the Alt of an Alt+Tab, stays down for the module.
     fn release_keys(&mut self) {
-        // A release that the full queue drops stays in `down` and is sent at the next loss.
         for k in self.down.clone() {
             self.push(2, k, 0);
         }
+    }
+
+    /// The frame's mouse event: the oldest button event, or else the latest move. A move takes no place in the queue, so a
+    /// press or a release never waits behind one.
+    fn take_mouse(&mut self) -> Option<FInput> {
+        self.mouse.pop_front().or_else(|| self.latest_move.take())
+    }
+
+    /// The frame's key events: those that make no press (a key-up, a key-down that makes none with the modifiers as they are)
+    /// and the first one that makes a press. The game takes one press a frame, and an event that makes none is not one.
+    fn take_keys(&mut self) -> Vec<FInput> {
+        let mut out = Vec::new();
+        while let Some(e) = self.keys.pop_front() {
+            if e.kind != 3 {
+                let down = e.kind == 1;
+                match e.a {
+                    17 => self.ctrl = down,
+                    18 => self.alt = down,
+                    _ => {}
+                }
+            }
+            let press = makes_press(e, self.ctrl, self.alt);
+            out.push(e);
+            if press {
+                break;
+            }
+        }
+        out
+    }
+}
+
+/// Whether a key event makes a press, by the table of host-display.md, "Key presses" (as the presentation module's
+/// `code_of` reads it, with Alt for `sys`): a character always, a key-up never.
+fn makes_press(e: FInput, ctrl: bool, alt: bool) -> bool {
+    match e.kind {
+        3 => true,
+        1 => match e.a {
+            33..=40 | 45 | 46 | 19 | 112..=123 => true,
+            48..=57 | 65..=90 | 186..=192 | 219..=222 => ctrl || alt,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -84,7 +137,7 @@ impl live::Front for Front {
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, k) = (q.mouse.pop_front(), q.keys.pop_front());
+        let (m, k) = (q.take_mouse(), q.take_keys());
         if let Some(m) = &m {
             self.pointer = Some((m.a, m.b));
         }
@@ -147,6 +200,7 @@ struct Args {
     game: String,
     size: Size,
     fullscreen: bool,
+    whole_steps: bool,
     keep_running: bool,
     headless: bool,
     realtime: bool,
@@ -162,6 +216,7 @@ fn args() -> Result<Args, String> {
         game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
         size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),
         fullscreen: false,
+        whole_steps: false,
         keep_running: false,
         headless: false,
         realtime: false,
@@ -176,6 +231,7 @@ fn args() -> Result<Args, String> {
             "--game" => a.game = v()?,
             "--size" => a.size = parse_size(&v()?)?,
             "--fullscreen" => a.fullscreen = true,
+            "--whole-steps" => a.whole_steps = true,
             "--keep-running" => a.keep_running = true,
             "--headless" => a.headless = true,
             "--realtime" => a.realtime = true,
@@ -272,6 +328,9 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
 
 /// Opens the window and gives the size the matches are shown at.
 fn open_window(a: &Args) -> Result<(u32, u32), String> {
+    // A window or screen that is not a whole multiple of 640 by 480 shows the menus filled to it, filtered, as a display
+    // stretches a full-screen 640x480 mode, and not at a smaller whole step with a border (btm#180).
+    host_window::keys::set_fill(!a.whole_steps);
     unsafe {
         host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
         host_display_mode_set(640, 480, 0, std::ptr::null());
@@ -400,18 +459,94 @@ mod tests {
     }
 
     #[test]
-    fn a_release_the_full_queue_drops_is_sent_at_the_next_loss() {
+    fn a_full_queue_takes_the_release_of_a_held_key() {
+        // Ctrl goes down, the queue fills (a held key), and Ctrl comes up: the release is queued past the limit.
         let mut q = Queues::default();
         q.push(1, 17, 0);
         for _ in 0..28 {
             q.push(3, 61, 0);
         }
+        q.push(2, 17, 0);
+        assert_eq!(q.keys.len(), 30);
+        assert_eq!(q.keys.back().map(|e| (e.kind, e.a)), Some((2, 17)));
+        assert!(q.down.is_empty());
+        // A second release of it, a key-up of a key the game never got down and a key-down are still held to the limit.
+        q.push(2, 17, 0);
+        q.push(2, 65, 0);
+        q.push(1, 66, 0);
+        assert_eq!(q.keys.len(), 30);
+    }
+
+    #[test]
+    fn a_focus_loss_on_a_full_queue_sends_every_release() {
+        let mut q = Queues::default();
+        q.push(1, 16, 0);
+        q.push(1, 18, 0);
+        for _ in 0..27 {
+            q.push(3, 61, 0);
+        }
         q.release_keys();
-        assert_eq!(q.keys.len(), 29);
-        assert_eq!(q.down, vec![17]);
-        keys(&mut q);
-        q.release_keys();
-        assert_eq!(keys(&mut q), vec![(2, 17)]);
+        assert_eq!(q.keys.len(), 31);
+        assert!(q.down.is_empty());
+        let tail: Vec<_> = q.keys.iter().skip(29).map(|e| (e.kind, e.a)).collect();
+        assert_eq!(tail, vec![(2, 16), (2, 18)]);
+    }
+
+    fn ka(v: Vec<FInput>) -> Vec<(i32, i32)> {
+        v.into_iter().map(|e| (e.kind, e.a)).collect()
+    }
+
+    #[test]
+    fn a_typed_letter_is_one_frame_and_a_release_takes_none() {
+        let mut q = Queues::default();
+        for (k, a) in [(1, 65), (3, 97), (2, 65), (1, 83), (3, 115), (2, 83)] {
+            q.push(k, a, 0);
+        }
+        assert_eq!(ka(q.take_keys()), vec![(1, 65), (3, 97)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 65), (1, 83), (3, 115)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 83)]);
+        assert_eq!(ka(q.take_keys()), vec![]);
+    }
+
+    #[test]
+    fn a_held_key_makes_one_press_a_frame() {
+        // Auto-repeat of the ` key: a key-down and a character each time.
+        let mut q = Queues::default();
+        for _ in 0..10 {
+            q.push(1, 192, 0);
+            q.push(3, 96, 0);
+        }
+        for _ in 0..10 {
+            assert_eq!(ka(q.take_keys()), vec![(1, 192), (3, 96)]);
+        }
+        assert!(q.keys.is_empty());
+    }
+
+    #[test]
+    fn with_ctrl_or_alt_the_key_down_is_the_press() {
+        let mut q = Queues::default();
+        for (k, a) in [(1, 17), (1, 65), (3, 1), (2, 65), (2, 17), (1, 18), (1, 49), (2, 49), (2, 18), (1, 38)] {
+            q.push(k, a, 0);
+        }
+        assert_eq!(ka(q.take_keys()), vec![(1, 17), (1, 65)]);
+        assert_eq!(ka(q.take_keys()), vec![(3, 1)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 65), (2, 17), (1, 18), (1, 49)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 49), (2, 18), (1, 38)]);
+    }
+
+    #[test]
+    fn a_click_does_not_wait_behind_moves() {
+        let mut q = Queues::default();
+        q.push(4, 10, 10);
+        q.push(5, 12, 12);
+        q.push(4, 13, 13);
+        q.push(6, 14, 14);
+        q.push(4, 15, 15);
+        let mut frames = Vec::new();
+        while let Some(e) = q.take_mouse() {
+            frames.push((e.kind, e.a));
+        }
+        assert_eq!(frames, vec![(5, 12), (6, 14), (4, 15)]);
     }
 
     #[test]

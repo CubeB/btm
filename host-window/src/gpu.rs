@@ -3,7 +3,9 @@
 //! The 8-bit frame goes up as one texture of its size (640 by 480 unless resized) of one byte a pixel and the palette as a table of 256 entries. The
 //! conversion step draws the three bytes of each pixel's entry, with alpha 255, into the *frame texture* (the same size, four
 //! 8-bit unsigned normalised components). The scaling step draws the frame texture, nearest-neighbour, into a target at the
-//! factor and offset of section 4.4. Neither step changes a byte: the targets are formats with no conversion.
+//! factor and offset of section 4.4. Neither step changes a byte: the targets are formats with no conversion. A frame shown at
+//! a scale that is not whole (a match size other than 640 by 480, or a 640 by 480 frame filled to the window, `keys::set_fill`)
+//! is not covered by section 4.4: it is drawn sharp-bilinear, whole blocks with their edges blended, so that its pixels are even.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,6 +21,7 @@ struct Params {
     shown: vec2<i32>,
     border: vec4<f32>,
     cursor: i32,
+    filtered: i32,
 }
 
 @group(0) @binding(0) var index_tex: texture_2d<u32>;
@@ -41,14 +44,38 @@ fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
+// A scale that is not whole: each frame pixel is a block of k by k (k the whole part of the scale, at least 1), and only the
+// edges between blocks are blended, linearly, so the picture is as sharp as a whole scale allows and its pixels come out even.
+fn sharp_bilinear(p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
+    let s = vec2<f32>(params.shown) / vec2<f32>(dims);
+    let texel = (vec2<f32>(p) + 0.5) / s;
+    let k = max(floor(s), vec2<f32>(1.0));
+    let base = floor(texel);
+    let d = texel - base - 0.5;
+    let r = 0.5 - 0.5 / k;
+    let at = base + (d - clamp(d, -r, r)) * k;
+    let i0 = vec2<i32>(floor(at));
+    let t = at - floor(at);
+    let top = dims - 1;
+    let a = textureLoad(frame_tex, clamp(i0, vec2<i32>(0), top), 0);
+    let b = textureLoad(frame_tex, clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top), 0);
+    let e = textureLoad(frame_tex, clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top), 0);
+    let g = textureLoad(frame_tex, clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top), 0);
+    return vec4<f32>(mix(mix(a, b, t.x), mix(e, g, t.x), t.y).rgb, 1.0);
+}
+
 @fragment
 fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy) - params.offset;
     if (p.x < 0 || p.y < 0 || p.x >= params.shown.x || p.y >= params.shown.y) {
         return params.border;
     }
-    let q = p * vec2<i32>(textureDimensions(frame_tex)) / params.shown;
+    let dims = vec2<i32>(textureDimensions(frame_tex));
+    let q = p * dims / params.shown;
     var c = textureLoad(frame_tex, q, 0);
+    if (params.filtered != 0) {
+        c = sharp_bilinear(p, dims);
+    }
     if (params.cursor != 0) {
         let k = textureLoad(cursor_tex, q, 0);
         if (k.a > 0.5) {
@@ -623,6 +650,7 @@ impl Gpu {
             p.extend_from_slice(&c.to_le_bytes());
         }
         p.extend_from_slice(&((cursor && self.cursor_on) as i32).to_le_bytes());
+        p.extend_from_slice(&(!fit.is_whole() as i32).to_le_bytes());
         p.resize(PARAMS_SIZE as usize, 0);
         self.queue.write_buffer(&self.params_buf, 0, &p);
         self.scale_pipeline(format);
@@ -664,7 +692,12 @@ impl Gpu {
     /// The hook of the check: the frame texture drawn through the scaling pass into an off-screen target `f` times its
     /// size at offset 0, read back as 4 bytes a pixel.
     pub fn scaled_frame(&mut self, f: u32) -> Vec<u8> {
-        let (w, h) = (self.size.0 * f, self.size.1 * f);
+        self.scaled_to((self.size.0 * f, self.size.1 * f), false)
+    }
+
+    /// The frame texture drawn through the scaling pass into an off-screen target of `window` pixels, placed by
+    /// `Fit::with(.., fill)`, read back as 4 bytes a pixel.
+    pub fn scaled_to(&mut self, (w, h): (u32, u32), fill: bool) -> Vec<u8> {
         let target = tex(
             &self.device,
             "offscreen",
@@ -674,7 +707,7 @@ impl Gpu {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         );
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let fit = Fit::new(self.size, (w, h));
+        let fit = Fit::with(self.size, (w, h), fill);
         self.scale_into(&view, wgpu::TextureFormat::Rgba8Unorm, fit, false);
         self.read_texture(&target, w, h)
     }
