@@ -653,6 +653,18 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             }
         }
     }
+    {
+        let h = host(c);
+        let mut zero: Vec<String> = Vec::new();
+        for (u, _, init) in &texts {
+            if !init.is_empty() && h.mem.r32(*u + L::Unit::list) == 0 {
+                zero.push(String::from_utf8_lossy(init).chars().take(30).collect());
+            }
+        }
+        zero.sort();
+        zero.dedup();
+        super::run::IMZ_DIAG.with(|d| *d.borrow_mut() = format!("{}: {}", zero.len(), zero.iter().take(6).cloned().collect::<Vec<_>>().join(" ; ")));
+    }
     let _ = made;
     if n == 0 {
         // the mission lists no unit: the conditions are deactivated
