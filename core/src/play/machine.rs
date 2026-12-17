@@ -15,6 +15,12 @@ macro_rules! wasm_bytes {
     };
 }
 
+/// The module binaries built into this program, by name: what two machines must have alike to play one match
+/// (docs/multiplayer-plan.md, section 7, the build digest).
+pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
+    MODULE_NAMES.iter().skip(1).map(|n| (*n, module_bytes(n))).collect()
+}
+
 fn module_bytes(name: &str) -> &'static [u8] {
     match name {
         "wind_meteors" => wasm_bytes!("wind_meteors"),

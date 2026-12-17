@@ -128,7 +128,7 @@ class Stranger(threading.Thread):
             time.sleep(0.001)
 
 
-def peer(a, d, name, slot, extra, tick_ms=5, tag=None, stdin=None):
+def peer(a, d, name, slot, extra, tick_ms=5, tag=None, stdin=None, env=None):
     """Starts a peer. `name` is the scenario it is given (None for a guest that takes the host's); `slot` None leaves it to the host."""
     out = os.path.join(d, tag or "slot%d" % slot)
     os.makedirs(out, exist_ok=True)
@@ -141,7 +141,11 @@ def peer(a, d, name, slot, extra, tick_ms=5, tag=None, stdin=None):
     if name:
         cmd.append(os.path.join(SCEN, name + ".txt"))
     log = open(os.path.join(out, "log.txt"), "w")
-    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=stdin), out
+    e = dict(os.environ)
+    for k in ("BTM_NET_TEST_BUILD_SALT", "BTM_NET_TEST_DATA_SALT", "BTM_NET_ALLOW_MISMATCH"):
+        e.pop(k, None)
+    e.update(env or {})
+    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=stdin, env=e), out
 
 
 def wait_for(path, seconds=30):
@@ -436,8 +440,22 @@ def run_case(a, case):
         g2, o2 = peer(a, os.path.join(d, "other-secret"), "combat", 1, ["--secret", "ffeeddccbbaa99887766", "--join", "%s:%d" % (LOOP, port)])
         c2 = g2.wait(timeout=120)
         res.append(("a guest with another secret gets no answer", c2 == 4 and "no answer from the host's address" in last_line(o2), "exit %s, %s" % (c2, last_line(o2))))
+        # another build, and other game data (a test knob makes this peer's digest another)
+        g3, o3 = peer(a, os.path.join(d, "other-build"), None, 1, ["--join", "%s:%d" % (LOOP, port)], env={"BTM_NET_TEST_BUILD_SALT": "x"})
+        c3 = g3.wait(timeout=120)
+        res.append(("a guest of another build is refused", c3 == 4 and "another build" in last_line(o3), "exit %s, %s" % (c3, last_line(o3))))
+        g4, o4 = peer(a, os.path.join(d, "other-data"), None, 1, ["--join", "%s:%d" % (LOOP, port)], env={"BTM_NET_TEST_DATA_SALT": "x"})
+        c4 = g4.wait(timeout=120)
+        res.append(("a guest with other game data is refused", c4 == 4 and "game data differs" in last_line(o4), "exit %s, %s" % (c4, last_line(o4))))
         res.append(("the host still waits", host.poll() is None, ""))
         host.kill()
+        # a host told to allow a mismatch takes the guest, and the match is played (the two are in truth the same build)
+        port2 = free_port()
+        h5, ho5 = peer(a, os.path.join(d, "allowed"), "walk", 0, ["--host", "--players", "2", "--port", str(port2), "--advertise", LOOP], env={"BTM_NET_ALLOW_MISMATCH": "1"})
+        time.sleep(0.5)
+        g5, go5 = peer(a, os.path.join(d, "allowed"), None, 1, ["--join", "%s:%d" % (LOOP, port2)], env={"BTM_NET_TEST_BUILD_SALT": "x"})
+        c5 = (h5.wait(timeout=300), g5.wait(timeout=300))
+        res.append(("with the override the host takes it and the match is played", c5 == (0, 0) and "reached tick" in last_line(go5), "exit %s and %s" % c5))
     return case, res
 
 

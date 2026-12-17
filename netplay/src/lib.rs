@@ -237,6 +237,58 @@ fn stun_probe(sock: &UdpSocket, servers: &[String]) -> Result<Vec<Option<SocketA
     Ok(got)
 }
 
+/// The digest of this program's build (section 7): the join's protocol and the hash of each built-in module binary, in the modules'
+/// fixed order. Two programs with the same digest run the same modules.
+pub fn build_digest() -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(&[join::PROTOCOL]);
+    for (name, bytes) in engine_core::play::machine::builtin_modules() {
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(blake3::hash(bytes).as_bytes());
+    }
+    salted(h, "BTM_NET_TEST_BUILD_SALT")
+}
+
+/// The digest of the game data in `game`: the name, in lower case, and the size of each archive there, sorted. It is a courtesy that
+/// gives a reason early; what proves two machines loaded the same match is the sync hash of tick 0. The archives' contents are not
+/// hashed: that is gigabytes, and tick 0 tells.
+pub fn data_digest(game: &str) -> [u8; 32] {
+    let mut files: Vec<(String, u64)> = std::fs::read_dir(game)
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    let ext = name.rsplit('.').next().unwrap_or("").to_string();
+                    let size = e.metadata().ok().filter(|m| m.is_file())?.len();
+                    ["hpi", "ufo", "ccx", "gp3", "gpf"].contains(&ext.as_str()).then_some((name, size))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let mut h = blake3::Hasher::new();
+    for (name, size) in &files {
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(&size.to_le_bytes());
+    }
+    salted(h, "BTM_NET_TEST_DATA_SALT")
+}
+
+/// Test knob: a digest made different by an environment variable, to see a mismatch refused.
+fn salted(mut h: blake3::Hasher, var: &str) -> [u8; 32] {
+    if let Ok(s) = std::env::var(var) {
+        h.update(s.as_bytes());
+    }
+    *h.finalize().as_bytes()
+}
+
+/// `BTM_NET_ALLOW_MISMATCH=1`, for development: a host with it takes a guest whose build or data differs.
+fn allow_mismatch() -> bool {
+    std::env::var_os("BTM_NET_ALLOW_MISMATCH").is_some()
+}
+
 fn hello_packet(secret: &[u8], ty: Type, body: &[u8]) -> Vec<u8> {
     packet::seal(&mac::hello_key(secret), ty, 0, 0, body).expect("it fits a datagram")
 }
@@ -274,6 +326,8 @@ struct Inner {
     role: Role,
     secret: Vec<u8>,
     config: [u8; 32],
+    build: [u8; 32],
+    data: [u8; 32],
     slot: u8,
     tick_ms: u64,
     /// the game's speed, 10 the normal one
@@ -326,6 +380,10 @@ impl Inner {
                                     welcome(hn, link, slot)
                                 } else if h.config != self.config && h.config != [0u8; 32] {
                                     Welcome::Refused(Refusal::Config)
+                                } else if h.build != self.build && !allow_mismatch() {
+                                    Welcome::Refused(Refusal::Build)
+                                } else if h.data != self.data && !allow_mismatch() {
+                                    Welcome::Refused(Refusal::Data)
                                 } else if started.is_some() || joined.len() >= *expected {
                                     Welcome::Refused(Refusal::Closed)
                                 } else {
@@ -590,7 +648,7 @@ struct Joined {
 fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
     let nonce = random::<16>();
     let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
-    let hello = Hello { nonce, slot, config, name: name.to_string() }.seal(secret);
+    let hello = Hello { nonce, slot, config, build: build_digest(), data: data_digest(&a.game), name: name.to_string() }.seal(secret);
     sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let mut last: Option<Instant> = None;
@@ -850,7 +908,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, config, slot, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, config, build: build_digest(), data: data_digest(&a.game), slot, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();

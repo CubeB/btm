@@ -24,6 +24,9 @@ pub struct Hello {
     /// the hash of the match the guest was given, so that two machines given different matches do not begin; all zero when the guest
     /// was given none and takes the host's
     pub config: [u8; 32],
+    /// the digests of the guest's build (its module binaries) and of its game data (section 7)
+    pub build: [u8; 32],
+    pub data: [u8; 32],
     pub name: String,
 }
 
@@ -54,6 +57,10 @@ pub enum Refusal {
     Slot = 3,
     /// the match has begun or is full
     Closed = 4,
+    /// the guest's program is of another build
+    Build = 5,
+    /// the guest's game data is not the host's
+    Data = 6,
 }
 
 impl Refusal {
@@ -63,6 +70,8 @@ impl Refusal {
             Refusal::Config => "the host was given another match",
             Refusal::Slot => "the slot is taken or is not a person's",
             Refusal::Closed => "the match has begun or is full",
+            Refusal::Build => "the host's program is of another build (its modules differ from this one's)",
+            Refusal::Data => "the host's game data differs from this machine's",
         }
     }
 }
@@ -86,6 +95,8 @@ impl Hello {
         w.u8(PROTOCOL);
         w.u8(self.slot);
         w.bytes(&self.config);
+        w.bytes(&self.build);
+        w.bytes(&self.data);
         let name = clean_name(&self.name);
         w.u8(name.len() as u8);
         w.bytes(name.as_bytes());
@@ -106,13 +117,15 @@ impl Hello {
         }
         let slot = r.u8().ok_or(None)?;
         let config: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let build: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let data: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
         let n = r.u8().ok_or(None)? as usize;
         if n > MAX_NAME {
             return Err(None);
         }
         let name = clean_name(&String::from_utf8_lossy(r.bytes(n).ok_or(None)?));
         r.end().ok_or(None)?;
-        Ok(Hello { nonce, slot, config, name })
+        Ok(Hello { nonce, slot, config, build, data, name })
     }
 }
 
@@ -163,6 +176,8 @@ impl Welcome {
             2 => Welcome::Refused(Refusal::Config),
             3 => Welcome::Refused(Refusal::Slot),
             4 => Welcome::Refused(Refusal::Closed),
+            5 => Welcome::Refused(Refusal::Build),
+            6 => Welcome::Refused(Refusal::Data),
             _ => return None,
         };
         r.end()?;

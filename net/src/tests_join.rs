@@ -4,7 +4,7 @@ use crate::join::{clean_name, link_keys, Hello, Refusal, Welcome};
 #[test]
 fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     let secret = b"a secret..";
-    let hello = Hello { nonce: [7; 16], slot: 1, config: [9; 32], name: "Guest".to_string() };
+    let hello = Hello { nonce: [7; 16], slot: 1, config: [9; 32], build: [4; 32], data: [5; 32], name: "Guest".to_string() };
     let d = hello.seal(secret);
     assert_eq!(Hello::open(secret, &d), Ok(hello.clone()));
     // another secret, a changed byte, a cut datagram: no answer at all
@@ -29,7 +29,7 @@ fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     for i in 0..w.len() {
         assert_eq!(Welcome::open(secret, &hello.nonce, &w[..i]), None);
     }
-    for why in [Refusal::Protocol, Refusal::Config, Refusal::Slot, Refusal::Closed] {
+    for why in [Refusal::Protocol, Refusal::Config, Refusal::Slot, Refusal::Closed, Refusal::Build, Refusal::Data] {
         let w = Welcome::Refused(why).seal(secret, &hello.nonce);
         assert_eq!(Welcome::open(secret, &hello.nonce, &w), Some(Welcome::Refused(why)));
         assert!(!why.text().is_empty());
