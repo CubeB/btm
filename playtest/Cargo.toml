@@ -1,0 +1,15 @@
+[package]
+name = "btm-playtest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+engine-core = { path = "../core" }
+btm-host-window = { path = "../host-window" }
+btm_raster = { package = "core", path = "../host" }
+files = { package = "btm-files", path = "../files" }
+png = "0.17"
+
+[profile.release.package.core]
+overflow-checks = false

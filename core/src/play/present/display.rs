@@ -140,8 +140,25 @@ pub struct Closed {
     pub lines: Vec<String>,
 }
 
+/// What a live host draws, in the order the module asked for it.
+pub enum LiveOp {
+    Line(String),
+    Picture { keys: Vec<String>, w: i32, h: i32, xo: i32, yo: i32, transparent: i32, pix: Vec<u8> },
+    FromTarget { keys: Vec<String>, target: String, rect: Rect },
+    Palette(Vec<u8>),
+}
+
+/// The names the list may give a made picture.
+pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
+    let n = name_field(name);
+    let long = format!("@{n}:{}x{}:{:016x}", p.w, p.h, p.hash);
+    vec![n, long]
+}
+
 #[derive(Default)]
 pub struct Display {
+    /// Set by a live host, which takes the operations after each frame.
+    pub live: Option<Vec<LiveOp>>,
     pub frame: Frame,
     pub palette: u64,
     pub palette_set: bool,
@@ -275,6 +292,9 @@ impl Display {
         if !fields.is_empty() {
             line.push(' ');
             line.push_str(fields);
+        }
+        if let Some(l) = self.live.as_mut() {
+            l.push(LiveOp::Line(line.clone()));
         }
         self.frame.items.push(Item { line, target, area, reads, scope, layer: 0 });
     }
