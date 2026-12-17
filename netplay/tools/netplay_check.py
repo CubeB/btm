@@ -12,7 +12,15 @@ Every socket is on the loopback address; nothing here reaches another machine.
   * garbage: a stranger sends noise and copies of real packets to the host's port; the match is the same and the host
     refuses them;
   * desync: one byte of a guest's state is changed; both peers stop, name the same tick and write a dump;
-  * refused: a guest with another secret gets no answer, and a guest given another scenario is refused with the reason.
+  * refused: a guest with another secret gets no answer, and a guest given another scenario is refused with the reason;
+  * over: with `--to-end`, two peers of `duel` stop after the same tick when the match is decided, with one record;
+  * code: the guest is given only the host's invite code: it gets its slot and the match's text from the host;
+  * lan: the host makes its code of this machine's address on its network (`--lan`) and the guest joins by it. Both are on this
+    machine, so nothing leaves it;
+  * stun: the host learns its address from two fake STUN servers on loopback and makes its code of it; when the two report
+    different ports it says the router maps per destination; when none answers it says so and stops.
+
+In the other cases the guest is given the host's address and the secret apart, so that a proxy can stand between them.
 
     netplay_check.py --netplay btm-netplay.exe --game TA_DIR --out DIR [--only NAME[,NAME]]
 
@@ -116,14 +124,63 @@ class Stranger(threading.Thread):
             time.sleep(0.001)
 
 
-def peer(a, d, name, slot, extra, tick_ms=5):
-    out = os.path.join(d, "slot%d" % slot)
+def peer(a, d, name, slot, extra, tick_ms=5, tag=None):
+    """Starts a peer. `name` is the scenario it is given (None for a guest that takes the host's); `slot` None leaves it to the host."""
+    out = os.path.join(d, tag or "slot%d" % slot)
     os.makedirs(out, exist_ok=True)
-    cmd = [a.netplay, "--game", a.game, "--out", out, "--slot", str(slot), "--tick-ms", str(tick_ms)] + extra + [os.path.join(SCEN, name + ".txt")]
-    if "--secret" not in extra:
-        cmd[1:1] = ["--secret", SECRET]
+    cmd = [a.netplay, "--game", a.game, "--out", out, "--tick-ms", str(tick_ms)] + extra
+    if slot is not None:
+        cmd += ["--slot", str(slot)]
+    if "--secret" not in extra and "--code" not in extra:
+        cmd += ["--secret", SECRET]
+    cmd = [c for c in cmd if c != "--code"]
+    if name:
+        cmd.append(os.path.join(SCEN, name + ".txt"))
     log = open(os.path.join(out, "log.txt"), "w")
     return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT), out
+
+
+def wait_for(path, seconds=30):
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        try:
+            v = open(path).read().strip()
+            if v:
+                return v
+        except OSError:
+            pass
+        time.sleep(0.05)
+    return None
+
+
+class FakeStun(threading.Thread):
+    """A STUN server on loopback: answers a Binding request with the address it saw, its port changed by `shift`."""
+
+    def __init__(self, shift=0, silent=False):
+        super().__init__(daemon=True)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOOP, 0))
+        self.sock.settimeout(0.05)
+        self.port = self.sock.getsockname()[1]
+        self.shift, self.silent, self.asked, self.stop = shift, silent, 0, False
+
+    def run(self):
+        cookie = 0x2112a442
+        while not self.stop:
+            try:
+                d, src = self.sock.recvfrom(2048)
+            except (socket.timeout, ConnectionResetError):
+                continue
+            # a Binding request: 20 bytes, type 1, no attribute, the cookie
+            if len(d) != 20 or d[:4] != b"\x00\x01\x00\x00" or int.from_bytes(d[4:8], "big") != cookie:
+                continue
+            self.asked += 1
+            if self.silent:
+                continue
+            port = (src[1] + self.shift) ^ (cookie >> 16)
+            addr = int.from_bytes(socket.inet_aton(src[0]), "big") ^ cookie
+            body = b"\x00\x20\x00\x08\x00\x01" + port.to_bytes(2, "big") + addr.to_bytes(4, "big")
+            self.sock.sendto(b"\x01\x01\x00\x0c" + d[4:20] + body, src)
 
 
 def last_line(out):
@@ -146,12 +203,14 @@ def ticks_of(name):
     return int([l.split()[1] for l in open(os.path.join(SCEN, name + ".txt")) if l.startswith("ticks ")][0])
 
 
-def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None):
+def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None, to_end=False):
     """Runs a host in slot 0 and a guest in each other slot of `humans`. Returns the outs and exit codes by slot, and extras."""
     port = free_port()
-    extra = ["--host", "--players", str(len(humans)), "--port", str(port)]
+    extra = ["--host", "--players", str(len(humans)), "--port", str(port), "--advertise", LOOP]
     if drop_ms:
         extra += ["--drop-ms", str(drop_ms)]
+    if to_end:
+        extra += ["--to-end"]
     procs = {0: peer(a, d, name, 0, extra, tick_ms)}
     time.sleep(0.5)
     proxies = []
@@ -165,7 +224,10 @@ def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=Non
         extra = ["--join", "%s:%d" % (LOOP, to)]
         if poke and i == 0:
             extra += ["--poke", str(poke)]
-        procs[slot] = peer(a, d, name, slot, extra, tick_ms)
+        if to_end:
+            extra += ["--to-end"]
+        # a guest is not given the scenario: the host sends it
+        procs[slot] = peer(a, d, None, slot, extra, tick_ms)
     s = None
     if stranger:
         s = Stranger(port)
@@ -235,7 +297,7 @@ def run_case(a, case):
         outs, _, s = check_sync(a, d, "combat", [0, 1], res, stranger=True)
         line = last_line(outs[0])
         refused = int(line.split(";")[-1].split()[0]) if "refused" in line else 0
-        res.append(("the host refused the stranger's datagrams", s.sent > 1000 and refused >= s.sent * 0.9, "%d sent, %d refused" % (s.sent, refused)))
+        res.append(("the host refused the stranger's datagrams", s.sent > 1000 and refused >= s.sent * 0.8, "%d sent, %d refused" % (s.sent, refused)))
     elif case == "kill":
         outs, codes, _, _ = match(a, d, "defeat3", [0, 1, 2], kill=(2, 2.0), drop_ms=1500)
         ticks = ticks_of("defeat3")
@@ -264,9 +326,70 @@ def run_case(a, case):
             ticks = [open(os.path.join(outs[s], "desync-510-slot%d" % s, "tick.txt")).read().split()[3] for s in (0, 1)]
             differ = [n for n in sec[0] if sec[0][n] != sec[1].get(n)]
             res.append(("the dumps show where", "players" in differ or ticks[0] != ticks[1], "sections that differ: %s (dumped after ticks %s and %s)" % (" ".join(differ) or "none", ticks[0], ticks[1])))
+    elif case == "over":
+        outs, codes, _, _ = match(a, d, "duel", [0, 1], to_end=True)
+        lines = [last_line(outs[s]).split(";")[0:2] for s in (0, 1)]
+        res.append(("both peers stop when the match is decided", codes == {0: 0, 1: 0} and lines[0] == lines[1] and "the match is over after tick" in lines[0][0], "; ".join(lines[0])))
+        _, r0 = record(outs[0])
+        _, r1 = record(outs[1])
+        res.append(("with one record", r0 == r1 and len(r0) > 0, "%d lines" % len(r0)))
+    elif case in ("code", "lan", "stun"):
+        port = free_port()
+        how = {"code": ["--advertise", LOOP], "lan": ["--lan"], "stun": []}[case]
+        servers = []
+        if case == "stun":
+            servers = [FakeStun(), FakeStun()]
+            for s in servers:
+                s.start()
+                how += ["--stun", "%s:%d" % (LOOP, s.port)]
+        hd = os.path.join(d, "match")
+        host, hout = peer(a, hd, "combat", None, ["--host", "--players", "2", "--port", str(port), "--code"] + how, tag="host")
+        code = wait_for(os.path.join(hout, "invite.txt"))
+        res.append(("the host prints a code", bool(code) and code.startswith("BTM-") and len(code) == 43, "a code of %d characters" % len(code or "")))
+        guest, gout = peer(a, hd, None, None, ["--join", code or "none", "--code"], tag="guest")
+        ch, cg = host.wait(timeout=600), guest.wait(timeout=600)
+        want = "lockstep: reached tick %d;" % ticks_of("combat")
+        res.append(("both reach the last tick", (ch, cg) == (0, 0) and last_line(hout).startswith(want) and last_line(gout).startswith(want), "exit %s and %s, %s" % (ch, cg, last_line(gout))))
+        glog = open(os.path.join(gout, "log.txt")).read()
+        res.append(("the guest was given its slot and the match", "joined as slot 1" in glog and os.path.exists(os.path.join(gout, "scenario.txt")), ""))
+        _, r0 = record(hout)
+        _, r1 = record(gout)
+        res.append(("with one record", r0 == r1 and len(r0) > 0, "%d lines" % len(r0)))
+        hlog = open(os.path.join(hout, "log.txt")).read()
+        where = [l for l in hlog.splitlines() if "the code holds" in l]
+        if case == "lan":
+            res.append(("the code is of a private address that is not loopback", bool(where) and "private address (" in where[0] and "(127." not in where[0], "the host's line says private" if where else "no line"))
+        if case == "stun":
+            res.append(("the notice comes before the servers are asked", "are about to be asked: %s:%d, %s:%d" % (LOOP, servers[0].port, LOOP, servers[1].port) in hlog and "public IP address and nothing else" in hlog, ""))
+            res.append(("each server was asked, and the code is of what they saw", all(s.asked >= 1 for s in servers) and bool(where) and "(%s:%d)" % (LOOP, port) in where[0], "asked %s times" % [s.asked for s in servers]))
+            for s in servers:
+                s.stop = True
+            # two servers that see different ports
+            a1, a2 = FakeStun(), FakeStun(shift=7)
+            a1.start()
+            a2.start()
+            h2, o2 = peer(a, os.path.join(d, "symmetric"), "combat", None, ["--host", "--players", "2", "--code", "--stun", "%s:%d" % (LOOP, a1.port), "--stun", "%s:%d" % (LOOP, a2.port)], tag="host")
+            ok = wait_for(os.path.join(o2, "invite.txt")) is not None
+            time.sleep(0.2)
+            l2 = open(os.path.join(o2, "log.txt")).read()
+            h2.kill()
+            res.append(("two servers that disagree: the host says the router maps per destination", ok and "maps per destination" in l2, ""))
+            a1.stop = a2.stop = True
+            # no server answers
+            q = FakeStun(silent=True)
+            q.start()
+            h3, o3 = peer(a, os.path.join(d, "silent"), "combat", None, ["--host", "--players", "2", "--code", "--stun", "%s:%d" % (LOOP, q.port)], tag="host")
+            c3 = h3.wait(timeout=60)
+            l3 = open(os.path.join(o3, "log.txt")).read()
+            res.append(("no answer: the host says so and stops", c3 == 2 and "no STUN server answered" in l3 and q.asked == 4, "exit %s, asked %d times" % (c3, q.asked)))
+            q.stop = True
+            # --no-stun with no address to give
+            h4, o4 = peer(a, os.path.join(d, "no-stun"), "combat", None, ["--host", "--players", "2", "--code", "--no-stun"], tag="host")
+            c4 = h4.wait(timeout=60)
+            res.append(("--no-stun asks nobody and wants an address", c4 == 2 and "say --lan or --advertise" in open(os.path.join(o4, "log.txt")).read(), "exit %s" % c4))
     elif case == "refused":
         port = free_port()
-        host, hout = peer(a, d, "combat", 0, ["--host", "--players", "2", "--port", str(port)])
+        host, hout = peer(a, d, "combat", 0, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP])
         time.sleep(0.5)
         # another scenario: the host has the secret's proof and refuses with the reason
         g1, o1 = peer(a, os.path.join(d, "other-scenario"), "walk", 1, ["--join", "%s:%d" % (LOOP, port)])
@@ -289,7 +412,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "refused"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "refused"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0

@@ -1,37 +1,52 @@
-//! `btm-netplay`: a headless peer of a multiplayer match (docs/multiplayer-plan.md, milestone 3).
+//! `btm-netplay`: a headless peer of a multiplayer match (docs/multiplayer-plan.md, milestones 3 to 5).
 //!
-//! It plays a scenario with no presentation module under a lockstep hook that speaks `btm-net` over one UDP socket. Each peer is given
-//! the same scenario and gives only the scripted orders of its own slot; the others' arrive in the host's bundles.
+//! It plays a match with no presentation module under a lockstep hook that speaks `btm-net` over one UDP socket. The host is given
+//! the scenario; a guest gets it from the host. Each peer gives only the scripted orders of its own slot; the others' arrive in the
+//! host's bundles.
 //!
 //! ```text
-//! btm-netplay --game DIR --out DIR --slot N --secret HEX --host --players N [--port P] scenario.txt
-//! btm-netplay --game DIR --out DIR --slot N --secret HEX --join 127.0.0.1:PORT scenario.txt
+//! btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT ...) [--port P]
+//! btm-netplay --game DIR --out DIR --join [CODE]
 //! btm-netplay --game DIR --out DIR --replay FILE [--slot N]
-//!     [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--name S] [--poke TICK]
+//!     [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--no-stun]
+//!     test knobs: [--secret HEX] [--poke TICK] [--join 127.0.0.1:PORT --secret HEX [scenario.txt]]
 //! ```
 //!
-//! This milestone speaks to this machine only: the socket is bound to 127.0.0.1 and `--join` takes a loopback address. The invite
-//! code, STUN and addresses of other machines are milestone 5's; the secret is given as hex here in the code's place.
+//! The host prints an invite code, which holds its address and the session's secret. `--lan` makes it of this machine's address on
+//! its network and `--advertise IP` of the address given; with neither, public STUN servers are asked what address the socket has
+//! from outside, after a notice that says which servers and what they will see. `--join` with no code asks for it on the terminal,
+//! so that the secret is in no shell history.
+use btm_net::invite::{self, Invite};
 use btm_net::join::{self, Hello, Refusal, Welcome};
+use btm_net::mac;
 use btm_net::msg::Verdict;
 use btm_net::packet::{self, Type};
 use btm_net::session::{Event, Guest, Host};
+use btm_net::stun;
 use engine_core::play::lockstep_hook::{self as ls, Cmd, Command, Gate, HeadlessOpts, Lockstep, Originate, RecordWriter};
 use std::collections::VecDeque;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// The public servers asked when none is named (section 5.3; the choice is a question for the project's owners, 11.2).
+const DEFAULT_STUN: [&str; 2] = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
 
 struct Args {
     game: String,
     out: String,
     scenario: Option<String>,
     slot: u8,
-    secret: Vec<u8>,
+    secret: Option<Vec<u8>>,
     host: bool,
     players: usize,
     port: u16,
-    join: Option<SocketAddr>,
+    lan: bool,
+    advertise: Option<Ipv4Addr>,
+    stun: Vec<String>,
+    no_stun: bool,
+    /// `Some("")` asks for the code on the terminal
+    join: Option<String>,
     replay: Option<String>,
     tick_ms: u64,
     delay: u32,
@@ -39,9 +54,11 @@ struct Args {
     drop_ms: Option<u64>,
     name: String,
     poke: Option<u32>,
+    /// the match stops when it is decided, not at the scenario's last tick
+    to_end: bool,
 }
 
-const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --slot N --secret HEX (--host --players N [--port P] | --join 127.0.0.1:PORT) scenario.txt\n       btm-netplay --game DIR --out DIR --replay FILE";
+const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P]\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE";
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.is_ascii() {
@@ -55,11 +72,15 @@ fn parse_args(v: &[String]) -> Result<Args, String> {
         game: String::new(),
         out: String::new(),
         scenario: None,
-        slot: 255,
-        secret: Vec::new(),
+        slot: join::ANY_SLOT,
+        secret: None,
         host: false,
         players: 2,
         port: 0,
+        lan: false,
+        advertise: None,
+        stun: Vec::new(),
+        no_stun: false,
         join: None,
         replay: None,
         tick_ms: 33,
@@ -68,24 +89,32 @@ fn parse_args(v: &[String]) -> Result<Args, String> {
         drop_ms: None,
         name: String::new(),
         poke: None,
+        to_end: false,
     };
-    let mut slot_given = false;
-    let mut it = v.iter();
+    let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
+        // `--join` may stand with no value
+        if opt == "--join" {
+            a.join = Some(match it.peek() {
+                Some(n) if !n.starts_with("--") && !n.ends_with(".txt") => it.next().cloned().unwrap_or_default(),
+                _ => String::new(),
+            });
+            continue;
+        }
         let mut val = || -> Result<String, String> { it.next().cloned().ok_or_else(|| format!("{opt} needs a value")) };
         let num = |s: String| s.parse::<u64>().map_err(|_| format!("{s} is not a number"));
         match opt.as_str() {
             "--game" => a.game = val()?,
             "--out" => a.out = val()?,
-            "--slot" => {
-                a.slot = num(val()?)?.min(255) as u8;
-                slot_given = true;
-            }
-            "--secret" => a.secret = unhex(&val()?).ok_or("--secret is hex")?,
+            "--slot" => a.slot = num(val()?)?.min(200) as u8,
+            "--secret" => a.secret = Some(unhex(&val()?).ok_or("--secret is hex")?),
             "--host" => a.host = true,
             "--players" => a.players = num(val()?)? as usize,
             "--port" => a.port = num(val()?)?.min(65535) as u16,
-            "--join" => a.join = Some(val()?.parse::<SocketAddr>().map_err(|_| "--join takes ADDRESS:PORT".to_string())?),
+            "--lan" => a.lan = true,
+            "--advertise" => a.advertise = Some(val()?.parse::<Ipv4Addr>().map_err(|_| "--advertise takes an IPv4 address".to_string())?),
+            "--stun" => a.stun.push(val()?),
+            "--no-stun" => a.no_stun = true,
             "--replay" => a.replay = Some(val()?),
             "--tick-ms" => a.tick_ms = num(val()?)?.max(1),
             "--delay" => a.delay = num(val()?)?.min(60) as u32,
@@ -93,8 +122,8 @@ fn parse_args(v: &[String]) -> Result<Args, String> {
             "--drop-ms" => a.drop_ms = Some(num(val()?)?),
             "--name" => a.name = val()?,
             "--poke" => a.poke = Some(num(val()?)? as u32),
-            s if s.starts_with("--") => return Err(format!("unknown option {s}
-{USAGE}")),
+            "--to-end" => a.to_end = true,
+            s if s.starts_with("--") => return Err(format!("unknown option {s}\n{USAGE}")),
             s => a.scenario = Some(s.to_string()),
         }
     }
@@ -104,23 +133,20 @@ fn parse_args(v: &[String]) -> Result<Args, String> {
     if a.replay.is_some() {
         return Ok(a);
     }
-    if a.scenario.is_none() || !slot_given || a.host == a.join.is_some() {
+    if a.host == a.join.is_some() || (a.host && a.scenario.is_none()) {
         return Err(USAGE.to_string());
     }
-    if a.slot >= 10 {
+    if a.slot != join::ANY_SLOT && a.slot >= 10 {
         return Err("--slot is 0 to 9".to_string());
     }
-    // 80 bits, as the invite code will carry
-    if a.secret.len() < 10 {
-        return Err("--secret is at least 10 bytes (20 hex digits)".to_string());
+    if a.secret.as_ref().is_some_and(|s| s.len() != invite::SECRET) {
+        return Err("--secret is 10 bytes (20 hex digits)".to_string());
     }
     if a.host && !(2..=10).contains(&a.players) {
         return Err("--players is 2 to 10".to_string());
     }
-    if let Some(j) = a.join {
-        if !j.ip().is_loopback() {
-            return Err("this milestone joins a host on this machine only (a loopback address)".to_string());
-        }
+    if a.host && a.lan && a.advertise.is_some() {
+        return Err("--lan and --advertise are two answers to one question".to_string());
     }
     Ok(a)
 }
@@ -136,27 +162,76 @@ fn human_slots(text: &str) -> Vec<u8> {
     (0..10u8).filter(|p| text.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == [format!("player{p}.controller").as_str(), "human"])).collect()
 }
 
+/// This machine's address on its network: the address a socket would send from. Connecting a UDP socket sends nothing.
+fn lan_address() -> Result<Ipv4Addr, String> {
+    let s = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    // an address of the documentation range: it only chooses the route
+    s.connect("192.0.2.1:9").map_err(|e| format!("this machine has no network route: {e}"))?;
+    match s.local_addr().map_err(|e| e.to_string())? {
+        SocketAddr::V4(a) if !a.ip().is_unspecified() => Ok(*a.ip()),
+        _ => Err("this machine's address on its network is not an IPv4 address".to_string()),
+    }
+}
+
+/// Asks each server what address the socket has from outside (section 5.3): the answers in the servers' order. The requests go out
+/// at once and again after 0.5, 1.5 and 3.5 s; the wait ends 1 s after the first answer or after 7.5 s.
+fn stun_probe(sock: &UdpSocket, servers: &[String]) -> Result<Vec<Option<SocketAddrV4>>, String> {
+    let mut targets: Vec<(SocketAddr, stun::Txid)> = Vec::new();
+    for s in servers {
+        let a = s.to_socket_addrs().ok().and_then(|mut it| it.find(|a| a.is_ipv4())).ok_or_else(|| format!("no address for the STUN server {s}"))?;
+        targets.push((a, random::<12>()));
+    }
+    let mut got: Vec<Option<SocketAddrV4>> = vec![None; targets.len()];
+    let start = Instant::now();
+    let mut sends = [0u64, 500, 1500, 3500].into_iter().peekable();
+    let mut first: Option<Instant> = None;
+    sock.set_read_timeout(Some(Duration::from_millis(50))).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 2048];
+    loop {
+        let t = start.elapsed().as_millis() as u64;
+        if sends.peek().is_some_and(|at| *at <= t) {
+            sends.next();
+            for (i, (addr, txid)) in targets.iter().enumerate() {
+                if got[i].is_none() {
+                    let _ = sock.send_to(&stun::request(txid), addr);
+                }
+            }
+        }
+        if t > 7500 || got.iter().all(|g| g.is_some()) || first.is_some_and(|f| f.elapsed() > Duration::from_secs(1)) {
+            break;
+        }
+        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+            // only an answer of a server that was asked, to the request it was sent
+            if let Some(i) = targets.iter().position(|(a, _)| *a == from) {
+                if let Some(addr) = stun::response(&targets[i].1, &buf[..n]) {
+                    got[i].get_or_insert(addr);
+                    first.get_or_insert_with(Instant::now);
+                }
+            }
+        }
+    }
+    Ok(got)
+}
+
+fn hello_packet(secret: &[u8], ty: Type, body: &[u8]) -> Vec<u8> {
+    packet::seal(&mac::hello_key(secret), ty, 0, 0, body).expect("it fits a datagram")
+}
+
 enum Role {
     Host {
         host: Host<SocketAddr>,
-        /// the guests still awaited before the clock starts
+        /// the guests awaited before the clock starts
         expected: usize,
         /// each guest that joined: its nonce, the host's, its link, its slot
         joined: Vec<([u8; 16], [u8; 16], u64, u8)>,
         humans: Vec<u8>,
+        text: Vec<u8>,
+        loaded: bool,
         started: Option<Instant>,
         closed: u32,
         max_ticks: u32,
         /// the bundles closed and not yet played by this machine
         ready: VecDeque<(u32, Vec<Command>)>,
-    },
-    Joining {
-        nonce: [u8; 16],
-        to: SocketAddr,
-        since: Instant,
-        last_hello: Option<Instant>,
-        /// commands given before the join is done
-        early: Vec<Vec<u8>>,
     },
     Guest {
         guest: Guest<SocketAddr>,
@@ -168,7 +243,6 @@ struct Inner {
     secret: Vec<u8>,
     config: [u8; 32],
     slot: u8,
-    name: String,
     tick_ms: u64,
     delay: u32,
     hash_every: u32,
@@ -192,58 +266,66 @@ impl Inner {
     fn receive(&mut self, from: SocketAddr, d: &[u8], sock: &UdpSocket) {
         let now = self.now();
         match &mut self.role {
-            Role::Host { host, expected, joined, humans, started, .. } => {
-                if matches!(packet::peek(d), Ok((Type::Hello, _))) {
-                    let answer = match Hello::open(&self.secret, d) {
-                        // no answer to what is not tagged with the secret
-                        Err(None) => return,
-                        Err(Some(why)) => Some(([0u8; 16], Welcome::Refused(why))),
-                        Ok(h) => {
-                            let w = if let Some((_, hn, link, _)) = joined.iter().find(|j| j.0 == h.nonce) {
-                                // the same hello again: the same welcome
-                                Welcome::Joined { nonce: *hn, link: *link, first_tick: 1, delay: self.delay, hash_every: self.hash_every }
-                            } else if h.config != self.config {
-                                Welcome::Refused(Refusal::Config)
-                            } else if started.is_some() || joined.len() >= *expected {
-                                Welcome::Refused(Refusal::Closed)
-                            } else if h.slot == self.slot || !humans.contains(&h.slot) || joined.iter().any(|j| j.3 == h.slot) {
-                                Welcome::Refused(Refusal::Slot)
-                            } else {
-                                let (hn, link) = (random::<16>(), u64::from_le_bytes(random::<8>()));
-                                let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn);
-                                host.add_link(h.slot, link, from, to_host, to_guest, now);
-                                joined.push((h.nonce, hn, link, h.slot));
-                                self.notes.push(format!("netplay: slot {} joined as {:?}", h.slot, h.name));
-                                Welcome::Joined { nonce: hn, link, first_tick: 1, delay: self.delay, hash_every: self.hash_every }
-                            };
-                            Some((h.nonce, w))
-                        }
-                    };
-                    if let Some((nonce, w)) = answer {
-                        let _ = sock.send_to(&w.seal(&self.secret, &nonce), from);
+            Role::Host { host, expected, joined, humans, text, started, .. } => {
+                match packet::peek(d) {
+                    Ok((Type::Hello, _)) => {
+                        let answer = match Hello::open(&self.secret, d) {
+                            // no answer to what is not tagged with the secret
+                            Err(None) => return,
+                            Err(Some(why)) => ([0u8; 16], Welcome::Refused(why)),
+                            Ok(h) => {
+                                let welcome = |hn: [u8; 16], link: u64, slot: u8| Welcome::Joined {
+                                    nonce: hn,
+                                    link,
+                                    slot,
+                                    config: self.config,
+                                    text_len: text.len() as u16,
+                                    first_tick: 1,
+                                    delay: self.delay,
+                                    hash_every: self.hash_every,
+                                };
+                                let free = |s: u8, joined: &Vec<([u8; 16], [u8; 16], u64, u8)>| s != self.slot && humans.contains(&s) && !joined.iter().any(|j| j.3 == s);
+                                let known = joined.iter().find(|j| j.0 == h.nonce).map(|j| (j.1, j.2, j.3));
+                                let w = if let Some((hn, link, slot)) = known {
+                                    // the same hello again: the same welcome
+                                    welcome(hn, link, slot)
+                                } else if h.config != self.config && h.config != [0u8; 32] {
+                                    Welcome::Refused(Refusal::Config)
+                                } else if started.is_some() || joined.len() >= *expected {
+                                    Welcome::Refused(Refusal::Closed)
+                                } else {
+                                    // the slot asked for, or the lowest free one
+                                    let slot = if h.slot == join::ANY_SLOT { humans.iter().copied().find(|s| free(*s, joined)) } else { Some(h.slot).filter(|s| free(*s, joined)) };
+                                    match slot {
+                                        None => Welcome::Refused(Refusal::Slot),
+                                        Some(slot) => {
+                                            let (hn, link) = (random::<16>(), u64::from_le_bytes(random::<8>()));
+                                            let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn);
+                                            host.add_link(slot, link, from, to_host, to_guest, now);
+                                            joined.push((h.nonce, hn, link, slot));
+                                            self.notes.push(format!("netplay: slot {slot} joined as {:?}", h.name));
+                                            welcome(hn, link, slot)
+                                        }
+                                    }
+                                };
+                                (h.nonce, w)
+                            }
+                        };
+                        let _ = sock.send_to(&answer.1.seal(&self.secret, &answer.0), from);
                     }
-                    return;
-                }
-                host.receive(&from, d, now);
-            }
-            Role::Joining { nonce, to, early, .. } => {
-                match Welcome::open(&self.secret, nonce, d) {
-                    Some(Welcome::Joined { nonce: hn, link, first_tick, delay, hash_every }) => {
-                        if hash_every != self.hash_every {
-                            self.failed = Some(format!("the host hashes every {hash_every} ticks and this peer every {}", self.hash_every));
+                    // a guest that joined asks for a part of the match's text: its nonce, then the part
+                    Ok((Type::Ready, _)) => {
+                        let Ok(p) = packet::open(&mac::hello_key(&self.secret), d) else { return };
+                        if p.body.len() != 17 || !joined.iter().any(|j| j.0[..] == p.body[..16]) {
                             return;
                         }
-                        self.delay = delay;
-                        let (to_host, to_guest) = join::link_keys(&self.secret, nonce, &hn);
-                        let mut guest = Guest::new(link, *to, to_guest, to_host, first_tick, now);
-                        for c in early.drain(..) {
-                            guest.submit(c);
+                        if let Some(part) = join::chunk(text, p.body[16]) {
+                            let mut body = p.body[..16].to_vec();
+                            body.extend_from_slice(&part);
+                            let _ = sock.send_to(&hello_packet(&self.secret, Type::Start, &body), from);
                         }
-                        self.notes.push(format!("netplay: joined as slot {}", self.slot));
-                        self.role = Role::Guest { guest };
                     }
-                    Some(Welcome::Refused(why)) => self.failed = Some(format!("the host answered but refused: {}", why.text())),
-                    None => {}
+                    _ => host.receive(&from, d, now),
                 }
             }
             Role::Guest { guest } => guest.receive(&from, d, now),
@@ -257,10 +339,12 @@ impl Inner {
             return;
         }
         match &mut self.role {
-            Role::Host { host, expected, joined, started, closed, max_ticks, ready, .. } => {
-                if started.is_none() && joined.len() >= *expected {
+            Role::Host { host, expected, joined, loaded, started, closed, max_ticks, ready, .. } => {
+                // the clock starts when every player has joined and every machine has loaded the match: a guest says so with its
+                // sync hash of tick 0, which is compared with the host's before anyone plays
+                if started.is_none() && *loaded && joined.len() >= *expected && host.reported(0) >= *expected {
                     *started = Some(Instant::now());
-                    self.notes.push(format!("netplay: every player has joined; the match starts, a tick every {} ms, delay {}", self.tick_ms, self.delay));
+                    self.notes.push(format!("netplay: every player has joined and loaded; the match starts, a tick every {} ms, delay {}", self.tick_ms, self.delay));
                 }
                 if let Some(t0) = started {
                     let due = (t0.elapsed().as_millis() as u64 / self.tick_ms) as u32 + 1;
@@ -285,15 +369,6 @@ impl Inner {
                 }
                 for (to, d) in host.poll(now) {
                     let _ = sock.send_to(&d, to);
-                }
-            }
-            Role::Joining { nonce, to, since, last_hello, .. } => {
-                if since.elapsed() > Duration::from_secs(20) {
-                    self.failed = Some("no answer from the host's address".to_string());
-                } else if last_hello.map_or(true, |t| t.elapsed() >= Duration::from_millis(250)) {
-                    *last_hello = Some(Instant::now());
-                    let h = Hello { nonce: *nonce, slot: self.slot, config: self.config, name: self.name.clone() };
-                    let _ = sock.send_to(&h.seal(&self.secret), *to);
                 }
             }
             Role::Guest { guest } => {
@@ -335,7 +410,6 @@ impl Lockstep for NetHook {
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
-            Role::Joining { early, .. } => early.push(w),
             Role::Guest { guest } => {
                 if !guest.submit(w) {
                     eprintln!("netplay: an order is dropped: too many wait for the host");
@@ -354,7 +428,6 @@ impl Lockstep for NetHook {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
                 _ => None,
             },
-            Role::Joining { .. } => None,
             Role::Guest { guest } => guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b)),
         };
         match got {
@@ -375,9 +448,11 @@ impl Lockstep for NetHook {
         }
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
-            Role::Host { host, .. } => host.hash(tick, sync),
+            Role::Host { host, loaded, .. } => {
+                host.hash(tick, sync);
+                *loaded = true;
+            }
             Role::Guest { guest } => guest.hash(tick, sync),
-            Role::Joining { .. } => {}
         }
     }
 
@@ -390,7 +465,6 @@ impl Lockstep for NetHook {
         let refused = match &g.role {
             Role::Host { host, .. } => host.rejected,
             Role::Guest { guest } => guest.rejected,
-            Role::Joining { .. } => 0,
         };
         format!("{refused} datagrams refused")
     }
@@ -423,61 +497,228 @@ fn stamp() -> String {
     format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// What a guest has when the host has welcomed it and sent the match.
+struct Joined {
+    guest: Guest<SocketAddr>,
+    slot: u8,
+    config: [u8; 32],
+    delay: u32,
+    hash_every: u32,
+    text: String,
+}
+
+/// A guest's join, before it loads anything (sections 5.4 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then the
+/// match's text a part at a time, checked against the hash the welcome gave.
+fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant) -> Result<Joined, String> {
+    let nonce = random::<16>();
+    let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
+    let hello = Hello { nonce, slot, config, name: name.to_string() }.seal(secret);
+    sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    let mut last: Option<Instant> = None;
+    let mut buf = [0u8; 2048];
+    let mut heard = false;
+    let welcome = loop {
+        if start.elapsed() > Duration::from_secs(20) {
+            return Err(if heard { "the host's address answers, but not with a welcome" } else { "no answer from the host's address" }.to_string());
+        }
+        if last.map_or(true, |t| t.elapsed() >= Duration::from_millis(250)) {
+            last = Some(Instant::now());
+            let _ = sock.send_to(&hello, to);
+        }
+        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+            heard |= from == to;
+            match Welcome::open(secret, &nonce, &buf[..n]) {
+                Some(Welcome::Refused(why)) => return Err(format!("the host answered but refused: {}", why.text())),
+                Some(w) => break w,
+                None => {}
+            }
+        }
+    };
+    let Welcome::Joined { nonce: hn, link, slot, config: theirs, text_len, first_tick, delay, hash_every } = welcome else { unreachable!() };
+    let text = match own_text {
+        Some(t) => t.to_string(),
+        None => {
+            let mut text: Vec<u8> = Vec::new();
+            let mut asked: Option<Instant> = None;
+            let since = Instant::now();
+            while text.len() < text_len as usize {
+                if since.elapsed() > Duration::from_secs(20) {
+                    return Err("the host welcomed this peer but did not send the match".to_string());
+                }
+                let want = (text.len() / join::CHUNK) as u8;
+                if asked.map_or(true, |t| t.elapsed() >= Duration::from_millis(100)) {
+                    asked = Some(Instant::now());
+                    let mut body = nonce.to_vec();
+                    body.push(want);
+                    let _ = sock.send_to(&hello_packet(secret, Type::Ready, &body), to);
+                }
+                if let Ok((n, _)) = sock.recv_from(&mut buf) {
+                    if let Ok(p) = packet::open(&mac::hello_key(secret), &buf[..n]) {
+                        if p.ty == Type::Start && p.body.len() > 16 && p.body[..16] == nonce {
+                            if let Some((i, part)) = join::read_chunk(&p.body[16..]) {
+                                if i == want {
+                                    text.extend_from_slice(part);
+                                    asked = None;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if text.len() != text_len as usize || *blake3::hash(&text).as_bytes() != theirs {
+                return Err("the match the host sent is not the one it named".to_string());
+            }
+            String::from_utf8(text).map_err(|_| "the match the host sent is not text".to_string())?
+        }
+    };
+    let (to_host, to_guest) = join::link_keys(secret, &nonce, &hn);
+    let guest = Guest::new(link, to, to_guest, to_host, first_tick, epoch.elapsed().as_millis() as u64);
+    Ok(Joined { guest, slot, config: theirs, delay, hash_every, text })
+}
+
 fn run(a: Args) -> Result<i32, String> {
     std::fs::create_dir_all(&a.out).map_err(|e| format!("netplay: cannot make {}: {e}", a.out))?;
     std::env::set_var("CORE_NOPRES", "1");
     let scenario_out = format!("{}/scenario.txt", a.out);
+    let ended = |msg: &str| msg.contains("reached tick") || msg.contains("the match is over");
     if let Some(file) = &a.replay {
         // a record played with no network: the core's own replay hook checks every sync hash
         let rec = ls::read_record(file)?;
         std::fs::write(&scenario_out, format!("{}local_player {}\n", rec.scenario, if a.slot < 10 { a.slot } else { rec.slot })).map_err(|e| e.to_string())?;
         std::env::set_var("CORE_LOCKSTEP", format!("replay:{file}"));
+        if a.to_end {
+            std::env::set_var("CORE_LOCKSTEP_END", "1");
+        }
         engine_core::play::run(&["--game".to_string(), a.game.clone(), scenario_out, "--out".to_string(), a.out.clone()]);
         let msg = std::fs::read_to_string(format!("{}/lockstep.txt", a.out)).unwrap_or_default();
-        return Ok(if msg.contains("desync") || !msg.contains("reached tick") { 3 } else { 0 });
+        return Ok(if msg.contains("desync") || !ended(&msg) { 3 } else { 0 });
     }
     std::env::remove_var("CORE_LOCKSTEP");
-    let path = a.scenario.clone().unwrap_or_default();
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("netplay: cannot read {path}: {e}"))?;
-    let shared = ls::shared_scenario(&text);
-    let humans = human_slots(&shared);
-    if !humans.contains(&a.slot) {
-        return Err(format!("netplay: slot {} is not a person's in this scenario", a.slot));
-    }
-    let max_ticks = shared.lines().find_map(|l| l.strip_prefix("ticks ").and_then(|v| v.trim().parse::<u32>().ok())).unwrap_or(0);
-    let config = *blake3::hash(shared.as_bytes()).as_bytes();
-    std::fs::write(&scenario_out, format!("{shared}local_player {}\n", a.slot)).map_err(|e| e.to_string())?;
-
-    // one socket for everything, on this machine only
-    let sock = UdpSocket::bind(("127.0.0.1", if a.host { a.port } else { 0 })).map_err(|e| format!("netplay: cannot bind: {e}"))?;
-    sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let port = sock.local_addr().map_err(|e| e.to_string())?.port();
-    let role = if a.host {
-        eprintln!("netplay: hosting on 127.0.0.1:{port} as slot {}, waiting for {} more", a.slot, a.players - 1);
+    let own_text = match &a.scenario {
+        Some(path) => Some(ls::shared_scenario(&std::fs::read_to_string(path).map_err(|e| format!("netplay: cannot read {path}: {e}"))?)),
+        None => None,
+    };
+    let epoch = Instant::now();
+    let (sock, role, secret, shared, slot, delay, hash_every, config);
+    if a.host {
+        shared = own_text.clone().unwrap_or_default();
+        if shared.len() > join::MAX_MATCH_TEXT {
+            return Err(format!("netplay: the scenario is longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
+        }
+        let humans = human_slots(&shared);
+        slot = if a.slot == join::ANY_SLOT { *humans.first().ok_or("netplay: the scenario has no slot of a person")? } else { a.slot };
+        if !humans.contains(&slot) {
+            return Err(format!("netplay: slot {slot} is not a person's in this scenario"));
+        }
+        if humans.len() < a.players {
+            return Err(format!("netplay: the scenario has {} slots of people, and --players is {}", humans.len(), a.players));
+        }
+        // where the socket listens, and what address the code holds
+        let bind_ip = if a.advertise.is_some_and(|ip| ip.is_loopback()) { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+        sock = UdpSocket::bind((bind_ip, a.port)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
+        let port = sock.local_addr().map_err(|e| e.to_string())?.port();
+        let mut symmetric = false;
+        let addr = if let Some(ip) = a.advertise {
+            SocketAddrV4::new(ip, port)
+        } else if a.lan {
+            SocketAddrV4::new(lan_address()?, port)
+        } else if a.no_stun {
+            return Err("netplay: with --no-stun, say --lan or --advertise IP: the code needs an address".to_string());
+        } else {
+            let servers: Vec<String> = if a.stun.is_empty() { DEFAULT_STUN.iter().map(|s| s.to_string()).collect() } else { a.stun.clone() };
+            // said once, before the first request
+            eprintln!("netplay: to learn this machine's address from outside, these STUN servers are about to be asked: {}", servers.join(", "));
+            eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
+            let got = stun_probe(&sock, &servers)?;
+            let answers: Vec<SocketAddrV4> = got.iter().flatten().copied().collect();
+            let first = *answers.first().ok_or("netplay: no STUN server answered (is UDP blocked?)")?;
+            symmetric = answers.iter().any(|x| *x != first);
+            if symmetric {
+                eprintln!("netplay: two servers saw this socket at different addresses: this router maps per destination, and direct play through it will only work for a guest it can reach by a forwarded port");
+            }
+            first
+        };
+        let sec: [u8; invite::SECRET] = match &a.secret {
+            Some(s) => s[..].try_into().unwrap(),
+            None => random::<{ invite::SECRET }>(),
+        };
+        let code = Invite { addr: *addr.ip(), port: addr.port(), secret: sec, symmetric }.encode();
+        eprintln!("netplay: hosting as slot {slot}, waiting for {} more. The invite code:", a.players - 1);
+        eprintln!("    {code}");
+        eprintln!(
+            "netplay: the code holds this machine's {} address ({addr}) and the session's secret, readable by anyone who sees it. Give it only to the people invited.",
+            if invite::is_private(*addr.ip()) { "private" } else { "public" }
+        );
+        let _ = std::fs::write(format!("{}/invite.txt", a.out), format!("{code}\n"));
         let _ = std::fs::write(format!("{}/port.txt", a.out), format!("{port}\n"));
-        let mut host = Host::new(1, a.delay, a.slot);
+        let max_ticks = shared.lines().find_map(|l| l.strip_prefix("ticks ").and_then(|v| v.trim().parse::<u32>().ok())).unwrap_or(0);
+        config = *blake3::hash(shared.as_bytes()).as_bytes();
+        let mut host = Host::new(1, a.delay, slot);
         if let Some(d) = a.drop_ms {
             host.drop_ms = d;
         }
-        Role::Host { host, expected: a.players - 1, joined: Vec::new(), humans, started: None, closed: 0, max_ticks, ready: VecDeque::new() }
+        secret = sec.to_vec();
+        (delay, hash_every) = (a.delay, a.hash_every);
+        role = Role::Host {
+            host,
+            expected: a.players - 1,
+            joined: Vec::new(),
+            humans,
+            text: shared.clone().into_bytes(),
+            loaded: false,
+            started: None,
+            closed: 0,
+            max_ticks,
+            ready: VecDeque::new(),
+        };
     } else {
-        Role::Joining { nonce: random::<16>(), to: a.join.unwrap(), since: Instant::now(), last_hello: None, early: Vec::new() }
-    };
-    let inner = Arc::new(Mutex::new(Inner {
-        role,
-        secret: a.secret.clone(),
-        config,
-        slot: a.slot,
-        name: join::clean_name(&a.name),
-        tick_ms: a.tick_ms,
-        delay: a.delay,
-        hash_every: a.hash_every,
-        epoch: Instant::now(),
-        desync: None,
-        failed: None,
-        notes: Vec::new(),
-        done: false,
-    }));
+        // the code, or for the tests an address with the secret given apart
+        let mut given = a.join.clone().unwrap_or_default();
+        if given.is_empty() {
+            eprint!("invite code: ");
+            std::io::stdin().read_line(&mut given).map_err(|e| e.to_string())?;
+        }
+        let (to, sec): (SocketAddr, Vec<u8>) = match given.trim().parse::<SocketAddr>() {
+            Ok(addr) => {
+                if !addr.ip().is_loopback() {
+                    return Err("netplay: an address in place of a code is for tests on this machine; join another machine with its invite code".to_string());
+                }
+                (addr, a.secret.clone().ok_or("netplay: an address in place of a code needs --secret")?)
+            }
+            Err(_) => {
+                let inv = Invite::decode(&given).map_err(|e| format!("netplay: {}", e.text()))?;
+                if inv.symmetric {
+                    eprintln!("netplay: the code says the host's router maps per destination: joining works only if the host forwarded its port");
+                }
+                (SocketAddr::V4(SocketAddrV4::new(inv.addr, inv.port)), inv.secret.to_vec())
+            }
+        };
+        let bind_ip = if to.ip().is_loopback() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+        sock = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
+        eprintln!("netplay: joining the host at {to}");
+        let j = match join_host(&sock, to, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch) {
+            Ok(j) => j,
+            Err(why) => {
+                // said in the words the match's end is said in, so that one reader serves both
+                let msg = format!("lockstep: ended before tick 1: {why}");
+                eprintln!("{msg}");
+                let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+                return Ok(4);
+            }
+        };
+        if j.hash_every != a.hash_every {
+            eprintln!("netplay: the host hashes every {} ticks; this peer does the same", j.hash_every);
+        }
+        eprintln!("netplay: joined as slot {}", j.slot);
+        shared = j.text;
+        secret = sec;
+        (slot, delay, hash_every, config) = (j.slot, j.delay, j.hash_every, j.config);
+        role = Role::Guest { guest: j.guest };
+    }
+    std::fs::write(&scenario_out, format!("{shared}local_player {slot}\n")).map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
+    let inner = Arc::new(Mutex::new(Inner { role, secret, config, slot, tick_ms: a.tick_ms, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -501,19 +742,19 @@ fn run(a: Args) -> Result<i32, String> {
     };
     let replays = format!("{}/replays", a.out);
     std::fs::create_dir_all(&replays).map_err(|e| e.to_string())?;
-    let rec_path = format!("{replays}/match-{}-slot{}.btmrec", stamp(), a.slot);
-    let record = RecordWriter::create(&rec_path, a.slot, a.delay, a.hash_every, &shared)?;
+    let rec_path = format!("{replays}/match-{}-slot{slot}.btmrec", stamp());
+    let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
     ls::install(
         Box::new(NetHook { inner: inner.clone(), record: Some(record), last: 0 }),
-        HeadlessOpts { originate: Originate::Own, hash_every: a.hash_every, poke: a.poke, dump_dir: Some(a.out.clone()) },
+        HeadlessOpts { originate: Originate::Own, hash_every, poke: a.poke, dump_dir: Some(a.out.clone()), end_when_over: a.to_end },
     );
     engine_core::play::run(&["--game".to_string(), a.game.clone(), scenario_out, "--out".to_string(), a.out.clone()]);
     let _ = net.join();
     let msg = std::fs::read_to_string(format!("{}/lockstep.txt", a.out)).unwrap_or_default();
     Ok(if msg.contains("desync") {
         3
-    } else if msg.contains("reached tick") {
+    } else if ended(&msg) {
         0
     } else {
         4
