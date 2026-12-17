@@ -11,7 +11,15 @@ Download `@NAME@.tar.gz` below, then unpack it and point it at the game's direct
 ```sh
 tar -xzf @NAME@.tar.gz
 cd @NAME@
-./btm-playtest --game /path/to/totala
+./btm-playtest --game /path/to/totala --size native --fullscreen
 ```
 
-Without `--game` it uses `$TA_DIR`, then `~/.ta`. The game pauses while its window has no focus; `--keep-running` stops that.
+| Flag | What it does |
+| --- | --- |
+| `--game DIR` | The game's directory. Without it: `$TA_DIR`, then `~/.ta`. |
+| `--size WxH` | The size matches run at, from 640x480 (the default) to 3840x2160. A larger size shows more of the map, not a stretched picture. |
+| `--size native` | Runs matches at your monitor's size. |
+| `--fullscreen` | Starts in full screen. Alt+Enter switches at any time. |
+| `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
+
+The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.
