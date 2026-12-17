@@ -675,6 +675,21 @@ short. `ai` imports `GetSeenUnitsInRadius`; a defeated local player's watch mode
 (`specs/players.md` 465); the block's addresses differ between peers, which is harmless only if no logic orders
 anything by address.
 
+**Rerun by the session that took the work over** (same day, a core rebuilt from `93415ea`, the base rebuilt
+from `d4f34fa`). The single-player check passes on all six scenarios, with and without the presentation module,
+and the table above is reproduced, with two additions from `defeat3` dumped at more ticks. Neither is explained:
+
+- **The peer of the player being defeated diverges before its run ends.** Viewer 0 against viewer 2: from a tick
+  between 460 and 480 the hashed section `players` differs. The fields are the running totals of players 0 and 1
+  (`totalEnergyProduced`, `totalEnergyConsumed`, `totalMetalProduced`, `energyWasted`, `metalWasted`), and on
+  viewer 2's run their values stop changing from then on. Viewer 2's run ends at tick 600. Viewer 0 against
+  viewer 1 does not show it. So the local player's defeat changes shared state about 120 ticks before the run
+  ends, and this is a read of the local player, not of the viewed player's radar or sight: option A as written
+  does not cover it.
+- **`explored` differs for a while.** At ticks 440 to 460 the hashed section `explored` differs, for viewer 0
+  against 1 and against 2 alike, and is equal again by tick 540 (0 against 1: by 599). The table's "only
+  `los_radar_index`" for `defeat3` holds at ticks 1, 599 and 3000, not throughout.
+
 **Options**, none of which changes a judged module, and each of which is the owners' to choose:
 
 - **A. The viewer follows the player whose logic runs.** In a multiplayer match the core makes *p* the viewed
