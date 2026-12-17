@@ -1,0 +1,10 @@
+[package]
+name = "btm-net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The transport of a multiplayer match of btm: packets, their authentication, reliable delivery and the host's sequencing (docs/multiplayer-plan.md)"
+license = "MIT"
+
+[dependencies]
+blake3 = "1"
