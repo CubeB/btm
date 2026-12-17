@@ -10,6 +10,11 @@ Plays the engine core, its WASM modules and the presentation module in a window,
 always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter
 switches at any time.
 
+The frame fills the window or the screen as far as its shape allows. Where that is not a whole step, the frame is scaled
+sharp-bilinear: each pixel becomes a block of the whole step and only the blocks' edges are blended, so pixels come out even and
+not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
+fits, unfiltered, with a border.
+
 The modules are built into the binary: build them again before the crate when one changes.
 
 ## Windows
