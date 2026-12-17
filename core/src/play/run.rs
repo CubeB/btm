@@ -607,7 +607,7 @@ thread_local! {
 }
 
 pub fn diag_on() -> bool {
-    std::env::var_os("CORE_NODIAG").is_none()
+    std::env::var_os("CORE_DIAG").is_some()
 }
 
 fn bind_text() -> String {
