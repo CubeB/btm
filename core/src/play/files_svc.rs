@@ -147,7 +147,14 @@ pub fn resolve(name: &str) -> Option<Native> {
         },
         "OpenRead" => |c, p, r| {
             let n = string(c, "OpenRead", 0, au32(p, 0))?;
-            let v = host(c).files.as_mut().and_then(|f| f.open(&n)).unwrap_or(0);
+            let mut v = host(c).files.as_mut().and_then(|f| f.open(&n)).unwrap_or(0);
+            if v == 0 && FRONTEND.load(std::sync::atomic::Ordering::Relaxed) && n.len() > 4 && n[n.len() - 4..].eq_ignore_ascii_case(b".OTA") {
+                // the campaign menu reads the missions' files before the engine has mounted the archives that hold them: it mounts the rest
+                if let Some(f) = host(c).files.as_mut() {
+                    super::session::live::mount_all(f);
+                    v = f.open(&n).unwrap_or(0);
+                }
+            }
             flog("OpenRead", &n, v as i64);
             ret_i32(r, v as i32);
             Ok(())
@@ -211,3 +218,6 @@ pub fn resolve(name: &str) -> Option<Native> {
 
 #[allow(dead_code)]
 fn _unused(_: _L, _: Val) {}
+
+/// A session that starts at the menus (`play_frontend`).
+pub static FRONTEND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

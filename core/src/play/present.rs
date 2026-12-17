@@ -55,6 +55,8 @@ pub struct FrameInput {
     pub match_event: i32,
     pub frame_time: i32,
     pub inputs: Vec<FInput>,
+    /// The tick of the scenario line that made each input, parallel to `inputs` (0: the frame's own).
+    pub input_ticks: Vec<i32>,
     pub parts: FrameParts,
 }
 
@@ -415,8 +417,11 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         st.match_loaded = true;
     }
     // the delivered input comes first in ui.txt (a host event, kinds 9 and 10, makes no record)
-    for e in &input.inputs {
-        let t = input.tick;
+    for (i, e) in input.inputs.iter().enumerate() {
+        let t = match input.input_ticks.get(i) {
+            Some(&t) if t > 0 => t as u32,
+            _ => input.tick,
+        };
         let line = match e.kind {
             1 => format!("{t} input key down {}", e.a),
             2 => format!("{t} input key up {}", e.a),

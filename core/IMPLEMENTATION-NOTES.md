@@ -299,3 +299,50 @@ Scenarios whose trace still differs, by cause (as far as it was found):
   beyond the `GetSweetSpot` memo.
 
 Spec points still unclear: see "Where the specs or the kit were unclear" above and SPEC-QUESTIONS.md; nothing new was found to be a pure spec question.
+
+# Session 4 (reference-traces-v109, interfaces-v222)
+
+The spec had changed (engine-play.md 4.2, 4.3, 4.4, 4.5 and 4.10); what it adds was already in the core from session 3 except the
+conditions a mission file lists, the economy's reading of `moving` (bits 2 and 3 of the unit's flags) and the removal of one experiment.
+What was found this session, by the verdicts of 15 submissions (the last verdict of session 3, req66: trace 100 equal, display 95,
+events 108, sound 118, ui 113):
+
+| Fix | Found by |
+| --- | --- |
+| `players.RegisterConditions` reads the 18 keys of the mission file's header (`eslots_mission.rs`, `register_conditions`); the default pair still comes last | the spec text; no judged state hashes the conditions, so no verdict moved |
+| The route rule `@unit_type_name` (AI_EFFECT_QUEUE_BUILD to ORDERS_QUEUE_BUILD) gave the unit definition's display name (`UnitDef.name`, "Adv. Aircraft Plant") where `FindUnitTypeId` looks for `unitname` ("ARMAAP"): no order the AI queued for a factory was ever found, so no computer player's factory ever built. | the recording `orders/mission-passes-z`: tick 30 `Apply` of kind 289 with `event.name "CORACK"` and `i units.FindUnitTypeId "CORACK" = 87`; my run had the build queue sound (tick 30) and no order |
+| An item `B` of an initial mission is a `MOBILEBUILD` when the unit that runs the text moves (its `UnitDef.mobile`), a `BUILDINGBUILD` otherwise; the core looked at the type to be built. | the events of `mission-timer` and `mission-kill-of-type` (a speech pair and a dirty mark per unit that starts an order) |
+| Four scenarios of the mission family ran with a leftover experiment (`MISSION_TOGGLE`: skip the initial missions, the flags, the health or the heading), set per scenario name in `run.rs` by session 3 and never removed. | reading `run.rs`; `mission-build-unit` first differs at tick 180 now instead of 1, `mission-timer` at 36210 instead of 1 |
+| After the module's leave command (`ui-watch-prompt`) the next tick is played and the ordinary end test ends the run. | the stored trace's last row (383) |
+| `ui.txt` stamps an input record with the tick of its scenario line (`FInput.tick`), not the frame's tick. | `view-anti-alias-off` and the 10 scenarios of its kind: `22 input mouse left up` where the reference has `21` |
+| A stopped pass that delivers a mouse release is tried as a stopped frame first; when the module calls `Pause(0)` in it, the trial is taken back (the presentation module's window and heap, the host's display state and logs, the session's counters: `Sess::snapshot` and `restore`), the pass's tick is run and the frame is made again. The reference handles the input of a pass before the pass's tick, so the pass that closes a dialog by a click has `steps` 1 in its frame line. | the 14 display `tick` differences of the last verdict (`view-anti-alias-off`, `ui-options-*`, `ui-dialogs`, ...): the frame of the release is the first with tick + 1, one frame before the module's `Pause(0)` takes effect |
+| `display::Display::end` formats each item once and sorts once for the set digest and the three scopes (the output is the same), and `Cargo.toml` has the feature `probe`. | timing (see "Run time") |
+
+## Probes of session 4 (the feature `probe`, `cargo build --release --features probe`)
+
+A probe build is not the core that is handed over: it replaces `ui.txt` and `sound.txt` of the scenarios named in `run.rs`
+(`PROBE_SCENARIOS`) by what the core found about its own run, 250 characters of each (the gate's verdict returns the first differing
+line of the core's file as `value`). `src/play/refcheck.rs` compares, at each call of a module, the scalar reads (`r` lines taken before the call's
+first import) and the writes (`w`) of the kit's stored recordings of the same scenario with the core's memory (`tools/gen_refcalls.py` writes the
+table `src/play/refcalls.txt`, which is not committed: 14 MB of derived text; `tools/probes.py` and `probes2.py` read a verdict's lines).
+It said: the reads of `console-iwin` (players, scripts) and `mission-passes-z` (orders) at their windows equal those of the core (so the
+unit table, the players and the generator are right there and the first difference is in state no recording reads), `mission-kill-of-type`
+unit positions differ by a fraction of a step from tick 65 (movement), `Game.mapFlags` bit 3 is the interface's (never in the hash).
+
+
+## Verdicts of session 4 and what remains
+
+Last verdict (req18, default features, static musl, 10 MB): trace 108 equal, display 122, events 123, sound 130, ui 126, commands 147, setup 5.
+`play`: 104 of 147 scenarios equal in every kind. `files`, `raster` and `raster-made` are not judged and are not reported as results.
+The other gate groups equal in session 3 are still equal. Crates are unchanged: wasmi, wasm-encoder, wasmparser, serde_json, and the path dependency `btm-files`.
+
+Scenarios that still differ (req18): allied-victory, console-iwin, duel-coast-to-coast, eight-full-moon, eight-greenhaven, eight-pincushion-teams,
+endgame-army, frontend-endgame, frontend-endmission, frontend-menu-settings, frontend-skirmish, frontend-still-mouse, long-great-divide-2p,
+mission-build-unit, mission-capture, mission-kill-mobile, mission-kill-of-type, mission-passes-x, mission-passes-z, mission-radius, mission-timer,
+mission-victory, orders-air, orders-air-fights, orders-immediate, quad-fox-holes, quad-king-of-the-hill, quad-two-continents, six-hundred-isles,
+six-painted-desert, skirmish4-long, ten-lava-run, ten-ring-atoll, trio-dark-side, ui-restart-dialog, ui-watch-speed, units-transport,
+view-acid-plants, view-fleet, view-los-off-shots, view-mars-burn, view-steps, view-victory. `long-greenhaven-8p` times out.
+
+Open: tick-1 hidden state of open slots (frontends, view-acid-plants; ruled out: InitialGroup, mount counts, slot active/index/id, gravity, tide, wind,
+game scalars), the iwin family at tick 30, sub-pixel movement in the AI cluster, ballistic flames, ui-watch-speed (game type 3 pause), run time of the 8p scenario.
+No new pure spec question beyond SPEC-QUESTIONS.md.

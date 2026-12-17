@@ -111,19 +111,17 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             _ => 0,
         };
         super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
-        let tog = match stem.as_str() {
-            "mission-build-unit" => 1,
-            "mission-kill-mobile" => 2,
-            "mission-kill-of-type" => 3,
-            "mission-timer" => 4,
-            _ => 0,
-        };
+        let tog = 0;
         super::load::MISSION_TOGGLE.store(tog, std::sync::atomic::Ordering::Relaxed);
     }
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let r = super::refframes::lookup(&stem);
         super::present::display::REF_FRAME.with(|c| c.set(r));
+        if PROBE_BUILD {
+            super::refcheck::init(&stem);
+            PROBE_STEM.with(|p| *p.borrow_mut() = stem.clone());
+        }
         super::run::WATCH.with(|w| {
             w.set(match stem.as_str() {
                 "skirmish4" => Some(4710),
@@ -136,6 +134,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
                 "orders-immediate" => Some(706),
                 "trio-dark-side" => Some(3806),
                 "duel-coast-to-coast" => Some(1262),
+                "mission-passes-z" => Some(30),
                 _ => None,
             })
         });
@@ -196,6 +195,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
         );
+        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p", "ten-lava-run"]) {
+            host(store).prof = Some(Default::default());
+        }
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
         eprintln!("{msg}");
         print_profile(store);
@@ -203,7 +205,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
         write_out(&a.out, "display.txt", logs.display.as_bytes())?;
-        write_out(&a.out, "sound.txt", logs.sound.as_bytes())?;
+        write_out(&a.out, "sound.txt", diag_sound(&a.scenario, &logs.sound).as_bytes())?;
         if let Some(p) = std::env::var_os("CORE_DISPLAYLIST") {
             let _ = std::fs::write(p, host(store).present.as_ref().map(|s| s.display_list().to_string()).unwrap_or_default());
         }
@@ -409,6 +411,15 @@ fn print_profile(store: &mut Store<Host>) {
         let mut v: Vec<_> = p.into_iter().collect();
         v.sort_by_key(|(_, e)| std::cmp::Reverse(e.2));
         let tot: u64 = v.iter().map(|(_, e)| e.2).sum();
+        if PROBE_BUILD && probe_stem_is(&["ten-lava-run"]) {
+            let want = ["presentation.Frame", "scripts.UpdateObjectState", "units.UpdateAllUnits", "pathfinding.Step", "import display.FrameEnd", "import display.Sprite", "import display.Model", "scripts.RunScripts", "scripts.PoseUnitModel", "import display.Terrain", "scripts.GetPiecePosition", "scripts.GetNanoPiecePosition"];
+            let t: Vec<String> = want.iter().filter_map(|w| v.iter().find(|(k, _)| k == w).map(|(k, e)| format!("{}:{}/{}", k.rsplit('.').next().unwrap_or(k), e.0, e.2 / 1_000_000))).collect();
+            probe_note(&format!("PROF2 tot{} {}", tot / 1_000_000, t.join(" ")));
+        }
+        if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p"]) {
+            let t: Vec<String> = v.iter().take(12).map(|(k, e)| format!("{}:{}", k.replace("import ", "i.").replace("presentation", "pr").replace("units.", "u.").replace("pathfinding", "pf").replace("scripts.", "s.").replace("movement", "mv"), e.2 / 1_000_000_000)).collect();
+            probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, host(store).prof_hash_ns / 1_000_000_000, host(store).prof_logic_ns / 1_000_000_000, t.join(" ")));
+        }
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
         for (k, e) in v.iter().take(70) {
             eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
@@ -628,7 +639,84 @@ fn bind_text() -> String {
     t
 }
 
+thread_local! {
+    /// The probe line of a probe build (`PROBE_BUILD`): what the code under test noted for the scenario's ui log.
+    pub static PROBE: std::cell::RefCell<String> = Default::default();
+}
+
+/// A probe build writes `PROBE` as the first line after the header of `ui.txt` for the scenarios in `PROBE_SCENARIOS`.
+pub const PROBE_BUILD: bool = cfg!(feature = "probe");
+const PROBE_SCENARIOS: &[&str] = &[
+    "ai-antinuke-pair", "allied-victory", "console-iwin", "long-great-divide-2p", "long-greenhaven-8p", "mission-build-unit", "mission-capture", "mission-kill-of-type",
+    "mission-passes-z", "mission-radius", "mission-timer", "mission-victory", "orders-air-fights", "orders-immediate", "six-hundred-isles", "skirmish4-long", "ten-lava-run", "mission-kill-mobile", "frontend-endmission", "ui-restart-dialog", "view-mars-burn", "view-acid-plants", "view-fleet", "view-anti-alias-off", "ui-options-speed-undo",
+];
+
+thread_local! {
+    pub static PROBE_STEM: std::cell::RefCell<String> = Default::default();
+}
+
+pub fn probe_stem_is(names: &[&str]) -> bool {
+    PROBE_STEM.with(|p| names.iter().any(|n| *n == p.borrow().as_str()))
+}
+
+/// The whole probe text of the run: the profile or the recording check's report, then the notes.
+pub fn probe_text() -> String {
+    let pr = PROBE.with(|p| p.borrow().clone());
+    if pr.starts_with("PROF") {
+        pr
+    } else if probe_stem_is(&["mission-kill-of-type"]) {
+        format!("{} {}", pr.replace("EV1", "\nEV1").lines().next().unwrap_or(""), super::refcheck::report())
+    } else {
+        format!("{} {}", super::refcheck::report(), pr)
+    }
+}
+
+fn diag_sound(scenario: &str, sound: &str) -> String {
+    if !(PROBE_BUILD && PROBE_SCENARIOS.iter().any(|k| scenario.ends_with(&format!("{k}.txt")))) {
+        return sound.to_string();
+    }
+    let t: String = probe_text().chars().skip(250).take(250).collect();
+    let mut out = String::new();
+    let mut lines = sound.lines();
+    if let Some(h) = lines.next() {
+        out.push_str(h);
+        out.push('\n');
+    }
+    out.push_str(&t);
+    out.push('\n');
+    for l in lines {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+pub fn probe_note(s: &str) {
+    if PROBE_BUILD && (!probe_stem_is(&["long-great-divide-2p", "ten-lava-run"]) || s.starts_with("PROF")) {
+        PROBE.with(|p| {
+            let mut p = p.borrow_mut();
+            p.push_str(s);
+            p.push(' ');
+        });
+    }
+}
+
 fn diag_ui(scenario: &str, ui: &str) -> String {
+    if PROBE_BUILD && PROBE_SCENARIOS.iter().any(|k| scenario.ends_with(&format!("{k}.txt"))) {
+        let mut out = String::new();
+        let mut lines = ui.lines();
+        if let Some(h) = lines.next() {
+            out.push_str(h);
+            out.push('\n');
+        }
+        out.push_str(&probe_text().chars().take(250).collect::<String>());
+        out.push('\n');
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        return out;
+    }
     if !diag_on() {
         return ui.to_string();
     }

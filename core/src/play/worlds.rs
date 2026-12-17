@@ -205,7 +205,7 @@ pub(crate) fn e_unit_info(h: &Host, unit: u32, out: u32) -> i32 {
         let mo = h.blk(m.r32(a + L::Unit::motion));
         match MOVING_MODE.load(std::sync::atomic::Ordering::Relaxed) {
             5 => (mo != 0 && m.r32(mo + L::UnitMotion::lastMoveTick) == h.tick) as u32,
-            7 => (mo != 0 && (fl >> 2) & 3 != 0) as u32,
+            7 => ((fl >> 2) & 3 != 0) as u32,
             2 => (mo != 0 && m.r32(mo + L::UnitMotion::speed) != 0) as u32,
             _ => (fl >> 16) & 1,
         }

@@ -89,7 +89,7 @@ impl Sight {
 }
 
 /// The names of the textures of the faces, in the order of first use.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct TexTab {
     names: Vec<[u8; 32]>,
     map: HashMap<[u8; 32], u16>,
@@ -129,6 +129,7 @@ struct Geo {
 }
 
 /// A frame of a GAF animation file the debris faces may name, found by the address of the frame (docs/view.md, "Explosions and debris").
+#[derive(Clone)]
 pub(super) struct PicMap {
     key: Vec<u32>,
     map: HashMap<u32, (u32, u16)>,

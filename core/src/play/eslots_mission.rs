@@ -282,26 +282,186 @@ pub fn new_conditions(h: &mut Host) -> LResult<u32> {
     Ok(a)
 }
 
-/// `players.RegisterConditions(conditions, file)` for a mission file whose conditions the kit does not name (SPEC-QUESTIONS.md, Q-conditions):
-/// an empty victory list gets a `VictoryDestroyAllUnits` (12 bytes, class word entry 34) and an empty defeat list a `DefeatAllUnitsKilled`
-/// (16 bytes, class word entry 6, and entry 7 at byte 12), each allocated zeroed.
-pub fn register_conditions(h: &mut Host, list: u32) -> LResult<()> {
+/// C's `%i` after any blanks: decimal, `0x` hex or octal by a leading 0, with a sign. Returns the value and the rest.
+fn scan_i(t: &[u8]) -> Option<(i32, &[u8])> {
+    let mut i = 0;
+    while i < t.len() && matches!(t[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < t.len() && (t[i] == b'-' || t[i] == b'+') {
+        neg = t[i] == b'-';
+        i += 1;
+    }
+    let mut radix = 10u32;
+    if i + 1 < t.len() && t[i] == b'0' && (t[i + 1] | 0x20) == b'x' && t.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
+        radix = 16;
+        i += 2;
+    } else if i < t.len() && t[i] == b'0' {
+        radix = 8;
+    }
+    let st = i;
+    let mut v: i64 = 0;
+    while i < t.len() && (t[i] as char).to_digit(radix).is_some() {
+        v = v.wrapping_mul(radix as i64).wrapping_add((t[i] as char).to_digit(radix).unwrap() as i64);
+        i += 1;
+    }
+    if i == st {
+        return None;
+    }
+    let v = if neg { -v } else { v };
+    Some((v as i32, &t[i..]))
+}
+
+/// `NAME,i,i,...`: the leading letters, a comma, then `n` integers. Missing parts read as 0.
+fn scan_name_ints(t: &[u8], n: usize) -> (Vec<u8>, Vec<i32>) {
+    let k = t.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+    let name = t[..k].to_vec();
+    let mut vals = vec![];
+    let mut rest = &t[k..];
+    for _ in 0..n {
+        if rest.first() != Some(&b',') {
+            break;
+        }
+        match scan_i(&rest[1..]) {
+            Some((v, r)) => {
+                vals.push(v);
+                rest = r;
+            }
+            None => break,
+        }
+    }
+    vals.resize(n, 0);
+    (name, vals)
+}
+
+/// One condition: a zeroed allocation of `size` with its class word (entry) and, for a class with a base, the base's word at 12;
+/// appended to the victory or the defeat list.
+fn make_condition(h: &mut Host, list: u32, victory: bool, entry: u32, size: u32, base: bool) -> LResult<u32> {
+    let m = h.mem;
+    let c = alloc(h, size)?;
+    m.w32(c, class_word(h, entry));
+    if base {
+        m.w32(c + 12, class_word(h, entry + 1));
+    }
+    let (arr, cnt) = if victory { (L::MissionConditions::victory, L::MissionConditions::victoryCount) } else { (L::MissionConditions::defeat, L::MissionConditions::defeatCount) };
+    let n = m.r32(list + cnt);
+    if n < 16 {
+        m.w32(list + arr + 4 * n, h.off(c));
+        m.w32(list + cnt, n + 1);
+    }
+    Ok(c)
+}
+
+fn put_name(m: &Mem, at: u32, name: &[u8]) {
+    m.write(at, &name[..name.len().min(31)]);
+}
+
+/// `players.RegisterConditions(conditions, file)` (engine-play.md 4.3, "The conditions a mission file lists"): the header's 18 keys make
+/// the victory and the defeat conditions; an empty list then gets a `VictoryDestroyAllUnits` / `DefeatAllUnitsKilled`.
+pub fn register_conditions(h: &mut Host, list: u32, gh: Option<&Section>) -> LResult<()> {
     if list == 0 {
         return Ok(());
     }
     let m = h.mem;
+    if let Some(gh) = gh {
+        let int = |k: &str, d: i32| gh.int_value(k, d);
+        let txt = |k: &str| -> Option<Vec<u8>> {
+            let (v, f) = gh.string_value(k, b"");
+            f.then(|| cut(v, 255))
+        };
+        let anytype = |mut n: Vec<u8>| {
+            if n.eq_ignore_ascii_case(b"ANYTYPE") {
+                n.clear();
+            }
+            n
+        };
+        if int("KillEnemyCommander", 0) != 0 {
+            make_condition(h, list, true, 39, 12, false)?;
+        }
+        if int("DestroyAllUnits", 0) != 0 {
+            make_condition(h, list, true, 34, 12, false)?;
+        }
+        if int("KillAllMobileUnits", 0) != 0 {
+            make_condition(h, list, true, 35, 20, true)?;
+        }
+        if let Some(t) = txt("BuildUnitType") {
+            let c = make_condition(h, list, true, 31, 50, true)?;
+            put_name(&m, c + 16, &t);
+        }
+        if let Some(t) = txt("CaptureUnitType") {
+            let c = make_condition(h, list, true, 33, 44, false)?;
+            put_name(&m, c + 12, &t);
+        }
+        if let Some(t) = txt("KillAllOfType") {
+            let c = make_condition(h, list, true, 37, 54, true)?;
+            put_name(&m, c + 16, &t);
+        }
+        if let Some(t) = txt("KillUnitType") {
+            let (n, v) = scan_name_ints(&t, 1);
+            let c = make_condition(h, list, true, 40, 48, false)?;
+            put_name(&m, c + 12, &n);
+            m.w32(c + 44, v[0] as u32);
+        }
+        if let Some(t) = txt("MoveUnitToRadius") {
+            let (n, v) = scan_name_ints(&t, 3);
+            let c = make_condition(h, list, true, 41, 64, true)?;
+            put_name(&m, c + 16, &anytype(n));
+            m.w32(c + 48, v[0] as u32);
+            m.w32(c + 52, 0x12345678);
+            m.w32(c + 56, v[1] as u32);
+            m.w32(c + 60, (v[2] as u32) << 16);
+        }
+        for (key, entry) in [("UnitTypePassesX", 44u32), ("UnitTypePassesZ", 46)] {
+            if let Some(t) = txt(key) {
+                let (n, v) = scan_name_ints(&t, 1);
+                let c = make_condition(h, list, true, entry, 52, true)?;
+                put_name(&m, c + 16, &anytype(n));
+                m.w32(c + 48, (v[0] >> 4) as u32);
+            }
+        }
+        let t = int("VictoryTimerRunsOut", 0);
+        if t > 0 {
+            let c = make_condition(h, list, true, 43, 16, false)?;
+            m.w32(c + 12, (t as u32).wrapping_mul(30));
+        }
+        if int("CommanderKilled", 0) != 0 {
+            make_condition(h, list, false, 14, 12, false)?;
+        }
+        if int("AllUnitsKilled", 0) != 0 {
+            make_condition(h, list, false, 6, 16, true)?;
+        }
+        if let Some(t) = txt("AllUnitsKilledOfType") {
+            let c = make_condition(h, list, false, 8, 54, true)?;
+            put_name(&m, c + 16, &t);
+        }
+        if let Some(t) = txt("UnitTypeKilled") {
+            let (n, v) = scan_name_ints(&t, 1);
+            let c = make_condition(h, list, false, 16, 48, false)?;
+            put_name(&m, c + 12, &n);
+            m.w32(c + 44, v[0] as u32);
+        }
+        let t = int("DeathTimerRunsOut", 0);
+        if t > 0 {
+            let c = make_condition(h, list, false, 15, 16, false)?;
+            m.w32(c + 12, (t as u32).wrapping_mul(30));
+        }
+        let x = int("AnyUnitPassesX", -1);
+        if x >= 0 {
+            let c = make_condition(h, list, false, 10, 20, true)?;
+            m.w32(c + 16, (x >> 4) as u32);
+        }
+        let z = int("AnyUnitPassesZ", -1);
+        if z >= 0 {
+            let c = make_condition(h, list, false, 12, 20, true)?;
+            m.w32(c + 16, (z >> 4) as u32);
+        }
+    }
     if m.r32(list + L::MissionConditions::victoryCount) == 0 {
-        let c = alloc(h, 12)?;
-        m.w32(c, class_word(h, 34));
-        m.w32(list + L::MissionConditions::victory, h.off(c));
-        m.w32(list + L::MissionConditions::victoryCount, 1);
+        make_condition(h, list, true, 34, 12, false)?;
     }
     if m.r32(list + L::MissionConditions::defeatCount) == 0 {
-        let c = alloc(h, 16)?;
-        m.w32(c, class_word(h, 6));
-        m.w32(c + 12, class_word(h, 7));
-        m.w32(list + L::MissionConditions::defeat, h.off(c));
-        m.w32(list + L::MissionConditions::defeatCount, 1);
+        make_condition(h, list, false, 6, 16, true)?;
     }
     Ok(())
 }
@@ -345,7 +505,7 @@ fn s_new_conditions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut
 }
 
 fn s_register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
-    match register_conditions(host(c), au32(a, 0)) {
+    match register_conditions(host(c), au32(a, 0), None) {
         Ok(()) => Ok(()),
         Err(e) => fatal(c, e),
     }
@@ -1238,7 +1398,7 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
     }
     // the conditions
     let list = h.blk(h.g32(L::Game::list_391ed));
-    register_conditions(h, list)?;
+    register_conditions(h, list, Some(gh))?;
 
     // the schema
     let diff = h.g32(L::Game::difficulty) as i32;
@@ -1417,6 +1577,18 @@ pub fn map_exists<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> bool 
     let h = host(c);
     let has = |h: &Host, n: &[u8]| matches!(load_file(h, &data_path(b"Maps", n, b"OTA")), Ok(Some(_)));
     has(h, name) || key_of_text(name).is_some_and(|k| has(h, &k))
+}
+
+/// The name of the first mission of a campaign (its localised `missionname`): the mission a menu session's `StartMatch` plays under game
+/// type 1, whose record names the stored settings' map and not the mission (presentation-frontend.md, 4.B.9).
+pub fn first_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8]) -> Option<Vec<u8>> {
+    let h = host(c);
+    if let Some(f) = h.files.as_mut() {
+        f.mount();
+    }
+    let path = named_path(h, b"camps", campaign, b"TDF");
+    let Ok(Some(doc)) = load_doc(h, &path) else { return None };
+    mission_record_name(&doc, 0, 256)
 }
 
 /// Whether the campaign file `camps\<campaign>.TDF` holds a mission of that name (its localised `missionname`, ignoring case).
