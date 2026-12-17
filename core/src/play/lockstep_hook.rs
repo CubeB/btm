@@ -45,6 +45,25 @@ pub trait Lockstep {
     fn status(&self) -> String {
         String::new()
     }
+    /// The tick the peers' sync hashes first differ at, once that is known.
+    fn desync(&mut self) -> Option<u32> {
+        None
+    }
+}
+
+/// A hook another program made, for the next headless match of this process (`btm-netplay` makes one that speaks to the network).
+static INSTALLED: std::sync::Mutex<Option<(Box<dyn Lockstep + Send>, HeadlessOpts)>> = std::sync::Mutex::new(None);
+
+pub fn install(hook: Box<dyn Lockstep + Send>, opts: HeadlessOpts) {
+    *INSTALLED.lock().unwrap() = Some((hook, opts));
+}
+
+pub fn installed() -> bool {
+    INSTALLED.lock().unwrap().is_some()
+}
+
+pub fn take_installed() -> Option<(Box<dyn Lockstep + Send>, HeadlessOpts)> {
+    INSTALLED.lock().unwrap().take()
 }
 
 impl Cmd {
@@ -473,6 +492,25 @@ pub struct HeadlessOpts {
     pub hash_every: u32,
     /// debug: after this tick one byte of the state is changed, to see the desync found
     pub poke: Option<u32>,
+    /// where a desync's dump is written; None writes none
+    pub dump_dir: Option<String>,
+}
+
+/// The dump of a desync (section 4.7), in `<dir>/desync-<tick>-slot<p>/`: the hash of each section of the state under the viewer mask,
+/// the state block, and the tick the dump is of (the peer's current tick, which is later than the tick named). Two peers' section
+/// lists show which section differs. The name is made of the tick and the slot alone.
+fn dump_desync<C: AsContextMut<Data = Host>>(c: &mut C, dir: &str, named: u32, slot: u8, now: u32) {
+    let d = format!("{dir}/desync-{named}-slot{slot}");
+    let _ = std::fs::create_dir_all(&d);
+    let secs: String = super::lockstep::sync_sections(c).iter().map(|(n, v)| format!("{n} {v:016x}
+")).collect();
+    let _ = std::fs::write(format!("{d}/sections.txt"), secs);
+    let h = host(c);
+    let _ = std::fs::write(format!("{d}/state.bin"), h.mem.read(0, h.alloc_top as usize));
+    let _ = std::fs::write(format!("{d}/tick.txt"), format!("named {named}
+dumped_after {now}
+slot {slot}
+"));
 }
 
 /// Plays a loaded match with no presentation module under a hook: the loop of a test-mode run (engine-play.md 4.4), with the scripted
@@ -537,7 +575,16 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         let cmds_now = loop {
             match ls.gate(n) {
                 Gate::Ready(v) => break Some(v),
-                Gate::Wait => std::thread::sleep(std::time::Duration::from_millis(1)),
+                Gate::Wait => {
+                    if let Some(t) = ls.desync() {
+                        if let Some(dir) = &opts.dump_dir {
+                            dump_desync(c, dir, t, seat, last);
+                        }
+                        msg = format!("lockstep: desync at tick {t}; stopped after tick {last}");
+                        break None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
                 Gate::Ended(why) => {
                     msg = format!("lockstep: ended before tick {n}: {why}");
                     break None;
@@ -563,6 +610,13 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             ls.hash(n, v);
         }
         last = n;
+        if let Some(t) = ls.desync() {
+            if let Some(dir) = &opts.dump_dir {
+                dump_desync(c, dir, t, seat, n);
+            }
+            msg = format!("lockstep: desync at tick {t}; stopped after tick {n}");
+            break;
+        }
         if n == sc.ticks {
             msg = format!("lockstep: reached tick {}", sc.ticks);
         }

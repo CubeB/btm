@@ -224,7 +224,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
     ));
     // a match under a lockstep hook with no network (lockstep_hook.rs): `CORE_LOCKSTEP=record:FILE` or `replay:FILE`
-    if let Ok(mode) = std::env::var("CORE_LOCKSTEP") {
+    if std::env::var_os("CORE_LOCKSTEP").is_some() || super::lockstep_hook::installed() {
+        let mode = std::env::var("CORE_LOCKSTEP").unwrap_or_default();
         let (msg, trace) = lockstep_run(store, &sc, st.game_type, &mut digest, &mode, &text)?;
         eprintln!("{msg}");
         files.trace.push_str(&trace);
@@ -283,13 +284,20 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
     use super::lockstep_hook as ls;
     let num = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(d);
     let poke = std::env::var("CORE_LOCKSTEP_POKE").ok().and_then(|v| v.parse::<u32>().ok());
+    // a hook another program installed (btm-netplay)
+    if let Some((mut hook, opts)) = ls::take_installed() {
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, hook.as_mut(), &opts)?;
+        use ls::Lockstep;
+        let status = hook.status();
+        return Ok((if status.is_empty() { msg } else { format!("{msg}; {status}") }, trace));
+    }
     let shared = ls::shared_scenario(text);
     let seat = sc.local_player.unwrap_or(0).min(9) as u8;
     if let Some(path) = mode.strip_prefix("record:") {
         let (delay, every) = (num("CORE_LOCKSTEP_DELAY", 2), num("CORE_LOCKSTEP_HASH", 30).max(1));
         let w = ls::RecordWriter::create(path, seat, delay, every, &shared)?;
         let mut hook = ls::Local::new(delay, Some(w));
-        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke })?;
+        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke, dump_dir: None })?;
         if let Some(r) = hook.record.as_mut() {
             r.end(last);
         }
@@ -302,7 +310,7 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
         }
         let every = rec.hash_every;
         let mut hook = ls::Replay::new(rec);
-        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke })?;
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke, dump_dir: None })?;
         use ls::Lockstep;
         return Ok((format!("{msg}; {}", hook.status()), trace));
     }
