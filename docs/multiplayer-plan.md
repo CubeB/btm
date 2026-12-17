@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6). Milestone 2 is next. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestone 2 is done (section 9.7). Milestone 3 is next. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -464,7 +464,8 @@ One socket per peer for everything, bound once.
    the host. Step 3 follows.
 6. Once the link is up both sides send at least every 100 ms, which keeps both mappings alive through the lobby,
    the load and the match. The same socket and port are used throughout, so there is no handover.
-7. If a valid packet from a known link arrives from a new address, the link moves to it.
+7. If the newest valid packet of a known link arrives from a new address, the link moves to it (9.7 says why
+   not any valid packet).
 
 Timeouts: a join that has no `Welcome` after 20 s (or 60 s once a reply code was shown) fails with the stage it
 reached: "no answer from the host's address", "host answered but refused: REASON".
@@ -959,6 +960,57 @@ of 9.1 and the viewer check of 8.2 pass on the same binary.
 - **Scripted orders are captured under the machine's own player** (the capture builds the payload from the
   current state, as an interface would). Their delivery is under the issuer.
 
+### 9.7 Milestone 2: the transport crate
+
+`net/` is the crate `btm-net`. It depends on `blake3` and on nothing of the core, opens no socket and reads no
+clock: a session is given the datagrams that arrived and the time, and says which to send.
+
+| File | What |
+| --- | --- |
+| `mac.rs` | the key of a `Hello` (from the secret), the key of each direction of a link (the secret, both nonces, the direction), the 8-byte tag |
+| `packet.rs` | the frame of 4.3, and the window that takes a packet number once |
+| `msg.rs` | the bodies of `Input`, `Bundles`, `State`, `Verdict`, `Ping` and `Pong`, each decoder with its bounds |
+| `reliable.rs` | items numbered, resent until acknowledged, taken once and in order |
+| `sequencer.rs` | the host's bundle of each tick |
+| `session.rs` | `Host` and `Guest`: links, acknowledgements, the stall and the drop of 4.5, the comparison of sync hashes of 4.7 |
+
+`Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Loaded` have their type numbers and no bodies yet: the join
+is milestone 3's and the lobby milestone 4's. The invite code and STUN are milestone 5's.
+
+**Three things that differ from sections 4 and 6, each found while building it:**
+
+- **A bundle is held to 1000 bytes** as well as to 64 commands of a slot, so that any bundle fits one
+  datagram (ten players with 64 group orders each would be 74 KB, which no packet could carry). The room is
+  given a command at a time in turn, so a player who floods delays its own commands and not the others'. What
+  does not fit goes to the next tick.
+- **A link follows a peer to a new address only on the newest packet of the link,** not on any valid one as
+  5.4 item 7 said. A packet that was captured and never arrived is still valid when a stranger sends it; with
+  the first rule that turned the link towards the stranger. A test now holds this.
+- **A packet sent again by a stranger can be taken, once,** when the original never arrived: it is the peer's
+  own packet, late. It carries only what the peer's next packet carries anyway, so a command can arrive sooner
+  through it and nothing else changes. Section 6 said a replay does nothing; this is the exact statement.
+
+**The 18 tests** (`cargo test` in `net/`, all pass; none opens a socket):
+
+- keys differ by secret, nonce and direction; a tag is refused when the data, the key or its length is wrong;
+- a packet of every type round trips; every single flipped bit, every prefix and one byte more are refused,
+  as are a wrong key, magic, version and type and an oversized datagram;
+- a packet number is taken once, out of order within 64, and not below that;
+- 20000 random inputs are no packet and make no decoder fail;
+- every body round trips, no cut body is taken, a run of 900 empty bundles costs four bytes, and each bound of
+  a decoder holds;
+- the sequencer: order by slot and then by each player's own order, a late command in a later bundle, the
+  host's own commands held back, the bounds, the shared room, a leave once and after what the player gave;
+- **a match of three peers over a simulated link,** with a seeded generator: 5% to 30% of datagrams lost, 10%
+  doubled, 20 to 140 ms on the way (so they reorder), six seeds, 20 seconds each. Every peer plays the same
+  bundles tick for tick, and every command given is delivered exactly once, each player's in its own order;
+- a guest that stops is dropped once, and its leave is in one bundle on the host and on the guest that stayed;
+- a guest whose sync hash is wrong from tick 100 is named at tick 120, the next hash tick, and both guests
+  are told that tick;
+- a stranger who sends noise, forged packets with a known link id, and captured packets, 36000 in all: the
+  peers still play the same bundles and every command is delivered once;
+- a guest's limit of 256 waiting commands, and the host stalling at 90 ticks.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
@@ -967,7 +1019,7 @@ In dependency order. Sizes are rough and of new code, tests included.
 | --- | --- | --- | --- |
 | 0 | **Done (8.1, 8.2).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
 | 1 | **Done but for `live::run_match`, which moves to milestone 4 (9.6).** The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
-| 2 | `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
+| 2 | **Done (9.7).** `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
 | 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
 | 4 | Session and configuration: lobby on the terminal, digests, `Start`/`Ready`/`Loaded`, drop and leave, pause and speed, `--host --lan` and `--join` in `btm-playtest` | two people play on a LAN in the window | 700 lines |
 | 5 | Invite over the internet: STUN, the code with an outside address, punch, reply code, keepalive, the symmetric-router warning, a fake STUN server in tests | the manual checklist of 9.5 | 600 lines |
