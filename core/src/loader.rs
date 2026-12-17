@@ -1,4 +1,5 @@
 //! The module loader of docs/module-abi.md, sections 4, 5, 10, 11 and 13, as the core gate's `loader` and `fuel` groups judge it.
+use crate::linkcheck::{adapted_import, build_adapter, find_adapter, kinds_types, parse_sig, val_type, Adapter, Binary, ResForm, Sig, Src, WSig};
 use crate::Call;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -372,7 +373,7 @@ impl<T: 'static> Loader<T> {
             linker.define(iface, imp, f).map_err(|_| Err::named("instantiate", name))?;
         }
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|_| Err::named("compile", name))?;
-        let sigs = export_sigs(wasm);
+        let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
         let compiled = crate::nan::canonicalize(wasm).and_then(|canon| Module::new(&self.engine, &canon[..]).ok());
         let module = match compiled {
@@ -537,64 +538,6 @@ impl<T: 'static> Loader<T> {
     }
 }
 
-type WSig = (Vec<wasmparser::ValType>, Vec<wasmparser::ValType>);
-
-/// The types of the function exports of a module, by name.
-fn export_sigs(wasm: &[u8]) -> HashMap<String, WSig> {
-    use wasmparser::{ExternalKind, Parser, Payload, TypeRef};
-    let mut types: Vec<Option<WSig>> = Vec::new();
-    let mut funcs: Vec<u32> = Vec::new();
-    let mut out = HashMap::new();
-    for p in Parser::new(0).parse_all(wasm) {
-        let p = match p {
-            Ok(p) => p,
-            Err(_) => break,
-        };
-        match p {
-            Payload::TypeSection(r) => {
-                for g in r.into_iter().flatten() {
-                    for st in g.types() {
-                        types.push(match &st.composite_type.inner {
-                            wasmparser::CompositeInnerType::Func(f) => Some((f.params().to_vec(), f.results().to_vec())),
-                            _ => None,
-                        });
-                    }
-                }
-            }
-            Payload::ImportSection(r) => {
-                for i in r.into_iter().flatten() {
-                    if let TypeRef::Func(t) = i.ty {
-                        funcs.push(t);
-                    }
-                }
-            }
-            Payload::FunctionSection(r) => funcs.extend(r.into_iter().flatten()),
-            Payload::ExportSection(r) => {
-                for e in r.into_iter().flatten() {
-                    if e.kind == ExternalKind::Func {
-                        if let Some(Some(sig)) = funcs.get(e.index as usize).and_then(|t| types.get(*t as usize)) {
-                            out.insert(e.name.to_string(), sig.clone());
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-fn kind_type(k: &str) -> Option<Option<wasmparser::ValType>> {
-    use wasmparser::ValType as V;
-    match k {
-        "int" | "linear" | "block" | "scratch" | "handle" => Some(Some(V::I32)),
-        "f32" => Some(Some(V::F32)),
-        "f64" => Some(Some(V::F64)),
-        "void" => Some(None),
-        _ => None,
-    }
-}
-
 /// Whether a function export of the module has a type other than the entry's (section 5.2).
 fn export_type_fault(manifest: &Manifest, entry: &Entry, sigs: &HashMap<String, WSig>) -> bool {
     use wasmparser::ValType as V;
@@ -617,110 +560,12 @@ fn export_type_fault(manifest: &Manifest, entry: &Entry, sigs: &HashMap<String, 
             .and_then(|s| s.get(ex))
             .or_else(|| iface.and_then(|i| manifest.raw.get("signatures")?.get(i)?.get(ex)));
         let Some(want) = want.and_then(parse_sig) else { continue };
-        let mut params = Vec::new();
-        for k in &want.0 {
-            match kind_type(k) {
-                Some(Some(t)) => params.push(t),
-                _ => return true,
-            }
-        }
-        let results: Vec<V> = match kind_type(&want.1) {
-            Some(r) => r.into_iter().collect(),
-            None => return true,
-        };
-        if have.0 != params || have.1 != results {
+        let Some(want) = kinds_types(&want) else { return true };
+        if *have != want {
             return true;
         }
     }
     false
-}
-
-/// How an adapter builds a callee argument or the caller's result.
-#[derive(Clone, Debug)]
-pub enum Src {
-    Arg(usize),
-    Const(i32),
-}
-
-#[derive(Clone, Debug)]
-pub enum ResForm {
-    Pass,
-    Void,
-    Const(i32),
-}
-
-#[derive(Clone, Debug)]
-pub struct Adapter {
-    pub args: Vec<Src>,
-    pub result: ResForm,
-}
-
-type Sig = (Vec<String>, String);
-
-fn parse_sig(v: &Value) -> Option<Sig> {
-    let a = v.as_array()?;
-    if a.len() != 2 {
-        return None;
-    }
-    let kinds = a[0].as_array()?.iter().map(|k| k.as_str().map(|s| s.to_string())).collect::<Option<Vec<_>>>()?;
-    Some((kinds, a[1].as_str()?.to_string()))
-}
-
-/// Builds an adapter between the caller's and the callee's signature (section 10.2), or says why it cannot.
-fn build_adapter(spec: &Value, caller: &Sig, callee: &Sig) -> Option<Adapter> {
-    let args = spec.get("args")?.as_array()?;
-    if args.len() != callee.0.len() || args.len() > 16 || caller.0.len() > 16 {
-        return None;
-    }
-    let mut out = Vec::new();
-    for (i, a) in args.iter().enumerate() {
-        match a {
-            Value::Number(n) => {
-                let idx = n.as_u64()? as usize;
-                if idx >= caller.0.len() || caller.0[idx] != callee.0[i] {
-                    return None;
-                }
-                out.push(Src::Arg(idx));
-            }
-            Value::Object(o) => {
-                if callee.0[i] != "int" {
-                    return None;
-                }
-                out.push(Src::Const(o.get("const")?.as_i64()? as i32));
-            }
-            _ => return None,
-        }
-    }
-    let result = match spec.get("result")? {
-        Value::String(s) if s == "pass" => {
-            if caller.1 == "void" || caller.1 != callee.1 {
-                return None;
-            }
-            ResForm::Pass
-        }
-        Value::String(s) if s == "void" => {
-            if caller.1 != "void" {
-                return None;
-            }
-            ResForm::Void
-        }
-        Value::Object(o) => {
-            if caller.1 != "int" {
-                return None;
-            }
-            ResForm::Const(o.get("const")?.as_i64()? as i32)
-        }
-        _ => return None,
-    };
-    Some(Adapter { args: out, result })
-}
-
-fn find_adapter<'a>(manifest: &'a Manifest, iface: &str, from_major: u64, name: &str) -> Option<&'a Value> {
-    manifest.raw.get("adapters")?.as_array()?.iter().find(|x| {
-        x.get("interface").and_then(|v| v.as_str()) == Some(iface)
-            && x.get("from_major").and_then(|v| v.as_u64()) == Some(from_major)
-            && x.get("name").and_then(|v| v.as_str()) == Some(name)
-    })
 }
 
 /// Checks the interface majors of an entry (section 10.2); returns the adapters of its slots by export name.
@@ -763,7 +608,7 @@ fn check_majors(manifest: &Manifest, entry: &Entry) -> Result<(HashMap<String, A
             if cur == Some(sig) {
                 continue;
             }
-            let spec = find_adapter(manifest, iface, m, &name).ok_or_else(|| Err::new("manifest"))?;
+            let spec = find_adapter(&manifest.raw, iface, m, &name).ok_or_else(|| Err::new("manifest"))?;
             let old = parse_sig(sig).ok_or_else(|| Err::new("manifest"))?;
             let cur = cur.and_then(parse_sig).ok_or_else(|| Err::new("manifest"))?;
             // a slot: the host calls with the current signature; an import: the module calls with its old one
@@ -781,43 +626,6 @@ fn check_majors(manifest: &Manifest, entry: &Entry) -> Result<(HashMap<String, A
 
 /// (group, name, adapter, the module's signature, the host's current signature)
 type AdaptedImport = (String, String, Adapter, Sig, Sig);
-
-fn val_type(k: &str) -> ValType {
-    match k {
-        "f32" => ValType::F32,
-        "f64" => ValType::F64,
-        _ => ValType::I32,
-    }
-}
-
-/// An import of the host as a module built against an older major calls it: the old signature, whose arguments and result
-/// pass the adapter to `target`, the host's function with the current signature (docs/module-abi.md, 10.2).
-fn adapted_import<T>(store: &mut Store<T>, ad: Adapter, old: &Sig, cur: &Sig, target: Func) -> Func {
-    let params: Vec<ValType> = old.0.iter().map(|k| val_type(k)).collect();
-    let results: Vec<ValType> = if old.1 == "void" { vec![] } else { vec![val_type(&old.1)] };
-    let ty = wasmi::FuncType::new(params, results);
-    let callee_void = cur.1 == "void";
-    Func::new(store, ty, move |mut ctx, args, out| {
-        let conv: Vec<Val> = ad.args.iter().map(|a| match a { Src::Arg(i) => args[*i].clone(), Src::Const(c) => Val::I32(*c) }).collect();
-        let mut res = if callee_void { vec![] } else { vec![Val::I32(0)] };
-        if let Some(r) = res.first_mut() {
-            *r = match &target.ty(&ctx).results()[0] {
-                ValType::F32 => Val::F32(0.0f32.into()),
-                ValType::F64 => Val::F64(0.0f64.into()),
-                ValType::I64 => Val::I64(0),
-                _ => Val::I32(0),
-            };
-        }
-        target.call(&mut ctx, &conv, &mut res)?;
-        if let Some(o) = out.first_mut() {
-            *o = match &ad.result {
-                ResForm::Const(c) => Val::I32(*c),
-                _ => res[0].clone(),
-            };
-        }
-        Ok(())
-    })
-}
 
 pub fn run(calls: &[Call]) -> Vec<String> {
     let mut l: Loader<()> = Loader::new(());

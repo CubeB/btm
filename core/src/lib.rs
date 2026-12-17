@@ -7,6 +7,7 @@ pub mod console;
 pub mod events;
 pub mod hash;
 pub mod host;
+pub mod linkcheck;
 pub mod loader;
 pub mod nan;
 pub mod play;

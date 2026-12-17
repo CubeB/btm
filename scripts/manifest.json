@@ -2,6 +2,7 @@
   "name": "scripts",
   "interface": "scripts",
   "majors": {"scripts": 4, "map": 9, "los_radar": 5, "files": 3, "services": 4},
+  "layout": 1,
   "fuel_budget": 2611040,
   "size_budget": 78000,
   "exports": [

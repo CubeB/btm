@@ -1,4 +1,5 @@
 {
+ "layout": 1,
  "tools": {
   "clang": "22.1.8",
   "wasm-tools": "1.262.0"
@@ -2667,6 +2668,7 @@
     "weapons": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 920,
    "size_budget": 27000,
    "exports": [
@@ -2866,6 +2868,7 @@
     "network": 2,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 136740,
    "size_budget": 23000,
    "exports": [
@@ -3096,6 +3099,7 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 7797520,
    "size_budget": 71000,
    "exports": [
@@ -3474,6 +3478,7 @@
     "map": 9,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 45100000,
    "size_budget": 120000,
    "exports": [
@@ -3748,6 +3753,7 @@
     "pathfinding": 4,
     "pathworld": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
    "size_budget": 38000,
    "exports": [
@@ -3966,6 +3972,7 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 3976070,
    "size_budget": 182000,
    "exports": [
@@ -4389,6 +4396,7 @@
     "scripts": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 11420,
    "size_budget": 13000,
    "exports": [
@@ -4540,6 +4548,7 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 10123370,
    "size_budget": 60000,
    "exports": [
@@ -4905,6 +4914,7 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 638590,
    "size_budget": 197000,
    "exports": [
@@ -5486,6 +5496,7 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
    "size_budget": 100000,
    "exports": [
@@ -6129,6 +6140,7 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
    "size_budget": 40000,
    "exports": [
@@ -6529,6 +6541,7 @@
     "features": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
    "size_budget": 44000,
    "exports": [
@@ -6753,6 +6766,7 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2611040,
    "size_budget": 78000,
    "exports": [
@@ -7078,6 +7092,7 @@
     "pathfinding": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 258980,
    "size_budget": 76000,
    "exports": [
@@ -7338,6 +7353,7 @@
    "majors": {
     "mission": 2
    },
+   "layout": 1,
    "fuel_budget": 55620,
    "size_budget": 7000,
    "exports": [
@@ -7464,6 +7480,7 @@
     "files": 3,
     "view": 3
    },
+   "layout": 1,
    "exports": [
     "Load",
     "Frame",

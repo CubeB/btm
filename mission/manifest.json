@@ -2,6 +2,7 @@
   "name": "mission",
   "interface": "mission",
   "majors": {"mission": 2},
+  "layout": 1,
   "fuel_budget": 55620,
   "size_budget": 7000,
   "exports": [

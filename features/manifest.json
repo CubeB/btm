@@ -12,6 +12,7 @@
     "files": 3,
     "services": 4
   },
+  "layout": 1,
   "fuel_budget": 7797520,
   "size_budget": 71000,
   "exports": [

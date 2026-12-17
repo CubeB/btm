@@ -1,4 +1,5 @@
 {
+  "layout": 1,
   "tools": {"clang": "22.1.8", "wasm-tools": "1.262.0"},
   "build_flags": ["-mno-nontrapping-fptoint"],
   "fuel": {

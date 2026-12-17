@@ -2,6 +2,7 @@
   "name": "economy",
   "interface": "economy",
   "majors": {"economy": 5, "econworld": 5, "network": 2, "services": 4},
+  "layout": 1,
   "fuel_budget": 136740,
   "size_budget": 23000,
   "exports": [

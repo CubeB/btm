@@ -10,6 +10,7 @@
     "files": 3,
     "view": 3
   },
+  "layout": 1,
   "exports": ["Load", "Frame", "Shutdown"],
   "data": [],
   "slots": {"Load": [["linear"], "int"], "Frame": [["linear"], "int"], "Shutdown": [[], "void"]},

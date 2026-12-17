@@ -2,6 +2,7 @@
   "name": "map",
   "interface": "map",
   "majors": {"map": 9, "los_radar": 5, "features": 5, "services": 4},
+  "layout": 1,
   "fuel_budget": 2147483647,
   "size_budget": 44000,
   "exports": [

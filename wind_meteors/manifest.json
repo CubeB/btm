@@ -2,6 +2,7 @@
   "name": "wind_meteors",
   "interface": "wind_meteors",
   "majors": {"wind_meteors": 3, "weapons": 4, "services": 4},
+  "layout": 1,
   "fuel_budget": 920,
   "size_budget": 27000,
   "exports": [

@@ -2,6 +2,7 @@
   "name": "pathfinding",
   "interface": "pathfinding",
   "majors": {"pathfinding": 4, "pathworld": 4},
+  "layout": 1,
   "fuel_budget": 2147483647,
   "size_budget": 38000,
   "exports": ["RegionSize", "Init", "Shutdown", "Submit", "Cancel", "CellsChanged", "Step", "Poll"],
