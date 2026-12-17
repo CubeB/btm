@@ -671,7 +671,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         zero.dedup();
         super::run::IMZ_DIAG.with(|d| *d.borrow_mut() = format!("{}: {}", zero.len(), zero.iter().take(6).cloned().collect::<Vec<_>>().join(" ; ")));
     }
-    if super::run::probe_stem_is(&["mission-build-unit", "mission-kill-of-type", "mission-timer"]) {
+    if super::run::probe_stem_is(&["mission-build-unit", "mission-kill-of-type", "mission-timer", "mission-kill-mobile"]) {
         // the made units by type, and what their initial missions start with
         let h = host(c);
         let dfs = defs_base(h);
@@ -694,6 +694,25 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         }
         let l: Vec<String> = letters.iter().map(|(k, n)| format!("{k}{n}")).collect();
         super::run::probe_note(&format!("MU n={n} made={} types {} IM {}", made.len(), t.join(","), l.join("")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-of-type"]) {
+        let h = host(c);
+        let ub = h.blk(h.g32(L::Game::units));
+        let dfs = defs_base(h);
+        let mut t = Vec::new();
+        for (u, ident, init) in &texts {
+            let slot = (*u - ub) / L::Unit::SIZE;
+            if slot == 258 || slot == 294 {
+                let ty = h.mem.r16(*u + L::Unit::unitDefIndex) as u32;
+                let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty + L::UnitDef::unitname, 32)).into_owned();
+                t.push(format!("{slot}:{nm}:{}:{}", String::from_utf8_lossy(ident), String::from_utf8_lossy(init).chars().take(70).collect::<String>()));
+            }
+        }
+        super::run::probe_note(&format!("U {}", t.join(" | ")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-mobile"]) {
+        let t: Vec<String> = super::initial_missions::ADDED.with(|a| a.borrow().iter().map(|(k, n)| format!("{k}:{n}")).collect());
+        super::run::probe_note(&format!("IMO {}", t.join(",")));
     }
     let _ = made;
     if n == 0 {

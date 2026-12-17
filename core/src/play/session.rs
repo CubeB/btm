@@ -179,7 +179,10 @@ impl Sess<'_> {
         self.follow_keys(c);
         for r in &out.requests {
             match r {
-                Request::Pause(p) => self.paused = *p,
+                Request::Pause(p) => {
+                    self.paused = *p;
+                    super::run::probe_note(&format!("P{}:{}", self.frame, *p as u8));
+                }
                 Request::Speed(s) | Request::RestoreSpeed(s) => {
                     let h = host(c);
                     h.gw16(L::Game::gameSpeed, *s as u16);
@@ -493,11 +496,6 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         host(c).present.get_or_insert_with(Default::default).set_end(n);
         if out.ret != 0 {
             return Ok(String::new());
-        }
-        if host(c).g16(L::Game::endGameFlags) & 4 != 0 && sc.after_end.is_none() {
-            // the module's leave command: the match ends by the ordinary end test
-            n_check_leave(&mut last_msg, n);
-            break;
         }
         let maxl = sc.inputs.iter().filter(|l| l.tick == n).filter_map(|l| l.frame).max().unwrap_or(0);
         if s.since_tick > maxl + 300 {

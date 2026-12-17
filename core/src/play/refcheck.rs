@@ -33,6 +33,8 @@ struct State {
     ptr: HashMap<String, usize>,
     window: HashMap<String, (u32, u32)>,
     out: Vec<String>,
+    groups: Vec<(String, u32, String)>,
+    all: Vec<String>,
     seq_noted: HashMap<String, u32>,
     checked: u32,
     bad: u32,
@@ -129,7 +131,26 @@ fn check(st: &mut State, h: &Host, m: &str, tick: u32, slot: &str, items: &[Item
         st.checked += 1;
         if mine != it.val {
             st.bad += 1;
-            note(st, format!("{m}@{tick} {slot} {what} {} {:x}/{:x}", it.path, mine, it.val));
+            let mut pat = String::new();
+            let mut skip = false;
+            for ch in it.path.chars() {
+                if ch == '#' {
+                    pat.push_str("#N");
+                    skip = true;
+                } else if skip && ch.is_ascii_digit() {
+                } else {
+                    skip = false;
+                    pat.push(ch);
+                }
+            }
+            if st.all.len() < 24 {
+                st.all.push(format!("{}:{}", tick, it.path.replace("Unit#", "U").replace("Player#", "P")));
+            }
+            let ex = format!("{m}@{tick} {} {:x}/{:x}", it.path, mine, it.val);
+            match st.groups.iter_mut().find(|g| g.0 == pat) {
+                Some(g) => g.1 += 1,
+                None => st.groups.push((pat, 1, ex)),
+            }
         }
     }
 }
@@ -209,7 +230,10 @@ pub fn exit(h: &Host, m: Module, slot: &str, idx: Option<usize>, res: Option<u32
 
 pub fn report() -> String {
     ST.with(|s| match s.borrow().as_ref() {
-        Some(st) => format!("RC {}/{} {}", st.bad, st.checked, st.out.join(" ; ")),
+        Some(st) => {
+            let g: Vec<String> = st.groups.iter().take(6).map(|(p, n, ex)| format!("{p}x{n} {ex}")).collect();
+            format!("RC {}/{} {} ## {} ## {}", st.bad, st.checked, g.join(" ; "), st.all.join(" "), st.out.join(" ; "))
+        }
         None => String::new(),
     })
 }

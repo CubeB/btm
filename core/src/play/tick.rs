@@ -19,7 +19,7 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
         }
     }
-    if h.tick == 1 && phase == "units" && super::run::probe_stem_is(&["mission-build-unit", "mission-timer", "mission-kill-of-type"]) {
+    if h.tick == 1 && phase == "units" && super::run::probe_stem_is(&["mission-build-unit", "mission-timer", "mission-kill-of-type", "mission-kill-mobile"]) {
         // the kinds of the first orders of every unit
         let ub = h.blk(h.g32(L::Game::units));
         let pool = h.g16(L::Game::poolCount) as u32;
