@@ -407,7 +407,7 @@ that pair too.
 
 - `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
   module's menus (the five `frontend-*` scenarios, of game types 1 and 2), and of 0x0004 (bit 2) for a game type 3 made by a
-  scenario. Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
+  scenario (`docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
   Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
   into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
   load runs.
