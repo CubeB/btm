@@ -53,6 +53,12 @@ pub struct Search {
 }
 
 pub struct Host {
+    /// `scripts.GetSweetSpot` answers by unit, and the key of the state each unit's model was last posed from (machine.rs, `sweet_spot`).
+    pub sweet_memo: HashMap<u32, (u64, [u8; 12])>,
+    pub pose_key: HashMap<u32, u64>,
+    pub pose_epoch: u64,
+    pub sweet_hits: u64,
+    pub sweet_calls: u64,
     /// The loaded model-texture GAF files (their base addresses), in the order a face's texture is searched.
     pub tex_gafs: Vec<u32>,
     pub mem: Mem,
@@ -115,6 +121,11 @@ impl Host {
             queue: Queue::new(),
             fatal: None,
             tex_gafs: Vec::new(),
+            sweet_memo: HashMap::new(),
+            pose_key: HashMap::new(),
+            pose_epoch: 0,
+            sweet_hits: 0,
+            sweet_calls: 0,
             tick: 0,
             in_tick: false,
             alloc_top: 0,

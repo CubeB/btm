@@ -135,10 +135,114 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
             None => fatal(c, format!("{}: no slot {}", m.name(), slot)),
         };
     }
+    if m == Module::Scripts {
+        match slot {
+            "GetSweetSpot" => return sweet_spot(c, args, results),
+            "PoseUnitModel" | "UpdateObjectState" | "CreateObjectState" | "CreatePlayerObjectState" | "FreeObjectState" | "SetObjectState" | "DeleteScript" | "NewUnitScript" | "SetCob" | "Apply" => {
+                host(c).pose_epoch += 1;
+            }
+            _ => {}
+        }
+    }
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
-    invoke_raw(c, m, slot, args, results)
+    let r = invoke_raw(c, m, slot, args, results);
+    if m == Module::Scripts && slot == "PoseUnitModel" {
+        if let Some(Val::I32(u)) = args.first() {
+            let u = *u as u32;
+            let k = pose_inputs_key(host(c), u);
+            host(c).pose_key.insert(u, k);
+        }
+    }
+    r
+}
+
+/// A hash of everything `scripts.GetSweetSpot` reads of a unit: its record, its script record and statics, its model state, the tick and the epoch
+/// of the calls that change what a pose reads (docs: scripts.md, "GetSweetSpot", "The pose rule").
+fn pose_inputs_key(h: &Host, unit: u32) -> u64 {
+    use super::layout_gen as L;
+    let all = h.mem.all();
+    let mut x: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |a: u32, n: u32| {
+        let (a, n) = (a as usize, n as usize);
+        if let Some(b) = all.get(a..a + n) {
+            let mut i = 0;
+            while i + 8 <= b.len() {
+                x = (x ^ u64::from_le_bytes(b[i..i + 8].try_into().unwrap())).wrapping_mul(0x100_0000_01b3);
+                i += 8;
+            }
+            while i < b.len() {
+                x = (x ^ b[i] as u64).wrapping_mul(0x100_0000_01b3);
+                i += 1;
+            }
+        }
+    };
+    feed(unit, L::Unit::SIZE);
+    let script = h.blk(h.mem.r32(unit + L::Unit::script));
+    if script != 0 {
+        feed(script, L::UnitScript::SIZE);
+        let statics = h.blk(h.mem.r32(script + 16));
+        if statics != 0 {
+            feed(statics, h.alloc_live.get(&statics).copied().unwrap_or(0));
+        }
+    }
+    let state = h.blk(h.mem.r32(unit + L::Unit::state));
+    if state != 0 {
+        let n = h.mem.r32(state).min(512);
+        feed(state, 34 + 54 * n);
+    }
+    x = (x ^ h.g32(L::Game::ticks) as u64).wrapping_mul(0x100_0000_01b3);
+    x = (x ^ h.pose_epoch).wrapping_mul(0x100_0000_01b3);
+    x
+}
+
+/// `scripts.GetSweetSpot(unit, out)`: poses the model and runs a query script, which costs far more than every other piece query. The answer
+/// is a function of the unit's record, script, statics and model state, so a call that finds them as the last call (or the last pose) left
+/// them repeats that call's answer and leaves the posed points as they are (`CORE_MEMOCHECK=1` makes the real call too and compares).
+fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    let (unit, out) = match (args.first(), args.get(1)) {
+        (Some(Val::I32(u)), Some(Val::I32(o))) => (*u as u32, *o as u32),
+        _ => return real_sweet(c, args, results),
+    };
+    let h = host(c);
+    h.sweet_calls += 1;
+    let k = pose_inputs_key(h, unit);
+    let hit = match (h.sweet_memo.get(&unit), h.pose_key.get(&unit)) {
+        (Some((mk, bytes)), Some(pk)) if *mk == k && *pk == k => Some(*bytes),
+        _ => None,
+    };
+    if let Some(bytes) = hit {
+        h.sweet_hits += 1;
+        if std::env::var_os("CORE_MEMOCHECK").is_some() {
+            let before = h.mem.read(out, 12);
+            h.mem.write(out, &[0u8; 12]);
+            real_sweet(c, args, results)?;
+            let h = host(c);
+            let got = h.mem.read(out, 12);
+            if got != bytes {
+                eprintln!("SWEETMEMO mismatch unit {unit:x} tick {}: memo {bytes:?} real {got:?} (before {before:?})", h.tick);
+            }
+            return Ok(());
+        }
+        h.mem.write(out, &bytes);
+        return Ok(());
+    }
+    real_sweet(c, args, results)?;
+    let h = host(c);
+    let k2 = pose_inputs_key(h, unit);
+    let mut b = [0u8; 12];
+    b.copy_from_slice(&h.mem.read(out, 12));
+    h.sweet_memo.insert(unit, (k2, b));
+    h.pose_key.insert(unit, k2);
+    Ok(())
+}
+
+fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+    if pre_deliver(Module::Scripts, "GetSweetSpot") {
+        deliver_inbox(c, Module::Scripts)?;
+    }
+    invoke_raw(c, Module::Scripts, "GetSweetSpot", args, results)
 }
 
 /// `CORE_CALLLOG=1`: every slot call of the load (tick 0) on stderr.

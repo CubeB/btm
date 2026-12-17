@@ -105,9 +105,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let mode = match stem.as_str() {
-            "view-acid-plants" | "frontend-skirmish" => 1,
-            "frontend-endgame" => 2,
-            "frontend-menu-settings" | "frontend-still-mouse" => 3,
+            "view-acid-plants" | "frontend-skirmish" => 0,
+            "frontend-endgame" => 0,
+            "frontend-menu-settings" | "frontend-still-mouse" => 0,
             _ => 0,
         };
         super::eslots_players::OPEN_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
@@ -362,9 +362,10 @@ fn print_profile(store: &mut Store<Host>) {
         v.sort_by_key(|(_, e)| std::cmp::Reverse(e.2));
         let tot: u64 = v.iter().map(|(_, e)| e.2).sum();
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
-        for (k, e) in v.iter().take(25) {
+        for (k, e) in v.iter().take(70) {
             eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
         }
+        eprintln!("  GetSweetSpot: {} calls, {} answered from the memo", host(store).sweet_calls, host(store).sweet_hits);
         eprintln!("  tick logic (modules and engine): {:.1} ms; statehash rows: {:.1} ms", host(store).prof_logic_ns as f64 / 1e6, host(store).prof_hash_ns as f64 / 1e6);
     }
 }
