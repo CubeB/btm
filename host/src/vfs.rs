@@ -309,36 +309,35 @@ pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
-        // Each name with the host path it came from: the path is not always the name's bytes (Windows).
+        // Each name with the host path it came from: on Windows the path cannot be made again from the name's bytes.
         let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {
             Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| (os_name_bytes(&e.file_name()).iter().map(|&c| c as char).collect(), e.path())).collect(),
             Err(_) => Vec::new(),
         };
         names.sort_by_cached_key(|(n, _)| (sort_key(n), n.clone()));
-        let paths: HashMap<&String, &PathBuf> = names.iter().rev().map(|(n, p)| (n, p)).collect();
-        let mut groups: Vec<Vec<String>> = vec![Vec::new(); 4];
-        for (n, _) in &names {
-            let l = n.to_ascii_lowercase();
+        let mut groups: Vec<Vec<&(String, PathBuf)>> = vec![Vec::new(); 4];
+        for entry in &names {
+            let l = entry.0.to_ascii_lowercase();
             if l == "rev31.gp3" {
-                groups[0].push(n.clone());
+                groups[0].push(entry);
             } else if l.ends_with(".ccx") {
-                groups[1].push(n.clone());
+                groups[1].push(entry);
             } else if l.ends_with(".ufo") {
-                groups[2].push(n.clone());
+                groups[2].push(entry);
             } else if l.ends_with(".hpi") {
-                groups[3].push(n.clone());
+                groups[3].push(entry);
             }
         }
         let mut hpis = 0;
         for (gi, g) in groups.iter().enumerate() {
-            for n in g {
+            for (n, path) in g.iter().copied() {
                 if gi == 3 && hpis >= HPI_LIMIT.load(Ordering::Relaxed) {
                     break;
                 }
                 if v.archives.iter().any(|(m, _)| m == n) {
                     continue;
                 }
-                if let Some(a) = Archive::open(paths[n]) {
+                if let Some(a) = Archive::open(path) {
                     v.archives.push((n.clone(), a));
                     if gi == 3 {
                         hpis += 1;

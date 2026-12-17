@@ -133,19 +133,7 @@ pub unsafe extern "C" fn host_user_name(buf: *mut c_char, size: c_uint) -> c_uin
         .or_else(|_| std::env::var("USERNAME"))
         .ok()
         .filter(|n| !n.is_empty())
-        .or_else(|| {
-            #[cfg(unix)]
-            {
-                let pw = libc::getpwuid(libc::getuid());
-                if pw.is_null() {
-                    None
-                } else {
-                    Some(CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned())
-                }
-            }
-            #[cfg(not(unix))]
-            None
-        });
+        .or_else(crate::platform::account_name);
     let Some(name) = name else { return 0 };
     let need = name.len() + 1;
     if buf.is_null() || need > size as usize {

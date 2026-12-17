@@ -14,8 +14,7 @@ mkdir -p core/modules
 for m in wind_meteors economy features ai pathfinding weapons targeting los_radar orders units players map scripts movement mission presentation; do
   # The modules' own scripts name the sandbox's /data/tools.
   sed "s#/data/tools/#$KIT/tools/#g$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
-  [ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*
-' > "$m/.playtest-ld-wrap.cmd"
+  [ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
   if ! (cd "$m" && sh ./.playtest-build.sh) > "core/modules/$m.log" 2>&1; then
     rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"; echo "build of $m failed" >&2; tail -20 "core/modules/$m.log" >&2; exit 1
   fi

@@ -20,9 +20,7 @@ The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain
     cargo install wasm-tools --version 1.262.0 --locked
     T=~/.local/share/btm-playtest-tools/bin && mkdir -p "$T"
     cp "$(rustc +1.99.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
-    printf '#!/bin/sh
-exec python "$@"
-' > "$T/python3"   # only where python3 is the Microsoft Store's stub
+    printf '#!/bin/sh\nexec python "$@"\n' > "$T/python3"   # only where python3 is the Microsoft Store's stub
     KIT=$PWD sh playtest/build-modules.sh
     cd playtest && cargo build --release
     target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"

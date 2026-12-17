@@ -1,4 +1,4 @@
-//! The windowed Linux host: the window, the path of a finished frame to the screen, the live input and the audio output
+//! The windowed host, for Linux and Windows: the window, the path of a finished frame to the screen, the live input and the audio output
 //! (`specs/host-window.md`). The rasteriser is the gate host's, shared as a library.
 #![allow(clippy::missing_safety_doc)]
 
@@ -12,6 +12,7 @@ pub mod keys;
 pub mod listplayer;
 pub mod mixer;
 pub mod music;
+pub mod platform;
 pub mod requests;
 pub mod settings;
 pub mod slots;
