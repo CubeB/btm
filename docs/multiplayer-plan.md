@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). The report the plan asks for after milestone 3 is section 9.9. Parts of milestones 4 and 5 that need one machine are built (section 9.10); the windowed loop and everything that needs two machines are not. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). The report the plan asks for after milestone 3 is section 9.9. Parts of milestones 4 and 5 that need one machine are built (sections 9.10 and 9.11), the windowed loop among them; nothing has yet been run between two machines. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -1152,14 +1152,64 @@ Built and checked on this machine, with every socket on loopback or on this mach
    pause state is not in `State` packets yet.
 3. The digests of the build and the data in the join (section 7), and with them the test of a guest whose
    module binary differs.
-4. `live::run_match` and `--host`, `--join` in `btm-playtest`: the windowed loop. Until it exists nobody can
-   play; what exists is headless peers that prove the match stays the same on every machine.
+4. ~~`live::run_match` and `--host`, `--join` in `btm-playtest`~~: built the same evening, 9.11.
 5. A lobby on the terminal (5.1): today the host starts when `--players` peers have joined and loaded.
 
 **For two machines on one network,** what can be run as it stands: `btm-netplay --host --lan scenario.txt` on
 one, `btm-netplay --join` with the code on the other. Both need the game's data and the same build. Windows
 may ask whether the program may receive on the network when the host starts; it must be allowed on private
 networks.
+
+### 9.11 The windowed loop (2026-12-17, evening)
+
+Taken before the reply code and the pause, out of the order 9.10 gave, because it is what two machines need
+to be worth trying.
+
+- **`live::run_match`** (`core/src/play/live.rs`), the loop of 3.3: no menus; the machine, the setup and the
+  load in the order of a test-mode run of a scenario with no menus, then frames at 30 a second. Each frame it
+  asks the hook for the next ticks' commands, at most five, delivers them and runs the ticks; what the player
+  asks in the frame (`Sess::apply_requests`, which a session now hands to the hook when it is a match between
+  people) is submitted and comes back in a later tick. The tick's logic runs with nobody viewed and the frame
+  with the machine's own player (8.2). It does not stop while the window has no focus. While the others join
+  and load it draws frames with no view, so the window lives and can be closed.
+- **The end:** when the lockstep layer finds the match decided (9.10) the core sets the end flags for this
+  machine's player, after the last hash, and gives the display the end as a single-player match does. Closing
+  the window ends that peer; the host then waits its 15 seconds and drops it.
+- **A console line is not carried.** `PLAYERS_LEAVE_GAME` becomes `Leave`.
+- **Pause** (4.9, simpler than planned). A player's pause request is not put in a bundle: the host acts on it
+  when it arrives, its own or a guest's, and each request turns the pause over, so any player may pause and
+  any player may let the match go on. While it is paused the host closes no tick; the guests simply get no
+  bundle. No pause state travels in `State` packets, and a guest's display is not told the match is paused: it
+  sees the match stand still. A test of the transport holds that a pause is in no bundle.
+- **Speed.** A speed command is delivered in a bundle (both speeds are written, 9.6) and the host's clock
+  follows it: a tick every 33 ms at speed 10, in proportion otherwise. The clock following is not tested: I
+  did not find the key that makes the presentation module ask for a speed.
+- **`btm-netplay` is a library and a program.** The network side (the socket, the join, the hook) is the
+  library; `btm-playtest` uses it.
+- **`btm-playtest --host` and `--join`:**
+
+```
+btm-playtest --game DIR --host --map "Painted Desert" [--players N] [--sides ARM,CORE] [--commander-death 0|1] --lan
+btm-playtest --game DIR --join            (asks for the code)
+```
+
+  `--host --scenario FILE` takes a scenario file in the place of `--map`. The host needs one of `--lan`,
+  `--advertise IP`, `--stun HOST:PORT` or `--no-stun`, as `btm-netplay` does. The record and a desync's dump go
+  to `--net-out DIR` (default `./btm-net`).
+
+**`netplay/tools/playtest_check.py`** runs it with no window: two `btm-playtest --headless` processes on
+loopback, host and guest by invite code, the presentation module loaded on both, a computer player in the
+match, and a script of mouse input in which each player selects its commander and orders it to move. All seven
+checks pass: both run their frames; a command of each slot is in the record, so each player's click became an
+order that reached both machines; the two records are equal as far as both go (25 sync hashes); each drew its
+match (a screenshot shows the guest's commander selected, its build menu, and the ground it uncovered on the
+way); the guest's pause key pauses the host's clock and a second press lets it go on; and the host's record replays in the headless core, with no presentation module, as the other player,
+with every sync hash equal. So the windowed loop computes the match the headless loop computes, and the
+presentation module with input does not disturb the shared state (8's row on the module's shared memory).
+
+**Not yet seen by a person.** Nobody has played this in a window. What a person will find that a script cannot:
+whether the display is right in every panel when the tick ran with nobody viewed (8.2), how an input delay of
+two ticks and more feels, and what the end of a match looks like.
 
 ## 10. Milestones
 
@@ -1323,6 +1373,13 @@ Things I must report:
 - **Three or more players and defeat.** Watch mode no longer runs (8.2), and three peers stay in sync through
   a defeat. What a defeated player sees and when the match ends is now the lockstep layer's to decide; until
   milestone 4 has done that, a match of three is not playable to its end.
+- **One crash I could not explain.** Once, in the "killed peer" case of `netplay_check.py`, the host process
+  ended with an access violation (exit 0xC0000005) some 800 ticks after it had dropped the guest. It happened
+  while four check suites ran at once, about a dozen core processes together. The same case passed in four
+  runs alone before and after, and the crashed host's own record, replayed to tick 3000, plays without a fault
+  and with every hash equal, so the match itself did not cause it. Windows logged nothing I could read. My
+  guess, not verified, is memory: each core process reserves a 1 GiB stack and maps the modules' memory. If it
+  shows again, the first thing to capture is the faulting address.
 - **The other agent's work** in `C:\btm` touches `core/src/play` (`aimod.rs`). The hook is kept to small edits
   in `live.rs` and `session.rs` to limit conflicts.
 
