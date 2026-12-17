@@ -1,0 +1,153 @@
+{
+  "name": "orders",
+  "interface": "orders",
+  "majors": {
+    "orders": 6,
+    "movement": 5,
+    "units": 7,
+    "scripts": 4,
+    "weapons": 4,
+    "map": 9,
+    "network": 2,
+    "los_radar": 5,
+    "features": 5,
+    "targeting": 4,
+    "mission": 2,
+    "economy": 5,
+    "services": 4
+  },
+  "fuel_budget": 638590,
+  "size_budget": 98100,
+  "exports": [
+    "Apply",
+    "RunOrders",
+    "RunSecondaryOrders",
+    "GetOrderFlags",
+    "GetOrderType",
+    "MissionTypeFromName",
+    "RegisterAllOrderTypes",
+    "ExpandGroupCommand"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "RunOrders": [["block"], "void"],
+    "RunSecondaryOrders": [["block"], "void"],
+    "GetOrderFlags": [["block"], "int"],
+    "GetOrderType": [["int", "block", "block", "linear"], "int"],
+    "MissionTypeFromName": [["linear"], "int"],
+    "RegisterAllOrderTypes": [[], "void"],
+    "ExpandGroupCommand": [["linear", "int"], "int"]
+  },
+  "imports": {
+    "movement": {
+      "NewPathOrderAt": [["int", "linear"], "int"],
+      "NewPathOrderToUnit": [["int", "block"], "int"],
+      "NewPathOrderToUnitAt": [["int", "block", "linear"], "int"],
+      "NewPathOrderToUnitAtAngle": [["int", "block", "int"], "int"],
+      "NewAirManeuverOrder": [["int", "linear", "linear"], "int"],
+      "NewApproachRadius": [["int", "int", "int", "int"], "int"],
+      "NewRingApproach": [["int", "int", "int", "int", "int"], "int"],
+      "NewPointMarker": [["int", "linear", "linear"], "int"],
+      "UnitTarget": [["block"], "int"]
+    },
+    "units": {
+      "CreateUnit": [["int", "int", "linear", "int", "int", "int"], "block"],
+      "FindUnitTypeId": [["linear"], "int"],
+      "AddBuildProgress": [["block", "block", "f32"], "int"],
+      "AddRepairProgress": [["block", "block", "f32"], "int"],
+      "CanLoad": [["block", "block"], "int"],
+      "CanReclaim": [["block", "block"], "int"],
+      "CanRepair": [["block", "block"], "int"],
+      "GetFactoriesInRadius": [["int", "linear", "int", "linear", "int"], "int"],
+      "UnitRefInit": [["block", "block", "block"], "void"],
+      "UnitRefSetUnit": [["block", "block"], "void"],
+      "UnitRefGet": [["block"], "block"],
+      "UnitRefSetValue": [["block", "block"], "void"]
+    },
+    "scripts": {
+      "QueryScript": [["block", "linear", "linear", "linear", "linear", "linear"], "int"],
+      "FindScript": [["block", "linear"], "int"],
+      "GetPieceOffset": [["block", "int", "linear"], "void"],
+      "GetPiecePosition": [["block", "int", "linear"], "void"],
+      "GetNanoPiecePosition": [["linear", "linear"], "void"]
+    },
+    "weapons": {
+      "GetWeaponRange": [["block", "int"], "int"],
+      "WeaponCanReachUnit": [["block", "block", "int"], "int"]
+    },
+    "map": {
+      "UnitsInRange": [["linear", "int", "int", "linear", "int"], "int"],
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"],
+      "SnapWorldPosToFootprint": [["block", "linear"], "void"],
+      "CanPlaceFootprintAt": [["block", "linear"], "int"],
+      "IsPadSlotFree": [["block", "int"], "int"],
+      "PickRandomReclaimableResourcesInRadius": [["linear", "int", "linear", "linear", "linear", "linear"], "int"],
+      "GetGroundHeight": [["linear"], "int"]
+    },
+    "network": {
+      "SendFeatureReclaimed": [["block", "int", "int"], "void"],
+      "SendScriptCall": [["block", "int", "int", "int", "int", "int", "int"], "int"],
+      "SendScriptCallByName": [["block", "linear", "int", "int", "int", "int", "int"], "int"]
+    },
+    "los_radar": {
+      "GetMapCellAtPosition": [["linear"], "block"],
+      "GetOriginCellAtPosition": [["linear"], "block"],
+      "GetVisibleEnemiesInRadius": [["int", "linear", "int", "int", "linear", "int"], "int"]
+    },
+    "features": {
+      "GetCellFeature": [["block"], "int"],
+      "FindFeatureAtPos": [["linear", "linear", "linear"], "int"]
+    },
+    "targeting": {
+      "GetWeaponTargetUnit": [["block", "int"], "block"],
+      "FindBestTargetIfFireAtWill": [["block"], "block"],
+      "ChooseWeapon": [["block"], "int"]
+    },
+    "mission": {"GetGameType": [[], "int"], "GetMissionParams": [["linear"], "void"]},
+    "economy": {"RequestGranted": [["int", "int"], "int"]},
+    "services": {
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "LoadAlloc": [["int"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "2": 24,
+    "4": 24,
+    "33": 16,
+    "35": 20,
+    "96": 16,
+    "97": 24,
+    "98": 12,
+    "192": 48,
+    "256": 24,
+    "259": 12,
+    "260": 12,
+    "269": 12,
+    "295": 44,
+    "304": 16,
+    "305": 24,
+    "306": 20,
+    "307": 12,
+    "308": 12,
+    "309": 16,
+    "310": 12,
+    "311": 76,
+    "312": 12,
+    "313": 16,
+    "314": 12,
+    "315": 24,
+    "316": 20,
+    "317": 16,
+    "326": 12,
+    "327": 12,
+    "328": 12,
+    "329": 16,
+    "330": 16,
+    "331": 16
+  }
+}

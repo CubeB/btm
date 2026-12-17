@@ -64,7 +64,7 @@ default target is musl; the binary has no dynamic section and no interpreter.
 - The loader's `window_reaches` for a window that starts above a base: I refuse every window whose end is above the
   block base or the scratch base (the doc: "reaches"); no fixture tells them apart.
 - Which manifest the `host` group loads the module with: the kit's `wasm/modules.json`, embedded in the core
-  (`src/game_manifest.json`). The block, `Game` and `SimGlobals` are placed by the core (block offsets 0x1000 and
+  (`src/play/manifest.json`, which `tools/manifest.py combine` writes from `manifest.json` and each module's own). The block, `Game` and `SimGlobals` are placed by the core (block offsets 0x1000 and
   0x50000) because the recordings name no address.
 - The tick of the fuel budget in the `host` group is the call's `Game.ticks`: one budget for all the calls with the
   same tick (the load-time calls are all tick 0).

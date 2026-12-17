@@ -1,0 +1,78 @@
+{
+  "name": "movement",
+  "interface": "movement",
+  "majors": {"movement": 5, "units": 7, "map": 9, "scripts": 4, "pathfinding": 4, "services": 4},
+  "fuel_budget": 258980,
+  "size_budget": 37700,
+  "exports": [
+    "Apply",
+    "UpdateMotion",
+    "ApplyPathEvent",
+    "HasNetState",
+    "NewPathOrderAt",
+    "NewPathOrderToUnit",
+    "NewPathOrderToUnitAt",
+    "NewPathOrderToUnitAtAngle",
+    "NewAirManeuverOrder",
+    "NewApproachRadius",
+    "NewRingApproach",
+    "NewPointMarker",
+    "TargetType",
+    "UnitTarget"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "UpdateMotion": [["block"], "void"],
+    "ApplyPathEvent": [["linear", "int", "linear"], "void"],
+    "HasNetState": [["block"], "int"],
+    "NewPathOrderAt": [["int", "linear"], "int"],
+    "NewPathOrderToUnit": [["int", "block"], "int"],
+    "NewPathOrderToUnitAt": [["int", "block", "linear"], "int"],
+    "NewPathOrderToUnitAtAngle": [["int", "block", "int"], "int"],
+    "NewAirManeuverOrder": [["int", "linear", "linear"], "int"],
+    "NewApproachRadius": [["int", "int", "int", "int"], "int"],
+    "NewRingApproach": [["int", "int", "int", "int", "int"], "int"],
+    "NewPointMarker": [["int", "linear", "linear"], "int"],
+    "TargetType": [["int"], "int"],
+    "UnitTarget": [["block"], "int"]
+  },
+  "imports": {
+    "units": {
+      "UnitRefUnlink": [["block"], "void"],
+      "UnitRefInit": [["block", "block", "block"], "void"],
+      "UnitRefSetUnit": [["block", "block"], "void"]
+    },
+    "map": {
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"],
+      "GetGroundHeight": [["linear"], "int"]
+    },
+    "scripts": {
+      "GetPiecePosition": [["block", "int", "linear"], "void"],
+      "GetPieceAngles": [["block", "int", "linear"], "void"]
+    },
+    "pathfinding": {"Submit": [["linear"], "void"], "Cancel": [["int"], "void"]},
+    "services": {
+      "SimAlloc": [["int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "128": 8,
+    "160": 8,
+    "161": 8,
+    "336": 16,
+    "337": 12,
+    "338": 16,
+    "339": 20,
+    "340": 20,
+    "341": 12,
+    "342": 32,
+    "343": 12,
+    "344": 24,
+    "345": 16,
+    "346": 8,
+    "347": 12
+  }
+}
