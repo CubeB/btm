@@ -35,7 +35,7 @@ impl FrameCounts {
 }
 
 /// The pixels, as `(x, y, index)`, that one frame of `picture` draws as a `sprite` item would with its origin at `(x, y)`,
-/// clipped to the 640 by 480 frame. The frame is number `(t div 33) mod n` of the entry's `n` frames, `t` being `t_ms`.
+/// clipped to the renderer's frame. The frame is number `(t div 33) mod n` of the entry's `n` frames, `t` being `t_ms`.
 ///
 /// The sprite is drawn twice, on a target filled with 0 and on one filled with 255: a pixel the sprite wrote is the same
 /// in both.
@@ -60,6 +60,7 @@ pub fn cursor_pixels(
         format!("{picture}:{}", (t_ms / 33) as usize % n)
     };
     const SCRATCH: &str = "\u{1}cursor";
+    let (w, h) = r.frame;
     // Only the rectangle the sprite can reach is looked at (its size around the origin, whatever its offsets).
     let (bx0, by0, bx1, by1) = match r.picture(&pic) {
         Some(p) => {
@@ -67,32 +68,34 @@ pub fn cursor_pixels(
             (
                 (x - rx).max(0),
                 (y - ry).max(0),
-                (x + rx).min(640),
-                (y + ry).min(480),
+                (x + rx).min(w),
+                (y + ry).min(h),
             )
         }
-        None => (0, 0, 640, 480),
+        None => (0, 0, w, h),
     };
     if bx0 >= bx1 || by0 >= by1 {
         return Vec::new();
     }
     let (xs, ys) = (x.to_string(), y.to_string());
+    let (ws, hs) = (w.to_string(), h.to_string());
+    let size = (w * h) as usize;
     for (k, fill) in [0u8, 255u8].into_iter().enumerate() {
         let mut pix = std::mem::take(&mut counts.1[k]);
         pix.clear();
-        pix.resize(640 * 480, fill);
+        pix.resize(size, fill);
         r.targets.insert(
             SCRATCH.to_string(),
             Target {
-                w: 640,
-                h: 480,
+                w,
+                h,
                 pix,
                 ext: None,
             },
         );
         // A panic inside the item loses the cursor, as it loses an item of a frame; the scratch target does not stay behind.
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            r.item(&["sprite", SCRATCH, "0", "0", "640", "480", &pic, &xs, &ys])
+            r.item(&["sprite", SCRATCH, "0", "0", &ws, &hs, &pic, &xs, &ys])
         }));
         counts.1[k] = r.targets.remove(SCRATCH).map(|t| t.pix).unwrap_or_default();
         if drawn.is_err() {
@@ -101,10 +104,10 @@ pub fn cursor_pixels(
     }
     let mut out = Vec::new();
     let [a, b] = &counts.1;
-    if a.len() == 640 * 480 && b.len() == 640 * 480 {
+    if a.len() == size && b.len() == size {
         for yy in by0..by1 {
             for xx in bx0..bx1 {
-                let i = (yy * 640 + xx) as usize;
+                let i = (yy * w + xx) as usize;
                 if a[i] == b[i] {
                     out.push((xx, yy, a[i]));
                 }

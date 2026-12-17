@@ -1799,3 +1799,18 @@ test; the reservation is `cap::reserve(3)`, now called only from `cap::rec_quad`
 Test: still none (no tool in tools/ makes a 12288-call pass).
 Stack: `build.sh` exits 0, worst stack depth 1376 (limit 3584), `__stack_pointer` 717840; `wasm-tools validate` and `wasm_fuel.py --check` pass.
 Verdict of req1 (tier, module of this head, code changed so submitted): `equal` in battle, interface, sound, display, frontend.
+
+## Matches at another display size
+
+`screen.rs` holds the screen's size. `PresentationLoad.width/height` is the first value of the display size option (4.C.6a); the menus are
+640 by 480, and a match takes the option's size at its load and gives it back when the end screens open. A change of size is a
+`TargetCreate` of `screen`; at 640 by 480 there is none, so the recorded runs hold no new call. The size is limited to 640x480 to
+3840x2160 (`MAX_W`, `MAX_H`), which the arrays of the unit rows and of the fog's masks are made for.
+
+The specs give the view's formulas, and recordings only at 640 by 480. Chosen here, with no recording:
+
+- Fog (4.B.6): the number of tiles rounds up. The last tile across and down has no cells for its far corners, and at 800x600 or
+  1920x1080 the rule as written leaves it inside the view, where hidden ground showed. The far edge copy is put on the tile that stands
+  over the map's edge when the view is not whole tiles or is larger than the map.
+- A view larger than the map does not scroll, and is black past the map.
+- The side panel's picture repeats on a screen higher than 480.

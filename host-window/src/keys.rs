@@ -187,67 +187,129 @@ pub fn press_chars(text: Option<&str>, vk: Option<u32>, ctrl: bool, alt: bool) -
     out
 }
 
-/// The scale factor of a window of inner size `w` by `h`: `max(1, min(w div 640, h div 480))`.
-pub fn factor(w: u32, h: u32) -> u32 {
-    (w / 640).min(h / 480).max(1)
+/// Where a frame is shown in a window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fit {
+    pub frame: (u32, u32),
+    /// The size the frame is shown at, in physical pixels.
+    pub shown: (u32, u32),
+    pub offset: (u32, u32),
 }
 
-/// The offset of the picture in a window of inner size `w` by `h`.
-pub fn offset(w: u32, h: u32) -> (u32, u32) {
-    let f = factor(w, h);
-    (
-        (w.saturating_sub(640 * f)) / 2,
-        (h.saturating_sub(480 * f)) / 2,
-    )
+/// The scale factor of a frame in a window: the largest whole one that fits, and at least 1.
+pub fn factor(frame: (u32, u32), window: (u32, u32)) -> u32 {
+    (window.0 / frame.0).min(window.1 / frame.1).max(1)
 }
 
-/// The frame position of the pointer at `(px, py)` physical pixels of a window of inner size `w` by `h`.
-pub fn pointer_to_frame(px: f64, py: f64, w: u32, h: u32) -> (i32, i32) {
-    let f = factor(w, h) as f64;
-    let (ox, oy) = offset(w, h);
-    let x = ((px - ox as f64) / f).floor().clamp(0.0, 639.0);
-    let y = ((py - oy as f64) / f).floor().clamp(0.0, 479.0);
-    (x as i32, y as i32)
-}
+impl Fit {
+    /// The frame in the middle of the window: 640 by 480 at its whole factor (the spec's rule), another size as large as fits.
+    pub fn new(frame: (u32, u32), window: (u32, u32)) -> Fit {
+        let f = factor(frame, window);
+        let mut shown = (frame.0 * f, frame.1 * f);
+        if frame != (640, 480) {
+            let (fw, fh, ww, wh) = (
+                frame.0 as u64,
+                frame.1 as u64,
+                window.0 as u64,
+                window.1 as u64,
+            );
+            shown = if ww * fh <= wh * fw {
+                (window.0, (ww * fh / fw) as u32)
+            } else {
+                ((wh * fw / fh) as u32, window.1)
+            };
+            shown = (shown.0.max(1), shown.1.max(1));
+        }
+        Fit {
+            frame,
+            shown,
+            offset: (
+                window.0.saturating_sub(shown.0) / 2,
+                window.1.saturating_sub(shown.1) / 2,
+            ),
+        }
+    }
 
-/// The frame position a pointer move to `(x, y)` is reported at: the pointer cannot leave the frame.
-pub fn clamp_to_frame(x: i32, y: i32) -> (i32, i32) {
-    (x.clamp(0, 639), y.clamp(0, 479))
-}
+    /// The frame position of the pointer at `(px, py)` physical pixels of the window.
+    pub fn pointer_to_frame(&self, px: f64, py: f64) -> (i32, i32) {
+        let at = |p: f64, o: u32, frame: u32, shown: u32| {
+            ((p - o as f64) * frame as f64 / shown as f64)
+                .floor()
+                .clamp(0.0, frame as f64 - 1.0) as i32
+        };
+        (
+            at(px, self.offset.0, self.frame.0, self.shown.0),
+            at(py, self.offset.1, self.frame.1, self.shown.1),
+        )
+    }
 
-/// The physical position of the centre of frame pixel `(x, y)`.
-pub fn frame_to_pointer(x: i32, y: i32, w: u32, h: u32) -> (f64, f64) {
-    let f = factor(w, h) as f64;
-    let (ox, oy) = offset(w, h);
-    (
-        ox as f64 + f * (x as f64 + 0.5),
-        oy as f64 + f * (y as f64 + 0.5),
-    )
+    /// The physical position of the centre of frame pixel `(x, y)`.
+    pub fn frame_to_pointer(&self, x: i32, y: i32) -> (f64, f64) {
+        let at = |v: i32, o: u32, frame: u32, shown: u32| {
+            o as f64 + (v as f64 + 0.5) * shown as f64 / frame as f64
+        };
+        (
+            at(x, self.offset.0, self.frame.0, self.shown.0),
+            at(y, self.offset.1, self.frame.1, self.shown.1),
+        )
+    }
+
+    /// The frame position a pointer move to `(x, y)` is reported at: the pointer cannot leave the frame.
+    pub fn clamp_to_frame(&self, x: i32, y: i32) -> (i32, i32) {
+        (
+            x.clamp(0, self.frame.0 as i32 - 1),
+            y.clamp(0, self.frame.1 as i32 - 1),
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const SPEC: (u32, u32) = (640, 480);
+
     #[test]
     fn a_warp_outside_the_frame_is_matched_at_the_edge() {
-        assert_eq!(clamp_to_frame(-5, 9999), (0, 479));
-        assert_eq!(clamp_to_frame(320, 240), (320, 240));
+        let f = Fit::new(SPEC, SPEC);
+        assert_eq!(f.clamp_to_frame(-5, 9999), (0, 479));
+        assert_eq!(f.clamp_to_frame(320, 240), (320, 240));
     }
 
     #[test]
     fn pointer_examples_of_the_spec() {
-        assert_eq!((factor(1500, 1000), offset(1500, 1000)), (2, (110, 20)));
-        assert_eq!(pointer_to_frame(110.0, 20.0, 1500, 1000), (0, 0));
-        assert_eq!(pointer_to_frame(1389.9, 979.9, 1500, 1000), (639, 479));
-        assert_eq!(pointer_to_frame(1500.0, 1000.0, 1500, 1000), (639, 479));
-        assert_eq!(pointer_to_frame(50.0, 500.0, 1500, 1000), (0, 240));
-        assert_eq!((factor(1919, 1079), offset(1919, 1079)), (2, (319, 59)));
-        assert_eq!(pointer_to_frame(960.0, 540.0, 1919, 1079), (320, 240));
-        assert_eq!((factor(640, 480), offset(640, 480)), (1, (0, 0)));
-        assert_eq!((factor(300, 200), offset(300, 200)), (1, (0, 0)));
-        assert_eq!(pointer_to_frame(1000.0, 700.0, 1921, 1441), (333, 233));
-        assert_eq!(pointer_to_frame(500.0, 500.0, 1000, 1000), (320, 240));
+        let fit = |w, h| {
+            let f = Fit::new(SPEC, (w, h));
+            (f.shown.0 / 640, f.offset)
+        };
+        let at = |x, y, w, h| Fit::new(SPEC, (w, h)).pointer_to_frame(x, y);
+        assert_eq!(fit(1500, 1000), (2, (110, 20)));
+        assert_eq!(at(110.0, 20.0, 1500, 1000), (0, 0));
+        assert_eq!(at(1389.9, 979.9, 1500, 1000), (639, 479));
+        assert_eq!(at(1500.0, 1000.0, 1500, 1000), (639, 479));
+        assert_eq!(at(50.0, 500.0, 1500, 1000), (0, 240));
+        assert_eq!(fit(1919, 1079), (2, (319, 59)));
+        assert_eq!(at(960.0, 540.0, 1919, 1079), (320, 240));
+        assert_eq!(fit(640, 480), (1, (0, 0)));
+        assert_eq!(fit(300, 200), (1, (0, 0)));
+        assert_eq!(at(1000.0, 700.0, 1921, 1441), (333, 233));
+        assert_eq!(at(500.0, 500.0, 1000, 1000), (320, 240));
+    }
+
+    #[test]
+    fn a_larger_frame_fills_the_window_and_keeps_its_shape() {
+        let full = Fit::new((1920, 1080), (1920, 1080));
+        assert_eq!((full.shown, full.offset), ((1920, 1080), (0, 0)));
+        assert_eq!(full.pointer_to_frame(1919.5, 1079.5), (1919, 1079));
+        let double = Fit::new((1920, 1080), (3840, 2160));
+        assert_eq!((double.shown, double.offset), ((3840, 2160), (0, 0)));
+        let wide = Fit::new((1024, 768), (1920, 1080));
+        assert_eq!((wide.shown, wide.offset), ((1440, 1080), (240, 0)));
+        let small = Fit::new((1920, 1080), (960, 1000));
+        assert_eq!((small.shown, small.offset), ((960, 540), (0, 230)));
+        assert_eq!(small.pointer_to_frame(959.9, 769.9), (1919, 1079));
+        let (px, py) = small.frame_to_pointer(1000, 500);
+        assert_eq!(small.pointer_to_frame(px, py), (1000, 500));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::platform::pump_events::EventLoopExtPumpEvents;
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::display::Snapshot;
 use crate::gpu::{Gpu, Screen, Shown};
@@ -32,6 +32,13 @@ pub struct Win {
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
+}
+
+impl Win {
+    fn fit(&self) -> keys::Fit {
+        let s = self.window.inner_size();
+        keys::Fit::new(self.gpu.size(), (s.width, s.height))
+    }
 }
 
 /// The last try to show the frame ended with the surface to be made again: the round of the retry that is due and when. The
@@ -98,6 +105,49 @@ pub fn inner_size() -> Option<(u32, u32)> {
     })
 }
 
+/// The size of the monitor the window is on, in physical pixels.
+pub fn monitor_size() -> Option<(u32, u32)> {
+    let g = win();
+    let w = &g.as_ref()?.window;
+    let m = w
+        .current_monitor()
+        .or_else(|| w.primary_monitor())
+        .or_else(|| w.available_monitors().next())?;
+    Some((m.size().width, m.size().height))
+}
+
+/// The window covers its monitor, or is a window again.
+pub fn set_fullscreen(on: bool) {
+    if let Some(w) = win().as_ref() {
+        w.window
+            .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+    }
+}
+
+pub fn toggle_fullscreen() {
+    let on = win()
+        .as_ref()
+        .is_some_and(|w| w.window.fullscreen().is_some());
+    set_fullscreen(!on);
+}
+
+/// The frame takes another size, blank until the next present; `host_display_mode_set` takes 640 by 480 back. A window smaller than
+/// the frame asks to grow to it.
+pub fn resize_frame(width: u32, height: u32) {
+    lock(&shared().display).resize(width as usize, height as usize);
+    if let Some(w) = win().as_mut() {
+        let s = w.window.inner_size();
+        if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
+            let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
+            // Where the size is taken at once, no `Resized` follows.
+            if let Some(now) = w.window.request_inner_size(size) {
+                w.screen.resize(&w.gpu, now.width, now.height);
+            }
+        }
+    }
+    redraw();
+}
+
 /// Fail as section 4.9 says: log, write to standard error and end the program with status 1.
 fn die(cause: &str) -> ! {
     log_line(cause);
@@ -141,7 +191,7 @@ pub fn open(title: &str) -> bool {
         .current_monitor()
         .or_else(|| window.primary_monitor())
     {
-        let f = keys::factor(m.size().width, m.size().height);
+        let f = keys::factor((640, 480), (m.size().width, m.size().height));
         let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
     }
     let size = window.inner_size();
@@ -247,6 +297,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.cursor_visible = snap.windowed;
     }
     if let Some(f) = snap.frame {
+        w.gpu.resize(f.size);
         w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
         w.gpu.convert_frame();
@@ -309,10 +360,10 @@ fn ungrab(w: &mut Win) {
 pub fn warp_pointer(x: i32, y: i32) {
     let mut g = win();
     let Some(w) = g.as_mut() else { return };
-    let s = w.window.inner_size();
-    let (px, py) = keys::frame_to_pointer(x, y, s.width, s.height);
+    let fit = w.fit();
+    let (px, py) = fit.frame_to_pointer(x, y);
     w.suppress = Some((
-        keys::clamp_to_frame(x, y),
+        fit.clamp_to_frame(x, y),
         Instant::now() + Duration::from_millis(200),
     ));
     if w.window
@@ -378,9 +429,7 @@ fn handle(event: WindowEvent) {
             let (x, y, swallow) = {
                 let mut g = win();
                 let Some(w) = g.as_mut() else { return };
-                let size = w.window.inner_size();
-                let (x, y) =
-                    keys::pointer_to_frame(position.x, position.y, size.width, size.height);
+                let (x, y) = w.fit().pointer_to_frame(position.x, position.y);
                 let swallow = match w.suppress.take() {
                     Some((p, until)) if p == (x, y) && Instant::now() < until => true,
                     Some((p, until)) if Instant::now() < until => {

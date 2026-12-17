@@ -4,7 +4,11 @@ Plays the engine core, its WASM modules and the presentation module in a window,
 
     sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools, and KIT= a checkout with tools/wasm_fuel.py
     cd playtest && cargo build --release
-    target/release/btm-playtest --game ~/.ta
+    target/release/btm-playtest --game ~/.ta --size native --fullscreen
+
+`--size WxH` (640x480 to 3840x2160, default 640x480) is the size matches are shown at, and `--size native` the monitor's; the menus are
+always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter
+switches at any time.
 
 The modules are built into the binary: build them again before the crate when one changes.
 

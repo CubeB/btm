@@ -455,14 +455,16 @@ pub unsafe extern "C" fn host_display_screen_size(width: *mut c_int, height: *mu
 
 #[no_mangle]
 pub unsafe extern "C" fn host_frame_lock(which: c_int, frame: *mut HostFrame) -> c_int {
-    match lock(&shared().display).lock(which) {
+    let mut d = lock(&shared().display);
+    let (w, h) = d.size();
+    match d.lock(which) {
         Ok(p) => {
             if !frame.is_null() {
                 *frame = HostFrame {
                     pixels: p,
-                    pitch: 640,
-                    width: 640,
-                    height: 480,
+                    pitch: w as c_int,
+                    width: w as c_int,
+                    height: h as c_int,
                 };
             }
             FRAME_OK
@@ -564,11 +566,12 @@ pub unsafe extern "C" fn host_frame_read(pixels: *mut u8, pitch: c_int, palette:
     let d = lock(&shared().display);
     let Some((p, pal)) = d.read() else { return 0 };
     if !pixels.is_null() {
-        for y in 0..480usize {
+        let (w, h) = d.size();
+        for y in 0..h {
             std::ptr::copy_nonoverlapping(
-                p.as_ptr().add(y * 640),
+                p.as_ptr().add(y * w),
                 pixels.offset(y as isize * pitch as isize),
-                640,
+                w,
             );
         }
     }

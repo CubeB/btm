@@ -556,10 +556,11 @@ pub unsafe fn panel_items() {
         return;
     }
     display::Blit(cs(N_FIN), s.pos_x, s.pos_y);
-    let r0 = s.rw * crate::e::scroll_x() / crate::e::map_size().0 + s.pos_x;
-    let r1 = s.rh * crate::e::scroll_y() / crate::e::map_size().1 + s.pos_y;
-    let r2 = s.rw * (32 * 16) / crate::e::map_size().0 + r0 - 1;
-    let r3 = s.rh * (26 * 16) / crate::e::map_size().1 + r1 - 1;
+    let (mw, mh) = crate::e::map_size();
+    let r0 = s.rw * crate::e::scroll_x() / mw + s.pos_x;
+    let r1 = s.rh * crate::e::scroll_y() / mh + s.pos_y;
+    let r2 = s.rw * (crate::screen::vw() / 16 * 16).min(mw) / mw + r0 - 1;
+    let r3 = s.rh * (crate::screen::vh() / 16 * 16).min(mh) / mh + r1 - 1;
     display::Outline(r0, r1, r2, r3, UI[14] as i32);
 }
 

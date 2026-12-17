@@ -146,6 +146,8 @@ pub enum LiveOp {
     Picture { keys: Vec<String>, w: i32, h: i32, xo: i32, yo: i32, transparent: i32, pix: Vec<u8> },
     FromTarget { keys: Vec<String>, target: String, rect: Rect },
     Palette(Vec<u8>),
+    /// The screen takes this size.
+    Screen(i32, i32),
 }
 
 /// The names the list may give a made picture.
@@ -174,8 +176,6 @@ pub struct Display {
     /// the frames closed since the last `take_closed`
     pub closed_frames: u32,
 }
-
-const BATTLE: Rect = [128, 32, 640, 448];
 
 impl Display {
     pub fn ensure(&mut self) {
@@ -208,6 +208,14 @@ impl Display {
     pub fn target_create(&mut self, name: &[u8], w: i32, h: i32) {
         if name == b"screen" {
             let s = &mut self.surfaces[0];
+            if let Some(l) = self.live.as_mut() {
+                (s.w, s.h) = (w, h);
+                l.push(LiveOp::Screen(w, h));
+                if self.cur == 0 {
+                    self.clip = [0, 0, w, h];
+                }
+                return;
+            }
             s.w = s.w.max(w);
             s.h = s.h.max(h);
             return;
@@ -281,9 +289,10 @@ impl Display {
         let cur = self.cur;
         self.surfaces[cur].used = true;
         let target = self.surfaces[cur].log.clone();
+        let battle = [128, 32, self.surfaces[cur].w, self.surfaces[cur].h - 32];
         let scope = if !self.frame.has_view {
             2
-        } else if self.surfaces[cur].base.as_slice() == b"screen" && self.clip[0] >= BATTLE[0] && self.clip[1] >= BATTLE[1] && self.clip[2] <= BATTLE[2] && self.clip[3] <= BATTLE[3] {
+        } else if self.surfaces[cur].base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
             0
         } else {
             1
