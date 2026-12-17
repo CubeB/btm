@@ -2,7 +2,7 @@
 
 Plays the engine core, its WASM modules and the presentation module in a window, by hand.
 
-    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools, and KIT= a checkout with tools/wasm_fuel.py
+    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools and wasm-ld; KIT=$PWD uses this repository's own fuel pass
     cd playtest && cargo build --release
     target/release/btm-playtest --game ~/.ta --size native --fullscreen
 
