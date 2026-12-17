@@ -20,7 +20,13 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
   --keep-running   do not stop the game while the window has no focus
-  --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
+  --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
+ a match between people (no menus; the match starts when every player has joined and loaded):
+  --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1]   host a match, or: --host --scenario FILE
+         one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
+         [--port P]
+  --join [CODE]    join the host of an invite code; with no code it is asked for, which keeps it out of the shell's history
+  --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)";
 
 #[derive(Default)]
 struct Queues {
@@ -136,6 +142,11 @@ struct Args {
     script: Option<String>,
     shots: String,
     frames: u32,
+    /// a match between people: `--host` or `--join`
+    net: Option<btm_netplay::Args>,
+    map: Option<String>,
+    sides: Vec<String>,
+    commander_death: u32,
 }
 
 fn args() -> Result<Args, String> {
@@ -151,11 +162,43 @@ fn args() -> Result<Args, String> {
         script: None,
         shots: ".".into(),
         frames: 600,
+        net: None,
+        map: None,
+        sides: Vec::new(),
+        commander_death: 1,
     };
-    let mut it = std::env::args().skip(1);
+    let mut n = btm_netplay::Args::new();
+    n.out = "btm-net".into();
+    let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
+        // `--join` may stand with no code: it is then asked for on the terminal
+        if k == "--join" {
+            n.join = Some(match it.peek() {
+                Some(x) if !x.starts_with("--") => it.next().unwrap_or_default(),
+                _ => String::new(),
+            });
+            continue;
+        }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
+        let num = |s: String| s.parse::<u64>().map_err(|_| format!("{s} is not a number"));
         match k.as_str() {
+            "--host" => n.host = true,
+            "--map" => a.map = Some(v()?),
+            "--scenario" => n.scenario = Some(v()?),
+            "--players" => n.players = num(v()?)? as usize,
+            "--sides" => a.sides = v()?.split(',').map(|s| s.trim().to_uppercase()).collect(),
+            "--commander-death" => a.commander_death = num(v()?)? as u32,
+            "--lan" => n.lan = true,
+            "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
+            "--stun" => n.stun.push(v()?),
+            "--no-stun" => n.no_stun = true,
+            "--port" => n.port = num(v()?)?.min(65535) as u16,
+            "--name" => n.name = v()?,
+            "--slot" => n.slot = num(v()?)?.min(200) as u8,
+            "--net-out" => n.out = v()?,
+            "--secret" => n.secret = Some((0..10).map(|i| u8::from_str_radix(v_hex(&k, i)?, 16).map_err(|_| "--secret is 20 hex digits".to_string())).collect::<Result<Vec<u8>, String>>()?),
+            "--tick-ms" => n.tick_ms = num(v()?)?.max(1),
+            "--delay" => n.delay = num(v()?)?.min(60) as u32,
             "--game" => a.game = v()?,
             "--size" => a.size = parse_size(&v()?)?,
             "--fullscreen" => a.fullscreen = true,
@@ -171,7 +214,41 @@ fn args() -> Result<Args, String> {
     if !std::path::Path::new(&a.game).is_dir() {
         return Err(format!("no game directory {}", a.game));
     }
+    if n.host || n.join.is_some() {
+        if n.host && n.join.is_some() {
+            return Err("--host and --join are two different things".into());
+        }
+        if n.host && n.scenario.is_none() {
+            // the match the host's flags describe: people in the first slots, a side each
+            let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
+            if a.commander_death > 1 {
+                return Err("--commander-death is 0 (the match goes on) or 1 (a commander's death ends its player); the respawn is not played between people yet".into());
+            }
+            let seed = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| (d.as_nanos() as u32) >> 1).unwrap_or(1);
+            let mut t = format!("ticks 4000000\ngame_type 2\nmap {map}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nstart_positions fixed\ncommander_death {}\n", seed(), seed() ^ 0x2545_f491, seed() ^ 0x1234_5678, a.commander_death);
+            for p in 0..n.players.clamp(2, 10) {
+                let side = a.sides.get(p).cloned().unwrap_or(if p % 2 == 0 { "ARM".into() } else { "CORE".into() });
+                if side != "ARM" && side != "CORE" {
+                    return Err(format!("--sides takes ARM and CORE, not {side}"));
+                }
+                t.push_str(&format!("player{p}.controller human\nplayer{p}.side {side}\n"));
+            }
+            n.scenario_text = Some(t);
+        }
+        n.game = a.game.clone();
+        a.net = Some(n);
+    }
     Ok(a)
+}
+
+/// Hex digit pair `i` of the value of `--secret`, read from the arguments again (the closure above has the iterator).
+fn v_hex(_k: &str, i: usize) -> Result<&'static str, String> {
+    static SECRET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let s = SECRET.get_or_init(|| {
+        let v: Vec<String> = std::env::args().collect();
+        v.iter().position(|x| x == "--secret").and_then(|p| v.get(p + 1).cloned()).unwrap_or_default()
+    });
+    s.get(2 * i..2 * i + 2).ok_or("--secret is 20 hex digits".to_string())
 }
 
 fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
@@ -331,6 +408,14 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, link: &Link) -> Re
 
 fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
+    // a match between people: the join comes first, before a window is opened, so that a code that fails says so at once
+    let net = match &a.net {
+        Some(n) => match btm_netplay::connect(n)? {
+            btm_netplay::Start::Connected(c) => Some(c),
+            btm_netplay::Start::Failed(msg) => return Err(msg),
+        },
+        None => None,
+    };
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     let size = match a.size {
@@ -343,7 +428,26 @@ fn run() -> Result<(), String> {
     let mut front = Front { link: link.clone(), tx, pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
-    let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
+    let sim = match net {
+        None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)),
+        Some(c) => {
+            let out = a.net.as_ref().map(|n| n.out.clone()).unwrap_or_default();
+            std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+                use engine_core::play::lockstep_hook::Lockstep;
+                let c = *c;
+                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(out.clone()) };
+                let mut hook = c.hook;
+                let why = live::run_match(&game, &mut front, &m, &mut hook)?;
+                let msg = format!("lockstep: {why}; {}", hook.status());
+                eprintln!("{msg}");
+                let _ = std::fs::write(format!("{out}/lockstep.txt"), format!("{msg}\n"));
+                drop(hook);
+                let _ = c.net.join();
+                Ok(())
+            })
+        }
+    }
+    .map_err(|e| e.to_string())?;
     let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));

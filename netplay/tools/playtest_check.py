@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""The windowed loop of a match between people (docs/multiplayer-plan.md, 3.3), run with no window.
+
+Two processes of btm-playtest on 127.0.0.1, one `--host`, one `--join` with the host's invite code, each `--headless` with the
+presentation module loaded and a script of mouse input: each player selects its commander and orders it to move. Checked:
+
+  * both run their frames and end without an error;
+  * each player's order travelled: the host's record holds a command of each slot;
+  * the guest presses the pause key twice: the host says the match is paused, and then that it goes on;
+  * the two records (every delivered command, every sync hash) are equal as far as both go (a peer stops when its frames are done,
+    so one record is a little longer);
+  * the host's record replays in the headless core, with no presentation module, as the other player, with every sync hash equal.
+    So the windowed loop computes the match the headless loop computes.
+
+Every socket is on the loopback address.
+
+    playtest_check.py --playtest btm-playtest.exe --netplay btm-netplay.exe --game TA_DIR --out DIR
+
+Exit status 0 when every check passes.
+"""
+import argparse
+import os
+import socket
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCEN = os.path.join(HERE, "..", "scenarios")
+
+# the commander starts at the middle of the view: select it, then order it to a place (a right click, then a left click, so that
+# either setting of the interface gives an order)
+SCRIPT = """900 mouse move 385 232
+902 mouse left down 385 232
+904 mouse left up 385 232
+940 mouse move 300 330
+942 mouse right down 300 330
+944 mouse right up 300 330
+1000 mouse move 385 232
+1002 mouse left down 385 232
+1004 mouse left up 385 232
+1020 mouse move 480 300
+1022 mouse left down 480 300
+1024 mouse left up 480 300
+1400 shot
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--playtest", required=True)
+    ap.add_argument("--netplay", required=True)
+    ap.add_argument("--game", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--scenario", default="ai")
+    ap.add_argument("--frames", type=int, default=2600)
+    a = ap.parse_args()
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    script = os.path.join(out, "script.txt")
+    with open(script, "w", newline="\n") as f:
+        f.write(SCRIPT)
+    # the guest also pauses the match and lets it go on (key 19 is the pause key)
+    guest_script = os.path.join(out, "guest-script.txt")
+    with open(guest_script, "w", newline="\n") as f:
+        f.write(SCRIPT + "1500 key down 19\n1502 key up 19\n1800 key down 19\n1802 key up 19\n")
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", str(a.frames), "--tick-ms", "10"]
+    dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
+    for d in dirs.values():
+        os.makedirs(d, exist_ok=True)
+    logs = {k: open(os.path.join(dirs[k], "log.txt"), "w") for k in dirs}
+    host = subprocess.Popen(common + ["--script", script, "--shots", os.path.join(dirs["host"], "shots"), "--net-out", dirs["host"], "--host", "--scenario", os.path.join(SCEN, a.scenario + ".txt"),
+                                      "--advertise", "127.0.0.1", "--port", str(port)], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
+    code = None
+    for _ in range(200):
+        try:
+            code = open(os.path.join(dirs["host"], "invite.txt")).read().strip()
+            if code:
+                break
+        except OSError:
+            pass
+        time.sleep(0.05)
+    guest = subprocess.Popen(common + ["--script", guest_script, "--shots", os.path.join(dirs["guest"], "shots"), "--net-out", dirs["guest"], "--join", code or "none"], stdout=logs["guest"], stderr=subprocess.STDOUT, cwd=out)
+    codes = {}
+    for k, p in (("host", host), ("guest", guest)):
+        try:
+            codes[k] = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            codes[k] = "timeout"
+    res = []
+    last = {}
+    for k in dirs:
+        lines = [l.strip() for l in open(os.path.join(dirs[k], "log.txt")) if l.startswith(("lockstep", "btm-playtest"))]
+        last[k] = lines[-1] if lines else "(no line)"
+        res.append(("the %s runs its frames" % k, codes[k] == 0 and last[k].startswith("lockstep: the player closed the match"), "exit %s, %s" % (codes[k], last[k])))
+    recs, paths = {}, {}
+    for k in dirs:
+        try:
+            paths[k] = open(os.path.join(dirs[k], "record.txt")).read().strip()
+            recs[k] = [l for l in open(paths[k]) if l[:2] in ("c ", "h ")]
+        except OSError:
+            paths[k], recs[k] = None, []
+    n = min(len(recs["host"]), len(recs["guest"]))
+    hashes = sum(1 for l in recs["host"][:n] if l[0] == "h")
+    res.append(("the records are equal as far as both go", n > 0 and recs["host"][:n] == recs["guest"][:n] and hashes >= 5, "%d lines, %d sync hashes" % (n, hashes)))
+    slots = sorted(set(l.split()[2] for l in recs["host"] if l[0] == "c"))
+    res.append(("each player's order travelled", slots == ["0", "1"], "commands of slots %s" % (", ".join(slots) or "none")))
+    hlog = open(os.path.join(dirs["host"], "log.txt")).read()
+    res.append(("the guest's pause key pauses the host's clock, and again lets it go on", 0 <= hlog.find("the match is paused") < hlog.find("the match goes on"), ""))
+    shots = [os.path.exists(os.path.join(dirs[k], "shots", "frame-01400.png")) for k in dirs]
+    res.append(("each drew its match", all(shots), ""))
+    if paths["host"]:
+        rd = os.path.join(out, "replay")
+        r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", paths["host"], "--slot", "1"], capture_output=True, text=True)
+        line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
+        all_h = sum(1 for l in recs["host"] if l[0] == "h")
+        res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+    bad = 0
+    for what, ok, detail in res:
+        print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)
+        bad += not ok
+    print("%d checks, %d failed" % (len(res), bad))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
