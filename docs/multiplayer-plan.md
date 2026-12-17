@@ -1146,10 +1146,8 @@ Built and checked on this machine, with every socket on loopback or on this mach
 
 **Not built yet,** in the order I would take them:
 
-1. The reply code and the punch (5.4, steps 4 and 5), and the STUN keepalive of the lobby. The guest side
-   needs the same STUN probe the host has.
-2. Pause and speed through the hook and the transport (4.9). `Speed` is delivered; nothing sends it, and the
-   pause state is not in `State` packets yet.
+1. ~~The reply code and the punch (5.4, steps 4 and 5)~~: built, 9.11. The STUN keepalive of the lobby is not.
+2. ~~Pause and speed (4.9)~~: built, 9.11.
 3. The digests of the build and the data in the join (section 7), and with them the test of a guest whose
    module binary differs.
 4. ~~`live::run_match` and `--host`, `--join` in `btm-playtest`~~: built the same evening, 9.11.
@@ -1206,6 +1204,19 @@ match (a screenshot shows the guest's commander selected, its build menu, and th
 way); the guest's pause key pauses the host's clock and a second press lets it go on; and the host's record replays in the headless core, with no presentation module, as the other player,
 with every sync hash equal. So the windowed loop computes the match the headless loop computes, and the
 presentation module with input does not disturb the shared state (8's row on the module's shared memory).
+
+- **The reply code and the punch** (5.4, steps 4 and 5). A guest that has no welcome after 5 seconds, and
+  whose host is not on a private address, says which STUN servers it is about to ask, asks them for its own
+  address from outside, and shows a reply code: that address with the session's secret, and a line that says
+  so. It goes on sending its hello, for 60 seconds in all. The host reads its terminal: a reply code of its
+  session makes it send a `Punch` towards that address every 250 ms for 20 seconds; a line that is no code,
+  or a code of another session, is said to be so. `netplay_check.py` `punch`, on loopback: a host that hears
+  no hello (a test knob, in the place of a router that lets nothing in) welcomes nobody; the guest asks a fake
+  STUN server and shows its reply code; typed into the host, the host punches, the guest sees the punch, and
+  the match is played with one record. **Whether this opens a real router is not known:** the test shows the
+  two programs do their parts, not what a router does. That is the manual checklist of 9.5.
+
+**`netplay_check.py` now has 67 checks and `playtest_check.py` 7; all pass.**
 
 **Not yet seen by a person.** Nobody has played this in a window. What a person will find that a script cannot:
 whether the display is right in every panel when the tick ran with nobody viewed (8.2), how an input delay of
