@@ -117,6 +117,10 @@ pub fn reset_player_records<C: AsContextMut<Data = Host>>(c: &mut C) {
         let info = h.mem.r32(p + L::Player::info);
         h.mem.fill(p, L::Player::SIZE as usize, 0);
         h.mem.w32(p + L::Player::info, info);
+        // every slot's info starts with the colour of its number (the stored views show it for the slots nobody takes)
+        if info != 0 && i < 10 {
+            h.mem.w8(h.blk(info) + L::PlayerInfo::color, i as u8);
+        }
         put_text(h, p + L::Player::name, &format!("Player {} First", i));
         put_text(h, p + L::Player::fullName, &format!("Player {} Second", i));
         h.mem.w8(p + L::Player::allied + i, 1);

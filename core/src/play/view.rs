@@ -327,8 +327,9 @@ impl ViewCtl {
                     }
                 }
                 let mut text = format!("VC t{} len {}/{} diff {} runs", tick, mine.len(), want.len(), diff);
-                for (a, n) in runs.iter().take(14) {
-                    text.push_str(&format!(" {}+{}", a, n));
+                for (a, n) in runs.iter().take(11) {
+                    let k = (*n).min(4);
+                    text.push_str(&format!(" {}+{}:{}/{}", a, n, mine[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>(), want[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>()));
                 }
                 VIEW_DIAG.with(|d| *d.borrow_mut() = text);
             }
