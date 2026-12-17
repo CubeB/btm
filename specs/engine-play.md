@@ -407,19 +407,19 @@ that pair too.
 
 - `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
   module's menus (the five `frontend-*` scenarios, of game types 1 and 2), and of 0x0004 (bit 2) for a game type 3 made by a
-  scenario. Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
+  scenario (`docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
   Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
   into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
-  load runs (so the kit's description of a scenario's start, bit 3 only and 0x0008, is not what the reference holds at tick 1).
+  load runs.
   Nothing clears a bit during the load or a tick, except the removal of 4.8; bit 0 and bit 1 stay 0;
 - `fogGrid` is not 0: the load of the map's tiles (the `LoadTntMap` of features' own entry, at row 6's place) makes the fog
   grid's record outside sim memory, with no import, and clears bit 3 of `mapFlags`; the trace hashes the field only as set
   or not set, and no judged state reads the record behind it;
 - the trace's record of a **movement class** *c* is made of two tables: its first 16 bytes are the entry *c* of the movement
   class table (`units.md`; the name stays a pointer, hashed as one) and its last 16 are the width, height, cells and last-tick words
-  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (the kit's trace format reads a
-  class reference with a stride of 0x20, which is the reference build's two tables side by side; a core keeps the two tables apart as
-  `layout.json` has them and uses the stride of 16). A unit definition's
+  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (`docs/trace-format.md`, "The class record" and "The
+  class reference": a core that keeps the two tables apart as `layout.json` has them builds the record from the two entries of one index and uses
+  the stride of 16). A unit definition's
   `movementclass` is the block offset of the first table's entry that its `movementclass` text names, 0 when there is none, so
   the class index a trace resolves is that entry's distance from the table's start divided by 16;
 - `mapFlags` bits 0 to 2 from the setting, `commanderDeath`, `endGameFlags` 0 (its debug bits 0 and 1 are masked);
@@ -971,9 +971,8 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q2. `InitPlayerResources` runs twice in a game type 2 load**, after the commanders and after the seal, and once in
   the other game types. The second call overwrites what the players phase of the load did to the two resources.
 - **Q3. An open slot below the player count gets resources.** Its `metal` and `energy` are those of its `player<N>` keys (1000
-  by default). A slot at or above the count holds 0. The kit sentence of `docs/scenario-format.md`, 3.2, that says 0 for an open slot below the count
-  is a kit error (to be corrected): the engine's value is the contract, and the stored traces of `view-acid-plants` and of the `frontend-*` scenarios
-  hash it.
+  by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `docs/scenario-format.md`, 3.2,
+  says the same.
 - **Q4. Name tails.** A player record's name fields keep, past the end of their text, the bytes of `Player <i> First`
   and `Player <i> Second`; they are hashed.
 - **Q5. Game type 3 draws before the skip.** The two `RandomInt` draws of a slot are made before the watching test, so a
@@ -1028,5 +1027,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v220` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
