@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is next. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6). Milestone 2 is next. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -908,6 +908,57 @@ Needs two connections and two people; a checklist in the repository, results rec
 For each: the stage reached, the log lines of both ends, and whether the two-server comparison called the router
 right.
 
+### 9.6 Milestone 1: what was built and what it shows
+
+In `core/src/play/lockstep_hook.rs`, with one hook in `cmds.rs` (a scripted order can be captured and not
+published), one in `run.rs` (the headless modes below) and `viewer::as_player`:
+
+- **The hook.** `Lockstep` as in 3.1, with `submit` taking the command with its slot. `Cmd` is a `Send`
+  payload, `Pause`, `Speed` or `Leave`, with the wire form of 4.3.
+- **Validation** (`validate`), as section 6 lists it, a pure function of the payload, the slot and the players'
+  unit ranges. Two kinds are refused outright: `PLAYERS_SET_STORE`, which sets a player's resources to any
+  amount and which the interface sends only for a debug key, and `PLAYERS_LEAVE_GAME`, which the peer that
+  gives it turns into `Leave`.
+- **Delivery** (`apply`). A payload that passes is delivered through `iface_cmds::deliver`, between two ticks,
+  with its issuer as the viewed and the local player (8.2). `Leave` publishes `PLAYERS_KILL_UNITS` for the
+  slot. `Speed` writes both game speeds. `Pause` changes nothing in the match: the loop that owns the clock
+  acts on it (milestone 4).
+- **The record** (4.8): a file of lines (`btmrec 1`), the scenario text without its `local_player` line, each
+  delivered command and each sync hash, written as the match goes.
+- **Two hooks with no network:** `Local` delivers a command a fixed number of ticks after it was given, in the
+  order of slots, and writes the record; `Replay` plays a record and compares every sync hash.
+- **A headless match under a hook** (`play_headless`): the test-mode loop, with the scripted `order` lines of
+  the players it speaks for given to the hook as commands. `spawn` and `console` lines are the scenario's
+  fixtures and are applied on every peer. An order that cannot be given when its tick comes (its unit has
+  died) is not given, instead of ending the run. `core play` reaches it with `CORE_LOCKSTEP=record:FILE` or
+  `replay:FILE` (an environment variable and not a flag, to leave `parse_args` alone for the other line of
+  work). Milestone 3's `btm-netplay` calls the same function with a hook that speaks to the network.
+
+**What `netplay/tools/lockstep_check.py` shows** (2026-12-17, 58 checks over the 14 scenarios, all pass):
+
+- A match recorded as player 0 with a delay of 2 replays as every human player with every sync hash equal to
+  the record's (101 hashes for a 3000-tick match; three players in `defeat3`). Two peers that are fed the
+  same commands stay in sync, and a recorded match replays.
+- With a delay of 0, the sync hash of **every tick** equals that of the same scenario with its orders applied
+  as scripted lines. So a command that travels as a payload and is validated and delivered for its issuer does
+  what the order did. This covers the group order (move, attack, cloak) and the group build; the other kinds
+  have unit tests of their validation and no match that uses them yet.
+- One byte of the state changed after tick 1000 of a replay is reported as a desync at tick 1020, the next
+  hash tick.
+
+Seven unit tests cover validation (each kind accepted, each forged field refused), the wire form (round trip,
+every truncation refused), the record's parser and the delay and ordering of `Local`. The single-player check
+of 9.1 and the viewer check of 8.2 pass on the same binary.
+
+**Not done in milestone 1:**
+
+- **`live::run_match`,** the windowed loop of 3.3. It cannot be exercised without a window and a second
+  player, and nothing before milestone 4 needs it. It moves there, with pause and the end of the match (8.2).
+- **A test of each of the 13 kinds in a match.** The scripted orders produce two of them, the group order and
+  the group build.
+- **Scripted orders are captured under the machine's own player** (the capture builds the payload from the
+  current state, as an interface would). Their delivery is under the issuer.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
@@ -915,7 +966,7 @@ In dependency order. Sizes are rough and of new code, tests included.
 | # | Milestone | Shows | Size |
 | --- | --- | --- | --- |
 | 0 | **Done (8.1, 8.2).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
-| 1 | The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
+| 1 | **Done but for `live::run_match`, which moves to milestone 4 (9.6).** The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
 | 2 | `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
 | 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
 | 4 | Session and configuration: lobby on the terminal, digests, `Start`/`Ready`/`Loaded`, drop and leave, pause and speed, `--host --lan` and `--join` in `btm-playtest` | two people play on a LAN in the window | 700 lines |
