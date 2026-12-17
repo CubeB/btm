@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker and work stopped there: section 8.1. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is next. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -558,7 +558,8 @@ its own slot, the one thing that differs.
 - **Seeds** are drawn by the host from the operating system's random source and are part of the text.
 - **Seats:** the host assigns slots in join order; a guest chooses its side. `--ai SLOT:SIDE` adds computer
   players, which every peer runs itself.
-- **Game type:** proposed 3, the multiplayer rules, with every human slot of type 1 and none remote (11.1).
+- **Game type:** 2, with every human slot of type 1 and none remote (11.1). Type 3 was the first proposal;
+  8.2 says why it cannot be used.
 - **Build digest:** a hash over the protocol version, the core crate's version, the commit when the build knows
   it, and the hash of each built-in module binary in a fixed order. Checked at `Hello`.
 - **Data digest:** a hash over the sorted list of the archives the files service mounts (name in lower case,
@@ -612,7 +613,7 @@ viewer-dependent field that feeds the logic is reported and work stops; it is no
 position, health and order kinds, each player's resources, the projectiles and the features). It detects less,
 later.
 
-### 8.1 Milestone 0: what was found (work stopped here)
+### 8.1 Milestone 0: what was found
 
 **The logic reads the viewed player's state, so two peers that view different players do not stay in sync.**
 This is the stop condition of the review. Nothing after milestone 0 has been built.
@@ -720,6 +721,133 @@ The single-player check of 9.1 passes with these diagnostics in the core: for th
 without the presentation module, `trace.txt` and `events.txt` are byte-identical to those of the core built from
 `d4f34fa` (`netplay/tools/check_single_player.sh`).
 
+### 8.2 The fix: the viewer follows the player, with nobody viewing in between
+
+The user chose option A on 2026-12-17. It is built in `core/src/play/viewer.rs` and is off unless it is turned
+on (a multiplayer match will turn it on; the study turns it on with `CORE_VIEWER=follow`). No module is
+changed. The hooks in the existing core are the start and the end of `tick::logic`, the one place every slot
+call passes (`machine::invoke`) and the one place every effect is published (`machine::publish`).
+
+**What it does.** While it is on, the logic of a tick never runs under the machine's own player:
+
+1. **Between turns nobody views and nobody is local.** At the start of the tick's logic `Game.playerIndex` and
+   `Game.localPlayer` become 10. `Game` holds an eleventh player record after the ten, which the load sets up
+   as a neutral player: index 10, a name, its own `PlayerInfo`, allied with itself alone, not active, no units.
+   It is the same in a single-player run, on every machine and through a match (compared in the study's
+   dumps), and the modules already treat index 10 as "no player" (`lastAttackerSlot` 10, the tests "index not
+   10"). So a read of the viewed or the local player's record reads a real record, the same everywhere. No
+   sight sets bit 10 of the visibility mask, no unit belongs to player 10, and no player's turn is the local
+   player's turn.
+2. **In the players pass each player is viewed in its own turn.** From `ai.UpdateSquads(p)`, the first call of
+   player *p*'s turn that names *p*, to the end of that turn, `Game.playerIndex` is *p*. The module's own pass
+   then does for every player what it does for the viewed one: `RefreshUnitIndex(p)` builds *p*'s lists from
+   *p*'s bits, the line of sight of *p*'s units marks the map for *p*, and the 30-tick update runs
+   `UpdateSensorRadarAndCloak` for *p*. The two radar snapshots (`RecordRadarUnits`, `RecordRadarMapped`) are
+   for the display, so they are made only in the turn of the machine's own player; for another player the
+   core makes the one state write `RecordRadarMapped` would make (it clears the map-changed flag).
+3. **A call that names a player is answered for that player.** Around `los_radar.IsUnitVisibleToPlayer`,
+   `los_radar.IsPointVisible` and `map.CanBuildAt` the viewed player is the player passed, and around
+   `orders.GetOrderType` the player of the unit asked about. These are the reads of `specs/los_radar.md` Q8,
+   `specs/map.md` Q7 and `specs/orders.md` Q13.
+4. **Each player has its own radar, sonar and jammed bits.** The core keeps bits 8 to 10 of `Unit.flags` for
+   every viewer and unit, and puts a viewer's bits into the units while that viewer is viewed. A unit that is
+   made gets, for every viewer, what its making gives the viewed player (bit 9 for its owner). What the load
+   left in the units is dropped at the first tick, because it was computed for the machine's own player.
+5. **A unit that dies leaves its own player an eyeball.** units publishes one only for the viewed player's
+   unit (`specs/units.md`, Death, step 1), and los_radar gives it to the viewed player (Q4). When a unit of
+   another player dies the core publishes the same event with the owner viewed.
+6. **A script's effect is made whoever looks.** scripts asks whether the viewed player sees the unit before it
+   poses the model and records an effect (`specs/scripts.md` 708). The core answers yes, so the model state is
+   the same on every machine. The display gets effects of units it would not have been given.
+7. **After the tick the machine's own player is put back,** with its bits, for the display and for whatever
+   runs between two ticks. The core then makes the `displayTimer` write of `specs/engine-play.md` 4.4 for it,
+   which the tick made for nobody.
+
+**How this differs from option A as 8.1 words it.** 8.1 said the real viewer is restored after each call. It
+cannot be: units, weapons, features and players read the viewed and the local player in the middle of their own
+passes, where the core has no call to hang a switch on (the list is below). Whatever is in memory there must be
+the same on every machine, so it is nobody. The effect on each of those reads:
+
+| Read, in the middle of a module's pass | With nobody viewing or local |
+| --- | --- |
+| units, Death: an eyeball when the owner is viewed | never from the module; the core's rule 5 gives every owner one |
+| units, a unit's making: bit 9 when the owner is viewed | never; rule 4 keeps the bit per viewer |
+| units, the credit of a kill of type 3: `players[localPlayer].shareVision` | player 10 shares vision with nobody: the loss is always counted |
+| units and weapons: `SIM_EVENT_CD_ACTIVITY` when the killer, attacker or victim is local | never recorded (a display event) |
+| players, `UpdatePlayerBody`: victory, defeat, the respawn and watch mode of the local player | never run. **Nothing in the logic ends the match or puts a defeated player in watch mode**; the lockstep layer must (below) |
+| players, the pass: the radar passes "when *p* is the viewed player" | every player, by rule 2 |
+| features, a hit in game type 3: refused unless the viewed player's `PlayerInfo.host` is set | player 10 has no host bit, so **in game type 3 no weapon would damage a feature**. A multiplayer match therefore uses game type 2 |
+| the engine's `displayTimer` write | made for the seat after the tick (rule 7) |
+
+**Game type.** Question 2 of 11.2 is settled by the row above: 2. It is also the type every recording of the
+modules has. The check runs four scenarios with type 3 as well, and they stay in sync, but features are not
+damaged there.
+
+**What the later milestones must now do.**
+
+- **End of the match and defeat** (milestones 1 and 4). The logic no longer sets `endGameFlags` or
+  `endGameVictory` for anyone, and a defeated player's machine keeps computing the match (in 8.1 it ended at
+  tick 600; now all three peers of `defeat3` run to tick 3000 in sync). The lockstep layer decides from the
+  shared state who is out and when the match is over, on every peer alike, and tells the display.
+- **Commands** (milestone 1). A command is delivered inside the same regime, with its issuer as the viewed and
+  the local player for the delivery, as `cmds::order` does for a scripted order. Then a handler that reads
+  either sees what it would see on the issuer's own machine. In the study the scripted spawns and orders still
+  run between two ticks under the seat; no difference came of it, but milestone 1 moves them.
+- **The display** (milestone 4). It runs with the seat put back, so it draws the seat's fog, radar and
+  resources. It loses the events of the fourth row and the end-of-match events, and it gets every script
+  effect. Whether the presentation module needs more of the seat's state than rule 7 restores is to be seen
+  with a window.
+- **The sync hash** is computed after the seat is back, so it still masks the three things that are the
+  seat's: `localPlayer`, `playerIndex`, each player's `displayTimer`, and bits 8 to 10 of each unit's `flags`.
+  Nothing else differed. `los_radar_index` is in the hash and is now equal.
+
+**The audit of the 13 command kinds** (from their payload layouts in `core/src/play/routes_gen.rs` and the
+module specs; not yet a test, which is milestone 1's): eleven name their units or players in the payload and
+need nothing of the machine: the two group orders (the issuer's first unit and a unit set), `ORDERS_CANCEL`,
+`ORDERS_QUEUE_BUILD`, `AI_SET_SQUAD`, `UNITS_FORGET_ATTACKER` (a unit each), `LOS_RADAR_SHARE_MAP` and
+`PLAYERS_TRANSFER` (from, to), `PLAYERS_GIVE_UNIT`, `PLAYERS_SET_STORE` and `PLAYERS_SET_WATCHING` (a player).
+`PLAYERS_LEAVE_GAME` and `PLAYERS_COMPACT_RANKS` name nobody: the first is translated to `Leave` (4.6), the
+second acts on every player. `PLAYERS_SET_STORE` sets a player's resources and `PLAYERS_GIVE_UNIT` moves a
+unit to a player: command validation (section 6) must hold both to what a player may do to itself. The study's
+scripted orders exercise the group order (move, attack, cloak) and the group build for a player who is not
+local.
+
+**The check.** `netplay/tools/viewer_check.py` plays each scenario of `netplay/scenarios` once for each human
+player as the local one and requires the sync hash to be equal at every tick. The scenarios: `walk`, `combat`,
+`targ`, `sight`, `radar` (radar towers, targeting facilities and batteries on both sides), `jam` (jammers),
+`cloak` (cloaked commanders, decloaked by enemy tanks), `build` (a group build, the build test for a player,
+new units), `sea` (the sea raised over the land, for the sonar bit and the test of a unit under water), `ai`,
+`allies` (two allied humans and a computer player), `defeat3`, `ai4` (two idle humans and two computer
+players, 18000 ticks), `aiduel` (27000 ticks). The variants: every setting of `mapping`, `line_of_sight` and
+`los_type` on six scenarios (48 cases), `commander_death` 0 to 2, game type 3, three other seed pairs, and five
+scenarios with the presentation module loaded.
+
+**Result** (2026-12-17, the core of this commit, Windows): all 86 cases pass. In every case the sync hash is
+equal at every tick for every pair of local players, and every run reaches its last tick, the three peers of
+`defeat3` included. The single-player check of 9.1 passes with the viewer handling in the core and off: for
+the 14 scenarios, with and without the presentation module, `trace.txt` and `events.txt` are byte-identical to
+those of a core built from `d4f34fa` (56 comparisons).
+
+Two things the check found on the way, both fixed: with `mapping` and `line_of_sight` both off the peers
+differed from tick 30 to tick 59, because the bits the load leaves in the units are the machine's own (rule 4
+now drops them); and a scripted order that names a unit which has died ends a run with no trace, which the
+single-player check used to report as a difference and now reports as a run that did not happen.
+
+One comparison with a single machine: `combat` under this handling against the same scenario played plainly
+with player 0 local. Over 3000 ticks, dumped every 20, the only hashed sections that differ are
+`los_radar_index` (player 1's `known` list is now built from player 1's radar) and, from the first death,
+`explored` (rule 5's eyeballs). The units are equal throughout. So for that match the handling changes
+nothing a player on its own machine would have had.
+
+Not measured: what the handling costs in time.
+
+**What the check does not cover.** A map with real water (the sea is raised instead); more than three human
+players; shared mapping and shared radar switched during a match; a saved game; the presentation module with
+input (the headless runs give it none); a match of hours. The check finds a difference only where a scenario
+reaches it, as 8.1 said of the study. What is different now is that the logic has no access to the machine's
+own player while a tick runs, so a read the scenarios never reach still gets the same answer on every machine;
+what remains per machine is what runs between two ticks, and the display.
+
 ## 9. Testing
 
 ### 9.1 Single player is unchanged
@@ -786,7 +914,7 @@ In dependency order. Sizes are rough and of new code, tests included.
 
 | # | Milestone | Shows | Size |
 | --- | --- | --- | --- |
-| 0 | **Done, with a blocker (8.1).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
+| 0 | **Done (8.1, 8.2).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
 | 1 | The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
 | 2 | `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
 | 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
@@ -794,8 +922,9 @@ In dependency order. Sizes are rough and of new code, tests included.
 | 5 | Invite over the internet: STUN, the code with an outside address, punch, reply code, keepalive, the symmetric-router warning, a fake STUN server in tests | the manual checklist of 9.5 | 600 lines |
 | 6 | Finish: status in the title bar and log, messages, `docs/multiplayer.md` for players, the fuzz target, the CI job for Windows against Linux | a release note | 300 lines |
 
-Milestone 0 is a gate: if a viewer-dependent field turns out to drive the logic, the plan goes back to the
-owners before milestone 1.
+Milestone 0 was a gate: a viewer-dependent field did turn out to drive the logic (8.1). The user chose the
+fix, 8.2 records it, and it changes what milestones 1 and 4 deliver (8.2, "What the later milestones must now
+do").
 
 **Deliberately left out of the first version:** the judged multiplayer menus and any drawn lobby; in-game chat;
 console lines and cheats; reconnect and rejoin; host migration; a relay server; a full mesh; IPv6; spectators;
@@ -830,6 +959,18 @@ recording covers, or a rule of the specs that multiplayer does not follow.
    peers; `trace.txt` of a single-player run is not affected.
 9. **The match is started without the menus**, by the path a scenario with no `frontend 1` takes, in a live
    session, which `specs/engine-play.md` 894 to 899 does not describe for `CORE live`.
+10. **The viewed and the local player are changed by the host while a tick runs** (8.2): nobody (index 10)
+    between turns, each player in its own turn of the players pass and around the calls that name it. No spec
+    describes a host that does this, and the modules were written for one viewer per machine.
+11. **The host keeps part of a unit's state for the modules:** bits 8 to 10 of `Unit.flags` per viewer, written
+    into the units as the viewer changes (8.2, rule 4).
+12. **The host publishes an event a module did not,** the eyeball of a dying unit for its owner, and **answers
+    one slot call itself,** scripts' visibility question before an effect (8.2, rules 5 and 6). It also skips
+    the two radar snapshots for players other than the machine's own.
+13. **The match's end and a player's defeat are not decided by the players module** in a multiplayer match
+    (8.2): its local-player logic never runs. The lockstep layer decides them.
+14. **Game type 2 for a match between people,** because under rule 10 type 3 would stop weapons from damaging
+    features (8.2).
 
 ### 11.2 Questions for the owners
 
@@ -838,7 +979,8 @@ owners' to change.
 
 1. Star with the host as sequencer, or a symmetric mesh as RWE has? **Chosen: the star**, for the fewer routes
    and the simpler stall and drop rules.
-2. Game type 3 or 2 for a multiplayer match? **Chosen: whichever passes milestone 0; 3 if both do.**
+2. Game type 3 or 2 for a multiplayer match? **Chosen: 2** (8.2). Both stay in sync; with 3 and nobody viewing,
+   features take no damage.
 3. What a dropped or leaving player's units do: destroyed, left idle, or given to an ally? **Chosen:
    destroyed**, so that the ordinary defeat rules run.
 4. On a desync: pause and end, or play on? **Chosen: pause and end**, with `--desync continue` for debugging.
@@ -852,6 +994,13 @@ owners' to change.
 9. Should a dialog that stops ticks pause every player? **Chosen: yes.**
 10. Is a later version expected to drive the judged multiplayer menus? That needs an interface between the
     presentation module and the host's lobby, which is spec work this plan cannot do. **Chosen: not attempted.**
+11. Should the modules hold sensor state for every player (a unit's radar, sonar and jammed bits per player,
+    and visibility tests that read the asking player's bit), in a mode for matches between people? That would
+    replace the host's handling of 8.2 with state the modules own, and no logic would ask who is watching. It
+    changes judged modules and, unless it is a separate mode, single-player results: today a computer player
+    with a targeting facility aims by the human's radar. Only the owners can specify it. **Chosen: the host's
+    handling (8.2),** which computes for each player what such a mode would, so nothing built on it would need
+    redoing.
 
 ### 11.3 Clean-room and licence record
 
@@ -905,12 +1054,12 @@ Things I must report:
 
 ### 11.4 Technical risks
 
-- **Viewer-dependent logic** (section 8). The largest. Milestone 0 exists to find it early.
-- **Building `core` on Windows.** In this worktree `core/src/main.rs` 1 to 2 and 14 to 17 already compile the
-  allocator only on Linux x86_64, and `core/src/play/mod.rs` 37 already runs the play on a thread with a 1 GiB
-  stack, so the two fixes the brief mentions may already be on `main`. I did not build the worktree to confirm:
-  the experiment used the binary already built in `C:\btm`. Milestone 0 starts by building it; if a fix is
-  missing it depends on the other agent's work or an equivalent.
+- **Viewer-dependent logic** (section 8). The largest. Milestone 0 found it (8.1) and 8.2 handles it. What is
+  left of the risk: a read the check's scenarios do not reach is still answered alike on every machine, but
+  for nobody rather than for the player it concerns, which may be unfair in a way nobody has seen yet; and
+  the display may want state of the machine's own player that the tick no longer computes.
+- **Building `core` on Windows.** It builds in this worktree from `d4f34fa` with no change (built for 8.1 and
+  again for 8.2).
 - **Hash cost.** In test mode `compute_tick` runs every tick, and the 900-tick experiment took 5 s in all, the
   load included, so one hash every 30 ticks should be negligible. That was a match of two units; to be measured
   on a large one.
@@ -918,15 +1067,17 @@ Things I must report:
   the destination. RWE's document reports one carrier measured so, and nothing else.
 - **The presentation module under delay.** It may assume its command took effect in the next frame. To be
   watched in milestone 4; any fix there would be in a judged module and so a question for its owners.
-- **Three or more players and defeat.** Watch mode after a defeat changes map flags on the defeated peer
-  (`specs/players.md` 465). Until the harness clears it, the first version is trusted for two players only.
+- **Three or more players and defeat.** Watch mode no longer runs (8.2), and three peers stay in sync through
+  a defeat. What a defeated player sees and when the match ends is now the lockstep layer's to decide; until
+  milestone 4 has done that, a match of three is not playable to its end.
 - **The other agent's work** in `C:\btm` touches `core/src/play` (`aimod.rs`). The hook is kept to small edits
   in `live.rs` and `session.rs` to limit conflicts.
 
 ### 11.5 What I could not determine
 
-- Whether any viewer-dependent field drives the logic in combat (only a walk was tested).
-- Whether each of the 13 command kinds needs `localPlayer` set to its issuer.
+- Whether each of the 13 command kinds behaves alike when delivered for a player who is not local: 8.2 has
+  the audit from the payloads, and milestone 1 has the test.
+- Whether the presentation module draws a match correctly when the tick ran with nobody viewing (8.2).
 - Whether Windows and Linux builds give equal traces.
 - How RWE's launcher lobby and rejoin work in detail (not read).
 - Whether the presentation module tolerates delayed commands.
