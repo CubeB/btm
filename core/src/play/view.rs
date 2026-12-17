@@ -327,7 +327,20 @@ impl ViewCtl {
                         }
                     }
                 }
-                let mut text = format!("VC t{} len {}/{} diff {} runs", tick, mine.len(), want.len(), diff);
+                let mut text = String::new();
+                {
+                    let all = mem.all();
+                    let base = VIEW_BASE as usize;
+                    let pc = u32::from_le_bytes(all[base + layout::PlayerView::projectileCount..base + layout::PlayerView::projectileCount + 4].try_into().unwrap());
+                    text.push_str(&format!("P{pc}:"));
+                    for k in 0..pc.min(5) as usize {
+                        let o = base + layout::PlayerView::projectiles + k * layout::ViewProjectile::SIZE;
+                        let r32 = |a: usize| u32::from_le_bytes(all[o + a..o + a + 4].try_into().unwrap());
+                        text.push_str(&format!(" w{} s{} t{} y{} g{} x{}", u16::from_le_bytes([all[o], all[o + 1]]), r32(layout::ViewProjectile::spawnTick), r32(layout::ViewProjectile::time), (r32(layout::ViewProjectile::y) as i32) >> 16, r32(layout::ViewProjectile::groundY) as i32, (r32(layout::ViewProjectile::x) as i32) >> 16));
+                    }
+                    text.push_str(" |");
+                }
+                text.push_str(&format!(" VC t{} len {}/{} diff {} runs", tick, mine.len(), want.len(), diff));
                 for (a, n) in runs.iter().take(7) {
                     let k = (*n).min(4);
                     text.push_str(&format!(" {}+{}:{}/{}", a, n, mine[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>(), want[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>()));
