@@ -2,12 +2,50 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::HashMap;
-use std::os::unix::ffi::OsStrExt;
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use crate::util::zlib_inflate;
+
+/// `read_exact_at` where the platform has none: Windows reads at an offset with `seek_read`.
+#[cfg(windows)]
+trait ReadExactAt {
+    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()>;
+}
+
+#[cfg(windows)]
+impl ReadExactAt for File {
+    fn read_exact_at(&self, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+        use std::os::windows::fs::FileExt;
+        while !buf.is_empty() {
+            match self.seek_read(buf, offset) {
+                Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => {
+                    buf = &mut buf[n..];
+                    offset += n as u64;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The bytes of a host file name: the raw bytes on Unix. Elsewhere the name is Unicode, and its bytes are those of
+/// `name_bytes`, so a name of Latin-1 characters has the bytes it has in an archive.
+#[cfg(unix)]
+fn os_name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    name.as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn os_name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    name_bytes(&name.to_string_lossy())
+}
 
 enum Node {
     Dir(HashMap<Vec<u8>, Node>),
@@ -271,13 +309,15 @@ pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
-        let mut names: Vec<String> = match std::fs::read_dir(root) {
-            Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.file_name().as_bytes().iter().map(|&c| c as char).collect()).collect(),
+        // Each name with the host path it came from: the path is not always the name's bytes (Windows).
+        let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {
+            Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| (os_name_bytes(&e.file_name()).iter().map(|&c| c as char).collect(), e.path())).collect(),
             Err(_) => Vec::new(),
         };
-        names.sort_by_cached_key(|n| (sort_key(n), n.clone()));
+        names.sort_by_cached_key(|(n, _)| (sort_key(n), n.clone()));
+        let paths: HashMap<&String, &PathBuf> = names.iter().rev().map(|(n, p)| (n, p)).collect();
         let mut groups: Vec<Vec<String>> = vec![Vec::new(); 4];
-        for n in &names {
+        for (n, _) in &names {
             let l = n.to_ascii_lowercase();
             if l == "rev31.gp3" {
                 groups[0].push(n.clone());
@@ -298,7 +338,7 @@ impl Vfs {
                 if v.archives.iter().any(|(m, _)| m == n) {
                     continue;
                 }
-                if let Some(a) = Archive::open(&root.join(std::ffi::OsStr::from_bytes(&name_bytes(n)))) {
+                if let Some(a) = Archive::open(paths[n]) {
                     v.archives.push((n.clone(), a));
                     if gi == 3 {
                         hpis += 1;
@@ -313,7 +353,7 @@ impl Vfs {
         if !self.dircache.contains_key(dir) {
             let mut v = Vec::new();
             if let Ok(rd) = std::fs::read_dir(dir) {
-                let mut raw: Vec<(Vec<u8>, PathBuf)> = rd.filter_map(|e| e.ok()).map(|e| (e.file_name().as_bytes().to_vec(), e.path())).collect();
+                let mut raw: Vec<(Vec<u8>, PathBuf)> = rd.filter_map(|e| e.ok()).map(|e| (os_name_bytes(&e.file_name()), e.path())).collect();
                 raw.sort_by_cached_key(|(b, _)| (b.iter().map(|c| c.to_ascii_uppercase()).collect::<Vec<u8>>(), b.clone()));
                 for (b, p) in raw {
                     v.push((b.iter().map(|&c| c.to_ascii_lowercase() as char).collect(), p));

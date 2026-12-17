@@ -27,6 +27,8 @@ pub struct Win {
     pub gpu: Gpu,
     pub window: Arc<Window>,
     cursor_visible: bool,
+    /// The cursor with nothing in it that hides the pointer on Windows (see `blank_cursor`).
+    blank: Option<winit::window::CustomCursor>,
     /// The serial of the display state that the textures hold.
     shown_serial: u64,
     /// Where the cursor's origin is in the cursor layer.
@@ -68,11 +70,30 @@ thread_local! {
 
 /// The event loop, which the thread that opens the window pumps: any thread, not only the main one (section 4.3, "Threads").
 fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
-    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
     let mut b = EventLoop::builder();
-    EventLoopBuilderExtX11::with_any_thread(&mut b, true);
-    EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    {
+        use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
+        EventLoopBuilderExtX11::with_any_thread(&mut b, true);
+        EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    }
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::EventLoopBuilderExtWindows;
+        b.with_any_thread(true);
+    }
     b.build()
+}
+
+/// On Windows `winit` holds a pointer that is both hidden and confined at one pixel, the window's middle, so it never moves.
+/// The pointer is hidden there with a cursor of clear pixels instead, which leaves it confined to the whole inner area.
+fn blank_cursor(el: &EventLoop<()>) -> Option<winit::window::CustomCursor> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let source = winit::window::CustomCursor::from_rgba(vec![0u8; 4 * 16 * 16], 16, 16, 0, 0).ok()?;
+    #[allow(deprecated)]
+    Some(el.create_custom_cursor(source))
 }
 
 pub fn win() -> MutexGuard<'static, Option<Win>> {
@@ -169,6 +190,8 @@ pub fn open(title: &str) -> bool {
         return false;
     }
     *lock(&AGAIN) = None;
+    // Only X11 and Wayland name their display server in the environment.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         die("no display server: neither DISPLAY nor WAYLAND_DISPLAY is set");
     }
@@ -187,10 +210,10 @@ pub fn open(title: &str) -> bool {
             .with_min_inner_size(PhysicalSize::new(640, 480))
             .with_resizable(true);
         #[allow(deprecated)]
-        el.create_window(attrs)
+        el.create_window(attrs).map(|w| (w, blank_cursor(el)))
     });
-    let window = match created {
-        Ok(w) => Arc::new(w),
+    let (window, blank) = match created {
+        Ok((w, b)) => (Arc::new(w), b),
         Err(e) => die(&format!("the window could not be opened: {e}")),
     };
     // The largest whole multiple of 640 by 480 that fits the monitor, and at least that size.
@@ -198,8 +221,23 @@ pub fn open(title: &str) -> bool {
         .current_monitor()
         .or_else(|| window.primary_monitor())
     {
-        let f = keys::factor((640, 480), (m.size().width, m.size().height));
+        let (mw, mh) = (m.size().width, m.size().height);
+        // Windows does not shrink a window to the screen as a window manager does: the window's frame is taken off the
+        // monitor first, and the window is put at the monitor's middle.
+        #[cfg(windows)]
+        let (dw, dh) = {
+            let (o, i) = (window.outer_size(), window.inner_size());
+            (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height))
+        };
+        #[cfg(not(windows))]
+        let (dw, dh) = (0, 0);
+        let f = keys::factor((640, 480), (mw.saturating_sub(dw), mh.saturating_sub(dh)));
         let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
+        #[cfg(windows)]
+        {
+            let (x, y) = (mw.saturating_sub(640 * f + dw) / 2, mh.saturating_sub(480 * f + dh) / 2);
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(m.position().x + x as i32, m.position().y + y as i32));
+        }
     }
     let size = window.inner_size();
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
@@ -212,6 +250,7 @@ pub fn open(title: &str) -> bool {
         gpu,
         window,
         cursor_visible: true,
+        blank,
         shown_serial: u64::MAX,
         shown_origin: (0, 0),
         grab_refused_logged: false,
@@ -310,7 +349,11 @@ fn retry_surface() {
 /// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
 fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     if w.cursor_visible != snap.windowed {
-        w.window.set_cursor_visible(snap.windowed);
+        match &w.blank {
+            Some(_) if snap.windowed => w.window.set_cursor(winit::window::CursorIcon::Default),
+            Some(b) => w.window.set_cursor(b.clone()),
+            None => w.window.set_cursor_visible(snap.windowed),
+        }
         w.cursor_visible = snap.windowed;
     }
     if let Some(f) = snap.frame {
@@ -603,7 +646,7 @@ pub mod hooks {
         let g = win();
         let w = g.as_ref()?;
         match w.window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(h) => Some(h.window),
+            RawWindowHandle::Xlib(h) => Some(h.window as u64),
             RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
             _ => None,
         }

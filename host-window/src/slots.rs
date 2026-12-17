@@ -130,15 +130,21 @@ pub extern "C" fn host_instance_running(_name: *const c_char) -> c_int {
 pub unsafe extern "C" fn host_user_name(buf: *mut c_char, size: c_uint) -> c_uint {
     let name = std::env::var("USER")
         .or_else(|_| std::env::var("LOGNAME"))
+        .or_else(|_| std::env::var("USERNAME"))
         .ok()
         .filter(|n| !n.is_empty())
         .or_else(|| {
-            let pw = libc::getpwuid(libc::getuid());
-            if pw.is_null() {
-                None
-            } else {
-                Some(CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned())
+            #[cfg(unix)]
+            {
+                let pw = libc::getpwuid(libc::getuid());
+                if pw.is_null() {
+                    None
+                } else {
+                    Some(CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned())
+                }
             }
+            #[cfg(not(unix))]
+            None
         });
     let Some(name) = name else { return 0 };
     let need = name.len() + 1;
