@@ -22,10 +22,18 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --keep-running   do not stop the game while the window has no focus
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
+/// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
+/// event and one key press a frame.
 #[derive(Default)]
 struct Queues {
+    /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
+    /// The latest move that the game has not been sent; a move replaces it.
+    latest_move: Option<FInput>,
     keys: VecDeque<FInput>,
+    /// Ctrl and Alt as the key events sent to the game leave them.
+    ctrl: bool,
+    alt: bool,
 }
 
 impl Queues {
@@ -35,11 +43,53 @@ impl Queues {
             if self.keys.len() < 29 {
                 self.keys.push_back(e);
             }
-        } else if kind == 4 && self.mouse.back().is_some_and(|m| m.kind == 4) {
-            *self.mouse.back_mut().unwrap() = e;
+        } else if kind == 4 {
+            self.latest_move = Some(e);
         } else if self.mouse.len() < 19 {
             self.mouse.push_back(e);
         }
+    }
+
+    /// The frame's mouse event: the oldest button event, or else the latest move. A move takes no place in the queue, so a
+    /// press or a release never waits behind one.
+    fn take_mouse(&mut self) -> Option<FInput> {
+        self.mouse.pop_front().or_else(|| self.latest_move.take())
+    }
+
+    /// The frame's key events: those that make no press (a key-up, a key-down that makes none with the modifiers as they are)
+    /// and the first one that makes a press. The game takes one press a frame, and an event that makes none is not one.
+    fn take_keys(&mut self) -> Vec<FInput> {
+        let mut out = Vec::new();
+        while let Some(e) = self.keys.pop_front() {
+            if e.kind != 3 {
+                let down = e.kind == 1;
+                match e.a {
+                    17 => self.ctrl = down,
+                    18 => self.alt = down,
+                    _ => {}
+                }
+            }
+            let press = makes_press(e, self.ctrl, self.alt);
+            out.push(e);
+            if press {
+                break;
+            }
+        }
+        out
+    }
+}
+
+/// Whether a key event makes a press, by the table of host-display.md, "Key presses" (as the presentation module's
+/// `code_of` reads it, with Alt for `sys`): a character always, a key-up never.
+fn makes_press(e: FInput, ctrl: bool, alt: bool) -> bool {
+    match e.kind {
+        3 => true,
+        1 => match e.a {
+            33..=40 | 45 | 46 | 19 | 112..=123 => true,
+            48..=57 | 65..=90 | 186..=192 | 219..=222 => ctrl || alt,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -67,7 +117,7 @@ impl live::Front for Front {
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, k) = (q.mouse.pop_front(), q.keys.pop_front());
+        let (m, k) = (q.take_mouse(), q.take_keys());
         if let Some(m) = &m {
             self.pointer = Some((m.a, m.b));
         }
@@ -360,6 +410,63 @@ mod tests {
         assert_eq!(cursor_at(line, Some((320, 240))), CursorAt::Pointer);
         assert_eq!(cursor_at(line, Some((10, 20))), CursorAt::Fixed(320, 240));
         assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
+    }
+
+    fn ka(v: Vec<FInput>) -> Vec<(i32, i32)> {
+        v.into_iter().map(|e| (e.kind, e.a)).collect()
+    }
+
+    #[test]
+    fn a_typed_letter_is_one_frame_and_a_release_takes_none() {
+        let mut q = Queues::default();
+        for (k, a) in [(1, 65), (3, 97), (2, 65), (1, 83), (3, 115), (2, 83)] {
+            q.push(k, a, 0);
+        }
+        assert_eq!(ka(q.take_keys()), vec![(1, 65), (3, 97)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 65), (1, 83), (3, 115)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 83)]);
+        assert_eq!(ka(q.take_keys()), vec![]);
+    }
+
+    #[test]
+    fn a_held_key_makes_one_press_a_frame() {
+        // Auto-repeat of the ` key: a key-down and a character each time.
+        let mut q = Queues::default();
+        for _ in 0..10 {
+            q.push(1, 192, 0);
+            q.push(3, 96, 0);
+        }
+        for _ in 0..10 {
+            assert_eq!(ka(q.take_keys()), vec![(1, 192), (3, 96)]);
+        }
+        assert!(q.keys.is_empty());
+    }
+
+    #[test]
+    fn with_ctrl_or_alt_the_key_down_is_the_press() {
+        let mut q = Queues::default();
+        for (k, a) in [(1, 17), (1, 65), (3, 1), (2, 65), (2, 17), (1, 18), (1, 49), (2, 49), (2, 18), (1, 38)] {
+            q.push(k, a, 0);
+        }
+        assert_eq!(ka(q.take_keys()), vec![(1, 17), (1, 65)]);
+        assert_eq!(ka(q.take_keys()), vec![(3, 1)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 65), (2, 17), (1, 18), (1, 49)]);
+        assert_eq!(ka(q.take_keys()), vec![(2, 49), (2, 18), (1, 38)]);
+    }
+
+    #[test]
+    fn a_click_does_not_wait_behind_moves() {
+        let mut q = Queues::default();
+        q.push(4, 10, 10);
+        q.push(5, 12, 12);
+        q.push(4, 13, 13);
+        q.push(6, 14, 14);
+        q.push(4, 15, 15);
+        let mut frames = Vec::new();
+        while let Some(e) = q.take_mouse() {
+            frames.push((e.kind, e.a));
+        }
+        assert_eq!(frames, vec![(5, 12), (6, 14), (4, 15)]);
     }
 
     #[test]
