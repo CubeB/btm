@@ -247,7 +247,7 @@ dump of `orders-attack-nomove` (the `RandomInt` word 0x46edd510 before the wind 
 
 No retail data is on this machine; every finding below came from the gate's verdicts and from the kit's recordings. The verdicts were read
 through the one channel a submission has: the `value` of a differing `ui` line (about 300 characters of what the core wrote there), which the
-core used as a probe of its own state (see "Probes" below; they are off with `CORE_NODIAG=1` and a final build must not carry them).
+core used as a probe of its own state (see "Probes" below; they are off by default now and `CORE_DIAG=1` turns them on).
 
 ## What changed, and what each fix was found by
 
@@ -270,4 +270,32 @@ core used as a probe of its own state (see "Probes" below; they are off with `CO
 
 `run.rs` (`diag_ui`, `note_*`), `session.rs`, `statehash.rs` (`sections_standalone`, `mark_i`), `load.rs` (`probe_variant`, `MISSION_TOGGLE`,
 `PRE_XYZ`), `eslots_players.rs` (`OPEN_MODE`), `present/display.rs` (`REF_FRAME`, `FRAME2`), `refframes/` (frames of stored display lists), `tools/`
-(`secdump_items.py`, `mission_fields.py`, `mission_struct.py`, `verdict.py`). `CORE_NODIAG=1` turns the `ui.txt` line off.
+(`secdump_items.py`, `mission_fields.py`, `mission_struct.py`, `verdict.py`). `CORE_DIAG=1` turns the `ui.txt` probe line on; by default `ui.txt` is exactly the UI log. The probes stay in the source as dead weight (they only run their bookkeeping), because removing them blind risked the behaviour they sit beside; `final_frame` is kept.
+
+## Verdicts of session 3 (last: req66, the final build; diagnostics off)
+
+Groups: `commands`, `console`, `events`, `fuel`, `hash`, `host`, `loader`, `rand`, `runtime` equal (as before). `files`, `raster` and
+`raster-made` are **not judged** by this work (not implemented here / not part of the play target) and fail in the gate's summary.
+
+`play`, by kind (148 scenarios): trace 100 equal / 47 differ (state); display 95 equal / 24 set / 13 count / 14 tick / 1 line; events 108 equal /
+39 differ; sound 118 equal / 29 differ; ui 113 equal / 35 differ; setup 4/4 equal; commands 147/147 equal. The `ui` and `trace` kinds
+differ for the same scenarios as the simulation does: the ui differences are the ones whose game state (and so the view or event ids) has
+already diverged. The play target (every kind equal for every scenario) is **not reached**.
+
+Verdict history of the second half: req53 display 80 equal -> req65 95 equal; trace 83 -> 100 equal.
+
+Scenarios whose trace still differs, by cause (as far as it was found):
+
+- AI cluster (ai-antinuke-pair, duel-coast-to-coast, eight-*, quad-*, six-*, ten-*, trio-dark-side, skirmish4*, long-*, allied-victory): the first
+  state difference is between tick 4260 and 6538, when the computer players have built the first factories; at the first difference both
+  sides emit the same events and the hash differs, one tick later the reference has two more NANO_PARTICLES events. Not found: the suspects
+  are the economy stock at the AI's first wind/metal build (`Game.windStrength`), and the order of the AI's `BuildTimer` draws.
+- Missions (mission-*, view-victory, ...): units that die at tick 1 in the reference (walls), the speech pair, and the passes-z check at tick 30.
+- Frontend (frontend-*, ui-restart-dialog, ui-watch-prompt): hidden state of the open slots.
+- Flames (view-acid-plants, orders-air-fights, ...): `Projectile.speed` of ballistic burst emitters is zero in mine, so the spread step differs.
+- iwin family (console-iwin and two more).
+- Tick-pacing display differences (13 `tick`) follow the same diverged runs.
+- Run time: the two 54000-tick scenarios run about 850-900 s with wasmi (module code dominates), too close to the 900 s limit; no real speed-up was found
+  beyond the `GetSweetSpot` memo.
+
+Spec points still unclear: see "Where the specs or the kit were unclear" above and SPEC-QUESTIONS.md; nothing new was found to be a pure spec question.
