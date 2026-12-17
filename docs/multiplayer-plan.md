@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review; milestones 0 to 3 are in progress. Section 10 marks what is done. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker and work stopped there: section 8.1. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -612,6 +612,99 @@ viewer-dependent field that feeds the logic is reported and work stops; it is no
 position, health and order kinds, each player's resources, the projectiles and the features). It detects less,
 later.
 
+### 8.1 Milestone 0: what was found (work stopped here)
+
+**The logic reads the viewed player's state, so two peers that view different players do not stay in sync.**
+This is the stop condition of the review. Nothing after milestone 0 has been built.
+
+How it was measured. `netplay/tools/viewer_study.py` plays one scenario once for each `local_player`, with the
+core's new debug aids on (`core/src/play/syncdiag.rs`: raw state dumps, per-section hashes and a file of sync
+hashes, all off unless their environment variables are set), and compares. The scenarios are in
+`netplay/scenarios/`; all use Painted Desert, game type 3, fixed starts and the core without the presentation
+module.
+
+Fields that differ by viewer:
+
+| Field | In the judged hash | Seen in | What it is |
+| --- | --- | --- | --- |
+| `Game.localPlayer`, `Game.playerIndex` | yes | every run | who plays, who is viewed |
+| `Player.displayTimer` of the viewed player | yes | every run | the engine's write of `specs/engine-play.md` 4.4 |
+| `Unit.flags` bits 0x100 and 0x200 | yes | every run | on the viewed player's radar, on its sonar (`specs/los_radar.md` 390, 663 to 680) |
+| `Unit.flags` bit 0x400 | yes | not seen; from the spec | jammed, for the viewed player (the same pass) |
+| the lists of `SimGlobals.g_losUnitIndex` (section `los_radar_index`) | yes | every run, from tick 30 | each player's `visible` and `known` units; **read by the logic**, below |
+| `PlayerInfo.flags_97` bit 0 | no | every run | the host flag of game type 3, set for the local slot |
+| the top of the block and the addresses of later allocations | no (pointers hash as ids) | runs where the lists differ in length | the lists' storage |
+| memory the hash does not walk: about 450 bytes at tick 1 and 1350 at tick 900 in the block, 20 to 36 bytes of module data | no | every run | not identified; the positions suggest the visibility map and the radar snapshot |
+
+The diagnostic mask in `core/src/play/lockstep.rs` covers the first four rows. Under it:
+
+| Scenario | Ticks | Viewers | Hashed sections that still differ | State of the units |
+| --- | --- | --- | --- | --- |
+| `walk` | 900 | 0, 1 | `los_radar_index` | equal |
+| `combat` (tanks beside each commander, kills) | 3000 | 0, 1 | `los_radar_index` | equal |
+| `ai` (two humans and the stock computer player) | 6000 | 0, 1 | `los_radar_index` | equal |
+| `defeat3` (three humans, one defeated at tick 600) | 3000 | 0, 1, 2 | `los_radar_index` | equal; the defeated viewer's run ends at tick 600 |
+| `combat` with `mapping 0`, `line_of_sight 0`, `los_type 0` or `2` | 3000 | 0, 1 | `los_radar_index`, or none with `mapping 0` and `line_of_sight 0` together | equal |
+| `targ` (player 0 has a targeting facility and a long-range battery, enemy tanks in its range and out of its sight) | 1500 | 0, 1 | `units`, `players`, `features`, `orders`, `scripts`, the pass maps and others | **different** |
+| `sight` (the same without the facility, `line_of_sight 0`) | 1500 | 0, 1 | `units`, `projectiles`, `orders`, `scripts` and others | **different** |
+
+`targ` in plain terms: with player 0 as the viewer the three enemy tanks stand untouched at 1058 health at tick
+1500. With player 1 as the viewer, player 0's battery has destroyed all three. Same match, same seeds, same
+commands.
+
+Why, from the specs (no module was changed or needs to be to see it):
+
+1. **The `known` list.** `los_radar.UpdateSensorRadarAndCloak` sets the radar bit 0x100 of each unit for the
+   viewed player only (`specs/los_radar.md` 663 to 680). `RefreshUnitIndex(p)` then puts on player *p*'s `known`
+   list every enemy of *p* that has 0x100 (725 to 726), whoever the viewer is. `GetVisibleEnemiesInRadius` falls
+   back on `known` when *p* has a finished, switched-on unit of a type with `flags1` bit 10 (394 to 395, 733 to
+   735), and `targeting` and `orders` call it. So on the machine of another viewer, *p*'s units aim at what that
+   viewer's radar shows. The viewer's own units always have 0x300 (pass 1), which is why player 0's battery
+   fired on every tank when player 1 was the viewer.
+2. **`seen`.** The visibility test *seen*(*L*, *P*) reads "the viewing player's bit, whoever *L* is" (426 to 427,
+   the spec's Q8), and *visible* is *seen* whenever `Game.mapFlags` bit 1 is clear. `IsUnitVisibleToPlayer` and
+   the `visible` list of every player are built on it. With `line_of_sight 0` that makes every player's units
+   see with the viewer's eyes. With the default settings the test is *explored*, which is per player, and the
+   runs above stayed equal.
+
+Both are what one machine with one viewer does, and consistent there. They are not consistent between two
+machines that view different players, which is what lockstep with a seat per machine is.
+
+What I did not find, and cannot rule out: further reads of the viewed player's state. The scenarios are few and
+short. `ai` imports `GetSeenUnitsInRadius`; a defeated local player's watch mode changes map flags
+(`specs/players.md` 465); the block's addresses differ between peers, which is harmless only if no logic orders
+anything by address.
+
+**Options**, none of which changes a judged module, and each of which is the owners' to choose:
+
+- **A. The viewer follows the player whose logic runs.** In a multiplayer match the core makes *p* the viewed
+  player around the calls that compute for *p*: it runs the sensor pass for *p* before `RefreshUnitIndex(p)`,
+  and sets `Game.playerIndex` to the player argument around `IsUnitVisibleToPlayer` and the other los_radar
+  slots that take a player, then puts the viewer's own state back. Every peer then computes each player's lists
+  from that player's own radar and sight, which is also what that player's own machine would compute alone.
+  Cost: the core must know every slot that reads the viewer (found so far: the sensor pass, `seen`); an extra
+  sensor pass per player each 30 ticks; and it is host behaviour that no spec describes. Whether
+  `Game.visibilityMask` holds every player's bit at all times I have not checked; A depends on it.
+- **B. One canonical viewer in the logic, the display switched per peer.** Every peer runs the logic with the
+  same viewed player, so the state is equal with no mask at all. For the frame, a peer captures the state,
+  makes itself the viewer through the players module's own control and view events, fills the view, and
+  restores the capture (`specs/engine-core.md` 4.6 guarantees a capture restores). Cost: a capture and restore
+  of about 38 MB a frame unless narrowed, and an unfair match: every player's units would aim by the canonical
+  viewer's radar and sight.
+- **C. The model the modules were written for:** remote slots (type 3), each machine simulating its own units
+  and the `network.*` events carried between machines. It needs the receiving side specified (which event each
+  send becomes on the other machine), which is spec work from the original that this project's implementers
+  must not do, and it is not lockstep.
+- **D. Restrict the first version** to the default visibility settings and refuse the targeting facility. It
+  leaves unknown reads in play and I do not recommend it.
+
+My recommendation is A, tried first on `targ` and `sight` with the harness that now exists, and B only if A
+cannot be closed. Either changes what milestone 1 delivers, so the decision comes before it.
+
+The single-player check of 9.1 passes with these diagnostics in the core: for the six scenarios, with and
+without the presentation module, `trace.txt` and `events.txt` are byte-identical to those of the core built from
+`d4f34fa` (`netplay/tools/check_single_player.sh`).
+
 ## 9. Testing
 
 ### 9.1 Single player is unchanged
@@ -678,7 +771,7 @@ In dependency order. Sizes are rough and of new code, tests included.
 
 | # | Milestone | Shows | Size |
 | --- | --- | --- | --- |
-| 0 | Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
+| 0 | **Done, with a blocker (8.1).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
 | 1 | The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
 | 2 | `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
 | 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
