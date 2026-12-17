@@ -25,8 +25,8 @@ core's hosting of one, is checked before a scenario can be played.
 `docs/module-abi.md` is the whole of it: the shared memory and table (section 2), the manifest
 (`wasm/modules.json`, section 4), what the loader does and refuses (section 5), slots and event payloads
 (section 6), argument kinds and the pointer rule (section 7), handles and the loader data words (section 8),
-imports (section 9), interface majors and adapters (section 10), fuel (section 11), no hidden state (section 12)
-and errors and traps (section 13). The core gate's `loader` and `fuel` groups (`docs/core-gate.md`) judge
+imports (section 9), interface majors and adapters (section 10), fuel (section 11), no hidden state (section 12),
+errors and traps (section 13) and the loads, the load region and its seal (section 18). The core gate's `loader` and `fuel` groups (`docs/core-gate.md`) judge
 sections 5.2, 11 and 13 on the fixtures of `reference/core/loader/` and `reference/core/fuel/`. When a manifest
 holds more than one fault, the loader reports the first in the order of `docs/core-gate.md`, "loader and fuel"
 ("Which error comes first"): `stack_size` after the four required numbers (after `table_slots`) and before their
@@ -59,7 +59,7 @@ depend on what the module exports or imports. Each refusal is a `manifest` error
 A module imports two kinds of group (`docs/module-abi.md`, sections 9.1 to 9.3): interface groups, each a slot
 of another subsystem's interface under its name (`weapons.FindWeaponByName`), which the core defines by calling
 that subsystem's slot of the same name (section 9.2); and the `services` group of `interfaces/services.h`,
-version 4.2. The core defines every import of the services group, with the kinds of `signatures.services` of the manifest and the behaviour
+version 4.8. The core defines every import of the services group, with the kinds of `signatures.services` of the manifest and the behaviour
 of `docs/module-abi.md`, section 9.3:
 
 | Import | What the core does |
@@ -68,9 +68,12 @@ of `docs/module-abi.md`, section 9.3:
 | `FatalError` | ends the run with the message once the call has unwound (`docs/module-abi.md`, section 13) |
 | `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | reads the game data through the files service (`interfaces/files.h`, version 3.0) and hands the records out as handles |
 | `HapiBank_OpenAccount`, `HapiBank_SetIntegerItem`, `HapiBank_GetIntegerItem` | a saved-game bank's items, as handles; used only by save and load, which are outside the contract |
-| `SimAlloc`, `SimAllocTagged`, `SimFree` | allocations in the state block, zeroed and 8-byte aligned, that last until they are freed |
+| `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; `SimRealloc` resizes one, keeping the bytes up to the smaller size, and a moved one's old address is freed (a null address allocates, a size of 0 frees and returns null, a size the block cannot hold ends the game) |
+| `LoadAlloc` | an allocation in the load region (`docs/module-abi.md`, section 18.4): zeroed, 8-byte aligned, never freed, legal only while a load slot or a reload runs (any other call ends the game with `load_data: LoadAlloc outside a load`), and a size the region cannot hold ends the game with `load_data: the region is full`; the region returns to its mark when the next match's load begins |
 | `RecordSimEvent`, `SimCaptureAlloc` | the sim event queue and the radar arena of `specs/engine-core.md`, section 4.5 |
-| `GetGafFrame`, `InitGafSequence`, `StepGafSequence` | the frames of a frame table, load data outside the block (`docs/module-abi.md`, section 7.1), and the sequence cursors in the block that step through them |
+| `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` | the frames of a frame table, load data outside the block (`docs/module-abi.md`, section 7.1): a copy the host made or an allocation the module made with `LoadAlloc` (any other address ends the game as a load data error, section 13), read under the rule of section 18.4; and the sequence cursors in the block that step through them, `GetGafSequenceFrame` reading the frame a cursor shows |
+| `GetCobChecksum` | the checksum of the file a compiled script was loaded from, 0 for a null table; the engine reaches it, no module of the kit imports it |
+| `SchedPassDeliver` | runs the events queued for the module the argument names (its id: units 2, orders 3, players 4, weapons 6, ai 10, los_radar 11, scripts 13, movement 14), each through that module's `Apply` in the order they were published, and returns when its queue is empty; an id outside the table or of a module with no events does nothing (`docs/module-abi.md`, section 9.3) |
 | `GetSlotDpid`, `FindSlotByDpid` | the network ids of the game record's player slots |
 | `Emit` | puts an effect in the calling module's outbox (section 4.2 below), after the checks of section 9.3 in its order: a pointer outside the module memory, a size outside 4 to 128 bytes, an effect that runs past the module memory, a kind not in the entry's `publishes` table, a size other than that kind's; then the kind's hook (wind_meteors' SPAWN: the weapon slot is one of the 256 of `Game.weapons` in `layout.json`, 0 to 255) |
 
@@ -134,12 +137,20 @@ The sim event queue is drained between the phases, as `docs/sim-events.md`, "Dra
   **queued** (the effect waits in the subscriber's inbox) or **synchronous** (the effect is delivered before the
   publishing call returns). Outside the tick (between ticks, and before the first) every route delivers at
   once (`docs/commands.md`, section 1, and `docs/schedule.md`, "Routes").
-- **Inboxes and `Apply`.** A delivery copies the effect into the subscriber's inbox and calls its `Apply` slot
-  with the event and its size (`docs/module-abi.md`, section 6.1). The subscriber's interface header gives the
-  payload of each kind it handles.
-- **The route table** is `docs/schedule.md`, "Routes": a row for each publisher, kind and subscriber, in the
-  order the effect is delivered, with whether the route is queued or synchronous, the size of an inbox, and when
-  each inbox is delivered (`docs/module-abi.md`, section 6.1, "Where routes are stated"). The core keeps that
+- **Inboxes and `Apply`.** A delivery calls the subscriber's `Apply` slot with an event and its size
+  (`docs/module-abi.md`, section 6.1). The event is what the route's row builds: on a row that says `as published` the
+  effect itself, with the size its publisher gave; on any other row the event of the subscriber's own kind that the row's
+  `subscriber_kind` names, its fields set by the row's `mapping` (the rules `docs/schedule.md`, "Routes", names), of the size
+  of that kind's payload. A row whose `subscriber_kind` is a slot calls that slot instead. An effect with two rows to one
+  subscriber is delivered twice, each time as its row's event. The subscriber's interface header gives the payload of each
+  kind it handles.
+- **The route table** is `docs/schedule.md`, "Routes", and its file `data/routes.csv`: a row for each publisher, kind and
+  subscriber, in the order the effect is delivered, with whether the route is queued or synchronous, the kind the subscriber
+  is handed and how its fields are filled (`docs/module-abi.md`, section 6.1, "Where routes are stated"). The size of an
+  inbox, the one order of the inboxes (engine, economy, units, orders, players, features, weapons, map, wind_meteors,
+  targeting, ai, los_radar, pathfinding, scripts, movement) and the rules of "every inbox is delivered" and "the inbox of a subsystem is
+  delivered" are the page's, and where the tick delivers is `docs/schedule.md`, "The tick" (every phase ends with a delivery
+  of every inbox; the tail's last step delivers every inbox once more, and none holds an effect when the tick ends). The core keeps that
   table and those rules.
 
 ### 4.3 Calling a slot
@@ -229,5 +240,5 @@ order (`docs/core-gate.md`, "Known limits"). The scenario mode, and the module g
 
 ## 8. Kit version
 
-Kit `interfaces-v64` and `reference-traces-v54`. Interfaces `services` 4.2, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v220` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.

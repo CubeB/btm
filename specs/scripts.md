@@ -176,10 +176,10 @@ The module records each through `services.RecordSimEvent` with flags 0, the argu
 BUBBLES, and four for WHITE_SMOKE and BLACK_SMOKE.
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
-scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are translated by
-the engine into those events before delivery. The kit
-defines no payload mapping for that translation, so this spec cannot state it; that is a kit gap,
-filed with the others.
+scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are delivered as the events their
+rows build: SCRIPTS_START (416) for the effects 17, 112, 278, 311 and 347, SCRIPTS_DETACH_PIECE (417) for 279,
+SCRIPTS_FREE_STATE (418) for 48 and SCRIPTS_INIT_STATE (419) for 49, each filled as the row's `mapping` says
+(`docs/schedule.md`, "Routes"). `Apply` reads only the event, never the effect.
 
 ### Effects
 
@@ -979,5 +979,4 @@ The kit's manifest entry is `blocked`, so the host runs the native default for e
 module of the entry on its recordings, with no fuel or size budget (`docs/module-abi.md`, sections 4.2 and 15). The
 gaps left in the kit, which the spec works around (section 2):
 
-- the translation of the routed effects of other interfaces into the four events `Apply` takes;
 - the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do);

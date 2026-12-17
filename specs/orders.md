@@ -222,10 +222,9 @@ A recorded line shows the arguments the recording keeps: a cell or size passed b
 ### Effects of other modules that reach `Apply`
 
 `data/routes.csv` delivers to orders, besides orders' own event kinds, six effect kinds of other modules, all
-synchronous. The engine turns each into the orders event below before `Apply` is called, so `Apply` only ever sees
-kinds 288 to 296 (and `ExpandGroupCommand` 297 and 298). The kit states what each effect asks (`interfaces/ai.h`,
-`interfaces/weapons.h`, `interfaces/movement.h`) but not how its fields become the event's; the mapping as `Apply`
-receives it:
+synchronous. The delivery hands `Apply` not the effect but the event the row builds: its `subscriber_kind`, its fields set
+by the row's `mapping` (`docs/schedule.md`, "Routes"), so `Apply` only ever sees
+kinds 288 to 296 (and `ExpandGroupCommand` 297 and 298). The rows, as `Apply` receives them:
 
 | Effect (publisher, kind) | Event `Apply` receives | Fields |
 | --- | --- | --- |
@@ -236,7 +235,7 @@ receives it:
 | weapons' PARALYZE 277 (`WeaponsParalyze`, 12) | PARALYZE 294 (`OrdersParalyze`, 12) | `unit`, `ticks` copied |
 | movement's ORDER_FLAGS 336 (`MovementOrderFlags`, 16) | STATUS_FLAGS 292 (`OrdersStatusFlags`, 16) | `unit`, `order`, `flags` copied |
 
-An effect shorter than its payload reaches no `Apply` call. Each event is delivered at once (the route is
+An effect smaller than its publisher's payload builds no event and reaches no `Apply` call. Each event is delivered at once (the route is
 synchronous), inside the publisher's call: a STATUS_FLAGS from movement's `New*` imports reaches `Apply` while the
 import runs (section 4, "Imports that change the order").
 

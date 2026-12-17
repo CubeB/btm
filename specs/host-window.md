@@ -125,13 +125,26 @@ Within one call of a slot, only the order of its effects on the window and the e
 
 ### 4.1 Starting
 
-Not yet specified. How the host starts the engine core with the modules and the presentation module, and shows the main menu,
-comes with the engine core's live mode (issue #1703 of ozgb/byte-tactics-moddable). Until then this spec states no behaviour here.
+The program is the engine core's executable with the host and the window crate linked into it, and it carries every module and
+the presentation module (`specs/engine-play.md`, section 2, "Inputs"). `CORE live --game DIR` starts a live session
+(`specs/engine-play.md`, 4.11, "The program"): `DIR` is the player's install, read through the files layer. The program opens the
+window with `host_window_open` (section 4.3) and the display with `host_display_mode_set`, loads the modules, and calls the
+presentation module until it returns 1 or the player quits (section 4.8). The first frames are the menus' (`specs/engine-play.md`,
+4.7). The exit status is 0 after a quit, and the host's own failures are section 4.9's.
 
 ### 4.2 Pacing
 
-Not yet specified. How the host's clock paces the ticks and the frames of live play comes with the same change (#1703). Until
-then this spec states no behaviour here.
+The host paces the loop as `specs/engine-play.md`, 4.11, says. Each pass sees *d*, the clock units (`floor(host_time_ms * 30 / 1000)`) since the previous pass, and the pacing rule of that
+section decides how many ticks it runs, 0 to 5; at 30 passes a second *d* is 1. Between passes the core waits with `host_sleep_ms` or `host_pump_events`. It does not repeat a pass it missed: a late pass
+runs the ticks the pacing rule owes it, up to 5. With no window focus and no network game it makes no pass at all
+(`specs/engine-play.md`, 4.11, step 2). The window presents one frame for each pass that draws one (`host_frame_present`); a faster
+display presents the last frame again and calls nothing. Game logic reads time as ticks only.
+
+**The camera in live play.** The module scrolls the camera on edge and arrow input, in the module, and not the host: at the pace
+above a pass is one clock unit, so the frame call's `frameTime` is 1 and the module scrolls `scrollSpeed` pixels in a pass (at most 128; `frameTime` is the clock units since the previous `Frame`, more after a late one) while the pointer is on an edge
+of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling": the frame call's `frameTime` is 1 in a live pass). The host delivers the pointer position in frame
+coordinates and the key events (sections 4.5 and 4.6) and nothing else about the camera. The host asks the window system to confine the pointer to the
+window (section 4.5), so that the edge can reach the frame's edge.
 
 ### 4.3 The window
 
@@ -625,7 +638,7 @@ They are for the player's play-test (#1678) and the review.
   its end (with `HOST_EVENT_MEDIA_NOTIFY`) or play silence to the end of the track's length, and it must not stop or hang the host, panic out of a slot, or leave `host_music_playing` 1 with no end to come.
   The first sample heard after a play starts at a position, the decoder's delay, the length found for a file of another frame layout (part D makes one layout, with a
   length that may be off by 1 ms) and the audio device are free (section 2.5); `host_music_position` is the play position of the clock, as the slot says.
-- **The path of the sound request and the stream request into the host.** The interface by which the engine hands them over is open (section 2.1, #1703), so no check calls
+- **The path of the sound request and the stream request into the host.** What reaches the host is `specs/engine-play.md`, 4.12; the form in which a host offers the path is free, so no check calls
   the path the engine will use. The mixer is judged given the requests (section 7.2), and what a request means is `host-display.md`'s; a host may offer the path in any form.
 - **The music slots' edges and the music's gain.** The edges of section 4.7 (a nonzero `last`, the answers of a closed device, a second open), what `host_music_open` and the lengths give for a file that cannot be parsed (a host may count it as a track of length 0 whose plays return 0, or stop the count before it), and the gain of the live music (the rule of section 4.7: the gain of the music master line; what is free is the level and latency of the audio device itself) are judged by the review alone; so is the 100 ms of section 4.4 for a write to the frame on the screen, and the half of section 4.3's wait rule that a window message ends the opener's wait (part E judges the other thread).
 - **The fixtures.** Parts D and G run through fixtures that the notes of the crate name: a host that offers none of them does not pass the smoke check, since D and G cannot run, and the review judges its code against sections 4.7 and 4.9 meanwhile.
