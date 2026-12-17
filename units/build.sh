@@ -6,3 +6,4 @@ cargo rustc --release --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 python3 -I /data/tools/wasm_fuel.py target/wasm32-unknown-unknown/release/units.wasm -o module.wasm
 wasm-tools strip -a module.wasm -o module.wasm
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

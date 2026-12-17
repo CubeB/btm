@@ -3,7 +3,7 @@
   "interface": "targeting",
   "majors": {"targeting": 4, "los_radar": 5, "weapons": 4, "map": 9, "scripts": 4, "services": 4},
   "fuel_budget": 11420,
-  "size_budget": 6200,
+  "size_budget": 13000,
   "exports": [
     "Apply",
     "GetWeaponTargetUnit",

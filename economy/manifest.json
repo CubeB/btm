@@ -3,7 +3,7 @@
   "interface": "economy",
   "majors": {"economy": 5, "econworld": 5, "network": 2, "services": 4},
   "fuel_budget": 136740,
-  "size_budget": 11100,
+  "size_budget": 23000,
   "exports": [
     "RegionSize",
     "Init",

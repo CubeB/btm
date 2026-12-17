@@ -6,3 +6,4 @@ cargo rustc --release --target wasm32-unknown-unknown -- -C linker="$PWD/ld-wrap
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=524288 -C link-arg=--table-base=368 \
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 python3 -I /data/tools/wasm_fuel.py target/wasm32-unknown-unknown/release/players.wasm -o players.wasm
+python3 -I ../tools/manifest.py embed manifest.json players.wasm

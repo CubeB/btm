@@ -3,7 +3,7 @@
   "interface": "pathfinding",
   "majors": {"pathfinding": 4, "pathworld": 4},
   "fuel_budget": 2147483647,
-  "size_budget": 18700,
+  "size_budget": 38000,
   "exports": ["RegionSize", "Init", "Shutdown", "Submit", "Cancel", "CellsChanged", "Step", "Poll"],
   "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_region"],
   "slots": {

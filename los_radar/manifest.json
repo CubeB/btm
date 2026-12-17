@@ -3,7 +3,7 @@
   "interface": "los_radar",
   "majors": {"los_radar": 5, "network": 2, "map": 9, "mission": 2, "features": 5, "files": 3, "services": 4},
   "fuel_budget": 10123370,
-  "size_budget": 23800,
+  "size_budget": 60000,
   "exports": [
     "Apply",
     "GetMapCell",

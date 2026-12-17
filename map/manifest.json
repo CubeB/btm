@@ -3,7 +3,7 @@
   "interface": "map",
   "majors": {"map": 9, "los_radar": 5, "features": 5, "services": 4},
   "fuel_budget": 2147483647,
-  "size_budget": 21700,
+  "size_budget": 44000,
   "exports": [
     "Apply",
     "UnitsInRange",

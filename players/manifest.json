@@ -16,7 +16,7 @@
     "services": 4
   },
   "fuel_budget": 2147483647,
-  "size_budget": 19600,
+  "size_budget": 40000,
   "exports": [
     "Apply",
     "UpdatePlayers",

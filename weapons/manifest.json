@@ -15,7 +15,7 @@
     "services": 4
   },
   "fuel_budget": 3976070,
-  "size_budget": 87800,
+  "size_budget": 182000,
   "exports": [
     "Apply",
     "UpdateProjectiles",

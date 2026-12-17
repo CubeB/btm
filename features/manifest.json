@@ -13,7 +13,7 @@
     "services": 4
   },
   "fuel_budget": 7797520,
-  "size_budget": 15800,
+  "size_budget": 71000,
   "exports": [
     "UpdateFeatures",
     "LoadFeatureFileList",

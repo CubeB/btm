@@ -22,10 +22,11 @@ The `module` workflow runs on every pull request, on `ubuntu-latest`, with `cont
 secrets. It builds the crate for `wasm32-unknown-unknown` in release mode with the link options
 the module ABI requires for the subsystem (fixed data base and table base, imported memory and
 table, no stack first, no entry), applies the fuel rule of the module ABI to the linked module with
-`tools/meter.py`, and uploads one artifact named `module` with exactly two files
-at its root:
+`tools/meter.py`, embeds the crate's `manifest.json` with `tools/manifest.py`, and uploads one
+artifact named `module` with exactly two files at its root:
 
-- `module.wasm`: the one `.wasm` the build made, metered.
+- `module.wasm`: the one `.wasm` the build made, metered, with its manifest in the custom section
+  `btm.manifest`.
 - `subsystem`: one line, the subsystem name.
 
 ## The verdict

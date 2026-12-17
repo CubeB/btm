@@ -13,7 +13,7 @@
     "services": 4
   },
   "fuel_budget": 45100000,
-  "size_budget": 59800,
+  "size_budget": 120000,
   "exports": [
     "Apply",
     "CreatePlayerAI",

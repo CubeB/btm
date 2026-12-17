@@ -17,7 +17,7 @@
     "services": 4
   },
   "fuel_budget": 2147483647,
-  "size_budget": 48000,
+  "size_budget": 100000,
   "exports": [
     "Apply",
     "UpdateAllUnits",

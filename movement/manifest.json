@@ -3,7 +3,7 @@
   "interface": "movement",
   "majors": {"movement": 5, "units": 7, "map": 9, "scripts": 4, "pathfinding": 4, "services": 4},
   "fuel_budget": 258980,
-  "size_budget": 37700,
+  "size_budget": 76000,
   "exports": [
     "Apply",
     "UpdateMotion",

@@ -8,3 +8,4 @@ FUEL_TOOL=${FUEL_TOOL:-/data/tools/wasm_fuel.py}
 python3 -I "$FUEL_TOOL" target/wasm32-unknown-unknown/release/mission.wasm -o module.wasm
 python3 -I "$FUEL_TOOL" --check module.wasm
 wasm-tools print module.wasm | grep -q '(import "env" "__indirect_function_table"' || { echo "table import missing" >&2; exit 1; }
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

@@ -2668,7 +2668,7 @@
     "services": 4
    },
    "fuel_budget": 920,
-   "size_budget": 13100,
+   "size_budget": 27000,
    "exports": [
     "UpdateWind",
     "UpdateMeteors",
@@ -2867,7 +2867,7 @@
     "services": 4
    },
    "fuel_budget": 136740,
-   "size_budget": 11100,
+   "size_budget": 23000,
    "exports": [
     "RegionSize",
     "Init",
@@ -3097,7 +3097,7 @@
     "services": 4
    },
    "fuel_budget": 7797520,
-   "size_budget": 15800,
+   "size_budget": 71000,
    "exports": [
     "UpdateFeatures",
     "LoadFeatureFileList",
@@ -3475,7 +3475,7 @@
     "services": 4
    },
    "fuel_budget": 45100000,
-   "size_budget": 59800,
+   "size_budget": 120000,
    "exports": [
     "Apply",
     "CreatePlayerAI",
@@ -3749,7 +3749,7 @@
     "pathworld": 4
    },
    "fuel_budget": 2147483647,
-   "size_budget": 18700,
+   "size_budget": 38000,
    "exports": [
     "RegionSize",
     "Init",
@@ -3967,7 +3967,7 @@
     "services": 4
    },
    "fuel_budget": 3976070,
-   "size_budget": 87800,
+   "size_budget": 182000,
    "exports": [
     "Apply",
     "UpdateProjectiles",
@@ -4381,7 +4381,7 @@
     "services": 4
    },
    "fuel_budget": 11420,
-   "size_budget": 6200,
+   "size_budget": 13000,
    "exports": [
     "Apply",
     "GetWeaponTargetUnit",
@@ -4532,7 +4532,7 @@
     "services": 4
    },
    "fuel_budget": 10123370,
-   "size_budget": 23800,
+   "size_budget": 60000,
    "exports": [
     "Apply",
     "GetMapCell",
@@ -4897,7 +4897,7 @@
     "services": 4
    },
    "fuel_budget": 638590,
-   "size_budget": 98100,
+   "size_budget": 197000,
    "exports": [
     "Apply",
     "RunOrders",
@@ -5478,7 +5478,7 @@
     "services": 4
    },
    "fuel_budget": 2147483647,
-   "size_budget": 48000,
+   "size_budget": 100000,
    "exports": [
     "Apply",
     "UpdateAllUnits",
@@ -6121,7 +6121,7 @@
     "services": 4
    },
    "fuel_budget": 2147483647,
-   "size_budget": 19600,
+   "size_budget": 40000,
    "exports": [
     "Apply",
     "UpdatePlayers",
@@ -6521,7 +6521,7 @@
     "services": 4
    },
    "fuel_budget": 2147483647,
-   "size_budget": 21700,
+   "size_budget": 44000,
    "exports": [
     "Apply",
     "UnitsInRange",
@@ -6745,7 +6745,7 @@
     "services": 4
    },
    "fuel_budget": 2611040,
-   "size_budget": 38800,
+   "size_budget": 78000,
    "exports": [
     "Apply",
     "StartScriptWithArgsByIndex",
@@ -7070,7 +7070,7 @@
     "services": 4
    },
    "fuel_budget": 258980,
-   "size_budget": 37700,
+   "size_budget": 76000,
    "exports": [
     "Apply",
     "UpdateMotion",
@@ -7330,7 +7330,7 @@
     "mission": 2
    },
    "fuel_budget": 55620,
-   "size_budget": 3200,
+   "size_budget": 7000,
    "exports": [
     "GetGameType",
     "GetNameSlot",
