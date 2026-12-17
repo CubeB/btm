@@ -291,5 +291,8 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
             }
         }
     }
+    if std::env::var_os("CORE_DEBUG").is_some() {
+        eprintln!("bind_models: {} gafs, {} models walked", bases.len(), done.len());
+    }
     Ok(())
 }

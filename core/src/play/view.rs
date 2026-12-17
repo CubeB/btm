@@ -37,6 +37,12 @@ pub struct Follow {
 }
 
 /// How an event pushed outside a tick is judged.
+thread_local! {
+    /// Diagnostic: the stored view of the scenario to compare with (its tick and bytes), and what the comparison found.
+    pub static REF_VIEW: std::cell::Cell<Option<(u32, &'static [u8])>> = std::cell::Cell::new(None);
+    pub static VIEW_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outside {
     /// Raised between two frames: judged at the end of the next tick, and ahead of that tick's events.
@@ -304,6 +310,29 @@ impl ViewCtl {
             self.stash_exploded(&rd, env.game, env.sim);
         }
         self.fill_region(mem, &env);
+        let tick = host(c).tick;
+        if let Some((t, bin)) = REF_VIEW.with(|r| r.get()) {
+            if t == tick {
+                let mine = view_bytes(&mem);
+                let want = &bin[8..];
+                let mut runs: Vec<(usize, usize)> = Vec::new();
+                let mut diff = 0usize;
+                for i in 0..mine.len().min(want.len()) {
+                    if mine[i] != want[i] {
+                        diff += 1;
+                        match runs.last_mut() {
+                            Some(r) if r.0 + r.1 + 8 >= i => r.1 = i - r.0 + 1,
+                            _ => runs.push((i, 1)),
+                        }
+                    }
+                }
+                let mut text = format!("VC t{} len {}/{} diff {} runs", tick, mine.len(), want.len(), diff);
+                for (a, n) in runs.iter().take(14) {
+                    text.push_str(&format!(" {}+{}", a, n));
+                }
+                VIEW_DIAG.with(|d| *d.borrow_mut() = text);
+            }
+        }
         Ok(())
     }
 

@@ -120,6 +120,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let r = super::refframes::lookup(&stem);
         super::present::display::REF_FRAME.with(|c| c.set(r));
+        super::view::REF_VIEW.with(|c| c.set(super::refviews::lookup(&stem)));
     }
     m.init_state();
     let store: &mut Store<Host> = &mut m.store;
@@ -532,7 +533,8 @@ fn diag_ui(_scenario: &str, ui: &str) -> String {
     if !diag_on() {
         return ui.to_string();
     }
-    let line = if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
+    let vd = super::view::VIEW_DIAG.with(|d| d.borrow().clone());
+    let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
