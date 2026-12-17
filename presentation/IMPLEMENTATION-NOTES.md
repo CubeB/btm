@@ -1814,3 +1814,10 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
   over the map's edge when the view is not whole tiles or is larger than the map.
 - A view larger than the map does not scroll, and is black past the map.
 - The side panel's picture repeats on a screen higher than 480.
+
+## The build site in a live run
+
+**Not as the spec says:** section 4.1 of the interface spec draws the build box (4.4.7) with the site values of the last input pass,
+which is the one after the draw of the frame before, so the box is a frame behind the pointer. In a live run `ui::placement` makes the
+site values again for the pointer as it is, right before the box is drawn. A run is live once a frame of it has had a frame time
+(`frame::live`); a test-mode run's is always 0, so its frames are as the spec says.
