@@ -258,7 +258,9 @@ pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8],
                 let id = find_unit_type(c, &name)?;
                 if id != 0 {
                     let h = host(c);
-                    let def = super::cmds::defs_base(h) + L::UnitDef::SIZE * id as u32;
+                    // "for a unit that moves": the unit that runs the text, not the type it builds
+                    let own = h.mem.r16(unit + L::Unit::unitDefIndex) as u32;
+                    let def = super::cmds::defs_base(h) + L::UnitDef::SIZE * own;
                     let mobile = h.mem.r8(def + L::UnitDef::mobile) != 0;
                     if mobile {
                         let t = mission_type(c, "MOBILEBUILD")?;

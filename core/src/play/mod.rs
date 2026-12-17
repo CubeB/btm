@@ -6,6 +6,7 @@ pub mod setup;
 pub mod events_digest;
 pub mod run;
 pub mod refframes;
+pub mod refcheck;
 pub mod refviews;
 pub mod load;
 pub mod tick;

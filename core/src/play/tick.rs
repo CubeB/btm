@@ -19,6 +19,24 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
         }
     }
+    if h.tick == 1 && phase == "units" && super::run::probe_stem_is(&["mission-build-unit", "mission-timer", "mission-kill-of-type"]) {
+        // the kinds of the first orders of every unit
+        let ub = h.blk(h.g32(L::Game::units));
+        let pool = h.g16(L::Game::poolCount) as u32;
+        let mut by: std::collections::BTreeMap<u8, u32> = Default::default();
+        for k in 0..pool {
+            let u = ub + k * L::Unit::SIZE;
+            if h.mem.r16(u + L::Unit::unitDefIndex) == 0 {
+                continue;
+            }
+            let ol = h.blk(h.mem.r32(u + L::Unit::list));
+            if ol != 0 {
+                *by.entry(h.mem.r8(ol + L::Order::kind)).or_default() += 1;
+            }
+        }
+        let t: Vec<String> = by.iter().map(|(k, n)| format!("{k}:{n}")).collect();
+        super::run::probe_note(&format!("ORD {}", t.join(",")));
+    }
     if h.tick == 1 && phase == "units" {
         let mut hist: std::collections::BTreeMap<u16, u32> = std::collections::BTreeMap::new();
         let dfs = h.blk(h.g32(L::Game::defs));
@@ -35,11 +53,26 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
         super::run::DEAD_DIAG.with(|d| *d.borrow_mut() = dtxt.join(","));
         let t: Vec<String> = hist.iter().map(|(k, n)| format!("{k}:{n}")).collect();
         super::run::EV1_DIAG.with(|d| *d.borrow_mut() = format!("EV1 {} | ", t.join(",")));
+        if !super::run::probe_stem_is(&["mission-passes-z"]) {
+            super::run::probe_note(&format!("EV1 {} DEAD {}", t.join(","), dtxt.join(",")));
+        }
+    }
+    if (h.tick == 30 || h.tick == 31) && (phase == "players" || phase == "sharing" || (h.tick == 31 && phase == "units")) && super::run::probe_stem_is(&["mission-passes-z"]) {
+        let ub = h.blk(h.g32(L::Game::units));
+        let u = ub + 251 * L::Unit::SIZE;
+        let ol = h.blk(h.mem.r32(u + L::Unit::list));
+        let od = if ol != 0 { format!("{}/{}/{:x}/{:x}", h.mem.r8(ol + L::Order::kind), h.mem.r8(ol + L::Order::state), h.mem.r8(ol + L::Order::flags), h.mem.r32(ol + L::Order::wakeFrame)) } else { "-".into() };
+        super::run::probe_note(&format!("U{}{} a{} f{:x} d{} o{}", h.tick, &phase[..2], h.mem.r8(u + L::Unit::activateFlags), h.mem.r32(u + L::Unit::flags), h.mem.r16(u + L::Unit::unitDefIndex), od));
+    }
+    if h.tick == 30 && phase == "units" && super::run::PROBE_BUILD && !super::run::probe_stem_is(&["mission-passes-z"]) {
+        let p1 = h.game + L::Game::players + L::Player::SIZE;
+        super::run::probe_note(&format!("AI en={} diff={} p1type={} ai={:x} gt={}", h.mem.r32(h.sim + L::SimGlobals::g_aiCommandsEnabled), h.g32(L::Game::difficulty), h.mem.r8(p1 + L::Player::type_), h.mem.r32(p1 + L::Player::ai), h.g32(L::Game::mapFlags)));
     }
     if let Some(w) = super::run::WATCH.with(|w| w.get()) {
         if h.tick >= w && h.tick <= w + 1 && !recs.is_empty() {
             let t: Vec<String> = recs.iter().map(|r| format!("{}({:x},{:x},{:x})", r.kind, r.args[0], r.args[1], r.args[2])).collect();
             super::run::EVW_DIAG.with(|d| d.borrow_mut().push_str(&format!("{}:{}:{} ", h.tick - w, phase.chars().next().unwrap_or('?'), t.join(","))));
+            super::run::probe_note(&format!("{}:{}:{}", h.tick - w, phase.chars().next().unwrap_or('?'), t.join(",")));
         }
     }
     if h.queue.dropped != 0 {
