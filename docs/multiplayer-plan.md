@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). Milestone 4 is next; the report the plan asks for after milestone 3 is section 9.9. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). The report the plan asks for after milestone 3 is section 9.9. Parts of milestones 4 and 5 that need one machine are built (section 9.10); the windowed loop and everything that needs two machines are not. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -1048,7 +1048,7 @@ btm-netplay --game DIR --out DIR --replay FILE [--slot N]
 | two peers, `combat`, `build`, `radar` | both reach the last tick; the guest's record (every delivered command, every sync hash) is the host's; the host's record replays offline as the other player with every hash equal |
 | three peers, `defeat3` | the same, with three records equal |
 | through a proxy that loses 20% of datagrams, doubles 5% and delays each by up to 60 ms | the same; 1072 datagrams were lost on the way |
-| a stranger sending noise to the host's port, 10302 datagrams | the same match; the host refused 9525. I did not trace the other 777; the stranger sends while the host loads the match and after it has ended, when nothing reads the socket |
+| a stranger sending noise to the host's port, 10302 datagrams | the same match; the host counted 9525 refused. The count leaves out noise that has the type byte of a `Hello` or a `Ready`, which the join refuses without counting, and what arrives after the match has ended |
 | one of three peers killed two seconds in | the host drops it after its 1.5 s of silence; the two that stay reach the last tick with one record, in which the killed peer leaves at one tick |
 | one byte of a guest's state changed after tick 500 | both peers stop, both name tick 510, both write a dump |
 | a guest given another scenario; a guest with another secret | the first is refused with the reason; the second gets no answer and gives up after 20 s; the host goes on waiting |
@@ -1100,6 +1100,66 @@ It needs a window and, for its last step, two people on one network; the rest ca
 **What milestone 5 needs:** the invite code, STUN, the punch and the reply code. Its codecs can be built and
 tested here against a fake STUN server on loopback. Whether a real router lets the packets through can only be
 found by people on real networks, with the checklist of 9.5.
+
+### 9.10 Milestones 4 and 5: what one machine could build (2026-12-17)
+
+Built and checked on this machine, with every socket on loopback or on this machine's own address:
+
+- **The end of a match and a player's defeat** (8.2's first open point), in `lockstep_hook::standing`. By the
+  players module's own rule for a skirmish (`specs/players.md`, "Checks", game type 2): a player is out when it
+  has no unit left after having had one, and the match is over when no two players still in are enemies. A
+  commander's death takes its player's units with it when `commander_death` says so; that is the units
+  module's, and shows here as a player with no unit. `commander_death` 2, the respawn, is the local player's
+  logic in the players module and does not run (8.2): a match between people cannot use it yet. With
+  `--to-end` (`CORE_LOCKSTEP_END=1`) the match stops at the tick it is decided, the same on every peer, after
+  comparing that tick's hash. Scenario `duel`: the record and its replay as either player stop after tick 639
+  with slot 0 still in; two processes over UDP stop after one tick with one record.
+- **Every kind a player can send, in a match** (9.6's open point). `lockstep_check.py` `kinds`: a hand-made
+  record gives each of the 13 kinds, a speed and a leave, for both players of `combat`. Replayed as either
+  player, the sync hash is equal at every one of 1260 ticks; the three payloads no player may send (a store
+  set, a leave as a payload, a cancel of the other player's unit) are refused on both, and nothing else is.
+  A refused command is now said on stderr with its reason.
+- **The sync hash of tick 0** is sent before the first tick. The host starts its clock when every guest has
+  joined and has sent that hash, so a match that loaded differently is reported before anyone plays (section 7).
+- **The invite code** (`net/src/invite.rs`, 5.2): 20 bytes in Crockford's base32 behind `BTM-`. Tests: it round
+  trips in the forms a person types (case, dashes, spaces, `O`, `I`, `L`, no prefix); every one of the 992
+  single-character slips and every swap of two neighbours is refused; another version, an unsendable address
+  and a private flag that does not match the address are refused.
+- **The STUN client's codec** (`net/src/stun.rs`, 5.3): the 20-byte Binding request and the reading of a
+  response, checked against the response RFC 5769 publishes (section 2.2: 192.0.2.1, port 32853). Every
+  prefix, every flipped bit and 20000 random bodies are read without a failure.
+- **`btm-netplay` by invite code.** The host prints a code and needs one of `--lan` (this machine's address
+  on its network, found without sending anything), `--advertise IP`, or STUN servers. Before the first STUN
+  request it prints which servers it will ask and that they will see the machine's public address; `--stun`
+  names others and `--no-stun` asks none. A guest needs only `--join CODE`: the host gives it its slot and
+  sends it the match's text, which the guest checks against the hash the welcome named. `--join` with no
+  value asks for the code on the terminal.
+- **`netplay_check.py`, 61 checks, all pass.** New cases: a guest given only the code; a host with `--lan`
+  and a guest that joins by that code (both on this machine, so nothing leaves it); a host that learns its
+  address from two fake STUN servers on loopback, says so first, and makes its code of what they report; two
+  servers that report different ports ("this router maps per destination"); a server that does not answer
+  (four requests, then "no STUN server answered"); `--no-stun` with no address to give.
+
+**I have never run `btm-netplay` against a real STUN server,** and no test does. The two default servers of
+5.3 are in the program and are asked only when a host is started with none of `--lan`, `--advertise`,
+`--stun` and `--no-stun`.
+
+**Not built yet,** in the order I would take them:
+
+1. The reply code and the punch (5.4, steps 4 and 5), and the STUN keepalive of the lobby. The guest side
+   needs the same STUN probe the host has.
+2. Pause and speed through the hook and the transport (4.9). `Speed` is delivered; nothing sends it, and the
+   pause state is not in `State` packets yet.
+3. The digests of the build and the data in the join (section 7), and with them the test of a guest whose
+   module binary differs.
+4. `live::run_match` and `--host`, `--join` in `btm-playtest`: the windowed loop. Until it exists nobody can
+   play; what exists is headless peers that prove the match stays the same on every machine.
+5. A lobby on the terminal (5.1): today the host starts when `--players` peers have joined and loaded.
+
+**For two machines on one network,** what can be run as it stands: `btm-netplay --host --lan scenario.txt` on
+one, `btm-netplay --join` with the code on the other. Both need the game's data and the same build. Windows
+may ask whether the program may receive on the network when the host starts; it must be allowed on private
+networks.
 
 ## 10. Milestones
 
