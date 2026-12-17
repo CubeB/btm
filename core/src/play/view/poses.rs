@@ -17,7 +17,7 @@ struct Base {
     kept: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Baselines {
     v: Vec<Base>,
 }

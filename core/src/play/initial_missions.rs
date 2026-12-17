@@ -101,7 +101,13 @@ fn pos_of(cx: f64, cz: f64) -> [i32; 3] {
 }
 
 #[allow(clippy::too_many_arguments)]
+thread_local! {
+    /// Probe: the orders the initial missions published, by type.
+    pub static ADDED: std::cell::RefCell<std::collections::BTreeMap<i32, u32>> = Default::default();
+}
+
 fn add_order<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, ty: i32, target: u32, pos: Option<[i32; 3]>, params: [i32; 2]) -> Result<(), wasmi::Error> {
+    ADDED.with(|a| *a.borrow_mut().entry(ty).or_default() += 1);
     let mut e = Ev::new(kind::ORDERS_ADD).u("unit", unit - BLOCK_BASE).i("type", ty).u("queue", 1).u("target", if target == 0 { 0 } else { target - BLOCK_BASE });
     if let Some(p) = pos {
         e = e.u("hasPos", 1).i("pos[0]", p[0]).i("pos[1]", p[1]).i("pos[2]", p[2]);
@@ -258,7 +264,9 @@ pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8],
                 let id = find_unit_type(c, &name)?;
                 if id != 0 {
                     let h = host(c);
-                    let def = super::cmds::defs_base(h) + L::UnitDef::SIZE * id as u32;
+                    // "for a unit that moves": the unit that runs the text, not the type it builds
+                    let own = h.mem.r16(unit + L::Unit::unitDefIndex) as u32;
+                    let def = super::cmds::defs_base(h) + L::UnitDef::SIZE * own;
                     let mobile = h.mem.r8(def + L::UnitDef::mobile) != 0;
                     if mobile {
                         let t = mission_type(c, "MOBILEBUILD")?;

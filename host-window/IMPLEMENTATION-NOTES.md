@@ -147,6 +147,14 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
   the cursor somewhere else than the pointer it was last told (a mouse-scroll), the line's position is used. A display list
   (`ListPlayer`) is always shown with the line's position.
 - The surface holds one frame ahead of the screen and not two, for the same delay.
+- A frame shown at a scale that is not whole (a match size other than 640 by 480 in a window or screen of another shape) is
+  drawn sharp-bilinear, not nearest-neighbour: each frame pixel is a block of the whole part of the scale and only the edges
+  between blocks are blended (`sharp_bilinear` in `gpu.rs`). At a whole factor the scaling pass is nearest-neighbour as before,
+  byte for byte. Section 4.4 covers only 640 by 480 at a whole factor; nearest-neighbour at other scales gave uneven pixels (btm#182).
+- **Not as the spec says, when a program asks for it:** `keys::set_fill(true)` shows a 640 by 480 frame as large as fits the
+  window, like a frame of another size, instead of at the whole factor of section 4.4 with a border, and so filtered as above when
+  that is not whole. The default is off (the spec's rule, which the smoke check uses); the play-test turns it on unless it is given
+  `--whole-steps` (btm#180).
 
 ## A review of the first version (by the code-review skill, before the first hand-over)
 

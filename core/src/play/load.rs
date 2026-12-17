@@ -543,6 +543,11 @@ fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: 
 pub static MISSION_TOGGLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 thread_local! {
+    /// Probe: the mission units' flag bytes of the file, counted.
+    pub static IG_HIST: std::cell::RefCell<std::collections::BTreeMap<u32, u32>> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: FNV of the mission units' x, y and z as the file gives them (before the snap), over the units the load reads.
     pub static PRE_XYZ: std::cell::RefCell<[u32; 3]> = std::cell::RefCell::new([2166136261; 3]);
 }
@@ -551,6 +556,8 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
     let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut texts: Vec<(u32, Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut nf: std::collections::BTreeMap<String, u32> = Default::default();
+    let mut cf: std::collections::BTreeMap<String, u32> = Default::default();
     for i in 0..n {
         let h = host(c);
         let mark = h.scratch_top;
@@ -568,6 +575,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         let t = step!(c, call_i(c, Module::Units, "FindUnitTypeId", &[ptr as i32]));
         let h = host(c);
         if t <= 0 {
+            *nf.entry(String::from_utf8_lossy(&name).into_owned()).or_default() += 1;
             h.scratch_top = mark;
             continue;
         }
@@ -605,10 +613,14 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         let uaddr = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, pp as i32, 1, 1, 0]));
         let h2 = host(c);
         let _ = h;
+        if uaddr == 0 {
+            *cf.entry(String::from_utf8_lossy(&name).into_owned()).or_default() += 1;
+        }
         if uaddr != 0 {
             let u = uaddr as u32;
             let flags = h2.mem.r32(u + L::Unit::flags);
             let mflags = h2.mem.r8(info + 35) as u32;
+            IG_HIST.with(|d| *d.borrow_mut().entry(mflags).or_default() += 1);
             let tog = MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed);
             let nf = (flags & !0x8000) | ((mflags & !0x7f) << 8);
             if tog != 2 {
@@ -664,6 +676,53 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         zero.sort();
         zero.dedup();
         super::run::IMZ_DIAG.with(|d| *d.borrow_mut() = format!("{}: {}", zero.len(), zero.iter().take(6).cloned().collect::<Vec<_>>().join(" ; ")));
+    }
+    if super::run::probe_stem_is(&["mission-build-unit", "mission-timer", "mission-kill-mobile"]) {
+        // the made units by type, and what their initial missions start with
+        let h = host(c);
+        let dfs = defs_base(h);
+        let mut by: std::collections::BTreeMap<String, u32> = Default::default();
+        for (_, u) in &made {
+            let ty = h.mem.r16(*u + L::Unit::unitDefIndex) as u32;
+            let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty + L::UnitDef::unitname, 32)).into_owned();
+            *by.entry(nm).or_default() += 1;
+        }
+        let mut v: Vec<_> = by.into_iter().collect();
+        v.sort_by_key(|(_, k)| std::cmp::Reverse(*k));
+        let t: Vec<String> = v.iter().take(3).map(|(k, n)| format!("{k}:{n}")).collect();
+        let mut letters: std::collections::BTreeMap<char, u32> = Default::default();
+        for (_, _, init) in &texts {
+            for it in init.split(|b| *b == b',') {
+                if let Some(ch) = it.iter().find(|b| !b.is_ascii_whitespace()) {
+                    *letters.entry((*ch as char).to_ascii_uppercase()).or_default() += 1;
+                }
+            }
+        }
+        let l: Vec<String> = letters.iter().map(|(k, n)| format!("{k}{n}")).collect();
+        super::run::probe_note(&format!("MU n={n} made={} types {} IM {}", made.len(), t.join(","), l.join("")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-of-type"]) {
+        let h = host(c);
+        let ub = h.blk(h.g32(L::Game::units));
+        let dfs = defs_base(h);
+        let mut t = Vec::new();
+        for (u, ident, init) in &texts {
+            let slot = (*u - ub) / L::Unit::SIZE;
+            if slot == 258 || slot == 294 {
+                let ty = h.mem.r16(*u + L::Unit::unitDefIndex) as u32;
+                let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty + L::UnitDef::unitname, 32)).into_owned();
+                t.push(format!("{slot}:{nm}:{}:{}", String::from_utf8_lossy(ident), String::from_utf8_lossy(init).chars().take(70).collect::<String>()));
+            }
+        }
+        super::run::probe_note(&format!("U {}", t.join(" | ")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-mobile", "frontend-endmission", "ui-restart-dialog", "mission-victory"]) {
+        let t: Vec<String> = IG_HIST.with(|d| d.borrow().iter().map(|(k, n)| format!("{k:x}:{n}")).collect());
+        super::run::probe_note(&format!("FLAGS {}", t.join(",")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-mobile"]) {
+        let t: Vec<String> = super::initial_missions::ADDED.with(|a| a.borrow().iter().map(|(k, n)| format!("{k}:{n}")).collect());
+        super::run::probe_note(&format!("IMO {}", t.join(",")));
     }
     let _ = made;
     if n == 0 {

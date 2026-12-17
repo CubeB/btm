@@ -311,6 +311,7 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     h.calls += 1;
     // a caller that asks for one result of a slot that returns none (e.g. a void `Apply`) gets a 0
     let t0 = if h.prof.is_some() { h.prof_child.push(0); Some(std::time::Instant::now()) } else { None };
+    let rc_idx = if super::run::PROBE_BUILD { super::refcheck::entry(h, m, slot) } else { None };
     let nres = func.ty(&*c).results().len();
     let r = if nres == results.len() {
         func.call(&mut *c, args, results)
@@ -323,6 +324,13 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
         r
     };
     let h = host(c);
+    if super::run::PROBE_BUILD && rc_idx.is_some() {
+        let res = match results.first() {
+            Some(Val::I32(v)) => Some(*v as u32),
+            _ => None,
+        };
+        super::refcheck::exit(h, m, slot, rc_idx, res);
+    }
     if let Some(t0) = t0 {
         let total = t0.elapsed().as_nanos() as u64;
         let child = h.prof_child.pop().unwrap_or(0);

@@ -116,3 +116,37 @@ or the first row differs in a way the recording's single frame does not show, `G
 `Game.defs` is "the unit files in the order of a listing of the `units` directory" (units.md, "Read"). The core lists `units\*.fbi` with `FindFirst(state -1, recursive 1)` (the disk,
 then every archive, hidden entries left out) and keeps every file it lists. The recording `orders-guard-reclaim` shows an order that is neither sorted nor the order of one
 archive that this reader can check without the retail data: is the listing of the game exactly this call?
+
+## Session 4 questions
+
+### Q-pause-same-pass. The pass that closes a dialog by a click has its tick (engine-play.md 4.9; presentation-interface.md, "Input passes")
+
+4.9 says `Pause(0)` "takes effect in the pass after the call" and "an unpause does not lag". The stored runs of the options menu (`view-anti-alias-off`,
+`ui-options-speed-undo`, `ui-dialogs` frame 53, ...) show the frame in which the module handles the release of the closing click already has
+`steps` 1: its tick ran before the call. In the reference the input pass comes before the pass's tick; the module handles the release inside
+`Frame`, after the core has run the tick, so a core that follows 4.9 literally has the tick one frame late (the stored display digests differ in `tick`
+from that frame on). `engine-play.md` does not say how a core is to know before the call that the module will unpause. The core now makes a trial
+call as a stopped frame when a release is delivered while paused, takes it back (module memory, host logs, session counters) when the module asked
+`Pause(0)`, runs the tick and makes the frame again. If the reference's core does something simpler (a rule it can read from the scenario), the spec should say it.
+
+### Q-watch-pause. `ui-watch-speed` is a game type 3 run whose options panel stops the ticks
+
+`presentation-interface.md` 4.8.2 says the options menu pauses only in game types 1 and 2 ("options in `gameType` 3 (no pause)", also in the list of
+unrecorded cases), and `ui-watch-prompt` has `steps` 1 with the watch prompt open. `ui-watch-speed` (`game_type 3`, the local commander lost,
+the options panel opened by F2 at tick 345) has 26 frames of tick 346 with `input 346.<n>` lines, so the ticks did stop. The module (as built here) does not call
+`Pause(1)` there, so the core runs tick 347 at once and the first line of the UI log that differs is the plain `input 347` line placed before the frame lines.
+Which side stops the ticks in a game of type 3 when the local player is in watch mode?
+
+### Q-open-slots. Open slots below the player count (`view-acid-plants`, the four `frontend-*` skirmishes) differ at tick 1
+
+All five have slots that are open and below `playerCount` (slots 1 to 4 of 6; slots 2 and 3 of 4); their events, displays, sounds and UI logs are equal and
+their tick 1 hash differs. 4.2 and Q3 give what is set up for such a slot; I read them as written (type 0, `active` 1, `index`, `rank`, `startPos` and `id` the slot's
+number, 1000 metal and energy, `kind` 0, no side or color in the info record) and tried the variants the text leaves open (active and index of the open slots,
+the number of archive mounts before the load) without a change. Is there a field of an open slot the text does not name?
+
+### Q-campaign-record. The record of a menu campaign start does not name the mission
+
+`presentation-frontend.md` 4.B.9 says `map` of the record is the stored settings' map (`Canal Crossing`) and "does not name" the mission; the engine-play 4.7
+does not say how the core finds the mission. The core plays the first mission of the campaign file (mission index 0, `A Hero Returns`, `AC01`), which is what the
+stored run plays; and it mounts the remaining archives when the menu asks for a mission file that is not mounted (`maps\AC01.OTA`), because
+the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads it. Is that the reference's order of mounts?

@@ -266,16 +266,17 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
                 let np = m.r32(f + 16);
                 let name = if np >= LOAD_BASE && np < LOAD_BASE + LOAD_SIZE { m.cstr(np, 64).unwrap_or_default() } else { Vec::new() };
                 match if name.is_empty() { None } else { find(&name) } {
-                    Some((entry, _)) => {
+                    Some((entry, from_logos)) => {
                         let frames = m.r16(entry) as u32;
-                        cnt[if frames > 1 { if frames >= 10 { 1 } else { 0 } } else { 2 }] += 1;
+                        let player_tex = frames == 10 && from_logos;
+                        cnt[if frames > 1 { if player_tex { 1 } else { 0 } } else { 2 }] += 1;
                         if frames > 1 {
                             let dur = m.r32(entry + 40 + 4) as u16;
                             m.w16(f + 16, 0);
                             m.w16(f + 18, dur);
                             m.w8(f + 20, m.r8(entry + 2));
                             m.w32(f + 24, entry);
-                            m.w32(f + 28, flags | 2 | if frames >= 10 { 4 } else { 0 });
+                            m.w32(f + 28, flags | 2 | if player_tex { 4 } else { 0 });
                         } else {
                             m.w32(f + 16, m.r32(entry + 40));
                             m.w32(f + 24, 0);
