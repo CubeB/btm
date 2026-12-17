@@ -355,11 +355,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             tick::logic(c, digest).map_err(|e| err(c, e))?;
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
-            // the ending tick of a run with `after_end` is hashed after the match is removed (engine-play.md 4.8: nothing after the drain is traced)
-            let ends_here = sc.after_end.is_some() && tick::match_over(host(c));
-            if !ends_here {
-                trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
-            }
+            trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
             if n == 1 {
                 if let Ok(p) = std::env::var("CORE_MEMDUMP") {
                     let h = host(c);
@@ -449,8 +445,6 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 host(c).collect = true;
                 removal::remove_match(c, digest)?;
                 s.push_outside(c, Outside::Removal);
-                let rows = super::run::rows_for(c)?;
-                trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
                 let after = sc.after_end.unwrap_or(1);
                 while s.ended_frames < after {
                     let out = s.draw(c, n, 0, false, 0)?;

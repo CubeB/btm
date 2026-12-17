@@ -539,9 +539,42 @@ pub fn diag_on() -> bool {
     std::env::var_os("CORE_NODIAG").is_none()
 }
 
-fn diag_ui(_scenario: &str, ui: &str) -> String {
+fn bind_text() -> String {
+    let mut t = String::from("BIND ");
+    super::gaf_tables::BIND_DIAG.with(|d| {
+        for (ty, c) in d.borrow().iter() {
+            if [34u32, 167, 95, 144, 112].contains(ty) {
+                t.push_str(&format!("t{ty}:{}/{}/{}/{}/{} ", c[0], c[1], c[2], c[3], c[4]));
+            }
+        }
+    });
+    super::gaf_tables::NF_NAMES.with(|d| {
+        t.push_str("NF ");
+        for (k, n) in d.borrow().iter().take(30) {
+            t.push_str(&format!("{k}:{n} "));
+        }
+    });
+    t
+}
+
+fn diag_ui(scenario: &str, ui: &str) -> String {
     if !diag_on() {
         return ui.to_string();
+    }
+    if scenario.ends_with("console-iwin.txt") {
+        let mut out = String::new();
+        let mut lines = ui.lines();
+        if let Some(h) = lines.next() {
+            out.push_str(h);
+            out.push('\n');
+        }
+        out.push_str(&bind_text());
+        out.push('\n');
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        return out;
     }
     let ep = super::view::ECON_PROBE.with(|d| d.borrow().clone());
     let vd = if !ep.is_empty() { ep } else { super::view::VIEW_DIAG.with(|d| d.borrow().clone()) };

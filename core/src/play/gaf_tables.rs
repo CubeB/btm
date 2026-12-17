@@ -245,9 +245,11 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     let count = h.g32(L::Game::unitDefCount);
     let types = h.blk(h.g32(L::Game::types));
     let mut done: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut classes: Vec<(u32, [u32; 6])> = Vec::new();
     for t in 0..count {
         let model = if types == 0 { 0 } else { m.r32(types + 4 * t) };
         let mut stack = vec![model];
+        let mut cnt = [0u32; 6];
         while let Some(node) = stack.pop() {
             if node < LOAD_BASE || node >= LOAD_BASE + LOAD_SIZE || !done.insert(node) {
                 continue;
@@ -266,6 +268,7 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
                 match if name.is_empty() { None } else { find(&name) } {
                     Some((entry, _)) => {
                         let frames = m.r16(entry) as u32;
+                        cnt[if frames > 1 { if frames >= 10 { 1 } else { 0 } } else { 2 }] += 1;
                         if frames > 1 {
                             let dur = m.r32(entry + 40 + 4) as u16;
                             m.w16(f + 16, 0);
@@ -280,19 +283,33 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
                         }
                     }
                     None => {
+                        cnt[if name.is_empty() { 3 } else { 4 }] += 1;
                         if name.is_empty() {
                             m.w32(f + 28, m.r32(f + 28) | 1);
                         } else {
                             m.w32(f, 209);
                             m.w32(f + 28, flags | 1);
+                            NF_NAMES.with(|d| *d.borrow_mut().entry(String::from_utf8_lossy(&name).into_owned()).or_default() += 1);
                         }
                     }
                 }
             }
         }
+        classes.push((t, cnt));
     }
+    BIND_DIAG.with(|d| *d.borrow_mut() = classes);
     if std::env::var_os("CORE_DEBUG").is_some() {
         eprintln!("bind_models: {} gafs, {} models walked", bases.len(), done.len());
     }
     Ok(())
+}
+
+thread_local! {
+    /// Diagnostic: for each unit type, the faces of its model by class: [animated, team (10 frames or more), plain, unnamed, named and not found, 0].
+    pub static BIND_DIAG: std::cell::RefCell<Vec<(u32, [u32; 6])>> = Default::default();
+}
+
+thread_local! {
+    /// Diagnostic: the texture names no animation of the loaded GAF files has, with the number of faces that name them.
+    pub static NF_NAMES: std::cell::RefCell<std::collections::BTreeMap<String, u32>> = Default::default();
 }
