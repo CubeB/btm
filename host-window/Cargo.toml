@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
 resolver = "3"
-description = "The windowed host for Linux and Windows: window, GPU path, input and audio"
+description = "The windowed host for Linux, Windows and macOS: window, GPU path, input and audio"
 publish = false
 
 [lib]

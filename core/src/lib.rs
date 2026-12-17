@@ -1,5 +1,6 @@
 //! The core as a library, for a host that plays a live session (`play::session::live`).
 #![allow(dead_code)]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod bigalloc;
 pub mod commands;
 pub mod console;
