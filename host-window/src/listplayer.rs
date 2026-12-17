@@ -112,11 +112,12 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Vec<(i32, i32, u8)>) {
             height: 0,
         };
         if host_frame_lock(0, &mut f) == 0 {
-            for y in 0..480usize {
+            let w = f.width as usize;
+            for (y, row) in pixels.chunks_exact(w).take(f.height as usize).enumerate() {
                 std::ptr::copy_nonoverlapping(
-                    pixels.as_ptr().add(y * 640),
+                    row.as_ptr(),
                     f.pixels.offset(y as isize * f.pitch as isize),
-                    640,
+                    w,
                 );
             }
             host_frame_unlock(0);

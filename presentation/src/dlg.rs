@@ -319,7 +319,7 @@ unsafe fn open_panel() {
     display::Target(cs(b"FLIPSURFACE"));
     display::Pixels(0, 0, cs(b"FLIPSURFACE"));
     // 2. BKUPSURFACE takes the screen
-    display::TargetCreate(cs(b"BKUPSURFACE"), 300, 480);
+    display::TargetCreate(cs(b"BKUPSURFACE"), 300, crate::screen::h());
     display::Target(cs(b"BKUPSURFACE"));
     display::Blit(cs(b"screen"), 0, 0);
     // 3. the light bar starts
@@ -390,10 +390,11 @@ pub unsafe fn light_bar() {
     }
     display::Target(cs(b"screen"));
     let (x, l, y, a) = (t.lb_x, t.lb_l, t.lb_y, t.lb_a);
+    let yb = crate::screen::h() - 1;
     let corners: [i32; 8] = if x <= l {
-        [x, y - a, 127, y, 127, 479, x, 479]
+        [x, y - a, 127, y, 127, yb, x, yb]
     } else {
-        [l, y, x, y - a, x, 479, l, 479]
+        [l, y, x, y - a, x, yb, l, yb]
     };
     let src: [i32; 8] = [1, 1, 127, 1, 127, 351, 1, 351];
     let c = tmp_alloc(64);
@@ -1652,8 +1653,8 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     pg.h = ht;
     l.w = wd;
     l.h = ht;
-    l.x = (640 - wd) / 2;
-    l.y = (480 - ht) / 2;
+    l.x = (crate::screen::w() - wd) / 2;
+    l.y = (crate::screen::h() - ht) / 2;
     // 6. OK
     if let Some(i) = ok {
         if shown {

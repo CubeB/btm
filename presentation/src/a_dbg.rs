@@ -120,7 +120,7 @@ pub unsafe fn draw_overlay() {
     let sy = e::scroll_y();
     let cx0 = sx / 16;
     let cy0 = sy / 16;
-    let cx1 = (32 + cx0 + 1).min(mw - 1);
+    let cx1 = (crate::screen::vw() / 16 + cx0 + 1).min(mw - 1);
     let cy1 = mh - 1;
     let cell_count = r32(v + V_CELL_COUNT) as i32;
     let sgw = r32(v + V_GRID_WIDTH) as i32;
@@ -136,7 +136,7 @@ pub unsafe fn draw_overlay() {
             let p1 = pt(x + 1, y);
             let p2 = pt(x + 1, y + 1);
             let p3 = pt(x, y + 1);
-            if p0.1 < 480 {
+            if p0.1 < crate::screen::h() {
                 any = true;
             }
             if mode == 3 {

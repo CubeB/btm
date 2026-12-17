@@ -21,6 +21,11 @@ impl Drawer {
         Some(Drawer { r, palette, map: String::new() })
     }
 
+    /// The size of the frame last drawn.
+    pub fn size(&self) -> (u32, u32) {
+        (self.r.frame.0 as u32, self.r.frame.1 as u32)
+    }
+
     fn keep(&mut self, keys: Vec<String>, p: Picture) {
         let p = Rc::new(p);
         for k in keys {
@@ -42,6 +47,7 @@ impl Drawer {
             match op {
                 LiveOp::Line(l) => self.line(&l, p.tick as i32, &lines[i + 1..]),
                 LiveOp::Palette(b) => self.palette = b,
+                LiveOp::Screen(w, h) => self.r.resize_screen(w, h),
                 LiveOp::Picture { keys, w, h, xo, yo, transparent, pix } => {
                     self.keep(keys, Picture { w, h, xo, yo, transparent: transparent as u8, pix, ..Default::default() })
                 }
@@ -83,7 +89,7 @@ impl Drawer {
         };
         let target = tk.get(1).copied().unwrap_or("screen");
         if drawn.is_err() && !self.r.targets.contains_key(target) {
-            self.r.targets.insert(target.to_string(), Target::new(640, 480));
+            self.r.targets.insert(target.to_string(), Target::new(self.r.frame.0, self.r.frame.1));
         }
     }
 }

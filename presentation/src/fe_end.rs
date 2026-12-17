@@ -214,7 +214,7 @@ unsafe fn state3() {
     }
     if (e.fade_next as u32) < t as u32 {
         gui::target_screen();
-        display::Fade(0, 0, 640, 480, e.fade_n - 29);
+        display::Fade(0, 0, crate::screen::w(), crate::screen::h(), e.fade_n - 29);
         e.fade_next = t + 1;
         e.fade_n -= 1;
         if e.fade_n == 0 {
@@ -234,6 +234,7 @@ unsafe fn state5() {
     let e = en();
     let f = fe();
     let gt = e.game_type;
+    crate::screen::set(crate::screen::MENU_W, crate::screen::MENU_H);
     match e.sub {
         0 => {
             // branches A and B (the campaign's end and the glamour screen) are chapter 4.B's data

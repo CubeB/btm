@@ -309,7 +309,7 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
     if s.omode != 14 {
         return None;
     }
-    let inview = (128..=639).contains(&s.pass_mx) && (32..=447).contains(&s.pass_my);
+    let inview = crate::screen::in_view(s.pass_mx, s.pass_my);
     if !inview && s.box_on == 0 {
         return None;
     }

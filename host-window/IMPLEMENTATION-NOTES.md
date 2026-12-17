@@ -543,3 +543,9 @@ Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/s
     smoke D: pass   smoke E: pass   smoke F: pass   smoke G: pass
 
 `cargo test --locked`: all pass (41 unit tests, the two build tests and the other integration tests). Places the spec was unclear: none new.
+
+## Frames of another size and full screen (for btm-playtest)
+
+Outside the spec, as Rust functions of `winsys` and not slots: `resize_frame`, `set_fullscreen`, `toggle_fullscreen`, `monitor_size`.
+`host_display_mode_set` still takes only 640 by 480 and gives that size back; the slots report the size the frame has. 640 by 480 is
+shown at its whole factor (4.4); another size is shown as large as fits the window, in its shape.
