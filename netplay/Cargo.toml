@@ -1,0 +1,17 @@
+[package]
+name = "btm-netplay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A headless peer of a multiplayer match of btm: the core under a lockstep hook that speaks btm-net over UDP (docs/multiplayer-plan.md)"
+license = "MIT"
+
+[dependencies]
+engine-core = { path = "../core" }
+btm-net = { path = "../net" }
+blake3 = "1"
+getrandom = "0.2"
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
