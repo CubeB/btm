@@ -1579,6 +1579,18 @@ pub fn map_exists<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> bool 
     has(h, name) || key_of_text(name).is_some_and(|k| has(h, &k))
 }
 
+/// The name of the first mission of a campaign (its localised `missionname`): the mission a menu session's `StartMatch` plays under game
+/// type 1, whose record names the stored settings' map and not the mission (presentation-frontend.md, 4.B.9).
+pub fn first_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8]) -> Option<Vec<u8>> {
+    let h = host(c);
+    if let Some(f) = h.files.as_mut() {
+        f.mount();
+    }
+    let path = named_path(h, b"camps", campaign, b"TDF");
+    let Ok(Some(doc)) = load_doc(h, &path) else { return None };
+    mission_record_name(&doc, 0, 256)
+}
+
 /// Whether the campaign file `camps\<campaign>.TDF` holds a mission of that name (its localised `missionname`, ignoring case).
 pub fn mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8], name: &[u8]) -> bool {
     let h = host(c);

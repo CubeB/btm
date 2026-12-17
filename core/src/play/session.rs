@@ -404,7 +404,13 @@ pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sid
         }
     }
     let rec = started.unwrap();
-    let sc2 = scenario_from_record(sc, &rec);
+    let mut sc2 = scenario_from_record(sc, &rec);
+    if rec.game_type == 1 {
+        // the mission that is played is the first of the campaign; the record's `map` is the stored settings' (presentation-frontend.md, 4.B.9)
+        if let Some(name) = sc2.campaign.clone().and_then(|cn| super::eslots_mission::first_mission_name(c, cn.as_bytes())) {
+            sc2.map = Some(String::from_utf8_lossy(&name).into_owned());
+        }
+    }
     let mut st = setup::setup_match(c, &sc2, sides)?;
     super::run::setup_game_record(c, &sc2, &mut st)?;
     if st.game_type != 3 {
