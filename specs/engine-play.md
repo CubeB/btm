@@ -744,6 +744,13 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
   `created`, and it comes before any scripted line of the next tick (`docs/commands.md`, section 1). A kind or a size
   the kit does not allow is refused (`docs/module-abi.md`, section 17).
+- **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it ends the match as a match
+  ends by the rules (4.8): every unit of the match is removed, which raises the removal's events, and the frame whose ticks end
+  the match has `matchEvent` `PRESENTATION_MATCH_ENDED`; the session goes on in the menus with no `Shutdown` and no `Load`.
+  While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
+  host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
+  run's log. (Unrecorded: no stored recording calls it, so the frame that carries the ending and the frame that carries the
+  removal's events are not fixed by a recording.)
 - **`Scroll`, `View`, `Select`, `Group`, `Groupsel`** are records of the UI log (4.10); in a live session the core stores
   the camera and the selection the module reports.
 
@@ -864,7 +871,7 @@ move replaces an earlier unqueued move; at most one mouse event and one key even
 scenario's `input` lines allow one of each per frame, so the queues never fill. A key-up is delivered
 as a key-up. The module reads the key and the character events and tracks the shift, control and alt state itself; the host
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
-input and the module asks the player (`specs/presentation-battle.md`); the module's confirmation sends `PLAYERS_LEAVE_GAME`
+input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`docs/commands.md`, section 1). At any other time the close button ends the
 session at once.
 
