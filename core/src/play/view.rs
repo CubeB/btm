@@ -345,19 +345,9 @@ impl ViewCtl {
                         let widx = if pc > 0 { u16::from_le_bytes([all[base + layout::PlayerView::projectiles], all[base + layout::PlayerView::projectiles + 1]]) as u32 } else { 1 };
                         let wd = h.game + GG::weapons + W::SIZE * widx;
                         let pt = h.blk(h.g32(crate::play::layout_gen::Game::projectiles));
-                        for k in 0..2u32 {
-                            let a = pt + k * crate::play::layout_gen::Projectile::SIZE;
-                            use crate::play::layout_gen::Projectile as PJ;
-                            text.push_str(&format!(" J{k}[an{:x},{:x},{:x} ac{} ty{:x} d{:x},{:x},{:x} s{:x} p{:x},{:x},{:x}]", h.mem.r16(a + PJ::angles), h.mem.r16(a + PJ::angles + 2), h.mem.r16(a + PJ::angles + 4), h.mem.r8(a + PJ::active), h.mem.r32(a + PJ::type_), h.mem.r32(a + PJ::direction), h.mem.r32(a + PJ::direction + 4), h.mem.r32(a + PJ::direction + 8), h.mem.r32(a + PJ::speed), h.mem.r32(a + PJ::position) >> 16, h.mem.r32(a + PJ::position + 4) >> 16, h.mem.r32(a + PJ::position + 8) >> 16));
-                        }
-                        let ub = h.blk(h.g32(GG::units));
-                        for k in 2..3u32 {
-                            let u = ub + k * crate::play::layout_gen::Unit::SIZE;
-                            use crate::play::layout_gen::{Unit as UU, UnitWeaponSlot as WS};
-                            let sl = u + UU::weapons;
-                            text.push_str(&format!(" U{k}[wp{:x} hd{:x} fh{:x} fp{:x} mz{:x} sf{:x} rt{}]", h.mem.r32(sl + WS::weapon), h.mem.r16(u + UU::heading), h.mem.r16(sl + WS::fireHeading), h.mem.r16(sl + WS::firePitch), h.mem.r32(sl + WS::muzzleAimFromDeltaZ), h.mem.r8(sl + WS::flags), h.mem.r16(sl + WS::reloadTimer)));
-                        }
-                        text.push_str(&format!(" B{:x} W{}:{} fl{:x} sp{:x} lt{} ft{} rg{}", h.game + GG::weapons, widx, String::from_utf8_lossy(&h.mem.field_str(wd, 12)), h.mem.r32(wd + W::flags), h.mem.r32(wd + W::speed), h.mem.r16(wd + W::lifetime), h.mem.r16(wd + W::flightTime), h.mem.r32(wd + W::range)));
+                        let hex: String = h.mem.read(pt + 2 * crate::play::layout_gen::Projectile::SIZE, 107).iter().map(|b| format!("{:02x}", b)).collect();
+                        text.push_str(&format!(" J2:{}", hex));
+                        let _ = (widx, wd);
                     }
                     text.push_str(" |");
                 }
