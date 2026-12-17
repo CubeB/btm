@@ -60,6 +60,10 @@ const RETRY_CAP_MS: u64 = 500;
 
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
+/// The window took a new size from the window system: the confinement is asked for again at the next pointer move inside the
+/// window, not at once. While someone drags the window's border the pointer is on the border, outside the inner area, and a
+/// confinement asked for then pulls it back inside and shrinks the window; no pointer move reaches the window during the drag.
+static REGRAB_DUE: AtomicBool = AtomicBool::new(false);
 /// Set by the signal handler, which may not allocate: `pump` turns it into the close event.
 static CLOSE_SIGNAL: AtomicBool = AtomicBool::new(false);
 static SIGNALS_SET: AtomicBool = AtomicBool::new(false);
@@ -451,7 +455,7 @@ fn handle(event: WindowEvent) {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {
                     w.screen.resize(&w.gpu, size.width, size.height);
-                    regrab(w);
+                    REGRAB_DUE.store(true, Ordering::SeqCst);
                 }
             }
             redraw();
@@ -461,6 +465,9 @@ fn handle(event: WindowEvent) {
             let (x, y, swallow) = {
                 let mut g = win();
                 let Some(w) = g.as_mut() else { return };
+                if REGRAB_DUE.swap(false, Ordering::SeqCst) {
+                    regrab(w);
+                }
                 let (x, y) = w.fit().pointer_to_frame(position.x, position.y);
                 let swallow = match w.suppress.take() {
                     Some((p, until)) if p == (x, y) && Instant::now() < until => true,
