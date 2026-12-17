@@ -363,7 +363,7 @@ the `hash` group gives such a dump.
 **The word of `endGameFlags`.** The `game` section hashes `Game.endGameFlags` (two bytes, mask 0xfffc in
 `data/trace_schema.json`) as a word made from the state, not as the field holds it: the field's value with bit 4
 (0x10) set when `Game.endGameVictory` is not 0, then the mask, then hashed zero-extended as the four bytes of any
-masked field (`docs/reference-traces.md`). The `game.endGameFlags` line of a dump holds the same word, four hex digits,
+masked field (`docs/trace-format.md`, section 8.1; `docs/reference-traces.md`). The `game.endGameFlags` line of a dump holds the same word, four hex digits,
 which is why the `hash` group, which reads dumps, never shows the rule and only a scenario that ends in a victory
 does. A match won (`PLAYERS_END_GAME` with `victory` 1: the field gets bits 2 and 5 and `endGameVictory` 1,
 `specs/players.md`) is hashed as 0x34 where the field holds 0x24; a match lost (`victory` 0: bits 2 and 6,
@@ -512,7 +512,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v224` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2.
 
