@@ -648,7 +648,7 @@ thread_local! {
 pub const PROBE_BUILD: bool = cfg!(feature = "probe");
 const PROBE_SCENARIOS: &[&str] = &[
     "ai-antinuke-pair", "allied-victory", "console-iwin", "long-great-divide-2p", "long-greenhaven-8p", "mission-build-unit", "mission-capture", "mission-kill-of-type",
-    "mission-passes-z", "mission-radius", "mission-timer", "mission-victory", "orders-air-fights", "orders-immediate", "six-hundred-isles", "skirmish4-long", "ten-lava-run", "mission-kill-mobile", "view-anti-alias-off", "ui-options-speed-undo",
+    "mission-passes-z", "mission-radius", "mission-timer", "mission-victory", "orders-air-fights", "orders-immediate", "six-hundred-isles", "skirmish4-long", "ten-lava-run", "mission-kill-mobile", "frontend-endmission", "ui-restart-dialog", "view-mars-burn", "view-acid-plants", "view-fleet", "view-anti-alias-off", "ui-options-speed-undo",
 ];
 
 thread_local! {
@@ -664,6 +664,8 @@ pub fn probe_text() -> String {
     let pr = PROBE.with(|p| p.borrow().clone());
     if pr.starts_with("PROF") {
         pr
+    } else if probe_stem_is(&["mission-kill-of-type"]) {
+        format!("{} {}", pr.replace("EV1", "\nEV1").lines().next().unwrap_or(""), super::refcheck::report())
     } else {
         format!("{} {}", super::refcheck::report(), pr)
     }

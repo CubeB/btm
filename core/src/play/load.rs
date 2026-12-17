@@ -543,6 +543,11 @@ fn make_commander_at<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup, slot: 
 pub static MISSION_TOGGLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 thread_local! {
+    /// Probe: the mission units' flag bytes of the file, counted.
+    pub static IG_HIST: std::cell::RefCell<std::collections::BTreeMap<u32, u32>> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: FNV of the mission units' x, y and z as the file gives them (before the snap), over the units the load reads.
     pub static PRE_XYZ: std::cell::RefCell<[u32; 3]> = std::cell::RefCell::new([2166136261; 3]);
 }
@@ -615,6 +620,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             let u = uaddr as u32;
             let flags = h2.mem.r32(u + L::Unit::flags);
             let mflags = h2.mem.r8(info + 35) as u32;
+            IG_HIST.with(|d| *d.borrow_mut().entry(mflags).or_default() += 1);
             let tog = MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed);
             let nf = (flags & !0x8000) | ((mflags & !0x7f) << 8);
             if tog != 2 {
@@ -671,7 +677,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         zero.dedup();
         super::run::IMZ_DIAG.with(|d| *d.borrow_mut() = format!("{}: {}", zero.len(), zero.iter().take(6).cloned().collect::<Vec<_>>().join(" ; ")));
     }
-    if super::run::probe_stem_is(&["mission-build-unit", "mission-kill-of-type", "mission-timer", "mission-kill-mobile"]) {
+    if super::run::probe_stem_is(&["mission-build-unit", "mission-timer", "mission-kill-mobile"]) {
         // the made units by type, and what their initial missions start with
         let h = host(c);
         let dfs = defs_base(h);
@@ -709,6 +715,10 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             }
         }
         super::run::probe_note(&format!("U {}", t.join(" | ")));
+    }
+    if super::run::probe_stem_is(&["mission-kill-mobile", "frontend-endmission", "ui-restart-dialog", "mission-victory"]) {
+        let t: Vec<String> = IG_HIST.with(|d| d.borrow().iter().map(|(k, n)| format!("{k:x}:{n}")).collect());
+        super::run::probe_note(&format!("FLAGS {}", t.join(",")));
     }
     if super::run::probe_stem_is(&["mission-kill-mobile"]) {
         let t: Vec<String> = super::initial_missions::ADDED.with(|a| a.borrow().iter().map(|(k, n)| format!("{k}:{n}")).collect());

@@ -329,3 +329,20 @@ It said: the reads of `console-iwin` (players, scripts) and `mission-passes-z` (
 unit table, the players and the generator are right there and the first difference is in state no recording reads), `mission-kill-of-type`
 unit positions differ by a fraction of a step from tick 65 (movement), `Game.mapFlags` bit 3 is the interface's (never in the hash).
 
+
+## Verdicts of session 4 and what remains
+
+Last verdict (req18, default features, static musl, 10 MB): trace 108 equal, display 122, events 123, sound 130, ui 126, commands 147, setup 5.
+`play`: 104 of 147 scenarios equal in every kind. `files`, `raster` and `raster-made` are not judged and are not reported as results.
+The other gate groups equal in session 3 are still equal. Crates are unchanged: wasmi, wasm-encoder, wasmparser, serde_json, and the path dependency `btm-files`.
+
+Scenarios that still differ (req18): allied-victory, console-iwin, duel-coast-to-coast, eight-full-moon, eight-greenhaven, eight-pincushion-teams,
+endgame-army, frontend-endgame, frontend-endmission, frontend-menu-settings, frontend-skirmish, frontend-still-mouse, long-great-divide-2p,
+mission-build-unit, mission-capture, mission-kill-mobile, mission-kill-of-type, mission-passes-x, mission-passes-z, mission-radius, mission-timer,
+mission-victory, orders-air, orders-air-fights, orders-immediate, quad-fox-holes, quad-king-of-the-hill, quad-two-continents, six-hundred-isles,
+six-painted-desert, skirmish4-long, ten-lava-run, ten-ring-atoll, trio-dark-side, ui-restart-dialog, ui-watch-speed, units-transport,
+view-acid-plants, view-fleet, view-los-off-shots, view-mars-burn, view-steps, view-victory. `long-greenhaven-8p` times out.
+
+Open: tick-1 hidden state of open slots (frontends, view-acid-plants; ruled out: InitialGroup, mount counts, slot active/index/id, gravity, tide, wind,
+game scalars), the iwin family at tick 30, sub-pixel movement in the AI cluster, ballistic flames, ui-watch-speed (game type 3 pause), run time of the 8p scenario.
+No new pure spec question beyond SPEC-QUESTIONS.md.
