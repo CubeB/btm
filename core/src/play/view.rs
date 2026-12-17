@@ -345,10 +345,17 @@ impl ViewCtl {
                         let widx = if pc > 0 { u16::from_le_bytes([all[base + layout::PlayerView::projectiles], all[base + layout::PlayerView::projectiles + 1]]) as u32 } else { 1 };
                         let wd = h.game + GG::weapons + W::SIZE * widx;
                         let pt = h.blk(h.g32(crate::play::layout_gen::Game::projectiles));
-                        for k in 0..2u32 {
+                        for k in 0..1u32 {
                             let a = pt + k * crate::play::layout_gen::Projectile::SIZE;
                             use crate::play::layout_gen::Projectile as PJ;
                             text.push_str(&format!(" J{k}[d{:x},{:x},{:x} s{:x} p{:x},{:x},{:x}]", h.mem.r32(a + PJ::direction), h.mem.r32(a + PJ::direction + 4), h.mem.r32(a + PJ::direction + 8), h.mem.r32(a + PJ::speed), h.mem.r32(a + PJ::position) >> 16, h.mem.r32(a + PJ::position + 4) >> 16, h.mem.r32(a + PJ::position + 8) >> 16));
+                        }
+                        let ub = h.blk(h.g32(GG::units));
+                        for k in 1..3u32 {
+                            let u = ub + k * crate::play::layout_gen::Unit::SIZE;
+                            use crate::play::layout_gen::{Unit as UU, UnitWeaponSlot as WS};
+                            let sl = u + UU::weapons;
+                            text.push_str(&format!(" U{k}[hd{:x} fh{:x} fp{:x} mz{:x} sf{:x} rt{}]", h.mem.r16(u + UU::heading), h.mem.r16(sl + WS::fireHeading), h.mem.r16(sl + WS::firePitch), h.mem.r32(sl + WS::muzzleAimFromDeltaZ), h.mem.r8(sl + WS::flags), h.mem.r16(sl + WS::reloadTimer)));
                         }
                         text.push_str(&format!(" W{}:{} fl{:x} sp{:x} lt{} ft{} rg{}", widx, String::from_utf8_lossy(&h.mem.field_str(wd, 12)), h.mem.r32(wd + W::flags), h.mem.r32(wd + W::speed), h.mem.r16(wd + W::lifetime), h.mem.r16(wd + W::flightTime), h.mem.r32(wd + W::range)));
                     }
