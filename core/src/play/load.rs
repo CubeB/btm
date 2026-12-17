@@ -629,6 +629,17 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         }
         host(c).scratch_top = mark;
     }
+    {
+        let mut by: std::collections::BTreeMap<String, u32> = Default::default();
+        for (_, _, init) in &texts {
+            if !init.is_empty() {
+                *by.entry(String::from_utf8_lossy(init).chars().take(24).collect()).or_default() += 1;
+            }
+        }
+        let mut v: Vec<_> = by.into_iter().collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        super::run::IM_DIAG.with(|d| *d.borrow_mut() = v.iter().take(8).map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>().join(" ; "));
+    }
     // each unit that was made and has an initial mission runs it, in the mission's order
     if MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed) != 1 {
         let mission: Vec<(Vec<u8>, u32)> = texts.iter().map(|(u, id, _)| (id.clone(), *u)).collect();

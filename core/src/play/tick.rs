@@ -28,7 +28,7 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             if r.kind == 32 {
                 let (ty, hp, fl) = super::run::SNAP.with(|d| d.borrow().get(r.args[0] as usize).copied().unwrap_or((0, 0, 0)));
                 let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty as u32 + L::UnitDef::unitname, 32)).into_owned();
-                *dead.entry(format!("{nm}/{hp}/{:x}", fl >> 16)).or_default() += 1;
+                *dead.entry(format!("{nm}/{hp}/{:x}", fl)).or_default() += 1;
             }
         }
         let dtxt: Vec<String> = dead.iter().map(|(k, v)| format!("{k}:{v}")).collect();

@@ -414,7 +414,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                         }
                         by.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(",")
                     };
-                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("DY {dying} | defs {defs} units {n} im {im} feat {feats}"));
+                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} units {n} im {im}{}", if dying.is_empty() { "" } else { "" }));
                     if sc.path.contains("mission-build-unit") {
                         super::run::note_mission(c);
                         let t = super::run::ROW_DIAG.with(|d| d.borrow().clone());

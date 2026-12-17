@@ -580,6 +580,10 @@ thread_local! {
 }
 
 thread_local! {
+    pub static IM_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
     pub static DEAD_DIAG: std::cell::RefCell<String> = Default::default();
 }
 
@@ -644,7 +648,7 @@ fn diag_ui(scenario: &str, ui: &str) -> String {
     let ew = EVW_DIAG.with(|d| d.borrow().clone());
     let vd = if !ew.is_empty() { ew } else { vd };
     let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
-    let line = if vd_empty_and_no_ref() { format!("{}DEAD {} | {}", EV1_DIAG.with(|d| d.borrow().clone()), DEAD_DIAG.with(|d| d.borrow().clone()), line) } else { line };
+    let line = if vd_empty_and_no_ref() { format!("{}DEAD {} | IM {} | {}", EV1_DIAG.with(|d| d.borrow().clone()), DEAD_DIAG.with(|d| d.borrow().clone()), IM_DIAG.with(|d| d.borrow().clone()), line) } else { line };
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
