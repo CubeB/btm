@@ -30,7 +30,8 @@ const MAX_PENDING_HASHES: usize = 64;
 pub enum Event {
     /// the first tick at which a guest's sync hash is not the host's, with each slot's hash of that tick
     Desync { tick: u32, hashes: Vec<(u8, u64)> },
-    /// a guest is out of the match; its `Leave` goes into the bundle of `tick` or the first after that has room
+    /// a guest is out of the match; its `Leave` goes into the bundle of `tick` or the first after that has room. `tick` 0: the match
+    /// had not begun, the slot is free again and no `Leave` follows
     Dropped { slot: u8, tick: u32, why: &'static str },
 }
 
@@ -53,6 +54,8 @@ struct Link<A> {
     behind_since: Option<u64>,
     pongs: Vec<u64>,
     gone: bool,
+    /// it has sent its sync hash of tick 0: it has loaded the match
+    loaded: bool,
 }
 
 pub struct Host<A> {
@@ -70,6 +73,8 @@ pub struct Host<A> {
     /// how many guests' hashes of a tick were compared with the host's
     reported: BTreeMap<u32, usize>,
     pause_requests: u32,
+    /// whether a player has paused the match: the guests are told in every `State`
+    pub paused: bool,
     /// 0 waits for ever
     pub drop_ms: u64,
     /// datagrams that were not a packet of a link of this match
@@ -91,6 +96,7 @@ impl<A: Clone + PartialEq> Host<A> {
             events: Vec::new(),
             reported: BTreeMap::new(),
             pause_requests: 0,
+            paused: false,
             drop_ms: DROP_MS,
             rejected: 0,
         }
@@ -115,6 +121,7 @@ impl<A: Clone + PartialEq> Host<A> {
             behind_since: None,
             pongs: Vec::new(),
             gone: false,
+            loaded: false,
         });
     }
 
@@ -170,7 +177,17 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
+    /// Whether every guest still in the match has loaded it. A guest that was dropped is not waited for.
+    pub fn all_loaded(&self) -> bool {
+        self.links.iter().all(|l| l.gone || l.loaded)
+    }
+
     fn compare(&mut self, slot: u8, tick: u32, theirs: u64) {
+        if tick == 0 {
+            if let Some(l) = self.links.iter_mut().find(|l| l.slot == slot && !l.gone) {
+                l.loaded = true;
+            }
+        }
         let Some(own) = self.own_hashes.get(&tick).copied() else {
             let v = self.their_hashes.entry(tick).or_default();
             if !v.iter().any(|(s, _)| *s == slot) {
@@ -195,8 +212,12 @@ impl<A: Clone + PartialEq> Host<A> {
     fn drop_slot(&mut self, slot: u8, why: &'static str) {
         if let Some(l) = self.links.iter_mut().find(|l| l.slot == slot && !l.gone) {
             l.gone = true;
-            self.seq.leave(slot);
-            self.events.push(Event::Dropped { slot, tick: self.seq.next_tick(), why });
+            // before the first tick is closed the match has not begun: the slot is free again and nothing leaves a match
+            let begun = self.tick >= self.first_tick;
+            if begun {
+                self.seq.leave(slot);
+            }
+            self.events.push(Event::Dropped { slot, tick: if begun { self.seq.next_tick() } else { 0 }, why });
         }
     }
 
@@ -307,7 +328,7 @@ impl<A: Clone + PartialEq> Host<A> {
             let waiting: Vec<&Bundle> = l.out.iter().collect();
             let (body, _) = Bundles::encode(l.cmds.next(), tick, l.out.first(), &waiting, MAX_BODY);
             send(l, Type::Bundles, &body);
-            let state = State { tick, pause_rev: 0, paused: false, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
+            let state = State { tick, pause_rev: 0, paused: self.paused, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
             send(l, Type::State, &state.encode());
             for t in std::mem::take(&mut l.pongs) {
                 send(l, Type::Pong, &msg::encode_time(t));
@@ -328,6 +349,19 @@ impl<A: Clone + PartialEq> Host<A> {
     /// The key and the place of a link, to answer a packet of the join that the session does not read (`Ready`).
     pub fn link_of(&self, id: u64) -> Option<(Key, Key, u8)> {
         self.links.iter().find(|l| l.id == id && !l.gone).map(|l| (l.key_in, l.key_out, l.slot))
+    }
+
+    /// The host leaves: a `Bye` for each guest that has every bundle (or for every guest, with `force`), so that a guest plays what it
+    /// was sent before it learns the match is over. Call it until the program ends; a `Bye` may be lost.
+    pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
+        let mut out = Vec::new();
+        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.out.is_empty())) {
+            if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &[]) {
+                l.number += 1;
+                out.push((l.addr.clone(), d));
+            }
+        }
+        out
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {
@@ -364,6 +398,10 @@ pub struct Guest<A> {
     pub host_tick: u32,
     /// the last tick this guest played, as it tells the host
     pub tick: u32,
+    /// whether the host says a player has paused the match
+    pub host_paused: bool,
+    /// when the last new bundle arrived
+    pub last_bundle: u64,
     pub verdict: Option<Verdict>,
     /// why the match is over for this guest
     pub ended: Option<&'static str>,
@@ -391,6 +429,8 @@ impl<A: Clone + PartialEq> Guest<A> {
             dirty: true,
             host_tick: first_tick.saturating_sub(1),
             tick: first_tick.saturating_sub(1),
+            host_paused: false,
+            last_bundle: now,
             verdict: None,
             ended: None,
             round_trip: None,
@@ -454,6 +494,7 @@ impl<A: Clone + PartialEq> Guest<A> {
                 let fresh = self.bundles.accept(m.first, m.bundles);
                 if !fresh.is_empty() {
                     self.dirty = true;
+                    self.last_bundle = now;
                 }
                 self.ready.extend(fresh);
                 if self.ready.len() > MAX_AHEAD {
@@ -464,6 +505,7 @@ impl<A: Clone + PartialEq> Guest<A> {
                 let Some(m) = State::decode(p.body) else { return };
                 self.hashes.ack(m.ack);
                 self.host_tick = self.host_tick.max(m.tick);
+                self.host_paused = m.paused;
             }
             Type::Verdict => {
                 if let Some(v) = Verdict::decode(p.body) {
@@ -478,6 +520,13 @@ impl<A: Clone + PartialEq> Guest<A> {
             Type::Bye => self.ended = Some("the host ended the match"),
             _ => {}
         }
+    }
+
+    /// This guest leaves: the `Bye` that tells the host at once. Send it a few times; one may be lost.
+    pub fn bye(&mut self) -> Vec<(A, Vec<u8>)> {
+        let n = self.number;
+        self.number += 1;
+        packet::seal(&self.key_out, Type::Bye, self.id, n, &[]).map(|d| (self.host.clone(), d)).into_iter().collect()
     }
 
     /// Whether the host has been silent too long.

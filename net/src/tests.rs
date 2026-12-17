@@ -715,3 +715,106 @@ fn a_pause_is_acted_on_by_the_host_and_is_in_no_bundle() {
     check_all_equal(&m, &[1, 2]);
     assert!(m.played[0].iter().all(|(_, b)| b.0.iter().all(|(_, c)| *c != PAUSE.to_vec())));
 }
+
+#[test]
+fn a_bye_tells_the_other_end_at_once() {
+    // a guest that leaves is dropped as soon as its bye arrives, not after the silence that drops a dead one
+    let mut m = Match::new(2, Net::new(31, 0, 0, 10, 0));
+    m.run(1_000, true, true);
+    for (to, d) in m.guests[1].bye() {
+        m.net.send(m.now, 2, to, d);
+    }
+    m.alive[1] = false;
+    m.run(300, true, true);
+    assert!(m.events.iter().any(|e| matches!(e, Event::Dropped { slot: 2, why: "it left", .. })), "{:?}", m.events);
+    // the host leaves: a guest that has every bundle is told, and one that has not is told only when forced
+    m.run(500, false, false);
+    assert!(m.guests[0].ended.is_none());
+    for (to, d) in m.host.bye(false) {
+        m.net.send(m.now, 0, to, d);
+    }
+    m.run(100, false, false);
+    assert_eq!(m.guests[0].ended, Some("the host ended the match"));
+    // the pause is told in the host's state
+    let mut m = Match::new(1, Net::new(32, 0, 0, 10, 0));
+    m.run(500, true, false);
+    assert!(!m.guests[0].host_paused);
+    m.host.paused = true;
+    m.run(300, false, false);
+    assert!(m.guests[0].host_paused);
+}
+
+#[test]
+fn a_guest_dropped_before_it_loaded_is_not_waited_for() {
+    let mut m = Match::new(2, Net::new(41, 0, 0, 10, 0));
+    m.host.drop_ms = 1_000;
+    assert!(!m.host.all_loaded());
+    // one guest says it has loaded, the other dies before it does
+    m.guests[0].hash(0, 7);
+    m.alive[1] = false;
+    m.host.hash(0, 7);
+    m.run(500, false, false);
+    assert!(!m.host.all_loaded());
+    m.run(1_500, false, false);
+    // the match had not begun: the drop names tick 0, and no leave is in the first bundle
+    assert!(m.events.iter().any(|e| matches!(e, Event::Dropped { slot: 2, tick: 0, .. })), "{:?}", m.events);
+    assert!(m.host.all_loaded());
+    let (_, b) = m.host.close_tick();
+    assert!(b.0.is_empty());
+}
+
+#[test]
+fn a_peer_with_the_secret_cannot_make_a_session_fail() {
+    // what the fuzz target does (net/fuzz), with a seeded generator in the fuzzer's place: bodies of random bytes, and bodies that are
+    // nearly right, in packets tagged rightly, of every type, into a host and a guest
+    let (to_host, to_guest) = keys(1);
+    let mut r = Rng(0x0dd_ba11);
+    let good_input = Input::encode(3, 0, &[cmd(1, 0), cmd(1, 1)], packet::MAX_BODY).0;
+    let b = Bundle(vec![(0, cmd(0, 1))]);
+    let good_bundles = Bundles::encode(0, 5, 1, &[&b, &Bundle::default()], packet::MAX_BODY).0;
+    let good_state = State { tick: 3, pause_rev: 0, paused: false, ack: 0, first: 0, hashes: vec![(0, 9)] }.encode();
+    for round in 0..3_000u64 {
+        let mut host: Host<Addr> = Host::new(1, 2, 0);
+        host.add_link(1, 1001, 1, to_host, to_guest, 0);
+        let mut guest: Guest<Addr> = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+        for n in 0..20u64 {
+            let ty = Type::from_u8(1 + r.below(14) as u8).unwrap();
+            let mut body = match r.below(4) {
+                0 => good_input.clone(),
+                1 => good_bundles.clone(),
+                2 => good_state.clone(),
+                _ => {
+                    let n = r.below(60) as usize;
+                    r.bytes(n)
+                }
+            };
+            // a few bytes changed, a tail cut or added
+            for _ in 0..r.below(4) {
+                if !body.is_empty() {
+                    let i = r.below(body.len() as u64) as usize;
+                    body[i] = r.next() as u8;
+                }
+            }
+            if r.below(4) == 0 {
+                let keep = r.below(body.len() as u64 + 1) as usize;
+                body.truncate(keep);
+            }
+            if let Some(d) = packet::seal(&to_host, ty, 1001, round * 100 + n, &body) {
+                host.receive(&1, &d, n);
+            }
+            if let Some(d) = packet::seal(&to_guest, ty, 1001, round * 100 + n, &body) {
+                guest.receive(&0, &d, n);
+            }
+        }
+        for (_, d) in host.poll(200) {
+            assert!(d.len() <= packet::MAX_DATAGRAM);
+        }
+        let (_, bundle) = host.close_tick();
+        assert!(bundle.wire_len() <= msg::MAX_BUNDLE_BYTES);
+        let _ = host.take_events();
+        while guest.take_bundle().is_some() {}
+        for (_, d) in guest.poll(200, true) {
+            assert!(d.len() <= packet::MAX_DATAGRAM);
+        }
+    }
+}
