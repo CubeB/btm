@@ -1,5 +1,7 @@
 //! The tables of section 4.6: virtual-key codes, character codes and the pointer in frame coordinates.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use winit::keyboard::KeyCode;
 
 /// The virtual-key code of a key by its position (the table of section 4.6), or `None` for a key the table lacks.
@@ -187,6 +189,15 @@ pub fn press_chars(text: Option<&str>, vk: Option<u32>, ctrl: bool, alt: bool) -
     out
 }
 
+/// Whether a 640 by 480 frame is shown as large as fits the window, like a frame of another size, instead of at the whole
+/// factor of section 4.4. Off unless the program that links the host turns it on (`set_fill`): the spec's rule is the default.
+static FILL: AtomicBool = AtomicBool::new(false);
+
+/// Show a 640 by 480 frame as large as fits the window (true), or at the whole factor of section 4.4 (false, the default).
+pub fn set_fill(on: bool) {
+    FILL.store(on, Ordering::Relaxed);
+}
+
 /// Where a frame is shown in a window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fit {
@@ -202,11 +213,17 @@ pub fn factor(frame: (u32, u32), window: (u32, u32)) -> u32 {
 }
 
 impl Fit {
-    /// The frame in the middle of the window: 640 by 480 at its whole factor (the spec's rule), another size as large as fits.
+    /// The frame in the middle of the window: 640 by 480 at its whole factor (the spec's rule), another size as large as fits;
+    /// 640 by 480 too when `set_fill` turned that on.
     pub fn new(frame: (u32, u32), window: (u32, u32)) -> Fit {
+        Fit::with(frame, window, FILL.load(Ordering::Relaxed))
+    }
+
+    /// As `new`, with `fill` in place of the setting of `set_fill`.
+    pub fn with(frame: (u32, u32), window: (u32, u32), fill: bool) -> Fit {
         let f = factor(frame, window);
         let mut shown = (frame.0 * f, frame.1 * f);
-        if frame != (640, 480) {
+        if fill || frame != (640, 480) {
             let (fw, fh, ww, wh) = (
                 frame.0 as u64,
                 frame.1 as u64,
@@ -228,6 +245,12 @@ impl Fit {
                 window.1.saturating_sub(shown.1) / 2,
             ),
         }
+    }
+
+    /// Whether the frame is shown at one whole factor on both axes (each pixel a block of f by f).
+    pub fn is_whole(&self) -> bool {
+        let f = self.shown.0 / self.frame.0;
+        f >= 1 && self.shown == (self.frame.0 * f, self.frame.1 * f)
     }
 
     /// The frame position of the pointer at `(px, py)` physical pixels of the window.
@@ -310,6 +333,20 @@ mod tests {
         assert_eq!(small.pointer_to_frame(959.9, 769.9), (1919, 1079));
         let (px, py) = small.frame_to_pointer(1000, 500);
         assert_eq!(small.pointer_to_frame(px, py), (1000, 500));
+    }
+
+    #[test]
+    fn a_filled_640_by_480_frame_is_as_large_as_fits() {
+        let f = Fit::with(SPEC, (1920, 1080), true);
+        assert_eq!((f.shown, f.offset), ((1440, 1080), (240, 0)));
+        assert_eq!(f.pointer_to_frame(1679.9, 1079.9), (639, 479));
+        let whole = Fit::with(SPEC, (1920, 1080), false);
+        assert_eq!((whole.shown, whole.offset), ((1280, 960), (320, 60)));
+        let exact = Fit::with(SPEC, (1280, 960), true);
+        assert_eq!((exact.shown, exact.offset), ((1280, 960), (0, 0)));
+        assert!(!f.is_whole() && whole.is_whole() && exact.is_whole());
+        assert!(!Fit::new((2100, 900), (2520, 1080)).is_whole());
+        assert!(Fit::new((1920, 1080), (3840, 2160)).is_whole());
     }
 
     #[test]

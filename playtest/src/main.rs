@@ -15,10 +15,11 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
+  --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
@@ -130,6 +131,7 @@ struct Args {
     game: String,
     size: Size,
     fullscreen: bool,
+    whole_steps: bool,
     keep_running: bool,
     headless: bool,
     realtime: bool,
@@ -145,6 +147,7 @@ fn args() -> Result<Args, String> {
         game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
         size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),
         fullscreen: false,
+        whole_steps: false,
         keep_running: false,
         headless: false,
         realtime: false,
@@ -159,6 +162,7 @@ fn args() -> Result<Args, String> {
             "--game" => a.game = v()?,
             "--size" => a.size = parse_size(&v()?)?,
             "--fullscreen" => a.fullscreen = true,
+            "--whole-steps" => a.whole_steps = true,
             "--keep-running" => a.keep_running = true,
             "--headless" => a.headless = true,
             "--realtime" => a.realtime = true,
@@ -254,6 +258,9 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
 
 /// Opens the window and gives the size the matches are shown at.
 fn open_window(a: &Args) -> Result<(u32, u32), String> {
+    // A window or screen that is not a whole multiple of 640 by 480 shows the menus filled to it, filtered, as a display
+    // stretches a full-screen 640x480 mode, and not at a smaller whole step with a border (btm#180).
+    host_window::keys::set_fill(!a.whole_steps);
     unsafe {
         host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
         host_display_mode_set(640, 480, 0, std::ptr::null());
