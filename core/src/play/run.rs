@@ -537,7 +537,8 @@ fn diag_ui(_scenario: &str, ui: &str) -> String {
     if !diag_on() {
         return ui.to_string();
     }
-    let vd = super::view::VIEW_DIAG.with(|d| d.borrow().clone());
+    let ep = super::view::ECON_PROBE.with(|d| d.borrow().clone());
+    let vd = if !ep.is_empty() { ep } else { super::view::VIEW_DIAG.with(|d| d.borrow().clone()) };
     let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
     let mut out = String::new();
     let mut lines = ui.lines();

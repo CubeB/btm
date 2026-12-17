@@ -171,7 +171,7 @@ pub(crate) fn e_allied(h: &Host, from: i32, to: i32) -> i32 {
 ///  cloakOn = flags 0x800; cloakBlocked = flags 0x1000 (near an enemy that decloaks it, los_radar step 4); moving = flags
 ///  0x10000 (`moved`); workTime, buildLeft, extraction as stored; cell and footprint the two `Point16`; hasScript = `script` != 0.
 /// The reading of `EconUnitInfo.moving`: 2, the unit's motion has a speed (equal to the stored dump of `edges-economy-targeting` at tick 200); 0 reads bit 16 of the flags and 5 the motion's last move tick (not equal).
-pub static MOVING_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub static MOVING_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
 thread_local! {
     /// Diagnostic: what `UnitInfo` said of the first five units at each 30th tick.
