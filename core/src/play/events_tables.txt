@@ -1,0 +1,189 @@
+kind 0 none 0 0
+kind 1 unit_speech 3 0
+kind 2 sound 2 0
+kind 3 nano_particles 10 0
+kind 4 reverse_nano_particles 10 0
+kind 5 teleport_particles 8 0
+kind 6 thrust_particles 9 0
+kind 7 wake_particles 8 0
+kind 8 bubbles 8 0
+kind 9 weapon_smoke 4 0
+kind 10 timed_sub_particles 4 0
+kind 11 screen_shake 3 0
+kind 12 cd_activity 3 0
+kind 13 forces_destroyed 1 0
+kind 14 score_flash 2 0
+kind 15 selection_orders_dirty 1 0
+kind 16 build_menu_update 1 0
+kind 17 deselect_if_ineligible 1 0
+kind 18 gui_changed_if_screen 1 0
+kind 19 focus_commander 1 0
+kind 20 pop_to_game_layout 1 0
+kind 21 player_took_lead 2 0
+kind 22 player_left 1 0
+kind 23 build_queue_sound 2 0
+kind 25 watch_prompt 1 0
+kind 26 watch_mode_notice 1 0
+kind 27 smoke 6 0
+kind 28 white_smoke 4 0
+kind 29 black_smoke 4 0
+kind 30 sound_at 5 0
+kind 31 sound_at_name 5 0
+kind 32 remove_unit_speech 1 0
+kind 33 message 2 0
+kind 34 radar_units 0 1
+kind 35 radar_mapped 0 1
+pair 1 1
+pair 1 3
+pair 1 4
+pair 1 5
+pair 1 7
+pair 1 8
+pair 1 9
+pair 1 10
+pair 1 13
+pair 1 21
+pair 1 22
+pair 1 27
+pair 1 28
+pair 1 29
+pair 1 32
+pair 1 33
+pair 2 2
+pair 2 13
+pair 2 22
+pair 2 23
+pair 2 30
+pair 2 31
+pair 3 3
+pair 3 4
+pair 3 5
+pair 3 7
+pair 3 8
+pair 3 9
+pair 3 10
+pair 3 13
+pair 3 22
+pair 3 27
+pair 3 28
+pair 3 29
+pair 4 4
+pair 4 5
+pair 4 7
+pair 4 8
+pair 4 9
+pair 4 10
+pair 4 13
+pair 4 22
+pair 4 27
+pair 4 28
+pair 4 29
+pair 5 5
+pair 5 7
+pair 5 8
+pair 5 9
+pair 5 10
+pair 5 13
+pair 5 22
+pair 5 27
+pair 5 28
+pair 5 29
+pair 6 6
+pair 6 8
+pair 7 7
+pair 7 8
+pair 7 9
+pair 7 10
+pair 7 13
+pair 7 22
+pair 7 27
+pair 7 28
+pair 7 29
+pair 8 8
+pair 8 9
+pair 8 10
+pair 8 13
+pair 8 22
+pair 8 27
+pair 8 28
+pair 8 29
+pair 9 9
+pair 9 10
+pair 9 13
+pair 9 22
+pair 9 27
+pair 9 28
+pair 9 29
+pair 10 10
+pair 10 13
+pair 10 22
+pair 10 27
+pair 10 28
+pair 10 29
+pair 11 11
+pair 13 13
+pair 13 21
+pair 13 22
+pair 13 23
+pair 13 27
+pair 13 28
+pair 13 29
+pair 13 30
+pair 13 31
+pair 13 33
+pair 15 15
+pair 15 17
+pair 15 19
+pair 16 16
+pair 16 17
+pair 16 19
+pair 16 20
+pair 16 25
+pair 16 26
+pair 17 17
+pair 17 19
+pair 17 34
+pair 18 18
+pair 18 19
+pair 18 20
+pair 18 25
+pair 18 26
+pair 19 19
+pair 19 20
+pair 19 25
+pair 19 26
+pair 19 34
+pair 20 20
+pair 20 25
+pair 20 26
+pair 21 21
+pair 21 22
+pair 21 33
+pair 22 22
+pair 22 23
+pair 22 27
+pair 22 28
+pair 22 29
+pair 22 30
+pair 22 31
+pair 22 33
+pair 23 23
+pair 23 30
+pair 23 31
+pair 25 25
+pair 25 26
+pair 26 26
+pair 27 27
+pair 27 28
+pair 27 29
+pair 28 28
+pair 28 29
+pair 29 29
+pair 30 30
+pair 30 31
+pair 31 31
+pair 32 32
+pair 33 33
+pair 34 34
+pair 34 35
+pair 35 35

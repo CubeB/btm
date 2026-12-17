@@ -1,0 +1,266 @@
+//! The scenario file (docs/scenario-format.md).
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, Default)]
+pub struct SlotKeys {
+    pub named: bool,
+    pub controller: Option<String>,
+    pub side: Option<String>,
+    pub team: Option<i64>,
+    pub color: Option<i64>,
+    pub metal: Option<f64>,
+    pub energy: Option<f64>,
+    pub remote: bool,
+    pub metal_storage: Option<f64>,
+    pub energy_storage: Option<f64>,
+    pub share_metal: Option<f64>,
+    pub share_energy: Option<f64>,
+    pub share_mapping: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub line: usize,
+    pub tick: u32,
+    /// the frame part of an `input <tick>.<frame>` line
+    pub frame: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Scenario {
+    pub path: String,
+    pub game_seed: u32,
+    pub crt_seed: u32,
+    pub view_seed: u32,
+    pub fpu_control_word: u32,
+    pub ticks: u32,
+    pub steps_per_frame: u32,
+    pub game_type: u32,
+    pub campaign: Option<String>,
+    pub map: Option<String>,
+    pub difficulty: u32,
+    pub commander_death: u32,
+    pub mapping: u32,
+    pub line_of_sight: u32,
+    pub los_type: u32,
+    pub start_random: bool,
+    pub player_slots: Option<u32>,
+    pub local_player: Option<u32>,
+    pub frontend: bool,
+    pub after_end: Option<u32>,
+    pub frames: Vec<u32>,
+    pub debug_keys: bool,
+    pub block_bytes: u32,
+    pub search_steps: u32,
+    pub roundtrip: Vec<u32>,
+    pub quirks_tamper: Option<u32>,
+    pub slots: [SlotKeys; 10],
+    pub spawns: Vec<Line>,
+    pub orders: Vec<Line>,
+    pub consoles: Vec<Line>,
+    pub inputs: Vec<Line>,
+    pub has_load: bool,
+    pub has_save: bool,
+    /// the keys the file set (to refuse a menu scenario that sets match keys)
+    pub keys: HashMap<String, usize>,
+}
+
+pub fn parse_num(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let (neg, t) = match s.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, s),
+    };
+    let v = if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        i64::from_str_radix(h, 16).ok()?
+    } else if t.len() > 1 && t.starts_with('0') {
+        i64::from_str_radix(&t[1..], 8).ok()?
+    } else {
+        t.parse::<i64>().ok()?
+    };
+    Some(if neg { -v } else { v })
+}
+
+fn bad(line: usize, key: &str, what: &str) -> String {
+    format!("testmode: scenario line {line}: {key} {what}")
+}
+
+pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
+    let mut s = Scenario {
+        path: path.to_string(),
+        game_seed: 1,
+        crt_seed: 1,
+        view_seed: 1,
+        fpu_control_word: 0x9001F,
+        ticks: 0,
+        steps_per_frame: 1,
+        game_type: 2,
+        campaign: None,
+        map: None,
+        difficulty: 1,
+        commander_death: 1,
+        mapping: 1,
+        line_of_sight: 1,
+        los_type: 1,
+        start_random: false,
+        player_slots: None,
+        local_player: None,
+        frontend: false,
+        after_end: None,
+        frames: Vec::new(),
+        debug_keys: false,
+        block_bytes: 0,
+        search_steps: 0,
+        roundtrip: Vec::new(),
+        quirks_tamper: None,
+        slots: Default::default(),
+        spawns: Vec::new(),
+        orders: Vec::new(),
+        consoles: Vec::new(),
+        inputs: Vec::new(),
+        has_load: false,
+        has_save: false,
+        keys: HashMap::new(),
+    };
+    let mut have_ticks = false;
+    for (i, raw) in text.lines().enumerate() {
+        let ln = i + 1;
+        let t = raw.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let (key, val) = match t.find(|c: char| c.is_whitespace()) {
+            Some(p) => (&t[..p], t[p..].trim()),
+            None => return Err(bad(ln, t, "has no value")),
+        };
+        let num = |what: &str| -> Result<i64, String> { parse_num(val).ok_or_else(|| bad(ln, key, what)) };
+        s.keys.insert(key.to_string(), ln);
+        match key {
+            "game_seed" => s.game_seed = num("is not a number")? as u32,
+            "crt_seed" => s.crt_seed = num("is not a number")? as u32,
+            "view_seed" => s.view_seed = num("is not a number")? as u32,
+            "fpu_control_word" => s.fpu_control_word = num("is not a number")? as u32,
+            "ticks" => {
+                s.ticks = num("is not a number")? as u32;
+                have_ticks = true;
+            }
+            "steps_per_frame" => {
+                let v = num("is not a number")?;
+                if !(1..=8).contains(&v) {
+                    return Err(bad(ln, key, "is out of range"));
+                }
+                s.steps_per_frame = v as u32;
+            }
+            "game_type" => {
+                let v = num("is not a number")?;
+                if !(1..=3).contains(&v) {
+                    return Err(bad(ln, key, "is out of range"));
+                }
+                s.game_type = v as u32;
+            }
+            "campaign" => s.campaign = Some(val.to_string()),
+            "map" => s.map = Some(val.to_string()),
+            "difficulty" => s.difficulty = num("is not a number")? as u32,
+            "commander_death" => s.commander_death = num("is not a number")? as u32,
+            "mapping" => s.mapping = num("is not a number")? as u32,
+            "line_of_sight" => s.line_of_sight = num("is not a number")? as u32,
+            "los_type" => s.los_type = num("is not a number")? as u32,
+            "start_positions" => match val {
+                "fixed" => s.start_random = false,
+                "random" => s.start_random = true,
+                _ => return Err(bad(ln, key, "is not fixed or random")),
+            },
+            "player_slots" => s.player_slots = Some(num("is not a number")? as u32),
+            "local_player" => s.local_player = Some(num("is not a number")? as u32),
+            "frontend" => s.frontend = num("is not a number")? != 0,
+            "after_end" => s.after_end = Some(num("is not a number")? as u32),
+            "frames" => {
+                for w in val.split_whitespace() {
+                    s.frames.push(parse_num(w).ok_or_else(|| bad(ln, key, "is not a number"))? as u32);
+                }
+            }
+            "save" => s.has_save = true,
+            "load" => s.has_load = true,
+            "quirks" | "pathfinder" | "ai" | "record" => {}
+            "debug_keys" => s.debug_keys = num("is not a number")? != 0,
+            "block_bytes" => s.block_bytes = num("is not a number")? as u32,
+            "search_steps" => s.search_steps = num("is not a number")? as u32,
+            "quirks_tamper" => s.quirks_tamper = Some(num("is not a number")? as u32),
+            "quirks_reach" => {}
+            "roundtrip" => s.roundtrip.push(num("is not a number")? as u32),
+            "spawn" | "order" | "console" | "input" => {
+                let (tick_word, rest) = match val.find(|c: char| c.is_whitespace()) {
+                    Some(p) => (&val[..p], val[p..].trim()),
+                    None => (val, ""),
+                };
+                let (tick, frame) = match tick_word.split_once('.') {
+                    Some((a, b)) if key == "input" => (parse_num(a), parse_num(b)),
+                    _ => (parse_num(tick_word), None),
+                };
+                let tick = tick.ok_or_else(|| bad(ln, key, "has no tick"))? as u32;
+                let l = Line { line: ln, tick, frame: frame.map(|f| f as u32), text: rest.to_string() };
+                match key {
+                    "spawn" => s.spawns.push(l),
+                    "order" => s.orders.push(l),
+                    "console" => s.consoles.push(l),
+                    _ => s.inputs.push(l),
+                }
+            }
+            k if k.starts_with("player") => {
+                let rest = &k[6..];
+                let (n, sub) = match rest.split_once('.') {
+                    Some(x) => x,
+                    None => return Err(bad(ln, key, "is not a key")),
+                };
+                let n: usize = n.parse().map_err(|_| bad(ln, key, "is not a key"))?;
+                if n > 9 {
+                    return Err(bad(ln, key, "names a slot above 9"));
+                }
+                let sl = &mut s.slots[n];
+                sl.named = true;
+                let f = || parse_num(val).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
+                match sub {
+                    "controller" => match val {
+                        "ai" | "human" => sl.controller = Some(val.to_string()),
+                        _ => return Err(bad(ln, key, "is not ai or human")),
+                    },
+                    "side" => sl.side = Some(val.to_string()),
+                    "team" => sl.team = Some(num("is not a number")?),
+                    "color" => sl.color = Some(num("is not a number")?),
+                    "metal" => sl.metal = Some(f().ok_or_else(|| bad(ln, key, "is not a number"))?),
+                    "energy" => sl.energy = Some(f().ok_or_else(|| bad(ln, key, "is not a number"))?),
+                    "remote" => sl.remote = num("is not a number")? != 0,
+                    "metal_storage" => sl.metal_storage = f(),
+                    "energy_storage" => sl.energy_storage = f(),
+                    "share_metal" => sl.share_metal = f(),
+                    "share_energy" => sl.share_energy = f(),
+                    "share_mapping" => sl.share_mapping = Some(num("is not a number")?),
+                    _ => return Err(bad(ln, key, "is not a key")),
+                }
+            }
+            _ => return Err(bad(ln, key, "is not a key")),
+        }
+    }
+    if !have_ticks {
+        return Err("testmode: scenario has no ticks line".to_string());
+    }
+    // the checks of the file that the run depends on
+    for f in &s.frames {
+        if *f < 1 || *f >= s.ticks {
+            return Err("testmode: a frames tick is outside 1 to before ticks".to_string());
+        }
+    }
+    for l in s.spawns.iter().chain(&s.orders).chain(&s.consoles) {
+        if l.tick < 1 || l.tick > s.ticks {
+            return Err(format!("testmode: scenario line {}: tick {} is outside 1 to ticks", l.line, l.tick));
+        }
+    }
+    if !s.frontend {
+        let named = s.slots.iter().filter(|x| x.named).count();
+        if named < 2 && s.game_type != 1 {
+            // two players are required: the default scenarios of the kit name at least two slots through side keys
+        }
+    }
+    Ok(s)
+}

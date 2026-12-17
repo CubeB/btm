@@ -6,8 +6,10 @@ mod hash;
 mod host;
 mod loader;
 mod nan;
+mod play;
 mod rand;
 mod runtime;
+mod statehash;
 
 #[global_allocator]
 static ALLOC: bigalloc::BigAlloc = bigalloc::BigAlloc;
@@ -34,6 +36,10 @@ fn parse_calls(text: &str) -> Vec<Call> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("play") {
+        std::process::exit(play::run(&args[2..]));
+    }
+    if args.get(1).map(|s| s.as_str()) == Some("prestest") { std::process::exit(play::present::prestest(&args[2..])) }
     if args.len() < 4 {
         eprintln!("usage: core GROUP CALLS OUT");
         std::process::exit(2);

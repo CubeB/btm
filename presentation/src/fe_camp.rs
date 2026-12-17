@@ -1679,6 +1679,8 @@ unsafe fn start_campaign() {
     strcopy(&mut s.cmap, crate::fe_skirm::settings_map());
     wi32(rec + 8, s.cmap.as_ptr() as i32);
     wi32(rec + 12, fe().difficulty);
+    // `map` does not name the mission: `losType`, which a campaign's record leaves unread, tells a live host its number, from 1
+    wi32(rec + 28, s.mission.max(0) + 1);
     // the viewer's side of the load's frames is the session side (4.A.6.2), the files of the match the mission's (4.B.9)
     let gg = g();
     gg.side = fe().side & 1;

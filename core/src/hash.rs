@@ -699,7 +699,11 @@ impl<'a> Walker<'a> {
         self.hash.end();
         self.hash.h8(17);
         let s = self.s;
-        self.flat_list(&s.g_pathfinder, "pathfinder.")?;
+        if let Some(f) = s.g_pathfinder.first() {
+            if self.peek_is(&["pathfinder.", &f.name]) {
+                self.flat_list(&s.g_pathfinder, "pathfinder.")?;
+            }
+        }
         self.hash.end();
         Ok(())
     }
@@ -1090,6 +1094,24 @@ fn parse_line(line: &[u8]) -> Option<(u64, usize, &[u8], &[u8])> {
     Some((tick, phase, path, value))
 }
 
+/// An order effect of a class above 5, or a mission condition of class 0, fails the dump.
+fn bad_class(path: &[u8], value: &[u8]) -> bool {
+    let p = match std::str::from_utf8(path) {
+        Ok(p) => p,
+        Err(_) => return false,
+    };
+    let fx = p.starts_with("orderFx[") && p.ends_with("].class");
+    let cond = (p.starts_with("playersState.conditions.victory[") || p.starts_with("playersState.conditions.defeat[")) && p.ends_with("].class");
+    if !fx && !cond {
+        return false;
+    }
+    let v = match hexval(value) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    (fx && v > 5) || (cond && v == 0)
+}
+
 fn block_rows(
     schema: &Schema,
     key: (u64, usize),
@@ -1154,6 +1176,9 @@ fn compute(path: &str, schema: &Schema) -> R<Vec<(u64, &'static str, u64)>> {
             continue;
         }
         let (tick, phase, path, value) = parse_line(&line).ok_or(())?;
+        if bad_class(path, value) {
+            return Err(());
+        }
         let k = (tick, phase);
         if key != Some(k) {
             if let Some(prev) = key {
@@ -1172,15 +1197,12 @@ fn compute(path: &str, schema: &Schema) -> R<Vec<(u64, &'static str, u64)>> {
     if let Some(prev) = key {
         block_rows(schema, prev, &buf, &spans, &mut rows)?;
     }
-    // rows by tick, then in the row order of the format; a block that comes back replaces its earlier rows
+    // rows by tick, then in the row order of the format; a block that comes back gives its rows again
     let order = |p: &str| -> usize {
         if p == "world" { 8 } else if p == "tick" { 9 } else { PHASES.iter().position(|x| *x == p).unwrap_or(0) }
     };
-    let mut keyed: std::collections::BTreeMap<(u64, usize), (u64, &'static str, u64)> = std::collections::BTreeMap::new();
-    for r in rows {
-        keyed.insert((r.0, order(r.1)), r);
-    }
-    Ok(keyed.into_values().collect())
+    rows.sort_by_key(|r| (r.0, order(r.1)));
+    Ok(rows)
 }
 
 fn rows_call(call: &Call) -> String {
@@ -1195,7 +1217,7 @@ fn rows_call(call: &Call) -> String {
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
         Ok(Ok(s)) => s,
-        _ => format!("{}\t[]", call.name),
+        _ => format!("{}\t{{\"error\":\"dump\"}}", call.name),
     }
 }
 

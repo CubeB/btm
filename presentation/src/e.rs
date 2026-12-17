@@ -642,9 +642,39 @@ pub unsafe fn ms_step(mx: i32, my: i32, held: i32) {
 pub unsafe fn set_box_active(b: bool) {
     st().box_active = b as i32;
 }
-/// The frame's start: the map's size in cells.
+/// The frame's start: the map's size in cells, then the edge and arrow scrolling.
 pub unsafe fn frame_start() {
     map_cells();
+    if g().view != 0 && g().tables != 0 {
+        edge_scroll();
+    }
+}
+
+/// Edge and arrow scrolling (4.E.6).
+#[inline(never)]
+unsafe fn edge_scroll() {
+    let d = crate::dlg::d().scroll_speed.saturating_mul(crate::frame::frame_time()).min(128);
+    if d <= 0 {
+        return;
+    }
+    let keys = crate::ui::scroll_arrows();
+    let (px, py) = cursor_pos();
+    let (mut x, mut y) = (SCROLL[0], SCROLL[1]);
+    if keys & 1 != 0 || px == 0 {
+        x -= d;
+    } else if keys & 4 != 0 || px == 639 {
+        x += d;
+    }
+    if keys & 2 != 0 || py == 0 {
+        y -= d;
+    } else if keys & 8 != 0 || py == 479 {
+        y += d;
+    }
+    let (x, y) = clamp(x, y);
+    if x != SCROLL[0] || y != SCROLL[1] {
+        place(x, y);
+        stop_follow();
+    }
 }
 
 /// 4.E.8: the ground under the pointer.

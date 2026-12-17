@@ -25,6 +25,8 @@ pub struct U {
     pub ctrl: i32,
     pub alt: i32,
     pub space: i32,
+    /// The held arrows: bit 0 left, 1 up, 2 right, 3 down.
+    pub arrows: i32,
     pub mbtn: i32,
     // the frame's raw events with the held state at each
     pub ev_n: i32,
@@ -210,6 +212,13 @@ pub unsafe fn text_focus() -> bool {
     match gui::top() {
         Some(l) => ww.focus > 0 && ww.focus < l.ngad && gui::gad(l, ww.focus as usize).kind == gui::K_INPUT,
         None => false,
+    }
+}
+/// The arrows that scroll the map: none while a talk dialog is open.
+pub unsafe fn scroll_arrows() -> i32 {
+    match gui::top() {
+        Some(l) if l.owner == gui::LK_TALK => 0,
+        _ => u().arrows,
     }
 }
 pub unsafe fn alt_held() -> bool {
@@ -450,6 +459,10 @@ unsafe fn intake() {
                     17 => s.ctrl = down as i32,
                     18 => s.alt = down as i32,
                     32 => s.space = down as i32,
+                    37..=40 => {
+                        let bit = 1 << (a - 37);
+                        s.arrows = if down { s.arrows | bit } else { s.arrows & !bit };
+                    }
                     _ => {}
                 }
             }

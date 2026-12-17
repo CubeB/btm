@@ -45,6 +45,7 @@ pub struct Manifest {
     pub block_base: Option<u64>,
     pub block_size: u64,
     pub scratch: Option<(u64, u64)>,
+    pub regions: Vec<u64>,
     pub modules: Vec<Entry>,
 }
 
@@ -91,6 +92,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
     // the block
     let mut block_base = None;
     let mut block_size = 0u64;
+    let mut block_ceiling = 0u64;
     if let Some(bb) = obj.get("block_base") {
         let bb = nonneg(bb).ok_or_else(m)?;
         block_size = obj.get("block_size").and_then(nonneg).ok_or_else(m)?;
@@ -105,6 +107,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
             return Result::Err(Err::new("layout"));
         }
         block_base = Some(bb);
+        block_ceiling = bb + block_max;
     }
     // the scratch area
     let mut scratch = None;
@@ -124,6 +127,35 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
             }
         }
         scratch = Some((base, size));
+    }
+    // the load data, view and presentation memory regions
+    let scratch_end = scratch.map(|(b, s)| b + s).unwrap_or(0);
+    let mut floor = block_ceiling.max(scratch_end);
+    let mut regions: Vec<u64> = Vec::new();
+    let mut below_end: Option<u64> = block_base.map(|_| block_ceiling);
+    for key in ["load_data", "view", "presentation_memory"] {
+        if let Some(v) = obj.get(key) {
+            let a = v.as_array().ok_or_else(m)?;
+            if a.len() != 2 {
+                return Result::Err(m());
+            }
+            let base = nonneg(&a[0]).ok_or_else(m)?;
+            let size = nonneg(&a[1]).ok_or_else(m)?;
+            if size == 0 {
+                return Result::Err(m());
+            }
+            if base + size > mem_bytes || base < floor {
+                return Result::Err(Err::new("layout"));
+            }
+            if key == "presentation_memory" {
+                if base + size != mem_bytes || below_end.map_or(false, |e| base != e) {
+                    return Result::Err(Err::new("layout"));
+                }
+            }
+            floor = base + size;
+            below_end = Some(floor);
+            regions.push(base);
+        }
     }
     // the modules
     let list = match obj.get("modules").and_then(|v| v.as_array()) {
@@ -156,6 +188,16 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
         if let Some(v) = eo.get("size_budget") {
             nonneg(v).ok_or_else(|| Err::new("manifest"))?;
         }
+        if let Some(v) = eo.get("blocked") {
+            let ok = match v {
+                Value::String(s) => !s.is_empty(),
+                Value::Bool(b) => *b,
+                _ => false,
+            };
+            if !ok {
+                return Result::Err(Err::new("manifest"));
+            }
+        }
         let exports = match eo.get("exports") {
             None => Vec::new(),
             Some(v) => names(v).ok_or_else(|| named("module_entry"))?,
@@ -185,6 +227,11 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
                 return Result::Err(Err::named("window_reaches", &a.name));
             }
         }
+        for r in &regions {
+            if end > *r {
+                return Result::Err(Err::named("window_reaches", &a.name));
+            }
+        }
         for b in &modules[i + 1..] {
             let ov = |x: u64, y: u64, w: u64| x < y + w && y < x + w;
             if ov(a.data_base, b.data_base, window) || ov(a.table_base, b.table_base, table_slots) {
@@ -201,6 +248,7 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
         block_base,
         block_size,
         scratch,
+        regions,
         modules,
     })
 }
@@ -323,9 +371,15 @@ impl<T: 'static> Loader<T> {
             let f = adapted_import(&mut self.store, ad.clone(), old, cur, target);
             linker.define(iface, imp, f).map_err(|_| Err::named("instantiate", name))?;
         }
-        wasmparser::Validator::new().validate_all(wasm).map_err(|_| Err::named("compile", name))?;
-        let canon = crate::nan::canonicalize(wasm).ok_or_else(|| Err::named("compile", name))?;
-        let module = Module::new(&self.engine, &canon[..]).map_err(|_| Err::named("compile", name))?;
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|_| Err::named("compile", name))?;
+        let sigs = export_sigs(wasm);
+        let type_fault = export_type_fault(manifest, entry, &sigs);
+        let compiled = crate::nan::canonicalize(wasm).and_then(|canon| Module::new(&self.engine, &canon[..]).ok());
+        let module = match compiled {
+            Some(m) => m,
+            None if type_fault => return Result::Err(Err::named("export", name)),
+            None => return Result::Err(Err::named("compile", name)),
+        };
         let instance = linker
             .instantiate_and_start(&mut self.store, &module)
             .map_err(|e| {
@@ -334,30 +388,15 @@ impl<T: 'static> Loader<T> {
                 }
                 Err::named("instantiate", name)
             })?;
+        if type_fault {
+            return Result::Err(Err::named("export", name));
+        }
         // the slots fill the free entries of the module's range
         let mut funcs = Vec::new();
         for ex in &exports {
             match instance.get_export(&self.store, ex) {
                 Some(Extern::Func(f)) => funcs.push(f),
                 _ => return Result::Err(Err::named("export", name)),
-            }
-        }
-        if budget.is_some() {
-            for f in ["__fuel_set", "__fuel_get"] {
-                let ok = match instance.get_export(&self.store, f) {
-                    Some(Extern::Func(h)) => {
-                        let t = h.ty(&self.store);
-                        if f == "__fuel_set" {
-                            t.params() == [ValType::I64] && t.results().is_empty()
-                        } else {
-                            t.params().is_empty() && t.results() == [ValType::I64]
-                        }
-                    }
-                    _ => false,
-                };
-                if !ok {
-                    return Result::Err(Err::named("export", name));
-                }
             }
         }
         let mut data_words = Vec::new();
@@ -496,6 +535,104 @@ impl<T: 'static> Loader<T> {
             Err(e) => Result::Err(self.trap_error(name, &e)),
         }
     }
+}
+
+type WSig = (Vec<wasmparser::ValType>, Vec<wasmparser::ValType>);
+
+/// The types of the function exports of a module, by name.
+fn export_sigs(wasm: &[u8]) -> HashMap<String, WSig> {
+    use wasmparser::{ExternalKind, Parser, Payload, TypeRef};
+    let mut types: Vec<Option<WSig>> = Vec::new();
+    let mut funcs: Vec<u32> = Vec::new();
+    let mut out = HashMap::new();
+    for p in Parser::new(0).parse_all(wasm) {
+        let p = match p {
+            Ok(p) => p,
+            Err(_) => break,
+        };
+        match p {
+            Payload::TypeSection(r) => {
+                for g in r.into_iter().flatten() {
+                    for st in g.types() {
+                        types.push(match &st.composite_type.inner {
+                            wasmparser::CompositeInnerType::Func(f) => Some((f.params().to_vec(), f.results().to_vec())),
+                            _ => None,
+                        });
+                    }
+                }
+            }
+            Payload::ImportSection(r) => {
+                for i in r.into_iter().flatten() {
+                    if let TypeRef::Func(t) = i.ty {
+                        funcs.push(t);
+                    }
+                }
+            }
+            Payload::FunctionSection(r) => funcs.extend(r.into_iter().flatten()),
+            Payload::ExportSection(r) => {
+                for e in r.into_iter().flatten() {
+                    if e.kind == ExternalKind::Func {
+                        if let Some(Some(sig)) = funcs.get(e.index as usize).and_then(|t| types.get(*t as usize)) {
+                            out.insert(e.name.to_string(), sig.clone());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn kind_type(k: &str) -> Option<Option<wasmparser::ValType>> {
+    use wasmparser::ValType as V;
+    match k {
+        "int" | "linear" | "block" | "scratch" | "handle" => Some(Some(V::I32)),
+        "f32" => Some(Some(V::F32)),
+        "f64" => Some(Some(V::F64)),
+        "void" => Some(None),
+        _ => None,
+    }
+}
+
+/// Whether a function export of the module has a type other than the entry's (section 5.2).
+fn export_type_fault(manifest: &Manifest, entry: &Entry, sigs: &HashMap<String, WSig>) -> bool {
+    use wasmparser::ValType as V;
+    if let Some(s) = sigs.get("__fuel_set") {
+        if s.0 != [V::I64] || !s.1.is_empty() {
+            return true;
+        }
+    }
+    if let Some(s) = sigs.get("__fuel_get") {
+        if !s.0.is_empty() || s.1 != [V::I64] {
+            return true;
+        }
+    }
+    let iface = entry.raw.get("interface").and_then(|v| v.as_str());
+    for ex in &entry.exports {
+        let Some(have) = sigs.get(ex) else { continue };
+        let want = entry
+            .raw
+            .get("slots")
+            .and_then(|s| s.get(ex))
+            .or_else(|| iface.and_then(|i| manifest.raw.get("signatures")?.get(i)?.get(ex)));
+        let Some(want) = want.and_then(parse_sig) else { continue };
+        let mut params = Vec::new();
+        for k in &want.0 {
+            match kind_type(k) {
+                Some(Some(t)) => params.push(t),
+                _ => return true,
+            }
+        }
+        let results: Vec<V> = match kind_type(&want.1) {
+            Some(r) => r.into_iter().collect(),
+            None => return true,
+        };
+        if have.0 != params || have.1 != results {
+            return true;
+        }
+    }
+    false
 }
 
 /// How an adapter builds a callee argument or the caller's result.

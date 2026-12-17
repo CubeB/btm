@@ -6,7 +6,7 @@ use crate::rand::Rng;
 use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
-const MANIFEST: &str = include_str!("game_manifest.json");
+const MANIFEST: &str = include_str!("play/manifest.json");
 const MODULE: &str = "wind_meteors";
 const GAME_OFF: u64 = 0x1000;
 const SIM_OFF: u64 = 0x50000;
@@ -124,6 +124,14 @@ pub struct State {
     /// from the manifest: the block's size, the scratch base, the kinds the entry publishes and their payload sizes
     block_size: u64,
     publishes: HashMap<i32, i32>,
+    /// the load region (docs/module-abi.md, 18.4): base, end, the bump pointer, the mark a new match's load returns to, the load depth
+    load_base: u64,
+    load_end: u64,
+    load_top: u64,
+    load_mark: u64,
+    load_depth: u32,
+    /// the import lines the replay adds for imports the recording has no line for (the answer is 0)
+    extra: Vec<String>,
 }
 
 struct SimSvc {
@@ -496,6 +504,29 @@ fn check_ptrs(c: &mut Caller<'_, State>, name: &str, ptrs: &[(usize, i32)]) -> R
     Ok(())
 }
 
+/// The length of the string at `ptr` (a pointer already known to lie inside the memory), or the refusal of section 13:
+/// no 0 before the memory's end, or more than 65536 bytes before it.
+fn check_str(c: &mut Caller<'_, State>, name: &str, ptr: i32) -> Result<usize, wasmi::Error> {
+    let m = c.data().mem.map(|m| m.data(&*c)).unwrap_or(&[]);
+    let a = ptr as u32 as usize;
+    let tail = m.get(a..).unwrap_or(&[]);
+    let text = match tail.iter().position(|b| *b == 0) {
+        None => "a string runs past the module memory",
+        Some(n) if n > 65536 => "a string is longer than 65536 bytes",
+        Some(n) => return Ok(n),
+    };
+    Result::Err(refuse(c.data_mut(), "import", format!("import {}: {}", name, text)))
+}
+
+/// A GAF cursor (12 bytes) that starts inside the memory but runs past its end is refused.
+fn check_cursor(c: &mut Caller<'_, State>, name: &str, cur: i32) -> Result<(), wasmi::Error> {
+    let len = c.data().mem.map(|m| m.data(&*c).len()).unwrap_or(0);
+    if cur != 0 && cur as u32 as usize + 12 > len {
+        return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the cursor runs past the module memory", name)));
+    }
+    Ok(())
+}
+
 /// The refusal of a handle argument: null, or above the number issued in this outermost call.
 fn check_handle(c: &mut Caller<'_, State>, name: &str, h: i32) -> Result<(), wasmi::Error> {
     let st = c.data_mut();
@@ -600,6 +631,7 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "FatalError", |mut c: Caller<'_, State>, msg: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "FatalError", &[(0, msg)])?;
+        check_str(&mut c, "FatalError", msg)?;
         let mem = c.data().mem.unwrap();
         let m = mem.data(&c);
         let text = String::from_utf8_lossy(&read_cstr(m, msg as u32 as usize)).into_owned();
@@ -607,6 +639,11 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "BuildDataPath", |mut c: Caller<'_, State>, buf: i32, d: i32, n: i32, x: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "BuildDataPath", &[(0, buf), (1, d), (2, n), (3, x)])?;
+        let need = check_str(&mut c, "BuildDataPath", d)? + check_str(&mut c, "BuildDataPath", n)? + check_str(&mut c, "BuildDataPath", x)? + 68;
+        let mlen = c.data().mem.map(|m| m.data(&c).len()).unwrap_or(0);
+        if buf as u32 as usize + need > mlen {
+            return Result::Err(refuse(c.data_mut(), "import", "import BuildDataPath: the path runs past the module memory".to_string()));
+        }
         let e = next_entry(&mut c, "services.BuildDataPath");
         let mem = c.data().mem.unwrap();
         let m = mem.data_mut(&mut c);
@@ -637,6 +674,7 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "TdfFile_LoadFile", |mut c: Caller<'_, State>, file: i32, p: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_LoadFile", &[(0, file), (1, p)])?;
+        check_str(&mut c, "TdfFile_LoadFile", p)?;
         let e = next_entry(&mut c, "services.TdfFile_LoadFile");
         if let Some(en) = &e {
             apply_outs(&mut c, en, &[file as u32], None)?;
@@ -645,6 +683,7 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "TdfFile_SelectRecord", |mut c: Caller<'_, State>, file: i32, n: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_SelectRecord", &[(0, file), (1, n)])?;
+        check_str(&mut c, "TdfFile_SelectRecord", n)?;
         let e = next_entry(&mut c, "services.TdfFile_SelectRecord");
         if let Some(en) = &e {
             apply_outs(&mut c, en, &[file as u32], None)?;
@@ -654,12 +693,14 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     linker.func_wrap("services", "TdfRecord_GetFieldInt", |mut c: Caller<'_, State>, r: i32, k: i32, _d: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfRecord_GetFieldInt", &[(1, k)])?;
         check_handle(&mut c, "TdfRecord_GetFieldInt", r)?;
+        check_str(&mut c, "TdfRecord_GetFieldInt", k)?;
         let e = next_entry(&mut c, "services.TdfRecord_GetFieldInt");
         Ok(result_i32(&e, 0))
     })?;
     linker.func_wrap("services", "TdfRecord_GetFieldDouble", |mut c: Caller<'_, State>, r: i32, k: i32, _d: f64| -> Result<f64, wasmi::Error> {
         check_ptrs(&mut c, "TdfRecord_GetFieldDouble", &[(1, k)])?;
         check_handle(&mut c, "TdfRecord_GetFieldDouble", r)?;
+        check_str(&mut c, "TdfRecord_GetFieldDouble", k)?;
         let e = next_entry(&mut c, "services.TdfRecord_GetFieldDouble");
         Ok(match e.and_then(|e| e.result) {
             Some(r) => f64::from_bits(parse_f64(&r)),
@@ -673,12 +714,17 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
             let name = "TdfRecord_GetFieldString";
             check_ptrs(&mut c, name, &[(1, dst), (2, k), (4, d)])?;
             check_handle(&mut c, name, r)?;
+            check_str(&mut c, name, k)?;
             if size < 1 {
                 return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the buffer size is below 1", name)));
             }
             let mlen = c.data().mem.map(|m| m.data(&c).len()).unwrap_or(0);
             if dst as u32 as usize + size as usize > mlen {
                 return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the buffer runs past the module memory", name)));
+            }
+            let dlen = check_str(&mut c, name, d)?;
+            if dst as u32 as usize + dlen + 1 > mlen {
+                return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the default runs past the module memory", name)));
             }
             let e = next_entry(&mut c, "services.TdfRecord_GetFieldString");
             if let Some(en) = &e {
@@ -690,18 +736,21 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     linker.func_wrap("services", "HapiBank_OpenAccount", |mut c: Caller<'_, State>, b: i32, n: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "HapiBank_OpenAccount", &[(1, n)])?;
         check_handle(&mut c, "HapiBank_OpenAccount", b)?;
+        check_str(&mut c, "HapiBank_OpenAccount", n)?;
         let e = next_entry(&mut c, "services.HapiBank_OpenAccount");
         Ok(result_i32(&e, 0))
     })?;
     linker.func_wrap("services", "HapiBank_SetIntegerItem", |mut c: Caller<'_, State>, b: i32, n: i32, _v: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "HapiBank_SetIntegerItem", &[(1, n)])?;
         check_handle(&mut c, "HapiBank_SetIntegerItem", b)?;
+        check_str(&mut c, "HapiBank_SetIntegerItem", n)?;
         let e = next_entry(&mut c, "services.HapiBank_SetIntegerItem");
         Ok(result_i32(&e, 0))
     })?;
     linker.func_wrap("services", "HapiBank_GetIntegerItem", |mut c: Caller<'_, State>, b: i32, n: i32, _d: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "HapiBank_GetIntegerItem", &[(1, n)])?;
         check_handle(&mut c, "HapiBank_GetIntegerItem", b)?;
+        check_str(&mut c, "HapiBank_GetIntegerItem", n)?;
         let e = next_entry(&mut c, "services.HapiBank_GetIntegerItem");
         Ok(result_i32(&e, 0))
     })?;
@@ -757,6 +806,201 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     Ok(())
 }
 
+/// The load region: the class word table first, then the bump pointer (docs/module-abi.md, 7.1, 18.4).
+fn init_load_region(l: &mut Loader<State>) -> Result<(), Err> {
+    let mem = l.memory.unwrap();
+    let v: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|_| Err::new("manifest"))?;
+    let ld = v["load_data"].as_array().ok_or_else(|| Err::new("manifest"))?;
+    let (base, size) = (ld[0].as_u64().unwrap_or(0), ld[1].as_u64().unwrap_or(0));
+    let words: serde_json::Value = serde_json::from_str(include_str!("play/class_words.json")).map_err(|_| Err::new("manifest"))?;
+    let mut n = 0u64;
+    for e in words["class_words"].as_array().cloned().unwrap_or_default() {
+        let idx = e["index"].as_u64().unwrap_or(0);
+        n = n.max(idx + 1);
+        if e.get("removed").is_none() {
+            let a = (base + 4 * idx) as usize;
+            let w = class_word(idx);
+            mem.data_mut(&mut l.store)[a..a + 4].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+    let st = l.store.data_mut();
+    st.load_base = base;
+    st.load_end = base + size;
+    st.load_top = (base + 4 * n + 7) & !7;
+    st.load_mark = st.load_top;
+    // the streams the host starts with, when the recording's `r` lines give no state
+    st.rng.main = 1;
+    st.rng.load = 1;
+    Ok(())
+}
+
+/// The word of entry `idx` of the class word table: opaque, distinct, nonzero.
+fn class_word(idx: u64) -> u32 {
+    (0x0050_0000 + 0x40 * (idx + 1)) as u32
+}
+
+/// The sizes of the records the class word fixtures place (layout.json); other classes get 64 bytes.
+fn class_size(class: &str) -> u64 {
+    match class {
+        "MissionConditions" => 140,
+        "Unit" => 280,
+        "UnitMotion" => 48,
+        "LiteGoal" => 40,
+        c if c.starts_with("Victory") || c.starts_with("Defeat") => 24,
+        _ => 64,
+    }
+}
+
+/// A replay of a hand-made recording against a fixture of another entry: the class word fixtures (core-gate.md, host).
+fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec<String>>, Err> {
+    let mut l = Loader::new(State::default());
+    l.set_manifest(MANIFEST.as_bytes())?;
+    let (bb, bsize, scratch) = {
+        let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
+        (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size, m.scratch.map(|s| s.0 as u64).unwrap_or(0))
+    };
+    {
+        let st = l.store.data_mut();
+        st.block_base = bb;
+        st.block_size = bsize;
+        st.sim.top = bb + ALLOC_OFF;
+    }
+    l.create_memory()?;
+    let mem = l.memory.unwrap();
+    l.store.data_mut().mem = Some(mem);
+    init_load_region(&mut l)?;
+    let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", sub))?;
+    l.load(sub, &wasm, false, define_services)?;
+    let (game, sim) = (bb + GAME_OFF, bb + SIM_OFF);
+    let words: serde_json::Value = serde_json::from_str(include_str!("play/class_words.json")).map_err(|_| Err::new("manifest"))?;
+    let class_words = words["class_words"].as_array().cloned().unwrap_or_default();
+    let data_words: Vec<(String, u32)> = l.modules[sub].data_words.clone();
+    let mut out = Vec::new();
+    for c in parse_recording(recording) {
+        // the data words
+        for (n, a) in &data_words {
+            let v: u32 = match n.as_str() {
+                "g_game" => game as u32,
+                "g_simGlobals" => sim as u32,
+                "g_blockBase" => bb as u32,
+                "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
+                _ => 0,
+            };
+            mem.data_mut(&mut l.store)[*a as usize..*a as usize + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        // the objects the `r` lines name: a record of its class, with the class words at their offsets
+        let mut objs: HashMap<String, u64> = HashMap::new();
+        let mut order: Vec<String> = Vec::new();
+        let mut obj = |l: &mut Loader<State>, label: &str| -> u64 {
+            if let Some(o) = objs.get(label) {
+                return *o;
+            }
+            let class = label.split('#').next().unwrap_or("");
+            let st = l.store.data_mut();
+            let at = st.sim.top;
+            st.sim.top += (class_size(class) + 7) & !7;
+            let m = mem.data_mut(&mut l.store);
+            for e in &class_words {
+                if e["class"].as_str() == Some(class) && e.get("removed").is_none() {
+                    let a = (bb + at + e["offset"].as_u64().unwrap_or(0)) as usize;
+                    m[a..a + 4].copy_from_slice(&class_word(e["index"].as_u64().unwrap_or(0)).to_le_bytes());
+                }
+            }
+            objs.insert(label.to_string(), at);
+            order.push(label.to_string());
+            at
+        };
+        for (target, value) in &c.r {
+            if !value.contains('#') {
+                continue;
+            }
+            let v = obj(&mut l, value);
+            let (holder, field) = match target.split_once('.') {
+                Some(x) => x,
+                None => continue,
+            };
+            let at = if holder == "Game" {
+                match field {
+                    "list_391ed" => game + 233965 - bb,
+                    _ => continue,
+                }
+            } else {
+                let h = obj(&mut l, holder);
+                match field {
+                    "motion" | "obj" => h,
+                    f if f.starts_with("victory[") || f.starts_with("defeat[") => {
+                        let k: u64 = f[f.find('[').unwrap() + 1..f.find(']').unwrap()].parse().unwrap_or(0);
+                        h + if f.starts_with("defeat") { 68 } else { 0 } + 4 * k
+                    }
+                    _ => continue,
+                }
+            };
+            let a = (bb + at) as usize;
+            mem.data_mut(&mut l.store)[a..a + 4].copy_from_slice(&(v as u32).to_le_bytes());
+        }
+        // the arguments
+        let find = |n: &str| c.a.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+        let mut args: Vec<i32> = Vec::new();
+        match c.slot.as_str() {
+            "Apply" => {
+                let kind = find("event.kind").map(|v| parse_num(&v) as u32).unwrap_or(0);
+                let unit = find("event.unit").map(|v| obj(&mut l, &v)).unwrap_or(0);
+                let m = mem.data_mut(&mut l.store);
+                m[scratch as usize..scratch as usize + 4].copy_from_slice(&kind.to_le_bytes());
+                m[scratch as usize + 4..scratch as usize + 8].copy_from_slice(&(unit as u32).to_le_bytes());
+                args.push(scratch as i32);
+                args.push(find("size").map(|v| parse_num(&v) as i32).unwrap_or(0));
+            }
+            "HasNetState" => {
+                let u = find("unit").map(|v| obj(&mut l, &v)).unwrap_or(0);
+                args.push((bb + u) as i32);
+            }
+            _ => {}
+        }
+        l.tick();
+        let res = l.call(sub, &c.slot, &args);
+        l.store.data_mut().handles.clear();
+        let r = match res {
+            Ok(r) => r,
+            Result::Err(e) => {
+                if let Some((class, text)) = l.store.data_mut().refusal.take() {
+                    return Result::Err(Err { class, modules: vec![sub.to_string()], message: Some(text) });
+                }
+                return Result::Err(e);
+            }
+        };
+        let mut lines: Vec<String> = Vec::new();
+        if sub == "players" && c.slot == "Apply" {
+            let m = mem.data(&l.store);
+            let g = |off: u64, size: usize| -> u64 { m[(game + off) as usize..(game + off) as usize + size].iter().rev().fold(0u64, |a, b| (a << 8) | *b as u64) };
+            lines.push(format!("w Game.uiOptionFlags {}", g(229167, 2)));
+            lines.push(format!("w Game.playerIndex {}", g(10819, 1)));
+            lines.push(format!("w Game.localPlayer {}", g(10818, 1)));
+            lines.push(format!("w Game.endGameFlags {}", g(234043, 2)));
+            lines.push(format!("w Game.endGameVictory {}", g(234061, 1)));
+            let region = data_words.iter().find(|(n, _)| n == "g_region").map(|(_, a)| u32::from_le_bytes(m[*a as usize..*a as usize + 4].try_into().unwrap())).unwrap_or(0);
+            lines.push(if region == 0 { "w region null".to_string() } else { format!("w region {}", region) });
+            for i in 0..10u64 {
+                lines.push(format!("w Player#{}.type {}", i, g(PLAYERS_OFF + i * PLAYER_SIZE + 115, 1)));
+            }
+            for label in &order {
+                if label.starts_with("Victory") || label.starts_with("Defeat") {
+                    let at = bb + objs[label];
+                    let rd = |o: u64| u32::from_le_bytes(m[(at + o) as usize..(at + o) as usize + 4].try_into().unwrap()) as i32;
+                    lines.push(format!("w {}.satisfied {}", label, rd(4)));
+                    lines.push(format!("w {}.celebrated {}", label, rd(8)));
+                    lines.push(format!("w {}.numUnits {}", label, rd(16)));
+                }
+            }
+        }
+        if let Some(r) = r {
+            lines.push(format!("o result {}", r));
+        }
+        out.push(lines);
+    }
+    Ok(out)
+}
+
 fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     let mut rp = Replayer {
         l: Loader::new(State::default()),
@@ -789,11 +1033,14 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     rp.l.create_memory()?;
     let mem = rp.l.memory.unwrap();
     rp.l.store.data_mut().mem = Some(mem);
+    init_load_region(&mut rp.l)?;
     let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", MODULE))?;
     rp.l.load(MODULE, &wasm, false, define_services)?;
     let blocks = parse_recording(recording);
     let mut out = Vec::new();
     let mut last_tick: Option<i64> = None;
+    let mut seal = 0u64;
+    let mut after_tick = false;
     for c in blocks {
         let mut lines: Vec<String> = Vec::new();
         // the fields of the read set
@@ -869,8 +1116,25 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         if std::env::var("CORE_DEBUG").is_ok() {
             eprintln!("call {} {} {:?}", c.ticks, c.slot, args);
         }
+        // a call of the match load (tick `-` or 0) may LoadAlloc; the first one after a tick of 1 or more starts the next match's load
+        let is_load = c.ticks == "-" || ticks == 0;
+        if is_load && after_tick {
+            let (mark, top) = (rp.l.store.data().load_mark as usize, rp.l.store.data().load_top as usize);
+            let m = rp.mem();
+            if top <= m.len() {
+                m[mark..top].fill(0);
+            }
+            rp.l.store.data_mut().load_top = mark as u64;
+        }
+        after_tick = !is_load;
+        {
+            let st = rp.l.store.data_mut();
+            st.load_depth = is_load as u32;
+            st.extra.clear();
+        }
         let res = rp.l.call(MODULE, &c.slot, &args);
         rp.l.store.data_mut().handles.clear();
+        rp.l.store.data_mut().load_depth = 0;
         if let Result::Err(e) = res {
             if let Some((class, text)) = rp.l.store.data_mut().refusal.take() {
                 return Result::Err(Err { class, modules: vec![MODULE.to_string()], message: Some(text) });
@@ -880,6 +1144,17 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         if rp.l.store.data().mismatch.is_some() {
             eprintln!("replay: {}", rp.l.store.data().mismatch.clone().unwrap());
         }
+        // the seal: taken when a load call returns, checked when any other call returns
+        {
+            let (base, top) = (rp.l.store.data().load_base, rp.l.store.data().load_top);
+            let h = load_hash(rp.mem(), base, top);
+            if is_load {
+                seal = h;
+            } else if h != seal {
+                return Result::Err(Err { class: "fatal", modules: vec![MODULE.to_string()], message: Some(format!("load_data: the load data changed at tick {}", ticks)) });
+            }
+        }
+        lines.extend(std::mem::take(&mut rp.l.store.data_mut().extra));
         let writes: &[&str] = match c.slot.as_str() {
             "UpdateWind" => WRITES_WIND,
             "UpdateMeteors" => WRITES_METEORS,
@@ -911,16 +1186,91 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     Ok(out)
 }
 
+/// The kinds of `PresentationCommandKind` and the size of each one's payload (docs/module-abi.md, 17).
+const COMMAND_KINDS: [(u32, usize); 13] =
+    [(226, 12), (136, 12), (296, 12), (298, 112), (297, 112), (289, 44), (205, 8), (192, 48), (202, 8), (197, 24), (206, 16), (196, 28), (398, 8)];
+
+fn define_presentation(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
+    linker.func_wrap("commands", "Send", |mut c: Caller<'_, State>, a: i32, size: i32| -> Result<(), wasmi::Error> {
+        let len = c.data().mem.map(|m| m.data(&c).len()).unwrap_or(0);
+        let (au, n) = (a as u32 as usize, size as u32 as usize);
+        let text = if au >= len {
+            Some("pointer argument 0 is outside the module memory")
+        } else if au + n > len {
+            Some("the event runs past the module memory")
+        } else {
+            let m = c.data().mem.unwrap().data(&c);
+            let kind = if n >= 4 { u32::from_le_bytes([m[au], m[au + 1], m[au + 2], m[au + 3]]) } else { 0 };
+            match COMMAND_KINDS.iter().find(|k| k.0 == kind && n >= 4) {
+                None => Some("the kind is not a PresentationCommandKind"),
+                Some(k) if k.1 != n => Some("the size is not the payload's size of its kind"),
+                Some(_) => None,
+            }
+        };
+        match text {
+            Some(t) => Result::Err(refuse(c.data_mut(), "import", format!("import Send: {}", t))),
+            None => Ok(()),
+        }
+    })?;
+    Ok(())
+}
+
+/// Runs a presentation fixture through one `Load`, one `Frame` with an empty input and one `Shutdown` (core-gate.md, host).
+fn presentation(module_path: &str) -> Result<(), Err> {
+    let mut l = Loader::new(State::default());
+    l.set_manifest(MANIFEST.as_bytes())?;
+    let scratch = {
+        let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
+        m.scratch.map(|s| s.0 as usize).unwrap_or(0)
+    };
+    l.create_memory()?;
+    let mem = l.memory.unwrap();
+    l.store.data_mut().mem = Some(mem);
+    let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", "presentation"))?;
+    l.load("presentation", &wasm, false, define_presentation)?;
+    // the Load record: view seed 0, 640 by 480; the frame input: all 0
+    {
+        let m = mem.data_mut(&mut l.store);
+        m[scratch..scratch + 4096].fill(0);
+        m[scratch + 4..scratch + 8].copy_from_slice(&640i32.to_le_bytes());
+        m[scratch + 8..scratch + 12].copy_from_slice(&480i32.to_le_bytes());
+    }
+    l.tick();
+    for (slot, args) in [("Load", vec![scratch as i32]), ("Frame", vec![scratch as i32]), ("Shutdown", vec![])] {
+        let res = l.call("presentation", slot, &args);
+        if let Result::Err(e) = res {
+            if let Some((class, text)) = l.store.data_mut().refusal.take() {
+                return Result::Err(Err { class, modules: vec!["presentation".to_string()], message: Some(text) });
+            }
+            return Result::Err(e);
+        }
+    }
+    Ok(())
+}
+
 pub fn run(calls: &[crate::Call]) -> Vec<String> {
     let mut out = Vec::new();
     for c in calls {
+        if c.name == "presentation" {
+            let module = c.args.first().cloned().unwrap_or_default();
+            match presentation(&module) {
+                Ok(()) => out.push("presentation\tnull".to_string()),
+                Result::Err(e) => {
+                    out.push(format!("presentation\t{}", e.json()));
+                    break;
+                }
+            }
+            continue;
+        }
         if c.name != "replay" {
             out.push(format!("{}\tnull", c.name));
             continue;
         }
         let text = c.args.first().and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         let module = c.args.get(1).cloned().unwrap_or_else(|| "module.wasm".to_string());
-        match replay(&text, &module) {
+        let sub = text.lines().find_map(|l| l.strip_prefix("subsystem ")).and_then(|l| l.split(' ').next()).unwrap_or(MODULE).to_string();
+        let result = if sub == MODULE { replay(&text, &module) } else { replay_other(&text, &module, &sub) };
+        match result {
             Ok(entries) => {
                 let es: Vec<String> = entries
                     .iter()
@@ -935,6 +1285,18 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
         }
     }
     out
+}
+
+/// A hash of the used part of the load region: the class word table and what `LoadAlloc` returned.
+fn load_hash(m: &[u8], base: u64, top: u64) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    let (a, b) = (base as usize, (top as usize).min(m.len()));
+    for ch in m.get(a..b).unwrap_or(&[]).chunks(8) {
+        let mut w = [0u8; 8];
+        w[..ch.len()].copy_from_slice(ch);
+        h = (h ^ u64::from_le_bytes(w)).wrapping_mul(0x100000001b3);
+    }
+    h
 }
 
 fn rd32(m: &[u8], a: u64) -> Option<u32> {
@@ -1078,6 +1440,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "InitGafSequence", |mut c: Caller<'_, State>, cur: i32, anim: i32, index: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "InitGafSequence", &[(0, cur), (1, anim)])?;
+        check_cursor(&mut c, "InitGafSequence", cur)?;
         if cur == 0 || anim == 0 || index < 0 {
             return Ok(());
         }
@@ -1098,6 +1461,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "StepGafSequence", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "StepGafSequence", &[(0, cur)])?;
+        check_cursor(&mut c, "StepGafSequence", cur)?;
         if cur == 0 {
             return Ok(0);
         }
@@ -1135,10 +1499,58 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         }
         Ok(1)
     })?;
+    linker.func_wrap("services", "LoadAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> {
+        let st = c.data_mut();
+        if st.load_depth == 0 {
+            return Result::Err(refuse(st, "fatal", "load_data: LoadAlloc outside a load".to_string()));
+        }
+        let want = (size as u32 as u64 + 7) & !7;
+        if st.load_top + want > st.load_end {
+            return Result::Err(refuse(st, "fatal", "load_data: the region is full".to_string()));
+        }
+        let at = st.load_top;
+        st.load_top += want;
+        let mem = st.mem.unwrap();
+        let m = mem.data_mut(&mut c);
+        let (a, n) = (at as usize, want as usize);
+        if a + n <= m.len() {
+            m[a..a + n].fill(0);
+        }
+        Ok(at as i32)
+    })?;
+    linker.func_wrap("services", "GetGafSequenceFrame", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
+        check_ptrs(&mut c, "GetGafSequenceFrame", &[(0, cur)])?;
+        check_cursor(&mut c, "GetGafSequenceFrame", cur)?;
+        if cur == 0 {
+            return Ok(0);
+        }
+        let m = c.data().mem.unwrap().data(&c);
+        let a = cur as u32 as u64;
+        let (Some(idx), Some(anim)) = (m.get(a as usize..a as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64), rd32(m, a + 8)) else {
+            return Ok(0);
+        };
+        if anim == 0 {
+            return Ok(0);
+        }
+        let t = anim as u64;
+        let count = m.get(t as usize..t as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64).unwrap_or(0);
+        if idx >= count {
+            return Ok(0);
+        }
+        Ok(rd32(m, t + 40 + 8 * idx).unwrap_or(0) as i32)
+    })?;
     linker.func_wrap("services", "GetSlotDpid", |c: Caller<'_, State>, slot: i32| -> i32 { slot_dpid(&c, slot as u32) })?;
-    linker.func_wrap("services", "FindSlotByDpid", |c: Caller<'_, State>, id: i32| -> i32 {
+    linker.func_wrap("services", "FindSlotByDpid", |mut c: Caller<'_, State>, id: i32| -> i32 {
         if id == -1 {
-            return 10;
+            // not malformed: the call leaves an import line, and the replay answers 0 when the recording has none for it
+            let e = match c.data().entries.front() {
+                Some(e) if e.name == "services.FindSlotByDpid" => next_entry(&mut c, "services.FindSlotByDpid"),
+                _ => None,
+            };
+            if e.is_none() {
+                c.data_mut().extra.push(format!("i services.FindSlotByDpid {}", id));
+            }
+            return result_i32(&e, 0);
         }
         (0..10).find(|s| slot_dpid(&c, *s) == id).unwrap_or(10) as i32
     })?;

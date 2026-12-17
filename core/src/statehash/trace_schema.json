@@ -1,0 +1,1844 @@
+{
+  "trace_format": 10,
+  "targets": [{"tag": 1, "name": "heap"}, {"tag": 2, "name": "unit"}, {"tag": 3, "name": "player"}, {"tag": 4, "name": "unitdef"}, {"tag": 5, "name": "weapondef"}, {"tag": 6, "name": "projectile"}, {"tag": 7, "name": "feature"}, {"tag": 8, "name": "piece"}, {"tag": 9, "name": "rec"}, {"tag": 10, "name": "node"}, {"tag": 11, "name": "moveclass"}, {"tag": 12, "name": "order"}, {"tag": 13, "name": "orderfx"}, {"tag": 14, "name": "link"}],
+  "tables": {
+    "AiSearchGoal": {
+      "size": 101,
+      "fields": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "count", "offset": 92, "size": 4, "kind": "scalar", "target": null},
+        {"name": "repathClaimTick", "offset": 96, "size": 4, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 100, "size": 1, "kind": "scalar", "target": null, "mask": 11, "mask_reason": "bits 4 to 7 are never written; bit 2 is unset by the constructor and read only after the unit state sent over the network writes it"}
+      ],
+      "plan": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 92, "size": 8, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 100, "size": 1, "kind": "scalar", "target": null, "mask": 11}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "points", "reason": "only the first count points are live: the visit hashes those"}
+      ]
+    },
+    "AirManeuverOrder": {
+      "size": 44,
+      "fields": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "flags", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "target.x", "offset": 10, "size": 4, "kind": "scalar", "target": null},
+        {"name": "target.y", "offset": 14, "size": 4, "kind": "scalar", "target": null},
+        {"name": "target.z", "offset": 18, "size": 4, "kind": "scalar", "target": null},
+        {"name": "other.x", "offset": 22, "size": 4, "kind": "scalar", "target": null},
+        {"name": "other.y", "offset": 26, "size": 4, "kind": "scalar", "target": null},
+        {"name": "other.z", "offset": 30, "size": 4, "kind": "scalar", "target": null},
+        {"name": "self", "offset": 40, "size": 4, "kind": "ref", "target": "unit"}
+      ],
+      "plan": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 8, "size": 26, "kind": "bytes", "target": null},
+        {"name": "self", "offset": 40, "size": 4, "kind": "ref", "target": "unit"}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "saveOnly22", "reason": "set to 0 by the constructor and read only when the game is saved"},
+        {"field": "value26", "reason": "set only by the loading constructors and read only when the game is saved"}
+      ]
+    },
+    "AirManeuverOrderHeading": {
+      "size": 44,
+      "split_of": "AirManeuverOrder",
+      "fields": [
+        {"name": "heading", "offset": 36, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 36, "size": 2, "kind": "bytes", "target": null}
+      ]
+    },
+    "ApproachRadius": {
+      "size": 20,
+      "fields": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "pos.x", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 10, "size": 2, "kind": "scalar", "target": null},
+        {"name": "radius", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "radiusSq", "offset": 16, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 8, "size": 12, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"}
+      ]
+    },
+    "AssaultTimer": {
+      "size": 40,
+      "fields": [
+        {"name": "next", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "player", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "minimum", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "maximum", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "limit", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "kind", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "attacking", "offset": 36, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 12, "size": 28, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "manager", "reason": "points back at the SquadManager that owns the timer"},
+        {"field": "group", "reason": "points into the Player's own groups, which the Player table hashes"}
+      ]
+    },
+    "ConditionNumLeft": {
+      "size": 48,
+      "fields": [
+        {"name": "numLeftToKill", "offset": 44, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 44, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "head", "reason": "the MissionCondition table hashes these bytes"}
+      ]
+    },
+    "ConditionNumUnits": {
+      "size": 20,
+      "fields": [
+        {"name": "numUnits", "offset": 16, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 16, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "head", "reason": "the MissionCondition table hashes these bytes"}
+      ]
+    },
+    "Debris": {
+      "size": 84,
+      "fields": [
+        {"name": "obj", "offset": 0, "size": 4, "kind": "ref", "target": "piece"},
+        {"name": "ref1.index", "offset": 4, "size": 2, "kind": "scalar", "target": null},
+        {"name": "ref1.value", "offset": 6, "size": 2, "kind": "scalar", "target": null},
+        {"name": "ref1.kind", "offset": 8, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 9, "size": 3, "kind": "bytes", "target": null},
+        {"name": "ref1.src", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "ref2.index", "offset": 16, "size": 2, "kind": "scalar", "target": null},
+        {"name": "ref2.value", "offset": 18, "size": 2, "kind": "scalar", "target": null},
+        {"name": "ref2.kind", "offset": 20, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 21, "size": 3, "kind": "bytes", "target": null},
+        {"name": "ref2.src", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "pos.x", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 36, "size": 4, "kind": "scalar", "target": null},
+        {"name": "size.x", "offset": 40, "size": 4, "kind": "scalar", "target": null},
+        {"name": "size.y", "offset": 44, "size": 4, "kind": "scalar", "target": null},
+        {"name": "size.z", "offset": 48, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.x", "offset": 52, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.y", "offset": 56, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.z", "offset": 60, "size": 4, "kind": "scalar", "target": null},
+        {"name": "spin.x", "offset": 64, "size": 4, "kind": "scalar", "target": null},
+        {"name": "spin.y", "offset": 68, "size": 4, "kind": "scalar", "target": null},
+        {"name": "spin.z", "offset": 72, "size": 4, "kind": "scalar", "target": null},
+        {"name": "angle_x", "offset": 76, "size": 2, "kind": "scalar", "target": null},
+        {"name": "angle_y", "offset": 78, "size": 2, "kind": "scalar", "target": null},
+        {"name": "angle_z", "offset": 80, "size": 2, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 82, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "obj", "offset": 0, "size": 4, "kind": "ref", "target": "piece"},
+        {"name": "", "offset": 4, "size": 8, "kind": "bytes", "target": null},
+        {"name": "ref1.src", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 16, "size": 8, "kind": "bytes", "target": null},
+        {"name": "ref2.src", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 28, "size": 56, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "EscortTimer": {
+      "size": 24,
+      "fields": [
+        {"name": "next", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "player", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "other", "offset": 20, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 12, "size": 12, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "manager", "reason": "points back at the SquadManager that owns the timer"},
+        {"field": "group", "reason": "points into the Player's own groups, which the Player table hashes"}
+      ]
+    },
+    "ExplodedPiece": {
+      "size": 48,
+      "fields": [
+        {"name": "unit", "offset": 0, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "index", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "angVelZ", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "angVelX", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "angVelY", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel_x", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel_y", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel_z", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "ticks", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "scale", "offset": 36, "size": 4, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 40, "size": 4, "kind": "scalar", "target": null, "mask": 63, "mask_reason": "bits 6 to 31 are never written; the explosion of a piece copies them from an uninitialised stack header"},
+        {"name": "rec", "offset": 44, "size": 4, "kind": "ref", "target": "heap"}
+      ],
+      "plan": [
+        {"name": "unit", "offset": 0, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 4, "size": 36, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 40, "size": 4, "kind": "scalar", "target": null, "mask": 63},
+        {"name": "rec", "offset": 44, "size": 4, "kind": "ref", "target": "heap"}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "Eye": {
+      "size": 36,
+      "fields": [
+        {"name": "player", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "x", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "flagA", "offset": 10, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flagB", "offset": 11, "size": 1, "kind": "scalar", "target": null},
+        {"name": "pos.x", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "expires", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "screenPos", "offset": 32, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "player", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "", "offset": 8, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 16, "size": 20, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "screen", "reason": "points at the record's own screenPos"},
+        {"field": "flagPtr", "reason": "points at the record's own flagB"}
+      ]
+    },
+    "Face": {
+      "size": 32,
+      "fields": [
+        {"name": "color", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "nverts", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vindex", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "texFrame", "offset": 16, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "texKind", "offset": 20, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 21, "size": 3, "kind": "bytes", "target": null},
+        {"name": "texSrc", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "flags", "offset": 28, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 12, "kind": "bytes", "target": null},
+        {"name": "vindex", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "texFrame", "offset": 16, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 20, "size": 4, "kind": "bytes", "target": null},
+        {"name": "texSrc", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 28, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "LiteGoalState": {
+      "size": 40,
+      "split_of": "PackedGoal",
+      "fields": [
+        {"name": "netDirty", "offset": 39, "size": 1, "kind": "scalar", "target": null, "mask": 7, "mask_reason": "bits 3 to 7 are never written"}
+      ],
+      "plan": [
+        {"name": "netDirty", "offset": 39, "size": 1, "kind": "scalar", "target": null, "mask": 7}
+      ]
+    },
+    "MissionCondition": {
+      "size": 12,
+      "fields": [
+        {"name": "satisfied", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "celebrated", "offset": 8, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 4, "size": 8, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"}
+      ]
+    },
+    "MissionConditions": {
+      "size": 140,
+      "fields": [
+        {"name": "victoryCount", "offset": 64, "size": 4, "kind": "scalar", "target": null},
+        {"name": "defeatCount", "offset": 132, "size": 4, "kind": "scalar", "target": null},
+        {"name": "active", "offset": 136, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 64, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 132, "size": 8, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "victory", "reason": "the visit walks the condition objects"},
+        {"field": "defeat", "reason": "the visit walks the condition objects"}
+      ]
+    },
+    "MissionData": {
+      "size": 3780,
+      "fields": [
+        {"name": "type", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "multi", "offset": 3372, "size": 4, "kind": "scalar", "target": null},
+        {"name": "threshold", "offset": 3376, "size": 4, "kind": "scalar", "target": null},
+        {"name": "gravity", "offset": 3388, "size": 4, "kind": "scalar", "target": null},
+        {"name": "tidalStrength", "offset": 3392, "size": 4, "kind": "scalar", "target": null},
+        {"name": "lavaWorld", "offset": 3396, "size": 4, "kind": "scalar", "target": null},
+        {"name": "noSeaLevelTrigger", "offset": 3400, "size": 4, "kind": "scalar", "target": null},
+        {"name": "waterDoesDamage", "offset": 3404, "size": 4, "kind": "scalar", "target": null},
+        {"name": "waterDamage", "offset": 3408, "size": 4, "kind": "scalar", "target": null},
+        {"name": "killMul", "offset": 3412, "size": 4, "kind": "scalar", "target": null},
+        {"name": "timeMul", "offset": 3416, "size": 4, "kind": "scalar", "target": null},
+        {"name": "startMetal", "offset": 3420, "size": 8, "kind": "bytes", "target": null},
+        {"name": "startEnergy", "offset": 3460, "size": 8, "kind": "bytes", "target": null},
+        {"name": "unitCount", "offset": 3504, "size": 4, "kind": "scalar", "target": null},
+        {"name": "ruleCount", "offset": 3512, "size": 4, "kind": "scalar", "target": null},
+        {"name": "featureCount", "offset": 3520, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3372, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3388, "size": 40, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3460, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3504, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3512, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3520, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "text", "reason": "campaign, map names, descriptions and file names: nothing in a phase reads them"},
+        {"field": "minWindSpeed", "reason": "Game.windSpeedMin is the traced copy"},
+        {"field": "maxWindSpeed", "reason": "Game.windSpeedMax is the traced copy"},
+        {"field": "units", "reason": "the visit hashes the unit records and their names"},
+        {"field": "rules", "reason": "the visit hashes the rule records"},
+        {"field": "features", "reason": "the visit hashes the feature records and their names"},
+        {"field": "tail", "reason": "the memory and player count strings of the lobby: nothing in a phase reads them"}
+      ]
+    },
+    "MissionStartRest": {
+      "size": 3780,
+      "split_of": "MissionData",
+      "fields": [
+        {"name": "startMetalRest", "offset": 3428, "size": 32, "kind": "bytes", "target": null},
+        {"name": "startEnergyRest", "offset": 3468, "size": 32, "kind": "bytes", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 3428, "size": 32, "kind": "bytes", "target": null},
+        {"name": "", "offset": 3468, "size": 32, "kind": "bytes", "target": null}
+      ]
+    },
+    "MoveClass": {
+      "size": 32,
+      "fields": [
+        {"name": "name", "offset": 0, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "footprintX", "offset": 4, "size": 2, "kind": "scalar", "target": null},
+        {"name": "footprintZ", "offset": 6, "size": 2, "kind": "scalar", "target": null},
+        {"name": "maxWaterDepth", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "minWaterDepth", "offset": 10, "size": 2, "kind": "scalar", "target": null},
+        {"name": "maxSlope", "offset": 12, "size": 1, "kind": "scalar", "target": null},
+        {"name": "badSlope", "offset": 13, "size": 1, "kind": "scalar", "target": null},
+        {"name": "maxWaterSlope", "offset": 14, "size": 1, "kind": "scalar", "target": null},
+        {"name": "badWaterSlope", "offset": 15, "size": 1, "kind": "scalar", "target": null},
+        {"name": "width", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "height", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cells", "offset": 24, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "lastTick", "offset": 28, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "name", "offset": 0, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 4, "size": 20, "kind": "bytes", "target": null},
+        {"name": "cells", "offset": 24, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 28, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "Node": {
+      "size": 20,
+      "fields": [
+        {"name": "index", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos_x", "offset": 4, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pos_y", "offset": 6, "size": 2, "kind": "scalar", "target": null},
+        {"name": "g", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "f", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "steps", "offset": 18, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 16, "kind": "bytes", "target": null},
+        {"name": "", "offset": 18, "size": 2, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "penalty", "reason": "NodeData(x, y, g, f, steps) leaves it unset for the start node; the visit hashes it when g is not 0"}
+      ]
+    },
+    "Order": {
+      "size": 86,
+      "fields": [
+        {"name": "unit", "offset": 14, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "linkOwner", "offset": 22, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "linkNext", "offset": 26, "size": 4, "kind": "ref", "target": "link"},
+        {"name": "linkValue", "offset": 30, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "pos.x", "offset": 34, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 42, "size": 4, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 66, "size": 4, "kind": "scalar", "target": null, "mask": 4292870143, "mask_reason": "bit 0x200000 is set by the drawing of the weapon coverage of a selected unit and read only there"}
+      ],
+      "plan": [
+        {"name": "unit", "offset": 14, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "linkOwner", "offset": 22, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "linkNext", "offset": 26, "size": 4, "kind": "ref", "target": "link"},
+        {"name": "linkValue", "offset": 30, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 34, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 42, "size": 4, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 66, "size": 4, "kind": "scalar", "target": null, "mask": 4292870143}
+      ],
+      "excluded": [
+        {"field": "kind", "reason": "read only by orders: reported by ordersState"},
+        {"field": "state", "reason": "read only by orders: reported by ordersState"},
+        {"field": "flags6", "reason": "read only by orders: reported by ordersState"},
+        {"field": "wakeFrame", "reason": "read only by orders: reported by ordersState"},
+        {"field": "start", "reason": "read only by orders: reported by ordersState"},
+        {"field": "arg0", "reason": "read only by orders: reported by ordersState"},
+        {"field": "arg1", "reason": "read only by orders: reported by ordersState"},
+        {"field": "arg2", "reason": "read only by orders: reported by ordersState"},
+        {"field": "created", "reason": "read only by orders: reported by ordersState"},
+        {"field": "subFlags", "reason": "read only by orders: reported by ordersState"},
+        {"field": "attached", "reason": "read only by orders: reported by ordersState"},
+        {"field": "vptr", "reason": "the vtable, the same for every order"},
+        {"field": "linkVptr", "reason": "the vtable of the embedded PathOrderAttach"},
+        {"field": "cached", "reason": "written only by the drawing of the weapon coverage of a selected unit and read only there"},
+        {"field": "next", "reason": "the chain: the visit walks it, so the order of the records carries it"}
+      ]
+    },
+    "OrderPosY": {
+      "size": 86,
+      "split_of": "Order",
+      "fields": [
+        {"name": "pos.y", "offset": 38, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 38, "size": 4, "kind": "bytes", "target": null}
+      ]
+    },
+    "PackedGoal": {
+      "size": 40,
+      "fields": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "pos.x", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.x", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.y", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.z", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "heading", "offset": 36, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 12, "size": 26, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "field26", "reason": "padding byte no constructor or method writes or reads"}
+      ]
+    },
+    "PathOrder": {
+      "size": 54,
+      "fields": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "flags", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "approachRadius", "offset": 10, "size": 2, "kind": "scalar", "target": null},
+        {"name": "altitude", "offset": 12, "size": 2, "kind": "scalar", "target": null},
+        {"name": "unit", "offset": 18, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "pos.x", "offset": 38, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 46, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 8, "size": 6, "kind": "bytes", "target": null},
+        {"name": "unit", "offset": 18, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 38, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 46, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "refVptr", "reason": "the vtable of the embedded PathOrderAttach"}
+      ]
+    },
+    "PathOrderFollow": {
+      "size": 54,
+      "split_of": "PathOrder",
+      "fields": [
+        {"name": "followOffset", "offset": 50, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 50, "size": 4, "kind": "bytes", "target": null}
+      ]
+    },
+    "PathOrderHeading": {
+      "size": 54,
+      "split_of": "PathOrder",
+      "fields": [
+        {"name": "heading", "offset": 14, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 14, "size": 2, "kind": "bytes", "target": null}
+      ]
+    },
+    "PathOrderPiece": {
+      "size": 54,
+      "split_of": "PathOrder",
+      "fields": [
+        {"name": "piece", "offset": 16, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 16, "size": 2, "kind": "bytes", "target": null}
+      ]
+    },
+    "PathOrderPosY": {
+      "size": 54,
+      "split_of": "PathOrder",
+      "fields": [
+        {"name": "pos.y", "offset": 42, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 42, "size": 4, "kind": "bytes", "target": null}
+      ]
+    },
+    "PathOrderRef": {
+      "size": 54,
+      "split_of": "PathOrder",
+      "fields": [
+        {"name": "refOwner", "offset": 26, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "refNext", "offset": 30, "size": 4, "kind": "ref", "target": "link"},
+        {"name": "refValue", "offset": 34, "size": 4, "kind": "ref", "target": "order"}
+      ],
+      "plan": [
+        {"name": "refOwner", "offset": 26, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "refNext", "offset": 30, "size": 4, "kind": "ref", "target": "link"},
+        {"name": "refValue", "offset": 34, "size": 4, "kind": "ref", "target": "order"}
+      ]
+    },
+    "Pathfinder": {
+      "size": 201,
+      "fields": [
+        {"name": "pool", "offset": 0, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "items", "offset": 4, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "freeHead", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "used", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "count", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "topPopped", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cells", "offset": 28, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "width", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "height", "offset": 36, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cellCount", "offset": 40, "size": 4, "kind": "scalar", "target": null},
+        {"name": "dirty", "offset": 44, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "stepsPerTick", "offset": 72, "size": 4, "kind": "scalar", "target": null},
+        {"name": "steps", "offset": 76, "size": 4, "kind": "scalar", "target": null},
+        {"name": "costScale", "offset": 80, "size": 4, "kind": "scalar", "target": null},
+        {"name": "baseScale", "offset": 84, "size": 4, "kind": "scalar", "target": null},
+        {"name": "object", "offset": 88, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "player", "offset": 120, "size": 1, "kind": "scalar", "target": null},
+        {"name": "cursor[0]", "offset": 121, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[1]", "offset": 125, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[2]", "offset": 129, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[3]", "offset": 133, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[4]", "offset": 137, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[5]", "offset": 141, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[6]", "offset": 145, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[7]", "offset": 149, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[8]", "offset": 153, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[9]", "offset": 157, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "budget", "offset": 161, "size": 40, "kind": "bytes", "target": null}
+      ],
+      "plan": [
+        {"name": "pool", "offset": 0, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "items", "offset": 4, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 8, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 20, "size": 8, "kind": "bytes", "target": null},
+        {"name": "cells", "offset": 28, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 32, "size": 12, "kind": "bytes", "target": null},
+        {"name": "dirty", "offset": 44, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 72, "size": 16, "kind": "bytes", "target": null},
+        {"name": "object", "offset": 88, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 120, "size": 1, "kind": "bytes", "target": null},
+        {"name": "cursor[0]", "offset": 121, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[1]", "offset": 125, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[2]", "offset": 129, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[3]", "offset": 133, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[4]", "offset": 137, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[5]", "offset": 141, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[6]", "offset": 145, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[7]", "offset": 149, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[8]", "offset": 153, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cursor[9]", "offset": 157, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 161, "size": 40, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "capacity", "reason": "an allocation size, not behaviour: nothing reads it but the growth of the pool"},
+        {"field": "found_x", "reason": "written only when a search reaches its goal, read right after"},
+        {"field": "found_y", "reason": "written only when a search reaches its goal, read right after"}
+      ]
+    },
+    "PathfinderSearch": {
+      "size": 201,
+      "split_of": "Pathfinder",
+      "fields": [
+        {"name": "start_x", "offset": 48, "size": 2, "kind": "scalar", "target": null},
+        {"name": "start_y", "offset": 50, "size": 2, "kind": "scalar", "target": null},
+        {"name": "goalX", "offset": 56, "size": 4, "kind": "scalar", "target": null},
+        {"name": "goalY", "offset": 60, "size": 4, "kind": "scalar", "target": null},
+        {"name": "probe", "offset": 64, "size": 4, "kind": "scalar", "target": null},
+        {"name": "range", "offset": 68, "size": 4, "kind": "scalar", "target": null},
+        {"name": "path", "offset": 92, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "target", "offset": 96, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "owner", "offset": 100, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "turnCost", "offset": 104, "size": 8, "kind": "bytes", "target": null},
+        {"name": "stepCost", "offset": 112, "size": 8, "kind": "bytes", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 48, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 56, "size": 16, "kind": "bytes", "target": null},
+        {"name": "path", "offset": 92, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "target", "offset": 96, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "owner", "offset": 100, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "", "offset": 104, "size": 16, "kind": "bytes", "target": null}
+      ]
+    },
+    "PatrolGoal": {
+      "size": 28,
+      "fields": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "count", "offset": 24, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "target", "offset": 4, "size": 4, "kind": "ref", "target": "orderfx"},
+        {"name": "owner", "offset": 8, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 24, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "points", "reason": "only the first count points are live: the visit hashes those"}
+      ]
+    },
+    "Piece": {
+      "size": 52,
+      "fields": [
+        {"name": "state", "offset": 0, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 1, "size": 3, "kind": "bytes", "target": null},
+        {"name": "vertexCount", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "faceCount", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "firstFace", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "f10", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "f14", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "color", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "name", "offset": 28, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "active", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vertices", "offset": 36, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "faces", "offset": 40, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "sibling", "offset": 44, "size": 4, "kind": "pointer", "target": "piece"},
+        {"name": "child", "offset": 48, "size": 4, "kind": "pointer", "target": "piece"}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 24, "kind": "bytes", "target": null},
+        {"name": "color", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "name", "offset": 28, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 32, "size": 4, "kind": "bytes", "target": null},
+        {"name": "vertices", "offset": 36, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "faces", "offset": 40, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "sibling", "offset": 44, "size": 4, "kind": "pointer", "target": "piece"},
+        {"name": "child", "offset": 48, "size": 4, "kind": "pointer", "target": "piece"}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "PieceRec": {
+      "size": 54,
+      "fields": [
+        {"name": "desc", "offset": 0, "size": 4, "kind": "pointer", "target": "piece"},
+        {"name": "", "offset": 4, "size": 12, "kind": "bytes", "target": null},
+        {"name": "angle_10", "offset": 16, "size": 2, "kind": "scalar", "target": null},
+        {"name": "angle_12", "offset": 18, "size": 2, "kind": "scalar", "target": null},
+        {"name": "angle_14", "offset": 20, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pos.x", "offset": 22, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 26, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 30, "size": 4, "kind": "scalar", "target": null},
+        {"name": "verts", "offset": 34, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 38, "size": 2, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 40, "size": 2, "kind": "scalar", "target": null},
+        {"name": "link0", "offset": 42, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "link1", "offset": 46, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "link2", "offset": 50, "size": 4, "kind": "pointer", "target": "heap"}
+      ],
+      "plan": [
+        {"name": "desc", "offset": 0, "size": 4, "kind": "pointer", "target": "piece"},
+        {"name": "", "offset": 4, "size": 30, "kind": "bytes", "target": null},
+        {"name": "verts", "offset": 34, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 38, "size": 4, "kind": "bytes", "target": null},
+        {"name": "link0", "offset": 42, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "link1", "offset": 46, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "link2", "offset": 50, "size": 4, "kind": "pointer", "target": "heap"}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "PieceTransform": {
+      "size": 54,
+      "fields": [
+        {"name": "translation", "offset": 4, "size": 12, "kind": "bytes", "target": null},
+        {"name": "rotation", "offset": 16, "size": 6, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 40, "size": 2, "kind": "scalar", "target": null, "mask": 7, "mask_reason": "bits 3 to 15 are never written; the save of the script state saves visible, cached and shaded"}
+      ],
+      "plan": [
+        {"name": "", "offset": 4, "size": 18, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 40, "size": 2, "kind": "scalar", "target": null, "mask": 7}
+      ],
+      "excluded": [
+        {"field": "object", "reason": "the model piece, fixed when the state is built"},
+        {"field": "pos", "reason": "the world position UpdateObjectState derives from the transforms"},
+        {"field": "sfxOffset", "reason": "points at constant model data"},
+        {"field": "value", "reason": "a cache cleared when the piece changes"},
+        {"field": "rest", "reason": "bytes 0x2a to 0x35, which nothing in the script or the sim writes"}
+      ]
+    },
+    "Player": {
+      "size": 331,
+      "fields": [
+        {"name": "active", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "id", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "joinTime", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "lobbyDataSynced", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "messages", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "ping", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "syncTick", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "lastHeard", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "progress", "offset": 32, "size": 1, "kind": "scalar", "target": null},
+        {"name": "keepaliveFlags", "offset": 33, "size": 1, "kind": "scalar", "target": null},
+        {"name": "rejectReason", "offset": 34, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 35, "size": 4, "kind": "bytes", "target": null},
+        {"name": "info", "offset": 39, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "name", "offset": 43, "size": 30, "kind": "bytes", "target": null},
+        {"name": "fullName", "offset": 73, "size": 30, "kind": "bytes", "target": null},
+        {"name": "unitsBegin", "offset": 103, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "unitsEnd", "offset": 107, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "firstIndex", "offset": 111, "size": 2, "kind": "scalar", "target": null},
+        {"name": "lastIndex", "offset": 113, "size": 2, "kind": "scalar", "target": null},
+        {"name": "type", "offset": 115, "size": 1, "kind": "scalar", "target": null},
+        {"name": "ai", "offset": 116, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "groups", "offset": 120, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "explored", "offset": 124, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "exploredWidth", "offset": 128, "size": 4, "kind": "scalar", "target": null},
+        {"name": "exploredHeight", "offset": 132, "size": 4, "kind": "scalar", "target": null},
+        {"name": "exploredSize", "offset": 136, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energy", "offset": 140, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyIncome", "offset": 144, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyUsage", "offset": 148, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metal", "offset": 152, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalIncome", "offset": 156, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalUsage", "offset": 160, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyCapacity", "offset": 164, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalCapacity", "offset": 168, "size": 4, "kind": "scalar", "target": null},
+        {"name": "totalEnergyProduced", "offset": 172, "size": 8, "kind": "scalar", "target": null},
+        {"name": "totalMetalProduced", "offset": 180, "size": 8, "kind": "scalar", "target": null},
+        {"name": "totalEnergyConsumed", "offset": 188, "size": 8, "kind": "scalar", "target": null},
+        {"name": "totalMetalConsumed", "offset": 196, "size": 8, "kind": "scalar", "target": null},
+        {"name": "energyWasted", "offset": 204, "size": 8, "kind": "scalar", "target": null},
+        {"name": "metalWasted", "offset": 212, "size": 8, "kind": "scalar", "target": null},
+        {"name": "energyStorageBonus", "offset": 220, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalStorageBonus", "offset": 224, "size": 4, "kind": "scalar", "target": null},
+        {"name": "shareMetal", "offset": 228, "size": 4, "kind": "scalar", "target": null},
+        {"name": "shareEnergy", "offset": 232, "size": 4, "kind": "scalar", "target": null},
+        {"name": "econ", "offset": 236, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "displayTimer", "offset": 248, "size": 4, "kind": "scalar", "target": null},
+        {"name": "kills", "offset": 252, "size": 2, "kind": "scalar", "target": null},
+        {"name": "losses", "offset": 254, "size": 2, "kind": "scalar", "target": null},
+        {"name": "unused_100", "offset": 256, "size": 2, "kind": "scalar", "target": null},
+        {"name": "unused_102", "offset": 258, "size": 2, "kind": "scalar", "target": null},
+        {"name": "commanderKills", "offset": 260, "size": 2, "kind": "scalar", "target": null},
+        {"name": "commanderLosses", "offset": 262, "size": 2, "kind": "scalar", "target": null},
+        {"name": "allied", "offset": 264, "size": 11, "kind": "bytes", "target": null},
+        {"name": "alliedBy", "offset": 275, "size": 11, "kind": "bytes", "target": null},
+        {"name": "shareLos", "offset": 286, "size": 11, "kind": "bytes", "target": null},
+        {"name": "shareVision", "offset": 297, "size": 11, "kind": "bytes", "target": null},
+        {"name": "shareMapping", "offset": 308, "size": 11, "kind": "bytes", "target": null},
+        {"name": "alliance", "offset": 319, "size": 1, "kind": "scalar", "target": null},
+        {"name": "unitsCreated", "offset": 320, "size": 4, "kind": "scalar", "target": null},
+        {"name": "unitCount", "offset": 324, "size": 2, "kind": "scalar", "target": null},
+        {"name": "index", "offset": 326, "size": 1, "kind": "scalar", "target": null},
+        {"name": "startPos", "offset": 327, "size": 1, "kind": "scalar", "target": null},
+        {"name": "rank", "offset": 328, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 329, "size": 2, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 39, "kind": "bytes", "target": null},
+        {"name": "info", "offset": 39, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 43, "size": 60, "kind": "bytes", "target": null},
+        {"name": "unitsBegin", "offset": 103, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "unitsEnd", "offset": 107, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 111, "size": 5, "kind": "bytes", "target": null},
+        {"name": "ai", "offset": 116, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "groups", "offset": 120, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "explored", "offset": 124, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 128, "size": 108, "kind": "bytes", "target": null},
+        {"name": "econ", "offset": 236, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 248, "size": 83, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "unusedUpdateTime", "reason": "players' private region: reported by playersState"},
+        {"field": "unusedWinLoseTime", "reason": "players' private region: reported by playersState"}
+      ]
+    },
+    "PlayerAI": {
+      "size": 269,
+      "fields": [
+        {"name": "owner", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "index", "offset": 4, "size": 1, "kind": "scalar", "target": null},
+        {"name": "centre.x", "offset": 53, "size": 4, "kind": "scalar", "target": null},
+        {"name": "centre.y", "offset": 57, "size": 4, "kind": "scalar", "target": null},
+        {"name": "centre.z", "offset": 61, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos_41.x", "offset": 65, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos_41.y", "offset": 69, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos_41.z", "offset": 73, "size": 4, "kind": "scalar", "target": null},
+        {"name": "center.x", "offset": 93, "size": 2, "kind": "scalar", "target": null},
+        {"name": "center.y", "offset": 95, "size": 2, "kind": "scalar", "target": null},
+        {"name": "centerPad", "offset": 97, "size": 4, "kind": "scalar", "target": null},
+        {"name": "builders", "offset": 117, "size": 4, "kind": "scalar", "target": null},
+        {"name": "hasSpecial", "offset": 121, "size": 4, "kind": "scalar", "target": null},
+        {"name": "lastTick", "offset": 237, "size": 4, "kind": "scalar", "target": null},
+        {"name": "spacing0.x", "offset": 241, "size": 2, "kind": "scalar", "target": null},
+        {"name": "spacing0.y", "offset": 243, "size": 2, "kind": "scalar", "target": null},
+        {"name": "offset0.x", "offset": 245, "size": 2, "kind": "scalar", "target": null},
+        {"name": "offset0.y", "offset": 247, "size": 2, "kind": "scalar", "target": null},
+        {"name": "margin0", "offset": 249, "size": 4, "kind": "scalar", "target": null},
+        {"name": "spacing1.x", "offset": 253, "size": 2, "kind": "scalar", "target": null},
+        {"name": "spacing1.y", "offset": 255, "size": 2, "kind": "scalar", "target": null},
+        {"name": "offset1.x", "offset": 257, "size": 2, "kind": "scalar", "target": null},
+        {"name": "offset1.y", "offset": 259, "size": 2, "kind": "scalar", "target": null},
+        {"name": "margin1", "offset": 261, "size": 4, "kind": "scalar", "target": null},
+        {"name": "searchRadius", "offset": 265, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "owner", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "", "offset": 4, "size": 1, "kind": "bytes", "target": null},
+        {"name": "", "offset": 53, "size": 24, "kind": "bytes", "target": null},
+        {"name": "", "offset": 93, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 117, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 237, "size": 32, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "visible", "reason": "ai's WriteState does not write it: record 43 holds no size or unit IDs for it"},
+        {"field": "known", "reason": "ai's WriteState does not write it: record 43 holds no size or unit IDs for it"},
+        {"field": "factories", "reason": "ai's WriteState does not write it: record 43 holds no size or unit IDs for it"},
+        {"field": "cells", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed, never the begin and end pointers"},
+        {"field": "vec_65", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "counts", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "vec_8d", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "weights", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "vec_ad", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "vec_bd", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "values", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"},
+        {"field": "locked", "reason": "ai's WriteState dumps the size and the raw elements it holds in record 43, which is not hashed"}
+      ]
+    },
+    "PointMarker": {
+      "size": 24,
+      "fields": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "x1", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "x2", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "y1", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "y2", "offset": 20, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 8, "size": 16, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"}
+      ]
+    },
+    "Projectile": {
+      "size": 107,
+      "fields": [
+        {"name": "type", "offset": 0, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "position.x", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "position.y", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "position.z", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "target.x", "offset": 40, "size": 4, "kind": "scalar", "target": null},
+        {"name": "target.y", "offset": 44, "size": 4, "kind": "scalar", "target": null},
+        {"name": "target.z", "offset": 48, "size": 4, "kind": "scalar", "target": null},
+        {"name": "attacker", "offset": 82, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "owner", "offset": 102, "size": 1, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "type", "offset": 0, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "", "offset": 4, "size": 12, "kind": "bytes", "target": null},
+        {"name": "", "offset": 40, "size": 12, "kind": "bytes", "target": null},
+        {"name": "attacker", "offset": 82, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 102, "size": 1, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "start", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "direction", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "angles", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "speed", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "range", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "spawnTick", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "time", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "nextSmokeTick", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x4e", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x56", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "cellX", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "cellZ", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "radius", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "active", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "piece", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "propellerSpin", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "compactIndex", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "flags", "reason": "read only by weapons: reported by weaponsState"}
+      ]
+    },
+    "Rec": {
+      "size": 10,
+      "fields": [
+        {"name": "b", "offset": 1, "size": 1, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 1, "size": 1, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "a", "reason": "read only by map: reported by mapState"},
+        {"field": "flags", "reason": "read only by map: reported by mapState"},
+        {"field": "first", "reason": "read only by map: reported by mapState"}
+      ]
+    },
+    "RingApproach": {
+      "size": 28,
+      "fields": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "pos.x", "offset": 8, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 10, "size": 2, "kind": "scalar", "target": null},
+        {"name": "radius2", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "radius1", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "radius2Sq", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "radius1Sq", "offset": 24, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "source", "offset": 4, "size": 4, "kind": "ref", "target": "order"},
+        {"name": "", "offset": 8, "size": 20, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"}
+      ]
+    },
+    "ScriptChannel": {
+      "size": 164,
+      "fields": [
+        {"name": "state", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pc", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "sp", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "signal", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "callback", "offset": 32, "size": 4, "kind": "ref", "target": "heap"}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 12, "kind": "bytes", "target": null},
+        {"name": "", "offset": 28, "size": 4, "kind": "bytes", "target": null},
+        {"name": "callback", "offset": 32, "size": 4, "kind": "ref", "target": "heap"}
+      ],
+      "excluded": [
+        {"field": "stack", "reason": "only the words up to sp are live: the visit hashes those"}
+      ]
+    },
+    "ScriptChannelDelay": {
+      "size": 164,
+      "split_of": "ScriptChannel",
+      "fields": [
+        {"name": "delay", "offset": 12, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 12, "size": 4, "kind": "bytes", "target": null}
+      ]
+    },
+    "ScriptChannelPiece": {
+      "size": 164,
+      "split_of": "ScriptChannel",
+      "fields": [
+        {"name": "piece", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "axis", "offset": 20, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 16, "size": 8, "kind": "bytes", "target": null}
+      ]
+    },
+    "ScriptChannelWait": {
+      "size": 164,
+      "split_of": "ScriptChannel",
+      "fields": [
+        {"name": "waiting", "offset": 24, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 24, "size": 4, "kind": "bytes", "target": null}
+      ]
+    },
+    "ScriptPiece": {
+      "size": 76,
+      "fields": [
+        {"name": "active", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "move", "offset": 4, "size": 12, "kind": "bytes", "target": null},
+        {"name": "moveSpeed", "offset": 16, "size": 12, "kind": "bytes", "target": null},
+        {"name": "turn", "offset": 28, "size": 12, "kind": "bytes", "target": null},
+        {"name": "turnSpeed", "offset": 40, "size": 12, "kind": "bytes", "target": null},
+        {"name": "spin", "offset": 52, "size": 12, "kind": "bytes", "target": null},
+        {"name": "acceleration", "offset": 64, "size": 12, "kind": "bytes", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 76, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "ScriptState": {
+      "size": 1348,
+      "fields": [
+        {"name": "scale", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "table", "offset": 8, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "checksum", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "changed", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "activeCount", "offset": 1340, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 4, "size": 4, "kind": "bytes", "target": null},
+        {"name": "table", "offset": 8, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 12, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 24, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 1340, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the vtable of UnitScript"},
+        {"field": "statics", "reason": "the visit hashes the staticCount ints it points at"},
+        {"field": "pieces", "reason": "the visit hashes the pieceCount records it points at"},
+        {"field": "channels", "reason": "the visit hashes the channels that are not idle"},
+        {"field": "state", "reason": "the visit hashes the piece transforms it points at"}
+      ]
+    },
+    "SpatialTimer": {
+      "size": 60,
+      "fields": [
+        {"name": "next", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "player", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "best.x", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "best.y", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "best.z", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "probe.x", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "probe.y", "offset": 36, "size": 4, "kind": "scalar", "target": null},
+        {"name": "probe.z", "offset": 40, "size": 4, "kind": "scalar", "target": null},
+        {"name": "step.x", "offset": 44, "size": 4, "kind": "scalar", "target": null},
+        {"name": "step.y", "offset": 48, "size": 4, "kind": "scalar", "target": null},
+        {"name": "step.z", "offset": 52, "size": 4, "kind": "scalar", "target": null},
+        {"name": "bestRating", "offset": 56, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 12, "size": 48, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "manager", "reason": "points back at the SquadManager that owns the timer"},
+        {"field": "group", "reason": "points into the Player's own groups, which the Player table hashes"}
+      ]
+    },
+    "SpotAnim": {
+      "size": 48,
+      "fields": [
+        {"name": "prev", "offset": 0, "size": 2, "kind": "scalar", "target": null},
+        {"name": "next", "offset": 2, "size": 2, "kind": "scalar", "target": null},
+        {"name": "anim.index", "offset": 4, "size": 2, "kind": "scalar", "target": null},
+        {"name": "anim.value", "offset": 6, "size": 2, "kind": "scalar", "target": null},
+        {"name": "anim.kind", "offset": 8, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 9, "size": 3, "kind": "bytes", "target": null},
+        {"name": "anim.src", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "shadow.index", "offset": 16, "size": 2, "kind": "scalar", "target": null},
+        {"name": "shadow.value", "offset": 18, "size": 2, "kind": "scalar", "target": null},
+        {"name": "shadow.kind", "offset": 20, "size": 1, "kind": "scalar", "target": null},
+        {"name": "", "offset": 21, "size": 3, "kind": "bytes", "target": null},
+        {"name": "shadow.src", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 28, "size": 4, "kind": "bytes", "target": null},
+        {"name": "rot.x", "offset": 32, "size": 2, "kind": "scalar", "target": null},
+        {"name": "rot.y", "offset": 34, "size": 2, "kind": "scalar", "target": null},
+        {"name": "rot.z", "offset": 36, "size": 2, "kind": "scalar", "target": null},
+        {"name": "damage", "offset": 38, "size": 2, "kind": "scalar", "target": null},
+        {"name": "x", "offset": 40, "size": 2, "kind": "scalar", "target": null},
+        {"name": "z", "offset": 42, "size": 2, "kind": "scalar", "target": null},
+        {"name": "feature", "offset": 44, "size": 2, "kind": "scalar", "target": null},
+        {"name": "timer", "offset": 46, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 47, "size": 1, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 12, "kind": "bytes", "target": null},
+        {"name": "anim.src", "offset": 12, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 16, "size": 8, "kind": "bytes", "target": null},
+        {"name": "shadow.src", "offset": 24, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 28, "size": 20, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "SpotObject": {
+      "size": 48,
+      "fields": [
+        {"name": "prev", "offset": 0, "size": 2, "kind": "scalar", "target": null},
+        {"name": "next", "offset": 2, "size": 2, "kind": "scalar", "target": null},
+        {"name": "state", "offset": 4, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "pos.x", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.x", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.y", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "vel.z", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "rot.x", "offset": 32, "size": 2, "kind": "scalar", "target": null},
+        {"name": "rot.y", "offset": 34, "size": 2, "kind": "scalar", "target": null},
+        {"name": "rot.z", "offset": 36, "size": 2, "kind": "scalar", "target": null},
+        {"name": "damage", "offset": 38, "size": 2, "kind": "scalar", "target": null},
+        {"name": "x", "offset": 40, "size": 2, "kind": "scalar", "target": null},
+        {"name": "z", "offset": 42, "size": 2, "kind": "scalar", "target": null},
+        {"name": "feature", "offset": 44, "size": 2, "kind": "scalar", "target": null},
+        {"name": "timer", "offset": 46, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 47, "size": 1, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 4, "kind": "bytes", "target": null},
+        {"name": "state", "offset": 4, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "", "offset": 8, "size": 40, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "Squad": {
+      "size": 32,
+      "fields": [
+        {"name": "owner", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "index", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "field_8", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "field_c", "offset": 12, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "owner", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "", "offset": 4, "size": 12, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "items", "reason": "the visit hashes the size and the unit IDs it holds, never the begin and end pointers"}
+      ]
+    },
+    "SquadManager": {
+      "size": 61,
+      "fields": [
+        {"name": "player", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "index", "offset": 4, "size": 1, "kind": "scalar", "target": null},
+        {"name": "countdown", "offset": 5, "size": 4, "kind": "scalar", "target": null},
+        {"name": "unused_9", "offset": 9, "size": 4, "kind": "scalar", "target": null},
+        {"name": "nextAction", "offset": 13, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cursor", "offset": 57, "size": 4, "kind": "ref", "target": "unit"}
+      ],
+      "plan": [
+        {"name": "player", "offset": 0, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "", "offset": 4, "size": 13, "kind": "bytes", "target": null},
+        {"name": "cursor", "offset": 57, "size": 4, "kind": "ref", "target": "unit"}
+      ],
+      "excluded": [
+        {"field": "timers", "reason": "the visit hashes the class and the fields of each timer"}
+      ]
+    },
+    "SquadTimer": {
+      "size": 20,
+      "fields": [
+        {"name": "next", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "player", "offset": 16, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 12, "size": 8, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "vptr", "reason": "the class is hashed as a tag"},
+        {"field": "manager", "reason": "points back at the SquadManager that owns the timer"},
+        {"field": "group", "reason": "points into the Player's own groups, which the Player table hashes"}
+      ]
+    },
+    "Unit": {
+      "size": 280,
+      "fields": [
+        {"name": "", "offset": 0, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "current", "offset": 4, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "weapon", "offset": 16, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "field_1e", "offset": 30, "size": 1, "kind": "scalar", "target": null},
+        {"name": "f_1f", "offset": 31, "size": 1, "kind": "scalar", "target": null},
+        {"name": "field_20", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "f2c", "offset": 44, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "b3a", "offset": 58, "size": 1, "kind": "scalar", "target": null},
+        {"name": "f_3b", "offset": 59, "size": 1, "kind": "scalar", "target": null},
+        {"name": "weapon2Target", "offset": 60, "size": 4, "kind": "scalar", "target": null},
+        {"name": "f48", "offset": 72, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "b56", "offset": 86, "size": 1, "kind": "scalar", "target": null},
+        {"name": "f_57", "offset": 87, "size": 1, "kind": "scalar", "target": null},
+        {"name": "extraction", "offset": 88, "size": 4, "kind": "scalar", "target": null},
+        {"name": "list", "offset": 92, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "list2", "offset": 96, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "bank", "offset": 100, "size": 2, "kind": "scalar", "target": null},
+        {"name": "heading", "offset": 102, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pitch", "offset": 104, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pos.x", "offset": 106, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.y", "offset": 110, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pos.z", "offset": 114, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cell.x", "offset": 118, "size": 2, "kind": "scalar", "target": null},
+        {"name": "cell.y", "offset": 120, "size": 2, "kind": "scalar", "target": null},
+        {"name": "footprint.x", "offset": 126, "size": 2, "kind": "scalar", "target": null},
+        {"name": "footprint.y", "offset": 128, "size": 2, "kind": "scalar", "target": null},
+        {"name": "", "offset": 130, "size": 4, "kind": "ref", "target": "rec"},
+        {"name": "", "offset": 134, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cargo", "offset": 138, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cargoNext", "offset": 142, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "def", "offset": 146, "size": 4, "kind": "ref", "target": "unitdef"},
+        {"name": "player", "offset": 150, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "script", "offset": 154, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "state", "offset": 158, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "unitDefIndex", "offset": 166, "size": 2, "kind": "scalar", "target": null},
+        {"name": "id", "offset": 168, "size": 2, "kind": "scalar", "target": null},
+        {"name": "group", "offset": 172, "size": 4, "kind": "scalar", "target": null},
+        {"name": "workTime", "offset": 176, "size": 4, "kind": "scalar", "target": null},
+        {"name": "", "offset": 180, "size": 4, "kind": "bytes", "target": null},
+        {"name": "killCount", "offset": 184, "size": 2, "kind": "scalar", "target": null},
+        {"name": "", "offset": 186, "size": 2, "kind": "scalar", "target": null},
+        {"name": "owner", "offset": 236, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "attacker", "offset": 240, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "lastAttackerSlot", "offset": 244, "size": 1, "kind": "scalar", "target": null},
+        {"name": "lastDamageType", "offset": 245, "size": 1, "kind": "scalar", "target": null},
+        {"name": "transportPiece", "offset": 249, "size": 1, "kind": "scalar", "target": null},
+        {"name": "recentlyDamagedTimer", "offset": 250, "size": 1, "kind": "scalar", "target": null},
+        {"name": "postTransferHoldoff", "offset": 251, "size": 4, "kind": "scalar", "target": null},
+        {"name": "playerIndex", "offset": 255, "size": 1, "kind": "scalar", "target": null},
+        {"name": "speed", "offset": 260, "size": 4, "kind": "scalar", "target": null},
+        {"name": "health", "offset": 264, "size": 2, "kind": "scalar", "target": null},
+        {"name": "activateFlags", "offset": 270, "size": 1, "kind": "scalar", "target": null},
+        {"name": "bit0", "offset": 271, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 272, "size": 4, "kind": "scalar", "target": null, "mask": 4232052527, "mask_reason": "bit 0x10 is the selection and bits 6 and 7 (selectState) its visit mark, and bit 22 (the build menu rather than the orders) and bits 23 to 25 (its page) the build menu, view state: presentation sets and reads them, and the tick only clears the selection"}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "current", "offset": 4, "size": 4, "kind": "pointer", "target": "heap"},
+        {"name": "weapon", "offset": 16, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 30, "size": 6, "kind": "bytes", "target": null},
+        {"name": "f2c", "offset": 44, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 58, "size": 6, "kind": "bytes", "target": null},
+        {"name": "f48", "offset": 72, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 86, "size": 6, "kind": "bytes", "target": null},
+        {"name": "list", "offset": 92, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "list2", "offset": 96, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 100, "size": 22, "kind": "bytes", "target": null},
+        {"name": "", "offset": 126, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 130, "size": 4, "kind": "ref", "target": "rec"},
+        {"name": "", "offset": 134, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cargo", "offset": 138, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "cargoNext", "offset": 142, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "def", "offset": 146, "size": 4, "kind": "ref", "target": "unitdef"},
+        {"name": "player", "offset": 150, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "script", "offset": 154, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "state", "offset": 158, "size": 4, "kind": "ref", "target": "heap"},
+        {"name": "", "offset": 166, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 172, "size": 16, "kind": "bytes", "target": null},
+        {"name": "owner", "offset": 236, "size": 4, "kind": "ref", "target": "player"},
+        {"name": "attacker", "offset": 240, "size": 4, "kind": "ref", "target": "unit"},
+        {"name": "", "offset": 244, "size": 2, "kind": "bytes", "target": null},
+        {"name": "", "offset": 249, "size": 7, "kind": "bytes", "target": null},
+        {"name": "", "offset": 260, "size": 6, "kind": "bytes", "target": null},
+        {"name": "", "offset": 270, "size": 2, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 272, "size": 4, "kind": "scalar", "target": null, "mask": 4232052527}
+      ],
+      "excluded": [
+        {"field": "+0xbc..+0xeb", "reason": "the resource account, private to economy: the hash judges it by what it feeds in the Player and Unit tables"},
+        {"field": "unusedLosCache", "reason": "los_radar's sight cache, in its private region: reported by losRadarState"},
+        {"field": "unusedLosSightFrame", "reason": "los_radar's sight cache, in its private region: reported by losRadarState"},
+        {"field": "+0x8..+0xf", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x14..+0x1d", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x24..+0x2b", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x30..+0x39", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x40..+0x47", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "+0x4c..+0x55", "reason": "read only by weapons: reported by weaponsState"},
+        {"field": "head", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "hoverBobPhase", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "healthPercent", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "prevHealthPercent", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "unfinishedInitZero", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "+0x10a", "reason": "units' own state, read by nothing else: reported by unitsState"},
+        {"field": "zBufferFlag", "reason": "units' own state, read by nothing else: reported by unitsState"}
+      ]
+    },
+    "UnitDefData": {
+      "size": 585,
+      "fields": [
+        {"name": "name", "offset": 0, "size": 32, "kind": "bytes", "target": null},
+        {"name": "unitname", "offset": 32, "size": 32, "kind": "bytes", "target": null},
+        {"name": "objectname", "offset": 128, "size": 32, "kind": "bytes", "target": null},
+        {"name": "side", "offset": 160, "size": 30, "kind": "bytes", "target": null},
+        {"name": "aiWeight", "offset": 190, "size": 64, "kind": "bytes", "target": null},
+        {"name": "aiLimit", "offset": 254, "size": 64, "kind": "bytes", "target": null},
+        {"name": "fbiChecksum", "offset": 318, "size": 4, "kind": "scalar", "target": null},
+        {"name": "scriptChecksum", "offset": 322, "size": 4, "kind": "scalar", "target": null},
+        {"name": "weaponHashXor", "offset": 326, "size": 4, "kind": "scalar", "target": null},
+        {"name": "footprintx", "offset": 330, "size": 2, "kind": "scalar", "target": null},
+        {"name": "footprintz", "offset": 332, "size": 2, "kind": "scalar", "target": null},
+        {"name": "count", "offset": 338, "size": 4, "kind": "scalar", "target": null},
+        {"name": "maxThisUnit", "offset": 346, "size": 4, "kind": "scalar", "target": null},
+        {"name": "modelBox", "offset": 350, "size": 36, "kind": "bytes", "target": null},
+        {"name": "radius", "offset": 386, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyCost", "offset": 390, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalCost", "offset": 394, "size": 4, "kind": "scalar", "target": null},
+        {"name": "maxvelocity", "offset": 402, "size": 4, "kind": "scalar", "target": null},
+        {"name": "maxslopevelocity", "offset": 406, "size": 4, "kind": "scalar", "target": null},
+        {"name": "brakerate", "offset": 410, "size": 4, "kind": "scalar", "target": null},
+        {"name": "acceleration", "offset": 414, "size": 4, "kind": "scalar", "target": null},
+        {"name": "bankscale", "offset": 418, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pitchscale", "offset": 422, "size": 4, "kind": "scalar", "target": null},
+        {"name": "damagemodifier", "offset": 426, "size": 4, "kind": "scalar", "target": null},
+        {"name": "moverate1", "offset": 430, "size": 4, "kind": "scalar", "target": null},
+        {"name": "moverate2", "offset": 434, "size": 4, "kind": "scalar", "target": null},
+        {"name": "movementclass", "offset": 438, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "turnrate", "offset": 442, "size": 2, "kind": "scalar", "target": null},
+        {"name": "corpse", "offset": 444, "size": 2, "kind": "scalar", "target": null},
+        {"name": "maxwaterdepth", "offset": 446, "size": 2, "kind": "scalar", "target": null},
+        {"name": "minwaterdepth", "offset": 448, "size": 2, "kind": "scalar", "target": null},
+        {"name": "energymake", "offset": 450, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyuse", "offset": 454, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalmake", "offset": 458, "size": 4, "kind": "scalar", "target": null},
+        {"name": "extractsMetal", "offset": 462, "size": 4, "kind": "scalar", "target": null},
+        {"name": "windgenerator", "offset": 466, "size": 4, "kind": "scalar", "target": null},
+        {"name": "tidalgenerator", "offset": 470, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cloakcost", "offset": 474, "size": 4, "kind": "scalar", "target": null},
+        {"name": "cloakcostmoving", "offset": 478, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energystorage", "offset": 482, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalstorage", "offset": 486, "size": 4, "kind": "scalar", "target": null},
+        {"name": "buildtime", "offset": 490, "size": 4, "kind": "scalar", "target": null},
+        {"name": "weapons[0]", "offset": 494, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "weapons[1]", "offset": 498, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "weapons[2]", "offset": 502, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "maxHealth", "offset": 506, "size": 4, "kind": "scalar", "target": null},
+        {"name": "buildRate", "offset": 510, "size": 2, "kind": "scalar", "target": null},
+        {"name": "healtime", "offset": 512, "size": 2, "kind": "scalar", "target": null},
+        {"name": "range", "offset": 514, "size": 2, "kind": "scalar", "target": null},
+        {"name": "radardistance", "offset": 516, "size": 2, "kind": "scalar", "target": null},
+        {"name": "sonardistance", "offset": 518, "size": 2, "kind": "scalar", "target": null},
+        {"name": "mincloakdistance", "offset": 520, "size": 2, "kind": "scalar", "target": null},
+        {"name": "radardistancejam", "offset": 522, "size": 2, "kind": "scalar", "target": null},
+        {"name": "sonardistancejam", "offset": 524, "size": 2, "kind": "scalar", "target": null},
+        {"name": "buildangle", "offset": 528, "size": 2, "kind": "scalar", "target": null},
+        {"name": "buildRange", "offset": 530, "size": 2, "kind": "scalar", "target": null},
+        {"name": "maneuverleashlength", "offset": 532, "size": 2, "kind": "scalar", "target": null},
+        {"name": "attackrunlength", "offset": 534, "size": 2, "kind": "scalar", "target": null},
+        {"name": "kamikazedistance", "offset": 536, "size": 2, "kind": "scalar", "target": null},
+        {"name": "sortbias", "offset": 538, "size": 2, "kind": "scalar", "target": null},
+        {"name": "altitude", "offset": 540, "size": 2, "kind": "scalar", "target": null},
+        {"name": "id", "offset": 542, "size": 2, "kind": "scalar", "target": null},
+        {"name": "explodeas", "offset": 544, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "selfdestructas", "offset": 548, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "maxslope", "offset": 552, "size": 1, "kind": "scalar", "target": null},
+        {"name": "maxwaterslope", "offset": 553, "size": 1, "kind": "scalar", "target": null},
+        {"name": "capacity", "offset": 554, "size": 1, "kind": "scalar", "target": null},
+        {"name": "transportcapacity", "offset": 555, "size": 1, "kind": "scalar", "target": null},
+        {"name": "draft", "offset": 556, "size": 1, "kind": "scalar", "target": null},
+        {"name": "makesMetal", "offset": 557, "size": 1, "kind": "scalar", "target": null},
+        {"name": "buildMenuPageCount", "offset": 558, "size": 1, "kind": "scalar", "target": null},
+        {"name": "mobile", "offset": 559, "size": 1, "kind": "scalar", "target": null},
+        {"name": "defaultmissiontype", "offset": 560, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags1", "offset": 577, "size": 4, "kind": "scalar", "target": null},
+        {"name": "flags2", "offset": 581, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 64, "kind": "bytes", "target": null},
+        {"name": "", "offset": 128, "size": 206, "kind": "bytes", "target": null},
+        {"name": "", "offset": 338, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 346, "size": 52, "kind": "bytes", "target": null},
+        {"name": "", "offset": 402, "size": 36, "kind": "bytes", "target": null},
+        {"name": "movementclass", "offset": 438, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "", "offset": 442, "size": 52, "kind": "bytes", "target": null},
+        {"name": "weapons[0]", "offset": 494, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "weapons[1]", "offset": 498, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "weapons[2]", "offset": 502, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "", "offset": 506, "size": 20, "kind": "bytes", "target": null},
+        {"name": "", "offset": 528, "size": 16, "kind": "bytes", "target": null},
+        {"name": "explodeas", "offset": 544, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "selfdestructas", "offset": 548, "size": 4, "kind": "ref", "target": "weapondef"},
+        {"name": "", "offset": 552, "size": 9, "kind": "bytes", "target": null},
+        {"name": "", "offset": 577, "size": 8, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "description", "reason": "text shown to the player"},
+        {"field": "data", "reason": "the loaded COB script: constant, read from the files"},
+        {"field": "soundcategory", "reason": "sound selection, read only by sound playback"},
+        {"field": "yardmap", "reason": "the visit hashes the footprint it points at"},
+        {"field": "ids", "reason": "the visit hashes the build list it points at"},
+        {"field": "weaponCategories", "reason": "the visit hashes the masks they point at"},
+        {"field": "categories", "reason": "the visit hashes the mask it points at"}
+      ]
+    },
+    "UnitMotion": {
+      "size": 47,
+      "fields": [
+        {"name": "movementClass", "offset": 4, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "velocity.x", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "velocity.y", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "velocity.z", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "speed", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pathLockStamp", "offset": 38, "size": 4, "kind": "scalar", "target": null},
+        {"name": "lastMoveTick", "offset": 42, "size": 4, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 46, "size": 1, "kind": "scalar", "target": null, "mask": 7, "mask_reason": "bits 3 to 7 are never written; the constructor sets mode and flag"}
+      ],
+      "plan": [
+        {"name": "movementClass", "offset": 4, "size": 4, "kind": "ref", "target": "moveclass"},
+        {"name": "", "offset": 8, "size": 12, "kind": "bytes", "target": null},
+        {"name": "", "offset": 32, "size": 4, "kind": "bytes", "target": null},
+        {"name": "", "offset": 38, "size": 8, "kind": "bytes", "target": null},
+        {"name": "flags", "offset": 46, "size": 1, "kind": "scalar", "target": null, "mask": 7}
+      ],
+      "excluded": [
+        {"field": "p2", "reason": "read only by movement: reported by movementState"},
+        {"field": "turn", "reason": "read only by movement: reported by movementState"},
+        {"field": "obj", "reason": "the goal object: the visit hashes its class and fields"}
+      ]
+    },
+    "UnitResources": {
+      "size": 52,
+      "fields": [
+        {"name": "energyMake", "offset": 0, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyUse", "offset": 4, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyUsePaid", "offset": 8, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyStall", "offset": 12, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyMakePrev", "offset": 16, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyUsePrev", "offset": 20, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalMake", "offset": 24, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalUse", "offset": 28, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalUsePaid", "offset": 32, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalStall", "offset": 36, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalMakePrev", "offset": 40, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalUsePrev", "offset": 44, "size": 4, "kind": "scalar", "target": null},
+        {"name": "player", "offset": 48, "size": 4, "kind": "ref", "target": "player"}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 48, "kind": "bytes", "target": null},
+        {"name": "player", "offset": 48, "size": 4, "kind": "ref", "target": "player"}
+      ],
+      "excluded": [
+
+      ]
+    },
+    "WeaponDefData": {
+      "size": 277,
+      "fields": [
+        {"name": "name", "offset": 0, "size": 32, "kind": "bytes", "target": null},
+        {"name": "speed", "offset": 104, "size": 4, "kind": "scalar", "target": null},
+        {"name": "startSpeed", "offset": 108, "size": 4, "kind": "scalar", "target": null},
+        {"name": "acceleration", "offset": 112, "size": 4, "kind": "scalar", "target": null},
+        {"name": "energyPerShot", "offset": 192, "size": 4, "kind": "scalar", "target": null},
+        {"name": "metalPerShot", "offset": 196, "size": 4, "kind": "scalar", "target": null},
+        {"name": "pitch", "offset": 200, "size": 4, "kind": "scalar", "target": null},
+        {"name": "damage", "offset": 212, "size": 2, "kind": "scalar", "target": null},
+        {"name": "areaOfEffect", "offset": 214, "size": 2, "kind": "scalar", "target": null},
+        {"name": "edgeDamage", "offset": 216, "size": 4, "kind": "scalar", "target": null},
+        {"name": "range", "offset": 220, "size": 4, "kind": "scalar", "target": null},
+        {"name": "coverage", "offset": 224, "size": 4, "kind": "scalar", "target": null},
+        {"name": "reloadTime", "offset": 228, "size": 2, "kind": "scalar", "target": null},
+        {"name": "lifetime", "offset": 230, "size": 2, "kind": "scalar", "target": null},
+        {"name": "turnRate", "offset": 232, "size": 2, "kind": "scalar", "target": null},
+        {"name": "burst", "offset": 234, "size": 2, "kind": "scalar", "target": null},
+        {"name": "burstRate", "offset": 236, "size": 2, "kind": "scalar", "target": null},
+        {"name": "spread", "offset": 238, "size": 2, "kind": "scalar", "target": null},
+        {"name": "duration", "offset": 240, "size": 2, "kind": "scalar", "target": null},
+        {"name": "lifeRand", "offset": 242, "size": 2, "kind": "scalar", "target": null},
+        {"name": "smokeRate", "offset": 250, "size": 2, "kind": "scalar", "target": null},
+        {"name": "flightTime", "offset": 252, "size": 2, "kind": "scalar", "target": null},
+        {"name": "holdTime", "offset": 254, "size": 2, "kind": "scalar", "target": null},
+        {"name": "accuracy", "offset": 260, "size": 2, "kind": "scalar", "target": null},
+        {"name": "tolerance", "offset": 262, "size": 2, "kind": "scalar", "target": null},
+        {"name": "pitchTolerance", "offset": 264, "size": 2, "kind": "scalar", "target": null},
+        {"name": "index", "offset": 266, "size": 1, "kind": "scalar", "target": null},
+        {"name": "fireStarter", "offset": 267, "size": 1, "kind": "scalar", "target": null},
+        {"name": "flags", "offset": 273, "size": 4, "kind": "scalar", "target": null}
+      ],
+      "plan": [
+        {"name": "", "offset": 0, "size": 32, "kind": "bytes", "target": null},
+        {"name": "", "offset": 104, "size": 12, "kind": "bytes", "target": null},
+        {"name": "", "offset": 192, "size": 12, "kind": "bytes", "target": null},
+        {"name": "", "offset": 212, "size": 32, "kind": "bytes", "target": null},
+        {"name": "", "offset": 250, "size": 6, "kind": "bytes", "target": null},
+        {"name": "", "offset": 260, "size": 8, "kind": "bytes", "target": null},
+        {"name": "", "offset": 273, "size": 4, "kind": "bytes", "target": null}
+      ],
+      "excluded": [
+        {"field": "description", "reason": "text shown to the player"},
+        {"field": "fire", "reason": "derived from the flags when the weapon types load"},
+        {"field": "table", "reason": "the visit hashes the damage entries it points at"},
+        {"field": "model", "reason": "render asset pointer"},
+        {"field": "explosionSeq", "reason": "render asset pointer"},
+        {"field": "splash", "reason": "render asset pointer"},
+        {"field": "modelName", "reason": "name of the render model"},
+        {"field": "shakeMagnitude", "reason": "screen shake, read only by drawing"},
+        {"field": "shakeDuration", "reason": "screen shake, read only by drawing"},
+        {"field": "sound", "reason": "sound index, read only by sound playback"},
+        {"field": "soundHit", "reason": "sound index, read only by sound playback"},
+        {"field": "soundWater", "reason": "sound index, read only by sound playback"},
+        {"field": "pad100", "reason": "unnamed bytes no code reads or writes"},
+        {"field": "shotKind", "reason": "how the shot is drawn"},
+        {"field": "colour", "reason": "palette index of the line"},
+        {"field": "colour2", "reason": "palette index of the second line"},
+        {"field": "pad10f", "reason": "unnamed bytes no code reads or writes"}
+      ]
+    }
+  },
+  "game_scalars": [
+    {"name": "numPlayers", "offset": 10812, "size": 2, "kind": "scalar", "target": null},
+    {"name": "localPlayer", "offset": 10818, "size": 1, "kind": "scalar", "target": null},
+    {"name": "playerIndex", "offset": 10819, "size": 1, "kind": "scalar", "target": null},
+    {"name": "netGameFlags", "offset": 10820, "size": 2, "kind": "scalar", "target": null},
+    {"name": "spotFeatureUnit", "offset": 82447, "size": 4, "kind": "pointer", "target": "unit"},
+    {"name": "spotUsedHead", "offset": 82451, "size": 4, "kind": "scalar", "target": null},
+    {"name": "spotRestHead", "offset": 82455, "size": 4, "kind": "scalar", "target": null},
+    {"name": "spotFreeHead", "offset": 82459, "size": 4, "kind": "scalar", "target": null},
+    {"name": "spotField_1421f", "offset": 82463, "size": 4, "kind": "pointer", "target": "heap"},
+    {"name": "scanIndex", "offset": 82519, "size": 4, "kind": "scalar", "target": null},
+    {"name": "mapFlags", "offset": 82561, "size": 2, "kind": "scalar", "target": null, "mask": 65527, "mask_reason": "bit 3 is cleared by the camera, which is presentation"},
+    {"name": "endGameFlags", "offset": 234043, "size": 2, "kind": "scalar", "target": null, "mask": 65532, "mask_reason": "bits 0 and 1, the debug display and debug mode, are view state: presentation sets them and reads them"},
+    {"name": "uiOptionFlags", "offset": 229167, "size": 2, "kind": "scalar", "target": null, "mask": 1928, "mask_reason": "only bits 3 and 7 to 10, the treedeath and cheat toggles the simulation reads, are kept"}
+  ],
+  "wind": [
+    {"name": "windCounter", "offset": 229060, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windSpeedDenominator", "offset": 229064, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windX", "offset": 229068, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windY", "offset": 229072, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windZ", "offset": 229076, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windDirection", "offset": 229080, "size": 2, "kind": "scalar", "target": null},
+    {"name": "windSpeed", "offset": 229082, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windStrength", "offset": 229086, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windEnabled", "offset": 229090, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windSpeedMin", "offset": 82523, "size": 4, "kind": "scalar", "target": null},
+    {"name": "windSpeedMax", "offset": 82527, "size": 4, "kind": "scalar", "target": null}
+  ],
+  "globals": {
+    "meteors": [
+      {"name": "nextStrikeTime", "size": 4, "kind": "scalar", "target": null},
+      {"name": "weaponName", "size": 32, "kind": "bytes", "target": null},
+      {"name": "spawnMagnitude", "size": 4, "kind": "scalar", "target": null},
+      {"name": "spawnInterval", "size": 4, "kind": "scalar", "target": null},
+      {"name": "active", "size": 4, "kind": "scalar", "target": null},
+      {"name": "strikeEndTime", "size": 4, "kind": "scalar", "target": null},
+      {"name": "origin", "size": 4, "kind": "scalar", "target": null},
+      {"name": "showerDuration", "size": 4, "kind": "scalar", "target": null},
+      {"name": "weapon", "size": 4, "kind": "ref", "target": "weapondef"},
+      {"name": "enabled", "size": 4, "kind": "scalar", "target": null},
+      {"name": "nextHitTime", "size": 4, "kind": "scalar", "target": null},
+      {"name": "target", "size": 4, "kind": "scalar", "target": null},
+      {"name": "scheduleGap", "size": 4, "kind": "scalar", "target": null}
+    ],
+    "game": [
+      {"name": "economyPacketTick", "size": 4, "kind": "scalar", "target": null}
+    ],
+    "pathfinder": [
+      {"name": "playerTickLoad", "size": 40, "kind": "bytes", "target": null},
+      {"name": "playerBudgetCap", "size": 40, "kind": "bytes", "target": null},
+      {"name": "budgetRefreshCounter", "size": 4, "kind": "scalar", "target": null}
+    ]
+  },
+  "results": {
+    "section": 32,
+    "points": 64,
+    "fields": [
+      {"name": "kind", "size": 4, "kind": "scalar", "target": null},
+      {"name": "status", "size": 4, "kind": "scalar", "target": null},
+      {"name": "unit", "size": 4, "kind": "ref", "target": "unit"},
+      {"name": "tick", "size": 4, "kind": "scalar", "target": null},
+      {"name": "count", "size": 4, "kind": "scalar", "target": null},
+      {"name": "points", "size": 4, "kind": "bytes", "target": null}
+    ]
+  },
+  "packets": {
+    "section": 35,
+    "fields": [
+      {"name": "type", "size": 4, "kind": "scalar", "target": null},
+      {"name": "subtype", "size": 4, "kind": "scalar", "target": null},
+      {"name": "from", "size": 4, "kind": "scalar", "target": null},
+      {"name": "to", "size": 4, "kind": "scalar", "target": null},
+      {"name": "amount", "size": 4, "kind": "scalar", "target": null}
+    ]
+  },
+  "economy": {
+    "section": 33,
+    "kinds": {
+      "0": {"name": "ECONOMY_RESET", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "1": {"name": "ECONOMY_LOAD", "size": 60, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "account", "size": 48, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "2": {"name": "ECONOMY_REQUEST", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "resources", "size": 4, "kind": "scalar", "target": null}, {"name": "energy", "size": 4, "kind": "scalar", "target": null}, {"name": "metal", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "3": {"name": "ECONOMY_SPEND", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "resources", "size": 4, "kind": "scalar", "target": null}, {"name": "energy", "size": 4, "kind": "scalar", "target": null}, {"name": "metal", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "4": {"name": "ECONOMY_INCOME", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "resources", "size": 4, "kind": "scalar", "target": null}, {"name": "energy", "size": 4, "kind": "scalar", "target": null}, {"name": "metal", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "16": {"name": "ECONOMY_EFFECT_CLOAK", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "keep", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "17": {"name": "ECONOMY_EFFECT_EXTRACTOR", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "metal", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "18": {"name": "ECONOMY_EFFECT_SHARE", "size": 28, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "resources", "size": 4, "kind": "scalar", "target": null}, {"name": "energy", "size": 4, "kind": "scalar", "target": null}, {"name": "metal", "size": 4, "kind": "scalar", "target": null}, {"name": "to", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "features": {
+    "section": 36,
+    "kinds": {
+      "32": {"name": "FEATURES_PLACE", "size": 48, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "x", "size": 4, "kind": "scalar", "target": null}, {"name": "z", "size": 4, "kind": "scalar", "target": null}, {"name": "feature", "size": 4, "kind": "scalar", "target": null}, {"name": "flags", "size": 4, "kind": "scalar", "target": null}, {"name": "owner", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "rot", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "33": {"name": "FEATURES_REMOVE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "x", "size": 4, "kind": "scalar", "target": null}, {"name": "z", "size": 4, "kind": "scalar", "target": null}, {"name": "force", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "34": {"name": "FEATURES_DAMAGE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "x", "size": 4, "kind": "scalar", "target": null}, {"name": "z", "size": 4, "kind": "scalar", "target": null}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "35": {"name": "FEATURES_RECLAIM", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "36": {"name": "FEATURES_REMOVE_ALL", "size": 4, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "48": {"name": "FEATURES_EFFECT_FREE_STATE", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "state", "size": 4, "kind": "handle", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "49": {"name": "FEATURES_EFFECT_INIT_STATE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "state", "size": 4, "kind": "handle", "target": null}, {"name": "feature", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "50": {"name": "FEATURES_EFFECT_PASS_MAPS", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "x", "size": 4, "kind": "scalar", "target": null}, {"name": "z", "size": 4, "kind": "scalar", "target": null}, {"name": "width", "size": 4, "kind": "scalar", "target": null}, {"name": "height", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "51": {"name": "FEATURES_EFFECT_AREA_DAMAGE", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "windMeteors": {
+    "section": 37,
+    "kinds": {
+      "64": {"name": "WIND_METEORS_ENABLE", "size": 4, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}]},
+      "65": {"name": "WIND_METEORS_DISABLE", "size": 4, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}]},
+      "66": {"name": "WIND_METEORS_PARAMS", "size": 52, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "params", "size": 48, "kind": "bytes", "target": null}]},
+      "67": {"name": "WIND_METEORS_START", "size": 4, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}]},
+      "68": {"name": "WIND_METEORS_LIMITS", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "min", "size": 4, "kind": "scalar", "target": null}, {"name": "max", "size": 4, "kind": "scalar", "target": null}]},
+      "69": {"name": "WIND_METEORS_RESET", "size": 4, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}]},
+      "80": {"name": "WIND_METEORS_EFFECT_SPAWN", "size": 36, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "vel", "size": 12, "kind": "bytes", "target": null}, {"name": "announce", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "targeting": {
+    "section": 38,
+    "kinds": {
+      "96": {"name": "TARGETING_SET_UNIT", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "97": {"name": "TARGETING_SET_POS", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "98": {"name": "TARGETING_CLEAR", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "99": {"name": "TARGETING_RESET", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "100": {"name": "TARGETING_LOAD", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "xOrUnit", "size": 4, "kind": "scalar", "target": null}, {"name": "zOrSentinel", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "112": {"name": "TARGETING_EFFECT_CLEARED", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "los_radar": {
+    "section": 39,
+    "kinds": {
+      "128": {"name": "LOS_RADAR_UPDATE_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "129": {"name": "LOS_RADAR_REMOVE_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "130": {"name": "LOS_RADAR_REVEAL_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "131": {"name": "LOS_RADAR_ADD_EYEBALL", "size": 28, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "sightDistance", "size": 4, "kind": "scalar", "target": null}, {"name": "eyeHeight", "size": 4, "kind": "scalar", "target": null}, {"name": "lifetime", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "132": {"name": "LOS_RADAR_CELL_HEIGHTS", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "cell", "size": 8, "kind": "bytes", "target": null}, {"name": "size", "size": 8, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "133": {"name": "LOS_RADAR_RECALCULATE", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "reset", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "134": {"name": "LOS_RADAR_SHARE_MAPPING", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "135": {"name": "LOS_RADAR_SHARE_RADAR", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "136": {"name": "LOS_RADAR_SHARE_MAP", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "from", "size": 4, "kind": "scalar", "target": null}, {"name": "to", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "137": {"name": "LOS_RADAR_SIGHT_RESET", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "138": {"name": "LOS_RADAR_SIGHT_LOAD", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "cell", "size": 4, "kind": "scalar", "target": null}, {"name": "frameIdx", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "139": {"name": "LOS_RADAR_SET_MODE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "clear", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "map": {
+    "section": 40,
+    "kinds": {
+      "160": {"name": "MAP_ADD_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "161": {"name": "MAP_REMOVE_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "162": {"name": "MAP_CLEAR_UNIT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "163": {"name": "MAP_RECLAIM_FOOTPRINT", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "164": {"name": "MAP_SET_YARD", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "open", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "165": {"name": "MAP_BUCKET_UNLINK", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "166": {"name": "MAP_BUCKET_PREPEND", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "168": {"name": "MAP_PASS_MAPS", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "cell", "size": 8, "kind": "bytes", "target": null}, {"name": "size", "size": 8, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "169": {"name": "MAP_LOAD_PATH_LOCK_STAMP", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "stamp", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "170": {"name": "MAP_SET_SEA_LEVEL", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "level", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "171": {"name": "MAP_SET_EDGE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "x", "size": 4, "kind": "scalar", "target": null}, {"name": "z", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "176": {"name": "MAP_EFFECT_CELLS_CHANGED", "size": 32, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "rect", "size": 16, "kind": "bytes", "target": null}, {"name": "classes", "size": 4, "kind": "scalar", "target": null}, {"name": "cause", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "playersEvents": {
+    "section": 41,
+    "kinds": {
+      "192": {"name": "PLAYERS_GIVE_UNIT", "size": 48, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "record.present", "size": 4, "kind": "scalar", "target": null}, {"name": "record.hitPoints", "size": 4, "kind": "scalar", "target": null}, {"name": "record.buildPercent", "size": 4, "kind": "scalar", "target": null}, {"name": "record.angles", "size": 12, "kind": "bytes", "target": null}, {"name": "record.stockpiles", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "193": {"name": "PLAYERS_KILL_UNITS", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "194": {"name": "PLAYERS_UNIT_CREATED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "195": {"name": "PLAYERS_UNIT_DIED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "196": {"name": "PLAYERS_TRANSFER", "size": 28, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "from", "size": 4, "kind": "scalar", "target": null}, {"name": "to", "size": 4, "kind": "scalar", "target": null}, {"name": "resource", "size": 4, "kind": "scalar", "target": null}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "announce", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "197": {"name": "PLAYERS_SET_STORE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "resource", "size": 4, "kind": "scalar", "target": null}, {"name": "add", "size": 4, "kind": "scalar", "target": null}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "198": {"name": "PLAYERS_SET_TYPE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "199": {"name": "PLAYERS_END_GAME", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "victory", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "200": {"name": "PLAYERS_DEACTIVATE_CONDITIONS", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "201": {"name": "PLAYERS_SET_CHEATS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "clear", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "202": {"name": "PLAYERS_LEAVE_GAME", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "203": {"name": "PLAYERS_SET_CONTROL", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "204": {"name": "PLAYERS_SET_VIEW", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "205": {"name": "PLAYERS_COMPACT_RANKS", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "206": {"name": "PLAYERS_SET_WATCHING", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "watching", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "208": {"name": "PLAYERS_EFFECT_KILL_UNIT", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "selfDestruct", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "209": {"name": "PLAYERS_EFFECT_SEND_UNIT", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "210": {"name": "PLAYERS_EFFECT_CAPTURE_UNIT", "size": 48, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "record.present", "size": 4, "kind": "scalar", "target": null}, {"name": "record.hitPoints", "size": 4, "kind": "scalar", "target": null}, {"name": "record.buildPercent", "size": 4, "kind": "scalar", "target": null}, {"name": "record.angles", "size": 12, "kind": "bytes", "target": null}, {"name": "record.stockpiles", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "aiEvents": {
+    "section": 42,
+    "kinds": {
+      "224": {"name": "AI_REACT_TO_ATTACK", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "attacker", "size": 4, "kind": "ref", "target": "unit"}, {"name": "damage", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "226": {"name": "AI_SET_SQUAD", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "squad", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "227": {"name": "AI_PLAN", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "difficulties", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "228": {"name": "AI_WEIGHT", "size": 80, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "scale", "size": 4, "kind": "scalar", "target": null}, {"name": "fix", "size": 4, "kind": "scalar", "target": null}, {"name": "types", "size": 64, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "229": {"name": "AI_LIMIT", "size": 80, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "limit", "size": 4, "kind": "scalar", "target": null}, {"name": "fix", "size": 4, "kind": "scalar", "target": null}, {"name": "types", "size": 64, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "230": {"name": "AI_RELOAD_PROFILES", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "240": {"name": "AI_EFFECT_ADD_ORDER", "size": 44, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "queue", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "hasPos", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "params", "size": 8, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "241": {"name": "AI_EFFECT_QUEUE_BUILD", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "count", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "243": {"name": "AI_EFFECT_STOP", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "all", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "245": {"name": "AI_EFFECT_ACTIVATE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "bits", "size": 4, "kind": "scalar", "target": null}, {"name": "on", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "246": {"name": "AI_EFFECT_SET_STATES", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "movement", "size": 4, "kind": "scalar", "target": null}, {"name": "firing", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "weaponsEvents": {
+    "section": 47,
+    "kinds": {
+      "256": {"name": "WEAPONS_DAMAGE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "source", "size": 4, "kind": "ref", "target": "unit"}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "damageKind", "size": 4, "kind": "scalar", "target": null}, {"name": "direction", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "257": {"name": "WEAPONS_REMOTE_DAMAGE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "source", "size": 4, "kind": "ref", "target": "unit"}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "damageKind", "size": 4, "kind": "scalar", "target": null}, {"name": "direction", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "258": {"name": "WEAPONS_DETONATE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "selfDestruct", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "259": {"name": "WEAPONS_RELEASE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "260": {"name": "WEAPONS_CLAIM", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "261": {"name": "WEAPONS_INIT_SLOTS", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "262": {"name": "WEAPONS_REMOVE_PROJECTILES", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "263": {"name": "WEAPONS_AIM_DONE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "callback", "size": 4, "kind": "scalar", "target": null}, {"name": "result", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "264": {"name": "WEAPONS_EXPLODE_PIECE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "piece", "size": 4, "kind": "scalar", "target": null}, {"name": "flags", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "265": {"name": "WEAPONS_AREA_DAMAGE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "266": {"name": "WEAPONS_SPAWN", "size": 40, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "vel", "size": 12, "kind": "bytes", "target": null}, {"name": "announce", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "267": {"name": "WEAPONS_SET_STOCKPILES", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "stockpiles", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "269": {"name": "WEAPONS_ADD_STOCKPILE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "weapon", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "272": {"name": "WEAPONS_EFFECT_ATTACKED", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "attacker", "size": 4, "kind": "ref", "target": "unit"}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "273": {"name": "WEAPONS_EFFECT_HIT", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "enemyDamage", "size": 4, "kind": "scalar", "target": null}, {"name": "friendlyDamage", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "274": {"name": "WEAPONS_EFFECT_MARK_DAMAGED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "275": {"name": "WEAPONS_EFFECT_DAMAGE_RECORD", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "damageKind", "size": 4, "kind": "scalar", "target": null}, {"name": "attacker", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "276": {"name": "WEAPONS_EFFECT_HEALTH", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "health", "size": 4, "kind": "scalar", "target": null}, {"name": "dying", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "277": {"name": "WEAPONS_EFFECT_PARALYZE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ticks", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "278": {"name": "WEAPONS_EFFECT_START_SCRIPT", "size": 44, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "script", "size": 4, "kind": "scalar", "target": null}, {"name": "callback", "size": 4, "kind": "scalar", "target": null}, {"name": "update", "size": 4, "kind": "scalar", "target": null}, {"name": "withArgs", "size": 4, "kind": "scalar", "target": null}, {"name": "count", "size": 4, "kind": "scalar", "target": null}, {"name": "args", "size": 16, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "279": {"name": "WEAPONS_EFFECT_DETACH_PIECE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "piece", "size": 4, "kind": "scalar", "target": null}, {"name": "pose", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "280": {"name": "WEAPONS_EFFECT_SHOT_FIRED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "281": {"name": "WEAPONS_EFFECT_BUSY", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "until", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "282": {"name": "WEAPONS_EFFECT_COMMAND_SHOT_FIRED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "283": {"name": "WEAPONS_EFFECT_OUT_OF_REACH", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "ordersEvents": {
+    "section": 48,
+    "kinds": {
+      "288": {"name": "ORDERS_ADD", "size": 44, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "queue", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "hasPos", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "params", "size": 8, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "289": {"name": "ORDERS_QUEUE_BUILD", "size": 44, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "count", "size": 4, "kind": "scalar", "target": null}, {"name": "name", "size": 32, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "290": {"name": "ORDERS_STOP", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "all", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "291": {"name": "ORDERS_BE_CARRIED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "292": {"name": "ORDERS_STATUS_FLAGS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "order", "size": 4, "kind": "handle", "target": null}, {"name": "flags", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "293": {"name": "ORDERS_ATTACKED", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "attacker", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "294": {"name": "ORDERS_PARALYZE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ticks", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "295": {"name": "ORDERS_COMMAND", "size": 44, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "queue", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "hasPos", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "params", "size": 8, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "296": {"name": "ORDERS_CANCEL", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "297": {"name": "ORDERS_GROUP_COMMAND", "size": 112, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "queue", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "hasPos", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "params", "size": 8, "kind": "bytes", "target": null}, {"name": "units", "size": 64, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "298": {"name": "ORDERS_GROUP_BUILD", "size": 112, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "queue", "size": 4, "kind": "scalar", "target": null}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "hasPos", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "params", "size": 8, "kind": "bytes", "target": null}, {"name": "units", "size": 64, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "304": {"name": "ORDERS_EFFECT_SET_STATE_BITS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mask", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "305": {"name": "ORDERS_EFFECT_SET_POSITION", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "306": {"name": "ORDERS_EFFECT_ATTACH_TO_PIECE", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "piece", "size": 4, "kind": "scalar", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "307": {"name": "ORDERS_EFFECT_FINISH_CONSTRUCTION", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "builder", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "308": {"name": "ORDERS_EFFECT_BUILD_DECAY", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ticks", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "309": {"name": "ORDERS_EFFECT_REPAIR", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "builder", "size": 4, "kind": "ref", "target": "unit"}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "310": {"name": "ORDERS_EFFECT_UNLINK", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ref", "size": 4, "kind": "handle", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "311": {"name": "ORDERS_EFFECT_START_SCRIPT", "size": 76, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "form", "size": 4, "kind": "scalar", "target": null}, {"name": "index", "size": 4, "kind": "scalar", "target": null}, {"name": "name", "size": 32, "kind": "bytes", "target": null}, {"name": "callback", "size": 4, "kind": "scalar", "target": null}, {"name": "update", "size": 4, "kind": "scalar", "target": null}, {"name": "count", "size": 4, "kind": "scalar", "target": null}, {"name": "args", "size": 16, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "312": {"name": "ORDERS_EFFECT_BUSY", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "until", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "313": {"name": "ORDERS_EFFECT_SET_FLAGS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "clear", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "314": {"name": "ORDERS_EFFECT_CLEAR_NET_DIRTY", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mask", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "315": {"name": "ORDERS_EFFECT_SET_STANCE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "fields", "size": 4, "kind": "scalar", "target": null}, {"name": "moveOrder", "size": 4, "kind": "scalar", "target": null}, {"name": "fireOrder", "size": 4, "kind": "scalar", "target": null}, {"name": "group", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "316": {"name": "ORDERS_EFFECT_SET_ANGLES", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "bank", "size": 4, "kind": "scalar", "target": null}, {"name": "heading", "size": 4, "kind": "scalar", "target": null}, {"name": "pitch", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "317": {"name": "ORDERS_EFFECT_SET_BUILD_STATE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "buildLeft", "size": 4, "kind": "scalar", "target": null}, {"name": "health", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "movementEvents": {
+    "section": 49,
+    "kinds": {
+      "320": {"name": "MOVEMENT_NEW", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "321": {"name": "MOVEMENT_DESTROY", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "322": {"name": "MOVEMENT_LOAD", "size": 48, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "state", "size": 40, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "323": {"name": "MOVEMENT_SET_MODE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "324": {"name": "MOVEMENT_SET_SPEED", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "speed", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "326": {"name": "MOVEMENT_SET_TARGET", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "handle", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "327": {"name": "MOVEMENT_DESTROY_TARGET", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "handle", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "328": {"name": "MOVEMENT_SET_FLIGHT_MODE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "329": {"name": "MOVEMENT_SET_ALTITUDE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "handle", "target": null}, {"name": "value", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "330": {"name": "MOVEMENT_SET_APPROACH_RADIUS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "handle", "target": null}, {"name": "value", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "331": {"name": "MOVEMENT_SET_HEADING", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "handle", "target": null}, {"name": "value", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "336": {"name": "MOVEMENT_EFFECT_ORDER_FLAGS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "order", "size": 4, "kind": "handle", "target": null}, {"name": "flags", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "337": {"name": "MOVEMENT_EFFECT_TURN", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "delta", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "338": {"name": "MOVEMENT_EFFECT_TILT", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "bank", "size": 4, "kind": "scalar", "target": null}, {"name": "pitch", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "339": {"name": "MOVEMENT_EFFECT_ANGLES", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "bank", "size": 4, "kind": "scalar", "target": null}, {"name": "heading", "size": 4, "kind": "scalar", "target": null}, {"name": "pitch", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "340": {"name": "MOVEMENT_EFFECT_MOVE", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "341": {"name": "MOVEMENT_EFFECT_MOVED", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "moved", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "342": {"name": "MOVEMENT_EFFECT_CHANGE_CELL", "size": 32, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "cell", "size": 8, "kind": "bytes", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "343": {"name": "MOVEMENT_EFFECT_MOVE_RATE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "rate", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "344": {"name": "MOVEMENT_EFFECT_SET_POSITION", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "345": {"name": "MOVEMENT_EFFECT_SET_STATE_BITS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mask", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "346": {"name": "MOVEMENT_EFFECT_SFX_OCCUPY", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "347": {"name": "MOVEMENT_EFFECT_START_SCRIPT", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "script", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "unitsEvents": {
+    "section": 50,
+    "kinds": {
+      "352": {"name": "UNITS_SET_STATE_BITS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "mask", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "353": {"name": "UNITS_SET_FLAGS", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "clear", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "354": {"name": "UNITS_SET_NET_DIRTY", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "clear", "size": 4, "kind": "scalar", "target": null}, {"name": "set", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "355": {"name": "UNITS_SET_WORK_TIME", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "until", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "356": {"name": "UNITS_SET_POSITION", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "357": {"name": "UNITS_ATTACH_TO_PIECE", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "target", "size": 4, "kind": "ref", "target": "unit"}, {"name": "piece", "size": 4, "kind": "scalar", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "358": {"name": "UNITS_FINISH_CONSTRUCTION", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "builder", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "359": {"name": "UNITS_BUILD_DECAY", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ticks", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "360": {"name": "UNITS_REPAIR", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "builder", "size": 4, "kind": "ref", "target": "unit"}, {"name": "amount", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "361": {"name": "UNITS_UNLINK", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "ref", "size": 4, "kind": "handle", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "362": {"name": "UNITS_SET_STANCE", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "fields", "size": 4, "kind": "scalar", "target": null}, {"name": "moveOrder", "size": 4, "kind": "scalar", "target": null}, {"name": "fireOrder", "size": 4, "kind": "scalar", "target": null}, {"name": "group", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "363": {"name": "UNITS_SET_ANGLES", "size": 24, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "fields", "size": 4, "kind": "scalar", "target": null}, {"name": "bank", "size": 4, "kind": "scalar", "target": null}, {"name": "heading", "size": 4, "kind": "scalar", "target": null}, {"name": "pitch", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "364": {"name": "UNITS_SET_BUILD_STATE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "buildLeft", "size": 4, "kind": "scalar", "target": null}, {"name": "health", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "365": {"name": "UNITS_TURN", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "delta", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "366": {"name": "UNITS_MOVE", "size": 20, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "367": {"name": "UNITS_CHANGE_CELL", "size": 32, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "cell", "size": 8, "kind": "bytes", "target": null}, {"name": "mode", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "384": {"name": "UNITS_SET_MOVED", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "moved", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "385": {"name": "UNITS_SFX_OCCUPY", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "386": {"name": "UNITS_SCRIPT_VALUE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "which", "size": 4, "kind": "scalar", "target": null}, {"name": "value", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "387": {"name": "UNITS_NOTIFY_REFS", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "event", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "388": {"name": "UNITS_ATTACKED_SPEECH", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "389": {"name": "UNITS_MARK_DAMAGED", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "390": {"name": "UNITS_DAMAGE_RECORD", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "damageKind", "size": 4, "kind": "scalar", "target": null}, {"name": "attacker", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "391": {"name": "UNITS_SET_HEALTH", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "health", "size": 4, "kind": "scalar", "target": null}, {"name": "dying", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "392": {"name": "UNITS_KILL", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "selfDestruct", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "393": {"name": "UNITS_SEND", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "394": {"name": "UNITS_CAPTURE", "size": 48, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "present", "size": 4, "kind": "scalar", "target": null}, {"name": "hitPoints", "size": 4, "kind": "scalar", "target": null}, {"name": "buildPercent", "size": 4, "kind": "scalar", "target": null}, {"name": "angles", "size": 12, "kind": "bytes", "target": null}, {"name": "stockpiles", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "395": {"name": "UNITS_CREATE", "size": 28, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "player", "size": 4, "kind": "scalar", "target": null}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "pos", "size": 12, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "396": {"name": "UNITS_KILL_ALL", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "397": {"name": "UNITS_RELOAD_TYPE", "size": 12, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "type", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "398": {"name": "UNITS_FORGET_ATTACKER", "size": 8, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  },
+  "scriptsEvents": {
+    "section": 51,
+    "kinds": {
+      "416": {"name": "SCRIPTS_START", "size": 76, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "form", "size": 4, "kind": "scalar", "target": null}, {"name": "index", "size": 4, "kind": "scalar", "target": null}, {"name": "name", "size": 32, "kind": "bytes", "target": null}, {"name": "callback", "size": 4, "kind": "handle", "target": null}, {"name": "update", "size": 4, "kind": "scalar", "target": null}, {"name": "count", "size": 4, "kind": "scalar", "target": null}, {"name": "args", "size": 16, "kind": "bytes", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "417": {"name": "SCRIPTS_DETACH_PIECE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "piece", "size": 4, "kind": "scalar", "target": null}, {"name": "pose", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "418": {"name": "SCRIPTS_FREE_STATE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "state", "size": 4, "kind": "handle", "target": null}, {"name": "feature", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]},
+      "419": {"name": "SCRIPTS_INIT_STATE", "size": 16, "fields": [{"name": "kind", "size": 4, "kind": "scalar", "target": null}, {"name": "unit", "size": 4, "kind": "ref", "target": "unit"}, {"name": "state", "size": 4, "kind": "handle", "target": null}, {"name": "feature", "size": 4, "kind": "scalar", "target": null}, {"name": "outcome", "size": 4, "kind": "scalar", "target": null}]}
+    }
+  }
+}

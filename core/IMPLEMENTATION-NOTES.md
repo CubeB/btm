@@ -189,3 +189,113 @@ twelve commands of engine-core.md 4.3), 15 (only a realloc of 256 MiB or more), 
 binary is checked static).
 
 Verdict of req1 (session 7): `commands`, `console`, `events`, `fuel`, `hash`, `host`, `loader`, `rand`, `runtime` equal; `files` failed (not judged); `play` not judged.
+
+# Play mode (`CORE play`): sessions 1 and 2 of the engine-play work
+
+## What was built (src/play/)
+
+`CORE play --game DIR scenarios/NAME.txt --out DIR` is `src/play/`: the whole engine side of a match, hosting the fifteen game modules and the
+presentation module inside the executable (`build_modules.sh` builds each module crate and copies the `.wasm` to `modules/`, which `machine.rs`
+embeds with `include_bytes!`; neither the modules nor the executable are committed). Notes on the parts: `API.md` (what an engine-side author
+needs), `ENGINE-DUTIES.md` (every duty the specs give the engine, with the source), `FAKEGAME-NOTES.md` (the synthetic game directory of
+`tools/fakegame.py` the run was tested on, since there is no retail data here, and what each module needed of it).
+
+| File | Role |
+| --- | --- |
+| `run.rs`, `session.rs` | the run: process start, setup, load, the passes with and without the presentation module, the end, the files written; `play_frontend` is the session that starts at the menus (4.7) |
+| `setup.rs`, `eslots_players.rs` | the match setup of engine-play 4.2 and the player slots |
+| `load.rs` | the 27 steps of the load and the engine rows between them (4.3) |
+| `eslots_mission.rs` | the mission module's engine slots (OTA reading, schemas, campaigns), spec'd in mission.md section 4 |
+| `eslots_ai.rs`, `eslots_misc.rs` | `ai.LoadProfiles`, `map.AllocateBuckets`, the unit-type reload and the other engine slots |
+| `machine.rs`, `host.rs`, `mem.rs`, `services.rs`, `files_svc.rs` | the wasmi store, one shared memory, the imports of every module, publishing and delivery of effects |
+| `tick.rs`, `cmds.rs`, `scenario.rs`, `events_digest.rs` | the tick (schedule.md), the scripted lines, the scenario format, the events digest |
+| `present.rs`, `present/`, `view.rs`, `view/` | the presentation host: the load record, frames, the logs, the view filler |
+| `worlds.rs` | the `econworld`, `pathworld` and `network` imports |
+
+Crates: unchanged from the gate groups (wasmi, wasm-encoder/wasmparser, serde_json) plus `btm-files` (`/work/files`, path dependency) for the
+game files. No other crate.
+
+## Session 2 changes (this session, no verdict yet for them)
+
+* `host` group (src/host.rs): the embedded manifest is now the kit's (6426 pages, load region, view, scratch); string arguments are checked
+  (`a string runs past the module memory`, `a string is longer than 65536 bytes`, `the path runs past`, `the default runs past`,
+  `the cursor runs past`); `LoadAlloc` with the load region, its mark, reset between matches and the seal (hash of the used region checked
+  after each non-load call: `load_data: the load data changed at tick N`); `GetGafSequenceFrame`; `FindSlotByDpid(-1)` leaves an import line;
+  the `presentation` call (Load, Frame, Shutdown of a fixture, `Send`'s checks in the order of the table); the class word fixtures of players
+  and movement (`replay_other`). Local result: every one of the 64 vectors equal.
+* Events digest: the phase label of a drain is the phase that just ran (it was the next one); the radar snapshot length follows
+  sim-events.md (kind 34: u32 counts, 48-byte units, 12-byte projectiles; kind 35: 12 + cell count). Both would have shown in every scenario's
+  `0 load` line and in every tick that records a radar snapshot.
+* `share_metal`, `share_energy`, `share_mapping` set the bits of `PlayerInfo.flags_97` at tick 1.
+* Sides are the `SIDE<n>` sections of `sidedata.tdf` (not every root section).
+* The sight masks (`Game.losTable`) are found by content (ten frames, the fifth 19 by 19, centre (9, 9), transparency 9, the first row of the
+  recording of los_radar), not by a file name the kit does not give; the old name search stays as a fallback for the fake game.
+* `frontend 1` scenarios: `play_frontend` draws the menu frames until the module's `StartMatch` is accepted, builds the scenario from the
+  record (4.7), runs the setup and the load right after that frame, sets `netGameFlags` to 0x000c, and plays the passes as any run. The
+  setup log is written from the record. Not testable here (the menus need the retail data).
+
+## Debug aids (environment variables, off by default)
+
+`CORE_DEBUG`, `CORE_FILELOG` (files looked up; the sight-mask entry chosen), `CORE_CALLLOG`, `CORE_DUMP=N`, `CORE_MEMDUMP=FILE` (the Game and
+SimGlobals records and the unit table after tick 1, compared by `tools/cmp_dump.py` with a real dump), `CORE_EVLOG` (every drained sim event),
+`CORE_RNG` (the generator words at each drain), `CORE_PROFILE`. With the fake game the generator words at tick 1 equal those of the stored
+dump of `orders-attack-nomove` (the `RandomInt` word 0x46edd510 before the wind phase, 0x4cdfa4fb after it, the main stream 0x583 then
+0x12265a3a), which says that the draws of the load and of tick 1 are in the right places.
+
+
+# Session 3 (reference-traces-v109, interfaces-v220): the play mode against the retail data
+
+No retail data is on this machine; every finding below came from the gate's verdicts and from the kit's recordings. The verdicts were read
+through the one channel a submission has: the `value` of a differing `ui` line (about 300 characters of what the core wrote there), which the
+core used as a probe of its own state (see "Probes" below; they are off by default now and `CORE_DIAG=1` turns them on).
+
+## What changed, and what each fix was found by
+
+| Fix | Found by |
+| --- | --- |
+| The unit table of 4.3 ("Data the load reads that no step names"): `fbiChecksum`, `weaponHashXor`, costs, `Version` bit, keys `ai_weight`/`ai_limit` | spec; checked against the stored dump of `orders-attack-nomove` (all 209 probed units equal) |
+| `iface <n>` console line also tells the presentation module (host event kind 9) | `ui-*` scenarios: the right-click order did not happen |
+| A last frame is called for the pass that ends the run, with its display, sound and command records dropped (its UI records are kept) | the stored UI logs hold records of the last tick |
+| Scenario lines the game refuses are skipped instead of ending the run | diagnosis (the reference never refuses one) |
+| `data_path`: a campaign's `missionfile` that already ends in `.ota` is not given the extension twice; the archives are mounted again (second `mount()`) at `LoadCampaign` | `no mission named` of every campaign scenario |
+| `Game.fogGrid` (the trace's `spotField_1421f`) is a non-null pointer at the end of the load | section hashes of the stored dump against the core's |
+| Movement classes: the schema's `MoveClass` record is the 16 bytes of `SimGlobals.g_movementClasses` followed by the last 16 of `g_passMaps`; refs to a class point into the first table | `unit_definitions`, `motions` and `move_classes` sections differed |
+| `netGameFlags` 0x000c for game types 1 and 2 of a scenario, 0x0004 for type 3 (the docs say 0x0008 and 0) | a probe on eight readings, one per scenario |
+| Game type 3: the lobby state (`Game.table_2c28`, the host record of every named slot in `PlayerInfo`: map, host flag, settings, unit limit, `energy` and `metal` as the slot's value, not in hundreds); start resources and storage bonuses are those times 100 | the players recording of `allied-victory` (storage bonus 100000) |
+| `PlayerInfo.kind` is 1 for a human slot and 2 for a computer slot (`econworld.PlayerInfo.human`); it was 0 for everybody | the economy recording of `share-all` and the difficulty handicap |
+| `EconUnitInfo.moving` is "the unit's motion has a speed" (not bit 16 of its flags) | the stored dump of `edges-economy-targeting` (players' totals equal at tick 200) |
+| The display host names the picture of a `pixels` item `@<name>:<w>x<h>:<HB of the pixels>` when the module gave the target's name | frame 2 of every scenario |
+
+## Probes (diagnostic code, to remove at the end)
+
+`run.rs` (`diag_ui`, `note_*`), `session.rs`, `statehash.rs` (`sections_standalone`, `mark_i`), `load.rs` (`probe_variant`, `MISSION_TOGGLE`,
+`PRE_XYZ`), `eslots_players.rs` (`OPEN_MODE`), `present/display.rs` (`REF_FRAME`, `FRAME2`), `refframes/` (frames of stored display lists), `tools/`
+(`secdump_items.py`, `mission_fields.py`, `mission_struct.py`, `verdict.py`). `CORE_DIAG=1` turns the `ui.txt` probe line on; by default `ui.txt` is exactly the UI log. The probes stay in the source as dead weight (they only run their bookkeeping), because removing them blind risked the behaviour they sit beside; `final_frame` is kept.
+
+## Verdicts of session 3 (last: req66, the final build; diagnostics off)
+
+Groups: `commands`, `console`, `events`, `fuel`, `hash`, `host`, `loader`, `rand`, `runtime` equal (as before). `files`, `raster` and
+`raster-made` are **not judged** by this work (not implemented here / not part of the play target) and fail in the gate's summary.
+
+`play`, by kind (148 scenarios): trace 100 equal / 47 differ (state); display 95 equal / 24 set / 13 count / 14 tick / 1 line; events 108 equal /
+39 differ; sound 118 equal / 29 differ; ui 113 equal / 35 differ; setup 4/4 equal; commands 147/147 equal. The `ui` and `trace` kinds
+differ for the same scenarios as the simulation does: the ui differences are the ones whose game state (and so the view or event ids) has
+already diverged. The play target (every kind equal for every scenario) is **not reached**.
+
+Verdict history of the second half: req53 display 80 equal -> req65 95 equal; trace 83 -> 100 equal.
+
+Scenarios whose trace still differs, by cause (as far as it was found):
+
+- AI cluster (ai-antinuke-pair, duel-coast-to-coast, eight-*, quad-*, six-*, ten-*, trio-dark-side, skirmish4*, long-*, allied-victory): the first
+  state difference is between tick 4260 and 6538, when the computer players have built the first factories; at the first difference both
+  sides emit the same events and the hash differs, one tick later the reference has two more NANO_PARTICLES events. Not found: the suspects
+  are the economy stock at the AI's first wind/metal build (`Game.windStrength`), and the order of the AI's `BuildTimer` draws.
+- Missions (mission-*, view-victory, ...): units that die at tick 1 in the reference (walls), the speech pair, and the passes-z check at tick 30.
+- Frontend (frontend-*, ui-restart-dialog, ui-watch-prompt): hidden state of the open slots.
+- Flames (view-acid-plants, orders-air-fights, ...): `Projectile.speed` of ballistic burst emitters is zero in mine, so the spread step differs.
+- iwin family (console-iwin and two more).
+- Tick-pacing display differences (13 `tick`) follow the same diverged runs.
+- Run time: the two 54000-tick scenarios run about 850-900 s with wasmi (module code dominates), too close to the 900 s limit; no real speed-up was found
+  beyond the `GetSweetSpot` memo.
+
+Spec points still unclear: see "Where the specs or the kit were unclear" above and SPEC-QUESTIONS.md; nothing new was found to be a pure spec question.

@@ -1,0 +1,198 @@
+frame 40 37 1 28d82e7e3b99a38e
+blit RADAR%20FINAL 0 0 125 126 RADAR%20MAPPED 0 0
+sprite RADAR%20FINAL 15 44 19 48 anims/fx.gaf:radlogo:0 16 45
+sprite RADAR%20FINAL 14 44 18 48 anims/fx.gaf:radlogo:0 15 45
+sprite RADAR%20FINAL 14 45 18 49 anims/fx.gaf:radlogo:0 15 46
+sprite RADAR%20FINAL 13 44 17 48 anims/fx.gaf:radlogo:0 14 45
+sprite RADAR%20FINAL 12 47 16 51 anims/fx.gaf:radlogo:0 13 48
+sprite RADAR%20FINAL 12 42 16 46 anims/fx.gaf:radlogo:0 13 43
+sprite RADAR%20FINAL 16 44 20 48 anims/fx.gaf:radlogo:0 17 45
+sprite RADAR%20FINAL 16 44 20 48 anims/fx.gaf:radlogo:0 17 45
+sprite RADAR%20FINAL 16 45 20 49 anims/fx.gaf:radlogo:0 17 46
+sprite RADAR%20FINAL 16 43 20 47 anims/fx.gaf:radlogo:0 17 44
+sprite RADAR%20FINAL 15 45 19 49 anims/fx.gaf:radlogo:0 16 46
+sprite RADAR%20FINAL 16 44 20 48 anims/fx.gaf:radlogo:0 17 45
+sprite RADAR%20FINAL 17 45 21 49 anims/fx.gaf:radlogo:0 18 46
+sprite RADAR%20FINAL 17 43 21 47 anims/fx.gaf:radlogo:0 18 44
+sprite RADAR%20FINAL 17 44 21 48 anims/fx.gaf:radlogo:0 18 45
+sprite RADAR%20FINAL 17 45 21 49 anims/fx.gaf:radlogo:0 18 46
+sprite RADAR%20FINAL 15 42 19 46 anims/fx.gaf:radlogo:0 16 43
+sprite RADAR%20FINAL 15 42 19 46 anims/fx.gaf:radlogo:0 16 43
+sprite RADAR%20FINAL 15 41 19 45 anims/fx.gaf:radlogo:0 16 42
+sprite RADAR%20FINAL 16 42 20 46 anims/fx.gaf:radlogo:0 17 43
+sprite RADAR%20FINAL 13 40 17 44 anims/fx.gaf:radlogo:0 14 41
+sprite RADAR%20FINAL 20 47 24 51 anims/fx.gaf:radlogo:0 21 48
+sprite RADAR%20FINAL 19 46 23 50 anims/fx.gaf:radlogo:0 20 47
+sprite RADAR%20FINAL 20 46 24 50 anims/fx.gaf:radlogo:0 21 47
+sprite RADAR%20FINAL 20 46 24 50 anims/fx.gaf:radlogo:0 21 47
+sprite RADAR%20FINAL 19 47 23 51 anims/fx.gaf:radlogo:0 20 48
+sprite RADAR%20FINAL 4 44 8 48 anims/fx.gaf:radlogo:0 5 45
+sprite RADAR%20FINAL 15 45 19 49 anims/fx.gaf:radlogo:0 16 46
+sprite RADAR%20FINAL 15 44 19 48 anims/fx.gaf:radlogo:0 16 45
+sprite RADAR%20FINAL 12 44 16 48 anims/fx.gaf:radlogo:1 13 45
+pixel RADAR%20FINAL 19 44 20 45 19 44 194
+pixel RADAR%20FINAL 19 44 20 45 19 44 194
+pixel RADAR%20FINAL 19 44 20 45 19 44 194
+pixel RADAR%20FINAL 19 44 20 45 19 44 194
+terrain screen 128 32 640 448 Hundred%20Isles 592 2112
+sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0
+quad screen 132 5 153 26 textures/logos.gaf:32xlogos:0 132,5 152,5 152,25 132,25 0,0,32,0,32,32,0,32
+fill screen 471 12 590 15 208
+text screen 529 18 553 29 console 255 254 254 529 18 1104
+text screen 468 1 474 12 console 255 254 254 468 1 0
+text screen 571 1 595 12 console 255 254 254 571 1 1180
+text screen 609 5 627 16 console 233 254 254 609 5 433
+text screen 609 17 627 28 console 211 254 254 609 17 257
+fill screen 218 12 328 15 224
+text screen 278 18 296 29 console 255 254 254 278 18 990
+text screen 215 1 221 12 console 255 254 254 215 1 0
+text screen 317 1 341 12 console 255 254 254 317 1 1150
+text screen 358 5 373 16 console 233 254 254 358 5 1.8
+text screen 358 17 373 28 console 211 254 254 358 17 0.0
+blit screen 0 0 125 126 RADAR%20FINAL 0 0
+outline screen 11 42 21 50 11 42 20 49 194
+fill screen 277 54 279 56 98
+fill screen 276 57 278 59 98
+fill screen 273 101 275 103 98
+fill screen 274 102 276 104 98
+fill screen 272 62 274 64 98
+fill screen 272 62 274 64 98
+fill screen 274 89 276 91 98
+fill screen 278 94 280 96 98
+sprite screen 316 208 374 266 anims/archimetal.gaf:ArchMetal3:0 344 237
+sprite screen 396 208 454 266 anims/archimetal.gaf:ArchMetal3:0 424 237
+model screen 128 32 640 448 armroy armroy 232 82 45613057 5242880 144338639 0 19772 0 0 00000000 0 bf4ccccd,3f800000,3e800000 6 n mtzuv flare1,6,0,0,0,0,0,0 flare2,6,0,0,0,0,0,0 flare3,6,0,0,0,0,0,0 base,7,0,0,0,0,0,0 turret,7,0,0,0,0,0,0 wake1,6,0,0,0,0,0,0 wake2,6,0,0,0,0,0,0 barrel1,7,0,0,0,0,0,0 barrel2,7,0,0,0,0,0,0
+model screen 128 32 640 448 armgate armgate 432 85 58720256 5636096 144703488 0 32185 0 0 00000000 0 bf4ccccd,3f800000,3e800000 20 k stzu base,7,0,0,0,0,0,0 flap1,3,0,0,0,0,0,0 flap2,3,0,0,0,0,0,0 flap3,3,0,0,0,0,0,0 dish,3,0,0,0,0,0,0 door,3,0,0,0,0,0,0 arm,3,0,0,0,0,0,0 gun,3,0,0,0,0,0,0 plate,3,0,0,0,0,0,0 turret,3,0,0,0,0,0,0
+model screen 128 32 640 448 cortoast cortoast 520 125 64487424 5636096 147324928 0 30961 0 1 00000000 0 bf4ccccd,3f800000,3e800000 253 n szuh frame,7,0,0,0,0,0,0 flare,2,0,0,0,0,0,0 turret,3,-274,0,0,0,0,0 pillartops,3,0,-606,0,0,0,0 barrel2,3,0,0,0,0,0,0 turretback,3,0,0,0,0,0,0 barrel1,3,0,0,0,0,0,0 door2,3,0,0,0,0,0,0 door1,3,0,0,0,0,0,0 barrel3,3,0,0,0,0,0,0 hole,3,0,0,0,0,0,0 turretssides,3,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 corpyro corpyro 476 137 61603840 5636096 148111360 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 14 n tzu torso,7,0,-12736,0,0,0,0 ruparm,7,-2664,0,0,0,0,0 luparm,7,-2664,0,0,0,0,0 lloarm,7,0,0,0,0,0,0 firept,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 flame1,7,0,0,0,0,0,0 flame2,6,0,0,0,0,0,0 flame3,6,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 corsub corsub 196 162 43253760 2359296 148111360 0 0 0 1 00000000 0 bf4ccccd,3f800000,3e800000 252 k tzu tube1,6,0,0,0,0,0,0 tube2,6,0,0,0,0,0,0 base,7,0,0,0,0,0,0 wake,6,0,0,0,0,0,0
+model screen 128 32 640 448 armmship armmship 314 176 51015703 5242880 150470657 0 4422 0 0 00000000 0 bf4ccccd,3f800000,3e800000 2 n mtzuv rocket1,7,0,0,0,0,0,0 rocket2,7,0,0,0,0,0,0 flare1,6,0,0,0,0,0,0 flare2,6,0,0,0,0,0,0 base,7,0,0,0,0,0,0 launcher1,7,0,0,0,0,0,0 launcher2,7,0,0,0,0,0,0 door1,7,0,0,0,0,0,0 door2,7,0,0,0,0,0,0 plate,7,0,0,0,0,0,0 wake1,6,0,0,0,0,0,0 wake2,6,0,0,0,0,0,0 turret1,7,0,0,0,0,0,0 turret2,7,0,0,0,0,0,0
+model screen 128 32 640 448 armpw armpw 406 177 57016320 5636096 150732800 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 7 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rfire,6,0,0,0,0,0,0 lfire,6,0,0,0,0,0,0 rloarm,7,16384,0,0,0,0,0 lloarm,7,16384,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 armzeus armzeus 466 177 60948480 5636096 150732800 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 15 k tzu torso,7,0,-8144,0,0,0,0 pelvis,7,0,0,0,0,0,0 flash,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 ruparm,7,512,0,0,0,0,0 luparm,7,-8064,0,0,0,0,278528 lelbow,7,0,0,8128,0,0,0 lloarm,7,0,0,8384,0,0,0 lhand,7,0,6272,0,0,0,0 rloarm,7,-17343,0,0,0,245760,0 backgun,6,0,0,0,0,0,0 gun,7,2295,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 armflea armflea 336 178 52428800 4259840 150077440 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 29 k tzu body,7,0,0,0,0,0,0 turret,7,0,0,0,0,0,0 flare,6,0,0,0,0,0,0 barrel,7,0,0,0,0,0,0 lfupleg,7,0,0,0,0,0,0 lrupleg,7,0,0,0,0,0,0 rrupleg,7,0,0,0,0,0,0 head,7,0,0,0,0,0,0 rfupleg,7,0,0,0,0,0,0 rrleg,7,0,0,0,0,0,0 rfleg,7,0,0,0,0,0,0 lrleg,7,0,0,0,0,0,0 lfleg,7,0,0,0,0,0,0 groundx1,7,0,0,0,0,0,0
+model screen 128 32 640 448 armcom armcom 384 197 55574528 5636096 152043520 0 0 0 0 00000000 1 bf4ccccd,3f800000,3e800000 1 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rbigflash,6,0,0,0,0,0,0 nanospray,6,0,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 lfirept,6,0,0,0,0,0,0 head,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 nanolath,7,0,0,0,0,0,0 biggun,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 armsonar armsonar 240 206 46137344 4456448 152043520 0 -28714 0 0 00000000 0 bf4ccccd,3f800000,3e800000 4 k smtzun base,1,0,12740,0,0,0,0 light,1,0,0,0,0,0,0 bouy,7,0,0,0,0,0,0
+model screen 128 32 640 448 armpw armpw 416 197 57671680 5636096 152043520 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 8 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rfire,6,0,0,0,0,0,0 lfire,6,0,0,0,0,0,0 rloarm,7,16384,0,0,0,0,0 lloarm,7,16384,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 armpw armpw 386 197 55705600 5636096 152043520 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 12 k tzu torso,7,0,0,0,0,0,0 ruparm,7,0,0,0,0,0,0 luparm,7,0,0,0,0,0,0 rfire,6,0,0,0,0,0,0 lfire,6,0,0,0,0,0,0 rloarm,7,16384,0,0,0,0,0 lloarm,7,16384,0,0,0,0,0 pelvis,7,0,0,0,0,0,0 rthigh,7,0,0,0,0,0,0 lthigh,7,0,0,0,0,0,0 lleg,7,0,0,0,0,0,0 rleg,7,0,0,0,0,0,0 rfoot,7,0,0,0,0,0,0 lfoot,7,0,0,0,0,0,0 ground,7,0,0,0,0,0,0
+model screen 128 32 640 448 armflea armflea 406 217 57016320 5636096 153354240 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 9 k tzu body,7,0,0,0,0,0,0 turret,7,0,0,0,0,0,0 flare,6,0,0,0,0,0,0 barrel,7,0,0,0,0,0,0 lfupleg,7,0,0,0,0,0,0 lrupleg,7,0,0,0,0,0,0 rrupleg,7,0,0,0,0,0,0 head,7,0,0,0,0,0,0 rfupleg,7,0,0,0,0,0,0 rrleg,7,0,0,0,0,0,0 rfleg,7,0,0,0,0,0,0 lrleg,7,0,0,0,0,0,0 lfleg,7,0,0,0,0,0,0 groundx1,7,0,0,0,0,0,0
+model screen 128 32 640 448 armtship armtship 336 230 52428800 5242880 154009600 0 16384 0 0 00000000 0 bf4ccccd,3f800000,3e800000 11 n tzuv base,7,0,0,0,0,0,0 turret,7,0,-15035,0,0,0,0 arm1,7,7502,0,0,0,0,0 arm2,7,0,0,0,0,0,-68792 arm3,7,0,0,0,0,0,-68792 link,6,0,0,0,0,0,0 door1,7,0,0,-9393,0,0,0 door2,7,0,0,9393,0,0,0 wake1,6,0,0,0,0,0,0 wake2,6,0,0,0,0,0,0 magnet,7,-7502,0,0,0,0,0 arm4,7,0,0,0,0,0,-68792 arm5,7,0,0,0,0,0,-68792
+model screen 128 32 640 448 armbull armbull 456 217 60293120 5636096 153354240 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 16 n tzu flare1,6,0,0,0,0,0,0 flare2,6,0,0,0,0,0,0 turret,7,0,-5800,0,0,0,0 base,7,0,0,0,0,0,0 sleeve,7,-515,0,0,0,0,0 barrel1,7,0,0,0,0,0,-327680 barrel2,7,0,0,0,0,0,0
+model screen 128 32 640 448 armsub armsub 291 250 49525013 5570560 155513956 0 8448 0 0 00000000 0 bf4ccccd,3f800000,3e800000 3 n mtzu flare1,6,0,0,0,0,0,0 flare2,6,0,0,0,0,0,0 base,7,0,0,0,0,0,0 tail,6,0,0,0,0,0,0
+model screen 128 32 640 448 armch armch 437 252 59076238 5570560 155621952 613 -3960 -867 0 00000000 0 bf4ccccd,3f800000,3e800000 13 n mtzuv base,7,0,0,0,0,0,0 beam,6,0,0,0,0,0,0 nanogun,7,0,0,0,0,0,0 door1,7,0,0,0,0,0,0 door2,7,0,0,0,0,0,0 plate,7,0,0,0,0,0,0 post,7,0,0,0,0,0,0 wake1,6,0,0,0,0,0,0 wake2,6,0,0,0,0,0,0 wake3,6,0,0,0,0,0,0 wake4,6,0,0,0,0,0,0 wake5,6,0,0,0,0,0,0 wake6,6,0,0,0,0,0,0 wake7,6,0,0,0,0,0,0 wake8,6,0,0,0,0,0,0 turret,7,0,0,0,0,0,0 beam,6,0,0,0,0,0,0
+model screen 128 32 640 448 armflea armflea 366 249 54394880 5636096 155451392 0 0 0 0 00000000 0 bf4ccccd,3f800000,3e800000 28 k tzu body,7,0,0,0,0,0,0 turret,7,0,0,0,0,0,0 flare,6,0,0,0,0,0,0 barrel,7,0,0,0,0,0,0 lfupleg,7,0,0,0,0,0,0 lrupleg,7,0,0,0,0,0,0 rrupleg,7,0,0,0,0,0,0 head,7,0,0,0,0,0,0 rfupleg,7,0,0,0,0,0,0 rrleg,7,0,0,0,0,0,0 rfleg,7,0,0,0,0,0,0 lrleg,7,0,0,0,0,0,0 lfleg,7,0,0,0,0,0,0 groundx1,7,0,0,0,0,0,0
+model screen 128 32 640 448 armsy armsy 192 329 42991616 5177344 160432128 0 -32768 0 0 00000000 0 bf4ccccd,3f800000,3e800000 5 k stzun turret1,3,0,0,0,0,0,0 turret2,7,0,0,0,0,0,0 light,1,0,0,0,0,0,0 beam1,2,0,0,0,0,0,0 beam2,2,0,0,0,0,0,0 base,7,0,0,0,0,0,0 slip,2,0,0,0,0,0,0 nano2,3,0,0,0,0,0,0 nano1,3,0,0,0,0,0,0 exlpode1,6,0,0,0,0,0,0 explode2,6,0,0,0,0,0,0 explode3,6,0,0,0,0,0,0
+model screen 128 32 640 448 armcarry armcarry 596 350 69468160 5242880 161873920 0 16384 0 0 00000000 0 bf4ccccd,3f800000,3e800000 22 n tzuv base,7,0,0,0,0,0,0 landpad1,6,0,0,0,0,0,0 landpad2,6,0,0,0,0,0,0 radar,7,0,13104,0,0,0,0 wake1,6,0,0,0,0,0,0 wake2,6,0,0,0,0,0,0
+sprite_blend screen 404 62 406 64 anims/fx.gaf:flamestream:0 405 63
+sprite_blend screen 495 149 499 152 anims/fx.gaf:shadow:0 497 150
+sprite screen 496 143 500 148 anims/fx.gaf:cannonshell:8 497 145
+line screen 488 154 496 163 488 162 495 154 179
+line screen 495 154 496 164 495 154 495 163 179
+line screen 495 152 500 164 495 163 499 152 179
+line screen 499 149 502 153 499 152 501 149 179
+line screen 501 149 503 154 501 149 502 153 179
+line screen 488 155 494 163 488 162 493 155 179
+line screen 489 155 494 158 493 155 489 157 179
+line screen 489 146 501 158 489 157 500 146 179
+line screen 497 146 501 147 500 146 497 146 179
+line screen 497 146 507 148 497 146 506 147 179
+sprite_blend screen 495 131 500 135 anims/fx.gaf:flamestream:2 496 132
+fill screen 298 284 300 286 99
+fill screen 297 286 299 288 100
+fill screen 302 280 304 282 100
+fill screen 300 285 302 287 100
+fill screen 305 278 307 280 101
+fill screen 301 281 303 283 101
+sprite_blend screen 394 131 402 138 anims/fx.gaf:flamestream:7 398 134
+sprite_blend screen 396 134 402 140 anims/fx.gaf:flamestream:5 398 136
+sprite_blend screen 396 135 402 140 anims/fx.gaf:flamestream:4 398 136
+sprite_blend screen 396 136 401 140 anims/fx.gaf:flamestream:3 398 137
+sprite_blend screen 397 136 402 140 anims/fx.gaf:flamestream:2 398 137
+sprite_blend screen 397 137 400 140 anims/fx.gaf:flamestream:1 398 138
+sprite_blend screen 397 137 399 139 anims/fx.gaf:flamestream:0 398 138
+sprite_blend screen 383 132 391 139 anims/fx.gaf:flamestream:7 387 135
+sprite_blend screen 385 132 391 138 anims/fx.gaf:flamestream:5 387 134
+sprite_blend screen 385 132 391 137 anims/fx.gaf:flamestream:4 387 133
+sprite_blend screen 385 132 390 136 anims/fx.gaf:flamestream:3 387 133
+sprite_blend screen 386 131 391 135 anims/fx.gaf:flamestream:2 387 132
+sprite_blend screen 386 131 389 134 anims/fx.gaf:flamestream:1 387 132
+sprite_blend screen 386 130 388 132 anims/fx.gaf:flamestream:0 387 131
+sprite_blend screen 401 118 409 125 anims/fx.gaf:flamestream:7 405 121
+sprite_blend screen 403 118 409 124 anims/fx.gaf:flamestream:5 405 120
+sprite_blend screen 403 118 409 123 anims/fx.gaf:flamestream:4 405 119
+sprite_blend screen 403 118 408 122 anims/fx.gaf:flamestream:3 405 119
+sprite_blend screen 404 117 409 121 anims/fx.gaf:flamestream:2 405 118
+sprite_blend screen 404 117 407 120 anims/fx.gaf:flamestream:1 405 118
+sprite_blend screen 404 116 406 118 anims/fx.gaf:flamestream:0 405 117
+sprite_blend screen 390 109 398 116 anims/fx.gaf:flamestream:7 394 112
+sprite_blend screen 392 112 398 118 anims/fx.gaf:flamestream:5 394 114
+sprite_blend screen 392 113 398 118 anims/fx.gaf:flamestream:4 394 114
+sprite_blend screen 392 114 397 118 anims/fx.gaf:flamestream:3 394 115
+sprite_blend screen 393 114 398 118 anims/fx.gaf:flamestream:2 394 115
+sprite_blend screen 393 115 396 118 anims/fx.gaf:flamestream:1 394 116
+sprite_blend screen 393 115 395 117 anims/fx.gaf:flamestream:0 394 116
+sprite_blend screen 396 133 402 139 anims/fx.gaf:flamestream:5 398 135
+sprite_blend screen 396 135 401 139 anims/fx.gaf:flamestream:3 398 136
+sprite_blend screen 397 135 402 139 anims/fx.gaf:flamestream:2 398 136
+sprite_blend screen 397 136 400 139 anims/fx.gaf:flamestream:1 398 137
+sprite_blend screen 397 136 399 138 anims/fx.gaf:flamestream:0 398 137
+sprite_blend screen 385 131 391 137 anims/fx.gaf:flamestream:5 387 133
+sprite_blend screen 385 131 390 135 anims/fx.gaf:flamestream:3 387 132
+sprite_blend screen 386 130 391 134 anims/fx.gaf:flamestream:2 387 131
+sprite_blend screen 386 130 389 133 anims/fx.gaf:flamestream:1 387 131
+sprite_blend screen 386 129 388 131 anims/fx.gaf:flamestream:0 387 130
+sprite_blend screen 403 117 409 123 anims/fx.gaf:flamestream:5 405 119
+sprite_blend screen 403 117 408 121 anims/fx.gaf:flamestream:3 405 118
+sprite_blend screen 404 116 409 120 anims/fx.gaf:flamestream:2 405 117
+sprite_blend screen 404 116 407 119 anims/fx.gaf:flamestream:1 405 117
+sprite_blend screen 404 115 406 117 anims/fx.gaf:flamestream:0 405 116
+sprite_blend screen 392 111 398 117 anims/fx.gaf:flamestream:5 394 113
+sprite_blend screen 392 113 397 117 anims/fx.gaf:flamestream:3 394 114
+sprite_blend screen 393 113 398 117 anims/fx.gaf:flamestream:2 394 114
+sprite_blend screen 393 114 396 117 anims/fx.gaf:flamestream:1 394 115
+sprite_blend screen 393 114 395 116 anims/fx.gaf:flamestream:0 394 115
+sprite_blend screen 396 134 401 138 anims/fx.gaf:flamestream:3 398 135
+sprite_blend screen 397 135 400 138 anims/fx.gaf:flamestream:1 398 136
+sprite_blend screen 397 135 399 137 anims/fx.gaf:flamestream:0 398 136
+sprite_blend screen 385 130 390 134 anims/fx.gaf:flamestream:3 387 131
+sprite_blend screen 386 129 389 132 anims/fx.gaf:flamestream:1 387 130
+sprite_blend screen 386 128 388 130 anims/fx.gaf:flamestream:0 387 129
+sprite_blend screen 403 117 408 121 anims/fx.gaf:flamestream:3 405 118
+sprite_blend screen 404 116 407 119 anims/fx.gaf:flamestream:1 405 117
+sprite_blend screen 404 115 406 117 anims/fx.gaf:flamestream:0 405 116
+sprite_blend screen 392 112 397 116 anims/fx.gaf:flamestream:3 394 113
+sprite_blend screen 393 113 396 116 anims/fx.gaf:flamestream:1 394 114
+sprite_blend screen 393 113 395 115 anims/fx.gaf:flamestream:0 394 114
+sprite_blend screen 397 134 400 137 anims/fx.gaf:flamestream:1 398 135
+sprite_blend screen 386 127 389 130 anims/fx.gaf:flamestream:1 387 128
+sprite_blend screen 405 115 408 118 anims/fx.gaf:flamestream:1 406 116
+sprite_blend screen 394 112 397 115 anims/fx.gaf:flamestream:1 395 113
+model screen 128 32 640 448 armpeep armpeep 376 40 55050240 5242880 141557760 0 -24000 0 0 00000000 0 bf4ccccd,3f800000,3e800000 19 n mtzu base,7,0,0,0,0,0,0 wingp1,7,0,6608,0,0,0,0 wingp2,7,0,-6552,0,0,0,0 wing2,7,-1036,0,0,0,0,0 wing1,7,-1092,0,0,0,0,0
+model screen 128 32 640 448 armfig armfig 356 64 53739520 4784128 142868480 0 -15360 0 0 00000000 0 bf4ccccd,3f800000,3e800000 18 n mtzu flare1,6,0,0,0,0,0,0 flare2,6,0,0,0,0,0,0 base,7,0,0,0,0,0,0 wing1,7,0,0,84,-251692,0,-52416 wing2,7,0,0,-308,256956,0,-57680 rearthrust,6,0,0,0,0,0,0 wing1thrust,6,0,0,0,0,0,0 wing2thrust,6,0,0,0,0,0,0
+model screen 128 32 640 448 armthund armthund 336 87 52428800 4390912 144179200 0 -10680 0 0 00000000 0 bf4ccccd,3f800000,3e800000 17 n mtzu base,7,0,0,0,0,0,0 jets,7,10444,0,0,0,0,0 wing1,7,0,-10584,0,0,0,0 wing2,7,0,10500,0,0,0,0 nose,6,0,0,0,0,0,0 vertjet1,6,0,0,0,0,0,0 vertjet2,6,0,0,0,0,0,0
+model screen 128 32 640 448 corvalk corvalk 396 122 56360960 7602176 148111360 0 -4640 0 0 00000000 0 bf4ccccd,3f800000,3e800000 10 n mtzu base,7,0,0,0,0,0,0 link,6,0,0,0,0,0,0 arm1,7,0,0,0,0,0,0 arm2,7,0,0,0,0,0,0 arm3,7,0,0,0,0,0,0 arm4,7,0,0,0,0,0,0 thrust1,6,0,0,0,0,0,0 thrust2,6,0,0,0,0,0,0 thrust3,6,0,0,0,0,0,0 thrust4,6,0,0,0,0,0,0
+model screen 128 32 640 448 armpeep armpeep 596 267 69468160 5701632 156631040 0 -27200 0 0 00000000 0 bf4ccccd,3f800000,3e800000 25 n mtzu base,7,0,0,0,0,0,0 wingp1,7,0,7552,0,0,0,0 wingp2,7,0,-7488,0,0,0,0 wing2,7,-1184,0,0,0,0,0 wing1,7,-1248,0,0,0,0,0
+model screen 128 32 640 448 armpeep armpeep 576 300 68157440 5308416 158597120 0 -27200 0 0 00000000 0 bf4ccccd,3f800000,3e800000 23 n mtzu base,7,0,0,0,0,0,0 wingp1,7,0,7552,0,0,0,0 wingp2,7,0,-7488,0,0,0,0 wing2,7,-1184,0,0,0,0,0 wing1,7,-1248,0,0,0,0,0
+model screen 128 32 640 448 armpeep armpeep 616 307 70778880 4325376 158597120 0 -27200 0 0 00000000 0 bf4ccccd,3f800000,3e800000 24 n mtzu base,7,0,0,0,0,0,0 wingp1,7,0,7552,0,0,0,0 wingp2,7,0,-7488,0,0,0,0 wing2,7,-1184,0,0,0,0,0 wing1,7,-1248,0,0,0,0,0
+model screen 128 32 640 448 armpeep armpeep 556 347 66846720 4325376 161218560 0 -27200 0 0 00000000 0 bf4ccccd,3f800000,3e800000 26 n mtzu base,7,0,0,0,0,0,0 wingp1,7,0,7552,0,0,0,0 wingp2,7,0,-7488,0,0,0,0 wing2,7,-1184,0,0,0,0,0 wing1,7,-1248,0,0,0,0,0
+sprite_blend screen 458 194 462 198 anims/fx.gaf:smoke%201:0 461 196
+sprite_blend screen 484 160 488 164 anims/fx.gaf:smoke%201:0 487 162
+sprite_blend screen 498 128 502 132 anims/fx.gaf:smoke%201:0 501 130
+sprite_blend screen 498 127 502 131 anims/fx.gaf:smoke%201:0 501 129
+sprite screen 138 53 146 65 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 138 52
+sprite screen 146 55 153 65 anims/hattfont12.gaf:Haettenschweiler%20(120):111:0,-3 146 52
+sprite screen 153 55 163 65 anims/hattfont12.gaf:Haettenschweiler%20(120):109:0,-3 153 52
+sprite screen 163 55 173 65 anims/hattfont12.gaf:Haettenschweiler%20(120):109:0,-3 163 52
+sprite screen 173 55 180 65 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 173 52
+sprite screen 180 55 188 65 anims/hattfont12.gaf:Haettenschweiler%20(120):110:0,-3 180 52
+sprite screen 188 53 195 65 anims/hattfont12.gaf:Haettenschweiler%20(120):100:0,-1 188 52
+sprite screen 195 55 202 65 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 195 52
+sprite screen 202 55 210 65 anims/hattfont12.gaf:Haettenschweiler%20(120):114:0,-3 202 52
+sprite screen 210 56 215 65 anims/hattfont12.gaf:Haettenschweiler%20(120):58:0,-4 210 52
+sprite screen 222 53 230 65 anims/hattfont12.gaf:Haettenschweiler%20(120):67:0,-1 222 52
+sprite screen 230 53 235 65 anims/hattfont12.gaf:Haettenschweiler%20(120):108:0,-1 230 52
+sprite screen 235 55 242 65 anims/hattfont12.gaf:Haettenschweiler%20(120):111:0,-3 235 52
+sprite screen 242 55 249 65 anims/hattfont12.gaf:Haettenschweiler%20(120):97:0,-3 242 52
+sprite screen 249 53 257 65 anims/hattfont12.gaf:Haettenschweiler%20(120):107:0,-1 249 52
+sprite screen 257 55 264 65 anims/hattfont12.gaf:Haettenschweiler%20(120):101:0,-3 257 52
+sprite screen 264 53 271 65 anims/hattfont12.gaf:Haettenschweiler%20(120):100:0,-1 264 52
+cursor anims/cursors.gaf:cursornormal 320 240
