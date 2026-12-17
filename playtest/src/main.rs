@@ -26,6 +26,9 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
 struct Queues {
     mouse: VecDeque<FInput>,
     keys: VecDeque<FInput>,
+    /// The keys the game has been sent down and not up, as the queue holds them: the presentation module keeps its own
+    /// Shift, Ctrl and Alt from these events (engine-play.md 4.11, "The input").
+    down: Vec<i32>,
 }
 
 impl Queues {
@@ -34,11 +37,25 @@ impl Queues {
         if kind <= 3 {
             if self.keys.len() < 29 {
                 self.keys.push_back(e);
+                match kind {
+                    1 if !self.down.contains(&a) => self.down.push(a),
+                    2 => self.down.retain(|&k| k != a),
+                    _ => {}
+                }
             }
         } else if kind == 4 && self.mouse.back().is_some_and(|m| m.kind == 4) {
             *self.mouse.back_mut().unwrap() = e;
         } else if self.mouse.len() < 19 {
             self.mouse.push_back(e);
+        }
+    }
+
+    /// The window lost the focus: the host takes every key as released with no event (host-window.md 4.6), so the game is sent
+    /// the key-ups itself. Without them a key held at the loss, the Alt of an Alt+Tab, stays down for the module.
+    fn release_keys(&mut self) {
+        // A release that the full queue drops stays in `down` and is sent at the next loss.
+        for k in self.down.clone() {
+            self.push(2, k, 0);
         }
     }
 }
@@ -231,6 +248,7 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
         let mut q = link.queues.lock().unwrap();
         match e.kind {
             hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
+            hi::EVENT_FOCUS if e.a == 0 => q.release_keys(),
             hi::EVENT_SYS_KEY_DOWN if e.a == VK_RETURN => {
                 if !std::mem::replace(switching, true) {
                     host_window::winsys::toggle_fullscreen();
@@ -360,6 +378,40 @@ mod tests {
         assert_eq!(cursor_at(line, Some((320, 240))), CursorAt::Pointer);
         assert_eq!(cursor_at(line, Some((10, 20))), CursorAt::Fixed(320, 240));
         assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
+    }
+
+    fn keys(q: &mut Queues) -> Vec<(i32, i32)> {
+        q.keys.drain(..).map(|e| (e.kind, e.a)).collect()
+    }
+
+    #[test]
+    fn a_focus_loss_sends_the_keys_the_game_holds_up() {
+        // Alt+Tab: Alt goes down in the window, its release is in another window.
+        let mut q = Queues::default();
+        q.push(1, 18, 0);
+        q.push(1, 65, 0);
+        q.push(3, 97, 0);
+        q.push(2, 65, 0);
+        keys(&mut q);
+        q.release_keys();
+        assert_eq!(keys(&mut q), vec![(2, 18)]);
+        q.release_keys();
+        assert_eq!(keys(&mut q), vec![]);
+    }
+
+    #[test]
+    fn a_release_the_full_queue_drops_is_sent_at_the_next_loss() {
+        let mut q = Queues::default();
+        q.push(1, 17, 0);
+        for _ in 0..28 {
+            q.push(3, 61, 0);
+        }
+        q.release_keys();
+        assert_eq!(q.keys.len(), 29);
+        assert_eq!(q.down, vec![17]);
+        keys(&mut q);
+        q.release_keys();
+        assert_eq!(keys(&mut q), vec![(2, 17)]);
     }
 
     #[test]
