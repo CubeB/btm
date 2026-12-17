@@ -284,6 +284,8 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
     use super::lockstep_hook as ls;
     let num = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(d);
     let poke = std::env::var("CORE_LOCKSTEP_POKE").ok().and_then(|v| v.parse::<u32>().ok());
+    // `CORE_LOCKSTEP_END=1`: the match stops when it is decided
+    let end_when_over = std::env::var_os("CORE_LOCKSTEP_END").is_some();
     // a hook another program installed (btm-netplay)
     if let Some((mut hook, opts)) = ls::take_installed() {
         let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, hook.as_mut(), &opts)?;
@@ -297,7 +299,7 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
         let (delay, every) = (num("CORE_LOCKSTEP_DELAY", 2), num("CORE_LOCKSTEP_HASH", 30).max(1));
         let w = ls::RecordWriter::create(path, seat, delay, every, &shared)?;
         let mut hook = ls::Local::new(delay, Some(w));
-        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke, dump_dir: None })?;
+        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke, dump_dir: None, end_when_over })?;
         if let Some(r) = hook.record.as_mut() {
             r.end(last);
         }
@@ -310,7 +312,7 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
         }
         let every = rec.hash_every;
         let mut hook = ls::Replay::new(rec);
-        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke, dump_dir: None })?;
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke, dump_dir: None, end_when_over })?;
         use ls::Lockstep;
         return Ok((format!("{msg}; {}", hook.status()), trace));
     }

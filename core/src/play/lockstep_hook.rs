@@ -494,6 +494,55 @@ pub struct HeadlessOpts {
     pub poke: Option<u32>,
     /// where a desync's dump is written; None writes none
     pub dump_dir: Option<String>,
+    /// the match stops when it is decided (`Standing::over`), on every peer at the same tick
+    pub end_when_over: bool,
+}
+
+/// Who is still in a match, read from the state every peer shares. The players module decides a defeat and the end of a match for the
+/// local player only, and in a match between people nobody is local while a tick runs (viewer.rs), so the lockstep layer decides
+/// both, by the rule the module has for a skirmish (players.md, "Checks", game type 2): a player is out when it has no unit left
+/// after having had one, and the match is over when no two players still in are enemies. A commander's death takes its player's
+/// units with it when the match's option says so; that is the units module's, and it shows here as a player with no unit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub plays: [bool; 10],
+    pub out: [bool; 10],
+    pub over: bool,
+}
+
+impl Standing {
+    /// The slots still in.
+    pub fn remaining(&self) -> Vec<u8> {
+        (0..10u8).filter(|p| self.plays[*p as usize] && !self.out[*p as usize]).collect()
+    }
+}
+
+/// `count` and `created` are each player's `unitCount` and `unitsCreated`; `allied[a][b]` is whether *a* holds *b* an ally.
+pub fn standing_of(plays: [bool; 10], count: [u32; 10], created: [u32; 10], allied: &[[bool; 10]; 10]) -> Standing {
+    let mut s = Standing { plays, ..Default::default() };
+    for p in 0..10 {
+        s.out[p] = plays[p] && count[p] == 0 && created[p] != 0;
+    }
+    let left = s.remaining();
+    let enemies = left.iter().any(|a| left.iter().any(|b| a != b && !(allied[*a as usize][*b as usize] && allied[*b as usize][*a as usize])));
+    // a match nobody has begun (no unit made yet) is not over
+    let begun = (0..10).any(|p| plays[p] && created[p] != 0);
+    s.over = begun && !enemies;
+    s
+}
+
+pub fn standing(h: &Host) -> Standing {
+    let (mut plays, mut count, mut created, mut allied) = ([false; 10], [0u32; 10], [0u32; 10], [[false; 10]; 10]);
+    for p in 0..10usize {
+        let a = h.game + L::Game::players + L::Player::SIZE * p as u32;
+        plays[p] = h.mem.r32(a + L::Player::active) != 0 && (1..=3).contains(&h.mem.r8(a + L::Player::type_));
+        count[p] = h.mem.r16(a + L::Player::unitCount) as u32;
+        created[p] = h.mem.r32(a + L::Player::unitsCreated);
+        for q in 0..10usize {
+            allied[p][q] = h.mem.r8(a + L::Player::allied + q as u32) != 0;
+        }
+    }
+    standing_of(plays, count, created, &allied)
 }
 
 /// The dump of a desync (section 4.7), in `<dir>/desync-<tick>-slot<p>/`: the hash of each section of the state under the viewer mask,
@@ -531,7 +580,11 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
     let mut trace = String::new();
     let mut msg = String::new();
     let mut last = 0;
+    let mut was_out = [false; 10];
     let fatal = |c: &mut C, e: wasmi::Error| host(c).fatal.clone().unwrap_or_else(|| e.to_string());
+    // the hash of the loaded match, before anyone has played: peers that loaded different matches learn it here (section 7)
+    let loaded = sync_hash(c)?;
+    ls.hash(0, loaded);
     for n in 1..=sc.ticks {
         host(c).set_game_tick(n);
         host(c).in_tick = false;
@@ -593,6 +646,12 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         };
         let Some(cmds_now) = cmds_now else { break };
         for cmd in &cmds_now {
+            if let Cmd::Send(p) = &cmd.cmd {
+                // skipped by every peer alike; said, so that a player's order that did nothing has a reason on record
+                if let Err(why) = validate(&seats(host(c)), cmd.slot, p) {
+                    eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
+                }
+            }
             apply(c, cmd).map_err(|e| fatal(c, e))?;
         }
         tick::logic(c, digest).map_err(|e| fatal(c, e))?;
@@ -615,6 +674,23 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
                 dump_desync(c, dir, t, seat, n);
             }
             msg = format!("lockstep: desync at tick {t}; stopped after tick {n}");
+            break;
+        }
+        let st = standing(host(c));
+        for p in 0..10 {
+            if st.out[p] && !was_out[p] {
+                eprintln!("lockstep: slot {p} is out after tick {n}");
+            }
+        }
+        was_out = st.out;
+        if st.over && opts.end_when_over {
+            // the hash of this tick is compared like any other, so the peers agree on the tick the match ended at
+            if n > 1 && n % opts.hash_every.max(1) != 0 {
+                let v = sync_hash(c)?;
+                ls.hash(n, v);
+            }
+            let left: Vec<String> = st.remaining().iter().map(|p| p.to_string()).collect();
+            msg = format!("lockstep: the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") });
             break;
         }
         if n == sc.ticks {
@@ -756,6 +832,42 @@ mod tests {
         assert!(parse_record("btmrec 1\nc 5 12 03\n").is_err());
         assert!(parse_record("btmrec 1\nc 5 0 0303\n").is_err());
         assert!(parse_record("btmrec 1\nwhat 1\n").is_err());
+    }
+
+    #[test]
+    fn who_is_out_and_when_a_match_is_over() {
+        let mut plays = [false; 10];
+        plays[0] = true;
+        plays[1] = true;
+        plays[2] = true;
+        let mut allied = [[false; 10]; 10];
+        for p in 0..10 {
+            allied[p][p] = true;
+        }
+        let made = [5, 5, 5, 0, 0, 0, 0, 0, 0, 0];
+        // nobody has a unit yet: not begun, nobody out
+        let s = standing_of(plays, [0; 10], [0; 10], &allied);
+        assert!(!s.over && s.out == [false; 10]);
+        // three enemies with units
+        let s = standing_of(plays, [3, 3, 3, 0, 0, 0, 0, 0, 0, 0], made, &allied);
+        assert!(!s.over && s.remaining() == vec![0, 1, 2]);
+        // one loses its last unit: out, and the two left are enemies
+        let s = standing_of(plays, [3, 3, 0, 0, 0, 0, 0, 0, 0, 0], made, &allied);
+        assert!(!s.over && s.out[2] && s.remaining() == vec![0, 1]);
+        // the two left are allies of each other: over. One-sided is not enough
+        allied[0][1] = true;
+        assert!(!standing_of(plays, [3, 3, 0, 0, 0, 0, 0, 0, 0, 0], made, &allied).over);
+        allied[1][0] = true;
+        assert!(standing_of(plays, [3, 3, 0, 0, 0, 0, 0, 0, 0, 0], made, &allied).over);
+        // one left, and none left
+        allied[0][1] = false;
+        let s = standing_of(plays, [3, 0, 0, 0, 0, 0, 0, 0, 0, 0], made, &allied);
+        assert!(s.over && s.remaining() == vec![0]);
+        let s = standing_of(plays, [0; 10], made, &allied);
+        assert!(s.over && s.remaining().is_empty());
+        // a slot that does not play is never out and never counts
+        let s = standing_of(plays, [3, 0, 0, 9, 0, 0, 0, 0, 0, 0], [5, 5, 5, 9, 0, 0, 0, 0, 0, 0], &allied);
+        assert!(s.over && !s.out[3]);
     }
 
     #[test]
