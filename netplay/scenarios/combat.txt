@@ -1,6 +1,6 @@
 # Two human players; tanks of each are put beside the other's commander and fight.
 ticks 3000
-game_type 3
+game_type 2
 map Painted Desert
 game_seed 7
 crt_seed 9

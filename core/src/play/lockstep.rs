@@ -1,7 +1,8 @@
 //! Lockstep for a multiplayer match (docs/multiplayer-plan.md): the sync hash two peers would compare.
 //!
-//! Milestone 0 of the plan found that the logic reads the viewed player's state (section 8.1), so two peers that view different players
-//! do not stay in sync. Nothing here is used by a run yet but the study's diagnostics (`syncdiag`).
+//! The logic of a multiplayer match runs under a viewer that is the same on every machine (`viewer.rs`; the plan's section 8.2), and the
+//! machine's own player is put back after each tick for the display. The hash is taken then, so it masks what is the machine's own.
+//! Nothing here is used by a run yet but the study's diagnostics (`syncdiag`).
 use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
@@ -46,10 +47,9 @@ fn no_mask() -> bool {
 
 /// Puts each viewer-dependent byte to its masked value and returns what it held.
 ///
-/// The list is the state of the viewer study (docs/multiplayer-plan.md, section 8.1) and is not final: every field here differs between
-/// two runs of one match that differ only in `local_player`. It is a diagnostic mask, used to find what else differs. The unit index of
-/// los_radar is deliberately left in the hash: its lists are built from the viewer's bits and the logic reads them, so two peers that
-/// differ there are out of sync, and hiding the difference would hide a desync.
+/// The list is what the machine's own player leaves in the state after a tick (docs/multiplayer-plan.md, section 8.2): who is local and
+/// viewed, the display's timer, and the viewed player's radar, sonar and jammed bits of each unit. Everything else is hashed, the unit
+/// index of los_radar included.
 fn mask_viewer(h: &Host) -> Vec<(u32, u8)> {
     let mut saved = Vec::new();
     if no_mask() {

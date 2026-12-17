@@ -1,7 +1,7 @@
 # Two human players. Player 0 has a targeting facility and a long-range battery; tanks of player 1 stand in the
 # battery's range and outside player 0's sight and radar.
 ticks 1500
-game_type 3
+game_type 2
 map Painted Desert
 game_seed 7
 crt_seed 9

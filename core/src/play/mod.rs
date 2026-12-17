@@ -34,6 +34,7 @@ pub mod services;
 pub mod worlds;
 pub mod lockstep;
 pub mod syncdiag;
+pub mod viewer;
 
 pub fn run(args: &[String]) -> i32 {
     let child = std::thread::Builder::new().stack_size(1 << 30).spawn({

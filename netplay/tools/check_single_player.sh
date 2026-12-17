@@ -22,7 +22,11 @@ for sc in "$@"; do
         "$base" play --game "$game" "$sc" --out "$out/base-$name-$tag" 2>/dev/null || true
         "$new" play --game "$game" "$sc" --out "$out/new-$name-$tag" 2>/dev/null || true
         for f in trace.txt events.txt; do
-            if cmp -s "$out/base-$name-$tag/$f" "$out/new-$name-$tag/$f"; then
+            if [ ! -s "$out/base-$name-$tag/$f" ]; then
+                # a scenario that ends in an error writes no trace: nothing was compared
+                echo "NO RUN  $name ($tag) $f: the base wrote none"
+                fail=1
+            elif cmp -s "$out/base-$name-$tag/$f" "$out/new-$name-$tag/$f"; then
                 echo "same    $name ($tag) $f: $(grep -c ' tick ' "$out/new-$name-$tag/$f") tick lines"
             else
                 echo "DIFFERS $name ($tag) $f"

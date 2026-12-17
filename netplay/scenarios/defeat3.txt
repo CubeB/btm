@@ -1,6 +1,6 @@
 # Three human players; the tanks of player 0 destroy the commander of player 2, who is defeated.
 ticks 3000
-game_type 3
+game_type 2
 map Painted Desert
 game_seed 7
 crt_seed 9

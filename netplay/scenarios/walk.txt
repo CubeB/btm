@@ -1,6 +1,6 @@
 # Two human players walk.
 ticks 900
-game_type 3
+game_type 2
 map Painted Desert
 game_seed 7
 crt_seed 9

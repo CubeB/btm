@@ -147,7 +147,13 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    // a multiplayer match: the viewed player follows the player the call computes for (viewer.rs)
+    let vw = if super::viewer::on() { super::viewer::pre(c, m, slot, args, results) } else { super::viewer::Pre::Go };
+    if let super::viewer::Pre::Skip = vw {
+        return Ok(());
+    }
     let r = invoke_raw(c, m, slot, args, results);
+    super::viewer::post(c, vw);
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
@@ -439,6 +445,9 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
     }
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));
+    }
+    if super::viewer::on() {
+        super::viewer::published(c, publisher, effect)?;
     }
     for row in routes::routes_for(publisher, kind) {
         let built = {

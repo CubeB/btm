@@ -148,7 +148,7 @@ def main():
     text = open(a.scenario).read()
     stem = os.path.splitext(os.path.basename(a.scenario))[0]
     players = [int(p) for p in a.players.split(",")]
-    ticks = [int(t) for t in a.ticks.split(",")]
+    ticks = [int(t) for t in a.ticks.split(",") if t]
     dirs = []
     for p in players:
         d = os.path.join(a.out, "%s-lp%d" % (stem, p))
