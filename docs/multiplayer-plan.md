@@ -1,0 +1,794 @@
+# Multiplayer for btm: overview plan
+
+Status: a plan for review. Nothing in it is implemented. Where a statement is something I read, it cites the file;
+where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
+
+## 0. Summary
+
+- btm has no netcode. What the brief calls "the lockstep that already exists" is the set of things lockstep needs
+  and that btm already has: a deterministic tick, commands delivered between ticks as self-contained event
+  payloads, a per-tick state hash, capture and restore, canonical NaNs and an interpreter for the modules. The
+  `network` import group is a stub that answers 0, and nothing sends or receives a packet.
+- The judged modules model a remote player (type 3) as a player whose units another machine simulates: the load
+  makes it no commander, it gets no AI and no storage, and the modules announce damage, new units and kills
+  through send-only `network.*` imports. That is an event-replication model, not lockstep. There is no receive
+  side to plug into.
+- The plan therefore runs lockstep **above** the modules: every peer runs the whole match with every human slot
+  as an ordinary human slot (type 1), the peers differ only in `local_player`, and the host layer carries the
+  players' commands so that every peer delivers the same commands before the same tick. No judged module changes,
+  and the `network.*` stub stays a stub.
+- The main risk is that the judged state is not the same on two peers: it holds the local and the viewed player
+  and things derived from them. A first experiment (section 8) found, for two commanders walking for 900 ticks,
+  that every tick hash differs between `local_player 0` and `local_player 1`, while unit positions, health,
+  orders and all three random words are equal, and the only unit difference is bits 8 and 9 of `flags`.
+  Milestone 0 turns that experiment into a harness and decides the sync hash before any socket is opened.
+- Session setup adapts RWE's design (invite code, STUN to learn the outside address, simultaneous punch, a reply
+  code as fallback) with three changes: one UDP socket instead of two, a secret in the invite code that
+  authenticates every packet, and a star through the host instead of a full mesh.
+- With no multiplayer flag nothing changes: the hook is an `Option` that is `None`, and a check in CI compares
+  single-player traces before and after.
+
+## 1. What exists in btm today, and what is missing
+
+Paths are relative to the repository root; line numbers are of commit `d4f34fa`.
+
+### 1.1 What the specs say
+
+- `specs/engine-core.md` 11 to 14 and 32 to 34: the core is a deterministic function of the setup, the seeds, the
+  data and the commands of each tick, and reads no clock. Lines 179 to 198: a command is delivered between two
+  ticks; the presentation's commands of frame *n* come first at the start of tick *n* + 1.
+- `specs/engine-play.md` 173 to 175: a slot the scenario marks remote has `type` 3 and the load makes no
+  commander for it (180). Line 484: the `net` phase is never run in test mode and no packet is made. Line 821:
+  the live loop does not stop for a lost focus in a network game. Lines 848 to 850 give a pacing rule for a
+  lagging player and end with "Network play is outside this contract". Lines 901 to 903 leave the network lobby
+  to the host. Line 738: `RestoreSpeed` tells nothing "to another machine", which implies `Speed` is told.
+- `specs/players.md` 94 to 97 and the import lists of the other module specs: `network.*` is send-only
+  (`BroadcastPlayerInfo`, `SendShareMetal`, `SendUnitDamage`, `SendNewUnit`, `SendUnitKilled`, `SendWeaponFire`,
+  `SendFeatureKilled`, `SendScriptCall` and others; 22 names across seven modules). No module imports a receive.
+- `specs/presentation-frontend.md` 40 and 233 to 240: the multiplayer menus exist as screens of the judged
+  presentation module, but their network side "is not in this spec" and "none can run in a module".
+- `players.UpdatePlayersOnStream` (`specs/players.md` 653) is the players pass run on the load stream at the
+  load. "Stream" there is a random stream, not a network stream. It has nothing to do with netcode.
+
+### 1.2 What the code has
+
+| Thing | Where | State |
+| --- | --- | --- |
+| `network` import group | `core/src/play/machine.rs` 739, 757; `core/src/play/worlds.rs` 20 | every import resolves to `network_stub`, which returns 0 and does nothing |
+| Remote slots | `core/src/play/scenario.rs` 233 (`playerN.remote`), `core/src/play/setup.rs` 134, `core/src/play/eslots_players.rs` 141, 218, `core/src/play/run.rs` 714 | a scenario can mark a slot remote; it becomes type 3; used by recordings of the economy's sharing only |
+| Sharing pass | `core/src/play/tick.rs` 192 to 206 | `economy.UpdateResourceSharing` runs only when a type 3 slot exists |
+| Network ids | `core/src/play/services.rs` 253 to 277 | `GetSlotDpid` and `FindSlotByDpid` answer from the player record's `id` |
+| `Player.ping`, `syncTick`, `lastHeard` | `core/src/statehash/trace_schema.json` 729 to 731 | fields of the hashed record; `units/src/lib.rs` 1879 writes `syncTick`; I found no writer of the other two |
+| Local commands | `core/src/play/session.rs` 173 to 207 (`Sess::apply_requests`), `core/src/play/iface_cmds.rs` 29 | after each frame the module's `Send` payloads are published at once to the bus; `Pause`, `Speed` and `Console` are applied in the same place |
+| Command payloads | `presentation/src/send.rs` 7 to 19, 46 to 75 | 13 kinds, fixed sizes, units named by a stable ref (`3315584 + 280 * id`), a group order carries the player's first slot and a 512-bit unit set |
+| Scripted orders | `core/src/play/cmds.rs` 528 to 568 | an `order` line of any slot is given by setting `localPlayer`, `playerIndex` and the selection bits to that slot's for the call and restoring them after |
+| Live loop | `core/src/play/live.rs` 226 to 285 (`play`), 52 to 79 (pacer), 297 to 379 (`run`) | menus, then matches paced by a clock; ticks run in `play` at 246 to 261 |
+| Live seeds | `core/src/play/live.rs` 140 to 143, 303, 336 | from the wall clock |
+| State hash | `core/src/statehash.rs` 1419 (`compute_tick`), `core/src/play/run.rs` 44 | computed every tick in `core play`; never in a live session |
+| Canonical NaNs | `core/src/nan.rs`; applied at `core/src/play/machine.rs` 623 | every module is rewritten before it is loaded |
+| Modules | `core/src/play/machine.rs` 14 | built into the binary with `include_bytes!`, run by wasmi 2.0.3 |
+| Host program | `playtest/src/main.rs` 346 | runs `live::run` on a thread with a 1 GiB stack |
+
+### 1.3 Where commands enter, and where a remote player's would
+
+Local: the presentation module calls `Send` during `Frame`; `present.rs` 96 to 116 turns each call into a
+`Request`; `Sess::apply_requests` (`session.rs` 200 to 202) calls `iface_cmds::deliver`, which translates unit
+refs and publishes the payload on the engine bus, between two passes, with the tick counter at the last tick
+played. `live.rs` 203 calls it for the live loop and `session.rs` 492 for a test-mode run.
+
+Remote: nowhere today. The proposed place is the same one. In a multiplayer match `apply_requests` hands the
+local requests to the lockstep layer instead of delivering them, and before each tick the loop delivers the
+commands that every peer agreed for that tick, through `iface_cmds::deliver`, in the fixed order of section 4.
+`cmds::order` already shows how a command of a slot that is not the local one is given.
+
+### 1.4 What is missing
+
+A transport, a session, any exchange of commands, a tick gate that waits for input, a hash that two peers can
+compare, agreement on the match before tick 0, and a way to start a live match without the menus. Also: nothing
+hands a chat line to the host (`specs/engine-play.md` 739 to 741: a line that does not start with `+` "is not
+sent"), so in-game chat cannot be carried without an interface change.
+
+### 1.5 What is and is not deterministic today
+
+Read or measured:
+
+- Modules run in an interpreter with a fuel count, and their NaNs are canonical. The native core calls one float
+  library function, `sqrt` (`core/src/runtime.rs`), which IEEE 754 defines exactly. The runtime's trigonometry
+  and text conversions are written out in the core and judged bit for bit by the `runtime` group.
+- A test-mode run reads no clock. On this Windows machine two runs of one scenario gave byte-identical traces.
+- The live loop reads the clock for seeds and for the pacer, and the pacer writes `effectiveGameSpeed` into the
+  state (`live.rs` 57 to 77).
+- `HashMap` is used in the play host (`core/src/play/host.rs` 34, 36, 57; `live.rs` 88). Rust's default hasher
+  is seeded per process, so any iteration that reaches state would differ between two processes. Identical
+  traces across runs say no such iteration exists on the test-mode path. I did not audit the live-only paths
+  (`Fresh::restore`).
+
+Not determined: whether a Windows build and a Linux build give the same trace. Nothing I read suggests they would
+differ, and I could not run a Linux build here. Section 8 says how it will be checked.
+
+## 2. What RWE does, and what is taken from it
+
+Read in `C:\RWE-B4` (the list with authors is in section 11.3). I describe design only.
+
+### 2.1 Lockstep
+
+- Peer to peer, full mesh, UDP. Each player's commands for a tick form a command set; a tick runs only when
+  every player's set for it has arrived, otherwise every machine stalls.
+- Each machine holds its own orders back by an order delay and sends them ahead. The delay is recomputed every
+  frame from the worst peer: half the average round trip, plus four times the round-trip deviation, plus two
+  fixed allowances, capped, in ticks. Computer players use a constant depth, since every peer computes their
+  orders itself.
+- One packet type in a game. It carries, for each of three streams (command sets, state hashes, chat), "next I
+  will send" and "next I expect", and every item the other end has not acknowledged. So every packet resends
+  everything unacknowledged and acknowledges everything received. A packet goes out every 100 ms at least, and
+  at most every 10 ms when a set is submitted. Packets are fitted to 1500 bytes, a command set to 1000 bytes; a
+  larger order is split over ticks. Framing is protobuf plus an unkeyed CRC.
+- Limits: 900 sets or hashes ahead of the game, 32 unacknowledged chat lines.
+- Every packet also carries the sender's tick, its speed, whether it is paused or stalled, and the speed its
+  machine can sustain. Peers steer towards the average tick with a proportional gate (up to 25% faster or
+  slower), and the effective speed is the chosen speed capped by the slowest machine, with hysteresis.
+- Pause is a shared state with a revision and the issuing seat, repeated in every packet, because the command
+  stream cannot carry an unpause while ticks are stopped. Speed changes travel as commands.
+- Desync: hashes are compared tick by tick in order, so every peer names the same first divergent tick. A peer
+  writes a dump of the hashed state named by player and tick, tells the player, and reports the game abandoned.
+- Drop: a peer silent for the drop timeout (10 s by default, 0 for never) while a tick waits on it is dropped by
+  exactly one deterministic peer, with a command naming the first tick its commands are taken as empty, chosen
+  past the furthest tick anyone has reached. There is rejoin with a history of 3600 sets and a catch-up; I did
+  not study it.
+- Chat travels beside the command stream, acknowledged and resent, and never reaches the simulation.
+
+### 2.2 Session setup
+
+- No server of RWE's own for a direct game. The host's `/invite` asks public STUN servers what address its
+  socket has from outside and prints `RWE-XXXX-XXXX-XXXXX`: 13 characters of Crockford base32 holding a version
+  nibble, an IPv4 address, a port and an 8-bit CRC. It is not secret and not signed.
+- The guest pastes the code and probes that address once a second. If the host's router lets the probe through,
+  the lobby proceeds. If not, the guest shows a reply code (its own outside address), the person sends it back
+  by hand, and the host pastes it so that its packets open its router for the guest.
+- Two sockets: a discovery socket for the lobby and the game port. A helper holds the game port open during the
+  lobby, punches every seated peer from it every 400 ms, releases it just before the game binds it, and relies
+  on the router reusing the mapping. The document says this last step is not verified on real networks.
+- STUN is asked again every 4 s from both sockets to keep the mappings alive and to notice a change; a changed
+  address prints a new code. Requests are repeated every 250 ms, a probe settles 1 s after the first answer and
+  fails after 4 s.
+- A router that maps per destination (symmetric) is detected by comparing the ports two servers report, and the
+  lobby says direct play cannot work. There is no relay. Two machines behind one router are told to use the LAN
+  path. Three or more players need every pair to punch.
+- The host must accept a guest that joins by invite, by name; the grant is tied to a token of the claim.
+- Every lobby announcement carries the build's commit; both ends refuse a mismatch. A separate map identity and
+  an archive check in the launcher cover data. These are stated to be courtesies, not authentication.
+- A peer whose packets arrive from another port is followed if the address is the same or in the same /16
+  (a carrier was measured giving one machine two outside addresses).
+- Loading: every peer sends "loading" or "ready" with its seat ten times a second; the game starts when all are
+  ready, and gives up after 120 s naming who is missing.
+- The security audit states the limits: peers are known by source address, the checksum is not a MAC, anyone who
+  can spoof an address can inject.
+- There is also a launcher with a master server and a game server (TypeScript). I read only its README, so I
+  cannot describe that protocol.
+
+### 2.3 Adopted, adapted, rejected
+
+"General" means a technique in common use that RWE did not originate; "RWE" means a choice specific to it.
+
+| Idea | Kind | Decision | Reason |
+| --- | --- | --- | --- |
+| Deterministic lockstep with an input delay | general | adopted | it is what btm's core is built for |
+| Resend everything unacknowledged in every packet, cumulative acks | general | adopted | simple and robust for small command volumes |
+| Periodic state hash, first divergent tick, dump per peer | general (the dump naming is RWE's) | adopted, own format | the existing state hash and section hashes give the dump for free |
+| Chat and pause outside the command stream | general reasoning, RWE's shape | pause adapted; chat out of scope | chat needs an interface the module does not have |
+| Delay from round trip and deviation | general (RFC 6298 estimator), RWE's formula | adapted: fixed at start, own formula later | adaptive delay is not needed for a first version |
+| Speed capped by the slowest machine, proportional drift gate | RWE | rejected for now | in a star the host is the clock; a guest that falls behind is handled by the catch-up cap |
+| Full mesh | general | rejected for the first version | every pair must punch; a star needs only host-to-guest routes |
+| Drop decided by one deterministic peer with a cut tick | RWE | replaced | in a star the host sequences, so the host's decision is already ordered |
+| Rejoin and catch-up | RWE | out of scope | large, and needs a state transfer |
+| Invite code: address in checked base32 | general encoding, RWE's product idea | adapted: own layout, adds a secret | see section 5 |
+| Reply code carried by hand | RWE (manual signalling is general) | adopted as fallback | no server of ours exists to carry it |
+| STUN Binding only, several servers, compare ports to detect a symmetric router | general (RFC 5389, RFC 5780) | adopted | |
+| STUN refresh as keepalive, new code on change | general keepalive, RWE's handling | adopted | |
+| Two sockets and a port handover | RWE | rejected | one socket for STUN, lobby, punch and game removes the unverified handover and the two-address case |
+| Follow a peer within the same /16 | RWE | replaced | packets carry a MAC, so a peer is followed wherever a valid packet comes from |
+| Build and data identity checked by both ends | general | adopted, stronger | hashes of the module binaries and of the archives, section 7 |
+| Host approves each guest | RWE | replaced | knowing the secret in the code is the approval; the host still starts the match by hand |
+| Unkeyed CRC, peers known by address | RWE | rejected | section 6 |
+| Protobuf | general | rejected | a hand-written fixed layout is smaller to audit and adds no dependency |
+
+Nothing is copied or translated. The invite alphabet is Crockford's published base32, the STUN messages are the
+RFC's, and every constant in this plan is chosen here; where one coincides with RWE's it is said.
+
+## 3. Architecture
+
+### 3.1 Components
+
+| Component | Where | What it is |
+| --- | --- | --- |
+| Lockstep hook | `core/src/play/lockstep.rs` (new), small edits in `live.rs` and `session.rs` | a trait and the code that captures local requests, gates ticks and delivers agreed commands; no sockets, no new dependency |
+| Sync hash | `core/src/statehash.rs` (an option) | the state hash with the viewer's fields masked (section 8) |
+| Command validation | `core/src/play/lockstep.rs` | pure checks of a payload against the state and the issuing slot (section 6) |
+| `btm-net` | new crate `net/` | wire format, reliability, host sequencing, lobby, invite code, STUN, punch; depends on `std`, `blake3`, `getrandom`; does not depend on the core |
+| `btm-netplay` | new crate `netplay/` | headless peer: the core plus `btm-net`, scripted orders, writes the hashes; used by the tests and usable as a headless host |
+| `btm-playtest` | `playtest/src/main.rs` | new flags `--host`, `--join CODE` and the options of section 5; without them it runs as now |
+
+The trait lives in the core because the tick loop is there; the sockets live outside because the core is the
+gate's static Linux binary and should gain no dependency and no network code.
+
+```
+trait Lockstep {
+    fn submit(&mut self, cmd: LocalCommand);              // from apply_requests
+    fn gate(&mut self, next_tick: u32) -> Gate;           // Ready(commands) | Wait | Ended(reason)
+    fn hash(&mut self, tick: u32, sync: u64);             // every hash interval
+    fn status(&self) -> NetStatus;                        // for the title bar and the log
+}
+```
+
+### 3.2 Threads
+
+- The simulation thread is the existing one (`playtest/src/main.rs` 346). It calls the hook.
+- One network thread owns the UDP socket: it receives, verifies, acknowledges, resends on a timer and, on the
+  host, sequences and relays at once, so relaying does not wait for a frame. It talks to the simulation thread
+  over `std::sync::mpsc` channels. No async runtime.
+- The lobby runs on the main thread before the window opens, as text on the terminal.
+
+### 3.3 The loop in multiplayer
+
+`live::run` gains a sibling, `live::run_match`, that takes an agreed scenario and a `Lockstep` and skips the
+menus: it does what `session::play` does for a scenario with no `frontend 1` (load the presentation module with
+the map and the side, load the match), then runs a loop like `Live::play` with these differences:
+
+1. The seeds are the agreed ones, set in the order of a test-mode run (`specs/engine-core.md` 4.1), so the same
+   scenario text plus the command log replays in `core play`.
+2. After a frame, `Send` requests go to `Lockstep::submit` instead of `iface_cmds::deliver`. `Pause` and `Speed`
+   are submitted as control commands. `Console` lines are dropped in the first version (section 6).
+3. The number of ticks of a pass is not the pacer's. Before each tick the loop asks `gate(n + 1)`. `Ready` gives
+   the commands of that tick, which are validated and delivered in order, and the tick runs. `Wait` ends the
+   pass: the frame is still drawn, with `steps` 0, as a paused pass is.
+4. At most 5 ticks run in a pass, the existing cap, so a peer that fell behind catches up without freezing its
+   window.
+5. Every hash interval the sync hash goes to `Lockstep::hash`.
+6. `effectiveGameSpeed` is set equal to `gameSpeed`; the clock-driven pacer does not run.
+
+### 3.4 Single player stays untouched
+
+`Sess` gains `lockstep: Option<Box<dyn Lockstep>>`, `None` unless a multiplayer flag was given. Each edit is of
+the form "if some, do the new thing, else the existing line". `core play` without the new flags and
+`live::run` do not construct one. The sync hash is a separate entry point; `compute_tick` is not changed.
+Verification is in section 9.1.
+
+## 4. The lockstep protocol
+
+### 4.1 Model: host-sequenced lockstep
+
+A star. Each guest has one link, to the host. The host is the clock and the sequencer:
+
+- A peer sends its own commands to the host, reliably and in order, as it makes them.
+- The host owns the tick schedule. For each tick *t* it closes a **bundle**: the commands, of every player, that
+  it had received when it closed *t*, ordered by slot and then by each player's own order. A command that arrives
+  later goes into a later bundle. The host's own commands are held back by the input delay *D* so that it gains
+  no advantage over a guest on a fast link.
+- The host sends bundles to every guest, reliably and in order. A peer runs tick *t* only after it has bundle
+  *t*, and delivers the bundle's commands before the tick, in bundle order.
+
+So nobody waits for a slow guest's input: a guest on a bad link only delays its own orders. A guest waits when
+the host's bundles do not arrive. The host waits only by rule 4.5.
+
+Why not RWE's symmetric mesh: it needs a route between every pair, a stall whenever any peer is late, and an
+agreement protocol for where a dropped peer's stream is cut. The cost of the star is one more hop for a guest's
+own orders (about one round trip plus *D* instead of half a round trip plus a margin) and that the match ends
+when the host leaves. For two players the two models need the same routes. This is a decision for the owners
+(section 11.2).
+
+### 4.2 Turn structure and delay
+
+- A turn is one tick. At speed 10 that is 30 a second.
+- *D* is fixed for the match, chosen by the host at start: `max(2, ceil(worst round trip in ms / 33) / 2 + 1)`
+  ticks, measured in the lobby, capped at 15. `--delay N` overrides it.
+- The host closes bundle *t* when its clock says tick *t* is due (30 thirtieths of a second times
+  `gameSpeed` / 10), and never more than 5 in one iteration.
+- A guest keeps a small jitter buffer: it runs a tick when the bundle is there and the tick is due by its own
+  clock, the clock being slewed so that about 2 bundles wait. With more than 6 waiting it runs up to 5 a pass.
+
+### 4.3 Messages
+
+Every datagram is: `magic` (2 bytes), `version` (1), `type` (1), `link id` (8, random, given at join),
+`packet number` (8, increasing per link and direction), the body, and a `tag` (8, section 6). At most 1200 bytes.
+All integers little endian. Types:
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `Hello` | guest to host | nonce (16), protocol version, name (at most 20 bytes), build digest (32), data digest (32) |
+| `Welcome` | host to guest | host nonce (16), link id, slot, or a refusal code and which digest differs |
+| `Lobby` | host to guests | revision, the slots (controller, name, side, team, colour, resources, ready), the match settings |
+| `Ready` | guest to host | lobby revision, hash of the match configuration |
+| `Start` | host to guests | the match configuration (section 7), *D*, the hash interval |
+| `Loaded` | both | the sync hash after the load (tick 0) |
+| `Input` | guest to host | ack of bundles (the highest tick received in order); first command number; the unacknowledged commands |
+| `Bundles` | host to guest | ack of that guest's commands (the next command number expected); first tick; the unacknowledged bundles; the host's tick |
+| `State` | both | the sender's tick, pause revision and state, and up to 8 `(tick, sync hash)` pairs not yet acknowledged, with an ack of the other side's |
+| `Verdict` | host to guests | a desync (tick and every slot's hash), a drop (slot, tick), or the end of the match (reason) |
+| `Ping` / `Pong` | both | a timestamp echoed back; also the keepalive |
+| `Punch` | both | nothing (session setup) |
+| `Bye` | both | reason |
+
+A **command** on the wire is: kind (1 byte: `Send`, `Pause`, `Speed`, `Leave`), and for `Send` the payload
+length (1 byte, exactly the size of its kind; a group order is 112 bytes) and the payload exactly as the presentation module
+wrote it, unit refs included. In a bundle each command is prefixed by its slot (1 byte). A bundle with no
+commands is 1 byte, and runs of empty bundles are run-length coded.
+
+### 4.4 Reliability and ordering
+
+- `Input` and `Bundles` each carry every item the other side has not acknowledged, oldest first, as many as fit
+  in 1200 bytes, and a cumulative ack. Loss, duplication and reordering of datagrams therefore need no other
+  mechanism: an item is taken once, in order, by its number.
+- A packet is sent when there is something new, at most once per 10 ms per link, and at least every 100 ms.
+  (RWE uses the same two periods; they are ordinary values for a 30 Hz game and I keep them.)
+- Bounds: a peer may have at most 256 unacknowledged commands (more are refused locally: the order is dropped
+  with a message), at most 64 commands of one slot in one bundle (the rest go to the next tick), and a guest
+  holds at most 900 bundles ahead of its tick (30 s; more means it is hopelessly behind and it leaves).
+- A group order is one command of 112 bytes whatever the number of units, so the problem RWE had with an order
+  to fifty units exceeding a datagram does not arise.
+
+### 4.5 Stall, timeout and drop
+
+- Guest: no bundle for 300 ms shows "waiting for host" (title bar and log). No valid packet from the host for
+  the drop timeout (15 s) ends the match on that guest with "connection to host lost".
+- Host: if a guest's acknowledged tick is more than 90 ticks (3 s) behind, the host stops closing bundles and
+  shows "waiting for NAME". When the guest has been silent for the drop timeout, or stays behind for 30 s, the
+  host drops it: it puts a `Leave` for that slot in the next bundle and stops sending to it. `--drop-timeout 0`
+  waits for ever.
+- The host leaving ends the match for everyone. No migration in the first version.
+
+### 4.6 What `Leave` does
+
+`Leave` for slot *p* in the bundle of tick *t* is delivered on every peer before tick *t*. Proposed effect: the
+core publishes the event the console's `kill` family publishes for a player's units, `PLAYERS_KILL_UNITS` for
+*p*, so that the ordinary defeat rules of the players module run on every peer in the same tick. The peer that
+left stops at once. The presentation module's own `PLAYERS_LEAVE_GAME` is **not** relayed as a `Send`: it carries
+no player and ends the match of the machine that applies it. The local peer translates it into `Leave`.
+Alternative: the units stay and stand idle. This is an open question (11.2).
+
+### 4.7 Desync detection
+
+- Every 30 ticks, and at tick 0 and tick 1, each peer computes the sync hash and sends it in `State`.
+- The host compares each guest's hash with its own for the same tick, in tick order. On the first mismatch it
+  sends `Verdict` with the tick and every slot's hash, so every peer names the same tick.
+- Each peer then writes `desync-<tick>-slot<p>/`: the per-section hashes (`statehash::sections_standalone`), the
+  state block, the command log to that point and the match configuration. Two peers' section lists show which
+  section diverged; the command log and the configuration replay the match in `core play`.
+- Then the match is paused and the players are told; quitting is the only way on. Playing on is meaningless.
+  `--desync continue` keeps going, for debugging.
+- The dump is of the peer's current tick, not the divergent one, as in RWE; with a 30-tick interval and a round
+  trip of delay that is up to about 2 s later. A debug option, `--hash-every 1`, narrows it.
+
+### 4.8 Pause and speed
+
+- `Pause` from the presentation module is submitted, not applied. The host keeps a pause state with a revision;
+  a request toggles it and takes effect at the next bundle: the host stops closing bundles. The state travels in
+  every `State` packet, so an unpause arrives though no bundle flows. Any player may unpause.
+- `Speed` is a command in a bundle: every peer writes both game speeds before the same tick, and the host's
+  clock follows. `RestoreSpeed` stays local, as its spec says.
+- A dialog of the presentation module that stops ticks sends `Pause` and therefore pauses everyone. That matches
+  the single-player rule but may be unwelcome; noted as an open question.
+
+## 5. Session setup
+
+### 5.1 Entering multiplayer
+
+Command-line flags of `btm-playtest` (and `btm-netplay`), so the judged menus are not involved:
+
+```
+--host [--map NAME] [--players N] [--side ARM|CORE] [--name NAME] [--port P]
+       [--lan | --advertise IP] [--stun HOST:PORT]... [--no-stun] [--ai SLOT:SIDE]...
+--join CODE [--side ARM|CORE] [--name NAME] [--stun HOST:PORT]... [--no-stun]
+```
+
+The lobby is text on the terminal the program was started from: the host sees the code, who joined, and types
+`start` (or `kick NAME`, `map NAME`, or pastes a reply code); a guest sees the roster and waits. The window opens
+when the match loads. A drawn lobby is left out of the first version.
+
+### 5.2 The invite code
+
+`BTM-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`: 32 characters of Crockford base32 (20 bytes), read ignoring case,
+spaces and dashes, with `O` read as 0 and `I` and `L` as 1.
+
+| Bytes | Content |
+| --- | --- |
+| 1 | version (4 bits) and flags (4 bits: bit 0 "this is a private address", bit 1 "the host's router maps per destination") |
+| 4 | the host's IPv4 address |
+| 2 | the host's UDP port |
+| 10 | the session secret, random, made when the host starts |
+| 3 | a check: the first 3 bytes of a hash of the 17 bytes before, so that a slip is refused before anything is sent |
+
+- **What it leaks:** the host's public IPv4 address and port (or its LAN address with `--lan`), in the clear to
+  anyone who sees the code. Base32 is an encoding, not encryption. The program says so when it prints the code.
+  The secret is in it too, so the code must go only to the people invited.
+- **Expiry:** the secret lives as long as the host's lobby. The lobby closes when the match starts or the host
+  quits, and no join is accepted after. If the outside address changes while the lobby is open a new code is
+  printed with the same secret.
+- **IPv6:** not carried. Out of scope for the first version.
+
+### 5.3 STUN
+
+- Used only by `--host` without `--lan`, `--advertise` or `--no-stun`, and by `--join` when the first probes get
+  no answer (5.4), unless `--no-stun`.
+- Servers: `--stun` may be repeated and replaces the defaults; `BTM_STUN` in the environment does the same. The
+  proposed defaults are two public servers of different operators, `stun.l.google.com:19302` and
+  `stun.cloudflare.com:3478`. Both are also in RWE's list, they are simply the best-known public ones. The
+  owners may prefer others or none (11.2).
+- What is sent: an RFC 5389 Binding request, 20 bytes: the fixed header and a random 96-bit transaction id.
+  Nothing else: no name, no game data, no attribute. The operator necessarily sees the public IP address and
+  the time. The answer's XOR-MAPPED-ADDRESS is read; MAPPED-ADDRESS only when the other is absent.
+- From the game socket itself, to every server at once; repeated at 0.5 s, 1.5 s and 3.5 s; failed at 7.5 s
+  with no answer. Asked again every 5 s while the lobby is open, as keepalive and to notice a change.
+- Two servers reporting different ports means a router that maps per destination. The host is told direct play
+  through this router will only work for guests it can reach by a forwarded port, and the flag is set in the
+  code.
+- Responses are parsed with every length checked, accepted only from an address that was asked and only with a
+  transaction id that is pending.
+
+### 5.4 Hole punching
+
+One socket per peer for everything, bound once.
+
+1. Host: binds, learns its outside address (5.3), prints the code, and listens.
+2. Guest: decodes the code and sends `Hello` to the address every 250 ms, for 20 s.
+3. If the host's router passes unsolicited packets from the guest (a forwarded port, a full-cone router, a public
+   address, a LAN), the host receives a `Hello` with a valid tag, answers `Welcome` to the address it came from,
+   and the link is up. No reply code is needed.
+4. If nothing came back after 5 s, the guest asks STUN for its own outside address and prints a **reply code**,
+   in the same format as the invite code with the guest's address and the same secret, while it goes on sending
+   `Hello`. The person sends it to the host by whatever carried the invite.
+5. The host pastes it. The host sends `Punch` to that address every 250 ms for 20 s. The host's router now has
+   a mapping towards the guest and the guest's next `Hello` gets in; the guest's router already has one towards
+   the host. Step 3 follows.
+6. Once the link is up both sides send at least every 100 ms, which keeps both mappings alive through the lobby,
+   the load and the match. The same socket and port are used throughout, so there is no handover.
+7. If a valid packet from a known link arrives from a new address, the link moves to it.
+
+Timeouts: a join that has no `Welcome` after 20 s (or 60 s once a reply code was shown) fails with the stage it
+reached: "no answer from the host's address", "host answered but refused: REASON".
+
+### 5.5 What works and what does not
+
+| Host | Guest | Result |
+| --- | --- | --- |
+| public address or forwarded port | anything, a symmetric router included | works at step 3 |
+| full-cone router | anything | works at step 3 |
+| address- or port-restricted router | any router that maps independently of destination | works with the reply code |
+| restricted router | symmetric router | fails: the port the guest uses towards the host cannot be known in advance |
+| symmetric router, no forwarded port | anything | fails; the host is told when it makes the code |
+| same router as the guest | | use `--lan`; most routers do not send a machine's packets back to it |
+| UDP blocked | | fails; reported as "no STUN server answered" on the host |
+
+In a star only host-to-guest routes are needed, so a guest behind a symmetric router can play when the host is
+reachable, which a mesh cannot offer.
+
+**Relay fallback:** out of scope. It needs a server somebody runs. The star already makes the host a relay for
+the guests. A relay through a third party is listed as future work.
+
+### 5.6 LAN, localhost and direct address
+
+- `--host --lan` picks the machine's private address (found with a UDP socket's `connect` and `local_addr`,
+  which sends nothing) and makes the code from it. No STUN, no packet leaves the LAN.
+- `--host --advertise 127.0.0.1` is the localhost path the tests use.
+- `--host --port 4711 --advertise 203.0.113.5` is the direct path for a forwarded port or a public address.
+- In every case the guest uses `--join CODE`. There is no bare `IP:port` form, because the secret is needed.
+
+## 6. Security and privacy
+
+Threats considered: a stranger who can send UDP to a peer, an observer on the path, and a hostile invited peer.
+
+- **Authentication of the invite.** The 80-bit secret in the code keys a MAC. A link key is derived from the
+  secret, both nonces of `Hello` and `Welcome`, and the direction. Every datagram ends with an 8-byte tag, a
+  keyed BLAKE3 over the whole datagram. `Hello` is tagged with a key from the secret alone. A datagram with a
+  wrong tag is dropped silently and counted.
+- **Spoofing and injection.** Without the secret a packet cannot be forged, whatever source address it claims.
+  An observer on the path who captures one packet can attack the tag offline; 80 bits of secret make that
+  impractical. A forgery of one tag has a chance of 2^-64 per packet.
+- **Replay.** The packet number is under the tag and must be above the last accepted for the link, within a
+  window of 64 for reordering. `Hello` replays are harmless: the nonce pair makes the link key, and an attacker
+  without the secret cannot use the `Welcome`.
+- **Amplification.** A peer answers only packets with a valid tag. A stranger gets no reply at all, so a spoofed
+  source cannot make a peer send anything anywhere. STUN requests go only to the configured servers.
+- **Flooding.** Per source address, at most 50 datagrams a second reach the MAC check; the check itself is one
+  hash of at most 1200 bytes. Datagrams above 1200 bytes or below the header size are dropped unread. The lobby
+  holds at most 9 guests and at most 16 half-open joins.
+- **Malformed packets.** One parser, with every length and count checked against the datagram before use, every
+  enum checked, no allocation sized by a field beyond the fixed bounds of 4.4, and no panic: a parse error drops
+  the packet. It is fuzzed (section 9).
+- **A hostile invited peer.** It has the secret, so it is checked as a player:
+  - a command's kind must be one of the 13, its size the kind's size;
+  - its issuing slot is the link's slot, set by the host, never read from the peer;
+  - a group order's `first` must be the first unit of the issuing player, and the unit set is taken relative to
+    it, so it cannot name another player's units; a single-unit command's unit must be in the issuing player's
+    range; a `player` or `from` field must be the issuing slot; amounts must be finite and within the field's
+    range;
+  - the check is a pure function of the payload, the slot and the state, run by **every** peer before delivery,
+    so a hostile host cannot make guests apply what they would refuse, and the result is the same everywhere. A
+    refused command is skipped on every peer alike.
+  - Console lines (`+` commands, cheats included) are not carried at all in the first version.
+  - What cannot be prevented: lockstep gives every peer the whole state, so a modified client can see everything
+    (the whole map, the others' orders as they are applied). It cannot change another player's units. It can
+    desync itself, which is detected.
+- **A hostile host** can refuse, drop, delay or reorder commands, and sees every guest's address. It cannot make
+  a guest apply an invalid command. Guests must trust the host as much as they trust the person who invited them.
+- **What a peer learns.** The host learns each guest's public address and port, name, and the two digests. A
+  guest learns the host's address (it is in the code) and the names, sides and digests in the lobby. Guests do
+  not learn each other's addresses, since nothing travels between them. An observer on the path sees the
+  addresses and, because the first version does not encrypt, the commands and names in the clear.
+- **Encryption:** not in the first version. Authenticity is what protects the game; confidentiality of orders
+  from an on-path observer was judged not worth a larger dependency. It can be added under the same key
+  derivation (11.2).
+- **Local files.** A desync dump is written under the program's own output directory, with a fixed name pattern;
+  no name or path comes from a peer. Names from peers are length-limited and stripped of control characters
+  before they are printed.
+
+## 7. Match configuration
+
+The match is described by a **scenario text** in the existing format (`core/src/play/scenario.rs`), because the
+core already turns one into a match and a headless run can replay it. The host builds it from its flags and the
+lobby: `game_type`, `map`, `game_seed`, `crt_seed`, `view_seed`, the options (`commander_death`, `mapping`,
+`line_of_sight`, `los_type`, `start_positions`), `player_slots`, and for each slot `controller` (human or ai),
+`side`, `team`, `color`, `metal`, `energy`. It is at most 4 KiB. `local_player` is **not** in it: each peer adds
+its own slot, the one thing that differs.
+
+- **Seeds** are drawn by the host from the operating system's random source and are part of the text.
+- **Seats:** the host assigns slots in join order; a guest chooses its side. `--ai SLOT:SIDE` adds computer
+  players, which every peer runs itself.
+- **Game type:** proposed 3, the multiplayer rules, with every human slot of type 1 and none remote (11.1).
+- **Build digest:** a hash over the protocol version, the core crate's version, the commit when the build knows
+  it, and the hash of each built-in module binary in a fixed order. Checked at `Hello`.
+- **Data digest:** a hash over the sorted list of the archives the files service mounts (name in lower case,
+  size, content hash). Computed once at start, in the background while the lobby is open. Checked at `Hello`.
+- A mismatch refuses the join on both ends with a sentence that names which digest differs.
+  `BTM_NET_ALLOW_MISMATCH=1` on both ends overrides it, for development.
+- **Before tick 0:** `Start` carries the text; each guest checks that it parses, that the map exists and has
+  enough start positions, and answers `Ready` with the text's hash. Every peer loads, then sends `Loaded` with
+  the sync hash of the loaded state. The host starts the clock only when every hash equals its own; a difference
+  is reported as a desync at tick 0, with dumps, before anyone has played. A peer that has not loaded after
+  120 s is dropped from the start.
+- The hash at tick 0 is the real check. The digests are there to give a readable reason early.
+
+## 8. Determinism risks specific to btm
+
+| Risk | Why | Verification |
+| --- | --- | --- |
+| The judged state differs by viewer | it holds `localPlayer`, `playerIndex`, the viewed player's `displayTimer` write (`tick.rs` 179 to 189), bits 8 and 9 of each unit's `flags`, and whatever else the modules derive from the viewer (`los_radar/src/lib.rs` has 10 uses of the viewed player, `weapons` and `units` credit and flash by the local player) | milestone 0: run each scenario of a set once per `local_player`, compare section hashes and a field-level diff, and list every field that differs. The sync hash masks exactly that list |
+| A viewer-dependent field feeds back into shared state | for example `specs/units.md` 669: a loss is counted depending on the local player's shared vision; `specs/players.md` 465: a defeated local player's watch mode clears map flags | the same harness, on scenarios with combat, kills, sharing and a defeat with three players. A field that diverges and is read by the logic is a blocker reported to the owners, not masked |
+| Commands given under another slot | delivery may have to set `localPlayer` and the selection bits as `cmds::order` does, and the modules may record sim events meant for the local player (acknowledgement sounds) | milestone 1: for each of the 13 kinds, apply the same command on two peers with different `local_player`; the sync hashes must be equal, and the events recorded on the non-issuing peer are listed and filtered from its view |
+| Windows against Linux | native float code in the core, `usize`, library differences | a CI job that plays the same scenario on both and compares `trace.txt`. Needs the Windows build of `core`, see 11.4 |
+| `HashMap` iteration in live-only paths | per-process hasher | audit `live.rs` and `host.rs`; the two-process localhost test catches what the audit misses |
+| The live pacer writes `effectiveGameSpeed` from the clock | `live.rs` 57 to 77 | not run in multiplayer (3.3, item 6) |
+| The presentation module shares memory with the logic | a presentation write into logic state would be per peer | the two-instance test with the presentation module loaded on both and scripted input |
+| Fuel | a module that runs out ends the run | deterministic: it is a count of instructions |
+| Event queue overflow | a playing run counts and drops, `specs/engine-core.md` 315 | the drop is of sim events, not state; confirm in the harness that `dropped` is not hashed |
+| Different module builds | each player may have built their own | the build digest and the tick-0 hash |
+
+**The experiment already run.** With the `core.exe` built in `C:\btm` and the retail data: Painted Desert, two
+human slots, move orders for both, 900 ticks, once with `local_player 0` and once with 1, for game types 2 and 3.
+Result: all 900 `tick` hashes differ between the two runs; a repeat of one run is byte-identical; the unit dump at
+ticks 1, 300, 600 and 900 (positions, health, orders, weapon state) is equal but for bits 8 and 9 of `flags`,
+which are set on the local player's unit; the three random words are equal at every phase of every tick. That is
+encouraging and small: no shot was fired. It does not cover the feedback risks of the second row.
+
+**Fallback** if the mask proves unmanageable: a hash over a whitelist (the random words, each unit's type, owner,
+position, health and order kinds, each player's resources, the projectiles and the features). It detects less,
+later.
+
+## 9. Testing
+
+### 9.1 Single player is unchanged
+
+For a fixed list of scenarios, `trace.txt` and `events.txt` of `core play` built from the branch are compared
+byte for byte with those of `main`. Run before every commit that touches `core/`. The core gate's groups are run
+as before.
+
+### 9.2 Unit tests (`btm-net`, no sockets)
+
+- Invite code: round trip, every single-character slip refused, look-alikes, wrong version, private and
+  unsendable addresses.
+- STUN codec against hand-made messages and the published test vector of RFC 5769; every prefix and every
+  flipped bit of a response parsed without a panic.
+- Packet codec: round trip of every type; truncated, oversized and random input; wrong tag; replayed number.
+- Reliability over a simulated link with a seeded generator: loss up to 30%, delay, jitter, duplication and
+  reordering. The assertion: every command and bundle is delivered exactly once, in order.
+- Sequencer: with three simulated peers, every peer gets the same bundles; a late command lands in a later
+  bundle on all; the bounds of 4.4 hold; a drop appears at one tick on all.
+- Command validation: for each kind, a valid payload passes and each forged field is refused.
+- A fuzz target for the datagram parser (`cargo fuzz`, not in CI).
+
+### 9.3 Core tests (no sockets)
+
+- Two `Machine`s in one process, `local_player` 0 and 1, fed the same bundles through an in-memory `Lockstep`:
+  equal sync hashes at every tick, over the scenarios of milestone 0.
+- Record and replay: a command log recorded from one run replays in `core play` to the same sync hashes.
+- A deliberately injected difference (one byte of state poked on one peer) is detected at the next hash tick
+  and names that tick.
+
+### 9.4 Processes on localhost
+
+`btm-netplay` instances on 127.0.0.1, headless, each given the same scenario and originating only the `order`
+lines of its own slot:
+
+- two and three instances, 3000 ticks, with moves, builds and combat: the sync hash files are identical, and
+  equal to an offline replay of the host's command log;
+- the same through a small UDP proxy in the test that adds loss, delay and reordering;
+- kill one guest mid-match: the host drops it at one tick and the other two stay in sync;
+- start one guest with a different module binary: refused at `Hello`; with the override, caught at tick 0;
+- a third process sending garbage and replayed packets to the host's port: no effect on the match;
+- a fake STUN server on loopback: the host makes a code from its answer, two servers that disagree set the flag.
+
+No test contacts a real STUN server or any host that is not loopback.
+
+### 9.5 Real networks (manual)
+
+Needs two connections and two people; a checklist in the repository, results recorded by hand:
+
+1. same LAN, `--lan`;
+2. home router to home router (different providers), reply code not needed and needed;
+3. host with a forwarded port, guest on a mobile carrier;
+4. host on a mobile carrier (expected to fail or need the reply code; record which);
+5. three players, one of them on mobile;
+6. a 30-minute match, watching for stalls and a mapping that expires;
+7. Windows against Linux.
+
+For each: the stage reached, the log lines of both ends, and whether the two-server comparison called the router
+right.
+
+## 10. Milestones
+
+In dependency order. Sizes are rough and of new code, tests included.
+
+| # | Milestone | Shows | Size |
+| --- | --- | --- | --- |
+| 0 | Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
+| 1 | The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
+| 2 | `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
+| 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
+| 4 | Session and configuration: lobby on the terminal, digests, `Start`/`Ready`/`Loaded`, drop and leave, pause and speed, `--host --lan` and `--join` in `btm-playtest` | two people play on a LAN in the window | 700 lines |
+| 5 | Invite over the internet: STUN, the code with an outside address, punch, reply code, keepalive, the symmetric-router warning, a fake STUN server in tests | the manual checklist of 9.5 | 600 lines |
+| 6 | Finish: status in the title bar and log, messages, `docs/multiplayer.md` for players, the fuzz target, the CI job for Windows against Linux | a release note | 300 lines |
+
+Milestone 0 is a gate: if a viewer-dependent field turns out to drive the logic, the plan goes back to the
+owners before milestone 1.
+
+**Deliberately left out of the first version:** the judged multiplayer menus and any drawn lobby; in-game chat;
+console lines and cheats; reconnect and rejoin; host migration; a relay server; a full mesh; IPv6; spectators;
+saving a multiplayer game; adaptive input delay and speed matching to the slowest machine; encryption; a server
+list or matchmaking; more than four players tested; compatibility with the original game's network play, which
+is not attempted at all.
+
+## 11. Risks and open questions
+
+### 11.1 Conformance concerns to flag
+
+None of these changes a judged module or a judged output; each is a way the host uses the modules that no
+recording covers, or a rule of the specs that multiplayer does not follow.
+
+1. **Lockstep instead of remote slots.** The modules treat a type 3 player as simulated elsewhere. This plan
+   never creates a type 3 slot: every human is type 1 on every peer and the `network.*` imports stay stubs. It
+   is a different multiplayer model from the one the module interfaces were written for.
+2. **Game type 3 with no remote slot** is a combination no recording has. The alternative is game type 2.
+   Milestone 0 tries both.
+3. **Delivery under another slot.** If a command only works with `localPlayer` set to its issuer, the core will
+   set and restore it as `cmds::order` does, and will keep the sim events of a foreign command from the local
+   view. Both are host behaviour the specs do not describe for a live session.
+4. **Timing of the local player's commands.** In a single-player session a command is applied right after its
+   frame (`specs/engine-play.md` 742 to 745). In multiplayer it is applied *D* or more ticks later.
+5. **Pause and speed** are shared and take effect at a bundle, not in the next pass. The pacing rule for a
+   lagging player in `specs/engine-play.md` 848 to 850 is not implemented; the host clock and the catch-up cap
+   replace it.
+6. **`PLAYERS_LEAVE_GAME`** is translated, and a dropped player's units are killed by an event the host
+   publishes (4.6).
+7. **Console lines are not applied** in a multiplayer match, and there is no chat.
+8. **The sync hash is not the judged hash.** It is the judged hash with viewer fields masked, used only between
+   peers; `trace.txt` of a single-player run is not affected.
+9. **The match is started without the menus**, by the path a scenario with no `frontend 1` takes, in a live
+   session, which `specs/engine-play.md` 894 to 899 does not describe for `CORE live`.
+
+### 11.2 Questions for the owners
+
+1. Star with the host as sequencer (proposed), or a symmetric mesh as RWE has?
+2. Game type 3 or 2 for a multiplayer match?
+3. What a dropped or leaving player's units do: destroyed (proposed), left idle, or given to an ally?
+4. On a desync: pause and end (proposed), or play on?
+5. Default STUN servers: the two named, others, or none so that the player must name one?
+6. Is authentication without encryption acceptable for a first version?
+7. Should the code also carry the host's LAN address, so that a guest behind the same router works without
+   `--lan`? It would leak a private address to everyone who sees the code.
+8. Is `blake3` acceptable as a dependency, or is a dependency-free MAC preferred (11.5)?
+9. Should a dialog that stops ticks pause every player?
+10. Is a later version expected to drive the judged multiplayer menus? That needs an interface between the
+    presentation module and the host's lobby, which is spec work this plan cannot do.
+
+### 11.3 Clean-room and licence record
+
+RWE files read, with the commit authors `git log` gives for each:
+
+| File | Authors (commits) |
+| --- | --- |
+| `docs/NAT-PUNCH.md` | CubeB 9 |
+| `docs/NETWORK-OVERLAY.md` | CubeB 1, Oscar Bailey 1 |
+| `docs/SECURITY-AUDIT.md` (lines matching network terms only) | Hector Bailey 3 |
+| `docs/SYNC-2026-10-22-VALIDATION.md` | Cy Bailey 1 |
+| `launcher/README.md` (first 60 lines) | CubeB 3, Cyrus Bailey 1, Michael Heasell 1 |
+| `proto/network.proto` | CubeB 25, Michael Heasell 15, Oscar Bailey 2, Taylor Gunnoe 2 |
+| `src/rwe/game/GameNetworkService.h` | Oscar Bailey 9, CubeB 8, Kevin Hake 2, Hector Bailey 1, Michael Heasell 1 |
+| `src/rwe/game/PeerLink.h` | Oscar Bailey 7, CubeB 2 |
+| `src/rwe/network_util.h` | Michael Heasell 5, Oscar Bailey 3, CubeB 2, Hector Bailey 1 |
+| `src/rwe/LoadingNetworkService.h` | Michael Heasell 6, Kevin Hake 2, CubeB 1, Cyrus Bailey 1 |
+| `src/rwe/game/DesyncReport.h` | CubeB 1 |
+| `src/rwe/game/GameScene_peers.cpp` (lines 1 to 330) | CubeB 14, Oscar Bailey 11 |
+| `src/rwe/game/PlayerCommandService.h` (lines 49 to 74) | CubeB 5, Oscar Bailey 4, Hector Bailey 2, Cy 1, Michael Heasell 1 |
+| `src/rwe/net/NatTraversal.h` | CubeB 2 |
+| `src/rwe/net/InviteCode.h`, `InviteCode.cpp` (lines 1 to 120) | CubeB 1 each |
+| `src/rwe/net/Stun.h` | CubeB 2 |
+| `src/rwe/net/LanDiscovery.h` (lines 1 to 110) | CubeB 9, Cyrus Bailey 1 |
+| single lines found by search in `GameScene.h`, `GameScene.cpp`, `GameScene_replay.cpp`, `GlobalConfig.h`, `Stun.cpp`, `NatTraversal.cpp` | mostly CubeB and Oscar Bailey; Michael Heasell has 10, 18, 0, 1, 0, 0 commits in them |
+
+So the upstream author's work is in the command schema, the loading service and the scheduling helpers; the
+invite code, STUN, punching and the drop handling are the fork's. The plan takes design from both and code from
+neither.
+
+Things I must report:
+
+- `proto/network.proto` has one comment, on the message for landing on an air repair pad, that describes the
+  original program's order dispatch and cites three binary addresses. I read it before I knew it was there. It
+  concerns one order's meaning, not networking; nothing in this plan uses it, and btm's orders come from its own
+  specs.
+- `src/rwe/game/GameScene_peers.cpp` cites an identifier `BT-232` in two comments, one saying that the
+  simulation removes a dropped player's units at the cut tick. I do not know what `BT-232` documents. The
+  proposal of 4.6 is made independently, from btm's own `PLAYERS_KILL_UNITS` event, and is an open question.
+- `docs/SYNC-2026-10-22-VALIDATION.md` turned out not to be about network sync. It is about a repository
+  reconciliation, a map description dialog and a shadow shader, and it refers to `TOTALA-EXE.md` and to findings
+  documents by name. I read all 72 lines before that was clear. It contains nothing about simulation or network
+  behaviour and nothing from it is used.
+- Before opening a source file I counted its references to the original program. `MultiplayerSetup.h`,
+  `MainMenuScene_multiplayer.h` and `.cpp` and `GlobalConfig.h` have such references; I did not open the first
+  three, and of `GlobalConfig.h` I saw only the one line with the drop timeout. I did not open `src/rwe/net/ta/`,
+  `src/rwe/ai/classic/`, any `BT-`, `TA-`, `TOTALA-`, `PARITY` or `FINDINGS` document, or `docs/adr/`.
+- I did not search the web for anything, and contacted no network host.
+- btm's own specs show that the original's network model replicates events between machines (the `network.*`
+  names). This plan does not try to reproduce that model or to interoperate with the original game.
+
+### 11.4 Technical risks
+
+- **Viewer-dependent logic** (section 8). The largest. Milestone 0 exists to find it early.
+- **Building `core` on Windows.** In this worktree `core/src/main.rs` 1 to 2 and 14 to 17 already compile the
+  allocator only on Linux x86_64, and `core/src/play/mod.rs` 37 already runs the play on a thread with a 1 GiB
+  stack, so the two fixes the brief mentions may already be on `main`. I did not build the worktree to confirm:
+  the experiment used the binary already built in `C:\btm`. Milestone 0 starts by building it; if a fix is
+  missing it depends on the other agent's work or an equivalent.
+- **Hash cost.** In test mode `compute_tick` runs every tick, and the 900-tick experiment took 5 s in all, the
+  load included, so one hash every 30 ticks should be negligible. That was a match of two units; to be measured
+  on a large one.
+- **Router behaviour** cannot be tested here. The reply-code path depends on mappings that are independent of
+  the destination. RWE's document reports one carrier measured so, and nothing else.
+- **The presentation module under delay.** It may assume its command took effect in the next frame. To be
+  watched in milestone 4; any fix there would be in a judged module and so a question for its owners.
+- **Three or more players and defeat.** Watch mode after a defeat changes map flags on the defeated peer
+  (`specs/players.md` 465). Until the harness clears it, the first version is trusted for two players only.
+- **The other agent's work** in `C:\btm` touches `core/src/play` (`aimod.rs`). The hook is kept to small edits
+  in `live.rs` and `session.rs` to limit conflicts.
+
+### 11.5 What I could not determine
+
+- Whether any viewer-dependent field drives the logic in combat (only a walk was tested).
+- Whether each of the 13 command kinds needs `localPlayer` set to its issuer.
+- Whether Windows and Linux builds give equal traces.
+- How RWE's launcher lobby and rejoin work in detail (not read).
+- Whether the presentation module tolerates delayed commands.
+
+## 12. Dependencies
+
+Proposed, for the new crates only. The core gains none.
+
+| Crate | Licence | Use | Alternative |
+| --- | --- | --- | --- |
+| `blake3` | CC0-1.0 or Apache-2.0 (dual; compatible with MIT) | the keyed MAC, key derivation, the digests of modules and archives, the check of the code | `hmac` + `sha2` (MIT or Apache-2.0): two crates, slower on the archives; or a hand-written SipHash-2-4 MAC with no dependency and a 64-bit key, weaker against an observer on the path |
+| `getrandom` | MIT or Apache-2.0 | the secret, nonces, link ids, seeds, STUN transaction ids | reading `/dev/urandom` and calling `BCryptGenRandom` by hand |
+
+Not proposed, with reasons: an async runtime (`tokio`), since one blocking socket and one thread suffice; a
+serialisation crate (`serde`, `bincode`, `prost`), since the format is small and fixed; a STUN crate, since the
+client side of a Binding request is about 100 lines; `chacha20poly1305` or a Noise or DTLS crate, unless the
+owners want encryption (11.2, question 6); `socket2`, since `std::net::UdpSocket` does what is needed.
+
+Development only: `cargo-fuzz` for the parser's fuzz target, not a dependency of any crate.
