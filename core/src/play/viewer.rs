@@ -315,3 +315,27 @@ pub fn published<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, eff
     host(c).gw8(L::Game::playerIndex, viewed);
     r.map(|_| ())
 }
+
+/// Runs `f` between two ticks as the tick's logic runs: with `p` as the viewed and the local player (`NOBODY` for neither), and the
+/// seat put back after. A command of a multiplayer match is delivered so, with its issuer as `p`. When the handling is off, `f` runs as it is.
+pub fn as_player<C: AsContextMut<Data = Host>, R>(c: &mut C, p: u8, f: impl FnOnce(&mut C) -> R) -> R {
+    if !on() {
+        return f(c);
+    }
+    let h = host(c);
+    ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.in_logic = true;
+        view(h, s, p.min(NOBODY));
+        h.gw8(L::Game::localPlayer, p.min(NOBODY));
+    });
+    let r = f(c);
+    let h = host(c);
+    ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.in_logic = false;
+        view(h, s, s.seat);
+        h.gw8(L::Game::localPlayer, s.seat);
+    });
+    r
+}

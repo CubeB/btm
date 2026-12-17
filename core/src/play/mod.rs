@@ -33,6 +33,7 @@ pub mod routes_gen;
 pub mod services;
 pub mod worlds;
 pub mod lockstep;
+pub mod lockstep_hook;
 pub mod syncdiag;
 pub mod viewer;
 

@@ -223,6 +223,17 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
         sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
     ));
+    // a match under a lockstep hook with no network (lockstep_hook.rs): `CORE_LOCKSTEP=record:FILE` or `replay:FILE`
+    if let Ok(mode) = std::env::var("CORE_LOCKSTEP") {
+        let (msg, trace) = lockstep_run(store, &sc, st.game_type, &mut digest, &mode, &text)?;
+        eprintln!("{msg}");
+        files.trace.push_str(&trace);
+        write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
+        write_out(&a.out, "events.txt", digest.text().as_bytes())?;
+        write_out(&a.out, "lockstep.txt", format!("{msg}
+").as_bytes())?;
+        return Ok(());
+    }
     let mut last_msg = String::new();
     let dump_every: Option<u32> = std::env::var("CORE_DUMP").ok().and_then(|v| v.parse().ok());
     for n in 1..=sc.ticks {
@@ -263,6 +274,39 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
     write_out(&a.out, "events.txt", digest.text().as_bytes())?;
     Ok(())
+}
+
+/// A headless match under one of the two lockstep hooks that need no network. `record:FILE` gives every player's scripted orders as
+/// commands, delayed by `CORE_LOCKSTEP_DELAY` ticks (2), and writes the record; `replay:FILE` plays a record and compares its sync
+/// hashes (every `CORE_LOCKSTEP_HASH` ticks, 30). `CORE_LOCKSTEP_POKE=TICK` changes a byte of the state after that tick.
+fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_type: u32, digest: &mut Digest, mode: &str, text: &str) -> Result<(String, String), String> {
+    use super::lockstep_hook as ls;
+    let num = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(d);
+    let poke = std::env::var("CORE_LOCKSTEP_POKE").ok().and_then(|v| v.parse::<u32>().ok());
+    let shared = ls::shared_scenario(text);
+    let seat = sc.local_player.unwrap_or(0).min(9) as u8;
+    if let Some(path) = mode.strip_prefix("record:") {
+        let (delay, every) = (num("CORE_LOCKSTEP_DELAY", 2), num("CORE_LOCKSTEP_HASH", 30).max(1));
+        let w = ls::RecordWriter::create(path, seat, delay, every, &shared)?;
+        let mut hook = ls::Local::new(delay, Some(w));
+        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke })?;
+        if let Some(r) = hook.record.as_mut() {
+            r.end(last);
+        }
+        return Ok((msg, trace));
+    }
+    if let Some(path) = mode.strip_prefix("replay:") {
+        let rec = ls::read_record(path)?;
+        if rec.scenario != shared {
+            return Err("lockstep: the record is of another scenario".to_string());
+        }
+        let every = rec.hash_every;
+        let mut hook = ls::Replay::new(rec);
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke })?;
+        use ls::Lockstep;
+        return Ok((format!("{msg}; {}", hook.status()), trace));
+    }
+    Err("lockstep: CORE_LOCKSTEP is record:FILE or replay:FILE".to_string())
 }
 
 /// `CORE_DUMP=N`: every N ticks, the alive units and the players' stores on stderr (debug aid).
