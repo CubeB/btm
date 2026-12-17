@@ -19,6 +19,14 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
         }
     }
+    if h.tick == 1 && phase == "units" {
+        let mut hist: std::collections::BTreeMap<u16, u32> = std::collections::BTreeMap::new();
+        for r in &recs {
+            *hist.entry(r.kind).or_default() += 1;
+        }
+        let t: Vec<String> = hist.iter().map(|(k, n)| format!("{k}:{n}")).collect();
+        super::run::ROW_DIAG.with(|d| d.borrow_mut().insert_str(0, &format!("EV1 {} | ", t.join(","))));
+    }
     if h.queue.dropped != 0 {
         digest.add_dropped(h.tick, phase, h.queue.dropped);
     }

@@ -328,10 +328,19 @@ impl ViewCtl {
                     }
                 }
                 let mut text = format!("VC t{} len {}/{} diff {} runs", tick, mine.len(), want.len(), diff);
-                for (a, n) in runs.iter().take(11) {
+                for (a, n) in runs.iter().take(7) {
                     let k = (*n).min(4);
                     text.push_str(&format!(" {}+{}:{}/{}", a, n, mine[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>(), want[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>()));
                 }
+                // the runs near the end (the tail of the view: wind, gravity, speeds, follow) are named apart
+                let tail_from = mine.len().saturating_sub(24000);
+                let mut shown = 0;
+                for (a, n) in runs.iter().filter(|r| r.0 >= tail_from && r.0 + 4000 >= mine.len()).take(6) {
+                    let k = (*n).min(4);
+                    text.push_str(&format!(" T{}+{}:{}/{}", a, n, mine[*a..*a + k].iter().map(|b| format!("{:02x}", b)).collect::<String>(), want.get(*a..*a + k).map(|w| w.iter().map(|b| format!("{:02x}", b)).collect::<String>()).unwrap_or_default()));
+                    shown += 1;
+                }
+                let _ = shown;
                 VIEW_DIAG.with(|d| *d.borrow_mut() = text);
             }
         }

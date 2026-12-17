@@ -292,8 +292,8 @@ impl ViewCtl {
             // the names
             let nm = rd.field_str(p + G::Player::name, 30);
             w.put(PV::playerNames + i as usize * lay::ViewPlayerName::SIZE, &nm);
-            // an open slot's chat name is its name (stored view of view-acid-plants: `Player 1 First`)
-            let fnm = if rd.r8(p + G::Player::type_) == 0 { rd.field_str(p + G::Player::name, 30) } else { rd.field_str(p + G::Player::fullName, 30) };
+            // an open slot below the count (active, type 0) shows its name as chat name (stored view of view-acid-plants: `Player 1 First`)
+            let fnm = if rd.r8(p + G::Player::type_) == 0 && rd.r32(p + G::Player::active) != 0 { rd.field_str(p + G::Player::name, 30) } else { rd.field_str(p + G::Player::fullName, 30) };
             w.put(PV::chatNames + i as usize * lay::ViewPlayerName::SIZE, &fnm);
         }
 
