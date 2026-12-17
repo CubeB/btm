@@ -17,7 +17,7 @@ number and title there so that the title still finds it when the battle spec is 
 judges it, and it is stated so that the module behaves as the reference does all the same. Each is the reference's
 behaviour, taken from the reference and not guessed, in cases that the stored scenarios do not reach. The exceptions are
 the module's own choices, named as such where they are stated: a text input's Insert and Ctrl+V keys, the Ctrl+F9
-and `~` keys, the gamma and volume options in a match, the `Yes` of the exit question with the intent to the main menu and the `RESTART` of the restart dialog (section 4.8.4), what the build site test reads in a cut view (section 4.4.7),
+and `~` keys, the gamma and volume options in a match, the `RESTART` of the restart dialog (section 4.8.4), what the build site test reads in a cut view (section 4.4.7),
 and three about input passes: the second pass in the first frame of a run of frames with `steps` 0, the pass that takes
 an event of an `input t.f` line between two frames that run ticks, and the pass that takes an event of an `input t` line
 in the frame that ends such a run (section 4.1, "Input passes"). Section 7, "Not covered by any recording", lists them
@@ -135,7 +135,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   (the viewed player's side, for the panels' layer and the light bars of section 4.5), `fromSave` and the page bits
   (`pageBitCount`, `pageBits`) of a loaded saved game (section 4.4.1).
 - **The frame input** (`PresentationFrameInput`): `frame`, `tick`, `steps`, the input events (`docs/ui-log.md`,
-  "Scripted input"; each a `PresentationInputEvent`, `PRESENTATION_INPUT_INTERFACE_TYPE` and `PRESENTATION_INPUT_DEBUG_KEYS` included), the sim events
+  "Scripted input"; each a `PresentationInputEvent`, `PRESENTATION_INPUT_INTERFACE_TYPE`, `PRESENTATION_INPUT_DEBUG_KEYS` and `PRESENTATION_INPUT_CLOSE` included), the sim events
   (`PresentationEvent`), `view`, `matchEvent`, and the radar snapshots (`radarCount`, `radar`), which the battle
   spec's minimap draws (its 4.E.9 "The minimap: events, snapshots, geometry and targets") and whose hot spots this part reads (section 4.6).
 - **The view** (`docs/view.md`): `viewer`, `controller`, `gameType`, `sightOptions`, `endFlags`, `maxUnits`,
@@ -251,7 +251,7 @@ Words used in this part and in section 4.7:
   of `input 11`, frame 15 (tick 12) its release. A frame's events are in the order the recording gives them. A host event
   (`PRESENTATION_INPUT_INTERFACE_TYPE`, `PRESENTATION_INPUT_DEBUG_KEYS`) has no `input` line: it comes from a scenario's
   `console` line, in the frame that follows the line's tick, and sets the state of section 4.7, "Words used", which no key
-  or mouse event of its frame reads (Unrecorded: no stored frame with one holds another). No stored frame holds more than
+  or mouse event of its frame reads (Unrecorded: no stored frame with one holds another). `PRESENTATION_INPUT_CLOSE` is a host event too, from the window's close request and not from a scenario: no run scripts one (section 4.8.4). No stored frame holds more than
   one key or mouse event; frame 4 of seven recordings holds two host events (`ai-react`, `ai-squads`, `los-radar-cloak`,
   `ui-held-timers`, `ui-score-panel`, `view-bars-builds`, `view-overlays`).
 - **Held keys**: the module keeps, from `PRESENTATION_INPUT_KEY_DOWN` and `_KEY_UP`, whether Shift (16), Ctrl (17), Alt
@@ -3570,6 +3570,8 @@ box on `MAINMENU`, the first button).
 `EXIT`, `OPTIONS` twice, `EXIT`. The three sounds that follow them at tick 61 (`MessageArrived`, `xplomed2`,
 `MessageArrived`) are not this section's.
 
+**The window's close request** (`PRESENTATION_INPUT_CLOSE`, input kind 11, since interface 1.16; `a` and `b` are 0): the host delivers it only while a battle is on, at any other time it ends the session itself and the module never sees it. The frame whose input lists it opens the question with the **desktop intent**, as `EXITGAME` does but with no exit menu first: the layer, its texts (`Surrender this battle and exit to Windows?`), its gadgets and its current gadget `CHOICE2` are those of the question below, and no menu closes before it opens, no `OPTIONS` sound is asked, and no sound and no command comes of the request itself. It does not set the pause: the ticks run while the question is open. The question opens whatever layers are open when the request is handled, over them. `Yes` then sends `PLAYERS_LEAVE_GAME` and `Frame` returns 1 as the desktop intent's row says, and `No` closes the question. (Unrecorded: no test-mode run can deliver a close request, so no stored scenario shows it; the frame's pass in which the module handles the event, and a second request while the question is already open, are the module's choice.)
+
 **The question**: `YESORNO.GUI` opens with the view-centred mode only (no dim; at (184, 190) for 400 by 100: frame
 108). Its keyboard mode turns on; both the Enter gadget and the Escape gadget are `CHOICE2`; `CHOICE1` := `Yes`,
 `CHOICE2` := `No`; `TITLE` := `Surrender this battle and return to main menu?` for the main-menu intent, and for the
@@ -3594,7 +3596,7 @@ the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (Unrecorded): in the reference `Yes` ends the battle and opens the main menus; the interface has no call that leaves a match before its own end (`docs/presentation-interface.md`, section 5, "Leaving a match early": a call a later minor version adds), so the module plays `EXIT` and does nothing more: no `Send`, the question stays open and `Frame` returns 0, the module's choice, not the reference's behaviour |
+| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), then the module calls `LeaveMatch` (`docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16) and sends nothing else: no `Send`, no `Console`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -4344,7 +4346,7 @@ Section 4.6: the hover from the minimap; minimap orders with interface type 1 or
 
 Section 4.7: which mouse event the battle view handles when the mouse queue holds more than one event, and a button event left in the queue for a later frame; the category keys other than `CTRL_C` and `CTRL_V`, squad 0, recall with Shift, the debug keys `i`, `P`, `p` and `\`, Ctrl+F10, a `PRESENTATION_INPUT_DEBUG_KEYS` event with `a` 0 or one in the frame of a key event, the select speech of a selection made while the controller is not the viewer, the game speed changed by another machine, chat targets, an empty-selection order, a right-button order on the minimap.
 
-Section 4.8: the unit info dialog's other keys while it is open (a real Escape, Space, the quick key of `DONE`, the forms with Ctrl), a missing unit picture, a hover unit the viewer does not see, and a clear of the selection while it is open (section 4.8.8); options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice (a code waiting when it opens, and an event with another argument), a host without a music device, a match from
+Section 4.8: the window's close request (4.8.4), the unit info dialog's other keys while it is open (a real Escape, Space, the quick key of `DONE`, the forms with Ctrl), a missing unit picture, a hover unit the viewer does not see, and a clear of the selection while it is open (section 4.8.8); options in `gameType` 3 (no pause), F2 or Escape closing the options menu, Ctrl+F9 and `~` (removed with no call, where 3.1c writes a picture file or switches window mode: the module's choice, not the reference's behaviour), the load, save, help, briefing and settings dialogs, the watch mode notice (a code waiting when it opens, and an event with another argument), a host without a music device, a match from
 the multiplayer lobby, stored settings other than a test-mode run's, the host calls of the sound and music pages (their volume sliders, their `UNDO` and `RESTORE` and the sound page's opening make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), the visual page's `GAMMA` and the gamma that its `RESTORE` sets (`GAMMA` and `RESTORE` make no call, where 3.1c sets the host's palette and mixer volumes: the module's choice, not the reference's behaviour), Cancel's restore of the gamma and the volumes (no call, the same), the speed page's `RESTORE` outside watch mode, the scroll speed slider, the light bar beyond L, the restart dialog's `Difficulty` and `RESTART` (`RESTART` restarts the mission in the reference and does nothing here: the module's choice, not the reference's behaviour), the main-menu intent (its `Yes` leaves the match in the reference and does nothing here: the module's choice, not the reference's behaviour), the allies dialog, the share dialog's Cancel, and the question after a defeat apart from its opening and its `No` (section 4.8.7).
 
 Every rule that turns on a player in watch mode is also unrecorded, except the speed page's (`ui-watch-speed`, the frontend spec's 4.D.4).

@@ -194,7 +194,7 @@ The kit's entry (`wasm/modules.json`, the entry named `presentation`; `docs/modu
   (for an event raised between two frames, `tick - steps`, which the in-game interface needs); this part reads no event's tick.
 - **The input events**: the kinds 1 to 8 are raw input (`docs/ui-log.md`, "Scripted input"; the frames with no view of the stored scenarios carry kinds 4, 5 and 6 only). Kinds 9
   (`PRESENTATION_INPUT_INTERFACE_TYPE`, which sets the interface type option, 4.D.2) and 10 (`PRESENTATION_INPUT_DEBUG_KEYS`, which sets or clears the state that
-  allows the debug keys) are host events that a scenario's console line raises: no stored frame with no view carries one, and no screen of this part reads kind 10.
+  allows the debug keys) are host events that a scenario's console line raises: no stored frame with no view carries one, and no screen of this part reads kind 10. Kind 11 (`PRESENTATION_INPUT_CLOSE`, the window's close request) comes only while a battle is on; a frame with no view never carries one, since at any other time the host ends the session itself.
 - **`poses`** and `poseCount` are not read.
 - **The files** (4.A.5, and each chapter's list). Nothing is read of the view in the menus; the match setup is the module's own. A search path of `FindFirst` or
   `CountDirectoryEntries` is at most 255 bytes, a sound's name at most 255 bytes of 0x20 to 0x7e, and the host refuses a call that breaks either
@@ -228,7 +228,7 @@ chapters list them in full (4.A.6.2, 4.B Unrecorded, 4.D.2, 4.E Unrecorded "E-G1
 
 | What | Where it matters |
 | --- | --- |
-| a call that starts a music or narration stream, a call that plays video, and a call that leaves a running match early or loads a saved game from the menus (`docs/presentation-interface.md`, section 5, says music, leaving a match early and loading a saved game from the menus are not calls, and that a minor version adds each; video it leaves out), and a call that saves a game (the kit does not name it) | the briefing's narration, the intro and credits, the in-game exit to the menus, the saved-game screens (4.B, 4.A.3, 4.G.8) |
+| a call that starts a music or narration stream, a call that plays video, and a call that loads a saved game from the menus (`docs/presentation-interface.md`, section 5, says music and loading a saved game from the menus are not calls, and that a minor version adds each; video it leaves out; leaving a match early is the call `LeaveMatch` since interface 1.16), and a call that saves a game (the kit does not name it) | the briefing's narration, the intro and credits, the in-game exit to the menus, the saved-game screens (4.B, 4.A.3, 4.G.8) |
 | the files service has read calls only; no settings read or write, no write of a restriction list or a saved game, and no byte layout of a saved game (`docs/scenario-format.md`, section 5: "the format of the file is not specified by the kit") | the options screens' persistence (4.D.2), the unit restriction lists and the saved-game screens (4.G.7, 4.G.8) |
 | connection providers, the list of games and its refresh, the modem names, the lobby's slots, chat, pings and network events, and the join attempt | the multiplayer screens (4.E, 4.G): none can run in a module (the kit's runs start with no saved settings and do not cover the lobby, `docs/scenario-format.md`, section 3.5) |
 | fields of `PresentationMatch`: `maxUnits`, cheat codes, watchers, game closed, unit limits and the allowed unit set, and which slot is remote | the battle room and the restrictions screen (4.G) |
@@ -2174,7 +2174,7 @@ Two kinds of frames show them.
   cite their frames. The frontend's own panel and its music page are recorded by `frontend-menu-settings` (frames 55 to 258: the panel's opening, the music page with its clicks on `MUSIC`, `TRACKTYPE`, `TRACKMODE`, `UNDO`, `RESTORE` and `CANCEL`; 4.D.3, 4.D.5, 4.D.6); the other pages of the frontend's panel, the help, the briefing and the game settings dialogs stay Unrecorded, and so do **clicks on `NOTRAK` and on `MUSICVOL` in the frontend's music page** `(Unrecorded)`: the stored frames show both at the values of the page's opening (4.D.5) and click neither (they are clicked in a match, `ui-options-music-page`).
 
 Unreachable in the stored data and by the module's inputs: the standalone video mode dialog `SELVMODE.GUI` (no caller opens
-it), and the window's close request (which would open the question of 4.8.4 with the desktop intent).
+it); the window's close request is the interface spec's (4.8.4), and a frame with no view does not receive it.
 
 ##### Words used here
 
@@ -2656,7 +2656,7 @@ of `MISSIONNAME1` (label 25, 68; it is in the file's last position, drawn after 
 Selecting any gadget plays `OPTIONS` first. `Difficulty`: plays `OPTIONS` again (twice in all, D-Q8); the dialog stays. `RESTART`: the match restarts at the difficulty of the stage (the interface gives no call for a restart, as the match
 ends only by its own rules, `docs/presentation-interface.md`, section 5; the module therefore requests none; Unrecorded); the dialog closes. `CANCEL`: the dialog closes. The exit menu is not reopened.
 
-**The question's main-menu intent** (interface spec 4.8.4, `CHOICE1` with the intent "to the main menu"): plays `EXIT`; then the match is left (the interface has no call for it), the screen is cleared and starts the frontend's main menu; the interface gives no call that leaves a match early (`docs/presentation-interface.md`, section 5); the module therefore makes none, and the effects after the sound are Unrecorded. The desktop intent is the interface spec's.
+**The question's main-menu intent** (interface spec 4.8.4, `CHOICE1` with the intent "to the main menu"): plays `EXIT`, then the module calls `LeaveMatch` (the interface spec, 4.8.4); what the frames after it hold is "Leaving a match early" in 4.F.1. The desktop intent is the interface spec's.
 
 ### 4.E The multiplayer menus: connecting, choosing and creating a game
 
@@ -3176,11 +3176,13 @@ makes none (its sound has no call, 4.F.6), and the fades none. The interface log
 no `Send` and no `Console` call after the ENDED frame.
 
 **Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
-`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the match is left at once and **no** end
-screen is shown: the frontend goes straight to the main menu (chapter 4.A) with its screen blanked (one frame:
-`clear screen 0 0 640 480 0`). For a campaign match that leave counts as a lost mission: it sets the mission's status to
-`L` (4.F.7); the result byte it reads is 0. The interface has no call for leaving, so this path needs the call that
-the interface's section 5 says it lacks. Unrecorded; the module does what the call adds.
+`PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the module calls `LeaveMatch` after its `EXIT`, and the
+match is left at once and **no** end screen is shown: the frontend goes straight to the main menu (chapter 4.A) with its
+screen blanked (one frame: `clear screen 0 0 640 480 0`). The frame that has `PRESENTATION_MATCH_ENDED` after the call
+therefore has no end screen: the module knows its own request made the end, and treats that frame as this paragraph says,
+not as 4.F.1's end by the rules. For a campaign match that leave counts as a lost mission: it sets the mission's status to
+`L` (4.F.7); the result byte it reads is 0. (Unrecorded until the stored display list of `ui-exit-to-menu` is part of the kit: the sound,
+event and interface logs of the scenario show the `EXIT`, the removal's events and the later `MessageArrived` and music loop.)
 
 #### 4.F.2 What the end screens read, and the gaps
 
