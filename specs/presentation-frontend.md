@@ -3181,8 +3181,7 @@ match is left at once and **no** end screen is shown: the frontend goes straight
 screen blanked (one frame: `clear screen 0 0 640 480 0`). The frame that has `PRESENTATION_MATCH_ENDED` after the call
 therefore has no end screen: the module knows its own request made the end, and treats that frame as this paragraph says,
 not as 4.F.1's end by the rules. For a campaign match that leave counts as a lost mission: it sets the mission's status to
-`L` (4.F.7); the result byte it reads is 0. (Unrecorded until the stored display list of `ui-exit-to-menu` is part of the kit: the sound,
-event and interface logs of the scenario show the `EXIT`, the removal's events and the later `MessageArrived` and music loop.)
+`L` (4.F.7); the result byte it reads is 0. (Unrecorded: the items of the frames after the call; `ui-exit-to-menu`'s sound, event and interface logs show the `EXIT`, the removal's events and the later `MessageArrived` and music loop, and its stored display list holds no items.)
 
 #### 4.F.2 What the end screens read, and the gaps
 
@@ -5563,7 +5562,7 @@ chapters; nothing the gate judges.
 - To chapter 4.B: the statistics copy's result and mission status writes (4.F.13), and the end mission screen as the back target of the
   briefing.
 - To the interface spec: the ENDED frame's duties (4.F.1: the copy and the closing of the layers).
-- To the kit: gaps 1 to 4 (4.F.2), and the missing calls to leave a match, to stream a sound, to play a video and to set the music category.
+- To the kit: gaps 1 to 4 (4.F.2), and the missing calls to stream a sound, to play a video and to set the music category.
 
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 
