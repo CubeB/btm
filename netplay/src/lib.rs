@@ -59,6 +59,10 @@ pub struct Args {
     pub poke: Option<u32>,
     /// the match stops when it is decided, not at the scenario's last tick
     pub to_end: bool,
+    /// a guest that has no welcome after this long shows a reply code (section 5.4, step 4)
+    pub reply_after_ms: u64,
+    /// test knob: the host hears no hello until a reply code is given it, as behind a router that lets nothing in
+    pub deaf: bool,
 }
 
 pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P]\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE";
@@ -95,6 +99,8 @@ impl Args {
             name: String::new(),
             poke: None,
             to_end: false,
+            reply_after_ms: 5000,
+            deaf: false,
         }
     }
 }
@@ -139,6 +145,8 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--name" => a.name = val()?,
             "--poke" => a.poke = Some(num(val()?)? as u32),
             "--to-end" => a.to_end = true,
+            "--reply-after-ms" => a.reply_after_ms = num(val()?)?,
+            "--deaf" => a.deaf = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}\n{USAGE}")),
             s => a.scenario = Some(s.to_string()),
         }
@@ -251,6 +259,11 @@ enum Role {
         max_ticks: u32,
         /// the bundles closed and not yet played by this machine
         ready: VecDeque<(u32, Vec<Command>)>,
+        /// lines typed on the host's terminal: a guest's reply code
+        typed: std::sync::mpsc::Receiver<String>,
+        /// the addresses being punched: each with when it began and when the last packet went
+        punching: Vec<(SocketAddr, Instant, Instant)>,
+        deaf: bool,
     },
     Guest {
         guest: Guest<SocketAddr>,
@@ -287,8 +300,9 @@ impl Inner {
     fn receive(&mut self, from: SocketAddr, d: &[u8], sock: &UdpSocket) {
         let now = self.now();
         match &mut self.role {
-            Role::Host { host, expected, joined, humans, text, started, .. } => {
+            Role::Host { host, expected, joined, humans, text, started, deaf, .. } => {
                 match packet::peek(d) {
+                    Ok((Type::Hello, _)) if *deaf => {}
                     Ok((Type::Hello, _)) => {
                         let answer = match Hello::open(&self.secret, d) {
                             // no answer to what is not tagged with the secret
@@ -360,7 +374,31 @@ impl Inner {
             return;
         }
         match &mut self.role {
-            Role::Host { host, expected, joined, loaded, started, due, paused, closed, max_ticks, ready, .. } => {
+            Role::Host { host, expected, joined, loaded, started, due, paused, closed, max_ticks, ready, typed, punching, deaf, .. } => {
+                // a reply code typed on the terminal (section 5.4, step 5): the guest's address from outside. Packets sent there open
+                // this side's router for the guest's hellos
+                while let Ok(line) = typed.try_recv() {
+                    if line.trim().is_empty() || started.is_some() {
+                        continue;
+                    }
+                    match Invite::decode(&line) {
+                        Ok(inv) if inv.secret[..] == self.secret[..] => {
+                            let to = SocketAddr::V4(SocketAddrV4::new(inv.addr, inv.port));
+                            self.notes.push(format!("netplay: punching towards {to} for 20 seconds"));
+                            punching.push((to, Instant::now(), Instant::now() - Duration::from_secs(1)));
+                            *deaf = false;
+                        }
+                        Ok(_) => self.notes.push("netplay: that reply code is of another session".to_string()),
+                        Err(e) => self.notes.push(format!("netplay: not a reply code: {}", e.text())),
+                    }
+                }
+                punching.retain(|(_, since, _)| since.elapsed() < Duration::from_secs(20));
+                for (to, _, last) in punching.iter_mut() {
+                    if last.elapsed() >= Duration::from_millis(250) {
+                        *last = Instant::now();
+                        let _ = sock.send_to(&hello_packet(&self.secret, Type::Punch, &[]), *to);
+                    }
+                }
                 // the clock starts when every player has joined and every machine has loaded the match: a guest says so with its
                 // sync hash of tick 0, which is compared with the host's before anyone plays
                 if started.is_none() && *loaded && joined.len() >= *expected && host.reported(0) >= *expected {
@@ -549,7 +587,7 @@ struct Joined {
 
 /// A guest's join, before it loads anything (sections 5.4 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then the
 /// match's text a part at a time, checked against the hash the welcome gave.
-fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant) -> Result<Joined, String> {
+fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
     let nonce = random::<16>();
     let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
     let hello = Hello { nonce, slot, config, name: name.to_string() }.seal(secret);
@@ -558,9 +596,34 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
     let mut last: Option<Instant> = None;
     let mut buf = [0u8; 2048];
     let mut heard = false;
+    let mut replied = false;
+    let mut punched = false;
     let welcome = loop {
-        if start.elapsed() > Duration::from_secs(20) {
+        if start.elapsed() > Duration::from_secs(if replied { 60 } else { 20 }) {
             return Err(if heard { "the host's address answers, but not with a welcome" } else { "no answer from the host's address" }.to_string());
+        }
+        // nothing came back: the host's router lets no stranger in. This machine's address from outside, as a reply code, lets the
+        // host send first and so open its router (section 5.4, step 4)
+        if !replied && !a.no_stun && start.elapsed() >= Duration::from_millis(a.reply_after_ms) && (!to.ip().is_loopback() || !a.stun.is_empty()) {
+            replied = true;
+            let servers: Vec<String> = if a.stun.is_empty() { DEFAULT_STUN.iter().map(|s| s.to_string()).collect() } else { a.stun.clone() };
+            eprintln!("netplay: no answer yet. To make a reply code, these STUN servers are about to be asked for this machine's address from outside: {}", servers.join(", "));
+            eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
+            let answers: Vec<SocketAddrV4> = stun_probe(sock, &servers).unwrap_or_default().into_iter().flatten().collect();
+            sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
+            match (answers.first(), secret.try_into()) {
+                (Some(mine), Ok(sec)) => {
+                    let symmetric = answers.iter().any(|x| x != mine);
+                    let code = Invite { addr: *mine.ip(), port: mine.port(), secret: sec, symmetric }.encode();
+                    eprintln!("netplay: the reply code, for the host to paste:");
+                    eprintln!("    {code}");
+                    eprintln!("netplay: it holds this machine's address ({mine}) and the session's secret: send it only the way the invite came.");
+                    if symmetric {
+                        eprintln!("netplay: this machine's router maps per destination: the host's packets may not find the way back");
+                    }
+                }
+                _ => eprintln!("netplay: no STUN server answered, so there is no reply code to give"),
+            }
         }
         if last.map_or(true, |t| t.elapsed() >= Duration::from_millis(250)) {
             last = Some(Instant::now());
@@ -568,6 +631,10 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
         }
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             heard |= from == to;
+            if !punched && packet::open(&mac::hello_key(secret), &buf[..n]).is_ok_and(|p| p.ty == Type::Punch) {
+                punched = true;
+                eprintln!("netplay: the host's punch arrived from {from}");
+            }
             match Welcome::open(secret, &nonce, &buf[..n]) {
                 Some(Welcome::Refused(why)) => return Err(format!("the host answered but refused: {}", why.text())),
                 Some(w) => break w,
@@ -691,6 +758,9 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         };
         let code = Invite { addr: *addr.ip(), port: addr.port(), secret: sec, symmetric }.encode();
         eprintln!("netplay: hosting as slot {slot}, waiting for {} more. The invite code:", a.players - 1);
+        if !invite::is_private(*addr.ip()) {
+            eprintln!("netplay: if a guest cannot get through, it will show a reply code: paste it here and press Enter.");
+        }
         eprintln!("    {code}");
         eprintln!(
             "netplay: the code holds this machine's {} address ({addr}) and the session's secret, readable by anyone who sees it. Give it only to the people invited.",
@@ -716,6 +786,21 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             started: None,
             due: Instant::now(),
             paused: false,
+            typed: {
+                // the terminal is read on a thread of its own: a line may never come
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    while std::io::stdin().read_line(&mut line).map(|n| n > 0).unwrap_or(false) {
+                        if tx.send(std::mem::take(&mut line)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                rx
+            },
+            punching: Vec::new(),
+            deaf: a.deaf,
             closed: 0,
             max_ticks,
             ready: VecDeque::new(),
@@ -745,7 +830,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let bind_ip = if to.ip().is_loopback() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
         sock = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
         eprintln!("netplay: joining the host at {to}");
-        let j = match join_host(&sock, to, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch) {
+        let j = match join_host(&sock, to, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
             Ok(j) => j,
             Err(why) => {
                 // said in the words the match's end is said in, so that one reader serves both

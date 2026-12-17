@@ -20,6 +20,10 @@ Every socket is on the loopback address; nothing here reaches another machine.
   * stun: the host learns its address from two fake STUN servers on loopback and makes its code of it; when the two report
     different ports it says the router maps per destination; when none answers it says so and stops.
 
+  * punch: the host hears no hello (as behind a router that lets nothing in) until it is given the guest's reply code. The
+    guest, with no answer, asks a fake STUN server for its address, shows a reply code, and the test types it into the host:
+    the host punches towards it, the guest sees the punch, and the match is played.
+
 In the other cases the guest is given the host's address and the secret apart, so that a proxy can stand between them.
 
     netplay_check.py --netplay btm-netplay.exe --game TA_DIR --out DIR [--only NAME[,NAME]]
@@ -124,7 +128,7 @@ class Stranger(threading.Thread):
             time.sleep(0.001)
 
 
-def peer(a, d, name, slot, extra, tick_ms=5, tag=None):
+def peer(a, d, name, slot, extra, tick_ms=5, tag=None, stdin=None):
     """Starts a peer. `name` is the scenario it is given (None for a guest that takes the host's); `slot` None leaves it to the host."""
     out = os.path.join(d, tag or "slot%d" % slot)
     os.makedirs(out, exist_ok=True)
@@ -137,7 +141,7 @@ def peer(a, d, name, slot, extra, tick_ms=5, tag=None):
     if name:
         cmd.append(os.path.join(SCEN, name + ".txt"))
     log = open(os.path.join(out, "log.txt"), "w")
-    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT), out
+    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=stdin), out
 
 
 def wait_for(path, seconds=30):
@@ -387,6 +391,39 @@ def run_case(a, case):
             h4, o4 = peer(a, os.path.join(d, "no-stun"), "combat", None, ["--host", "--players", "2", "--code", "--no-stun"], tag="host")
             c4 = h4.wait(timeout=60)
             res.append(("--no-stun asks nobody and wants an address", c4 == 2 and "say --lan or --advertise" in open(os.path.join(o4, "log.txt")).read(), "exit %s" % c4))
+    elif case == "punch":
+        port = free_port()
+        st = FakeStun()
+        st.start()
+        host, hout = peer(a, d, "combat", None, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP, "--deaf", "--code"], tag="host", stdin=subprocess.PIPE)
+        code = wait_for(os.path.join(hout, "invite.txt"))
+        guest, gout = peer(a, d, None, None, ["--join", code or "none", "--code", "--stun", "%s:%d" % (LOOP, st.port), "--reply-after-ms", "300"], tag="guest")
+        reply = None
+        t0 = time.time()
+        while time.time() - t0 < 30 and not reply:
+            lines = open(os.path.join(gout, "log.txt")).read().splitlines()
+            for i, l in enumerate(lines):
+                if "the reply code" in l and i + 1 < len(lines) and lines[i + 1].strip().startswith("BTM-"):
+                    reply = lines[i + 1].strip()
+            time.sleep(0.1)
+        glog = open(os.path.join(gout, "log.txt")).read()
+        res.append(("with no answer, the guest says which server it asks and shows a reply code", bool(reply) and "are about to be asked" in glog and "the session's secret" in glog and st.asked >= 1, "a code of %d characters" % len(reply or "")))
+        hlog = open(os.path.join(hout, "log.txt")).read()
+        res.append(("until then the host has welcomed nobody", "joined as" not in hlog, ""))
+        # what is typed first is not a code; then the guest's
+        host.stdin.write(("hello\n%s\n" % (reply or "")).encode())
+        host.stdin.flush()
+        ch, cg = host.wait(timeout=600), guest.wait(timeout=600)
+        hlog = open(os.path.join(hout, "log.txt")).read()
+        glog = open(os.path.join(gout, "log.txt")).read()
+        res.append(("a line that is no code is said to be none", "not a reply code" in hlog, ""))
+        res.append(("the host punches towards the guest, and the guest sees it", "punching towards %s:" % LOOP in hlog and "the host's punch arrived" in glog, ""))
+        want = "lockstep: reached tick %d;" % ticks_of("combat")
+        res.append(("and the match is played", (ch, cg) == (0, 0) and last_line(hout).startswith(want) and last_line(gout).startswith(want), "exit %s and %s" % (ch, cg)))
+        _, r0 = record(hout)
+        _, r1 = record(gout)
+        res.append(("with one record", r0 == r1 and len(r0) > 0, "%d lines" % len(r0)))
+        st.stop = True
     elif case == "refused":
         port = free_port()
         host, hout = peer(a, d, "combat", 0, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP])
@@ -412,7 +449,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "refused"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "refused"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0
