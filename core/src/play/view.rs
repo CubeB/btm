@@ -333,7 +333,7 @@ impl ViewCtl {
                     let base = VIEW_BASE as usize;
                     let pc = u32::from_le_bytes(all[base + layout::PlayerView::projectileCount..base + layout::PlayerView::projectileCount + 4].try_into().unwrap());
                     text.push_str(&format!("P{pc}:"));
-                    for k in 0..pc.min(1) as usize {
+                    for k in 0..pc.min(0) as usize {
                         let o = base + layout::PlayerView::projectiles + k * layout::ViewProjectile::SIZE;
                         let r32 = |a: usize| u32::from_le_bytes(all[o + a..o + a + 4].try_into().unwrap());
                         text.push_str(&format!(" w{} s{} t{} y{} g{} x{}", u16::from_le_bytes([all[o], all[o + 1]]), r32(layout::ViewProjectile::spawnTick), r32(layout::ViewProjectile::time), (r32(layout::ViewProjectile::y) as i32) >> 16, r32(layout::ViewProjectile::groundY) as i32, (r32(layout::ViewProjectile::x) as i32) >> 16));
@@ -345,13 +345,13 @@ impl ViewCtl {
                         let widx = if pc > 0 { u16::from_le_bytes([all[base + layout::PlayerView::projectiles], all[base + layout::PlayerView::projectiles + 1]]) as u32 } else { 1 };
                         let wd = h.game + GG::weapons + W::SIZE * widx;
                         let pt = h.blk(h.g32(crate::play::layout_gen::Game::projectiles));
-                        for k in 0..1u32 {
+                        for k in 0..2u32 {
                             let a = pt + k * crate::play::layout_gen::Projectile::SIZE;
                             use crate::play::layout_gen::Projectile as PJ;
-                            text.push_str(&format!(" J{k}[ty{:x} d{:x},{:x},{:x} s{:x} p{:x},{:x},{:x}]", h.mem.r32(a + PJ::type_), h.mem.r32(a + PJ::direction), h.mem.r32(a + PJ::direction + 4), h.mem.r32(a + PJ::direction + 8), h.mem.r32(a + PJ::speed), h.mem.r32(a + PJ::position) >> 16, h.mem.r32(a + PJ::position + 4) >> 16, h.mem.r32(a + PJ::position + 8) >> 16));
+                            text.push_str(&format!(" J{k}[an{:x},{:x},{:x} ac{} ty{:x} d{:x},{:x},{:x} s{:x} p{:x},{:x},{:x}]", h.mem.r16(a + PJ::angles), h.mem.r16(a + PJ::angles + 2), h.mem.r16(a + PJ::angles + 4), h.mem.r8(a + PJ::active), h.mem.r32(a + PJ::type_), h.mem.r32(a + PJ::direction), h.mem.r32(a + PJ::direction + 4), h.mem.r32(a + PJ::direction + 8), h.mem.r32(a + PJ::speed), h.mem.r32(a + PJ::position) >> 16, h.mem.r32(a + PJ::position + 4) >> 16, h.mem.r32(a + PJ::position + 8) >> 16));
                         }
                         let ub = h.blk(h.g32(GG::units));
-                        for k in 1..3u32 {
+                        for k in 2..3u32 {
                             let u = ub + k * crate::play::layout_gen::Unit::SIZE;
                             use crate::play::layout_gen::{Unit as UU, UnitWeaponSlot as WS};
                             let sl = u + UU::weapons;
