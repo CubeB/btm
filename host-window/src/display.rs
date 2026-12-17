@@ -24,6 +24,14 @@ pub enum Kind {
     Plain,
 }
 
+/// Where the origin of the cursor's pixels is put in the frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CursorAt {
+    Fixed(i32, i32),
+    /// At the pointer, wherever it is when the window is drawn.
+    Pointer,
+}
+
 pub struct Display {
     kind: Option<Kind>,
     size: (usize, usize),
@@ -32,8 +40,9 @@ pub struct Display {
     pal: [u8; 1024],
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
-    /// The cursor's pixels as `(x, y, index)` of the frame last presented, drawn over the picture shown only.
+    /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
+    cursor_at: CursorAt,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -53,6 +62,7 @@ impl Default for Display {
             shown: vec![0; W * H],
             shown_pal: [0; 1024],
             cursor: Vec::new(),
+            cursor_at: CursorAt::Fixed(0, 0),
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -65,15 +75,18 @@ pub struct Snapshot {
     pub serial: u64,
     /// Under `HOST_DISPLAY_WINDOWED` the system's pointer is shown and no cursor sprite is drawn.
     pub windowed: bool,
-    /// The frame, its palette and the cursor's pixels; `None` when nothing changed since the serial the caller has.
+    /// The frame and its palette; `None` when nothing changed since the serial the caller has.
     pub frame: Option<Frame>,
+    /// The cursor's pixels in the frame, with their colours; `None` when the caller has them.
+    pub cursor: Option<Vec<(i32, i32, [u8; 3])>>,
+    /// The origin of the cursor's pixels.
+    pub cursor_origin: (i32, i32),
 }
 
 pub struct Frame {
     pub size: (u32, u32),
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
-    pub cursor: Vec<(i32, i32, u8)>,
 }
 
 impl Display {
@@ -81,29 +94,46 @@ impl Display {
         self.kind
     }
 
-    /// What is shown, unless the caller already has this serial of it.
-    pub fn snapshot(&self, have: u64) -> Snapshot {
+    /// What is shown with the pointer at `pointer`, less what the caller has: the frame of serial `have` with the cursor's
+    /// origin at `have_origin`.
+    pub fn snapshot(&self, have: u64, have_origin: (i32, i32), pointer: (i32, i32)) -> Snapshot {
         let windowed = self.kind == Some(Kind::Windowed);
         let frame = (have != self.serial).then(|| Frame {
             size: (self.size.0 as u32, self.size.1 as u32),
             pixels: self.shown.clone(),
             palette: self.shown_pal,
-            cursor: if windowed {
-                Vec::new()
-            } else {
-                self.cursor.clone()
-            },
+        });
+        let origin = match self.cursor_at {
+            CursorAt::Fixed(x, y) => (x, y),
+            CursorAt::Pointer => pointer,
+        };
+        let cursor = (frame.is_some() || origin != have_origin).then(|| {
+            let pixels: &[_] = if windowed { &[] } else { &self.cursor };
+            pixels
+                .iter()
+                .map(|&(x, y, i)| {
+                    let e = &self.shown_pal[i as usize * 4..][..3];
+                    (origin.0 + x, origin.1 + y, [e[0], e[1], e[2]])
+                })
+                .collect()
         });
         Snapshot {
             serial: self.serial,
             windowed,
             frame,
+            cursor,
+            cursor_origin: origin,
         }
     }
 
+    pub fn cursor_follows_pointer(&self) -> bool {
+        self.cursor_at == CursorAt::Pointer
+    }
+
     /// The cursor's pixels for the frame last presented.
-    pub fn set_cursor(&mut self, pixels: Vec<(i32, i32, u8)>) {
+    pub fn set_cursor(&mut self, pixels: Vec<(i32, i32, u8)>, at: CursorAt) {
         self.cursor = pixels;
+        self.cursor_at = at;
         self.serial += 1;
     }
 
@@ -393,7 +423,10 @@ mod tests {
         d.fill(FRAME_BACK, 7);
         d.present(false).unwrap();
         d.resize(1024, 768);
-        assert_eq!(d.snapshot(0).frame.unwrap().size, (1024, 768));
+        assert_eq!(
+            d.snapshot(0, (0, 0), (0, 0)).frame.unwrap().size,
+            (1024, 768)
+        );
         assert!(d.read().unwrap().0.iter().all(|&p| p == 0));
         d.fill(FRAME_BACK, 9);
         d.present(true).unwrap();
@@ -403,6 +436,31 @@ mod tests {
             (d.size(), d.read().unwrap().0.len()),
             ((640, 480), 640 * 480)
         );
+    }
+
+    #[test]
+    fn a_cursor_at_the_pointer_moves_without_a_new_frame() {
+        let mut d = Display::default();
+        d.mode_set(640, 480, 0, None);
+        d.palette_set(5, 1, &[10, 20, 30, 0]);
+        d.set_cursor(vec![(-1, 2, 5)], CursorAt::Pointer);
+        d.present(true).unwrap();
+        let first = d.snapshot(0, (0, 0), (100, 50));
+        assert!(first.frame.is_some());
+        assert_eq!(first.cursor.unwrap(), [(99, 52, [10, 20, 30])]);
+        let still = d.snapshot(first.serial, first.cursor_origin, (100, 50));
+        assert!(still.frame.is_none() && still.cursor.is_none());
+        let moved = d.snapshot(first.serial, first.cursor_origin, (101, 50));
+        assert!(moved.frame.is_none());
+        assert_eq!(moved.cursor.unwrap(), [(100, 52, [10, 20, 30])]);
+
+        d.set_cursor(vec![(0, 0, 5)], CursorAt::Fixed(320, 240));
+        let fixed = d.snapshot(0, (0, 0), (7, 7));
+        assert_eq!(fixed.cursor.unwrap(), [(320, 240, [10, 20, 30])]);
+        assert!(d
+            .snapshot(fixed.serial, fixed.cursor_origin, (8, 8))
+            .cursor
+            .is_none());
     }
 
     #[test]
@@ -434,9 +492,9 @@ mod tests {
     fn flip_swaps_and_copy_keeps() {
         let mut d = Display::default();
         d.mode_set(640, 480, 0, None);
-        d.set_cursor(vec![(1, 1, 5)]);
+        d.set_cursor(vec![(1, 1, 5)], CursorAt::Fixed(0, 0));
         d.mode_set(640, 480, 0, None);
-        assert!(d.snapshot(0).frame.unwrap().cursor.is_empty());
+        assert!(d.snapshot(0, (0, 0), (0, 0)).cursor.unwrap().is_empty());
 
         let mut d = Display::default();
         d.mode_set(640, 480, 0, None);

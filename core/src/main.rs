@@ -1,3 +1,4 @@
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod bigalloc;
 mod commands;
 mod console;
@@ -11,6 +12,7 @@ mod rand;
 mod runtime;
 mod statehash;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[global_allocator]
 static ALLOC: bigalloc::BigAlloc = bigalloc::BigAlloc;
 

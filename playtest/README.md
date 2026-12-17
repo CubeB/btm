@@ -2,7 +2,7 @@
 
 Plays the engine core, its WASM modules and the presentation module in a window, by hand.
 
-    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools, and KIT= a checkout with tools/wasm_fuel.py
+    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools and wasm-ld; KIT=$PWD uses this repository's own fuel pass
     cd playtest && cargo build --release
     target/release/btm-playtest --game ~/.ta --size native --fullscreen
 
@@ -11,6 +11,27 @@ always 640x480. The options menu's display size changes it too, for the next mat
 switches at any time.
 
 The modules are built into the binary: build them again before the crate when one changes.
+
+## Windows
+
+The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain and Python 3 installed:
+
+    rustup toolchain install 1.99.1 --profile minimal -t wasm32-unknown-unknown
+    cargo install wasm-tools --version 1.262.0 --locked
+    T=~/.local/share/btm-playtest-tools/bin && mkdir -p "$T"
+    cp "$(rustc +1.99.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
+    printf '#!/bin/sh\nexec python "$@"\n' > "$T/python3"   # only where python3 is the Microsoft Store's stub
+    KIT=$PWD sh playtest/build-modules.sh
+    cd playtest && cargo build --release
+    target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"
+
+Without `--game` the directory is `%TA_DIR%`, then `%USERPROFILE%\.ta`. The checkout needs LF line ends, which
+`.gitattributes` sets; a clone made before it needs `git config core.autocrlf false` and a fresh checkout.
+
+## macOS
+
+The same three steps, with `wasm-ld` as above from the toolchain's `rust-lld`. Not yet tried on a Mac: the release workflow builds the
+modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,

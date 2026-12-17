@@ -106,6 +106,13 @@ pub unsafe fn frame_time() -> i32 {
     input_u32(52) as i32
 }
 
+static mut LIVE: bool = false;
+
+/// A person plays this run: some frame of it had a time, which no frame of a test-mode run has.
+pub unsafe fn live() -> bool {
+    LIVE
+}
+
 pub unsafe fn radar_count() -> usize {
     input_u32(FI_RADAR_COUNT) as usize
 }
@@ -141,6 +148,9 @@ pub unsafe fn run() {
     let tick = gg.tick;
     let base = gg.base;
     let nev = event_count();
+    if frame_time() != 0 {
+        LIVE = true;
+    }
 
     load_stage(view, nev);
 

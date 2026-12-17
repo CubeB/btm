@@ -309,7 +309,16 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
     if s.omode != 14 {
         return None;
     }
-    let inview = crate::screen::in_view(s.pass_mx, s.pass_my);
+    let (mut mx, mut my) = (s.pass_mx, s.pass_my);
+    // The last pass ran after the draw of the frame before: a live run shows the site under the pointer as it is now.
+    if crate::frame::live() && s.box_on == 0 {
+        (mx, my) = e::cursor_pos();
+        if crate::screen::in_view(mx, my) {
+            e::compute_cursor(mx, my);
+            side::site_values(e::cursor_world16());
+        }
+    }
+    let inview = crate::screen::in_view(mx, my);
     if !inview && s.box_on == 0 {
         return None;
     }

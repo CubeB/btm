@@ -139,6 +139,15 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
 - A sound that is started while a table entry has all four voices playing restarts the one that has played furthest; a new voice
   of an entry is made at the highest free index, as the informative text of `host-display.md` says.
 
+- A cursor entry's frames are shown for the durations of its frame table, in thirtieths of a second, and not for the 33 ms each that
+  section 4.4 gives as one choice.
+- **Not as the spec says:** the play-test shows the cursor at the pointer's position when the window is drawn
+  (`present_at` with `CursorAt::Pointer`), between the game's frames too, and not at the `x y` of the `cursor` line (`host-display.md`,
+  section 4.4, "cursor"). At the line's position it trails the pointer by the time the game takes to make a frame. Where the game puts
+  the cursor somewhere else than the pointer it was last told (a mouse-scroll), the line's position is used. A display list
+  (`ListPlayer`) is always shown with the line's position.
+- The surface holds one frame ahead of the screen and not two, for the same delay.
+
 ## A review of the first version (by the code-review skill, before the first hand-over)
 
 Fixed: a lost adapter during a redraw no longer deadlocks the exit (`close_silently` uses `try_lock`); a present no longer holds the
@@ -549,3 +558,13 @@ Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/s
 Outside the spec, as Rust functions of `winsys` and not slots: `resize_frame`, `set_fullscreen`, `toggle_fullscreen`, `monitor_size`.
 `host_display_mode_set` still takes only 640 by 480 and gives that size back; the slots report the size the frame has. 640 by 480 is
 shown at its whole factor (4.4); another size is shown as large as fits the window, in its shape.
+
+## macOS (for btm-playtest)
+
+Outside the spec, which describes a Linux host. Not yet run on a Mac. What differs there:
+
+- **Not as the spec says:** only a pump shows a changed palette or written frame and retries a surface. There is no redraw thread, so 4.4's
+  100 ms holds only while the game pumps: winit runs window calls on the main thread and the caller waits, so the thread could deadlock
+  with a holder of `WIN`.
+- **Not as the spec says:** the window must be opened and pumped on the main thread; 4.3 allows any thread.
+- winit cannot confine the pointer to the window on macOS (4.5): the refusal is logged once and the pointer stays free.

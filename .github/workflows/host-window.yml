@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -23,12 +27,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             host-window/target
-          key: host-window-${{ hashFiles('host-window/Cargo.lock', 'host/Cargo.lock') }}
+          key: host-window-${{ runner.os }}-${{ hashFiles('host-window/Cargo.lock', 'host/Cargo.lock') }}
       - name: Install the alsa headers
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev
       # smoke.sh needs the data kit, which stays off public runners: it runs in the clean-room VM.
       - name: Unit tests
         working-directory: host-window
-        run: cargo test --locked
+        # The smoke program, which the other tests build, is for Linux only.
+        run: cargo test --locked ${{ runner.os != 'Linux' && '--lib' || '' }}

@@ -19,6 +19,7 @@ use crate::display::Snapshot;
 use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
+use crate::platform::{self, HiddenPointer};
 use crate::state::{lock, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
@@ -27,8 +28,12 @@ pub struct Win {
     pub gpu: Gpu,
     pub window: Arc<Window>,
     cursor_visible: bool,
+    /// What the platform hides the pointer with.
+    hidden_pointer: HiddenPointer,
     /// The serial of the display state that the textures hold.
     shown_serial: u64,
+    /// Where the cursor's origin is in the cursor layer.
+    shown_origin: (i32, i32),
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
@@ -38,6 +43,11 @@ impl Win {
     fn fit(&self) -> keys::Fit {
         let s = self.window.inner_size();
         keys::Fit::new(self.gpu.size(), (s.width, s.height))
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let pointer = lock(&shared().input).position();
+        lock(&shared().display).snapshot(self.shown_serial, self.shown_origin, pointer)
     }
 }
 
@@ -61,10 +71,8 @@ thread_local! {
 
 /// The event loop, which the thread that opens the window pumps: any thread, not only the main one (section 4.3, "Threads").
 fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
-    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
     let mut b = EventLoop::builder();
-    EventLoopBuilderExtX11::with_any_thread(&mut b, true);
-    EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    platform::any_thread(&mut b);
     b.build()
 }
 
@@ -139,8 +147,11 @@ pub fn resize_frame(width: u32, height: u32) {
         let s = w.window.inner_size();
         if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
             let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
-            // Where the size is taken at once, no `Resized` follows.
-            if let Some(now) = w.window.request_inner_size(size) {
+            // Where the size is taken at once, no `Resized` follows; macOS takes it at once and loses the event outside a pump.
+            let now = w.window.request_inner_size(size);
+            #[cfg(target_os = "macos")]
+            let now = now.or_else(|| Some(w.window.inner_size()));
+            if let Some(now) = now {
                 w.screen.resize(&w.gpu, now.width, now.height);
             }
         }
@@ -162,8 +173,8 @@ pub fn open(title: &str) -> bool {
         return false;
     }
     *lock(&AGAIN) = None;
-    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        die("no display server: neither DISPLAY nor WAYLAND_DISPLAY is set");
+    if let Some(why) = platform::no_display_server() {
+        die(why);
     }
     let created = LOOP.with(|l| {
         let mut l = l.borrow_mut();
@@ -180,19 +191,22 @@ pub fn open(title: &str) -> bool {
             .with_min_inner_size(PhysicalSize::new(640, 480))
             .with_resizable(true);
         #[allow(deprecated)]
-        el.create_window(attrs)
+        el.create_window(attrs).map(|w| (w, platform::hidden_pointer(el)))
     });
-    let window = match created {
-        Ok(w) => Arc::new(w),
+    let (window, hidden_pointer) = match created {
+        Ok((w, h)) => (Arc::new(w), h),
         Err(e) => die(&format!("the window could not be opened: {e}")),
     };
-    // The largest whole multiple of 640 by 480 that fits the monitor, and at least that size.
+    // The largest whole multiple of 640 by 480 that fits the monitor beside the window's frame, and at least that size.
     if let Some(m) = window
         .current_monitor()
         .or_else(|| window.primary_monitor())
     {
-        let f = keys::factor((640, 480), (m.size().width, m.size().height));
+        let (fw, fh) = platform::frame_size(&window);
+        let room = (m.size().width.saturating_sub(fw), m.size().height.saturating_sub(fh));
+        let f = keys::factor((640, 480), room);
         let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
+        platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
@@ -205,7 +219,9 @@ pub fn open(title: &str) -> bool {
         gpu,
         window,
         cursor_visible: true,
+        hidden_pointer,
         shown_serial: u64::MAX,
+        shown_origin: (0, 0),
         grab_refused_logged: false,
         suppress: None,
     });
@@ -218,9 +234,9 @@ pub fn open(title: &str) -> bool {
 static HOUSEKEEPER: AtomicBool = AtomicBool::new(false);
 
 /// A thread that shows a changed palette or a written frame on the screen every 50 ms (section 4.4: within 100 ms), whether
-/// or not the game pumps the events.
+/// or not the game pumps the events. Where only the window's own thread may call on the window, the pump alone does this.
 fn start_housekeeper() {
-    if HOUSEKEEPER.swap(true, Ordering::SeqCst) {
+    if !platform::CALLS_FROM_ANY_THREAD || HOUSEKEEPER.swap(true, Ordering::SeqCst) {
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -271,8 +287,17 @@ fn redraw_from(from_present: bool) {
     // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
-    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    let snap = w.snapshot();
     show(w, snap, from_present, 0);
+}
+
+/// Draw a cursor that follows the pointer where the pointer is now.
+fn follow_pointer() {
+    let pointer = lock(&shared().input).position();
+    let moved = win().as_ref().is_some_and(|w| w.shown_origin != pointer);
+    if moved && lock(&shared().display).cursor_follows_pointer() {
+        redraw();
+    }
 }
 
 /// The housekeeper's retry of a surface that was to be made again, when its time has come: one try, and the window is not
@@ -286,14 +311,14 @@ fn retry_surface() {
         return;
     };
     let Some(w) = guard.as_mut() else { return };
-    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    let snap = w.snapshot();
     show(w, snap, false, round);
 }
 
 /// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
 fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     if w.cursor_visible != snap.windowed {
-        w.window.set_cursor_visible(snap.windowed);
+        platform::show_pointer(&w.window, &w.hidden_pointer, snap.windowed);
         w.cursor_visible = snap.windowed;
     }
     if let Some(f) = snap.frame {
@@ -301,16 +326,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
         w.gpu.convert_frame();
-        let cursor: Vec<(i32, i32, [u8; 3])> = f
-            .cursor
-            .iter()
-            .map(|&(x, y, i)| {
-                let e = &f.palette[i as usize * 4..i as usize * 4 + 3];
-                (x, y, [e[0], e[1], e[2]])
-            })
-            .collect();
-        w.gpu.set_cursor(&cursor);
         w.shown_serial = snap.serial;
+    }
+    if let Some(c) = snap.cursor {
+        w.gpu.set_cursor(&c);
+        w.shown_origin = snap.cursor_origin;
     }
     // A surface made again shows the frame again; when three tries in a row did not (the window system kept answering that the
     // surface is outdated or timed out) the housekeeper tries again with back-off, since the display has no change to make it
@@ -539,6 +559,7 @@ pub fn pump(wait: bool) -> i32 {
             }
         });
         housekeeping(true);
+        follow_pointer();
         take_close_signal();
         if !wait
             || s.quit.load(Ordering::SeqCst)
@@ -590,7 +611,7 @@ pub mod hooks {
         let g = win();
         let w = g.as_ref()?;
         match w.window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(h) => Some(h.window),
+            RawWindowHandle::Xlib(h) => Some(h.window as u64),
             RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
             _ => None,
         }

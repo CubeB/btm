@@ -5,6 +5,7 @@ mod sounds;
 use draw::Drawer;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::session::{live, parse_input};
+use host_window::display::CursorAt;
 use host_window::input as hi;
 use host_window::slots::*;
 use host_window::state::{audio, lock, now_ms, shared};
@@ -52,7 +53,9 @@ struct Link {
 
 struct Front {
     link: Arc<Link>,
-    tx: SyncSender<live::Packet>,
+    tx: SyncSender<(live::Packet, CursorAt)>,
+    /// The pointer's position as the game was last told it.
+    pointer: Option<(i32, i32)>,
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
     size: (u32, u32),
@@ -65,10 +68,14 @@ impl live::Front for Front {
         }
         let mut q = self.link.queues.lock().unwrap();
         let (m, k) = (q.mouse.pop_front(), q.keys.pop_front());
+        if let Some(m) = &m {
+            self.pointer = Some((m.a, m.b));
+        }
         k.into_iter().chain(m).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
-        !self.link.quit.load(Ordering::SeqCst) && self.tx.send(p).is_ok()
+        let at = cursor_at(&p.cursor, self.pointer);
+        !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at)).is_ok()
     }
     fn wait_active(&mut self) -> bool {
         while self.link.idle.load(Ordering::SeqCst) && !self.link.quit.load(Ordering::SeqCst) {
@@ -81,6 +88,18 @@ impl live::Front for Front {
     }
     fn display_size(&self) -> (i32, i32) {
         (self.size.0 as i32, self.size.1 as i32)
+    }
+}
+
+/// The cursor follows the pointer, unless the game has put it somewhere else than the pointer it was told (a mouse-scroll
+/// holds it at the centre of the screen).
+fn cursor_at(line: &str, pointer: Option<(i32, i32)>) -> CursorAt {
+    let mut xy = line.split(' ').skip(2).map(|v| v.parse().unwrap_or(0));
+    let (x, y) = (xy.next().unwrap_or(0), xy.next().unwrap_or(0));
+    if pointer == Some((x, y)) {
+        CursorAt::Pointer
+    } else {
+        CursorAt::Fixed(x, y)
     }
 }
 
@@ -120,7 +139,8 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    // Windows has no HOME of its own: the profile directory stands for it there.
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let mut a = Args {
         game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
         size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),
@@ -176,12 +196,12 @@ fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Re
     e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
 }
 
-fn headless(a: &Args, rx: Receiver<live::Packet>, script: &[(u32, String)]) -> Result<(), String> {
+fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, script: &[(u32, String)]) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
-    while let Ok(mut p) = rx.recv() {
+    while let Ok((mut p, _)) = rx.recv() {
         let t = Instant::now();
         let pix = d.draw(&mut p);
         drawing += t.elapsed();
@@ -250,41 +270,61 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
     }
 }
 
-fn windowed(a: &Args, rx: Receiver<live::Packet>, link: &Link) -> Result<(), String> {
-    let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+/// A frame ready to be shown.
+struct Drawn {
+    pix: Vec<u8>,
+    palette: Vec<u8>,
+    size: (u32, u32),
+    cursor: Vec<(i32, i32, u8)>,
+    cursor_at: CursorAt,
+    sounds: Vec<String>,
+    map: Option<String>,
+}
+
+/// Draws the game's frames until either end hangs up.
+fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+    let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    let mut counts = host_window::cursor::FrameCounts::default();
+    while let Ok((mut p, cursor_at)) = rx.recv() {
+        let pix = d.draw(&mut p);
+        let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
+        let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
+        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map };
+        if tx.send(drawn).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, link: &Link) -> Result<(), String> {
     host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
     let mut switching = false;
-    let mut counts = host_window::cursor::FrameCounts::default();
+    let (tx, drawn) = sync_channel(1);
+    let game = a.game.clone();
+    // Apart from the window's thread, so that the cursor moves while a frame is drawn.
+    let drawer = std::thread::Builder::new().stack_size(64 << 20).spawn(move || draw_frames(&game, rx, tx)).map_err(|e| e.to_string())?;
     loop {
         if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching) {
             return Ok(());
         }
-        let mut p = match rx.recv_timeout(Duration::from_millis(3)) {
-            Ok(p) => p,
+        let f = match drawn.recv_timeout(Duration::from_millis(3)) {
+            Ok(f) => f,
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => return drawer.join().unwrap_or_else(|_| Err("the drawing thread panicked".into())),
         };
-        if let Some(m) = &p.map {
+        if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        let pix = d.draw(&mut p);
-        if d.size() != size {
-            size = d.size();
+        if f.size != size {
+            size = f.size;
             host_window::winsys::resize_frame(size.0, size.1);
         }
-        let c: Vec<&str> = p.cursor.split(' ').collect();
-        let cursor = match c[..] {
-            ["cursor", pic, x, y] if pic != "-" => {
-                let (x, y) = (x.parse().unwrap_or(0), y.parse().unwrap_or(0));
-                host_window::cursor::cursor_pixels(&mut d.r, &mut counts, pic, x, y, now_ms())
-            }
-            _ => Vec::new(),
-        };
-        p.sounds.iter().for_each(|s| sounds::play(s));
-        host_window::listplayer::present(&pix, &d.palette, cursor);
+        f.sounds.iter().for_each(|s| sounds::play(s));
+        host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
         lock(&audio().mixer).frame_drawn(now_ms());
     }
 }
@@ -299,8 +339,8 @@ fn run() -> Result<(), String> {
         Size::Native => return Err("--size native needs a window".into()),
     };
     let link = Arc::new(Link::default());
-    let (tx, rx) = sync_channel(2);
-    let mut front = Front { link: link.clone(), tx, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
+    let (tx, rx) = sync_channel(1);
+    let mut front = Front { link: link.clone(), tx, pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
@@ -313,6 +353,14 @@ fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_follows_the_pointer_unless_the_game_moves_it() {
+        let line = "cursor anims/cursors.gaf:cursornormal 320 240";
+        assert_eq!(cursor_at(line, Some((320, 240))), CursorAt::Pointer);
+        assert_eq!(cursor_at(line, Some((10, 20))), CursorAt::Fixed(320, 240));
+        assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
+    }
 
     #[test]
     fn sizes() {
