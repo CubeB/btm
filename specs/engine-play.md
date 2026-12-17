@@ -143,9 +143,10 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
 3. **The map.** The mission type is the game type. The map or mission named by `map` is loaded as the mission loads
    (`specs/mission.md`): for game type 1 the campaign named by `campaign` first, after the data archives are mounted a
    second time (the files service's mount sequence of `docs/files-gate.md` runs again just before the campaign is read; the first
-   run is the start-up one of 4.1). A file name the game builds from a mission's `missionfile` or a campaign's name has its
-   last extension, from the last `.` to the end, cut off before the fixed extension is added, so a `missionfile` that already
-   ends in `.ota` (any case) names the same `Maps\<name>.OTA` file as one that does not, and any other extension is replaced. The settings `difficulty`,
+   run is the start-up one of 4.1). A file name the game builds from a map's, a mission's or a campaign's name (the `.OTA` and `.TNT` names of the `map` of a
+   scenario of any game type, a mission's `missionfile`, a campaign's `.TDF`) has its last extension, from the last `.` to the
+   end, cut off before the fixed extension is added, so a `missionfile` that already ends in `.ota` (any case) names the same
+   `Maps\<name>.OTA` file as one that does not, and any other extension is replaced. The settings `difficulty`,
    `commander_death`, `mapping`, `line_of_sight`, `los_type` and the start-position rule (fixed unless `start_positions` is
    `random`) are stored.
 4. **Errors.** A map or mission the data lacks, a campaign it lacks, a side it lacks, and, for a game type other than 1, a
@@ -390,21 +391,23 @@ empty value, and is then read into 256 bytes. Each condition is a new zeroed all
 | `AnyUnitPassesX` (int, default -1) | `DefeatAnyUnitPassesX` | the value is 0 or more | `x` is the value shifted right by 4 |
 | `AnyUnitPassesZ` (int, default -1) | `DefeatAnyUnitPassesZ` | the value is 0 or more | `z` is the value shifted right by 4 |
 
-A field that the table does not name stays 0 (`numUnits`, `id`, `count`). In a `NAME,n` text, `NAME` is the leading run of the
-letters `a` to `z` and `A` to `Z`, a comma follows, and each integer is read as C's `%i` does: decimal, `0x` hex, or octal by a
-leading 0, with a sign; a text that does not fit this is outside the contract (no stored mission has one). A text key whose
+A field that the table does not name stays 0 (`numUnits`, `id`, `count`), and the conditions object's `active` stays 1. In a
+`NAME,n` text, `NAME` is the leading run of the letters `a` to `z` and `A` to `Z`, a comma follows at once, and each integer is
+read as C's `%i` does, after any blanks that precede it (the stored texts have a blank after each comma, as in `ANYTYPE, 992, 656, 64`):
+decimal, `0x` hex, or octal by a leading 0, with a sign; a text that does not fit this, and a name of more than 31 characters (the
+`name` field holds 32 bytes), are outside the contract (no stored mission has one). A text key whose
 whole text is the name (`BuildUnitType`, `CaptureUnitType`, `KillAllOfType`, `AllUnitsKilledOfType`) gives the name with no
 `ANYTYPE` rule. The first word of a condition is the class word table's entry of its class, and for a class that has a second
 entry (`base`) that entry's word is at byte 12 (`specs/players.md`, section 3); `satisfied` and `celebrated` are 0. When the
 victory list is still empty after the keys, one `VictoryDestroyAllUnits` is appended, and when the defeat list is still empty,
 one `DefeatAllUnitsKilled` (sizes and class words as in `specs/players.md`, section 4, "Read"), so a skirmish map's lists hold
-that pair too. `active` stays 1.
+that pair too.
 
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
-- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, and of
-  0x0004 (bit 2) for type 3, whether the match is made by a scenario or started by the module's menus (the five `frontend-*`
-  scenarios). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
+- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
+  module's menus (the five `frontend-*` scenarios, which are game type 2), and of 0x0004 (bit 2) for a game type 3 made by a
+  scenario. Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
   Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
   into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
   load runs (so the kit's description of a scenario's start, bit 3 only and 0x0008, is not what the reference holds at tick 1).
@@ -414,7 +417,9 @@ that pair too. `active` stays 1.
   or not set, and no judged state reads the record behind it;
 - the trace's record of a **movement class** *c* is made of two tables: its first 16 bytes are the entry *c* of the movement
   class table (`units.md`; the name stays a pointer, hashed as one) and its last 16 are the width, height, cells and last-tick words
-  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it. A unit definition's
+  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (the kit's trace format reads a
+  class reference with a stride of 0x20, which is the reference build's two tables side by side; a core keeps the two tables apart as
+  `layout.json` has them and uses the stride of 16). A unit definition's
   `movementclass` is the block offset of the first table's entry that its `movementclass` text names, 0 when there is none, so
   the class index a trace resolves is that entry's distance from the table's start divided by 16;
 - `mapFlags` bits 0 to 2 from the setting, `commanderDeath`, `endGameFlags` 0 (its debug bits 0 and 1 are masked);
@@ -511,10 +516,10 @@ and `ticks` 120 the last frame has tick 117 (7, examples 3 and 4). The same hold
 tick without `after_end`. The trace holds that last tick's rows and its events: the tick is played and hashed in full
 (`specs/engine-core.md`, 4.2), and no shutdown of the match is made, so the trace and the events end at the ending tick.
 
-The UI log still holds the records of the ending tick. The core makes the module's `Frame` call for the pass that ends the run,
-as for any pass, and writes none of what that call makes except the UI records: no frame line, no display, sound or commands
-record; of the UI records, the ending tick's `scroll`, `view` and `select` are written (4.10) and any other record that call would
-make (`group`, `groupsel`, `speed`, the delivery of scripted input queued for a later frame) is Unrecorded (7).
+The UI log still holds the records of the ending tick: they are written at the tick's end like any tick's (4.4, step 6), from the
+state then (the camera, the view draws so far, the selection), before the end test. No `Frame` call is made for the pass that ends
+the run, so nothing the module would say after that tick is recorded: no `group`, `groupsel` or `speed` record and no delivery of
+scripted input is made for it.
 
 The 300-frame guard: after each drawn frame, with *a* the frames drawn since the tick counter last changed (for a session that starts at the menus the
 frames before the load count for tick 0; a scenario that starts in a match counts none) and *l* the largest frame number among the scenario's `input <tick>.<frame>` lines of the current tick (0
@@ -931,7 +936,7 @@ per frame`, found when the scenario is read; and, during the run, `names a frame
 game ran tick <t> first` (any undelivered line of a tick below the one that is starting; a line of tick 0 fires when tick 1
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
-format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
+format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
