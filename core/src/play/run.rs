@@ -526,6 +526,11 @@ pub fn note_frame2() {
 }
 
 thread_local! {
+    /// Diagnostic: the kinds of the events of tick 1's units phase.
+    pub static EV1_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: the start of the use-only list of a campaign mission.
     pub static USEONLY: std::cell::RefCell<String> = Default::default();
 }
@@ -541,6 +546,7 @@ fn diag_ui(_scenario: &str, ui: &str) -> String {
     let ep = super::view::ECON_PROBE.with(|d| d.borrow().clone());
     let vd = if !ep.is_empty() { ep } else { super::view::VIEW_DIAG.with(|d| d.borrow().clone()) };
     let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
+    let line = if vd_empty_and_no_ref() { format!("{}{}", EV1_DIAG.with(|d| d.borrow().clone()), line) } else { line };
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {
@@ -628,4 +634,8 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         setup::lobby_state(h, st, sc, st.local_player);
     }
     Ok(())
+}
+
+fn vd_empty_and_no_ref() -> bool {
+    super::view::VIEW_DIAG.with(|d| d.borrow().is_empty()) && super::present::display::REF_FRAME.with(|c| c.get()).is_none()
 }
