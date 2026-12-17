@@ -46,6 +46,61 @@ SCRIPT = """900 mouse move 385 232
 """
 
 
+def end_case(a, out):
+    """The scenario `decided`: every unit of player 1 is destroyed at tick 900. Both windows must end the match after that tick and
+    stay up with the end's screen; the winner's record must hold the same last hash as the loser's."""
+    out = os.path.join(out, "end")
+    os.makedirs(out, exist_ok=True)
+    script = os.path.join(out, "script.txt")
+    with open(script, "w", newline="\n") as f:
+        f.write("4000 shot\n")
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "4100", "--tick-ms", "5", "--script", script]
+    dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
+    for d in dirs.values():
+        os.makedirs(d, exist_ok=True)
+    logs = {k: open(os.path.join(dirs[k], "log.txt"), "w") for k in dirs}
+    host = subprocess.Popen(common + ["--shots", os.path.join(dirs["host"], "shots"), "--net-out", dirs["host"], "--host", "--scenario", os.path.join(SCEN, "decided.txt"),
+                                      "--advertise", "127.0.0.1", "--port", str(port)], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
+    code = None
+    for _ in range(200):
+        try:
+            code = open(os.path.join(dirs["host"], "invite.txt")).read().strip()
+            if code:
+                break
+        except OSError:
+            pass
+        time.sleep(0.05)
+    guest = subprocess.Popen(common + ["--shots", os.path.join(dirs["guest"], "shots"), "--net-out", dirs["guest"], "--join", code or "none"], stdout=logs["guest"], stderr=subprocess.STDOUT, cwd=out)
+    codes = {}
+    for k, p in (("host", host), ("guest", guest)):
+        try:
+            codes[k] = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            codes[k] = "timeout"
+    res = []
+    want = "lockstep: the match is over after tick 900; still in: slot 0"
+    last = {}
+    for k in dirs:
+        lines = [l.strip() for l in open(os.path.join(dirs[k], "log.txt")) if l.startswith("lockstep")]
+        last[k] = lines[-1] if lines else "(no line)"
+    res.append(("a decided match ends on both at the tick it is decided", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"])))
+    shots = [os.path.exists(os.path.join(dirs[k], "shots", "frame-04000.png")) for k in dirs]
+    res.append(("and each window stays up after it, with the end's screen", all(shots), ""))
+    ends = []
+    for k in dirs:
+        try:
+            ends.append([l for l in open(open(os.path.join(dirs[k], "record.txt")).read().strip()) if l.startswith("h ")][-1].strip())
+        except (OSError, IndexError):
+            ends.append(None)
+    res.append(("with the same last hash, of that tick", ends[0] is not None and ends[0] == ends[1] and ends[0].startswith("h 900 "), str(ends[0])))
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--playtest", required=True)
@@ -120,6 +175,7 @@ def main():
         line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
         all_h = sum(1 for l in recs["host"] if l[0] == "h")
         res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+    res += end_case(a, out)
     bad = 0
     for what, ok, detail in res:
         print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)

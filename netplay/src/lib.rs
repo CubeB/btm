@@ -63,6 +63,8 @@ pub struct Args {
     pub reply_after_ms: u64,
     /// test knob: the host hears no hello until a reply code is given it, as behind a router that lets nothing in
     pub deaf: bool,
+    /// the computer-player mod this machine has, when the match names one (section 7)
+    pub ai_mod: Option<String>,
 }
 
 pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P]\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE";
@@ -101,6 +103,7 @@ impl Args {
             to_end: false,
             reply_after_ms: 5000,
             deaf: false,
+            ai_mod: None,
         }
     }
 }
@@ -147,6 +150,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--to-end" => a.to_end = true,
             "--reply-after-ms" => a.reply_after_ms = num(val()?)?,
             "--deaf" => a.deaf = true,
+            "--ai-mod" => a.ai_mod = Some(val()?),
             s if s.starts_with("--") => return Err(format!("unknown option {s}\n{USAGE}")),
             s => a.scenario = Some(s.to_string()),
         }
@@ -200,6 +204,11 @@ fn lan_address() -> Result<Ipv4Addr, String> {
 /// Asks each server what address the socket has from outside (section 5.3): the answers in the servers' order. The requests go out
 /// at once and again after 0.5, 1.5 and 3.5 s; the wait ends 1 s after the first answer or after 7.5 s.
 fn stun_probe(sock: &UdpSocket, servers: &[String]) -> Result<Vec<Option<SocketAddrV4>>, String> {
+    stun_probe_at(sock, servers).map(|v| v.into_iter().map(|(_, a)| a).collect())
+}
+
+/// As `stun_probe`, with the address each server was asked at.
+fn stun_probe_at(sock: &UdpSocket, servers: &[String]) -> Result<Vec<(SocketAddr, Option<SocketAddrV4>)>, String> {
     let mut targets: Vec<(SocketAddr, stun::Txid)> = Vec::new();
     for s in servers {
         let a = s.to_socket_addrs().ok().and_then(|mut it| it.find(|a| a.is_ipv4())).ok_or_else(|| format!("no address for the STUN server {s}"))?;
@@ -234,7 +243,7 @@ fn stun_probe(sock: &UdpSocket, servers: &[String]) -> Result<Vec<Option<SocketA
             }
         }
     }
-    Ok(got)
+    Ok(targets.iter().map(|(a, _)| *a).zip(got).collect())
 }
 
 /// The digest of this program's build (section 7): the join's protocol and the hash of each built-in module binary, in the modules'
@@ -276,6 +285,28 @@ pub fn data_digest(game: &str) -> [u8; 32] {
     salted(h, "BTM_NET_TEST_DATA_SALT")
 }
 
+/// The computer-player mod a match names (section 7): its text may hold `ai_mod <hex digest>` and `ai_mod_players <slots>`. The mod
+/// runs inside the match, so every machine must load the same file for the same slots: a machine with no file of that digest must not
+/// begin. This is the check. Loading the mod is the work of another branch; where it is called, the file checked here is the one to load.
+pub fn check_ai_mod(text: &str, file: Option<&str>) -> Result<(), String> {
+    let Some(want) = text.lines().find_map(|l| l.strip_prefix("ai_mod ").map(|v| v.trim().to_lowercase())) else { return Ok(()) };
+    let short = &want[..want.len().min(12)];
+    let Some(path) = file else {
+        return Err(format!("the match plays its computer players with a mod (digest {short}...) and this machine was given none: name the file with --ai-mod FILE"));
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read the mod {path}: {e}"))?;
+    let have = blake3::hash(&bytes).to_hex().to_string();
+    if have != want {
+        return Err(format!("the match plays its computer players with a mod of digest {short}..., and {path} is another ({}...)", &have[..12]));
+    }
+    Ok(())
+}
+
+/// The digest a match names a file by, as hex.
+pub fn file_digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
 /// Test knob: a digest made different by an environment variable, to see a mismatch refused.
 fn salted(mut h: blake3::Hasher, var: &str) -> [u8; 32] {
     if let Ok(s) = std::env::var(var) {
@@ -287,6 +318,17 @@ fn salted(mut h: blake3::Hasher, var: &str) -> [u8; 32] {
 /// `BTM_NET_ALLOW_MISMATCH=1`, for development: a host with it takes a guest whose build or data differs.
 fn allow_mismatch() -> bool {
     std::env::var_os("BTM_NET_ALLOW_MISMATCH").is_some()
+}
+
+/// The host's address from outside while its lobby is open (section 5.3): the servers are asked again every 5 seconds, which keeps
+/// the router's mapping alive, and an answer that names another address makes a new code.
+struct Keep {
+    servers: Vec<SocketAddr>,
+    pending: Vec<stun::Txid>,
+    last: Instant,
+    addr: SocketAddrV4,
+    symmetric: bool,
+    asked: u32,
 }
 
 fn hello_packet(secret: &[u8], ty: Type, body: &[u8]) -> Vec<u8> {
@@ -312,6 +354,7 @@ enum Role {
         /// the bundles closed and not yet played by this machine
         ready: VecDeque<(u32, Vec<Command>)>,
         /// lines typed on the host's terminal: a guest's reply code
+        keep: Option<Keep>,
         typed: std::sync::mpsc::Receiver<String>,
         /// the addresses being punched: each with when it began and when the last packet went
         punching: Vec<(SocketAddr, Instant, Instant)>,
@@ -339,6 +382,12 @@ struct Inner {
     failed: Option<String>,
     notes: Vec<String>,
     done: bool,
+    /// the match's thread is done: the other end is told before the socket closes
+    leaving: bool,
+    byes: u32,
+    /// what the guest last said of the host: paused, and silent
+    said_paused: bool,
+    said_waiting: bool,
 }
 
 fn decode(bundle: &btm_net::msg::Bundle) -> Vec<Command> {
@@ -354,7 +403,23 @@ impl Inner {
     fn receive(&mut self, from: SocketAddr, d: &[u8], sock: &UdpSocket) {
         let now = self.now();
         match &mut self.role {
-            Role::Host { host, expected, joined, humans, text, started, deaf, .. } => {
+            Role::Host { host, expected, joined, humans, text, started, deaf, keep, .. } => {
+                // an answer of a STUN server that was asked, to the request it was sent
+                if let Some(k) = keep.as_mut() {
+                    if let Some(i) = k.servers.iter().position(|a| *a == from) {
+                        if let Some(seen) = k.pending.get(i).and_then(|t| stun::response(t, d)) {
+                            if i == 0 && seen != k.addr && started.is_none() {
+                                k.addr = seen;
+                                if let Ok(sec) = <[u8; invite::SECRET]>::try_from(&self.secret[..]) {
+                                    let code = Invite { addr: *seen.ip(), port: seen.port(), secret: sec, symmetric: k.symmetric }.encode();
+                                    self.notes.push(format!("netplay: this machine's address from outside changed to {seen}. The new invite code:"));
+                                    self.notes.push(format!("    {code}"));
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
                 match packet::peek(d) {
                     Ok((Type::Hello, _)) if *deaf => {}
                     Ok((Type::Hello, _)) => {
@@ -432,11 +497,31 @@ impl Inner {
             return;
         }
         match &mut self.role {
-            Role::Host { host, expected, joined, loaded, started, due, paused, closed, max_ticks, ready, typed, punching, deaf, .. } => {
+            Role::Host { host, expected, joined, loaded, started, due, paused, closed, max_ticks, ready, typed, punching, deaf, keep, .. } => {
+                if let Some(k) = keep.as_mut() {
+                    if started.is_none() && k.last.elapsed() >= Duration::from_secs(5) {
+                        k.last = Instant::now();
+                        k.asked += 1;
+                        k.pending = k.servers.iter().map(|_| random::<12>()).collect();
+                        for (a, t) in k.servers.iter().zip(&k.pending) {
+                            let _ = sock.send_to(&stun::request(t), a);
+                        }
+                    }
+                }
                 // a reply code typed on the terminal (section 5.4, step 5): the guest's address from outside. Packets sent there open
                 // this side's router for the guest's hellos
                 while let Ok(line) = typed.try_recv() {
                     if line.trim().is_empty() || started.is_some() {
+                        continue;
+                    }
+                    // `start`: the match begins with the players who have joined, not waiting for the rest
+                    if line.trim().eq_ignore_ascii_case("start") {
+                        if joined.is_empty() {
+                            self.notes.push("netplay: nobody has joined yet".to_string());
+                        } else {
+                            *expected = joined.len();
+                            self.notes.push(format!("netplay: starting with the {} who joined, when they have loaded", joined.len()));
+                        }
                         continue;
                     }
                     match Invite::decode(&line) {
@@ -459,14 +544,22 @@ impl Inner {
                 }
                 // the clock starts when every player has joined and every machine has loaded the match: a guest says so with its
                 // sync hash of tick 0, which is compared with the host's before anyone plays
-                if started.is_none() && *loaded && joined.len() >= *expected && host.reported(0) >= *expected {
+                if started.is_none() && *loaded && joined.len() >= *expected && host.all_loaded() {
                     *started = Some(Instant::now());
                     *due = Instant::now();
                     self.notes.push(format!("netplay: every player has joined and loaded; the match starts, a tick every {} ms, delay {}", self.tick_ms, self.delay));
                 }
+                if self.leaving {
+                    // a guest that has every bundle is told at once; after a moment, every guest
+                    self.byes += 1;
+                    for (to, d) in host.bye(self.byes > 60) {
+                        let _ = sock.send_to(&d, to);
+                    }
+                }
                 // any player may pause the match and any player may let it go on (section 4.9): each request turns the pause over
                 if host.take_pause_requests() % 2 == 1 {
                     *paused = !*paused;
+                    host.paused = *paused;
                     *due = Instant::now();
                     self.notes.push(format!("netplay: the match {}", if *paused { "is paused" } else { "goes on" }));
                 }
@@ -500,6 +593,11 @@ impl Inner {
                             let h: Vec<String> = hashes.iter().map(|(s, v)| format!("slot {s} {v:016x}")).collect();
                             self.notes.push(format!("netplay: desync at tick {tick}: {}", h.join(", ")));
                         }
+                        Event::Dropped { slot, tick: 0, why } => {
+                            // the match had not begun: the slot is free for another to join
+                            joined.retain(|j| j.3 != slot);
+                            self.notes.push(format!("netplay: slot {slot} is gone before the match began ({why}); waiting for {} more", expected.saturating_sub(joined.len())));
+                        }
                         Event::Dropped { slot, tick, why } => self.notes.push(format!("netplay: slot {slot} is dropped ({why}); it leaves in the bundle of tick {tick} or the next with room")),
                     }
                 }
@@ -508,6 +606,22 @@ impl Inner {
                 }
             }
             Role::Guest { guest } => {
+                if self.leaving && self.byes < 3 {
+                    self.byes += 1;
+                    for (to, d) in guest.bye() {
+                        let _ = sock.send_to(&d, to);
+                    }
+                }
+                // what the player would otherwise have to guess: why the match stands still
+                if guest.host_paused != self.said_paused {
+                    self.said_paused = guest.host_paused;
+                    self.notes.push(format!("netplay: the match {}", if guest.host_paused { "is paused by a player" } else { "goes on" }));
+                }
+                let waiting = guest.tick > 0 && !guest.host_paused && guest.waiting() == 0 && now.saturating_sub(guest.last_bundle) > 300;
+                if waiting != self.said_waiting && !self.leaving {
+                    self.said_waiting = waiting;
+                    self.notes.push(format!("netplay: {}", if waiting { "waiting for the host" } else { "the host is back" }));
+                }
                 if guest.lost(now) {
                     self.failed = Some("connection to host lost".to_string());
                 }
@@ -556,9 +670,7 @@ impl Lockstep for NetHook {
 
     fn gate(&mut self, next_tick: u32) -> Gate {
         let mut g = self.inner.lock().unwrap();
-        if let Some(why) = &g.failed {
-            return Gate::Ended(why.clone());
-        }
+        // what has arrived is played before an end is acted on: the host's goodbye comes after its last bundle
         let got = match &mut g.role {
             Role::Host { ready, .. } => match ready.front() {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
@@ -574,7 +686,10 @@ impl Lockstep for NetHook {
                 self.last = next_tick;
                 Gate::Ready(cmds)
             }
-            None => Gate::Wait,
+            None => match &g.failed {
+                Some(why) => Gate::Ended(why.clone()),
+                None => Gate::Wait,
+            },
         }
     }
 
@@ -611,7 +726,8 @@ impl Drop for NetHook {
         if let Some(r) = self.record.as_mut() {
             r.end(self.last);
         }
-        // let the last acknowledgements and hashes go out before the socket closes
+        // let the last acknowledgements and hashes go out, and tell the other end, before the socket closes
+        self.inner.lock().unwrap().leaving = true;
         std::thread::sleep(Duration::from_millis(400));
         self.inner.lock().unwrap().done = true;
     }
@@ -777,6 +893,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         if shared.len() > join::MAX_MATCH_TEXT {
             return Err(format!("netplay: the scenario is longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
         }
+        check_ai_mod(&shared, a.ai_mod.as_deref()).map_err(|e| format!("netplay: {e}"))?;
         let humans = human_slots(&shared);
         slot = if a.slot == join::ANY_SLOT { *humans.first().ok_or("netplay: the scenario has no slot of a person")? } else { a.slot };
         if !humans.contains(&slot) {
@@ -790,6 +907,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         sock = UdpSocket::bind((bind_ip, a.port)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
         let port = sock.local_addr().map_err(|e| e.to_string())?.port();
         let mut symmetric = false;
+        let mut keep = None;
         let addr = if let Some(ip) = a.advertise {
             SocketAddrV4::new(ip, port)
         } else if a.lan {
@@ -801,10 +919,13 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             // said once, before the first request
             eprintln!("netplay: to learn this machine's address from outside, these STUN servers are about to be asked: {}", servers.join(", "));
             eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
-            let got = stun_probe(&sock, &servers)?;
-            let answers: Vec<SocketAddrV4> = got.iter().flatten().copied().collect();
+            let got = stun_probe_at(&sock, &servers)?;
+            let answers: Vec<SocketAddrV4> = got.iter().filter_map(|(_, a)| *a).collect();
             let first = *answers.first().ok_or("netplay: no STUN server answered (is UDP blocked?)")?;
             symmetric = answers.iter().any(|x| *x != first);
+            // the servers that answered are asked again while the lobby is open, the one whose answer made the code first
+            let answered: Vec<SocketAddr> = got.iter().filter(|(_, a)| a.is_some()).map(|(s, _)| *s).collect();
+            keep = Some(Keep { pending: Vec::new(), last: Instant::now(), addr: first, symmetric, asked: 0, servers: answered });
             if symmetric {
                 eprintln!("netplay: two servers saw this socket at different addresses: this router maps per destination, and direct play through it will only work for a guest it can reach by a forwarded port");
             }
@@ -844,6 +965,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             started: None,
             due: Instant::now(),
             paused: false,
+            keep,
             typed: {
                 // the terminal is read on a thread of its own: a line may never come
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -902,13 +1024,26 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             eprintln!("netplay: the host hashes every {} ticks; this peer does the same", j.hash_every);
         }
         eprintln!("netplay: joined as slot {}", j.slot);
+        if let Err(why) = check_ai_mod(&j.text, a.ai_mod.as_deref()) {
+            let msg = format!("lockstep: ended before tick 1: {why}");
+            eprintln!("{msg}");
+            let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+            // the host is told at once, so that it does not wait for this peer to load
+            let mut g = j.guest;
+            for _ in 0..3 {
+                for (to, d) in g.bye() {
+                    let _ = sock.send_to(&d, to);
+                }
+            }
+            return Ok(Start::Failed(msg));
+        }
         shared = j.text;
         secret = sec;
         (slot, delay, hash_every, config) = (j.slot, j.delay, j.hash_every, j.config);
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, config, build: build_digest(), data: data_digest(&a.game), slot, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, config, build: build_digest(), data: data_digest(&a.game), slot, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, said_paused: false, said_waiting: false }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -937,3 +1072,56 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
     Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0 }, net, shared, slot, hash_every })))
 }
+
+/// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its
+/// address, the program's base, the address touched and the thread, on stderr. Without it such an end leaves only an exit status.
+#[cfg(windows)]
+pub fn install_crash_report() {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Record {
+        code: u32,
+        flags: u32,
+        next: *mut Record,
+        address: *mut c_void,
+        params: u32,
+        info: [usize; 15],
+    }
+    #[repr(C)]
+    struct Pointers {
+        record: *mut Record,
+        context: *mut c_void,
+    }
+    extern "system" {
+        fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*mut Pointers) -> i32) -> *mut c_void;
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    }
+    unsafe extern "system" fn handler(p: *mut Pointers) -> i32 {
+        let r = &*(*p).record;
+        // the faults that end a program; anything else is somebody's ordinary exception
+        if matches!(r.code, 0xC000_0005 | 0xC000_00FD | 0xC000_001D | 0xC000_0409 | 0xC000_0006) {
+            let base = GetModuleHandleW(std::ptr::null()) as usize;
+            let at = r.address as usize;
+            let what = match r.info[0] {
+                0 => "reading",
+                1 => "writing",
+                _ => "running",
+            };
+            eprintln!(
+                "crash: fault {:#x} at {at:#x} (the program is at {base:#x}: offset {:#x}), {what} address {:#x}, on thread {:?}",
+                r.code,
+                at.wrapping_sub(base),
+                r.info[1],
+                std::thread::current().name().unwrap_or("unnamed")
+            );
+        }
+        // let the system go on as it would have
+        0
+    }
+    unsafe {
+        AddVectoredExceptionHandler(1, handler);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn install_crash_report() {}

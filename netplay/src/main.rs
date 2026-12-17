@@ -40,7 +40,21 @@ fn run(a: Args) -> Result<i32, String> {
 }
 
 fn main() {
+    btm_netplay::install_crash_report();
     let v: Vec<String> = std::env::args().skip(1).collect();
+    // `--digest FILE`: the digest a match names a computer-player mod by (`ai_mod` in its text)
+    if let [flag, file] = &v[..] {
+        if flag == "--digest" {
+            match std::fs::read(file) {
+                Ok(b) => println!("{}", btm_netplay::file_digest(&b)),
+                Err(e) => {
+                    eprintln!("netplay: cannot read {file}: {e}");
+                    std::process::exit(2);
+                }
+            }
+            return;
+        }
+    }
     let code = match parse_args(&v).and_then(run) {
         Ok(c) => c,
         Err(e) => {

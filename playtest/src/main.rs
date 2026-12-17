@@ -477,6 +477,7 @@ mod tests {
 }
 
 fn main() {
+    btm_netplay::install_crash_report();
     let r = run();
     if let Err(e) = &r {
         eprintln!("btm-playtest: {e}");

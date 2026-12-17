@@ -24,6 +24,9 @@ Every socket is on the loopback address; nothing here reaches another machine.
     guest, with no answer, asks a fake STUN server for its address, shows a reply code, and the test types it into the host:
     the host punches towards it, the guest sees the punch, and the match is played.
 
+  * mod: the match's text names a computer-player mod by its digest. A host with no such file does not start; a guest with none
+    is told so and leaves, and the host, told at once, takes another guest in its slot; a guest with the file plays.
+
 In the other cases the guest is given the host's address and the secret apart, so that a proxy can stand between them.
 
     netplay_check.py --netplay btm-netplay.exe --game TA_DIR --out DIR [--only NAME[,NAME]]
@@ -139,7 +142,7 @@ def peer(a, d, name, slot, extra, tick_ms=5, tag=None, stdin=None, env=None):
         cmd += ["--secret", SECRET]
     cmd = [c for c in cmd if c != "--code"]
     if name:
-        cmd.append(os.path.join(SCEN, name + ".txt"))
+        cmd.append(name if os.path.isabs(name) else os.path.join(SCEN, name + ".txt"))
     log = open(os.path.join(out, "log.txt"), "w")
     e = dict(os.environ)
     for k in ("BTM_NET_TEST_BUILD_SALT", "BTM_NET_TEST_DATA_SALT", "BTM_NET_ALLOW_MISMATCH"):
@@ -378,10 +381,13 @@ def run_case(a, case):
             a2.start()
             h2, o2 = peer(a, os.path.join(d, "symmetric"), "combat", None, ["--host", "--players", "2", "--code", "--stun", "%s:%d" % (LOOP, a1.port), "--stun", "%s:%d" % (LOOP, a2.port)], tag="host")
             ok = wait_for(os.path.join(o2, "invite.txt")) is not None
-            time.sleep(0.2)
+            asked_first = a1.asked
+            # while its lobby is open the host asks again every 5 seconds, which keeps a router's mapping alive
+            time.sleep(6.5)
             l2 = open(os.path.join(o2, "log.txt")).read()
             h2.kill()
             res.append(("two servers that disagree: the host says the router maps per destination", ok and "maps per destination" in l2, ""))
+            res.append(("the host asks the servers again while it waits", a1.asked > asked_first and a2.asked > 1, "asked %d and %d times" % (a1.asked, a2.asked)))
             a1.stop = a2.stop = True
             # no server answers
             q = FakeStun(silent=True)
@@ -428,6 +434,39 @@ def run_case(a, case):
         _, r1 = record(gout)
         res.append(("with one record", r0 == r1 and len(r0) > 0, "%d lines" % len(r0)))
         st.stop = True
+    elif case == "mod":
+        os.makedirs(d, exist_ok=True)
+        mod = os.path.join(d, "mod.bin")
+        with open(mod, "wb") as f:
+            f.write(b"not a real mod: only its digest matters to the join" * 20)
+        digest = subprocess.run([a.netplay, "--digest", mod], capture_output=True, text=True).stdout.strip()
+        res.append(("the program gives a file's digest", len(digest) == 64, digest[:12] + "..."))
+        sc = os.path.join(d, "with-mod.txt")
+        with open(sc, "w", newline="\n") as f:
+            f.write(open(os.path.join(SCEN, "walk.txt")).read() + "ai_mod %s\nai_mod_players 0\n" % digest)
+        port = free_port()
+        h0, o0 = peer(a, os.path.join(d, "host-without"), sc, 0, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP])
+        c0 = h0.wait(timeout=60)
+        res.append(("a host with no file of that digest does not start", c0 == 2 and "was given none" in open(os.path.join(o0, "log.txt")).read(), "exit %s" % c0))
+        host, hout = peer(a, d, sc, 0, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP, "--ai-mod", mod])
+        time.sleep(0.5)
+        g1, o1 = peer(a, os.path.join(d, "guest-without"), None, 1, ["--join", "%s:%d" % (LOOP, port)])
+        c1 = g1.wait(timeout=120)
+        res.append(("a guest with no such file is told and leaves", c1 == 4 and "plays its computer players with a mod" in last_line(o1), "exit %s, %s" % (c1, last_line(o1))))
+        other = os.path.join(d, "other.bin")
+        with open(other, "wb") as f:
+            f.write(b"another file")
+        time.sleep(0.5)
+        g2, o2 = peer(a, os.path.join(d, "guest-other"), None, 1, ["--join", "%s:%d" % (LOOP, port), "--ai-mod", other])
+        c2 = g2.wait(timeout=120)
+        res.append(("a guest with another file is told so", c2 == 4 and "is another" in last_line(o2), "exit %s" % c2))
+        time.sleep(0.5)
+        hlog = open(os.path.join(hout, "log.txt")).read()
+        res.append(("the host is told at once and frees the slot", hlog.count("is gone before the match began") == 2, ""))
+        g3, o3 = peer(a, d, None, 1, ["--join", "%s:%d" % (LOOP, port), "--ai-mod", mod])
+        c3, ch = g3.wait(timeout=300), host.wait(timeout=300)
+        want = "lockstep: reached tick %d;" % ticks_of("walk")
+        res.append(("a guest with the file plays the match", (ch, c3) == (0, 0) and last_line(o3).startswith(want), "exit %s and %s" % (ch, c3)))
     elif case == "refused":
         port = free_port()
         host, hout = peer(a, d, "combat", 0, ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP])
@@ -467,7 +506,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "refused"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "mod", "refused"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0
