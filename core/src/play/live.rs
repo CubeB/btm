@@ -448,6 +448,18 @@ impl<F: Front> Live<'_, F> {
                 h.set_game_tick(n);
                 h.in_tick = false;
                 tick::before_step(c, sc, st.game_type, n);
+                // the scenario's fixtures, as a headless match under a hook applies them (`play_headless`): every machine alike, with
+                // nobody viewed. Its `order` lines are not given: here the people give the orders
+                viewer::as_player(c, viewer::NOBODY, |c| -> Result<(), String> {
+                    for l in sc.spawns.iter().filter(|l| l.tick == n) {
+                        cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+                    }
+                    for l in sc.consoles.iter().filter(|l| l.tick == n) {
+                        let t = l.text.strip_prefix('+').unwrap_or(&l.text);
+                        cmds::console_line(c, t.as_bytes()).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+                    }
+                    Ok(())
+                })?;
                 for cmd in &cmds {
                     if let Cmd::Send(p) = &cmd.cmd {
                         if let Err(why) = lh::validate(&lh::seats(host(c)), cmd.slot, p) {
@@ -483,10 +495,12 @@ impl<F: Front> Live<'_, F> {
             if let Some(stand) = &decided {
                 // the players module would have set these for the local player; nobody is local while a tick runs, so they are set
                 // here, after the last hash, for the display to show the match's end
+                // (players.md: the match ends with v: bit 2 ended, and bit 5 won or bit 6 lost, and `endGameVictory` v)
                 let h = host(c);
+                let won = stand.plays[seat as usize] && !stand.out[seat as usize];
                 let f = h.g16(L::Game::endGameFlags);
-                h.gw16(L::Game::endGameFlags, f | 4);
-                h.gw8(L::Game::endGameVictory, (stand.plays[seat as usize] && !stand.out[seat as usize]) as u8);
+                h.gw16(L::Game::endGameFlags, f | 4 | if won { 0x20 } else { 0x40 });
+                h.gw8(L::Game::endGameVictory, won as u8);
             }
             let over = decided.is_some();
             let ev = if over {
@@ -524,6 +538,22 @@ impl<F: Front> Live<'_, F> {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
+                // the match is over; the window stays, with what the module shows after a match, until the player closes it
+                eprintln!("lockstep: the match is over after tick {n}");
+                loop {
+                    if self.front.realtime() {
+                        let now = Instant::now();
+                        if now < self.next {
+                            std::thread::sleep(self.next - now);
+                        }
+                        self.next = Instant::now() + UNIT;
+                    }
+                    match self.frame(c, s, n, 0, false, 0)? {
+                        Next::Quit => break,
+                        Next::Go(out) if out.ret != 0 => break,
+                        Next::Go(_) => s.net = Some(Vec::new()),
+                    }
+                }
                 return Ok(format!("the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") }));
             }
             if let Some(why) = ended {

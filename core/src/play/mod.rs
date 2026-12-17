@@ -38,7 +38,7 @@ pub mod syncdiag;
 pub mod viewer;
 
 pub fn run(args: &[String]) -> i32 {
-    let child = std::thread::Builder::new().stack_size(1 << 30).spawn({
+    let child = std::thread::Builder::new().name("match".to_string()).stack_size(1 << 30).spawn({
         let args = args.to_vec();
         move || run::run(&args)
     });
