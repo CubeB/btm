@@ -371,7 +371,7 @@ does. A match won (`PLAYERS_END_GAME` with `victory` 1: the field gets bits 2 an
 
 The `game` section is section 10: only the `world` and `tick` rows hash it, and no phase row does, so in the tick of
 the victory the rows of the phases (`players` included, where the victory is set) are unchanged and the `world` and
-`tick` rows carry the word. `endGameVictory` stays 1 for the rest of the match, and no stored run plays on after it:
+`tick` rows carry the word. `endGameVictory` stays 1 in every stored run, and none plays a tick after it:
 a test-mode run ends in the tick the match is over (section 4.5 of `specs/engine-play.md`), and the frames of
 `after_end` play no tick, so the row of the ending tick is the last that hashes the word.
 
