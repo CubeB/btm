@@ -239,15 +239,16 @@ pub unsafe fn draw_debug(frame: i32) {
 #[inline(never)]
 pub unsafe fn draw_banners() {
     let s = st();
+    let (x, y) = ((crate::screen::w() + 128) / 2, crate::screen::h() / 2);
     if s.paused != 0 {
-        display::Sprite(cs(b"anims/igtitles.gaf:igpaused:0"), 384, 240);
+        display::Sprite(cs(b"anims/igtitles.gaf:igpaused:0"), x, y);
     }
     let end = r16(view() + V_END_FLAGS);
     if end & 0x20 != 0 {
-        display::Sprite(cs(b"anims/igtitles.gaf:igvictory:0"), 384, 240);
+        display::Sprite(cs(b"anims/igtitles.gaf:igvictory:0"), x, y);
     }
     if end & 0x40 != 0 {
-        display::Sprite(cs(b"anims/igtitles.gaf:igdefeat:0"), 384, 240);
+        display::Sprite(cs(b"anims/igtitles.gaf:igdefeat:0"), x, y);
     }
 }
 
@@ -261,7 +262,7 @@ pub unsafe fn draw_clock() {
     let mut t = Sb::new();
     t.s(b"Game Time : ");
     clock_digits(&mut t, tick);
-    display::Text(cs(b"comix"), UI[15] as i32, 254, 254, 130, 432, t.ptr());
+    display::Text(cs(b"comix"), UI[15] as i32, 254, 254, 130, crate::screen::h() - 48, t.ptr());
 }
 
 /// `HH:MM:SS` of a tick (30 ticks to the second).
@@ -315,7 +316,7 @@ pub unsafe fn draw_status_panel() {
     if s.slide == 0 {
         return;
     }
-    let bottom = 447 + s.slide;
+    let bottom = crate::screen::h() - 33 + s.slide;
     display::Sprite(cs(b"anims/commongui.gaf:LIGHTBAR:1:0,0"), 128, bottom);
     let v = view();
     let y = bottom + 10;

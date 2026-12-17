@@ -136,25 +136,6 @@ fn st() -> &'static mut S {
     unsafe { &mut *((R_UI + 0x1_0000 * K_PANELS) as *mut S) }
 }
 
-#[inline(never)]
-fn scr_w() -> i32 {
-    let w = g().width;
-    if w > 0 {
-        w
-    } else {
-        640
-    }
-}
-#[inline(never)]
-fn scr_h() -> i32 {
-    let h = g().height;
-    if h > 0 {
-        h
-    } else {
-        480
-    }
-}
-
 /// `Load`: the session's start (the top bar's readout marks start at 0xFFFFFFFF, the shown record at 0).
 #[inline(never)]
 pub unsafe fn load() {
@@ -252,7 +233,7 @@ unsafe fn side_data(side: u32) -> Option<&'static Sd> {
             None => 480,
         },
     };
-    d.yoff = scr_h().wrapping_sub(base);
+    d.yoff = crate::screen::h().wrapping_sub(base);
     d.ok = 1;
     Some(&s.sd)
 }
@@ -291,7 +272,7 @@ unsafe fn panel_sprite(sd: &Sd, entry: &[u8], x: i32, y: i32) -> i32 {
 /// The tiles of a bar: x from 129 growing by the frame's width while below W; `top` makes the first one `PANELTOP`.
 #[inline(never)]
 unsafe fn tiles(sd: &Sd, top: bool, y: i32) {
-    let w = scr_w();
+    let w = crate::screen::w();
     let mut x = 129;
     let mut first = top;
     let mut n = 0;
@@ -765,7 +746,7 @@ unsafe fn make_use(c: &Ctx, sd: &Sd, k: usize, colour: i32, sign: u8, bits: u32,
 
 #[inline(never)]
 unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
-    let h = scr_h();
+    let h = crate::screen::h();
     tiles(sd, false, h - 32);
     let hb = ui::hover_button();
     let hb = &hb[..hb.iter().position(|&x| x == 0).unwrap_or(hb.len()).min(16)];
@@ -920,7 +901,7 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
 /// The debug panel (4.5, "The debug panel"): the tiles and eight texts in `comix`.
 #[inline(never)]
 unsafe fn debug_panel(sd: &Sd, v: usize) {
-    let h = scr_h();
+    let h = crate::screen::h();
     tiles(sd, false, h - 32);
     let f = match fnt::open(b"comix") {
         Some(f) => f,
@@ -1120,7 +1101,7 @@ pub unsafe fn draw_score_panel() {
     }
     // 3. the rows
     let shown = s.slide > 0;
-    let l = scr_w() - s.slide;
+    let l = crate::screen::w() - s.slide;
     let mut n = 0i32;
     for p in 0..10 {
         let r = v + V_PLAYERS + p * P_SIZE;

@@ -40,6 +40,7 @@ mod math;
 mod pic;
 mod rast;
 mod send;
+mod screen;
 mod side;
 mod site;
 mod mem;
@@ -891,10 +892,10 @@ unsafe fn sound_at(idx: u32, args: u32) {
     let py = (rd32(args + 8) as i32) >> 16;
     let pz = (rd32(args + 12) as i32) >> 16;
     if OPT_MODE == 2 {
-        request(idx as usize, -585, 1, px - e::scroll_x() - 256, 0, e::scroll_y() + 208 + (py >> 1) - pz);
+        request(idx as usize, -585, 1, px - e::scroll_x() - screen::vw() / 2, 0, e::scroll_y() + screen::vh() / 2 + (py >> 1) - pz);
     } else {
         let (sx, sz) = (e::scroll_x(), e::scroll_y());
-        let off = sx > px || sz > pz || sx + 512 < px || sz + 416 < pz;
+        let off = sx > px || sz > pz || sx + screen::vw() < px || sz + screen::vh() < pz;
         request(idx as usize, if off { -1585 } else { -585 }, 0, 0, 0, 0);
     }
 }
@@ -1496,6 +1497,8 @@ unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
 
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
+    let (w, h) = fe_opt::display_size();
+    screen::set(w, h);
     gg.tables = 0;
     gg.in_match = 0;
     mem::perm_reset(mem::R_ARENA);
@@ -1549,8 +1552,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     {
         let gg = mem::g();
         gg.view_seed = *load;
-        gg.width = *load.add(1) as i32;
-        gg.height = *load.add(2) as i32;
+        (gg.width, gg.height) = screen::limit(*load.add(1) as i32, *load.add(2) as i32);
         gg.crt_seed = *load.add(3);
         gg.from_save = *load.add(4) as i32;
         gg.camera_x = *load.add(5) as i32;

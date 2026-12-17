@@ -627,7 +627,7 @@ unsafe fn target_of(l: &Layer) {
 
 pub unsafe fn target_screen() {
     display::Target(cs(b"screen"));
-    display::Clip(0, 0, 640, 480);
+    display::Clip(0, 0, crate::screen::w(), crate::screen::h());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -671,11 +671,6 @@ pub unsafe fn match_start() {
     make_ctab();
 }
 
-fn screen_size() -> (i32, i32) {
-    let gg = g();
-    (if gg.width > 0 { gg.width } else { 640 }, if gg.height > 0 { gg.height } else { 480 })
-}
-
 #[inline(never)]
 unsafe fn alloc_gads(idx: usize) -> u32 {
     let ww = w();
@@ -716,7 +711,7 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
 /// The panel's position (4.3.3, "Position").
 #[inline(never)]
 unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
-    let (sw, sh) = screen_size();
+    let (sw, sh) = (crate::screen::w(), crate::screen::h());
     let (pw, ph) = (l.w, l.h);
     let mut x = xpos;
     let mut y = ypos;
@@ -764,7 +759,7 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
             t.dirty = 1;
         } else {
             target_screen();
-            display::Fade(0, 0, 640, 480, -24);
+            display::Fade(0, 0, crate::screen::w(), crate::screen::h(), -24);
         }
     }
     // 2. the layer goes on top
@@ -2316,7 +2311,7 @@ pub unsafe fn blit_layers() {
         if l.has_tgt == 0 {
             continue;
         }
-        let overlaps = l.x <= 639 && l.x + l.w - 1 >= 128 && l.y <= 447 && l.y + l.h - 1 >= 32;
+        let overlaps = l.x < crate::screen::w() && l.x + l.w - 1 >= 128 && l.y < crate::screen::h() - 32 && l.y + l.h - 1 >= 32;
         if l.dirty != 0 || overlaps {
             if !any {
                 target_screen();

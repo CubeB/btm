@@ -10,8 +10,21 @@ const CAP: usize = 4096; // features of the table
 const HS: usize = 16384; // slots of the table's name hash
 const RCAP: usize = 8192; // feature records
 const RHS: usize = 32768; // slots of the records' name hash
-const TW: usize = 18;
-const TH: usize = 15;
+/// The most tiles of the fog across and down.
+const MAX_TW: usize = tiles_over(crate::screen::MAX_W - 128);
+const MAX_TH: usize = tiles_over(crate::screen::MAX_H - 64);
+type Masks = [u8; MAX_TW * MAX_TH];
+
+/// The view's size divided by 32, plus 2 (4.B.6). The division rounds up: the last tile has no cells for its far corners, and must
+/// stay outside a view that is not whole tiles too.
+const fn tiles_over(view: i32) -> usize {
+    ((view + 31) / 32 + 2) as usize
+}
+
+/// The fog's tiles across and down: 18 and 15 at 640 by 480.
+fn tiles() -> (usize, usize) {
+    (tiles_over(crate::screen::vw()), tiles_over(crate::screen::vh()))
+}
 
 /// The state of the chapter, at the start of its region.
 #[repr(C)]
@@ -24,8 +37,8 @@ struct B {
     rec_hash: u32,
     shadows_off: u32,
     dither: u32,
-    lo: [u8; 272],
-    hi: [u8; 272],
+    lo: Masks,
+    hi: Masks,
     /// The masks are taken anew when this is set (a camera operation, 4.B.6 rules 3 and 4, or a death, rule 5).
     fog_dirty: u32,
     /// The `sight`, its length and the `sightOptions` of the last frame that drew the fog; 0 before the first.
@@ -443,7 +456,7 @@ pub unsafe fn window() -> (i32, i32, i32, i32, i32) {
     let vx = e::scroll_x() / 16;
     let vy = e::scroll_y() / 16;
     let mut y0 = vy.wrapping_sub(16);
-    let mut h = 58i32;
+    let mut h = crate::a::unit_rows();
     let skip;
     if y0 < 0 {
         skip = y0.wrapping_neg();
@@ -456,7 +469,7 @@ pub unsafe fn window() -> (i32, i32, i32, i32, i32) {
         h = mh.wrapping_sub(y0).wrapping_sub(1);
     }
     let mut x0 = vx.wrapping_sub(10);
-    let mut w = 44i32;
+    let mut w = crate::a::row_slots();
     if x0 < 0 {
         w += x0;
         x0 = 0;
@@ -657,13 +670,13 @@ pub unsafe fn stage_f2(row: i32) {
 // The fog (4.B.6).
 
 #[inline(always)]
-fn or_bit(a: &mut [u8; 272], i: i32, j: i32, bit: u8) {
-    if i >= 0 && j >= 0 && (i as usize) < TW && (j as usize) < TH {
-        a[j as usize * TW + i as usize] |= bit;
+fn or_bit(a: &mut Masks, (tw, th): (usize, usize), i: i32, j: i32, bit: u8) {
+    if i >= 0 && j >= 0 && (i as usize) < tw && (j as usize) < th {
+        a[j as usize * tw + i as usize] |= bit;
     }
 }
 
-fn copy_bit(a: &mut [u8; 272], t: usize, from: u8, to: u8) {
+fn copy_bit(a: &mut Masks, t: usize, from: u8, to: u8) {
     if a[t] & from != 0 {
         a[t] |= to;
     }
@@ -671,30 +684,40 @@ fn copy_bit(a: &mut [u8; 272], t: usize, from: u8, to: u8) {
 
 /// The edge copies on one mask array.
 #[inline(never)]
-fn edges(a: &mut [u8; 272], gx0: i32, gy0: i32, mw: i32, mh: i32) {
+fn edges(a: &mut Masks, gx0: i32, gy0: i32, mw: i32, mh: i32) {
+    let (tw, th) = tiles();
+    // The tile over the far edge of a map of `cells` sight cells. Where the view is whole tiles it is the last but one (4.B.6); another
+    // view, or one larger than the map, can have it at any place.
+    let last = |cells: i32, view: i32, g0: i32, n: usize| {
+        if view % 32 == 0 && cells * 32 >= view {
+            if g0 + n as i32 > cells { Some(n - 2) } else { None }
+        } else {
+            usize::try_from(cells - 1 - g0).ok().filter(|&t| t < n)
+        }
+    };
     if gy0 < 0 {
-        for i in 0..TW {
+        for i in 0..tw {
             copy_bit(a, i, 4, 1);
             copy_bit(a, i, 8, 2);
         }
     }
-    if gy0 + 15 > mh / 2 {
-        for i in 0..TW {
-            let t = 13 * TW + i;
+    if let Some(row) = last(mh / 2, crate::screen::vh(), gy0, th) {
+        for i in 0..tw {
+            let t = row * tw + i;
             copy_bit(a, t, 1, 4);
             copy_bit(a, t, 2, 8);
         }
     }
     if gx0 < 0 {
-        for j in 0..TH {
-            let t = j * TW;
+        for j in 0..th {
+            let t = j * tw;
             copy_bit(a, t, 8, 4);
             copy_bit(a, t, 2, 1);
         }
     }
-    if gx0 + 18 > mw / 2 {
-        for j in 0..TH {
-            let t = j * TW + 16;
+    if let Some(col) = last(mw / 2, crate::screen::vw(), gx0, tw) {
+        for j in 0..th {
+            let t = j * tw + col;
             copy_bit(a, t, 4, 8);
             copy_bit(a, t, 1, 2);
         }
@@ -784,14 +807,15 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
 #[inline(never)]
 unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, mh: i32, los: bool) {
     let s = st();
-    s.lo = [0; 272];
-    s.hi = [0; 272];
-    for cj in 0..TH as i32 {
+    let t = tiles();
+    s.lo[..t.0 * t.1].fill(0);
+    s.hi[..t.0 * t.1].fill(0);
+    for cj in 0..t.1 as i32 {
         let gy = gy0.wrapping_add(cj);
         if gy < 0 || gy >= gh {
             continue;
         }
-        for ci in 0..TW as i32 {
+        for ci in 0..t.0 as i32 {
             let gx = gx0.wrapping_add(ci);
             if gx < 0 || gx >= gw {
                 continue;
@@ -799,16 +823,16 @@ unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, 
             let idx = (gy as usize) * gw as usize + gx as usize;
             let sv = if idx < SIGHT_MAX { r8(src + idx) & 3 } else { 0 };
             if los && sv != 2 {
-                or_bit(&mut s.hi, ci, cj, 1);
-                or_bit(&mut s.hi, ci - 1, cj, 2);
-                or_bit(&mut s.hi, ci, cj - 1, 4);
-                or_bit(&mut s.hi, ci - 1, cj - 1, 8);
+                or_bit(&mut s.hi, t, ci, cj, 1);
+                or_bit(&mut s.hi, t, ci - 1, cj, 2);
+                or_bit(&mut s.hi, t, ci, cj - 1, 4);
+                or_bit(&mut s.hi, t, ci - 1, cj - 1, 8);
             }
             if sv == 0 {
-                or_bit(&mut s.lo, ci, cj, 1);
-                or_bit(&mut s.lo, ci - 1, cj, 2);
-                or_bit(&mut s.lo, ci, cj - 1, 4);
-                or_bit(&mut s.lo, ci - 1, cj - 1, 8);
+                or_bit(&mut s.lo, t, ci, cj, 1);
+                or_bit(&mut s.lo, t, ci - 1, cj, 2);
+                or_bit(&mut s.lo, t, ci, cj - 1, 4);
+                or_bit(&mut s.lo, t, ci - 1, cj - 1, 8);
             }
         }
     }
@@ -847,9 +871,10 @@ pub unsafe fn stage_fog() {
     let q = (sx + 16) / 32 + (sy + 16) / 32;
     let parity = (sx.wrapping_add(sy)) & 1;
     let dith = s.dither != 0;
-    for j in 0..TH as i32 {
-        for i in 0..TW as i32 {
-            let t = j as usize * TW + i as usize;
+    let (tw, th) = tiles();
+    for j in 0..th as i32 {
+        for i in 0..tw as i32 {
+            let t = j as usize * tw + i as usize;
             let (lo, hi) = (s.lo[t], s.hi[t]);
             let l = 128 + fx + 32 * i;
             let tp = 32 + fy + 32 * j;

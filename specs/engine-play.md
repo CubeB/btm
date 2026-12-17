@@ -141,7 +141,12 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    A slot at or above the count is not set up: its options stay 0.
 2. **Counts.** `playerCount` is the player count; `numPlayers` is the number of slots whose controller is not open.
 3. **The map.** The mission type is the game type. The map or mission named by `map` is loaded as the mission loads
-   (`specs/mission.md`): for game type 1 the campaign named by `campaign` first. The settings `difficulty`,
+   (`specs/mission.md`): for game type 1 the campaign named by `campaign` first, after the data archives are mounted a
+   second time (the files service's mount sequence of `docs/files-gate.md` runs again just before the campaign is read; the first
+   run is the start-up one of 4.1). A file name the game builds from a map's, a mission's or a campaign's name (the `.OTA` and `.TNT` names of the `map` of a
+   game type 2 or 3 scenario, a mission's `missionfile`, a campaign's `.TDF`) has its last extension, from the last `.` to the
+   end, cut off before the fixed extension is added, so a `missionfile` that already ends in `.ota` (any case) names the same
+   `Maps\<name>.OTA` file as one that does not, and any other extension is replaced. The settings `difficulty`,
    `commander_death`, `mapping`, `line_of_sight`, `los_type` and the start-position rule (fixed unless `start_positions` is
    `random`) are stored.
 4. **Errors.** A map or mission the data lacks, a campaign it lacks, a side it lacks, and, for a game type other than 1, a
@@ -152,6 +157,9 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    arrays hold only itself, `id` is -1, `index` is 10 and `alliance` is 5. Then, for each slot below the count in order:
    - a human slot takes its color and side from the options and is set up as a slot of type 1; a computer slot the same,
      as type 2; an open slot is set up as type 0, with no color or side taken;
+   - setting a slot up also sets the `kind` of the slot's `info` record (`PlayerInfo`, the record the economy's `human` reads) to
+     1 for a human slot and 2 for a computer slot; an open slot below the count and every slot at or above it have `kind` 0, and a
+     slot the scenario marks remote keeps its 1 (its `type` becomes 3 after, item 6);
    - setting a slot up zeroes its five per-slot arrays of 11 bytes, sets `type`, sets `allied[i]` and `alliedBy[i]` to 1, `ai` to 0,
      `index`, `rank` and `startPos` to *i*, `active` to 1, `alliance` to 5, `id` to *i*, `lobbyDataSynced` and
      `rejectReason` to 0, and, for a type of 1 or 2 in game types 1 and 2, `name` to `Player` for a human or `Arm` (side 0)
@@ -169,9 +177,13 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    (`docs/scenario-format.md`, 3.3). After the named slots are set up, `alliedBy[k]` of slot *i* is set to `allied[i]` of slot
    *k* for every pair, so that the two arrays mirror each other (a 1 is set, never cleared). In game type 3 `name` and `fullName` of every
    slot keep `Player <i> First` and `Player <i> Second`, and `lobbyDataSynced` and `rejectReason` are 0. A slot the scenario
-   marks remote gets `type` 3 after the set-up, and the load makes no commander for it. The host record of each named slot holds
-   the map name, the host flag (set for the local player's slot), the scenario's `mapping`, `line_of_sight`, `los_type`,
-   `commander_death` and start-position setting, `cheating` 0, the unit limit, and the slot's `metal` and `energy`. A **watching**
+   marks remote gets `type` 3 after the set-up, and the load makes no commander for it. The host record of each named slot (the
+   slot's `info` record, `PlayerInfo`; the slot table above is only the lobby's list of slot ids) holds
+   the map name, the host flag (set for the local player's slot only), the scenario's `mapping`, `line_of_sight`, `los_type`,
+   `commander_death` and start-position setting, `cheating` 0, the unit limit (the game's unit-limit setting, 250 when
+   nothing sets it, kept in 16 bits), and the slot's `metal` and `energy` (the scenario's values, 1000 by default, kept in 16
+   bits, not times 100). The host slot that the start resources read is the first slot from 0 to 9 whose type is not 0 and
+   whose host flag is set, or the slot itself when none has it. A **watching**
    slot is one whose record has its watching bit set; no scenario key sets it, and the load skips such a slot after its two draws
    (4.3). The tick sets the bit on a loser when the host's watching option is on or an AI player is alive. The start resources and the storage bonuses of every slot come from the host slot's settings (4.3).
 8. **A campaign mission (game type 1)** has two players: after the scenario's own slots are set up, `numPlayers` is 2, slot 0 is
@@ -350,12 +362,66 @@ the module's when features has one. What those three do, and `players.InitPlayer
     cleared; a core need not reproduce what 3.1c does with such a record (it drops it, with a message).
   - The checksum a `.OVR` file beside a unit file may replace is outside the contract: no judged game directory has one.
 
+**The conditions a mission file lists** (`players.RegisterConditions`, the engine's slot that `specs/mission.md` calls with the
+mission file's header record, `GlobalHeader`, as the file's current record; it runs for every map or mission the load reads,
+whatever the game type, after the header's own keys and before the schema's). It fills the 140-byte conditions object that
+`players.NewConditions` made (`specs/players.md`, section 3). Keys are matched ignoring case. An integer key is read as C's
+`atoi` does (an absent key gives the default); a text key is **present** when the header has the key at all, even with an
+empty value, and is then read into 256 bytes. Each condition is a new zeroed allocation of its class's size in sim memory
+(`layout.json`), appended to its list in the order of the table: the victory keys in the table's order, then the defeat keys.
+
+| Key (type) | Class | Made when | Its fields |
+| --- | --- | --- | --- |
+| `KillEnemyCommander` (int) | `VictoryKillEnemyCommander` | the value is not 0 | none |
+| `DestroyAllUnits` (int) | `VictoryDestroyAllUnits` | the value is not 0 | none |
+| `KillAllMobileUnits` (int) | `VictoryKillAllMobileUnits` | the value is not 0 | none set |
+| `BuildUnitType` (text) | `VictoryBuildUnitType` | the key is present | `name` is the whole text |
+| `CaptureUnitType` (text) | `VictoryCaptureUnitType` | the key is present | `name` is the whole text |
+| `KillAllOfType` (text) | `VictoryKillAllOfType` | the key is present | `name` is the whole text |
+| `KillUnitType` (text `NAME,n`) | `VictoryKillUnitType` | the key is present | `name` is `NAME`, `numLeftToKill` is `n` |
+| `MoveUnitToRadius` (text `NAME,x,z,r`) | `VictoryMoveUnitToRadius` | the key is present | `name` is `NAME`, empty when `NAME` is `ANYTYPE` in any case; `pos.x` is `x`, `pos.z` is `z`, `pos.y` is 0x12345678; `radius` is `r` shifted left by 16 |
+| `UnitTypePassesX` (text `NAME,n`) | `VictoryUnitTypePassesX` | the key is present | `name` as for the radius; `x` is `n` shifted right by 4, arithmetically |
+| `UnitTypePassesZ` (text `NAME,n`) | `VictoryUnitTypePassesZ` | the key is present | `name` as for the radius; `z` is `n` shifted right by 4 |
+| `VictoryTimerRunsOut` (int) | `VictoryTimerRunsOut` | the value is above 0 | `endTick` is the value times 30 |
+| `CommanderKilled` (int) | `DefeatCommanderKilled` | the value is not 0 | none |
+| `AllUnitsKilled` (int) | `DefeatAllUnitsKilled` | the value is not 0 | none |
+| `AllUnitsKilledOfType` (text) | `DefeatAllUnitsKilledOfType` | the key is present | `name` is the whole text |
+| `UnitTypeKilled` (text `NAME,n`) | `DefeatUnitTypeKilled` | the key is present | `name` is `NAME`, `numLeftToKill` is `n` |
+| `DeathTimerRunsOut` (int) | `DefeatDeathTimerRunsOut` | the value is above 0 | `endTick` is the value times 30 |
+| `AnyUnitPassesX` (int, default -1) | `DefeatAnyUnitPassesX` | the value is 0 or more | `x` is the value shifted right by 4 |
+| `AnyUnitPassesZ` (int, default -1) | `DefeatAnyUnitPassesZ` | the value is 0 or more | `z` is the value shifted right by 4 |
+
+A field that the table does not name stays 0 (`numUnits`, `id`, `count`), and the conditions object's `active` stays 1. In a
+`NAME,n` text, `NAME` is the leading run of the letters `a` to `z` and `A` to `Z`, a comma follows at once, and each integer is
+read as C's `%i` does, after any blanks that precede it (the stored texts have a blank after each comma, as in `ANYTYPE, 992, 656, 64`):
+decimal, `0x` hex, or octal by a leading 0, with a sign; a text that does not fit this, and a name of more than 31 characters (the
+`name` field holds 32 bytes), are outside the contract (no stored mission has one). A text key whose
+whole text is the name (`BuildUnitType`, `CaptureUnitType`, `KillAllOfType`, `AllUnitsKilledOfType`) gives the name with no
+`ANYTYPE` rule. The first word of a condition is the class word table's entry of its class, and for a class that has a second
+entry (`base`) that entry's word is at byte 12 (`specs/players.md`, section 3); `satisfied` and `celebrated` are 0. When the
+victory list is still empty after the keys, one `VictoryDestroyAllUnits` is appended, and when the defeat list is still empty,
+one `DefeatAllUnitsKilled` (sizes and class words as in `specs/players.md`, section 4, "Read"), so a skirmish map's lists hold
+that pair too.
+
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
-- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x0008 (bit 3) for game types 1 and 2 made by a scenario,
-  0 for type 3 made by a scenario, and 0x000C (bits 2 and 3) for a match the module's menus start (the five `frontend-*` scenarios;
-  `docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"); nothing clears a bit during the load or
-  a tick, and bit 0 and bit 1 stay 0 (the menus' Single Player choice sets bit 3, the Start click bit 2);
+- `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
+  module's menus (the five `frontend-*` scenarios, of game types 1 and 2), and of 0x0004 (bit 2) for a game type 3 made by a
+  scenario (`docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
+  Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
+  into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
+  load runs.
+  Nothing clears a bit during the load or a tick, except the removal of 4.8; bit 0 and bit 1 stay 0;
+- `fogGrid` is not 0: the load of the map's tiles (the `LoadTntMap` of features' own entry, at row 6's place) makes the fog
+  grid's record outside sim memory, with no import, and clears bit 3 of `mapFlags`; the trace hashes the field only as set
+  or not set, and no judged state reads the record behind it;
+- the trace's record of a **movement class** *c* is made of two tables: its first 16 bytes are the entry *c* of the movement
+  class table (`units.md`; the name stays a pointer, hashed as one) and its last 16 are the width, height, cells and last-tick words
+  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (`docs/trace-format.md`, "The class record" and "The
+  class reference": a core that keeps the two tables apart as `layout.json` has them builds the record from the two entries of one index and uses
+  the stride of 16). A unit definition's
+  `movementclass` is the block offset of the first table's entry that its `movementclass` text names, 0 when there is none, so
+  the class index a trace resolves is that entry's distance from the table's start divided by 16;
 - `mapFlags` bits 0 to 2 from the setting, `commanderDeath`, `endGameFlags` 0 (its debug bits 0 and 1 are masked);
 - `displayTimer` of every player slot of type other than 0 is the tick counter when its record was set up, that is 0
   (4.4, Q1);
@@ -410,6 +476,11 @@ The scripted commands run before **every** tick of a pass, not the first one onl
 of tick 3 runs when tick 3 starts, between the second and the fourth tick of the pass. The frame is drawn once, after the
 pass.
 
+**What the engine answers of the economy's world view.** Two fields of what `econworld.PlayerInfo` and `econworld.UnitInfo` give are
+the engine's own reading of its records: `human` is 1 exactly when the slot's `info.kind` is 1 (4.2, item 5), and a unit's `moving`
+is 1 exactly when bits 2 and 3 of its `flags` (its move rate, `specs/movement.md`) are not both 0, which is the state the last
+move-rate step left, not a speed read at that moment.
+
 The `net` phase is never run in test mode (`docs/trace-format.md`, section 2), and no network packet is made.
 
 ### 4.5 The end of a run
@@ -444,6 +515,15 @@ the pass before the last: with `steps_per_frame` 1 and `ticks` 600 the last fram
 and `ticks` 120 the last frame has tick 117 (7, examples 3 and 4). The same holds for a run that ends at the match's last
 tick without `after_end`. The trace holds that last tick's rows and its events: the tick is played and hashed in full
 (`specs/engine-core.md`, 4.2), and no shutdown of the match is made, so the trace and the events end at the ending tick.
+
+The UI log still holds the records of the ending tick. The interface's records are the module's own calls (`Scroll`, `View`, `Select`),
+and a frame makes those calls for each tick the pass spans, naming that tick (the camera and the draws of a tick are the module's and run
+inside its `Frame` call), so the ending tick's `scroll` and `view` records (stored: `30 scroll 317 17` of `console-iwin`,
+`600 view 46533` of `ai-react`) can be made only by a `Frame` call for the pass that holds that tick. The core makes that call, as for any
+pass, and writes of what it makes only the UI records: no frame line, no display, sound or commands record. Of the UI records the `scroll`
+and `view` records for the ticks of the pass, up to the ending tick, and the `select` stamped with the ending tick are written (4.10);
+any other record the call would make (`group`, `groupsel`, `speed`, the delivery of scripted input queued for a later frame) is
+Unrecorded (7).
 
 The 300-frame guard: after each drawn frame, with *a* the frames drawn since the tick counter last changed (for a session that starts at the menus the
 frames before the load count for tick 0; a scenario that starts in a match counts none) and *l* the largest frame number among the scenario's `input <tick>.<frame>` lines of the current tick (0
@@ -687,6 +767,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   carry the tick, and those of the load and of the match end carry 0 and the ending tick.
 - **`display.txt`.** One frame line for each frame, numbered as 4.6 numbers them, with the items the module's display
   calls make (`specs/host-display.md`). The core compares by frame number, tick, item count and the `set` form.
+  A `Pixels` call makes a `pixels` item on its target whose picture is `@<target>:<W>x<H>:<hash>`: the target's name written as
+  `docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
+  in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
+  `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
   `docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame,
@@ -856,7 +940,7 @@ per frame`, found when the scenario is read; and, during the run, `names a frame
 game ran tick <t> first` (any undelivered line of a tick below the one that is starting; a line of tick 0 fires when tick 1
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
-format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. The gate does not judge a message or a failed run's
+format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
@@ -887,9 +971,8 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q2. `InitPlayerResources` runs twice in a game type 2 load**, after the commanders and after the seal, and once in
   the other game types. The second call overwrites what the players phase of the load did to the two resources.
 - **Q3. An open slot below the player count gets resources.** Its `metal` and `energy` are those of its `player<N>` keys (1000
-  by default). A slot at or above the count holds 0. The kit sentence of `docs/scenario-format.md`, 3.2, that says 0 for an open slot below the count
-  is a kit error (to be corrected): the engine's value is the contract, and the stored traces of `view-acid-plants` and of the `frontend-*` scenarios
-  hash it.
+  by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `docs/scenario-format.md`, 3.2,
+  says the same.
 - **Q4. Name tails.** A player record's name fields keep, past the end of their text, the bytes of `Player <i> First`
   and `Player <i> Second`; they are hashed.
 - **Q5. Game type 3 draws before the skip.** The two `RandomInt` draws of a slot are made before the watching test, so a
@@ -944,5 +1027,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v220` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.

@@ -28,6 +28,10 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
+    fn display_size(&self) -> (i32, i32) {
+        (640, 480)
+    }
 }
 
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -319,7 +323,8 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
         p.sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
         p.disp.live = Some(Vec::new());
     }
-    let rec = LoadRecord { view_seed: sc.view_seed as i32, width: 640, height: 480, crt_seed: sc.crt_seed as i32, ..Default::default() };
+    let (width, height) = front.display_size();
+    let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
     let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None };
     let mut s = new_sess(&sc);

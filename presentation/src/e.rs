@@ -18,8 +18,13 @@ use crate::math::{s16, whole};
 use crate::mem::*;
 use crate::view::*;
 
-const HX: i32 = 256;
-const HY: i32 = 208;
+/// Half the battle view.
+fn hx() -> i32 {
+    crate::screen::vw() / 2
+}
+fn hy() -> i32 {
+    crate::screen::vh() / 2
+}
 const NQ: usize = 19;
 const NK: usize = 29;
 const NPEND: usize = 96;
@@ -184,7 +189,7 @@ pub unsafe fn set_map_cells(mw: i32, mh: i32) {
 #[inline(never)]
 pub unsafe fn clamp(x: i32, y: i32) -> (i32, i32) {
     let (w, h) = map_size();
-    let (lx, ly) = (w - 512, h - 416);
+    let (lx, ly) = ((w - crate::screen::vw()).max(0), (h - crate::screen::vh()).max(0));
     let x = if x < 0 {
         0
     } else if x > lx {
@@ -240,7 +245,7 @@ pub unsafe fn place(x: i32, y: i32) {
 /// `Focus(P)` (4.E.7), `P` in 16.16.
 pub unsafe fn focus(px: i32, py: i32, pz: i32) {
     crate::b::fog_touch();
-    let (x, y) = clamp(s16(px >> 16) - HX, s16(pz.wrapping_sub(py >> 1) >> 16) - HY);
+    let (x, y) = clamp(s16(px >> 16) - hx(), s16(pz.wrapping_sub(py >> 1) >> 16) - hy());
     let s = st();
     s.tx = x;
     s.ty = y;
@@ -249,7 +254,7 @@ pub unsafe fn focus(px: i32, py: i32, pz: i32) {
 /// `FocusPoint(xw, zw)` (4.E.7).
 pub unsafe fn focus_point(xw: i32, zw: i32) {
     crate::b::fog_touch();
-    let (x, y) = clamp(xw - HX, zw - HY);
+    let (x, y) = clamp(xw - hx(), zw - hy());
     let s = st();
     s.tx = x;
     s.ty = y;
@@ -368,9 +373,9 @@ pub unsafe fn first_view() {
         3 => {
             let pl = v + V_PLAYERS;
             if r32(pl + viewer as usize * P_SIZE + P_UNITS_CREATED) == 0 {
-                st().tx = HX;
-                st().ty = HY;
-                SCROLL = [HX, HY];
+                st().tx = hx();
+                st().ty = hy();
+                SCROLL = [hx(), hy()];
                 return;
             }
             let mut s = -1i32;
@@ -392,7 +397,7 @@ pub unsafe fn first_view() {
         _ => None,
     };
     match pos {
-        Some((px, pz)) => place(px - HX, pz - HY),
+        Some((px, pz)) => place(px - hx(), pz - hy()),
         None => place(0, 0),
     }
 }
@@ -591,7 +596,7 @@ unsafe fn centre(mx: i32, my: i32) {
     let (px, py, rw, rh) = minimap_rect();
     if rw > 0 && rh > 0 {
         let (w, h) = map_size();
-        place(w.wrapping_mul(mx - px) / rw - HX, h.wrapping_mul(my - py) / rh - HY);
+        place(w.wrapping_mul(mx - px) / rw - hx(), h.wrapping_mul(my - py) / rh - hy());
     }
     stop_follow();
 }
@@ -624,16 +629,17 @@ pub unsafe fn ms_start(mx: i32, my: i32) {
     s.ms_sy = SCROLL[1] / 16;
     s.ms_start_x = mx;
     s.ms_start_y = my;
-    put_cursor(320, 240);
+    put_cursor(crate::screen::w() / 2, crate::screen::h() / 2);
 }
 /// A step of the mouse-scroll with the frame's mouse event's position and held state (4.E.6, rule 2).
 #[inline(never)]
 pub unsafe fn ms_step(mx: i32, my: i32, held: i32) {
     let s = st();
-    place((((mx - 320) / 4) + s.ms_sx) * 16, (((my - 240) / 4) + s.ms_sy) * 16);
+    let (cx, cy) = (crate::screen::w() / 2, crate::screen::h() / 2);
+    place((((mx - cx) / 4) + s.ms_sx) * 16, (((my - cy) / 4) + s.ms_sy) * 16);
     s.ms_sx = SCROLL[0] / 16;
     s.ms_sy = SCROLL[1] / 16;
-    put_cursor(320, 240);
+    put_cursor(crate::screen::w() / 2, crate::screen::h() / 2);
     if held & H_R == 0 {
         s.ms = 0;
         put_cursor(s.ms_start_x, s.ms_start_y);
@@ -662,12 +668,12 @@ unsafe fn edge_scroll() {
     let (mut x, mut y) = (SCROLL[0], SCROLL[1]);
     if keys & 1 != 0 || px == 0 {
         x -= d;
-    } else if keys & 4 != 0 || px == 639 {
+    } else if keys & 4 != 0 || px == crate::screen::w() - 1 {
         x += d;
     }
     if keys & 2 != 0 || py == 0 {
         y -= d;
-    } else if keys & 8 != 0 || py == 479 {
+    } else if keys & 8 != 0 || py == crate::screen::h() - 1 {
         y += d;
     }
     let (x, y) = clamp(x, y);
@@ -696,8 +702,8 @@ pub unsafe fn compute_cursor(mx: i32, my: i32) {
         px = w.wrapping_mul(mx - rx) / rw;
         ps = h.wrapping_mul(my - ry) / rh;
     } else {
-        px = SCROLL[0] + mx.max(128).min(639) - 128;
-        ps = SCROLL[1] + my.max(32).min(447) - 32;
+        px = SCROLL[0] + mx.max(128).min(crate::screen::w() - 1) - 128;
+        ps = SCROLL[1] + my.max(32).min(crate::screen::h() - 33) - 32;
     }
     let x = px.max(0).min(16 * mw - 1);
     let y = ps.max(0).min(16 * mh - 1);
