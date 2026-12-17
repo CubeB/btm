@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). The report the plan asks for after milestone 3 is section 9.9. Parts of milestones 4 and 5 that need one machine are built (sections 9.10 and 9.11), the windowed loop among them; nothing has yet been run between two machines. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). The report the plan asks for after milestone 3 is section 9.9. What one machine can build of milestones 4 to 6 is built (sections 9.10 to 9.13), the windowed loop among them, and a Linux build computes the same match as the Windows one (9.13); nothing has yet been run between two machines, and no person has played. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -1146,7 +1146,7 @@ Built and checked on this machine, with every socket on loopback or on this mach
 
 **Not built yet,** in the order I would take them:
 
-1. ~~The reply code and the punch (5.4, steps 4 and 5)~~: built, 9.11. The STUN keepalive of the lobby is not.
+1. ~~The reply code and the punch (5.4, steps 4 and 5)~~: built, 9.11. ~~The STUN keepalive~~: 9.13.
 2. ~~Pause and speed (4.9)~~: built, 9.11.
 3. ~~The digests of the build and the data in the join (section 7)~~: built, 9.11.
 4. ~~`live::run_match` and `--host`, `--join` in `btm-playtest`~~: built the same evening, 9.11.
@@ -1261,6 +1261,86 @@ Known before anyone has tried: the pause key pauses for everyone and the other p
 match stands still; a console line and chat are not carried; closing a window does not tell the other machine
 at once (the host waits 15 seconds); the match's end is decided by the lockstep layer and what the display
 shows of it has not been seen; `--commander-death` is 0 or 1.
+
+### 9.13 A second round on one machine (2026-12-17, night)
+
+**Windows against Linux** (8's row, 11.5). The core of this branch built for Linux (in WSL, Ubuntu, the same
+Rust 1.100.1) against the core built on Windows, 42 comparisons, all equal:
+
+- 14 records of matches made by the Windows core (`lockstep_check.py`'s, with every player's orders as
+  commands) replayed by the Linux core as the other player: every sync hash is the record's. The longest is
+  27000 ticks, 902 hashes.
+- The same 14 scenarios played plainly: `trace.txt` and `events.txt` of the Linux core are byte for byte those
+  of the Windows core (the line that names the scenario's path aside).
+
+So a Windows machine and a Linux machine compute the same match. Not done: a match between the two over a
+network, and a CI job that repeats this.
+
+**The crash of 11.4 did not come back.** 48 "killed peer" matches of three processes each, six at a time, beside
+the full viewer check and the lockstep check: no process died of a fault. The network programs now say, if one
+does, the fault, its address, the address touched and the thread (`install_crash_report`). The run did find
+two things:
+
+- **A host waited for ever for a guest that was dropped before the match began.** Under that load a guest was
+  silent for the test's 1.5 seconds while it loaded, was dropped, and the host went on waiting for its "loaded".
+  Now a guest that goes before the first tick frees its slot: the host says so and waits for another, and no
+  `Leave` is put in a bundle for it.
+- The machine ran out of memory at that load, I believe (some thirty processes at once, each of several hundred megabytes):
+  processes stood still for seconds. That fits the one crash, and is still a guess.
+
+**What a person meets, added or fixed:**
+
+- **A player who leaves is known at once.** Closing the window sends a `Bye`: a guest's makes the host drop it
+  then and there (its units are destroyed in the next bundle), the host's ends the match for every guest once
+  it has what the host sent. Before, the other side waited 15 seconds.
+- **The guest's terminal says** when the match is paused by a player and when it goes on, and "waiting for the
+  host" when no bundle has come for 300 ms.
+- **`start`** on the host's terminal begins the match with the players who have joined.
+- **The speed keys** (`+` and `-`) were found and measured: pressed on the guest, both machines change speed
+  and the host's clock follows. Ticks per frame at 30 frames a second: 1.01 at speed 10, 1.51 at 15, 0.71 at 7.
+- **The end of a match in the window.** The window now stays up when the match is decided, with what the
+  module shows after a match. Scenario `decided` (every unit of player 1 destroyed at tick 900): both
+  windowless playtests end after tick 900 with the same hash; the winner's screen says "VICTORY!" and the
+  loser's "DEFEAT", over the same table of scores. The first try showed "DEFEAT" to the winner: the end flags
+  were set wrongly (bit 5 is "won", bit 6 "lost"), which only a look at the screen could find. Both players
+  are named "Player" in the table, and the winner's kills are 0: names are not carried into the match, and
+  the kill was a console line's.
+- **A windowed match plays a scenario's fixtures.** `run_match` did not apply `spawn` and `console` lines, so
+  a match from a scenario file that has them did not replay in the headless core (a desync at tick 30). It
+  does now. A match made by `--map` has none and was never affected.
+- **The STUN keepalive** (5.3): while its lobby is open the host asks its servers again every 5 seconds, and
+  prints a new code when the answer names another address. The check sees the second round of requests; an
+  address that changes is not tested.
+- **The computer-player mod's digest** (section 7): a match's text may hold `ai_mod <digest>` and
+  `ai_mod_players <slots>`. A host with no file of that digest (`--ai-mod FILE`) does not start; a guest with
+  none, or with another file, is told so and leaves, and the host frees its slot; a guest with the file plays.
+  **The mod is not loaded:** that is the other branch's work. `btm-netplay --digest FILE` gives a file's digest.
+
+**A mistake of mine in 8.2, corrected.** The scenario `sea` did not raise the sea: its console line is a cheat
+and needs `debug_keys 1`, which the scenario lacked, so the line did nothing and the sonar bit was not
+exercised as 8.2 says. The scenario has the key now and its nine cases pass again. The same key is why the
+first try of `decided` did not end.
+
+**The cost of the viewer handling** (8.2 left it unmeasured). Whole runs with no presentation module, three
+each, the load (4.9 s) included: `ai4` (18000 ticks, two computer players) 33.9 s plain and 35.3 s with the
+handling, 4% more, about 0.07 ms a tick; `radar` (3000 ticks) 10.4 s either way.
+
+**A fuzz target** for everything that reads a stranger's bytes is in `net/fuzz`. It was not run: it needs a
+nightly toolchain and cargo-fuzz, which this machine does not have. A test with a seeded generator does the
+same in the test suite: 60000 packets tagged rightly, of every type, with bodies random or nearly right, into
+a host and a guest.
+
+**For players and for the pull request:** `docs/multiplayer.md` and `docs/multiplayer-pr-draft.md`.
+
+**A long match.** Two peers of `btm-netplay` over UDP on loopback, two people who do nothing and two computer
+players, 216000 ticks: two hours of the game's time, 26 minutes on the clock at 3 ms a tick. Both reach the
+last tick and their records are equal: 7202 sync hashes. The longest match before was 27000 ticks.
+
+**`main` is merged** (24 commits, to `619f500`, no conflict; no module's source changed there). On the merged
+build, with the base of the single-player check rebuilt from the new `main`: the single-player check, 64
+comparisons over 16 scenarios, all byte-identical; `viewer_check.py` 86 of 86; `lockstep_check.py` 65 of 65;
+`netplay_check.py` 77 of 77; `playtest_check.py` 10 of 10; 30 tests in `net/` and 8 in the core's lockstep
+module.
 
 ## 10. Milestones
 
