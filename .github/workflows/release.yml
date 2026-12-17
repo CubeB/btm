@@ -7,8 +7,13 @@ on:
       - "[0-9]*"
   schedule:
     - cron: "17 3 * * *"
-  # Releases the head of the branch it is run from.
+  # Builds the head of the branch it is run from.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a prerelease (otherwise the archives are only kept as the run's artifacts)
+        type: boolean
+        default: false
   # Builds every platform and publishes nothing.
   pull_request:
     paths:
@@ -141,7 +146,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish)
     needs: [modules, build]
     runs-on: ubuntu-24.04
     permissions:
