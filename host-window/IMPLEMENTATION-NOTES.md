@@ -139,6 +139,15 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
 - A sound that is started while a table entry has all four voices playing restarts the one that has played furthest; a new voice
   of an entry is made at the highest free index, as the informative text of `host-display.md` says.
 
+- A cursor entry's frames are shown for the durations of its frame table, in thirtieths of a second, and not for the 33 ms each that
+  section 4.4 gives as one choice.
+- **Not as the spec says:** the play-test shows the cursor at the pointer's position when the window is drawn
+  (`present_at` with `CursorAt::Pointer`), between the game's frames too, and not at the `x y` of the `cursor` line (`host-display.md`,
+  section 4.4, "cursor"). At the line's position it trails the pointer by the time the game takes to make a frame. Where the game puts
+  the cursor somewhere else than the pointer it was last told (a mouse-scroll), the line's position is used. A display list
+  (`ListPlayer`) is always shown with the line's position.
+- The surface holds one frame ahead of the screen and not two, for the same delay.
+
 ## A review of the first version (by the code-review skill, before the first hand-over)
 
 Fixed: a lost adapter during a redraw no longer deadlocks the exit (`close_silently` uses `try_lock`); a present no longer holds the

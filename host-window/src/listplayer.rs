@@ -8,6 +8,7 @@ use std::path::Path;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
+use crate::display::CursorAt;
 use crate::slots::{
     host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock,
     host_palette_create, host_palette_get, HostFrame,
@@ -97,7 +98,12 @@ impl ListPlayer {
 }
 
 /// Copy a finished frame into the back frame through the slots and present it with its cursor.
-pub fn present(pixels: &[u8], palette: &[u8], cursor: Vec<(i32, i32, u8)>) {
+pub fn present(pixels: &[u8], palette: &[u8], cursor: Overlay) {
+    present_at(pixels, palette, cursor, CursorAt::Fixed(0, 0));
+}
+
+/// `present` with the cursor's pixels relative to `at`.
+pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) {
     unsafe {
         // The palette is sent when the display's own differs (or there is no display to ask yet): a display closed and set
         // up again starts with a zero palette, whatever was sent before.
@@ -125,7 +131,7 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Vec<(i32, i32, u8)>) {
     }
     let windowed = {
         let mut d = lock(&shared().display);
-        d.set_cursor(cursor);
+        d.set_cursor(cursor, at);
         d.kind() == Some(crate::display::Kind::Windowed)
     };
     if windowed {
