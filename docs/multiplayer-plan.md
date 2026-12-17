@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: a plan for review. Nothing in it is implemented. Where a statement is something I read, it cites the file;
+Status: approved with changes at review; milestones 0 to 3 are in progress. Section 10 marks what is done. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -280,7 +280,9 @@ when the host leaves. For two players the two models need the same routes. This 
 
 - A turn is one tick. At speed 10 that is 30 a second.
 - *D* is fixed for the match, chosen by the host at start: `max(2, ceil(worst round trip in ms / 33) / 2 + 1)`
-  ticks, measured in the lobby, capped at 15. `--delay N` overrides it.
+  ticks, measured in the lobby, capped at 15. `--delay N` overrides it. *D* stays fixed in the first version;
+  the measured round trip and the chosen *D* are logged at the start and shown in the status line, so that a bad
+  choice is visible.
 - The host closes bundle *t* when its clock says tick *t* is due (30 thirtieths of a second times
   `gameSpeed` / 10), and never more than 5 in one iteration.
 - A guest keeps a small jitter buffer: it runs a tick when the bundle is there and the tick is due by its own
@@ -358,7 +360,23 @@ Alternative: the units stay and stand idle. This is an open question (11.2).
 - The dump is of the peer's current tick, not the divergent one, as in RWE; with a 30-tick interval and a round
   trip of delay that is up to about 2 s later. A debug option, `--hash-every 1`, narrows it.
 
-### 4.8 Pause and speed
+### 4.8 The replay record
+
+Every multiplayer match writes, by default, a record that replays it offline: the match configuration (the
+scenario text of section 7, the peer's own slot, *D* and the hash interval), then every bundle as it was
+delivered, then the sync hashes the peer computed. It is the same data a desync dump needs, so the dump copies
+it. `--no-record` turns it off.
+
+- **Where:** `<output directory>/replays/match-<UTC date and time>-slot<p>.btmrec`, the output directory being
+  `--out DIR` for `btm-netplay` and the program's data directory for `btm-playtest` (`--record-dir DIR`
+  overrides). The name is made from the local clock and the local slot number only. No name, map name or other
+  text that a peer supplied reaches the path.
+- **Replay:** `btm-netplay --replay FILE` plays the record with no network and checks every recorded sync hash.
+- The record is written as the match goes, a bundle at a time, so a crash leaves a usable prefix.
+- Milestone 1 builds the format and the replay; milestone 3 writes it from `btm-netplay` by default; milestone
+  4 does the same in `btm-playtest`.
+
+### 4.9 Pause and speed
 
 - `Pause` from the presentation module is submitted, not applied. The host keeps a pause state with a revision;
   a request toggles it and takes effect at the next bundle: the host stops closing bundles. The state travels in
@@ -377,8 +395,11 @@ Command-line flags of `btm-playtest` (and `btm-netplay`), so the judged menus ar
 ```
 --host [--map NAME] [--players N] [--side ARM|CORE] [--name NAME] [--port P]
        [--lan | --advertise IP] [--stun HOST:PORT]... [--no-stun] [--ai SLOT:SIDE]...
---join CODE [--side ARM|CORE] [--name NAME] [--stun HOST:PORT]... [--no-stun]
+--join [CODE] [--side ARM|CORE] [--name NAME] [--stun HOST:PORT]... [--no-stun]
 ```
+
+`--join` with no value asks for the code at a prompt on the terminal, so that the secret sits neither in the
+shell's history nor in the process list. `--join CODE` still works, and the help text says which to prefer.
 
 The lobby is text on the terminal the program was started from: the host sees the code, who joined, and types
 `start` (or `kick NAME`, `map NAME`, or pastes a reply code); a guest sees the roster and waits. The window opens
@@ -413,6 +434,8 @@ spaces and dashes, with `O` read as 0 and `I` and `L` as 1.
   proposed defaults are two public servers of different operators, `stun.l.google.com:19302` and
   `stun.cloudflare.com:3478`. Both are also in RWE's list, they are simply the best-known public ones. The
   owners may prefer others or none (11.2).
+- Before the first request the program prints, once, which servers it is about to ask, that they will see this
+  machine's public IP address, and that `--stun HOST:PORT` names other servers and `--no-stun` asks none.
 - What is sent: an RFC 5389 Binding request, 20 bytes: the fixed header and a random 96-bit transaction id.
   Nothing else: no name, no game data, no attribute. The operator necessarily sees the public IP address and
   the time. The answer's XOR-MAPPED-ADDRESS is read; MAPPED-ADDRESS only when the other is absent.
@@ -483,6 +506,8 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
 - **Spoofing and injection.** Without the secret a packet cannot be forged, whatever source address it claims.
   An observer on the path who captures one packet can attack the tag offline; 80 bits of secret make that
   impractical. A forgery of one tag has a chance of 2^-64 per packet.
+- **The reply code holds the secret too.** It is the invite's secret with the guest's address, so it must travel
+  only by the channel that carried the invite. The program says so on the line where it prints the reply code.
 - **Replay.** The packet number is under the tag and must be above the last accepted for the link, within a
   window of 64 for reordering. `Hello` replays are harmless: the nonce pair makes the link key, and an attacker
   without the secret cannot use the `Welcome`.
@@ -538,6 +563,13 @@ its own slot, the one thing that differs.
   it, and the hash of each built-in module binary in a fixed order. Checked at `Hello`.
 - **Data digest:** a hash over the sorted list of the archives the files service mounts (name in lower case,
   size, content hash). Computed once at start, in the background while the lobby is open. Checked at `Hello`.
+- **Computer-player mod.** Work that is not yet on `main` adds an opt-in mod for the computer player: a wasm
+  file loaded at start (`--ai FILE`, `--ai-players N,N`). It runs inside the simulation, so every peer must load
+  the same file for the same slots. The match configuration therefore carries two optional keys, `ai_mod` (the
+  hash of the file) and `ai_mod_players` (the slots it plays). A peer that has no file with that hash refuses at
+  `Ready` with a sentence that says so, and the hash is part of the configuration hash that `Ready` and `Loaded`
+  verify. This plan builds the keys and the check and not the loading: the integration point is where
+  `run_match` builds the machine, which is where the mod's own loader will be called once it is on the base.
 - A mismatch refuses the join on both ends with a sentence that names which digest differs.
   `BTM_NET_ALLOW_MISMATCH=1` on both ends overrides it, for development.
 - **Before tick 0:** `Start` carries the text; each guest checks that it parses, that the map exists and has
@@ -568,6 +600,13 @@ Result: all 900 `tick` hashes differ between the two runs; a repeat of one run i
 ticks 1, 300, 600 and 900 (positions, health, orders, weapon state) is equal but for bits 8 and 9 of `flags`,
 which are set on the local player's unit; the three random words are equal at every phase of every tick. That is
 encouraging and small: no shot was fired. It does not cover the feedback risks of the second row.
+
+**The scenario set of milestone 0** must hold more than a walk: two human slots beside the stock computer
+player (`controller ai` slots), combat with kills, and at least one match of three players with a defeat. A
+viewer-dependent field that feeds the logic is reported and work stops; it is not masked.
+
+**Coverage with the computer-player mod.** When the mod of section 7 is loaded, its memory window (base 65536,
+131072 bytes) is state as well and is added to the sync hash.
 
 **Fallback** if the mask proves unmanageable: a hash over a whitelist (the random words, each unit's type, owner,
 position, health and order kinds, each player's resources, the projectiles and the features). It detects less,
@@ -686,18 +725,25 @@ recording covers, or a rule of the specs that multiplayer does not follow.
 
 ### 11.2 Questions for the owners
 
-1. Star with the host as sequencer (proposed), or a symmetric mesh as RWE has?
-2. Game type 3 or 2 for a multiplayer match?
-3. What a dropped or leaving player's units do: destroyed (proposed), left idle, or given to an ally?
-4. On a desync: pause and end (proposed), or play on?
-5. Default STUN servers: the two named, others, or none so that the player must name one?
-6. Is authentication without encryption acceptable for a first version?
+Each has a working decision, taken at the plan's review so that the work is not blocked. They remain the
+owners' to change.
+
+1. Star with the host as sequencer, or a symmetric mesh as RWE has? **Chosen: the star**, for the fewer routes
+   and the simpler stall and drop rules.
+2. Game type 3 or 2 for a multiplayer match? **Chosen: whichever passes milestone 0; 3 if both do.**
+3. What a dropped or leaving player's units do: destroyed, left idle, or given to an ally? **Chosen:
+   destroyed**, so that the ordinary defeat rules run.
+4. On a desync: pause and end, or play on? **Chosen: pause and end**, with `--desync continue` for debugging.
+5. Default STUN servers: the two named, others, or none so that the player must name one? **Chosen: the two
+   named**, with the notice of 5.3 printed before the first request.
+6. Is authentication without encryption acceptable for a first version? **Chosen: yes.**
 7. Should the code also carry the host's LAN address, so that a guest behind the same router works without
-   `--lan`? It would leak a private address to everyone who sees the code.
-8. Is `blake3` acceptable as a dependency, or is a dependency-free MAC preferred (11.5)?
-9. Should a dialog that stops ticks pause every player?
+   `--lan`? It would leak a private address to everyone who sees the code. **Chosen: no.**
+8. Is `blake3` acceptable as a dependency, or is a dependency-free MAC preferred (section 12)? **Chosen:
+   `blake3` and `getrandom`.**
+9. Should a dialog that stops ticks pause every player? **Chosen: yes.**
 10. Is a later version expected to drive the judged multiplayer menus? That needs an interface between the
-    presentation module and the host's lobby, which is spec work this plan cannot do.
+    presentation module and the host's lobby, which is spec work this plan cannot do. **Chosen: not attempted.**
 
 ### 11.3 Clean-room and licence record
 
