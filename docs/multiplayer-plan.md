@@ -1,6 +1,6 @@
 # Multiplayer for btm: overview plan
 
-Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestone 2 is done (section 9.7). Milestone 3 is next. Where a statement is something I read, it cites the file;
+Status: approved with changes at review. Milestone 0 found a blocker (section 8.1); the user chose its fix, which is built and checked (section 8.2). Milestone 1 is done but for the windowed loop (section 9.6), and milestones 2 and 3 are done (sections 9.7 and 9.8). Milestone 4 is next; the report the plan asks for after milestone 3 is section 9.9. Where a statement is something I read, it cites the file;
 where it is an inference or a proposal it says so. Section 11 lists every conformance and clean-room concern.
 
 ## 0. Summary
@@ -1011,6 +1011,96 @@ is milestone 3's and the lobby milestone 4's. The invite code and STUN are miles
   peers still play the same bundles and every command is delivered once;
 - a guest's limit of 256 waiting commands, and the host stalling at 90 ticks.
 
+### 9.8 Milestone 3: peers on localhost
+
+`netplay/` is the crate `btm-netplay`, a headless peer: the core's headless match (9.6) under a hook that
+speaks `btm-net` over one UDP socket. A network thread owns the socket, hands each datagram to the session and
+sends what the session says; the match's thread talks to the session through the hook. Each peer is given the
+same scenario and gives only the scripted orders of its own slot.
+
+```
+btm-netplay --game DIR --out DIR --slot N --secret HEX --host --players N [--port P] scenario.txt
+btm-netplay --game DIR --out DIR --slot N --secret HEX --join 127.0.0.1:PORT scenario.txt
+btm-netplay --game DIR --out DIR --replay FILE [--slot N]
+```
+
+- **This milestone speaks to this machine only.** The socket is bound to 127.0.0.1 and `--join` refuses an
+  address that is not loopback. The secret is given as hex in the place of the invite code, which is
+  milestone 5's, as are STUN and other machines' addresses.
+- **The join** (`net/src/join.rs`): a guest sends `Hello` (its nonce, the slot it asks for, the hash of the
+  scenario text it was given, a name) every 250 ms for 20 s, tagged with the secret's key. The host answers
+  `Welcome` with its nonce, the link id, the delay and the hash interval, or a refusal with its reason; a
+  datagram not tagged with the secret gets no answer. The clock starts when every player has joined. The
+  lobby, the digests of the build and the data, `Start`, `Ready` and `Loaded` are milestone 4's; until then
+  the hash of the scenario text stands for the match configuration, and the sync hash of tick 1 is the first
+  comparison.
+- **The record** is written by default, to `<out>/replays/match-<UTC date and time>-slot<p>.btmrec`.
+  `--replay FILE` plays one with no network.
+- **A desync** stops the peer and writes `<out>/desync-<tick>-slot<p>/`: the hash of each section, the state
+  block, and the tick the dump is of. The record is beside it.
+- In the core, a program can install its hook for the next headless match
+  (`lockstep_hook::install`), and the hook can report a desync.
+
+**What `netplay/tools/netplay_check.py` shows** (2026-12-17, 41 checks, all pass; every socket on loopback):
+
+| Case | What happened |
+| --- | --- |
+| two peers, `combat`, `build`, `radar` | both reach the last tick; the guest's record (every delivered command, every sync hash) is the host's; the host's record replays offline as the other player with every hash equal |
+| three peers, `defeat3` | the same, with three records equal |
+| through a proxy that loses 20% of datagrams, doubles 5% and delays each by up to 60 ms | the same; 1072 datagrams were lost on the way |
+| a stranger sending noise to the host's port, 10302 datagrams | the same match; the host refused 9525. I did not trace the other 777; the stranger sends while the host loads the match and after it has ended, when nothing reads the socket |
+| one of three peers killed two seconds in | the host drops it after its 1.5 s of silence; the two that stay reach the last tick with one record, in which the killed peer leaves at one tick |
+| one byte of a guest's state changed after tick 500 | both peers stop, both name tick 510, both write a dump |
+| a guest given another scenario; a guest with another secret | the first is refused with the reason; the second gets no answer and gives up after 20 s; the host goes on waiting |
+
+Left of 9.4 for later milestones: a guest with a different module binary (needs the build digest, milestone 4)
+and the fake STUN server (milestone 5).
+
+**Seen while testing, not a fault:** at 5 ms a tick, the pace the check uses, the host's clock runs ahead of
+its own match, so a scripted order of tick 40 is delivered some hundreds of ticks later. At the real 33 ms a
+tick the match keeps up with the clock. And the two dumps of a desync are of different ticks (each peer dumps
+where it is when it learns), so their section lists differ in more than the byte that was changed; 4.7 says
+so already.
+
+### 9.9 Report after milestone 3
+
+**What exists.** Commands travel between processes and every process computes the same match. In order:
+
+| Milestone | What | Shown by |
+| --- | --- | --- |
+| 0 | the viewer handling (8.2), the sync hash | `viewer_check.py`: 86 cases |
+| 1 | the lockstep hook, validation, delivery, the record and its replay (9.6) | `lockstep_check.py`: 58 checks; 7 unit tests |
+| 2 | the transport crate (9.7) | 19 unit tests, with a simulated lossy link |
+| 3 | headless peers over UDP on localhost (9.8) | `netplay_check.py`: 41 checks |
+
+Single-player runs are byte-identical to `main`'s on 14 scenarios, with and without the presentation module
+(`check_single_player.sh`, 56 comparisons), checked again at each of these milestones.
+
+**What differs from the plan as it was approved,** each recorded where it is described: nobody is viewed or
+local while a tick runs, and game type 2 (8.2); the logic no longer ends a match (8.2); a bundle is held to
+1000 bytes, a link follows only the newest packet, and what a replayed packet can do (9.7); `live::run_match`
+moved to milestone 4 (9.6); the headless modes of `core play` are chosen by an environment variable (9.6).
+
+**What milestone 4 needs** (two people playing on a LAN in the window):
+
+1. `live::run_match`: the windowed loop of 3.3 under the hook, with the seat put back for each frame (8.2).
+   This is the first time the presentation module runs with input in a match between people, so it is where
+   8.2's open point about the display is settled.
+2. The end of the match and a player's defeat, decided by the lockstep layer from the shared state (8.2), and
+   what a defeated player sees.
+3. Pause and speed through the hook (4.9); `PLAYERS_LEAVE_GAME` translated to `Leave` (4.6).
+4. The lobby on the terminal, the match configuration built by the host and sent in `Start`, `Ready` and
+   `Loaded` with the sync hash of tick 0, and the digests of the build and the data (section 7).
+5. `--host --lan` and `--join` in `btm-playtest`, bound to a LAN address. It is the first code that speaks to
+   another machine, so the privacy rules of the handoff apply from here.
+6. A test of each of the 13 command kinds in a match (9.6).
+
+It needs a window and, for its last step, two people on one network; the rest can be built and tested headless.
+
+**What milestone 5 needs:** the invite code, STUN, the punch and the reply code. Its codecs can be built and
+tested here against a fake STUN server on loopback. Whether a real router lets the packets through can only be
+found by people on real networks, with the checklist of 9.5.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
@@ -1020,7 +1110,7 @@ In dependency order. Sizes are rough and of new code, tests included.
 | 0 | **Done (8.1, 8.2).** Viewer invariance and the sync hash. Build `core` on Windows in the worktree; the harness of section 8; the masked hash; the audit of the 13 command kinds; the single-player trace check of 9.1 | a table of every field that differs by viewer, a sync hash equal across `local_player` on the scenario set, or a list of blockers | 500 lines, plus the study |
 | 1 | **Done but for `live::run_match`, which moves to milestone 4 (9.6).** The lockstep hook with no network: `Lockstep`, capture and delivery, command log and replay, command validation, `live::run_match` | two in-process peers stay in sync; a recorded match replays; single-player traces unchanged | 700 lines |
 | 2 | **Done (9.7).** `btm-net` transport: codec, MAC, reliability, sequencer, over the simulated link | the unit tests of 9.2 | 1300 lines |
-| 3 | `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
+| 3 | **Done (9.8).** `btm-netplay` on localhost: `--advertise 127.0.0.1`, minimal join, scripted orders, hash files, desync verdict and dumps | two and three processes in sync through loss; an injected desync caught | 500 lines |
 | 4 | Session and configuration: lobby on the terminal, digests, `Start`/`Ready`/`Loaded`, drop and leave, pause and speed, `--host --lan` and `--join` in `btm-playtest` | two people play on a LAN in the window | 700 lines |
 | 5 | Invite over the internet: STUN, the code with an outside address, punch, reply code, keepalive, the symmetric-router warning, a fake STUN server in tests | the manual checklist of 9.5 | 600 lines |
 | 6 | Finish: status in the title bar and log, messages, `docs/multiplayer.md` for players, the fuzz target, the CI job for Windows against Linux | a release note | 300 lines |
