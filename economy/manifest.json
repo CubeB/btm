@@ -53,5 +53,5 @@
     "network": {"SendShareMapInfo": [["int", "int"], "void"]},
     "services": {"RecordSimEvent": [["int", "int", "linear", "int"], "void"]}
   },
-  "publishes": {"16": 16, "17": 16, "18": 28}
+  "publishes": {"ECONOMY_EFFECT_CLOAK": 16, "ECONOMY_EFFECT_EXTRACTOR": 16, "ECONOMY_EFFECT_SHARE": 28}
 }

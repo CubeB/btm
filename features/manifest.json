@@ -97,5 +97,11 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"4": 24, "48": 8, "49": 12, "50": 20, "51": 20}
+  "publishes": {
+    "ECONOMY_INCOME": 24,
+    "FEATURES_EFFECT_FREE_STATE": 8,
+    "FEATURES_EFFECT_INIT_STATE": 12,
+    "FEATURES_EFFECT_PASS_MAPS": 20,
+    "FEATURES_EFFECT_AREA_DAMAGE": 20
+  }
 }

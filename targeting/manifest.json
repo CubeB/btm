@@ -34,5 +34,5 @@
     "scripts": {"GetSweetSpot": [["linear", "linear"], "void"]},
     "services": {"RandomInt": [["int"], "int"], "Emit": [["linear", "int"], "void"]}
   },
-  "publishes": {"112": 12}
+  "publishes": {"TARGETING_EFFECT_CLEARED": 12}
 }

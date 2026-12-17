@@ -50,5 +50,5 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"132": 20, "176": 32}
+  "publishes": {"LOS_RADAR_CELL_HEIGHTS": 20, "MAP_EFFECT_CELLS_CHANGED": 32}
 }

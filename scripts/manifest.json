@@ -72,5 +72,11 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}
+  "publishes": {
+    "MAP_SET_YARD": 12,
+    "WEAPONS_AIM_DONE": 16,
+    "WEAPONS_EXPLODE_PIECE": 16,
+    "UNITS_ATTACH_TO_PIECE": 20,
+    "UNITS_SCRIPT_VALUE": 16
+  }
 }

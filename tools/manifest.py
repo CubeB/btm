@@ -7,11 +7,13 @@ usage: manifest.py combine            writes core/src/play/manifest.json from co
 """
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(ROOT, "core", "manifest.json")
 COMBINED = os.path.join(ROOT, "core", "src", "play", "manifest.json")
+KINDS = os.path.join(ROOT, "core", "src", "play", "routes_gen.rs")
 SECTION = b"btm.manifest"
 HEADER = b"\0asm\x01\0\0\0"
 
@@ -19,6 +21,25 @@ HEADER = b"\0asm\x01\0\0\0"
 def read(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def read_module(path):
+    """A module's manifest, with the names of the kinds it publishes turned into the numbers the kit and the core use."""
+    own = read(path)
+    if "publishes" in own:
+        with open(KINDS, encoding="utf-8") as f:
+            block = f.read().partition("pub mod kind {")[2].partition("\n}")[0]
+        kinds = dict(re.findall(r"pub const (\w+): u32 = (\d+);", block))
+        numbers = {}
+        for name, size in own["publishes"].items():
+            number = name if name.isdecimal() else kinds.get(name)
+            if number is None:
+                sys.exit(f"{path}: publishes {name}, which is no event kind")
+            if number in numbers:
+                sys.exit(f"{path}: publishes kind {number} twice")
+            numbers[number] = size
+        own["publishes"] = numbers
+    return own
 
 
 def combine():
@@ -29,7 +50,7 @@ def combine():
     modules = []
     for placed in core["modules"]:
         name = placed["name"]
-        own = read(os.path.join(ROOT, name, "manifest.json"))
+        own = read_module(os.path.join(ROOT, name, "manifest.json"))
         if own["name"] != name:
             sys.exit(f"{name}/manifest.json: names the module {own['name']}")
         iface = own["interface"]
@@ -127,11 +148,12 @@ def main(args):
     elif len(args) == 3 and args[0] == "embed":
         with open(args[2], "rb") as f:
             wasm = f.read()
-        wasm = embed(wasm, read(args[1]))
+        wasm = embed(wasm, read_module(args[1]))
         with open(args[2], "wb") as f:
             f.write(wasm)
     else:
         sys.exit(__doc__)
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

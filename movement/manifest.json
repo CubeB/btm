@@ -60,20 +60,20 @@
     }
   },
   "publishes": {
-    "128": 8,
-    "160": 8,
-    "161": 8,
-    "336": 16,
-    "337": 12,
-    "338": 16,
-    "339": 20,
-    "340": 20,
-    "341": 12,
-    "342": 32,
-    "343": 12,
-    "344": 24,
-    "345": 16,
-    "346": 8,
-    "347": 12
+    "LOS_RADAR_UPDATE_UNIT": 8,
+    "MAP_ADD_UNIT": 8,
+    "MAP_REMOVE_UNIT": 8,
+    "MOVEMENT_EFFECT_ORDER_FLAGS": 16,
+    "MOVEMENT_EFFECT_TURN": 12,
+    "MOVEMENT_EFFECT_TILT": 16,
+    "MOVEMENT_EFFECT_ANGLES": 20,
+    "MOVEMENT_EFFECT_MOVE": 20,
+    "MOVEMENT_EFFECT_MOVED": 12,
+    "MOVEMENT_EFFECT_CHANGE_CELL": 32,
+    "MOVEMENT_EFFECT_MOVE_RATE": 12,
+    "MOVEMENT_EFFECT_SET_POSITION": 24,
+    "MOVEMENT_EFFECT_SET_STATE_BITS": 16,
+    "MOVEMENT_EFFECT_SFX_OCCUPY": 8,
+    "MOVEMENT_EFFECT_START_SCRIPT": 12
   }
 }

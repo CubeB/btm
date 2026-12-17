@@ -85,5 +85,5 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"32": 48, "68": 12}
+  "publishes": {"FEATURES_PLACE": 48, "WIND_METEORS_LIMITS": 12}
 }

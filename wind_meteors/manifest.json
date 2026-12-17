@@ -46,5 +46,5 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"80": 36}
+  "publishes": {"WIND_METEORS_EFFECT_SPAWN": 36}
 }

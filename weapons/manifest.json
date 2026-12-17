@@ -96,19 +96,19 @@
     }
   },
   "publishes": {
-    "34": 16,
-    "98": 12,
-    "272": 16,
-    "273": 16,
-    "274": 8,
-    "275": 16,
-    "276": 16,
-    "277": 12,
-    "278": 44,
-    "279": 16,
-    "280": 8,
-    "281": 12,
-    "282": 8,
-    "283": 8
+    "FEATURES_DAMAGE": 16,
+    "TARGETING_CLEAR": 12,
+    "WEAPONS_EFFECT_ATTACKED": 16,
+    "WEAPONS_EFFECT_HIT": 16,
+    "WEAPONS_EFFECT_MARK_DAMAGED": 8,
+    "WEAPONS_EFFECT_DAMAGE_RECORD": 16,
+    "WEAPONS_EFFECT_HEALTH": 16,
+    "WEAPONS_EFFECT_PARALYZE": 12,
+    "WEAPONS_EFFECT_START_SCRIPT": 44,
+    "WEAPONS_EFFECT_DETACH_PIECE": 16,
+    "WEAPONS_EFFECT_SHOT_FIRED": 8,
+    "WEAPONS_EFFECT_BUSY": 12,
+    "WEAPONS_EFFECT_COMMAND_SHOT_FIRED": 8,
+    "WEAPONS_EFFECT_OUT_OF_REACH": 8
   }
 }

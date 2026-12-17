@@ -96,5 +96,13 @@
       "Emit": [["linear", "int"], "void"]
     }
   },
-  "publishes": {"0": 12, "4": 24, "128": 8, "133": 8, "208": 12, "209": 12, "210": 48}
+  "publishes": {
+    "ECONOMY_RESET": 12,
+    "ECONOMY_INCOME": 24,
+    "LOS_RADAR_UPDATE_UNIT": 8,
+    "LOS_RADAR_RECALCULATE": 8,
+    "PLAYERS_EFFECT_KILL_UNIT": 12,
+    "PLAYERS_EFFECT_SEND_UNIT": 12,
+    "PLAYERS_EFFECT_CAPTURE_UNIT": 48
+  }
 }
