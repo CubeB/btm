@@ -1814,6 +1814,7 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
   over the map's edge when the view is not whole tiles or is larger than the map.
 - A view larger than the map does not scroll, and is black past the map.
 - The side panel's picture repeats on a screen higher than 480.
+- The owner's logo in the unit panel (4.5) moves down by yOffset like the panel's other items; the spec gives its area only for yOffset 0.
 
 ## The build site in a live run
 
