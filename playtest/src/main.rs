@@ -139,7 +139,8 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    // Windows has no HOME of its own: the profile directory stands for it there.
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let mut a = Args {
         game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
         size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),

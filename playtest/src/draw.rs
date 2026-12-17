@@ -67,7 +67,31 @@ impl Drawer {
         self.r.targets["screen"].pix.clone()
     }
 
+    /// A backing picture that the module makes a target for and sends no pixels of (`bitmaps\Skirmsetup4x.PCX`,
+    /// `bitmaps\DSELECTMAP2.PCX`: specs/presentation-frontend.md, C-Q1): the host fills the target from the game's file,
+    /// with the file's colour numbers as they are (its palette is not used).
+    fn backing(&mut self, target: &str) {
+        let low = target.to_ascii_lowercase();
+        if !low.starts_with("bitmaps\\") || !low.ends_with(".pcx") || self.r.targets.contains_key(target) {
+            return;
+        }
+        let file = target.replace("%20", " ").replace("%25", "%").replace('\\', "/");
+        let t = match self.r.vfs.read(&file).and_then(|d| files::pcx::Pcx::parse(&d).ok()) {
+            Some(p) if p.pixels.len() == p.width as usize * p.height as usize => {
+                Target { w: p.width as i32, h: p.height as i32, pix: p.pixels, ext: None }
+            }
+            // Asked for once: a picture that cannot be read stays blank.
+            _ => Target::new(640, 480),
+        };
+        self.r.targets.insert(target.to_string(), t);
+    }
+
     fn line(&mut self, l: &str, tick: i32, rest: &[Option<String>]) {
+        if l.starts_with("blit ") {
+            if let Some(source) = l.split(' ').nth(6) {
+                self.backing(source);
+            }
+        }
         let mut tk: Vec<&str> = l.split(' ').collect();
         if tk[0] == "terrain" && tk.len() > 6 && !self.map.is_empty() {
             tk[6] = &self.map;

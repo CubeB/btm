@@ -19,6 +19,7 @@ use crate::display::Snapshot;
 use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
+use crate::platform::{self, HiddenPointer};
 use crate::state::{lock, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
@@ -27,6 +28,8 @@ pub struct Win {
     pub gpu: Gpu,
     pub window: Arc<Window>,
     cursor_visible: bool,
+    /// What the platform hides the pointer with.
+    hidden_pointer: HiddenPointer,
     /// The serial of the display state that the textures hold.
     shown_serial: u64,
     /// Where the cursor's origin is in the cursor layer.
@@ -68,10 +71,8 @@ thread_local! {
 
 /// The event loop, which the thread that opens the window pumps: any thread, not only the main one (section 4.3, "Threads").
 fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
-    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
     let mut b = EventLoop::builder();
-    EventLoopBuilderExtX11::with_any_thread(&mut b, true);
-    EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
+    platform::any_thread(&mut b);
     b.build()
 }
 
@@ -169,8 +170,8 @@ pub fn open(title: &str) -> bool {
         return false;
     }
     *lock(&AGAIN) = None;
-    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        die("no display server: neither DISPLAY nor WAYLAND_DISPLAY is set");
+    if let Some(why) = platform::no_display_server() {
+        die(why);
     }
     let created = LOOP.with(|l| {
         let mut l = l.borrow_mut();
@@ -187,19 +188,22 @@ pub fn open(title: &str) -> bool {
             .with_min_inner_size(PhysicalSize::new(640, 480))
             .with_resizable(true);
         #[allow(deprecated)]
-        el.create_window(attrs)
+        el.create_window(attrs).map(|w| (w, platform::hidden_pointer(el)))
     });
-    let window = match created {
-        Ok(w) => Arc::new(w),
+    let (window, hidden_pointer) = match created {
+        Ok((w, h)) => (Arc::new(w), h),
         Err(e) => die(&format!("the window could not be opened: {e}")),
     };
-    // The largest whole multiple of 640 by 480 that fits the monitor, and at least that size.
+    // The largest whole multiple of 640 by 480 that fits the monitor beside the window's frame, and at least that size.
     if let Some(m) = window
         .current_monitor()
         .or_else(|| window.primary_monitor())
     {
-        let f = keys::factor((640, 480), (m.size().width, m.size().height));
+        let (fw, fh) = platform::frame_size(&window);
+        let room = (m.size().width.saturating_sub(fw), m.size().height.saturating_sub(fh));
+        let f = keys::factor((640, 480), room);
         let _ = window.request_inner_size(PhysicalSize::new(640 * f, 480 * f));
+        platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
@@ -212,6 +216,7 @@ pub fn open(title: &str) -> bool {
         gpu,
         window,
         cursor_visible: true,
+        hidden_pointer,
         shown_serial: u64::MAX,
         shown_origin: (0, 0),
         grab_refused_logged: false,
@@ -310,7 +315,7 @@ fn retry_surface() {
 /// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
 fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     if w.cursor_visible != snap.windowed {
-        w.window.set_cursor_visible(snap.windowed);
+        platform::show_pointer(&w.window, &w.hidden_pointer, snap.windowed);
         w.cursor_visible = snap.windowed;
     }
     if let Some(f) = snap.frame {
@@ -603,7 +608,7 @@ pub mod hooks {
         let g = win();
         let w = g.as_ref()?;
         match w.window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(h) => Some(h.window),
+            RawWindowHandle::Xlib(h) => Some(h.window as u64),
             RawWindowHandle::Xcb(h) => Some(h.window.get() as u64),
             _ => None,
         }
