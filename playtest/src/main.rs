@@ -14,8 +14,10 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
+  --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
+  --fullscreen     start in full screen; Alt+Enter switches
   --keep-running   do not stop the game while the window has no focus
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
@@ -53,6 +55,7 @@ struct Front {
     tx: SyncSender<live::Packet>,
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
+    size: (u32, u32),
 }
 
 impl live::Front for Front {
@@ -76,10 +79,38 @@ impl live::Front for Front {
     fn realtime(&self) -> bool {
         self.realtime
     }
+    fn display_size(&self) -> (i32, i32) {
+        (self.size.0 as i32, self.size.1 as i32)
+    }
+}
+
+const MIN_SIZE: (u32, u32) = (640, 480);
+const MAX_SIZE: (u32, u32) = (3840, 2160);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Size {
+    Native,
+    Pixels(u32, u32),
+}
+
+fn parse_size(s: &str) -> Result<Size, String> {
+    if s == "native" {
+        return Ok(Size::Native);
+    }
+    let (w, h) = s
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .ok_or("--size needs WxH or native")?;
+    if !(MIN_SIZE.0..=MAX_SIZE.0).contains(&w) || !(MIN_SIZE.1..=MAX_SIZE.1).contains(&h) {
+        return Err(format!("--size {s} is outside 640x480 to 3840x2160"));
+    }
+    Ok(Size::Pixels(w, h))
 }
 
 struct Args {
     game: String,
+    size: Size,
+    fullscreen: bool,
     keep_running: bool,
     headless: bool,
     realtime: bool,
@@ -92,6 +123,8 @@ fn args() -> Result<Args, String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut a = Args {
         game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
+        size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),
+        fullscreen: false,
         keep_running: false,
         headless: false,
         realtime: false,
@@ -104,6 +137,8 @@ fn args() -> Result<Args, String> {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
         match k.as_str() {
             "--game" => a.game = v()?,
+            "--size" => a.size = parse_size(&v()?)?,
+            "--fullscreen" => a.fullscreen = true,
             "--keep-running" => a.keep_running = true,
             "--headless" => a.headless = true,
             "--realtime" => a.realtime = true,
@@ -131,10 +166,10 @@ fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
         .collect()
 }
 
-fn shot(dir: &str, frame: u32, pix: &[u8], pal: &[u8]) -> Result<(), String> {
+fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), 640, 480);
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
     let rgb: Vec<u8> = pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect();
@@ -157,7 +192,7 @@ fn headless(a: &Args, rx: Receiver<live::Packet>, script: &[(u32, String)]) -> R
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, &pix, &d.palette)?;
+            shot(&a.shots, n, d.size(), &pix, &d.palette)?;
         }
         if n >= a.frames {
             break;
@@ -167,13 +202,21 @@ fn headless(a: &Args, rx: Receiver<live::Packet>, script: &[(u32, String)]) -> R
     Ok(())
 }
 
-/// The window's events into the game's queues. False: the player closed the window.
-fn take_events(link: &Link, keep_running: bool) -> bool {
+const VK_RETURN: u32 = 13;
+
+/// The window's events into the game's queues. False: the player closed the window. `switching`: the Enter of an Alt+Enter is down.
+fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
     let mut e = hi::HostEvent::default();
     while unsafe { host_event_next(&mut e) } == 1 {
         let mut q = link.queues.lock().unwrap();
         match e.kind {
             hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
+            hi::EVENT_SYS_KEY_DOWN if e.a == VK_RETURN => {
+                if !std::mem::replace(switching, true) {
+                    host_window::winsys::toggle_fullscreen();
+                }
+            }
+            hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP if e.a == VK_RETURN && *switching => *switching = false,
             hi::EVENT_KEY_DOWN | hi::EVENT_SYS_KEY_DOWN => q.push(1, e.a as i32, 0),
             hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP => q.push(2, e.a as i32, 0),
             hi::EVENT_CHAR => q.push(3, e.a as i32, 0),
@@ -189,18 +232,34 @@ fn take_events(link: &Link, keep_running: bool) -> bool {
     true
 }
 
+/// Opens the window and gives the size the matches are shown at.
+fn open_window(a: &Args) -> Result<(u32, u32), String> {
+    unsafe {
+        host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
+        host_display_mode_set(640, 480, 0, std::ptr::null());
+    }
+    if a.fullscreen {
+        host_window::winsys::set_fullscreen(true);
+    }
+    match a.size {
+        Size::Pixels(w, h) => Ok((w, h)),
+        Size::Native => {
+            let (w, h) = host_window::winsys::monitor_size().ok_or("--size native: no monitor")?;
+            Ok((w.clamp(MIN_SIZE.0, MAX_SIZE.0), h.clamp(MIN_SIZE.1, MAX_SIZE.1)))
+        }
+    }
+}
+
 fn windowed(a: &Args, rx: Receiver<live::Packet>, link: &Link) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
-    unsafe {
-        host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
-        host_display_mode_set(640, 480, 0, std::ptr::null());
-    }
+    let mut size = MIN_SIZE;
+    let mut switching = false;
     let mut counts = host_window::cursor::FrameCounts::default();
     loop {
-        if host_pump_events(0) == 0 || !take_events(link, a.keep_running) {
+        if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching) {
             return Ok(());
         }
         let mut p = match rx.recv_timeout(Duration::from_millis(3)) {
@@ -212,6 +271,10 @@ fn windowed(a: &Args, rx: Receiver<live::Packet>, link: &Link) -> Result<(), Str
             host_window::requests::set_map(m);
         }
         let pix = d.draw(&mut p);
+        if d.size() != size {
+            size = d.size();
+            host_window::winsys::resize_frame(size.0, size.1);
+        }
         let c: Vec<&str> = p.cursor.split(' ').collect();
         let cursor = match c[..] {
             ["cursor", pic, x, y] if pic != "-" => {
@@ -230,9 +293,14 @@ fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
+    let size = match a.size {
+        _ if !a.headless => open_window(&a)?,
+        Size::Pixels(w, h) => (w, h),
+        Size::Native => return Err("--size native needs a window".into()),
+    };
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(2);
-    let mut front = Front { link: link.clone(), tx, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime };
+    let mut front = Front { link: link.clone(), tx, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
@@ -240,6 +308,20 @@ fn run() -> Result<(), String> {
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
     shown.and(played)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(parse_size("1920x1080"), Ok(Size::Pixels(1920, 1080)));
+        assert_eq!(parse_size("native"), Ok(Size::Native));
+        for bad in ["", "1920", "x", "1920x", "639x480", "640x479", "3841x2160", "-800x600"] {
+            assert!(parse_size(bad).is_err(), "{bad}");
+        }
+    }
 }
 
 fn main() {

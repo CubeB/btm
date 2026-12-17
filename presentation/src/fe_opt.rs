@@ -151,8 +151,11 @@ unsafe fn cp(dst: *mut u8, src: &[u8], n: usize) {
 pub unsafe fn load() {
     zero(BASE, core::mem::size_of::<S>());
     let t = s();
-    t.disp_w = 640;
-    t.disp_h = 480;
+    let gg = g();
+    (t.disp_w, t.disp_h) = (gg.width, gg.height);
+    if gg.at_menus != 0 {
+        (gg.width, gg.height) = (crate::screen::MENU_W, crate::screen::MENU_H);
+    }
     // the game speed option: 10 at the start of a menus session (4.D.2)
     a::st().speed_held = 10;
 }
@@ -1012,11 +1015,17 @@ unsafe fn size_text(w: i32, h: i32) -> &'static [u8] {
 
 /// The visual page's screen size slider and label (4.D.5): the list is the windowed host's three sizes, `VIDSLDR`'s top is the count minus
 /// 1; when the display size option is a listed size the knob is set from its index (single(single(i / top) (R - 1))) and `VIDVAL` reads
-/// `<w> X <h>`, otherwise the knob stays 0 and the label keeps the file's text.
+/// `<w> X <h>`, otherwise the knob stays 0.
 #[inline(never)]
 unsafe fn screen_size_controls(l: &Layer) {
     let t = s();
     let top = SIZES.len() as i32 - 1;
+    if !SIZES.contains(&(t.disp_w, t.disp_h)) {
+        // a size the host gave at `Load`
+        if let Some(v) = gui::find_exact(l, text!("VIDVAL")) {
+            gui::set_text(l, v, size_text(t.disp_w, t.disp_h), false);
+        }
+    }
     if let Some(i) = gui::find_exact(l, text!("VIDSLDR")) {
         let g = gad(l, i);
         g.top = top;

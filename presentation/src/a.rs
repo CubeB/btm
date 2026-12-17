@@ -42,9 +42,9 @@ pub struct A {
     pub vis_prev_n: u32,
     pub vis_prev: [u16; 5008],
     pub vis: [u16; 5008],
-    // the unit rows: 58 rows of at most 44 units (row address of each unit)
-    pub row_n: [u16; 64],
-    pub rows: [u32; 58 * 44 + 64],
+    // the unit rows: `unit_rows()` rows of `row_slots()` units (row address of each unit)
+    pub row_n: [u16; MAX_ROWS],
+    pub rows: [u32; MAX_ROWS * MAX_SLOTS + 64],
     // the places the order markers saw their targets last (per order row of the view), allocated at the match start
     pub seen: u32,
     // the map overlay's state (4.A.4): the metal of each cell (mode 3), made when the first view comes, and a bit for each cell at
@@ -61,6 +61,27 @@ pub struct A {
     pub speed_line: i32,
     // the watch flag (frontend spec 4.D.4, "Watch mode on the speed page"): the controller is in watch mode
     pub watch: u8,
+}
+
+const MAX_ROWS: usize = ((crate::screen::MAX_H - 64) / 16 + 32) as usize;
+const MAX_SLOTS: usize = ((crate::screen::MAX_W - 128) / 16 + 12) as usize;
+
+/// The view's height in cells plus 32, and its width in cells plus 12 (4.A.2.1): 58 and 44 at 640 by 480.
+pub fn unit_rows() -> i32 {
+    crate::screen::vh() / 16 + 32
+}
+pub fn row_slots() -> i32 {
+    crate::screen::vw() / 16 + 12
+}
+
+/// The unit in slot `k` of row `r`; a row's slots past its own run on into the next row's.
+unsafe fn row_unit(r: usize, k: usize) -> Option<usize> {
+    let i = r * row_slots() as usize + k;
+    if i < unit_rows() as usize * row_slots() as usize + 64 {
+        Some(st().rows[i] as usize)
+    } else {
+        None
+    }
 }
 
 #[inline(always)]
@@ -549,7 +570,8 @@ pub unsafe fn make_visible() {
     let s = st();
     let v = view();
     s.vis_n = 0;
-    s.row_n = [0; 64];
+    s.row_n = [0; MAX_ROWS];
+    let (rows, slots) = (unit_rows() as usize, row_slots() as usize);
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     let n = r32(v + V_UNIT_COUNT) as usize;
@@ -590,7 +612,7 @@ pub unsafe fn make_visible() {
         let right = x2 + 128;
         let top = z1 + 32 - (y2 >> 1);
         let bottom = z2 + 32 - (y1 >> 1);
-        if !(left <= 639 && right >= 128 && top <= 447 && bottom >= 32) {
+        if !(left < crate::screen::w() && right >= 128 && top < crate::screen::h() - 32 && bottom >= 32) {
             continue;
         }
         if (s.vis_n as usize) < s.vis.len() {
@@ -598,12 +620,12 @@ pub unsafe fn make_visible() {
             s.vis_n += 1;
         }
         let row = (uz - sy) / 16 + 16;
-        if row >= 0 && row < 58 {
+        if row >= 0 && row < rows as i32 {
             let r = row as usize;
-            // 4.A.2.1: slot `row * 44 + n` of one array of 58 * 44 slots, whatever `n` (past 44 it is the next row's slot)
+            // 4.A.2.1: slot `row * slots + n` of one array, whatever `n` (past `slots` it is the next row's slot)
             let n = s.row_n[r] as usize;
-            if r * 44 + n < s.rows.len() {
-                s.rows[r * 44 + n] = u as u32;
+            if r * slots + n < rows * slots + 64 {
+                s.rows[r * slots + n] = u as u32;
             }
             s.row_n[r] += 1;
         }
@@ -750,15 +772,16 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
+    let (sw, sh) = (crate::screen::w(), crate::screen::h());
     display::Target(cs(b"screen"));
-    display::Clip(128, 32, 640, 448);
+    display::Clip(128, 32, sw, sh - 32);
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     // 1. the terrain
     // A session that starts at the menus has the map of the match its frontend part starts (`StartMatch`, #1289); this part has
     // no name for it and draws no terrain (4.A.3 draws the map the session plays, and the host refuses any other).
     if gg.map[0] != 0 {
-        display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, 640, 448);
+        display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, sw, sh - 32);
     }
     // 2, 3. the map debug overlay
     note_anchors();
@@ -766,10 +789,10 @@ pub unsafe fn draw_frame() {
         crate::a_dbg::draw_overlay();
     }
     // 4. the panels (other parts: the minimap's items), then the clip of the battle view again
-    display::Clip(0, 0, 640, 480);
+    display::Clip(0, 0, sw, sh);
     crate::panels::draw_bars();
     crate::radar::panel_items();
-    display::Clip(128, 32, 640, 448);
+    display::Clip(128, 32, sw, sh - 32);
     make_visible();
     // 6. particle layers 0, 1, 2
     d::draw_layer(0);
@@ -785,12 +808,9 @@ pub unsafe fn draw_frame() {
     let mut i = 0;
     while i < h {
         let r = (i + skip) as usize;
-        if r < 58 {
+        if r < unit_rows() as usize {
             for k in 0..s.row_n[r] as usize {
-                if r * 44 + k >= s.rows.len() {
-                    break;
-                }
-                let u = s.rows[r * 44 + k] as usize;
+                let Some(u) = row_unit(r, k) else { break };
                 if r8(u + U_GROUND) != 0 {
                     unit_items(u);
                 }
@@ -807,12 +827,9 @@ pub unsafe fn draw_frame() {
     d::draw_explosions();
     d::draw_layer(7);
     // 12. the other units
-    for r in 0..58usize {
+    for r in 0..unit_rows() as usize {
         for k in 0..s.row_n[r] as usize {
-            if r * 44 + k >= s.rows.len() {
-                break;
-            }
-            let u = s.rows[r * 44 + k] as usize;
+            let Some(u) = row_unit(r, k) else { break };
             if r8(u + U_GROUND) == 0 {
                 unit_items(u);
             }
@@ -831,12 +848,13 @@ pub unsafe fn draw_frame() {
     d::draw_layer(9);
     // 17. the fog
     b::stage_fog();
+    off_map(sw, sh);
     // 18. the drag box
     drag_box();
     // 19. the score panel (the whole screen as the clip)
-    display::Clip(0, 0, 640, 480);
+    display::Clip(0, 0, sw, sh);
     crate::panels::draw_score_panel();
-    display::Clip(128, 32, 640, 448);
+    display::Clip(128, 32, sw, sh - 32);
     // 20. the status panel
     a_msg::draw_status_panel();
     // 22. the message log
@@ -849,9 +867,21 @@ pub unsafe fn draw_frame() {
     a_msg::draw_banners();
     a_msg::draw_clock();
     // 25. the layers' copies to the screen, then the options light bar
-    display::Clip(0, 0, 640, 480);
+    display::Clip(0, 0, sw, sh);
     crate::gui::blit_layers();
     crate::dlg::light_bar();
+}
+
+/// A view larger than the map shows black where the map ends.
+#[inline(never)]
+unsafe fn off_map(sw: i32, sh: i32) {
+    let (mw, mh) = e::map_size();
+    if mw < crate::screen::vw() {
+        display::Fill(128 + mw, 32, sw, sh - 32, 0);
+    }
+    if mh < crate::screen::vh() {
+        display::Fill(128, 32 + mh, sw, sh - 32, 0);
+    }
 }
 
 /// The speed page is in watch mode (frontend spec 4.D.4, "Watch mode on the speed page"): the watch flag is 1 and the latest view's

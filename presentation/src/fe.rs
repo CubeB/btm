@@ -878,8 +878,11 @@ unsafe fn light_bars() {
             let mut p = Sb::new();
             p.s(b"anims/").lower(ig).s(b".gaf");
             if let Some(gf) = Gaf::open(p.bytes()) {
-                let bars: [(&[u8], i32, i32); 3] = [(b"PANELTOP", 129, 0), (b"PANELBOT", 129, 480 - 32), (b"PANELSIDE", 0, 0)];
-                for (nm, x, y) in bars {
+                let h = crate::screen::h();
+                let bars: [(&[u8], i32, i32); 2] = [(b"PANELTOP", 129, 0), (b"PANELBOT", 129, h - 32)];
+                // a screen higher than the side panel's picture repeats it
+                let sides = (0..h).step_by(480).map(|y| (&b"PANELSIDE"[..], 0, y));
+                for (nm, x, y) in bars.into_iter().chain(sides) {
                     if let Some(en) = gf.entry(nm) {
                         if let Some(fr) = en.frame(&gf, 0) {
                             let mut sn = Sb::new();

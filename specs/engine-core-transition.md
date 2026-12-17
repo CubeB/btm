@@ -240,5 +240,5 @@ order (`docs/core-gate.md`, "Known limits"). The scenario mode, and the module g
 
 ## 8. Kit version
 
-Kit `interfaces-v220` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.

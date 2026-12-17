@@ -341,6 +341,8 @@ fn fake_seed() -> Option<u64> {
 }
 
 pub struct Renderer {
+    /// The size of the screen, and of a target that an item names first.
+    pub frame: (i32, i32),
     pub tab: Rc<Tables>,
     pub cur_map: Option<String>,
     pub vfs: Vfs,
@@ -405,6 +407,21 @@ pub fn pnum(s: &str) -> i32 {
 }
 
 impl Renderer {
+    /// The screen takes another size and is blank; a target made before holds at least a frame of that size.
+    pub fn resize_screen(&mut self, w: i32, h: i32) {
+        self.frame = (w, h);
+        for t in self.targets.values_mut().filter(|t| t.w < w || t.h < h) {
+            let mut n = Target::new(t.w.max(w), t.h.max(h));
+            for y in 0..t.h {
+                let (from, to) = ((y * t.w) as usize, (y * n.w) as usize);
+                n.pix[to..to + t.w as usize].copy_from_slice(&t.pix[from..from + t.w as usize]);
+            }
+            n.ext = t.ext;
+            *t = n;
+        }
+        self.targets.insert("screen".to_string(), Target::new(w, h));
+    }
+
     pub fn new(vfs: Vfs, tab: Tables) -> Renderer {
         let mut targets = HashMap::new();
         targets.insert("screen".to_string(), Target::new(640, 480));
@@ -413,6 +430,7 @@ impl Renderer {
             cur_map: None,
             vfs,
             targets,
+            frame: (640, 480),
             pics: HashMap::new(),
             gafs: HashMap::new(),
             gaf_pics: HashMap::new(),
@@ -441,7 +459,7 @@ impl Renderer {
 
     /// Run `f` on the target `tname`, taken out of the map; it is put back also when `f` panics.
     pub fn with_target<F: FnOnce(&mut Renderer, &mut Target)>(&mut self, tname: &str, f: F) {
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(self.frame.0, self.frame.1));
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut t)));
         self.targets.insert(tname.to_string(), t);
         if let Err(e) = res {
@@ -458,7 +476,7 @@ impl Renderer {
         if self.fake.is_none() {
             return;
         }
-        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(640, 480));
+        let mut t = self.targets.remove(tname).unwrap_or_else(|| Target::new(self.frame.0, self.frame.1));
         for y in y0.max(0)..y1.min(t.h) {
             for x in x0.max(0)..x1.min(t.w) {
                 let v = self.rnd();
@@ -538,7 +556,8 @@ impl Renderer {
     }
 
     pub fn target_mut(&mut self, name: &str) -> &mut Target {
-        self.targets.entry(name.to_string()).or_insert_with(|| Target::new(640, 480))
+        let (w, h) = self.frame;
+        self.targets.entry(name.to_string()).or_insert_with(|| Target::new(w, h))
     }
 
     pub fn font(&mut self, name: &str) -> Option<Rc<Font>> {

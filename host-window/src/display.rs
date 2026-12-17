@@ -2,6 +2,7 @@
 //!
 //! None of this needs a window: the slots work whether or not one is open, and the window code shows what `shown` holds.
 
+/// The frame's size after `mode_set`.
 pub const W: usize = 640;
 pub const H: usize = 480;
 
@@ -25,6 +26,7 @@ pub enum Kind {
 
 pub struct Display {
     kind: Option<Kind>,
+    size: (usize, usize),
     back: Vec<u8>,
     front: Vec<u8>,
     pal: [u8; 1024],
@@ -44,6 +46,7 @@ impl Default for Display {
     fn default() -> Self {
         Display {
             kind: None,
+            size: (W, H),
             back: Vec::new(),
             front: Vec::new(),
             pal: [0; 1024],
@@ -67,6 +70,7 @@ pub struct Snapshot {
 }
 
 pub struct Frame {
+    pub size: (u32, u32),
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
     pub cursor: Vec<(i32, i32, u8)>,
@@ -81,6 +85,7 @@ impl Display {
     pub fn snapshot(&self, have: u64) -> Snapshot {
         let windowed = self.kind == Some(Kind::Windowed);
         let frame = (have != self.serial).then(|| Frame {
+            size: (self.size.0 as u32, self.size.1 as u32),
             pixels: self.shown.clone(),
             palette: self.shown_pal,
             cursor: if windowed {
@@ -116,21 +121,35 @@ impl Display {
         } else {
             Kind::Plain
         });
-        self.serial += 1;
-        self.shown.fill(0);
+        self.resize(W, H);
         self.shown_pal = [0; 1024];
-        self.cursor.clear();
-        self.back = vec![0; W * H];
-        self.front = if self.kind == Some(Kind::Plain) {
-            vec![0; W * H]
-        } else {
-            Vec::new()
-        };
         if let Some(p) = palette {
             self.pal.copy_from_slice(&p[..1024]);
             self.palette_dirty = true;
         }
         DISPLAY_OK
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// The frames take another size and are blank; the palette stays.
+    pub fn resize(&mut self, w: usize, h: usize) {
+        self.size = (w, h);
+        self.serial += 1;
+        self.cursor.clear();
+        self.shown = vec![0; w * h];
+        self.back = vec![0; if self.kind.is_some() { w * h } else { 0 }];
+        self.front = vec![
+            0;
+            if self.kind == Some(Kind::Plain) {
+                w * h
+            } else {
+                0
+            }
+        ];
+        self.front_touched = false;
     }
 
     /// `host_display_close`.
@@ -318,6 +337,7 @@ impl Display {
     /// `host_frame_text`: the string in the host's own 8 by 8 font, in the nearest palette entry to `rgb`.
     pub fn text(&mut self, which: i32, x: i32, y: i32, text: &[u8], rgb: u32) -> i32 {
         let c = self.nearest(rgb);
+        let (w, h) = self.size;
         let frame = match (self.kind, which) {
             (Some(_), FRAME_BACK) => &mut self.back,
             (Some(Kind::Plain), FRAME_FRONT) => {
@@ -332,8 +352,8 @@ impl Display {
                 for col in 0..8 {
                     if bits >> col & 1 == 1 {
                         let (px, py) = (x + n as i32 * 8 + col, y + row as i32);
-                        if px >= 0 && py >= 0 && (px as usize) < W && (py as usize) < H {
-                            frame[py as usize * W + px as usize] = c;
+                        if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
+                            frame[py as usize * w + px as usize] = c;
                         }
                     }
                 }
@@ -364,6 +384,25 @@ mod tests {
         assert_eq!(d.pal[255 * 4 + 3], 9);
         assert_eq!(d.palette_set(-4, 6, &[5u8; 24]), 1);
         assert_eq!((d.pal[0], d.pal[4], d.pal[8]), (5, 5, 0));
+    }
+
+    #[test]
+    fn a_resized_frame_is_blank_and_a_mode_set_takes_the_size_back() {
+        let mut d = Display::default();
+        d.mode_set(640, 480, 0, None);
+        d.fill(FRAME_BACK, 7);
+        d.present(false).unwrap();
+        d.resize(1024, 768);
+        assert_eq!(d.snapshot(0).frame.unwrap().size, (1024, 768));
+        assert!(d.read().unwrap().0.iter().all(|&p| p == 0));
+        d.fill(FRAME_BACK, 9);
+        d.present(true).unwrap();
+        assert_eq!(d.read().unwrap().0, vec![9; 1024 * 768]);
+        d.mode_set(640, 480, 0, None);
+        assert_eq!(
+            (d.size(), d.read().unwrap().0.len()),
+            ((640, 480), 640 * 480)
+        );
     }
 
     #[test]

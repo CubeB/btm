@@ -4,14 +4,10 @@
 use crate::gui_in::{MouseEv, HB_CTRL, HB_SHIFT};
 use crate::mem::*;
 use crate::ordercur::{self, own_selectable, row};
+use crate::screen::in_view;
 use crate::ui::*;
 use crate::view::*;
 use crate::{e, radar, send, side};
-
-
-fn in_view(x: i32, y: i32) -> bool {
-    (128..=639).contains(&x) && (32..=447).contains(&y)
-}
 
 /// The mouse is on the minimap: in its rectangle and no box is dragged (4.6).
 #[inline(never)]
