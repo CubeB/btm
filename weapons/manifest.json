@@ -86,6 +86,7 @@
       "SimAllocTagged": [["linear", "int"], "linear"],
       "SimFree": [["linear"], "void"],
       "LoadAlloc": [["int"], "linear"],
+      "BuildDataPath": [["linear", "linear", "linear", "linear"], "linear"],
       "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
       "GetGafFrame": [["linear", "int"], "linear"],
       "InitGafSequence": [["linear", "linear", "int"], "void"],
