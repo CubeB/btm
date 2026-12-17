@@ -604,6 +604,11 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         s.apply_requests(c, &out)?;
         host(c).present.get_or_insert_with(Default::default).set_end(n);
         if out.ret != 0 {
+            // the module is done (the player confirmed leaving): the match is removed at once, at the last tick played (4.5)
+            if n > 0 {
+                host(c).collect = true;
+                removal::remove_match(c, digest)?;
+            }
             return Ok(String::new());
         }
         let maxl = sc.inputs.iter().filter(|l| l.tick == n).filter_map(|l| l.frame).max().unwrap_or(0);
