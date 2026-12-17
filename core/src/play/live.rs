@@ -177,7 +177,7 @@ impl<F: Front> Live<'_, F> {
         s.frame_time = if self.front.realtime() { (now - self.clock.last_frame).min(30) as i32 } else { 1 };
         self.clock.last_frame = now;
         let inputs = self.front.input(s.frame + 1);
-        s.pending_inputs.extend(inputs);
+        s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
         {
             let st = host(c).present.get_or_insert_with(Default::default);
             st.display.clear();

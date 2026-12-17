@@ -33,15 +33,15 @@ pub fn parse_input(text: &str) -> Option<FInput> {
     Some(match w.first()?.to_ascii_lowercase().as_str() {
         "key" => {
             let k = if w.get(1)?.eq_ignore_ascii_case("down") { 1 } else { 2 };
-            FInput { kind: k, a: vk(w.get(2)?)?, b: 0, tick: 0 }
+            FInput { kind: k, a: vk(w.get(2)?)?, b: 0 }
         }
         "char" => {
             let s = *w.get(1)?;
             let a = if s.len() == 1 { s.as_bytes()[0] as i32 } else { num(s)? };
-            FInput { kind: 3, a, b: 0, tick: 0 }
+            FInput { kind: 3, a, b: 0 }
         }
         "mouse" => match w.get(1)?.to_ascii_lowercase().as_str() {
-            "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)?, tick: 0 },
+            "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)? },
             b @ ("left" | "right") => {
                 let down = w.get(2)?.eq_ignore_ascii_case("down");
                 let kind = match (b, down) {
@@ -50,7 +50,7 @@ pub fn parse_input(text: &str) -> Option<FInput> {
                     (_, true) => 7,
                     _ => 8,
                 };
-                FInput { kind, a: num(w.get(3)?)?, b: num(w.get(4)?)?, tick: 0 }
+                FInput { kind, a: num(w.get(3)?)?, b: num(w.get(4)?)? }
             }
             _ => return None,
         },
@@ -68,7 +68,7 @@ struct Sess<'a> {
     view: ViewCtl,
     frame: u32,
     paused: bool,
-    pending_inputs: Vec<FInput>,
+    pending_inputs: Vec<(FInput, i32)>,
     /// frames drawn since the tick counter last changed
     since_tick: u32,
     last_tick_seen: u32,
@@ -95,7 +95,7 @@ struct Snap {
     since_tick: u32,
     last_tick_seen: u32,
     paused: bool,
-    pending_inputs: Vec<FInput>,
+    pending_inputs: Vec<(FInput, i32)>,
     host_events: Vec<FInput>,
     selected: Vec<i32>,
     followed: Option<i32>,
@@ -198,10 +198,13 @@ impl Sess<'_> {
         }
         self.since_tick += 1;
         let parts = if with_view { self.view.fill_frame(c, tick, steps)? } else { self.view.take_parts() };
-        let mut inputs = std::mem::take(&mut self.pending_inputs);
+        let pending = std::mem::take(&mut self.pending_inputs);
+        let mut input_ticks: Vec<i32> = pending.iter().map(|p| p.1).collect();
+        let mut inputs: Vec<FInput> = pending.into_iter().map(|p| p.0).collect();
         inputs.append(&mut self.host_events);
+        input_ticks.resize(inputs.len(), 0);
         self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
-        let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, parts })?;
+        let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, input_ticks, parts })?;
         if with_view {
             for &slot in &out.drawn_units {
                 self.view.note_model_drawn(c, slot);
@@ -212,9 +215,8 @@ impl Sess<'_> {
         let f = self.since_tick;
         let last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
         for l in self.sc.inputs.iter().filter(|l| l.frame == Some(f) && l.tick == tick) {
-            if let Some(mut ev) = parse_input(&l.text) {
-                ev.tick = l.tick as i32;
-                self.pending_inputs.push(ev);
+            if let Some(ev) = parse_input(&l.text) {
+                self.pending_inputs.push((ev, l.tick as i32));
             }
         }
         Ok(out)
@@ -272,10 +274,10 @@ impl Sess<'_> {
                     cmds::console_line(c, t)?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
-                        self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0, tick: 0 });
+                        self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
                     }
                     if let Some(a) = iface_arg(t) {
-                        self.host_events.push(FInput { kind: 9, a, b: 0, tick: 0 });
+                        self.host_events.push(FInput { kind: 9, a, b: 0 });
                     }
                 }
                 Request::Send { payload, .. } => {
@@ -439,14 +441,14 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         // that runs its tick; the module handles it inside `Frame`, after the tick. A stopped pass that delivers a release is tried
         // as a stopped frame first, and when the module asks to unpause in it the call is taken back, the tick is run and the frame made again.
         let mut cached: Option<present::FrameOutcome> = None;
-        let test_rollback = std::env::var_os("CORE_TEST_ROLLBACK").is_some() && !s.paused && s.pending_inputs.iter().any(|e| e.kind == 6 || e.kind == 8);
+        let test_rollback = std::env::var_os("CORE_TEST_ROLLBACK").is_some() && !s.paused && s.pending_inputs.iter().any(|e| e.0.kind == 6 || e.0.kind == 8);
         if test_rollback {
             // a trial frame that is always taken back: the run must be the same as without it
             let snap = s.snapshot(c);
             let _ = s.draw(c, n, 0, true, 0)?;
             s.restore(c, snap);
         }
-        if s.paused && s.pending_inputs.iter().any(|e| e.kind == 6 || e.kind == 8) {
+        if s.paused && s.pending_inputs.iter().any(|e| e.0.kind == 6 || e.0.kind == 8) {
             let snap = s.snapshot(c);
             let out = s.draw(c, n, 0, true, 0)?;
             if out.requests.iter().any(|r| matches!(r, Request::Pause(false))) {
@@ -669,16 +671,15 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         skip(cmds::console_line(c, t.as_bytes()).map_err(|e| e.to_string()), l.line);
         let after = host(c).g16(L::Game::uiOptionFlags);
         if (before ^ after) & 2 != 0 {
-            s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0, tick: 0 });
+            s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
         }
         if let Some(a) = iface_arg(t.as_bytes()) {
-            s.host_events.push(FInput { kind: 9, a, b: 0, tick: 0 });
+            s.host_events.push(FInput { kind: 9, a, b: 0 });
         }
     }
     for l in sc.inputs.iter().filter(|l| l.tick == n && l.frame.is_none()) {
-        if let Some(mut ev) = parse_input(&l.text) {
-            ev.tick = l.tick as i32;
-            s.pending_inputs.push(ev);
+        if let Some(ev) = parse_input(&l.text) {
+            s.pending_inputs.push((ev, l.tick as i32));
         }
     }
     if let Some(e) = host(c).fatal.clone() {
