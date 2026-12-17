@@ -214,6 +214,143 @@
       "StopStream": [[], "void"]
     }
   },
+  "calls": {
+    "wind_meteors": {
+      "major": 3,
+      "slots": {
+        "UpdateWind": [["int"], "void"],
+        "UpdateMeteors": [[], "void"],
+        "Apply": [["linear", "int"], "void"],
+        "InitMeteors": [[], "void"],
+        "LoadMeteorDefaults": [["linear"], "void"]
+      }
+    },
+    "economy": {
+      "major": 5,
+      "slots": {
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "linear", "block", "int"], "void"],
+        "Apply": [["linear", "int"], "int"],
+        "UpdateResourceSharing": [["int"], "void"]
+      }
+    },
+    "features": {
+      "major": 5,
+      "slots": {
+        "UpdateFeatures": [[], "void"],
+        "LoadFeatureFileList": [[], "void"],
+        "FreeFeatureFileList": [[], "void"],
+        "NopAfterFeatureEnum": [[], "void"],
+        "ResolveFeatureLinks": [[], "void"],
+        "GetCellFeature": [["block"], "int"],
+        "Apply": [["linear", "int"], "int"]
+      }
+    },
+    "ai": {
+      "major": 6,
+      "slots": {"Apply": [["linear", "int"], "int"], "RebuildFeatureCells": [["int"], "void"]}
+    },
+    "pathfinding": {
+      "major": 4,
+      "slots": {
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"],
+        "CellsChanged": [["int", "int", "int", "int", "int", "int"], "void"]
+      }
+    },
+    "weapons": {
+      "major": 4,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdateProjectiles": [[], "void"],
+        "UpdateExplosions": [[], "void"],
+        "AllocWeaponArray": [[], "void"],
+        "LoadWeaponTypes": [[], "void"],
+        "InitExplosions": [[], "void"]
+      }
+    },
+    "targeting": {"major": 4, "slots": {"Apply": [["linear", "int"], "int"]}},
+    "los_radar": {
+      "major": 5,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "ExpireEyeballs": [[], "void"],
+        "LoadTntMap": [[], "void"],
+        "InitRadar": [[], "void"],
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"]
+      }
+    },
+    "orders": {
+      "major": 6,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "GetOrderType": [["int", "block", "block", "linear"], "int"],
+        "MissionTypeFromName": [["linear"], "int"],
+        "RegisterAllOrderTypes": [[], "void"],
+        "ExpandGroupCommand": [["linear", "int"], "int"]
+      }
+    },
+    "units": {
+      "major": 7,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdateAllUnits": [[], "void"],
+        "AllocateUnitMemory": [[], "void"],
+        "LoadUnitTypes": [[], "void"],
+        "LoadDownloadMenus": [[], "void"],
+        "InitUnitCategories": [[], "void"],
+        "KillUnit": [["block", "int"], "void"],
+        "CreateUnit": [["int", "int", "linear", "int", "int", "int"], "block"],
+        "FindUnitTypeId": [["linear"], "int"],
+        "GetMovementLimits": [["linear", "int"], "int"]
+      }
+    },
+    "players": {
+      "major": 5,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "UpdatePlayers": [[], "void"],
+        "InitPlayers": [[], "void"],
+        "DeactivateConditions": [["block"], "void"],
+        "UpdatePlayersOnStream": [["int"], "void"],
+        "RegionSize": [["linear"], "int"],
+        "Init": [["linear", "block", "int"], "void"]
+      }
+    },
+    "map": {
+      "major": 9,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "CanBuildAt": [["block", "linear", "int", "block"], "int"],
+        "BuildAllPassMaps": [["linear", "int"], "void"],
+        "SnapWorldPosToFootprint": [["block", "linear"], "void"],
+        "GetGroundHeight": [["linear"], "int"],
+        "RefreshMovedUnits": [["int", "block"], "void"],
+        "RefreshUnitIfStale": [["int", "block"], "void"]
+      }
+    },
+    "scripts": {
+      "major": 4,
+      "slots": {
+        "Apply": [["linear", "int"], "int"],
+        "GetSweetSpot": [["linear", "linear"], "void"],
+        "UpdateObjectState": [["linear"], "void"]
+      }
+    },
+    "movement": {"major": 5, "slots": {"Apply": [["linear", "int"], "int"]}},
+    "mission": {
+      "major": 2,
+      "slots": {
+        "GetGameType": [[], "int"],
+        "GetNameSlot": [["int"], "linear"],
+        "GetStartPosition": [["linear", "int"], "int"],
+        "CountMissionUnits": [[], "int"],
+        "GetMissionUnit": [["int", "linear"], "int"]
+      }
+    },
+    "presentation": {"major": 1, "slots": {"Load": [["linear"], "int"], "Frame": [["linear"], "int"]}}
+  },
   "adapters": [],
   "modules": [
     {"name": "wind_meteors", "data_base": 196608, "table_base": 48},

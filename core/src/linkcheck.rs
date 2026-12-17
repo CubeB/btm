@@ -236,7 +236,8 @@ pub struct Checked {
 }
 
 /// Checks the modules `(name, binary)` against each other and the core's manifest. The error names the modules and the slot.
-pub fn check_set(core: &Value, set: &[(&str, &[u8])]) -> Result<Vec<Checked>, String> {
+/// `payload_size` is the size the core gives the payload of an event kind.
+pub fn check_set(core: &Value, set: &[(&str, &[u8])], payload_size: fn(u32) -> Option<usize>) -> Result<Vec<Checked>, String> {
     let mut mods: Vec<(Value, Binary)> = Vec::new();
     for (name, wasm) in set {
         let b = Binary::read(wasm);
@@ -250,6 +251,13 @@ pub fn check_set(core: &Value, set: &[(&str, &[u8])]) -> Result<Vec<Checked>, St
             return Err(format!("{name}: built against record layout {built}, and the core provides {ours}"));
         }
         check_binary(name, &m, &b)?;
+        for (kind, size) in object(&m["publishes"]) {
+            let core_size = kind.parse().ok().and_then(payload_size);
+            if core_size.is_none() || size.as_u64() != core_size.map(|n| n as u64) {
+                let known = core_size.map_or("does not know the kind".to_string(), |n| format!("has {n}"));
+                return Err(format!("{name}: publishes kind {kind} in {size} bytes, and the core {known}"));
+            }
+        }
         mods.push((m, b));
     }
     let mut providers: HashMap<&str, &Value> = HashMap::new();
@@ -261,8 +269,24 @@ pub fn check_set(core: &Value, set: &[(&str, &[u8])]) -> Result<Vec<Checked>, St
         if core["majors"].get(iface).is_some() {
             return Err(format!("{name} and the core: both provide the interface {iface}"));
         }
-        if let Some(slot) = object(&m["slots"]).find(|(n, _)| core["signatures"][iface].get(n.as_str()).is_some()) {
+        let placed = core["modules"].as_array().into_iter().flatten().find(|p| p["name"] == m["name"]);
+        let native = |n: &str| core["signatures"][iface].get(n).is_some() || placed.is_some_and(|p| p["engine"].get(n).is_some());
+        if let Some(slot) = object(&m["slots"]).find(|(n, _)| native(n)) {
             return Err(format!("{name} and the core: both provide {iface}.{}", slot.0));
+        }
+    }
+    for (iface, calls) in object(&core["calls"]) {
+        let Some(p) = providers.get(iface.as_str()) else { continue };
+        let (name, major) = (text(&p["name"]), &p["majors"][iface]);
+        if *major != calls["major"] {
+            return Err(format!("the core and {name}: {iface} major {} against {major}", calls["major"]));
+        }
+        for (slot, want) in object(&calls["slots"]) {
+            match p["slots"].get(slot) {
+                None => return Err(format!("the core: nothing provides {iface}.{slot}")),
+                Some(have) if have != want => return Err(format!("the core and {name}: {iface}.{slot} is {want} for the core and {have} in the module")),
+                _ => {}
+            }
         }
     }
     let mut out = Vec::new();
@@ -299,7 +323,7 @@ fn check_imports(core: &Value, providers: &HashMap<&str, &Value>, m: &Value) -> 
             let slot = slots.peek().map(|(n, _)| format!(".{n}")).unwrap_or_default();
             return Err(format!("{name}: nothing provides {group}{slot}"));
         };
-        if mine != theirs && slots.peek().is_none() {
+        if mine > theirs || (mine != theirs && slots.peek().is_none()) {
             return Err(format!("{name} and {by}: {group} major {mine} against {theirs}"));
         }
         for (slot, want) in slots {
@@ -314,7 +338,7 @@ fn check_imports(core: &Value, providers: &HashMap<&str, &Value>, m: &Value) -> 
             if mine == theirs {
                 return Err(differ());
             }
-            let spec = find_adapter(core, group, mine.min(theirs), slot).ok_or_else(differ)?;
+            let spec = find_adapter(core, group, mine, slot).ok_or_else(differ)?;
             let (caller, callee) = (parse_sig(want).ok_or_else(differ)?, parse_sig(have).ok_or_else(differ)?);
             let ad = build_adapter(spec, &caller, &callee).ok_or_else(differ)?;
             adapted.insert((group.clone(), slot.clone()), (ad, caller, callee));
@@ -344,6 +368,10 @@ fn check_binary(name: &str, m: &Value, b: &Binary) -> Result<(), String> {
         if b.globals.get(word) != Some(&true) {
             return Err(format!("{name}: the manifest declares the data word {word}, and the binary does not have it"));
         }
+    }
+    let data = |g: &str| m["data"].as_array().into_iter().flatten().any(|d| d == g);
+    if let Some(extra) = b.globals.keys().filter(|g| !data(g)).min() {
+        return Err(format!("{name}: the binary exports the data word {extra}, which the manifest does not declare"));
     }
     for (group, slots) in object(&m["imports"]) {
         for (slot, sig) in object(slots) {
@@ -424,7 +452,10 @@ mod tests {
 
     fn check(core: &Value, set: &[Value]) -> Result<Vec<Checked>, String> {
         let built: Vec<(String, Vec<u8>)> = set.iter().map(|m| (text(&m["name"]).to_string(), wasm(m, Some(m)))).collect();
-        check_set(core, &built.iter().map(|(n, w)| (n.as_str(), &w[..])).collect::<Vec<_>>())
+        check_set(core, &built.iter().map(|(n, w)| (n.as_str(), &w[..])).collect::<Vec<_>>(), size)
+    }
+    fn size(kind: u32) -> Option<usize> {
+        (kind == 80).then_some(36)
     }
     fn refused(core: &Value, set: &[Value], want: &str) {
         assert_eq!(check(core, set).err().as_deref(), Some(want));
@@ -464,34 +495,58 @@ mod tests {
         let mut c = core();
         c["majors"]["view"] = json!(4);
         refused(&c, &[m, b()], "a and the core: view major 3 against 4");
+        let mut older = a();
+        older["majors"]["services"] = json!(3);
+        assert!(check(&core(), &[older, b()]).is_ok());
+        let mut newer = a();
+        newer["majors"]["services"] = json!(5);
+        refused(&core(), &[newer, b()], "a and the core: services major 5 against 4");
     }
 
-    /// The set of `a`, which calls `Get(int)`, and a `b` of major `major` whose `Get` takes a second int.
-    fn second_int(major: u64) -> [Value; 2] {
-        let mut m = b();
-        m["majors"]["b"] = json!(major);
-        m["slots"]["Get"] = json!([["int", "int"], "block"]);
-        [a(), m]
+    #[test]
+    fn what_the_core_calls() {
+        let calls = |major: u64, slots: Value| {
+            let mut c = core();
+            c["calls"] = json!({"b": {"major": major, "slots": slots}, "absent": {"major": 1, "slots": {"Run": [[], "void"]}}});
+            c
+        };
+        assert!(check(&calls(2, json!({"Get": [["int"], "block"]})), &[a(), b()]).is_ok());
+        refused(&calls(1, json!({})), &[a(), b()], "the core and b: b major 1 against 2");
+        refused(&calls(2, json!({"Tick": [[], "void"]})), &[a(), b()], "the core: nothing provides b.Tick");
+        let want = r#"the core and b: b.Get is [[],"block"] for the core and [["int"],"block"] in the module"#;
+        refused(&calls(2, json!({"Get": [[], "block"]})), &[a(), b()], want);
+    }
+
+    #[test]
+    fn publishes() {
+        let with = |p: Value| {
+            let mut m = b();
+            m["publishes"] = p;
+            [a(), m]
+        };
+        assert!(check(&core(), &with(json!({"80": 36}))).is_ok());
+        refused(&core(), &with(json!({"80": 32})), "b: publishes kind 80 in 32 bytes, and the core has 36");
+        refused(&core(), &with(json!({"9": 8})), "b: publishes kind 9 in 8 bytes, and the core does not know the kind");
     }
 
     #[test]
     fn an_adapter_covers_a_major() {
-        for major in [1, 3] {
-            let set = second_int(major);
-            let want = format!(r#"a and b: b.Get is [["int"],"block"] in major 2 and [["int","int"],"block"] in major {major}"#);
-            refused(&core(), &set, &want);
-            let mut c = core();
-            c["adapters"] = json!([{"interface": "b", "from_major": major.min(2), "name": "Get", "args": [0, {"const": 7}], "result": "pass"}]);
-            let got = check(&c, &set).unwrap();
-            let (ad, old, cur) = got[0].adapted[&("b".to_string(), "Get".to_string())].clone();
+        let mut m = b();
+        m["majors"]["b"] = json!(3);
+        m["slots"]["Get"] = json!([["int", "int"], "block"]);
+        let set = [a(), m];
+        refused(&core(), &set, r#"a and b: b.Get is [["int"],"block"] in major 2 and [["int","int"],"block"] in major 3"#);
+        let mut c = core();
+        c["adapters"] = json!([{"interface": "b", "from_major": 2, "name": "Get", "args": [0, {"const": 7}], "result": "pass"}]);
+        let got = check(&c, &set).unwrap();
+        let (ad, old, cur) = got[0].adapted[&("b".to_string(), "Get".to_string())].clone();
 
-            let mut store = Store::new(&wasmi::Engine::default(), ());
-            let target = Func::wrap(&mut store, |x: i32, y: i32| x * 10 + y);
-            let f = adapted_import(&mut store, ad, &old, &cur, target);
-            let mut out = [Val::I32(0)];
-            f.call(&mut store, &[Val::I32(4)], &mut out).unwrap();
-            assert!(matches!(out[0], Val::I32(47)));
-        }
+        let mut store = Store::new(&wasmi::Engine::default(), ());
+        let target = Func::wrap(&mut store, |x: i32, y: i32| x * 10 + y);
+        let f = adapted_import(&mut store, ad, &old, &cur, target);
+        let mut out = [Val::I32(0)];
+        f.call(&mut store, &[Val::I32(4)], &mut out).unwrap();
+        assert!(matches!(out[0], Val::I32(47)));
     }
 
     #[test]
@@ -503,6 +558,9 @@ mod tests {
         m["slots"]["Native"] = json!([[], "void"]);
         m["exports"] = json!(["Get", "Native"]);
         refused(&core(), &[a(), m], "b and the core: both provide b.Native");
+        let mut c = core();
+        c["modules"] = json!([{"name": "b", "engine": {"Get": "engine load"}}]);
+        refused(&c, &[a(), b()], "b and the core: both provide b.Get");
         let mut m = b();
         m["interface"] = json!("services");
         refused(&core(), &[m], "b and the core: both provide the interface services");
@@ -520,7 +578,7 @@ mod tests {
 
     #[test]
     fn a_binary_unlike_its_manifest() {
-        let one = |declared: &Value, carried: Option<&Value>| check_set(&core(), &[("a", &wasm(declared, carried)[..]), ("b", &wasm(&b(), Some(&b()))[..])]).err().unwrap();
+        let one = |declared: &Value, carried: Option<&Value>| check_set(&core(), &[("a", &wasm(declared, carried)[..]), ("b", &wasm(&b(), Some(&b()))[..])], size).err().unwrap();
         assert_eq!(one(&a(), None), "a: the module carries no manifest");
         assert_eq!(one(&a(), Some(&b())), "a: the manifest names the module \"b\"");
         let mut m = a();
@@ -538,5 +596,6 @@ mod tests {
         let mut m = a();
         m["data"] = json!([]);
         assert_eq!(one(&m, Some(&a())), "a: the manifest declares the data word g_game, and the binary does not have it");
+        assert_eq!(one(&a(), Some(&m)), "a: the binary exports the data word g_game, which the manifest does not declare");
     }
 }

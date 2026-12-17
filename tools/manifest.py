@@ -23,7 +23,7 @@ def read(path):
 
 def combine():
     core = read(CORE)
-    out = {k: v for k, v in core.items() if k not in ("majors", "signatures", "adapters", "modules")}
+    out = {k: v for k, v in core.items() if k not in ("majors", "signatures", "calls", "adapters", "modules")}
     majors = dict(core["majors"])
     signatures = {}
     modules = []
@@ -114,8 +114,9 @@ def embed(wasm, manifest):
 
 def main(args):
     if args == ["combine"]:
+        text = json.dumps(combine(), indent=1, ensure_ascii=False) + "\n"
         with open(COMBINED, "w", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(combine(), indent=1, ensure_ascii=False) + "\n")
+            f.write(text)
     elif args == ["check"] or (len(args) == 2 and args[0] == "compare"):
         other = COMBINED if args[0] == "check" else args[1]
         found = list(differences(combine(), read(other)))

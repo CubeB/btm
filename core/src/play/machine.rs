@@ -602,7 +602,7 @@ impl Machine {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
         let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n))).collect();
-        let checked = crate::linkcheck::check_set(&self.manifest, &set)?;
+        let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
         // host data: one ModInfo per Module index
@@ -818,6 +818,16 @@ mod tests {
         for with_presentation in [false, true] {
             Machine::new_with(with_presentation).map(|_| ()).unwrap();
         }
+    }
+
+    #[test]
+    fn the_core_lists_its_native_slots() {
+        use crate::play::{eslots_ai, eslots_misc, eslots_mission, eslots_players};
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let listed = |m: Module, slot: &str| core["modules"].as_array().unwrap().iter().any(|p| p["name"] == m.name() && p["engine"].get(slot).is_some());
+        let native = [eslots_ai::NATIVE, eslots_misc::NATIVE, eslots_mission::NATIVE, eslots_players::NATIVE].concat();
+        let missing: Vec<String> = native.iter().filter(|(m, s)| !listed(*m, s)).map(|(m, s)| format!("{}.{s}", m.name())).collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]
