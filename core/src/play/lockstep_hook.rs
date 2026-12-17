@@ -548,7 +548,7 @@ pub fn standing(h: &Host) -> Standing {
 /// The dump of a desync (section 4.7), in `<dir>/desync-<tick>-slot<p>/`: the hash of each section of the state under the viewer mask,
 /// the state block, and the tick the dump is of (the peer's current tick, which is later than the tick named). Two peers' section
 /// lists show which section differs. The name is made of the tick and the slot alone.
-fn dump_desync<C: AsContextMut<Data = Host>>(c: &mut C, dir: &str, named: u32, slot: u8, now: u32) {
+pub fn dump_desync<C: AsContextMut<Data = Host>>(c: &mut C, dir: &str, named: u32, slot: u8, now: u32) {
     let d = format!("{dir}/desync-{named}-slot{slot}");
     let _ = std::fs::create_dir_all(&d);
     let secs: String = super::lockstep::sync_sections(c).iter().map(|(n, v)| format!("{n} {v:016x}

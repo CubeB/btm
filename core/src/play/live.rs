@@ -388,3 +388,219 @@ fn campaign_mission(h: &Host, campaign: &str, index: i32) -> Option<(String, Str
     let base = file.rsplit('\\').next().unwrap_or(&file);
     Some((text("missionname")?, base.rsplit_once('.').map_or(base, |p| p.0).to_string()))
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A match between people (docs/multiplayer-plan.md, sections 3.3 and 8.2)
+use super::super::{lockstep, lockstep_hook, viewer};
+
+/// What a match between people is played from: the scenario every machine was given, with this machine's `local_player`.
+pub struct NetMatch {
+    pub scenario: String,
+    /// the sync hash is given to the hook after every so many ticks
+    pub hash_every: u32,
+    /// where a desync's dump is written
+    pub dump_dir: Option<String>,
+}
+
+impl<F: Front> Live<'_, F> {
+    /// Plays a loaded match under a lockstep hook. The loop of `play`, with these differences: a tick runs when the hook has its
+    /// commands, not when the clock says so, at most five a frame; what the player asks goes to the hook and comes back in a later
+    /// tick's commands; the tick's logic runs with nobody viewed (viewer.rs) and the frame with this machine's player; and the match's
+    /// end is the lockstep layer's to find. Returns why the match ended.
+    fn play_net<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess, ls: &mut dyn lockstep_hook::Lockstep, m: &NetMatch) -> Result<String, String> {
+        use lockstep_hook::{self as lh, Cmd, Command, Gate};
+        let seat = sc.local_player.unwrap_or(0).min(9) as u8;
+        viewer::enable(seat, viewer::NOBODY, viewer::NOBODY);
+        let every = m.hash_every.max(1);
+        // the hash of the loaded match, before anyone has played
+        let loaded = lockstep::sync_hash(c)?;
+        ls.hash(0, loaded);
+        let mut n = 0u32;
+        loop {
+            // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
+            if self.front.realtime() {
+                let now = Instant::now();
+                if now < self.next {
+                    std::thread::sleep(self.next - now);
+                } else if now - self.next > UNIT * 3 {
+                    self.next = now;
+                }
+                self.next += UNIT;
+            }
+            let mut digest = Digest::new();
+            tick::drain(c, &mut digest, "outside");
+            s.push_outside(c, Outside::Deferred);
+            let mut steps = 0;
+            let mut ended: Option<String> = None;
+            let mut decided: Option<lh::Standing> = None;
+            while steps < 5 && ended.is_none() && decided.is_none() {
+                let cmds = match ls.gate(n + 1) {
+                    Gate::Wait => break,
+                    Gate::Ended(why) => {
+                        ended = Some(why);
+                        break;
+                    }
+                    Gate::Ready(v) => v,
+                };
+                n += 1;
+                steps += 1;
+                let h = host(c);
+                h.set_game_tick(n);
+                h.in_tick = false;
+                tick::before_step(c, sc, st.game_type, n);
+                for cmd in &cmds {
+                    if let Cmd::Send(p) = &cmd.cmd {
+                        if let Err(why) = lh::validate(&lh::seats(host(c)), cmd.slot, p) {
+                            eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
+                        }
+                    }
+                    lh::apply(c, cmd).map_err(|e| err(c, e))?;
+                }
+                tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
+                tick::drain(c, &mut digest, "sharing");
+                let (recs, radar) = take_collected(c);
+                let i = Cell::new(0usize);
+                s.view.end_of_tick(c, n, &recs, &|_, _| {
+                    let k = i.get();
+                    i.set(k + 1);
+                    radar.get(k).cloned().unwrap_or_default()
+                });
+                let stand = lh::standing(host(c));
+                if n <= 1 || n % every == 0 || stand.over {
+                    let v = lockstep::sync_hash(c)?;
+                    ls.hash(n, v);
+                }
+                if stand.over {
+                    decided = Some(stand);
+                }
+            }
+            if let Some(t) = ls.desync() {
+                if let Some(dir) = &m.dump_dir {
+                    lh::dump_desync(c, dir, t, seat, n);
+                }
+                ended = Some(format!("desync at tick {t}; stopped after tick {n}"));
+            }
+            if let Some(stand) = &decided {
+                // the players module would have set these for the local player; nobody is local while a tick runs, so they are set
+                // here, after the last hash, for the display to show the match's end
+                let h = host(c);
+                let f = h.g16(L::Game::endGameFlags);
+                h.gw16(L::Game::endGameFlags, f | 4);
+                h.gw8(L::Game::endGameVictory, (stand.plays[seat as usize] && !stand.out[seat as usize]) as u8);
+            }
+            let over = decided.is_some();
+            let ev = if over {
+                2
+            } else if s.first_view && steps > 0 {
+                1
+            } else {
+                0
+            };
+            // The first view has to be of a tick that has run.
+            if s.first_view && steps == 0 {
+                if let Some(why) = ended {
+                    return Ok(why);
+                }
+                // the others are still joining or loading: a frame with no view, as before the load, keeps the window alive and
+                // lets the player close it
+                if !self.front.realtime() {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                if let Next::Quit = self.frame(c, s, 0, 0, false, 0)? {
+                    return Ok("the player closed the match".to_string());
+                }
+                s.net = Some(Vec::new());
+                continue;
+            }
+            s.first_view = false;
+            let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
+            // what the player asked in this frame travels to every machine
+            if let Some(asked) = s.net.replace(Vec::new()) {
+                for cmd in asked {
+                    ls.submit(Command { slot: seat, cmd });
+                }
+            }
+            if let Some(stand) = decided {
+                removal::remove_match(c, &mut digest)?;
+                s.push_outside(c, Outside::Removal);
+                let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
+                return Ok(format!("the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") }));
+            }
+            if let Some(why) = ended {
+                return Ok(why);
+            }
+            if out.ret != 0 {
+                ls.submit(Command { slot: seat, cmd: Cmd::Leave });
+                return Ok("the player left the match".to_string());
+            }
+        }
+    }
+}
+
+/// Plays one match between people against the game in `game`, with no menus: the match is the scenario every machine agreed on, and
+/// `ls` carries the players' commands. Returns why the match ended.
+pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep) -> Result<String, String> {
+    let mut mach = Machine::new_with(true)?;
+    mach.init_state();
+    let c = &mut mach.store;
+    let mut files = files::vfs::GameFiles::new(game);
+    mount_all(&mut files);
+    let sc = scenario::parse("match", &m.scenario)?;
+    {
+        let h = host(c);
+        h.files = Some(files);
+        h.rng.main = sc.crt_seed;
+        h.gw16(L::Game::uiOptionFlags, 0x000c);
+    }
+    // the order of a test-mode run of a scenario with no menus (run.rs, then `play`), so that the match's record replays there
+    let sides = setup::load_sides(c);
+    setup::alloc_records(c)?;
+    host(c).load_depth += 1;
+    call_void(c, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| err(c, e))?;
+    let h = host(c);
+    h.load_depth -= 1;
+    h.load_mark = h.load_top;
+    let mut st = setup::setup_match(c, &sc, sides)?;
+    setup_game_record(c, &sc, &mut st)?;
+    let side = {
+        let h = host(c);
+        let lp = h.g8(L::Game::localPlayer) as u32;
+        cmds::side_of(h, lp) as i32
+    };
+    {
+        let p = host(c).present.get_or_insert_with(Default::default);
+        p.sides = st.sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
+        p.disp.live = Some(Vec::new());
+    }
+    let (width, height) = front.display_size();
+    let rec = LoadRecord {
+        view_seed: sc.view_seed as i32,
+        width,
+        height,
+        crt_seed: sc.crt_seed as i32,
+        map: sc.map.clone().unwrap_or_default().into_bytes(),
+        difficulty: sc.difficulty as i32,
+        side,
+        debug_keys: sc.debug_keys as i32,
+        ..Default::default()
+    };
+    present::load(c, &rec)?;
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None };
+    let mut s = new_sess(&sc);
+    s.net = Some(Vec::new());
+    if let Next::Quit = live.frame(c, &mut s, 0, 0, false, 0)? {
+        return Ok("the player closed the match".to_string());
+    }
+    host(c).collect = true;
+    let mut digest = Digest::new();
+    load::load_match(c, &sc, &st, &mut digest)?;
+    host(c).present.get_or_insert_with(Default::default).match_started();
+    live.map = sc.map.clone();
+    s.push_outside(c, Outside::Load);
+    for _ in 0..2 {
+        if let Next::Quit = live.frame(c, &mut s, 0, 0, false, 0)? {
+            return Ok("the player closed the match".to_string());
+        }
+    }
+    live.play_net(c, &sc, &st, &mut s, ls, m)
+}
