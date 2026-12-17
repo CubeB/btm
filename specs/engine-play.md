@@ -200,15 +200,12 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    **A mission the menus start** (4.7: `StartMatch` with game type 1, every slot of its record open, so no `side` or `color`
    key exists) is set up the same way, and the core takes the two slots' sides and colours from the campaign: slot 0 is the human
    and has the side the player chose, slot 1 is the computer and has the other side, and the colours are the slot numbers, 0
-   for slot 0 and 1 for slot 1. The side the player chose is the campaign's: the key `campaignside` of the section `HEADER`
-   of the campaign file `campaign` names (`specs/presentation-frontend.md`, 4.B.2, offers the new game screen only the
-   campaigns of the side it chose), taken as the position of that name in the game's side data. The values are seen in the
+   for slot 0 and 1 for slot 1. The side the player chose is the Arm or Core button of the new game screen; the `StartMatch` record carries it nowhere (every slot is open), so a core takes it from the campaign file: the key `campaignside` of the section `HEADER` of the file `campaign` names, as the position of that name in the game's side data. The screen lists a campaign only when that key equals the chosen side's name or is `ALL`, so the two agree for every campaign that names a side, and in every stored and stock campaign. A campaign marked `ALL` names no side and the record gives the core none: a gap of the kit (the record has no field for the choice), and no stored run reaches it. The values are seen in the
    view's players (`ViewPlayer.side` and `color`, `docs/view.md`), by the presentation's drawing of the interface and of the
    units' team colour, and in no hashed byte (the player info is a `heap` link, section 5 of the trace format): in the
    reference view of tick 1 of a mission of `Core Campaign - Core Contingency` started from the menus, `players[0]` has
    `side` 1 (Core), `color` 0, `type` 1 and `players[1]` has `side` 0 (Arm), `color` 1, `type` 2. A core that leaves both
-   slots at side 0 and colour 0, or lets the `color` and `side` keys of a scenario with the same name decide a mission the
-   menus started, shows the computer in the human's colour.
+   slots at side 0 and colour 0 shows the computer in the human's colour and the human on the wrong side.
 9. **The mission status** of a campaign is the 25 bytes 0x55 and a terminating 0, whatever the game type.
 
 The setup of a session that starts at the menus is the one the module's `StartMatch` record makes (4.7); its result equals a
@@ -300,7 +297,7 @@ given by a number are `orders.GetOrderType` of that number as mode, the unit, th
 | `A` | two numbers (when only one is read, *cx* is still overwritten by it and the item takes the name form) | when both are read, *cx*, *cz*: order of mode 3 at the position, processed and selectable. Otherwise a name is read, and when `units.FindUnitTypeId` finds a type of it, the order `ATTACKUTYPE` with `params[0]` the type's id, processed |
 | `B` followed by `w` | a count (default 1) | order `BUILDWEAPON`, `params[1]` the count; not processed |
 | `B` | a name (as `G`'s), a count (default 1), *cx*, *cz* | when the name is a unit type with id *id*: for a unit that moves, order `MOBILEBUILD` at the position with `params` (*id*, count); otherwise order `BUILDINGBUILD` with no position and the same `params`; processed |
-| `Wa` | an optional name of letters, digits and `.` only (it stops at an underscore, so `foo_bar` looks up `foo`) | order `WAITFORATTACK` against the mission's unit of that name, or against the unit itself when none is named or found; processed. The lookup is made only when at least one name character is read (after blanks): a `Wa` followed by the end of the text, a comma, an underscore or any other character that is no letter, digit or `.` makes no lookup, and its target is the unit itself. Most mission units have an empty identifier and name, which an empty name would match, so an unnamed `Wa` never targets the first such unit (example 11) |
+| `Wa` | an optional name of letters, digits and `.` only (it stops at an underscore, so `foo_bar` looks up `foo`) | order `WAITFORATTACK` against the mission's unit of that name, or against the unit itself when none is named or found; processed. The lookup is made only when at least one name character is read (after blanks): a `Wa` followed by the end of the text, a comma, an underscore or any other character that is no letter, digit or `.` makes no lookup, and its target is the unit itself. Most mission units have an empty identifier, which an empty name would match, so an unnamed `Wa` never targets the first such unit (example 11) |
 | `W` | seconds (default 0) and an integer (default 0) | order `WAIT`, `params` the seconds times 30 truncated and the integer; processed |
 | `D` | nothing | order `SELFDESTRUCTFG`, `params` (1, 0); processed and selectable |
 | `S` | nothing | order `MAKESELECTABLE`; processed and selectable |
@@ -1034,14 +1031,14 @@ a full sim event queue) ends the run through the module-fatal path with status 2
     the module calls `Pause(0)`; frame 175 runs tick 167.
 
 11. **An unnamed `Wa`.** The first mission of `Core Campaign - Core Contingency` started from the menus (the scenario
-    `frontend-cc-mission`: the menus to the mission, then 1500 ticks with no input) has, among the computer's units, three
+    `frontend-cc-mission`: the menus to the mission, then 100 ticks with no input) has, among the computer's units, three
     of unit type 5 (unit slots 274, 275 and 337) whose texts are `o 1 2,wa`, `o 1 2,wa,p 2115 2053` and `o 1 2,wa,a CORPLAT,a CORASY`
     respectively, and others with `wa PING,g PING,...`. In the reference the first order of each of
     the three is of kind `WaitForAttack` and its link owner is the unit itself (`units[274].list[0].linkOwner` is `unit:274`
     and `linkNext` is null; likewise 275 and 337). The `tick` rows of ticks 1 and 2 are 50358d2af9e6b237 and
-    b2a4030c87db5660, and a core that makes the same orders equals the reference's rows for all 1500 ticks. A core that looks
+    b2a4030c87db5660, and a core that makes the same orders equals the reference's rows for all 100 ticks. A core that looks
     the empty name up among the mission's units targets the first mission unit whose identifier is empty instead: the order's
-    `linkNext` of units 275 and 337 is then not null, and the rows are cd089306e232100b and c5f10b3d7ed127ec. (The
+    `linkNext` of units 275 and 337 is then not null (unit 274 may itself be the first unit with an empty identifier, which is why it shows no difference), and the rows are cd089306e232100b and c5f10b3d7ed127ec. (The
     scenario is the reference's, played for issue ozgb/byte-tactics-moddable#1818, and is in no kit before the one after
     `interfaces-v223`.)
 

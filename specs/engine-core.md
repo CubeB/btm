@@ -220,7 +220,7 @@ is its payload as the interface header of its kind lays it out (`interfaces/play
   with every class when bit 0x2 of `uiOptionFlags` is set at the moment the line is delivered (`docs/commands.md`,
   section 3). The game type is the `type` of the mission record that every match holds from its load on (the
   `Mission` record that `Game.net` names in `layout.json`, the value `mission.GetGameType` answers): there is no match
-  without one, so no case of a missing record. A campaign mission (1) and a multiplayer match (3) therefore run the
+  without one, so no case of a missing record. In a scenario, a campaign mission (1) and a multiplayer match (3) therefore run the
   commands of the class `skirmish` (`meteor`, `atm`, `view`, `doubleshot`, `halfshot`, `radar`, `los`, `mapping` and
   `nowisee`, `docs/commands.md`, section 4.1) only after the cheat code, exactly as they run no command of the class
   `cheat` without it: in a campaign mission `+los` or `+mapping` typed with no code first does nothing, publishes no
@@ -362,8 +362,7 @@ the `hash` group gives such a dump.
 
 **The word of `endGameFlags`.** The `game` section hashes `Game.endGameFlags` (two bytes, mask 0xfffc in
 `data/trace_schema.json`) as a word the hash makes from the state, not as the field holds it: the field's value with
-bit 4 (0x10) set when `Game.endGameVictory` is not 0, and then the mask. The reference keeps its victory flag in
-that bit and this kit keeps it in the field `endGameVictory`, so the hash puts it back, and so does the dump: the
+bit 4 (0x10) set when `Game.endGameVictory` is not 0, and then the mask. The hash puts the field `endGameVictory` back in that bit, and so does the dump: the
 `game.endGameFlags` line of a dump holds the folded word, which is why the `hash` group, which reads dumps, never
 shows the rule and only a scenario that ends in a victory does. A match won (`PLAYERS_END_GAME` with `victory` 1: the
 field gets bits 2 and 5 and `endGameVictory` 1, `specs/players.md`) is hashed as 0x34 where the field holds 0x24; a
