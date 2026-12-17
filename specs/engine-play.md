@@ -144,7 +144,7 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    (`specs/mission.md`): for game type 1 the campaign named by `campaign` first, after the data archives are mounted a
    second time (the files service's mount sequence of `docs/files-gate.md` runs again just before the campaign is read; the first
    run is the start-up one of 4.1). A file name the game builds from a map's, a mission's or a campaign's name (the `.OTA` and `.TNT` names of the `map` of a
-   scenario of any game type, a mission's `missionfile`, a campaign's `.TDF`) has its last extension, from the last `.` to the
+   game type 2 or 3 scenario, a mission's `missionfile`, a campaign's `.TDF`) has its last extension, from the last `.` to the
    end, cut off before the fixed extension is added, so a `missionfile` that already ends in `.ota` (any case) names the same
    `Maps\<name>.OTA` file as one that does not, and any other extension is replaced. The settings `difficulty`,
    `commander_death`, `mapping`, `line_of_sight`, `los_type` and the start-position rule (fixed unless `start_positions` is
@@ -406,7 +406,7 @@ that pair too.
 **State at the end of the load.** Besides the records of 4.2 and what the steps left, tick 1's row hashes:
 
 - `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
-  module's menus (the five `frontend-*` scenarios, which are game type 2), and of 0x0004 (bit 2) for a game type 3 made by a
+  module's menus (the five `frontend-*` scenarios, of game types 1 and 2), and of 0x0004 (bit 2) for a game type 3 made by a
   scenario. Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
   Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
   into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
@@ -516,10 +516,14 @@ and `ticks` 120 the last frame has tick 117 (7, examples 3 and 4). The same hold
 tick without `after_end`. The trace holds that last tick's rows and its events: the tick is played and hashed in full
 (`specs/engine-core.md`, 4.2), and no shutdown of the match is made, so the trace and the events end at the ending tick.
 
-The UI log still holds the records of the ending tick: they are written at the tick's end like any tick's (4.4, step 6), from the
-state then (the camera, the view draws so far, the selection), before the end test. No `Frame` call is made for the pass that ends
-the run, so nothing the module would say after that tick is recorded: no `group`, `groupsel` or `speed` record and no delivery of
-scripted input is made for it.
+The UI log still holds the records of the ending tick. The interface's records are the module's own calls (`Scroll`, `View`, `Select`),
+and a frame makes those calls for each tick the pass spans, naming that tick (the camera and the draws of a tick are the module's and run
+inside its `Frame` call), so the ending tick's `scroll` and `view` records (stored: `30 scroll 317 17` of `console-iwin`,
+`600 view 46533` of `ai-react`) can be made only by a `Frame` call for the pass that holds that tick. The core makes that call, as for any
+pass, and writes of what it makes only the UI records: no frame line, no display, sound or commands record. Of the UI records the `scroll`
+and `view` records for the ticks of the pass, up to the ending tick, and the `select` stamped with the ending tick are written (4.10);
+any other record the call would make (`group`, `groupsel`, `speed`, the delivery of scripted input queued for a later frame) is
+Unrecorded (7).
 
 The 300-frame guard: after each drawn frame, with *a* the frames drawn since the tick counter last changed (for a session that starts at the menus the
 frames before the load count for tick 0; a scenario that starts in a match counts none) and *l* the largest frame number among the scenario's `input <tick>.<frame>` lines of the current tick (0
