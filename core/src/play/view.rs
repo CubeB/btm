@@ -312,32 +312,6 @@ impl ViewCtl {
         }
         self.fill_region(mem, &env);
         let tick = host(c).tick;
-        if tick == 120 {
-            // probe: what each mobile unit's motion says at a settlement tick
-            let h = host(c);
-            let (ub, pool) = (h.blk(h.g32(crate::play::layout_gen::Game::units)), h.g16(crate::play::layout_gen::Game::poolCount) as u32);
-            let m = h.mem;
-            let mut t = format!("EP{} ", tick);
-            let mut n = 0;
-            for k in 0..pool {
-                let u = ub + k * crate::play::layout_gen::Unit::SIZE;
-                use crate::play::layout_gen::{Unit as U, UnitMotion as M};
-                if m.r16(u + U::unitDefIndex) == 0 || m.r8(u + U::playerIndex) != 0 || (m.r32(u + U::flags) >> 29) & 1 == 1 {
-                    continue;
-                }
-                let mo = h.blk(m.r32(u + U::motion));
-                if mo == 0 {
-                    continue;
-                }
-                let vel = m.r32(mo + M::velocity) | m.r32(mo + M::velocity + 4) | m.r32(mo + M::velocity + 8);
-                t.push_str(&format!("{}:a{}s{}v{}m{}b{}t{}f{:x} ", m.r16(u + U::id), m.r8(u + U::activateFlags) & 1, (m.r32(mo + M::speed) != 0) as u8, (vel != 0) as u8, (m.r32(mo + M::lastMoveTick) == tick) as u8, (m.r32(u + U::flags) >> 16) & 1, (m.r32(mo + M::p2) | m.r32(mo + M::p2 + 4) | m.r32(mo + M::p2 + 8) != 0) as u8, m.r8(mo + M::flags)));
-                n += 1;
-                if n >= 14 {
-                    break;
-                }
-            }
-            ECON_PROBE.with(|d| d.borrow_mut().push_str(&t));
-        }
         if let Some((t, bin)) = REF_VIEW.with(|r| r.get()) {
             if t == tick {
                 let mine = view_bytes(&mem);
