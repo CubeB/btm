@@ -54,6 +54,7 @@ pub enum Outside {
     Removal,
 }
 
+#[derive(Clone)]
 struct Pending {
     rec: Rec,
     radar: Option<Vec<u8>>,
@@ -67,6 +68,7 @@ struct ExpDef {
     def: u16,
 }
 
+#[derive(Clone)]
 pub struct ViewCtl {
     poses: poses::Baselines,
     pending: Vec<Pending>,

@@ -7,6 +7,8 @@ pub struct FInput {
     pub kind: i32,
     pub a: i32,
     pub b: i32,
+    /// The tick of the scenario line that made the event (0: the frame's own), which `ui.txt` stamps the input record with.
+    pub tick: i32,
 }
 
 /// A `PresentationEvent`: the tick and the 28 bytes of the event as a `ViewMessage` (docs/view.md).

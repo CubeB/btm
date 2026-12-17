@@ -33,15 +33,15 @@ pub fn parse_input(text: &str) -> Option<FInput> {
     Some(match w.first()?.to_ascii_lowercase().as_str() {
         "key" => {
             let k = if w.get(1)?.eq_ignore_ascii_case("down") { 1 } else { 2 };
-            FInput { kind: k, a: vk(w.get(2)?)?, b: 0 }
+            FInput { kind: k, a: vk(w.get(2)?)?, b: 0, tick: 0 }
         }
         "char" => {
             let s = *w.get(1)?;
             let a = if s.len() == 1 { s.as_bytes()[0] as i32 } else { num(s)? };
-            FInput { kind: 3, a, b: 0 }
+            FInput { kind: 3, a, b: 0, tick: 0 }
         }
         "mouse" => match w.get(1)?.to_ascii_lowercase().as_str() {
-            "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)? },
+            "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)?, tick: 0 },
             b @ ("left" | "right") => {
                 let down = w.get(2)?.eq_ignore_ascii_case("down");
                 let kind = match (b, down) {
@@ -50,7 +50,7 @@ pub fn parse_input(text: &str) -> Option<FInput> {
                     (_, true) => 7,
                     _ => 8,
                 };
-                FInput { kind, a: num(w.get(3)?)?, b: num(w.get(4)?)? }
+                FInput { kind, a: num(w.get(3)?)?, b: num(w.get(4)?)?, tick: 0 }
             }
             _ => return None,
         },
@@ -82,6 +82,82 @@ struct Sess<'a> {
     selected: Vec<i32>,
     followed: Option<i32>,
     keys_in_frame: Vec<i32>,
+}
+
+
+/// What a stopped frame's trial call may change, kept to take it back: the presentation module's memory, the host's records of the frame
+/// (the logs, the display state) and the session's own counters.
+struct Snap {
+    win: Vec<u8>,
+    heap: Vec<u8>,
+    view: ViewCtl,
+    frame: u32,
+    since_tick: u32,
+    last_tick_seen: u32,
+    paused: bool,
+    pending_inputs: Vec<FInput>,
+    host_events: Vec<FInput>,
+    selected: Vec<i32>,
+    followed: Option<i32>,
+    keys_in_frame: Vec<i32>,
+    first_view: bool,
+    disp: super::present::display::Display,
+    lens: [usize; 5],
+}
+
+impl Sess<'_> {
+    fn snapshot<C: AsContextMut<Data = Host>>(&self, c: &mut C) -> Snap {
+        let h = host(c);
+        let base = h.mods[super::routes::Module::Presentation as usize].data_base;
+        let (win, heap) = (h.mem.read(base, 32768), h.mem.read(PRES_BASE, PRES_SIZE as usize));
+        let st = h.present.get_or_insert_with(Default::default);
+        Snap {
+            win,
+            heap,
+            view: self.view.clone(),
+            frame: self.frame,
+            since_tick: self.since_tick,
+            last_tick_seen: self.last_tick_seen,
+            paused: self.paused,
+            pending_inputs: self.pending_inputs.clone(),
+            host_events: self.host_events.clone(),
+            selected: self.selected.clone(),
+            followed: self.followed,
+            keys_in_frame: self.keys_in_frame.clone(),
+            first_view: self.first_view,
+            disp: st.disp.clone(),
+            lens: [st.display.len(), st.sound.len(), st.ui.len(), st.commands.len(), st.scopes.len()],
+        }
+    }
+
+    fn restore<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, s: Snap) {
+        let h = host(c);
+        let base = h.mods[super::routes::Module::Presentation as usize].data_base;
+        h.mem.write(base, &s.win);
+        h.mem.write(PRES_BASE, &s.heap);
+        let st = h.present.get_or_insert_with(Default::default);
+        st.disp = s.disp;
+        st.display.truncate(s.lens[0]);
+        st.sound.truncate(s.lens[1]);
+        st.ui.truncate(s.lens[2]);
+        st.commands.truncate(s.lens[3]);
+        st.scopes.truncate(s.lens[4]);
+        st.requests.clear();
+        st.closed = None;
+        st.in_frame = false;
+        st.drawn_units.clear();
+        self.view = s.view;
+        self.frame = s.frame;
+        self.since_tick = s.since_tick;
+        self.last_tick_seen = s.last_tick_seen;
+        self.paused = s.paused;
+        self.pending_inputs = s.pending_inputs;
+        self.host_events = s.host_events;
+        self.selected = s.selected;
+        self.followed = s.followed;
+        self.keys_in_frame = s.keys_in_frame;
+        self.first_view = s.first_view;
+    }
 }
 
 fn take_collected<C: AsContextMut<Data = Host>>(c: &mut C) -> (Vec<crate::events::Rec>, Vec<Vec<u8>>) {
@@ -133,9 +209,11 @@ impl Sess<'_> {
             self.view.after_draw(c);
         }
         // the input lines of this frame, queued after it
-        let (t, f) = (tick, self.since_tick);
-        for l in self.sc.inputs.iter().filter(|l| l.frame == Some(f) && l.tick == t) {
-            if let Some(ev) = parse_input(&l.text) {
+        let f = self.since_tick;
+        let last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
+        for l in self.sc.inputs.iter().filter(|l| l.frame == Some(f) && l.tick == tick) {
+            if let Some(mut ev) = parse_input(&l.text) {
+                ev.tick = l.tick as i32;
                 self.pending_inputs.push(ev);
             }
         }
@@ -194,10 +272,10 @@ impl Sess<'_> {
                     cmds::console_line(c, t)?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
-                        self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
+                        self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0, tick: 0 });
                     }
                     if let Some(a) = iface_arg(t) {
-                        self.host_events.push(FInput { kind: 9, a, b: 0 });
+                        self.host_events.push(FInput { kind: 9, a, b: 0, tick: 0 });
                     }
                 }
                 Request::Send { payload, .. } => {
@@ -297,6 +375,7 @@ fn scenario_from_record(sc: &Scenario, r: &present::MatchRecord) -> Scenario {
 /// A session that starts at the menus (4.7): frames until the module's `StartMatch` is accepted, then the setup, the load and the passes.
 pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides: Vec<setup::Side>, digest: &mut Digest, trace: &mut String) -> Result<String, String> {
     let mut s = new_sess(sc);
+    super::files_svc::FRONTEND.store(true, std::sync::atomic::Ordering::Relaxed);
     host(c).present.get_or_insert_with(Default::default).sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
     let rec = LoadRecord {
         view_seed: sc.view_seed as i32,
@@ -349,7 +428,28 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         // events raised outside a tick since the last drain are drained once
         tick::drain(c, digest, "outside");
         s.push_outside(c, Outside::Deferred);
-        let steps = if s.paused { 0 } else { sc.steps_per_frame };
+        let mut steps = if s.paused { 0 } else { sc.steps_per_frame };
+        // The reference handles the input of a pass before the pass's tick, so the release of the click that closes a dialog gives a pass
+        // that runs its tick; the module handles it inside `Frame`, after the tick. A stopped pass that delivers a release is tried
+        // as a stopped frame first, and when the module asks to unpause in it the call is taken back, the tick is run and the frame made again.
+        let mut cached: Option<present::FrameOutcome> = None;
+        let test_rollback = std::env::var_os("CORE_TEST_ROLLBACK").is_some() && !s.paused && s.pending_inputs.iter().any(|e| e.kind == 6 || e.kind == 8);
+        if test_rollback {
+            // a trial frame that is always taken back: the run must be the same as without it
+            let snap = s.snapshot(c);
+            let _ = s.draw(c, n, 0, true, 0)?;
+            s.restore(c, snap);
+        }
+        if s.paused && s.pending_inputs.iter().any(|e| e.kind == 6 || e.kind == 8) {
+            let snap = s.snapshot(c);
+            let out = s.draw(c, n, 0, true, 0)?;
+            if out.requests.iter().any(|r| matches!(r, Request::Pause(false))) {
+                s.restore(c, snap);
+                steps = sc.steps_per_frame;
+            } else {
+                cached = Some(out);
+            }
+        }
         let mut ran = 0u32;
         for _ in 0..steps {
             n += 1;
@@ -491,7 +591,10 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
         if steps > 0 {
             s.first_view = false;
         }
-        let out = s.draw(c, n, steps, true, me)?;
+        let out = match cached.take() {
+            Some(o) => o,
+            None => s.draw(c, n, steps, true, me)?,
+        };
         s.apply_requests(c, &out)?;
         host(c).present.get_or_insert_with(Default::default).set_end(n);
         if out.ret != 0 {
@@ -555,14 +658,15 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         skip(cmds::console_line(c, t.as_bytes()).map_err(|e| e.to_string()), l.line);
         let after = host(c).g16(L::Game::uiOptionFlags);
         if (before ^ after) & 2 != 0 {
-            s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
+            s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0, tick: 0 });
         }
         if let Some(a) = iface_arg(t.as_bytes()) {
-            s.host_events.push(FInput { kind: 9, a, b: 0 });
+            s.host_events.push(FInput { kind: 9, a, b: 0, tick: 0 });
         }
     }
     for l in sc.inputs.iter().filter(|l| l.tick == n && l.frame.is_none()) {
-        if let Some(ev) = parse_input(&l.text) {
+        if let Some(mut ev) = parse_input(&l.text) {
+            ev.tick = l.tick as i32;
             s.pending_inputs.push(ev);
         }
     }

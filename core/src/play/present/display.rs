@@ -70,6 +70,7 @@ pub fn nonempty(a: Rect) -> bool {
 }
 
 /// One item of a frame.
+#[derive(Clone)]
 pub struct Item {
     pub line: String,
     pub target: String,
@@ -91,6 +92,7 @@ pub struct Pic {
     pub hash: u64,
 }
 
+#[derive(Clone)]
 pub struct Surface {
     pub base: Vec<u8>,
     pub log: String,
@@ -100,7 +102,7 @@ pub struct Surface {
     pub used: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Frame {
     pub number: i32,
     pub tick: i32,
@@ -141,6 +143,7 @@ pub struct Closed {
 }
 
 /// What a live host draws, in the order the module asked for it.
+#[derive(Clone)]
 pub enum LiveOp {
     Line(String),
     Picture { keys: Vec<String>, w: i32, h: i32, xo: i32, yo: i32, transparent: i32, pix: Vec<u8> },
@@ -157,7 +160,7 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
     vec![n, long]
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
@@ -413,23 +416,24 @@ impl Display {
         let pal = if self.palette_set { self.palette } else { hb(&[0u8; 1024]) };
         let frame_line = format!("frame {} {} {} {:016x}", f.number, f.tick, f.steps, pal);
         let cursor = if f.cursor.is_empty() { "cursor - - -".to_string() } else { f.cursor.clone() };
-        let mut ordered = Vec::new();
-        let mut set_lines: Vec<String> = Vec::new();
+        let mut ordered = Vec::with_capacity(f.items.len() * 64 + 256);
         let mut lines = Vec::new();
         ordered.extend_from_slice(frame_line.as_bytes());
         ordered.push(b'\n');
+        // each item's `layer line`, once: the set digest and the scopes' read the same sorted list
+        let mut keys: Vec<(String, u8)> = Vec::with_capacity(f.items.len());
         for it in &f.items {
             ordered.extend_from_slice(it.line.as_bytes());
             ordered.push(b'\n');
-            set_lines.push(format!("{} {}", it.layer, it.line));
+            keys.push((format!("{} {}", it.layer, it.line), it.scope));
         }
         ordered.extend_from_slice(cursor.as_bytes());
         ordered.push(b'\n');
-        set_lines.sort();
-        let mut set = Vec::new();
+        keys.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut set = Vec::with_capacity(ordered.len() + 64);
         set.extend_from_slice(frame_line.as_bytes());
         set.push(b'\n');
-        for l in &set_lines {
+        for (l, _) in &keys {
             set.extend_from_slice(l.as_bytes());
             set.push(b'\n');
         }
@@ -441,7 +445,6 @@ impl Display {
         let mut scopes = [(0u32, 0u64, 0u64); 3];
         for s in 0..3u8 {
             let mut o = Vec::new();
-            let mut sl: Vec<String> = Vec::new();
             if s == owner {
                 o.extend_from_slice(frame_line.as_bytes());
                 o.push(b'\n');
@@ -451,17 +454,17 @@ impl Display {
                 n += 1;
                 o.extend_from_slice(it.line.as_bytes());
                 o.push(b'\n');
-                sl.push(format!("{} {}", it.layer, it.line));
             }
-            sl.sort();
             let mut st = Vec::new();
             if s == owner {
                 st.extend_from_slice(frame_line.as_bytes());
                 st.push(b'\n');
             }
-            for l in &sl {
-                st.extend_from_slice(l.as_bytes());
-                st.push(b'\n');
+            for (l, sc) in &keys {
+                if *sc == s {
+                    st.extend_from_slice(l.as_bytes());
+                    st.push(b'\n');
+                }
             }
             if s == owner {
                 o.extend_from_slice(cursor.as_bytes());

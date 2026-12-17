@@ -190,7 +190,7 @@ fn parse_rec(d: &[u8]) -> Result<Rec, String> {
         at += 32;
         let mut inp = FrameInput { frame: number, tick, steps, view: mode != 0, match_event, frame_time: 0, ..Default::default() };
         for i in 0..n {
-            inp.inputs.push(FInput { kind: ri32(d, at + 12 * i), a: ri32(d, at + 12 * i + 4), b: ri32(d, at + 12 * i + 8) });
+            inp.inputs.push(FInput { kind: ri32(d, at + 12 * i), a: ri32(d, at + 12 * i + 4), b: ri32(d, at + 12 * i + 8), tick: 0 });
         }
         at += 12 * n;
         for i in 0..m {

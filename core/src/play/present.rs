@@ -416,7 +416,7 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     }
     // the delivered input comes first in ui.txt (a host event, kinds 9 and 10, makes no record)
     for e in &input.inputs {
-        let t = input.tick;
+        let t = if e.tick > 0 { e.tick as u32 } else { input.tick };
         let line = match e.kind {
             1 => format!("{t} input key down {}", e.a),
             2 => format!("{t} input key up {}", e.a),
