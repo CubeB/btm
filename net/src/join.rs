@@ -11,13 +11,18 @@ use crate::wire::{Rd, Wr};
 
 pub const PROTOCOL: u8 = 1;
 pub const MAX_NAME: usize = 20;
+pub const ANY_SLOT: u8 = 255;
+/// The bytes of the match's text in one `Start` packet, and the most text a match may have (section 7: 4 KiB).
+pub const CHUNK: usize = 1000;
+pub const MAX_MATCH_TEXT: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hello {
     pub nonce: [u8; 16],
-    /// the slot the guest asks for
+    /// the slot the guest asks for; `ANY_SLOT` leaves the choice to the host
     pub slot: u8,
-    /// the hash of the match the guest was given, so that two machines given different matches do not begin
+    /// the hash of the match the guest was given, so that two machines given different matches do not begin; all zero when the guest
+    /// was given none and takes the host's
     pub config: [u8; 32],
     pub name: String,
 }
@@ -27,6 +32,10 @@ pub enum Welcome {
     Joined {
         nonce: [u8; 16],
         link: u64,
+        /// the guest's slot, the hash of the match's text and its length
+        slot: u8,
+        config: [u8; 32],
+        text_len: u16,
         /// the tick of the first bundle, the input delay and the hash interval of the match
         first_tick: u32,
         delay: u32,
@@ -113,10 +122,13 @@ impl Welcome {
         // the guest's nonce, so that a welcome is an answer to one hello and to no other
         w.bytes(guest_nonce);
         match self {
-            Welcome::Joined { nonce, link, first_tick, delay, hash_every } => {
+            Welcome::Joined { nonce, link, slot, config, text_len, first_tick, delay, hash_every } => {
                 w.u8(0);
                 w.bytes(nonce);
                 w.u64(*link);
+                w.u8(*slot);
+                w.bytes(config);
+                w.u16(*text_len);
                 w.u32(*first_tick);
                 w.u32(*delay);
                 w.u32(*hash_every);
@@ -139,11 +151,13 @@ impl Welcome {
         let v = match r.u8()? {
             0 => {
                 let nonce: [u8; 16] = r.bytes(16)?.try_into().unwrap();
-                let (link, first_tick, delay, hash_every) = (r.u64()?, r.u32()?, r.u32()?, r.u32()?);
-                if hash_every == 0 || delay > 60 {
+                let (link, slot) = (r.u64()?, r.u8()?);
+                let config: [u8; 32] = r.bytes(32)?.try_into().unwrap();
+                let (text_len, first_tick, delay, hash_every) = (r.u16()?, r.u32()?, r.u32()?, r.u32()?);
+                if hash_every == 0 || delay > 60 || slot >= 10 || text_len as usize > MAX_MATCH_TEXT {
                     return None;
                 }
-                Welcome::Joined { nonce, link, first_tick, delay, hash_every }
+                Welcome::Joined { nonce, link, slot, config, text_len, first_tick, delay, hash_every }
             }
             1 => Welcome::Refused(Refusal::Protocol),
             2 => Welcome::Refused(Refusal::Config),
@@ -159,4 +173,30 @@ impl Welcome {
 /// The keys of a link, from each end: what the guest tags with and what the host tags with.
 pub fn link_keys(secret: &[u8], guest_nonce: &[u8; 16], host_nonce: &[u8; 16]) -> (Key, Key) {
     (mac::link_key(secret, guest_nonce, host_nonce, true), mac::link_key(secret, guest_nonce, host_nonce, false))
+}
+
+/// The body of a guest's `Ready`: the part of the match's text it wants next.
+pub fn want_chunk(index: u8) -> Vec<u8> {
+    vec![index]
+}
+
+pub fn wanted_chunk(body: &[u8]) -> Option<u8> {
+    (body.len() == 1).then(|| body[0])
+}
+
+/// The body of the host's `Start`: part `index` of the match's text, `CHUNK` bytes a part.
+pub fn chunk(text: &[u8], index: u8) -> Option<Vec<u8>> {
+    let at = index as usize * CHUNK;
+    if at >= text.len() {
+        return None;
+    }
+    let mut b = vec![index];
+    b.extend_from_slice(&text[at..text.len().min(at + CHUNK)]);
+    Some(b)
+}
+
+/// The part a `Start` carries: its index and its bytes.
+pub fn read_chunk(body: &[u8]) -> Option<(u8, &[u8])> {
+    let (i, rest) = body.split_first()?;
+    (!rest.is_empty() && rest.len() <= CHUNK).then_some((*i, rest))
 }

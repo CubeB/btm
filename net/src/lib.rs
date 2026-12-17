@@ -11,6 +11,7 @@
 //!  * `reliable`: items resent until they are acknowledged, taken once and in order;
 //!  * `sequencer`: the host's ordering of every player's commands into one bundle a tick;
 //!  * `session`: a host and a guest built of those.
+pub mod invite;
 pub mod join;
 pub mod mac;
 pub mod msg;
@@ -18,6 +19,7 @@ pub mod packet;
 pub mod reliable;
 pub mod sequencer;
 pub mod session;
+pub mod stun;
 mod wire;
 
 #[cfg(test)]

@@ -67,6 +67,8 @@ pub struct Host<A> {
     their_hashes: BTreeMap<u32, Vec<(u8, u64)>>,
     desync: Option<Verdict>,
     events: Vec<Event>,
+    /// how many guests' hashes of a tick were compared with the host's
+    reported: BTreeMap<u32, usize>,
     /// 0 waits for ever
     pub drop_ms: u64,
     /// datagrams that were not a packet of a link of this match
@@ -86,6 +88,7 @@ impl<A: Clone + PartialEq> Host<A> {
             their_hashes: BTreeMap::new(),
             desync: None,
             events: Vec::new(),
+            reported: BTreeMap::new(),
             drop_ms: DROP_MS,
             rejected: 0,
         }
@@ -164,6 +167,7 @@ impl<A: Clone + PartialEq> Host<A> {
             }
             return;
         };
+        *self.reported.entry(tick).or_default() += 1;
         if own != theirs && self.desync.is_none() {
             let mut hashes = vec![(self.host_slot, own)];
             hashes.extend(self.their_hashes.get(&tick).into_iter().flatten().filter(|(s, _)| *s != slot).copied());
@@ -300,6 +304,17 @@ impl<A: Clone + PartialEq> Host<A> {
             }
         }
         out
+    }
+
+    /// How many guests have sent their sync hash of `tick`. The hash of tick 0 is a guest's word that it has loaded the match.
+    pub fn reported(&self, tick: u32) -> usize {
+        let late = self.their_hashes.get(&tick).map(|v| v.len()).unwrap_or(0);
+        late.max(self.reported.get(&tick).copied().unwrap_or(0))
+    }
+
+    /// The key and the place of a link, to answer a packet of the join that the session does not read (`Ready`).
+    pub fn link_of(&self, id: u64) -> Option<(Key, Key, u8)> {
+        self.links.iter().find(|l| l.id == id && !l.gone).map(|l| (l.key_in, l.key_out, l.slot))
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {

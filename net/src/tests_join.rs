@@ -20,7 +20,7 @@ fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     let long = Hello { name: "x".repeat(50), ..hello.clone() };
     assert_eq!(Hello::open(secret, &long.seal(secret)).unwrap().name, "x".repeat(20));
 
-    let joined = Welcome::Joined { nonce: [8; 16], link: 0xfeed, first_tick: 1, delay: 2, hash_every: 30 };
+    let joined = Welcome::Joined { nonce: [8; 16], link: 0xfeed, slot: 1, config: [3; 32], text_len: 2500, first_tick: 1, delay: 2, hash_every: 30 };
     let w = joined.seal(secret, &hello.nonce);
     assert_eq!(Welcome::open(secret, &hello.nonce, &w), Some(joined));
     // a welcome answers one hello: not another guest's, and not without the secret
@@ -41,4 +41,27 @@ fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     let (a, b) = link_keys(secret, &[7; 16], &[8; 16]);
     assert_ne!(a, b);
     assert_eq!((a, b), link_keys(secret, &[7; 16], &[8; 16]));
+}
+
+#[test]
+fn the_text_of_a_match_travels_in_parts() {
+    use crate::join::{chunk, read_chunk, want_chunk, wanted_chunk, CHUNK};
+    let text: Vec<u8> = (0..2500u32).map(|i| (i % 251) as u8).collect();
+    let mut got = Vec::new();
+    for i in 0..3u8 {
+        assert_eq!(wanted_chunk(&want_chunk(i)), Some(i));
+        let b = chunk(&text, i).unwrap();
+        assert!(b.len() <= 1 + CHUNK);
+        let (index, part) = read_chunk(&b).unwrap();
+        assert_eq!(index, i);
+        got.extend_from_slice(part);
+    }
+    assert_eq!(got, text);
+    assert_eq!(chunk(&text, 3), None);
+    assert_eq!(chunk(&[], 0), None);
+    assert_eq!(read_chunk(&[]), None);
+    assert_eq!(read_chunk(&[0]), None);
+    assert_eq!(read_chunk(&vec![0; CHUNK + 2]), None);
+    assert_eq!(wanted_chunk(&[]), None);
+    assert_eq!(wanted_chunk(&[1, 2]), None);
 }
