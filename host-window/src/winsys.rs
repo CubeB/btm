@@ -29,6 +29,8 @@ pub struct Win {
     cursor_visible: bool,
     /// The serial of the display state that the textures hold.
     shown_serial: u64,
+    /// Where the cursor's origin is in the cursor layer.
+    shown_origin: (i32, i32),
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
@@ -38,6 +40,11 @@ impl Win {
     fn fit(&self) -> keys::Fit {
         let s = self.window.inner_size();
         keys::Fit::new(self.gpu.size(), (s.width, s.height))
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let pointer = lock(&shared().input).position();
+        lock(&shared().display).snapshot(self.shown_serial, self.shown_origin, pointer)
     }
 }
 
@@ -206,6 +213,7 @@ pub fn open(title: &str) -> bool {
         window,
         cursor_visible: true,
         shown_serial: u64::MAX,
+        shown_origin: (0, 0),
         grab_refused_logged: false,
         suppress: None,
     });
@@ -271,8 +279,17 @@ fn redraw_from(from_present: bool) {
     // The snapshot is taken with the window held, so that two threads showing a frame cannot show the older one last.
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
-    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    let snap = w.snapshot();
     show(w, snap, from_present, 0);
+}
+
+/// Draw a cursor that follows the pointer where the pointer is now.
+fn follow_pointer() {
+    let pointer = lock(&shared().input).position();
+    let moved = win().as_ref().is_some_and(|w| w.shown_origin != pointer);
+    if moved && lock(&shared().display).cursor_follows_pointer() {
+        redraw();
+    }
 }
 
 /// The housekeeper's retry of a surface that was to be made again, when its time has come: one try, and the window is not
@@ -286,7 +303,7 @@ fn retry_surface() {
         return;
     };
     let Some(w) = guard.as_mut() else { return };
-    let snap = lock(&shared().display).snapshot(w.shown_serial);
+    let snap = w.snapshot();
     show(w, snap, false, round);
 }
 
@@ -301,16 +318,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
         w.gpu.convert_frame();
-        let cursor: Vec<(i32, i32, [u8; 3])> = f
-            .cursor
-            .iter()
-            .map(|&(x, y, i)| {
-                let e = &f.palette[i as usize * 4..i as usize * 4 + 3];
-                (x, y, [e[0], e[1], e[2]])
-            })
-            .collect();
-        w.gpu.set_cursor(&cursor);
         w.shown_serial = snap.serial;
+    }
+    if let Some(c) = snap.cursor {
+        w.gpu.set_cursor(&c);
+        w.shown_origin = snap.cursor_origin;
     }
     // A surface made again shows the frame again; when three tries in a row did not (the window system kept answering that the
     // surface is outdated or timed out) the housekeeper tries again with back-off, since the display has no change to make it
@@ -539,6 +551,7 @@ pub fn pump(wait: bool) -> i32 {
             }
         });
         housekeeping(true);
+        follow_pointer();
         take_close_signal();
         if !wait
             || s.quit.load(Ordering::SeqCst)

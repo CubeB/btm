@@ -1020,13 +1020,12 @@ fn part_cursor(c: &Ctx) -> Res {
     let mut counts = host_window::cursor::FrameCounts::default();
     let candidates: Vec<Vec<(i32, i32, u8)>> = (0..3)
         .map(|k| {
-            host_window::cursor::cursor_pixels(
+            host_window::cursor::picture_pixels(
                 &mut r,
                 &mut counts,
-                "textures/madetex.gaf:madeanim",
+                &format!("textures/madetex.gaf:madeanim:{k}"),
                 100,
                 80,
-                k * 33,
             )
         })
         .collect();

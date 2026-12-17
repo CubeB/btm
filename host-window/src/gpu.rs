@@ -779,7 +779,8 @@ impl Screen {
                 .1
                 .clamp(1, gpu.device.limits().max_texture_dimension_2d),
             present_mode,
-            desired_maximum_frame_latency: 2,
+            // Each frame queued ahead of the screen is a refresh the cursor trails the pointer by.
+            desired_maximum_frame_latency: 1,
             alpha_mode,
             view_formats: vec![],
         };
