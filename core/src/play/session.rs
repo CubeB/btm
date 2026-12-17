@@ -58,7 +58,12 @@ pub fn parse_input(text: &str) -> Option<FInput> {
     })
 }
 
+#[path = "live.rs"]
+pub mod live;
+
 struct Sess<'a> {
+    /// Clock units since the last frame; 0 in a test-mode run.
+    frame_time: i32,
     sc: &'a Scenario,
     view: ViewCtl,
     frame: u32,
@@ -120,7 +125,7 @@ impl Sess<'_> {
         let mut inputs = std::mem::take(&mut self.pending_inputs);
         inputs.append(&mut self.host_events);
         self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
-        let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: 0, inputs, parts })?;
+        let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, parts })?;
         if with_view {
             for &slot in &out.drawn_units {
                 self.view.note_model_drawn(c, slot);
@@ -204,6 +209,7 @@ impl Sess<'_> {
 
 fn new_sess(sc: &Scenario) -> Sess<'_> {
     Sess {
+        frame_time: 0,
         sc,
         view: ViewCtl::new(),
         frame: 0,
@@ -264,7 +270,7 @@ fn scenario_from_record(sc: &Scenario, r: &present::MatchRecord) -> Scenario {
     m.commander_death = r.commander_death as u32;
     m.mapping = r.mapping as u32;
     m.line_of_sight = r.line_of_sight as u32;
-    m.los_type = r.los_type as u32;
+    m.los_type = if r.game_type == 1 { 0 } else { r.los_type as u32 };
     m.start_random = r.start_positions == 1;
     m.player_slots = Some(r.player_slots.clamp(0, 10) as u32);
     m.local_player = Some(r.local_player.clamp(0, 10) as u32);

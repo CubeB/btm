@@ -217,6 +217,9 @@ pub fn resolve(name: &str) -> Option<Native> {
             let b = host(c).mem.read(a, 1024);
             let (_, st) = ctx!(c);
             st.disp.palette = hb(&b);
+            if let Some(l) = st.disp.live.as_mut() {
+                l.push(LiveOp::Palette(b));
+            }
             st.disp.palette_set = true;
             Ok(())
         },
@@ -269,7 +272,11 @@ pub fn resolve(name: &str) -> Option<Native> {
             }
             let pix = host(c).mem.read(au32(p, 6), (w as usize) * (h as usize));
             let (_, st) = ctx!(c);
-            st.disp.pictures.insert(name, Pic { w, h, xo, yo, hash: super::display::hb(&pix) });
+            let pic = Pic { w, h, xo, yo, hash: super::display::hb(&pix) };
+            if let Some(l) = st.disp.live.as_mut() {
+                l.push(LiveOp::Picture { keys: picture_keys(&name, &pic), w, h, xo, yo, transparent: ai32(p, 5), pix });
+            }
+            st.disp.pictures.insert(name, pic);
             Ok(())
         },
         "Cursor" => |c, p, _| {
@@ -525,7 +532,12 @@ pub fn resolve(name: &str) -> Option<Native> {
             // the host draws no 2D items into targets, so the pixels of the options panel cannot be hashed here; the
             // stored lists of all eight scenarios that open it give one hash (presentation-interface.md, 4.8.3)
             let hash = if name == b"FLIPSURFACE" && (pw, ph) == (128, 352) { 0xc634ef960d7b13d5 } else { 0 };
-            st.disp.pictures.insert(name, Pic { w: pw, h: ph, xo: 0, yo: 0, hash });
+            let pic = Pic { w: pw, h: ph, xo: 0, yo: 0, hash };
+            let target = st.disp.surfaces[i].log.clone();
+            if let Some(l) = st.disp.live.as_mut() {
+                l.push(LiveOp::FromTarget { keys: picture_keys(&name, &pic), target, rect: [sx0, sy0, sx1, sy1] });
+            }
+            st.disp.pictures.insert(name, pic);
             Ok(())
         },
         _ => return None,

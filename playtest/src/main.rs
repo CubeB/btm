@@ -1,0 +1,254 @@
+//! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
+mod draw;
+mod sounds;
+
+use draw::Drawer;
+use engine_core::play::frame_types::FInput;
+use engine_core::play::session::{live, parse_input};
+use host_window::input as hi;
+use host_window::slots::*;
+use host_window::state::{audio, lock, now_ms, shared};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
+  --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
+  --keep-running   do not stop the game while the window has no focus
+  --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
+
+#[derive(Default)]
+struct Queues {
+    mouse: VecDeque<FInput>,
+    keys: VecDeque<FInput>,
+}
+
+impl Queues {
+    fn push(&mut self, kind: i32, a: i32, b: i32) {
+        let e = FInput { kind, a, b };
+        if kind <= 3 {
+            if self.keys.len() < 29 {
+                self.keys.push_back(e);
+            }
+        } else if kind == 4 && self.mouse.back().is_some_and(|m| m.kind == 4) {
+            *self.mouse.back_mut().unwrap() = e;
+        } else if self.mouse.len() < 19 {
+            self.mouse.push_back(e);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Link {
+    queues: Mutex<Queues>,
+    /// The game stands still.
+    idle: AtomicBool,
+    quit: AtomicBool,
+}
+
+struct Front {
+    link: Arc<Link>,
+    tx: SyncSender<live::Packet>,
+    script: Option<Vec<(u32, String)>>,
+    realtime: bool,
+}
+
+impl live::Front for Front {
+    fn input(&mut self, frame: u32) -> Vec<FInput> {
+        if let Some(s) = &self.script {
+            return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
+        }
+        let mut q = self.link.queues.lock().unwrap();
+        let (m, k) = (q.mouse.pop_front(), q.keys.pop_front());
+        k.into_iter().chain(m).collect()
+    }
+    fn present(&mut self, p: live::Packet) -> bool {
+        !self.link.quit.load(Ordering::SeqCst) && self.tx.send(p).is_ok()
+    }
+    fn wait_active(&mut self) -> bool {
+        while self.link.idle.load(Ordering::SeqCst) && !self.link.quit.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        !self.link.quit.load(Ordering::SeqCst)
+    }
+    fn realtime(&self) -> bool {
+        self.realtime
+    }
+}
+
+struct Args {
+    game: String,
+    keep_running: bool,
+    headless: bool,
+    realtime: bool,
+    script: Option<String>,
+    shots: String,
+    frames: u32,
+}
+
+fn args() -> Result<Args, String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut a = Args {
+        game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
+        keep_running: false,
+        headless: false,
+        realtime: false,
+        script: None,
+        shots: ".".into(),
+        frames: 600,
+    };
+    let mut it = std::env::args().skip(1);
+    while let Some(k) = it.next() {
+        let mut v = || it.next().ok_or(format!("{k} needs a value"));
+        match k.as_str() {
+            "--game" => a.game = v()?,
+            "--keep-running" => a.keep_running = true,
+            "--headless" => a.headless = true,
+            "--realtime" => a.realtime = true,
+            "--script" => a.script = Some(v()?),
+            "--shots" => a.shots = v()?,
+            "--frames" => a.frames = v()?.parse().map_err(|_| "--frames needs a number")?,
+            _ => return Err(format!("unknown argument {k}")),
+        }
+    }
+    if !std::path::Path::new(&a.game).is_dir() {
+        return Err(format!("no game directory {}", a.game));
+    }
+    Ok(a)
+}
+
+fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
+    let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    t.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let (f, rest) = l.split_once(' ').ok_or(format!("bad script line: {l}"))?;
+            Ok((f.parse().map_err(|_| format!("bad script line: {l}"))?, rest.to_string()))
+        })
+        .collect()
+}
+
+fn shot(dir: &str, frame: u32, pix: &[u8], pal: &[u8]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), 640, 480);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    let rgb: Vec<u8> = pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect();
+    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
+}
+
+fn headless(a: &Args, rx: Receiver<live::Packet>, script: &[(u32, String)]) -> Result<(), String> {
+    let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    let t0 = Instant::now();
+    let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
+    let mut n = 0;
+    while let Ok(mut p) = rx.recv() {
+        let t = Instant::now();
+        let pix = d.draw(&mut p);
+        drawing += t.elapsed();
+        worst = worst.max(t.elapsed());
+        n = p.frame;
+        for s in &p.sounds {
+            println!("frame {n} sound {s}");
+        }
+        if script.iter().any(|(f, t)| *f == n && t == "shot") {
+            println!("shot of frame {n}, tick {}", p.tick);
+            shot(&a.shots, n, &pix, &d.palette)?;
+        }
+        if n >= a.frames {
+            break;
+        }
+    }
+    println!("{n} frames in {:?}; drawing {:?}, worst frame {worst:?}", t0.elapsed(), drawing);
+    Ok(())
+}
+
+/// The window's events into the game's queues. False: the player closed the window.
+fn take_events(link: &Link, keep_running: bool) -> bool {
+    let mut e = hi::HostEvent::default();
+    while unsafe { host_event_next(&mut e) } == 1 {
+        let mut q = link.queues.lock().unwrap();
+        match e.kind {
+            hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
+            hi::EVENT_KEY_DOWN | hi::EVENT_SYS_KEY_DOWN => q.push(1, e.a as i32, 0),
+            hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP => q.push(2, e.a as i32, 0),
+            hi::EVENT_CHAR => q.push(3, e.a as i32, 0),
+            hi::EVENT_MOUSE_MOVE => q.push(4, e.x, e.y),
+            hi::EVENT_LBUTTON_DOWN => q.push(5, e.x, e.y),
+            hi::EVENT_LBUTTON_UP => q.push(6, e.x, e.y),
+            hi::EVENT_RBUTTON_DOWN => q.push(7, e.x, e.y),
+            hi::EVENT_RBUTTON_UP => q.push(8, e.x, e.y),
+            _ => {}
+        }
+    }
+    link.idle.store(!keep_running && host_window_has_focus() == 0, Ordering::SeqCst);
+    true
+}
+
+fn windowed(a: &Args, rx: Receiver<live::Packet>, link: &Link) -> Result<(), String> {
+    let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    host_window::requests::set_game_dir(std::path::Path::new(&a.game));
+    let n = sounds::set_table(&a.game);
+    eprintln!("{n} sounds");
+    unsafe {
+        host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
+        host_display_mode_set(640, 480, 0, std::ptr::null());
+    }
+    let mut counts = host_window::cursor::FrameCounts::default();
+    loop {
+        if host_pump_events(0) == 0 || !take_events(link, a.keep_running) {
+            return Ok(());
+        }
+        let mut p = match rx.recv_timeout(Duration::from_millis(3)) {
+            Ok(p) => p,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        };
+        if let Some(m) = &p.map {
+            host_window::requests::set_map(m);
+        }
+        let pix = d.draw(&mut p);
+        let c: Vec<&str> = p.cursor.split(' ').collect();
+        let cursor = match c[..] {
+            ["cursor", pic, x, y] if pic != "-" => {
+                let (x, y) = (x.parse().unwrap_or(0), y.parse().unwrap_or(0));
+                host_window::cursor::cursor_pixels(&mut d.r, &mut counts, pic, x, y, now_ms())
+            }
+            _ => Vec::new(),
+        };
+        p.sounds.iter().for_each(|s| sounds::play(s));
+        host_window::listplayer::present(&pix, &d.palette, cursor);
+        lock(&audio().mixer).frame_drawn(now_ms());
+    }
+}
+
+fn run() -> Result<(), String> {
+    let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
+    let script = a.script.as_deref().map(read_script).transpose()?;
+    btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
+    let link = Arc::new(Link::default());
+    let (tx, rx) = sync_channel(2);
+    let mut front = Front { link: link.clone(), tx, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime };
+    let game = a.game.clone();
+    // The core's modules call each other deeply through the interpreter.
+    let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
+    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
+    link.quit.store(true, Ordering::SeqCst);
+    let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
+    shown.and(played)
+}
+
+fn main() {
+    let r = run();
+    if let Err(e) = &r {
+        eprintln!("btm-playtest: {e}");
+    }
+    if shared().audio.get().is_some() {
+        end_program(r.is_err() as i32);
+    }
+    std::process::exit(r.is_err() as i32);
+}

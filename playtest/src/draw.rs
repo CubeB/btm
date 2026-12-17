@@ -1,0 +1,89 @@
+//! Draws a frame's operations with the gate host's rasteriser.
+use btm_raster::formats::Picture;
+use btm_raster::raster::{Renderer, Target};
+use btm_raster::run::make_renderer;
+use engine_core::play::present::display::LiveOp;
+use engine_core::play::session::live::Packet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
+
+pub struct Drawer {
+    pub r: Renderer,
+    pub palette: Vec<u8>,
+    /// The match's map file: a campaign's `terrain` items carry the settings' map name instead.
+    map: String,
+}
+
+impl Drawer {
+    pub fn new(game: &str) -> Option<Drawer> {
+        let r = make_renderer(game)?;
+        let palette = r.tab.pal.to_vec();
+        Some(Drawer { r, palette, map: String::new() })
+    }
+
+    fn keep(&mut self, keys: Vec<String>, p: Picture) {
+        let p = Rc::new(p);
+        for k in keys {
+            self.r.pics.insert(k, p.clone());
+        }
+    }
+
+    pub fn draw(&mut self, p: &mut Packet) -> Vec<u8> {
+        if let Some(m) = &p.map {
+            self.map = m.replace('%', "%25").replace(' ', "%20");
+        }
+        self.r.clock += p.steps as u64;
+        self.r.tick = p.tick as i32;
+        self.r.scroll = (0, 0);
+        self.r.cur_map = None;
+        let ops = std::mem::take(&mut p.ops);
+        let lines: Vec<Option<String>> = ops.iter().map(|o| if let LiveOp::Line(l) = o { Some(l.clone()) } else { None }).collect();
+        for (i, op) in ops.into_iter().enumerate() {
+            match op {
+                LiveOp::Line(l) => self.line(&l, p.tick as i32, &lines[i + 1..]),
+                LiveOp::Palette(b) => self.palette = b,
+                LiveOp::Picture { keys, w, h, xo, yo, transparent, pix } => {
+                    self.keep(keys, Picture { w, h, xo, yo, transparent: transparent as u8, pix, ..Default::default() })
+                }
+                LiveOp::FromTarget { keys, target, rect } => {
+                    let [x0, y0, x1, y1] = rect;
+                    let t = self.r.target_mut(&target);
+                    let mut pix = Vec::new();
+                    for y in y0..=y1 {
+                        for x in x0..=x1 {
+                            pix.push(t.get(x, y));
+                        }
+                    }
+                    self.keep(keys, Picture { w: x1 - x0 + 1, h: y1 - y0 + 1, pix, ..Default::default() })
+                }
+            }
+        }
+        self.r.targets["screen"].pix.clone()
+    }
+
+    fn line(&mut self, l: &str, tick: i32, rest: &[Option<String>]) {
+        let mut tk: Vec<&str> = l.split(' ').collect();
+        if tk[0] == "terrain" && tk.len() > 6 && !self.map.is_empty() {
+            tk[6] = &self.map;
+        }
+        let r = &mut self.r;
+        let drawn = match tk[0] {
+            "cargo" => return,
+            "model" => {
+                let cargos: Vec<Vec<&str>> = rest
+                    .iter()
+                    .flatten()
+                    .take_while(|l| !l.starts_with("model "))
+                    .filter(|l| l.starts_with("cargo "))
+                    .map(|l| l.split(' ').collect())
+                    .collect();
+                catch_unwind(AssertUnwindSafe(|| r.item_with_cargo(&tk, tick, &cargos)))
+            }
+            _ => catch_unwind(AssertUnwindSafe(|| r.item(&tk))),
+        };
+        let target = tk.get(1).copied().unwrap_or("screen");
+        if drawn.is_err() && !self.r.targets.contains_key(target) {
+            self.r.targets.insert(target.to_string(), Target::new(640, 480));
+        }
+    }
+}

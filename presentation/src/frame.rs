@@ -101,6 +101,11 @@ pub unsafe fn pose_at(i: usize) -> usize {
     input_u32(FI_POSES) as usize + i * 16
 }
 
+/// The time since the frame before, in thirtieths of a second: 0 in a test-mode frame.
+pub unsafe fn frame_time() -> i32 {
+    input_u32(52) as i32
+}
+
 pub unsafe fn radar_count() -> usize {
     input_u32(FI_RADAR_COUNT) as usize
 }

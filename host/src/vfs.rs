@@ -1,5 +1,6 @@
 //! The game directory: loose files and HPI-format archives, looked up as the files gate states.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 use std::fs::File;
@@ -264,6 +265,9 @@ fn sort_key(n: &str) -> Vec<u8> {
     name_bytes(n).iter().cloned().map(|b| b.to_ascii_uppercase()).collect()
 }
 
+/// The `.hpi` archives a mount takes: ten, as one mount of the game does. A live host, which plays the campaigns too, lifts it.
+pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
+
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
@@ -288,7 +292,7 @@ impl Vfs {
         let mut hpis = 0;
         for (gi, g) in groups.iter().enumerate() {
             for n in g {
-                if gi == 3 && hpis >= 10 {
+                if gi == 3 && hpis >= HPI_LIMIT.load(Ordering::Relaxed) {
                     break;
                 }
                 if v.archives.iter().any(|(m, _)| m == n) {

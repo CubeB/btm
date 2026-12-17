@@ -516,6 +516,8 @@ unsafe fn state8() {
         update_plain();
         e.phase8 = 1;
     } else {
+        // no update takes this frame's events, so they wait in the queues for the next one
+        ui::take_events();
         gui::blit_layers_dirty();
         e.phase8 = 0;
     }
