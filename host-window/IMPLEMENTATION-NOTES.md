@@ -558,3 +558,13 @@ Full check as run here, three times in a row, `BTM_KIT=/data /work/host-window/s
 Outside the spec, as Rust functions of `winsys` and not slots: `resize_frame`, `set_fullscreen`, `toggle_fullscreen`, `monitor_size`.
 `host_display_mode_set` still takes only 640 by 480 and gives that size back; the slots report the size the frame has. 640 by 480 is
 shown at its whole factor (4.4); another size is shown as large as fits the window, in its shape.
+
+## macOS (for btm-playtest)
+
+Outside the spec, which describes a Linux host. Not yet run on a Mac. What differs there:
+
+- **Not as the spec says:** only a pump shows a changed palette or written frame and retries a surface. There is no redraw thread, so 4.4's
+  100 ms holds only while the game pumps: winit runs window calls on the main thread and the caller waits, so the thread could deadlock
+  with a holder of `WIN`.
+- **Not as the spec says:** the window must be opened and pumped on the main thread; 4.3 allows any thread.
+- winit cannot confine the pointer to the window on macOS (4.5): the refusal is logged once and the pointer stays free.

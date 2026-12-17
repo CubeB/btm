@@ -28,6 +28,11 @@ The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain
 Without `--game` the directory is `%TA_DIR%`, then `%USERPROFILE%\.ta`. The checkout needs LF line ends, which
 `.gitattributes` sets; a clone made before it needs `git config core.autocrlf false` and a fresh checkout.
 
+## macOS
+
+The same three steps, with `wasm-ld` as above from the toolchain's `rust-lld`. Not yet tried on a Mac: the release workflow builds the
+modules on Linux and only the crate on macOS.
+
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
 `<frame> char C` and `<frame> shot`.

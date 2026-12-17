@@ -147,8 +147,11 @@ pub fn resize_frame(width: u32, height: u32) {
         let s = w.window.inner_size();
         if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
             let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
-            // Where the size is taken at once, no `Resized` follows.
-            if let Some(now) = w.window.request_inner_size(size) {
+            // Where the size is taken at once, no `Resized` follows; macOS takes it at once and loses the event outside a pump.
+            let now = w.window.request_inner_size(size);
+            #[cfg(target_os = "macos")]
+            let now = now.or_else(|| Some(w.window.inner_size()));
+            if let Some(now) = now {
                 w.screen.resize(&w.gpu, now.width, now.height);
             }
         }
@@ -231,9 +234,9 @@ pub fn open(title: &str) -> bool {
 static HOUSEKEEPER: AtomicBool = AtomicBool::new(false);
 
 /// A thread that shows a changed palette or a written frame on the screen every 50 ms (section 4.4: within 100 ms), whether
-/// or not the game pumps the events.
+/// or not the game pumps the events. Where only the window's own thread may call on the window, the pump alone does this.
 fn start_housekeeper() {
-    if HOUSEKEEPER.swap(true, Ordering::SeqCst) {
+    if !platform::CALLS_FROM_ANY_THREAD || HOUSEKEEPER.swap(true, Ordering::SeqCst) {
         return;
     }
     let spawned = std::thread::Builder::new()
