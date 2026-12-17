@@ -124,6 +124,21 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let r = super::refframes::lookup(&stem);
         super::present::display::REF_FRAME.with(|c| c.set(r));
+        super::run::WATCH.with(|w| {
+            w.set(match stem.as_str() {
+                "skirmish4" => Some(4710),
+                "quad-lava-highground" => Some(4620),
+                "six-yerrot-mountains" => Some(4770),
+                "long-great-divide-2p" => Some(4890),
+                "eight-full-moon" => Some(5550),
+                "six-painted-desert" => Some(5610),
+                "ai-antinuke-pair" => Some(4260),
+                "orders-immediate" => Some(706),
+                "trio-dark-side" => Some(3806),
+                "duel-coast-to-coast" => Some(1262),
+                _ => None,
+            })
+        });
         super::view::REF_VIEW.with(|c| c.set(super::refviews::lookup(&stem)));
     }
     m.init_state();
@@ -526,6 +541,12 @@ pub fn note_frame2() {
 }
 
 thread_local! {
+    /// Diagnostic: a tick to watch (the first tick a scenario's trace differs at) and the events seen at it and the next.
+    pub static WATCH: std::cell::Cell<Option<u32>> = std::cell::Cell::new(None);
+    pub static EVW_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: the kinds of the events of tick 1's units phase.
     pub static EV1_DIAG: std::cell::RefCell<String> = Default::default();
 }
@@ -578,6 +599,8 @@ fn diag_ui(scenario: &str, ui: &str) -> String {
     }
     let ep = super::view::ECON_PROBE.with(|d| d.borrow().clone());
     let vd = if !ep.is_empty() { ep } else { super::view::VIEW_DIAG.with(|d| d.borrow().clone()) };
+    let ew = EVW_DIAG.with(|d| d.borrow().clone());
+    let vd = if !ew.is_empty() { ew } else { vd };
     let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
     let line = if vd_empty_and_no_ref() { format!("{}{}", EV1_DIAG.with(|d| d.borrow().clone()), line) } else { line };
     let mut out = String::new();

@@ -27,6 +27,12 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
         let t: Vec<String> = hist.iter().map(|(k, n)| format!("{k}:{n}")).collect();
         super::run::EV1_DIAG.with(|d| *d.borrow_mut() = format!("EV1 {} | ", t.join(",")));
     }
+    if let Some(w) = super::run::WATCH.with(|w| w.get()) {
+        if h.tick >= w && h.tick <= w + 1 && !recs.is_empty() {
+            let t: Vec<String> = recs.iter().map(|r| format!("{}({:x},{:x},{:x})", r.kind, r.args[0], r.args[1], r.args[2])).collect();
+            super::run::EVW_DIAG.with(|d| d.borrow_mut().push_str(&format!("{}:{}:{} ", h.tick - w, phase.chars().next().unwrap_or('?'), t.join(","))));
+        }
+    }
     if h.queue.dropped != 0 {
         digest.add_dropped(h.tick, phase, h.queue.dropped);
     }
