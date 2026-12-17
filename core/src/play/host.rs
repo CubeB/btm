@@ -302,7 +302,8 @@ impl RouteCtx for RuleCtx<'_> {
             return Vec::new();
         }
         let a = defs + UnitDef::SIZE * type_index as u32;
-        h.mem.field_str(a + UnitDef::name, 31)
+        // the type's `unitname` (orders.md, section 2: QUEUE_BUILD's `name`), which `units.FindUnitTypeId` looks up
+        h.mem.field_str(a + UnitDef::unitname, 31)
     }
 }
 
