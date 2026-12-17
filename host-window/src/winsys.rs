@@ -153,6 +153,7 @@ pub fn resize_frame(width: u32, height: u32) {
             let now = now.or_else(|| Some(w.window.inner_size()));
             if let Some(now) = now {
                 w.screen.resize(&w.gpu, now.width, now.height);
+                regrab(w);
             }
         }
     }
@@ -372,6 +373,16 @@ fn grab(w: &mut Win) {
     }
 }
 
+/// The window took a new size: ask again for the confinement while the window has the focus. On Windows the request is a
+/// rectangle of the screen, taken when it is made, so a window that grows (the 640 by 480 menus to a larger match) would keep
+/// the pointer in its old area until the focus comes back (section 4.5: the host asks again where the window system has
+/// dropped the request).
+fn regrab(w: &mut Win) {
+    if lock(&shared().input).focus() {
+        grab(w);
+    }
+}
+
 fn ungrab(w: &mut Win) {
     let _ = w.window.set_cursor_grab(CursorGrabMode::None);
 }
@@ -440,6 +451,7 @@ fn handle(event: WindowEvent) {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {
                     w.screen.resize(&w.gpu, size.width, size.height);
+                    regrab(w);
                 }
             }
             redraw();
