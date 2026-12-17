@@ -394,7 +394,27 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                     let ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
                     let feats = h.mem.r32(m + L::Mission::featureCount);
                     let rules = h.mem.r32(m + L::Mission::ruleCount);
-                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("defs {defs} units {n} im {im} ident {ident} feat {feats} rules {rules} {}", uo.chars().take(40).collect::<String>()));
+                    let dying = {
+                        let h = host(c);
+                        let ub = h.blk(h.g32(L::Game::units));
+                        let pool = h.g16(L::Game::poolCount) as u32;
+                        let dfs = h.blk(h.g32(L::Game::defs));
+                        let mut by: std::collections::BTreeMap<String, u32> = Default::default();
+                        for k in 0..pool {
+                            let u = ub + k * L::Unit::SIZE;
+                            let ty = h.mem.r16(u + L::Unit::unitDefIndex) as u32;
+                            if ty == 0 {
+                                continue;
+                            }
+                            let hp = h.mem.r16(u + L::Unit::health) as i16;
+                            if hp <= 0 || h.mem.r32(u + L::Unit::flags) & 0x4000 != 0 {
+                                let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty + L::UnitDef::unitname, 32)).into_owned();
+                                *by.entry(format!("{nm}/{hp}")).or_default() += 1;
+                            }
+                        }
+                        by.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(",")
+                    };
+                    super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("DY {dying} | defs {defs} units {n} im {im} feat {feats}"));
                     if sc.path.contains("mission-build-unit") {
                         super::run::note_mission(c);
                         let t = super::run::ROW_DIAG.with(|d| d.borrow().clone());

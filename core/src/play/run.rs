@@ -292,7 +292,7 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
                 k += 1;
             }
             eprintln!(
-                "  unit {i} {name} grp {} p{p} at ({},{},y{} mh{}) hp {} fl {:x} act {:x} cob {:x} orders{orders}",
+                "  unit {i} {name} grp {} p{p} at ({},{},y{} mh{}) hp {} fl {:x} act {:x} cob {:x} w0[mz {:x} fh {:x} fp {:x} fl {:x} rt {} tg {:x},{:x}] orders{orders}",
                 h.mem.r16(u + L::Unit::group) as i16,
                 h.mem.r16(u + L::Unit::xWhole) as i16,
                 h.mem.r16(u + L::Unit::zWhole) as i16,
@@ -301,7 +301,14 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
                 h.mem.r16(u + L::Unit::health) as i16,
                 fl,
                 h.mem.r8(u + L::Unit::activateFlags),
-                h.mem.r8(u + L::Unit::cobStateFlags)
+                h.mem.r8(u + L::Unit::cobStateFlags),
+                h.mem.r32(u + L::Unit::weapons + L::UnitWeaponSlot::muzzleAimFromDeltaZ),
+                h.mem.r16(u + L::Unit::weapons + L::UnitWeaponSlot::fireHeading),
+                h.mem.r16(u + L::Unit::weapons + L::UnitWeaponSlot::firePitch),
+                h.mem.r8(u + L::Unit::weapons + L::UnitWeaponSlot::flags),
+                h.mem.r16(u + L::Unit::weapons + L::UnitWeaponSlot::reloadTimer),
+                h.mem.r16(u + L::Unit::weapons + L::UnitWeaponSlot::aimTargetXOrUnitId),
+                h.mem.r16(u + L::Unit::weapons + L::UnitWeaponSlot::aimTargetZOrUnitSentinel)
             );
         }
     }
@@ -360,6 +367,32 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
                 }
                 eprintln!("{line}");
             }
+        }
+    }
+    {
+        let pc = h.g32(L::Game::projectileCount) as u32;
+        let pt = h.blk(h.g32(L::Game::projectiles));
+        eprintln!("  projectiles {pc}");
+        if pc > 0 {
+            use L::WeaponDef as W;
+            let a0 = pt;
+            let wd = h.blk(h.mem.r32(a0 + L::Projectile::type_));
+            eprintln!("    def {} speed {:x} start {:x} acc {:x} lifetime {} burst {} spread {} flags {:x} pitch {:x} range {}", String::from_utf8_lossy(&h.mem.field_str(wd, 32)), h.mem.r32(wd + W::speed), h.mem.r32(wd + W::startSpeed), h.mem.r32(wd + W::acceleration), h.mem.r16(wd + W::lifetime), h.mem.r16(wd + W::burst), h.mem.r16(wd + W::spread), h.mem.r32(wd + W::flags), h.mem.r32(wd + W::pitch), h.mem.r32(wd + W::range));
+        }
+        if let Ok(v) = std::env::var("CORE_POKE_SPEED") {
+            if let Ok(sp) = v.parse::<u32>() {
+                for k in 0..pc {
+                    let a = pt + k * L::Projectile::SIZE;
+                    if h.mem.r8(a + L::Projectile::active) != 0 {
+                        if std::env::var_os("CORE_POKE_RANGE").is_some() { h.mem.w32(a + L::Projectile::range, sp); } else { h.mem.w32(a + L::Projectile::speed, sp); }
+                    }
+                }
+            }
+        }
+        for k in 0..pc.min(4) {
+            let a = pt + k * L::Projectile::SIZE;
+            use L::Projectile as PJ;
+            eprintln!("    proj {k} ty {:x} pos {},{},{} dir {:x},{:x},{:x} speed {:x} spawn {} time {} ang {:x},{:x},{:x} active {}", h.mem.r32(a + PJ::type_), (h.mem.r32(a + PJ::position) as i32) >> 16, (h.mem.r32(a + PJ::position + 4) as i32) >> 16, (h.mem.r32(a + PJ::position + 8) as i32) >> 16, h.mem.r32(a + PJ::direction), h.mem.r32(a + PJ::direction + 4), h.mem.r32(a + PJ::direction + 8), h.mem.r32(a + PJ::speed), h.mem.r32(a + PJ::spawnTick), h.mem.r32(a + PJ::time), h.mem.r16(a + PJ::angles), h.mem.r16(a + PJ::angles + 2), h.mem.r16(a + PJ::angles + 4), h.mem.r8(a + PJ::active));
         }
     }
     eprintln!("DUMP tick {tick}: {n} units alive: {per:?}");
@@ -547,6 +580,15 @@ thread_local! {
 }
 
 thread_local! {
+    pub static DEAD_DIAG: std::cell::RefCell<String> = Default::default();
+}
+
+thread_local! {
+    /// Diagnostic: the units of the match as the load left them (type, health, flags), taken before tick 1.
+    pub static SNAP: std::cell::RefCell<Vec<(u16, i16, u32)>> = Default::default();
+}
+
+thread_local! {
     /// Diagnostic: the kinds of the events of tick 1's units phase.
     pub static EV1_DIAG: std::cell::RefCell<String> = Default::default();
 }
@@ -602,7 +644,7 @@ fn diag_ui(scenario: &str, ui: &str) -> String {
     let ew = EVW_DIAG.with(|d| d.borrow().clone());
     let vd = if !ew.is_empty() { ew } else { vd };
     let line = if !vd.is_empty() { vd } else if super::present::display::REF_FRAME.with(|c| c.get()).is_some() { super::present::display::FRAME2.with(|d| d.borrow().clone()) } else { ROW_DIAG.with(|d| d.borrow().clone()) };
-    let line = if vd_empty_and_no_ref() { format!("{}{}", EV1_DIAG.with(|d| d.borrow().clone()), line) } else { line };
+    let line = if vd_empty_and_no_ref() { format!("{}DEAD {} | {}", EV1_DIAG.with(|d| d.borrow().clone()), DEAD_DIAG.with(|d| d.borrow().clone()), line) } else { line };
     let mut out = String::new();
     let mut lines = ui.lines();
     if let Some(h) = lines.next() {

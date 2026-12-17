@@ -21,9 +21,18 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
     }
     if h.tick == 1 && phase == "units" {
         let mut hist: std::collections::BTreeMap<u16, u32> = std::collections::BTreeMap::new();
+        let dfs = h.blk(h.g32(L::Game::defs));
+        let mut dead: std::collections::BTreeMap<String, u32> = Default::default();
         for r in &recs {
             *hist.entry(r.kind).or_default() += 1;
+            if r.kind == 32 {
+                let (ty, hp, fl) = super::run::SNAP.with(|d| d.borrow().get(r.args[0] as usize).copied().unwrap_or((0, 0, 0)));
+                let nm = String::from_utf8_lossy(&h.mem.field_str(dfs + L::UnitDef::SIZE * ty as u32 + L::UnitDef::unitname, 32)).into_owned();
+                *dead.entry(format!("{nm}/{hp}/{:x}", fl >> 16)).or_default() += 1;
+            }
         }
+        let dtxt: Vec<String> = dead.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+        super::run::DEAD_DIAG.with(|d| *d.borrow_mut() = dtxt.join(","));
         let t: Vec<String> = hist.iter().map(|(k, n)| format!("{k}:{n}")).collect();
         super::run::EV1_DIAG.with(|d| *d.borrow_mut() = format!("EV1 {} | ", t.join(",")));
     }
@@ -82,6 +91,12 @@ pub fn before_step<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_
         for i in 0..10u32 {
             h.mem.w8(h.game + L::Game::players + L::Player::SIZE * i + L::Player::progress, 100);
         }
+    }
+    if tick == 1 {
+        let ub = h.blk(h.g32(L::Game::units));
+        let pool = h.g16(L::Game::poolCount) as u32;
+        let v: Vec<(u16, i16, u32)> = (0..pool).map(|k| { let u = ub + k * L::Unit::SIZE; (h.mem.r16(u + L::Unit::unitDefIndex), h.mem.r16(u + L::Unit::health) as i16, h.mem.r32(u + L::Unit::flags)) }).collect();
+        super::run::SNAP.with(|d| *d.borrow_mut() = v);
     }
     if tick == 1 {
         for i in 0..10usize {

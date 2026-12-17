@@ -435,6 +435,9 @@ def make_weapons():
            areaofeffect=80, explosionart="explode3")
     weapon("AAMISSILE", 19, 40, range=700, reloadtime=1.5, toairweapon=1, weaponvelocity=500, tracks=1, guidance=1,
            flighttime=6, turnrate=30000, weaponacceleration=10, startvelocity=100, smoketrail=1, lineofsight=0, rendertype=2)
+    weapon("FLAMETHROWER", 40, 8, range=160, reloadtime=1.2, weaponvelocity=188, weapontimer=1.0, burst=17, burstrate=0.0333333, sprayangle=1024,
+           randomdecay=0.3, minbarrelangle=-45, ballistic=1, lineofsight=0, turret=1, groundbounce=1, endsmoke=1, tolerance=200,
+           areaofeffect=32, rendertype=5, firestarter=100)
     weapon("KAMIKAZE", 31, 300, range=1, areaofeffect=96, turret=0, lineofsight=0, explosionart="explode3")
     for wid, n, sz in ((20, "SMALL_UNITEX", 16), (21, "MEDIUM_UNITEX", 32), (22, "BIG_UNITEX", 64), (23, "COMMANDER_BLAST", 200)):
         weapon(n, wid, 40 * (wid - 19), range=1, areaofeffect=sz, turret=0, lineofsight=0, explosionart="explode2" if wid < 23 else "explode3")
@@ -558,7 +561,7 @@ def make_roster():
         U(P + "BRTHA", "bot", w=["ARTILLERY"], hp=400, metal=300, energy=3000, v=1.5)
         U(P + "ROCK", "bot", w=["ROCKET"], metal=60)
         U(P + "SPID", "bot", w=["EMP"], m="SPID3", v=2.4, hp=250)
-        U(P + "PYRO", "bot", w=["FLAME"], hp=700, metal=120, v=2.2)
+        U(P + "PYRO", "bot", w=["FLAMETHROWER"], hp=700, metal=120, v=2.2)
         U(P + "STORM", "bot", w=["ROCKET"], hp=500, metal=100)
         U(P + "SPEC", "bot", w=["LASER"], x=dict(cloakcost=5, cloakcostmoving=15, mincloakdistance=30), hp=400)
         U(P + "KROG", "bot", w=["LASER", "PLASMA"], hp=9000, metal=2000, energy=20000, fp=4, v=1.2, m="KBOT3")
