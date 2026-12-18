@@ -10,7 +10,7 @@ license = "MIT"
 engine-core = { path = "../core" }
 btm-net = { path = "../net" }
 files = { package = "btm-files", path = "../files" }
-blake3 = "1"
+blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.2"
 
 [profile.release]

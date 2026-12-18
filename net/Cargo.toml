@@ -7,4 +7,5 @@ description = "The transport of a multiplayer match of btm: packets, their authe
 license = "MIT"
 
 [dependencies]
-blake3 = "1"
+# pure: no C or assembly is built, so the crate needs no C compiler and is the same code on every build machine
+blake3 = { version = "1", features = ["pure"] }
