@@ -313,8 +313,8 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
    `reference-traces-v86`, frames 125 to 147 of `ui-message-keys` and 275 to 297 of `ui-score-panel`): the 60 frames of `ui-dialogs` with a view and `steps` 0 are 15 to 19 (the pause), 30 to 52 (the options
    panel) and 93 to 124 (the exit menu), and 59 of them have a battle frame (124 is the exit frame of item 3).
 3. The frames with a view that hold no battle frame are the frame in which the exit menu's Yes is clicked and the
-  interface leaves the match (#1288), and, in `ui-exit-to-menu`, frames 38 to 86 (the held view of tick 11): it holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
-   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`, the last frame of that run; the frames of `ui-exit-to-menu` are the menus' frames of the frontend spec's 4.F.1).
+  interface leaves the match (#1288), and, in `ui-exit-to-menu`, frames 38 to 86 (the held view of tick 11; frame 38 is the click's, the others are the menus' frames of the frontend spec's 4.F.1): the click's frame holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
+   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`, the last frame of that run; frame 38 of `ui-exit-to-menu` ends with the same blank after its closings).
 4. The battle frame has two conditions, "draw the objects" and "present". Every frame of every stored scenario
    runs it with both 1 ("present" only flips the finished picture to the display: no item). With "draw the objects" 0 (a
    screenshot of the whole map and the movie capture, both reached only by debug keys that no stored scenario presses) the
@@ -4348,7 +4348,7 @@ The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that
 
 The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
 
-This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v227`).
+This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v227`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as
