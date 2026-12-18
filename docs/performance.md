@@ -18,11 +18,14 @@ of a build compiles.
 
 The compiled runtime has no 32-bit ARM back end: a 32-bit system keeps the interpreter.
 
-The compiled path also takes the fuel meter out of each module (`core/src/wasm/unmeter.rs`): the ten instructions of fuel rule
-v1 at every function entry and loop top. A play session never runs a module out of fuel (the core gives 2^61, the
-presentation module 2^31 a frame), so there the meter only stops a frame that would never end. With it gone, such a frame
-hangs instead of ending the run with a trap. `BTM_KEEP_FUEL=1` keeps the meter; `BTM_UNMETER_LOG=1` prints what was taken
-out. On an x86 desktop it makes no measurable difference; it is there for the in-order cores of the Pi.
+With `BTM_UNMETER=1` the compiled path also takes the fuel meter out of each module (`core/src/wasm/unmeter.rs`): the ten
+instructions of fuel rule v1 at every function entry and loop top. A play session never runs a module out of fuel (the core
+gives 2^61, the presentation module 2^31 a frame), so there the meter only stops a frame that would never end. Without it,
+such a frame hangs instead of ending the run with a trap. `BTM_UNMETER_LOG=1` prints what was taken out.
+
+It is off by default. On an x86 desktop the modules' own time does not change, but the headless skirmish takes about 0.9 s
+longer in all (10.3 s against 9.4 s), for a reason not yet found. It is kept to be measured on the Pi's in-order cores,
+where the meter's load, subtract, store, compare and branch in every loop should cost more.
 
 ## Measuring
 
@@ -45,6 +48,14 @@ Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, 
 (the simulation, the presentation module and the rasteriser, on their two threads):
 
     btm-playtest --game DIR --headless --script bench/skirmish.script --shots OUT --frames 6005
+
+A live session starts from the clock's seed, so two runs are not the same match; compare several runs of each build.
+On the desktop, the compiled build took about 13.4 s at first and 9.4 s after the changes below. `CORE_PROFILE=1` prints
+where a live session's module time went when it ends.
+
+- A live session makes no display log (`Display::live`): the play-test draws each frame's operations and keeps no log, so the
+  layers and digests of `display.txt` were made for nothing.
+- A GAF picture's rectangle is kept by name once found, and the display line of an item is built in one string.
 
 ## Showing the frames without a graphics adapter
 

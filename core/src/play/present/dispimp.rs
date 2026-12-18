@@ -92,9 +92,11 @@ fn sprite_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str, extra
     let (x, y) = (ai32(p, 1), ai32(p, 2));
     let (files, st) = ctx!(c);
     let (rect, shown, reads) = st.disp.picture_rect(files, &name);
-    let mut fields = format!("{shown} {x} {y}");
+    use std::fmt::Write;
+    let mut fields = String::with_capacity(shown.len() + 36);
+    let _ = write!(fields, "{shown} {x} {y}");
     if extra {
-        fields.push_str(&format!(" {}", ai32(p, 3)));
+        let _ = write!(fields, " {}", ai32(p, 3));
     }
     if let Some(r) = rect {
         let area = inter([x.wrapping_add(r[0]), y.wrapping_add(r[1]), x.wrapping_add(r[2]), y.wrapping_add(r[3])], st.disp.clip);

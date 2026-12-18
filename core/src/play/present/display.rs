@@ -291,18 +291,12 @@ impl Display {
         if !nonempty(area) {
             return;
         }
+        use std::fmt::Write;
         let cur = self.cur;
-        self.surfaces[cur].used = true;
-        let target = self.surfaces[cur].log.clone();
-        let battle = [128, 32, self.surfaces[cur].w, self.surfaces[cur].h - 32];
-        let scope = if !self.frame.has_view {
-            2
-        } else if self.surfaces[cur].base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
-            0
-        } else {
-            1
-        };
-        let mut line = format!("{kind} {target} {} {} {} {}", area[0], area[1], area[2], area[3]);
+        let surf = &mut self.surfaces[cur];
+        surf.used = true;
+        let mut line = String::with_capacity(kind.len() + surf.log.len() + fields.len() + 48);
+        let _ = write!(line, "{kind} {} {} {} {} {}", surf.log, area[0], area[1], area[2], area[3]);
         if !fields.is_empty() {
             line.push(' ');
             line.push_str(fields);
@@ -312,6 +306,16 @@ impl Display {
             l.push(LiveOp::Line(line));
             return;
         }
+        let surf = &self.surfaces[cur];
+        let battle = [128, 32, surf.w, surf.h - 32];
+        let scope = if !self.frame.has_view {
+            2
+        } else if surf.base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
+            0
+        } else {
+            1
+        };
+        let target = surf.log.clone();
         self.frame.items.push(Item { line, target, area, reads, scope, layer: 0 });
     }
 
