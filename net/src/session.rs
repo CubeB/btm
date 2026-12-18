@@ -346,6 +346,41 @@ impl<A: Clone + PartialEq> Host<A> {
         late.max(self.reported.get(&tick).copied().unwrap_or(0))
     }
 
+    /// A guest in the lobby said it is still there, in a packet of the join that the session does not read: it is not dropped for
+    /// silence. Its address is not taken from that packet, which anyone who saw it could send again.
+    pub fn heard(&mut self, id: u64, now: u64) {
+        if let Some(l) = self.links.iter_mut().find(|l| l.id == id && !l.gone) {
+            l.last_heard = l.last_heard.max(now);
+        }
+    }
+
+    /// The host removes a guest from the match: as if it had left. False when no guest has that slot.
+    pub fn kick(&mut self, slot: u8) -> bool {
+        let there = self.links.iter().any(|l| l.slot == slot && !l.gone);
+        self.drop_slot(slot, "the host removed it");
+        there
+    }
+
+    /// Before the first tick: the slot a guest plays in the match as it was fixed, which may differ from the slot it joined in. False
+    /// once the match has begun, or when no guest has that link.
+    pub fn set_slot(&mut self, id: u64, slot: u8) -> bool {
+        if self.tick >= self.first_tick {
+            return false;
+        }
+        match self.links.iter_mut().find(|l| l.id == id && !l.gone) {
+            Some(l) => {
+                l.slot = slot;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where the guest of a slot is.
+    pub fn addr_of(&self, slot: u8) -> Option<A> {
+        self.links.iter().find(|l| l.slot == slot && !l.gone).map(|l| l.addr.clone())
+    }
+
     /// The key and the place of a link, to answer a packet of the join that the session does not read (`Ready`).
     pub fn link_of(&self, id: u64) -> Option<(Key, Key, u8)> {
         self.links.iter().find(|l| l.id == id && !l.gone).map(|l| (l.key_in, l.key_out, l.slot))

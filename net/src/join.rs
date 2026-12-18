@@ -4,13 +4,18 @@
 //! packets carry. A `Hello` or a `Welcome` sent again by a stranger gains nothing: the keys of the link come from both nonces, and
 //! without the secret nothing tagged with them can be made.
 //!
-//! This is the join milestone 3 needs. The lobby, the match configuration and the digests of the build and the data are milestone 4's.
+//! After the `Welcome` a guest waits in the lobby: it says it is still there with a `Ready` that holds its nonce alone, and the host
+//! answers with a `Lobby`: who has joined, the map, and whether the match is fixed. The match's text is fixed when the host starts it,
+//! and only then does the guest fetch it.
 use crate::mac::{self, Key};
 use crate::packet::{self, Type};
 use crate::wire::{Rd, Wr};
 
-pub const PROTOCOL: u8 = 1;
+/// 2: the guest waits in a lobby after the welcome, and the match's text is fixed at the start, not at the welcome.
+pub const PROTOCOL: u8 = 2;
 pub const MAX_NAME: usize = 20;
+/// The most bytes of a map's name in a `Lobby`.
+pub const MAX_MAP: usize = 64;
 pub const ANY_SLOT: u8 = 255;
 /// The bytes of the match's text in one `Start` packet, and the most text a match may have (section 7: 4 KiB).
 pub const CHUNK: usize = 1000;
@@ -35,7 +40,8 @@ pub enum Welcome {
     Joined {
         nonce: [u8; 16],
         link: u64,
-        /// the guest's slot, the hash of the match's text and its length
+        /// the guest's slot in the lobby, the hash of the match's text and its length. The text is fixed only when the match starts,
+        /// so the host sends zeros here and the `Lobby` of the start names the text
         slot: u8,
         config: [u8; 32],
         text_len: u16,
@@ -78,9 +84,14 @@ impl Refusal {
 
 /// A name as it may be shown: at most `MAX_NAME` bytes, no control character.
 pub fn clean_name(s: &str) -> String {
+    clean_text(s, MAX_NAME)
+}
+
+/// A text as it may be shown: at most `max` bytes, cut at a character, no control character.
+pub fn clean_text(s: &str, max: usize) -> String {
     let mut out = String::new();
     for c in s.chars() {
-        if out.len() + c.len_utf8() > MAX_NAME {
+        if out.len() + c.len_utf8() > max {
             break;
         }
         out.push(if c.is_control() { ' ' } else { c });
@@ -183,6 +194,119 @@ impl Welcome {
         r.end()?;
         Some(v)
     }
+}
+
+/// A slot of a person in the lobby: whether somebody has it, and that player's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub slot: u8,
+    pub taken: bool,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyState {
+    /// the host has not started the match
+    Waiting,
+    /// the host removed this guest from the match
+    Kicked,
+    /// the match is fixed: the hash of its text, its length, and the slot this guest plays in it (it may differ from the slot it
+    /// joined in, when the match was made again for the people present)
+    Started { config: [u8; 32], text_len: u16, slot: u8 },
+}
+
+/// The host's answer to a guest that waits: who is in the lobby, the map, and the state. `rev` changes whenever anything of it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lobby {
+    pub rev: u32,
+    pub seats: Vec<Seat>,
+    pub map: String,
+    pub state: LobbyState,
+}
+
+impl Lobby {
+    /// The `Lobby` packet for the guest of `guest_nonce`, tagged with the secret's key as the join's packets are.
+    pub fn seal(&self, secret: &[u8], guest_nonce: &[u8; 16]) -> Vec<u8> {
+        let mut w = Wr::default();
+        // the guest's nonce first, as in a `Start`: the answer is to one guest
+        w.bytes(guest_nonce);
+        w.u32(self.rev);
+        match self.state {
+            LobbyState::Waiting => w.u8(0),
+            LobbyState::Kicked => w.u8(1),
+            LobbyState::Started { config, text_len, slot } => {
+                w.u8(2);
+                w.bytes(&config);
+                w.u16(text_len);
+                w.u8(slot);
+            }
+        }
+        let seats = &self.seats[..self.seats.len().min(10)];
+        w.u8(seats.len() as u8);
+        for s in seats {
+            w.u8(s.slot);
+            w.u8(s.taken as u8);
+            let name = clean_name(&s.name);
+            w.u8(name.len() as u8);
+            w.bytes(name.as_bytes());
+        }
+        let map = clean_text(&self.map, MAX_MAP);
+        w.u8(map.len() as u8);
+        w.bytes(map.as_bytes());
+        packet::seal(&mac::hello_key(secret), Type::Lobby, 0, 0, &w.0).expect("a lobby fits a datagram")
+    }
+
+    /// The `Lobby` of a datagram, when it is one for the guest of `guest_nonce`.
+    pub fn open(secret: &[u8], guest_nonce: &[u8; 16], d: &[u8]) -> Option<Lobby> {
+        let p = packet::open(&mac::hello_key(secret), d).ok()?;
+        if p.ty != Type::Lobby {
+            return None;
+        }
+        let mut r = Rd::new(p.body);
+        if r.bytes(16)? != guest_nonce {
+            return None;
+        }
+        let rev = r.u32()?;
+        let state = match r.u8()? {
+            0 => LobbyState::Waiting,
+            1 => LobbyState::Kicked,
+            2 => {
+                let config: [u8; 32] = r.bytes(32)?.try_into().unwrap();
+                let (text_len, slot) = (r.u16()?, r.u8()?);
+                if text_len as usize > MAX_MATCH_TEXT || text_len == 0 || slot >= 10 {
+                    return None;
+                }
+                LobbyState::Started { config, text_len, slot }
+            }
+            _ => return None,
+        };
+        let n = r.u8()? as usize;
+        if n > 10 {
+            return None;
+        }
+        let mut seats = Vec::with_capacity(n);
+        for _ in 0..n {
+            let (slot, taken, len) = (r.u8()?, r.u8()?, r.u8()? as usize);
+            if slot >= 10 || taken > 1 || len > MAX_NAME {
+                return None;
+            }
+            let name = clean_name(&String::from_utf8_lossy(r.bytes(len)?));
+            seats.push(Seat { slot, taken: taken == 1, name });
+        }
+        let len = r.u8()? as usize;
+        if len > MAX_MAP {
+            return None;
+        }
+        let map = clean_text(&String::from_utf8_lossy(r.bytes(len)?), MAX_MAP);
+        r.end()?;
+        Some(Lobby { rev, seats, map, state })
+    }
+}
+
+/// The body of a guest's `Ready` that says it is still in the lobby: its nonce alone. A `Ready` that asks for a part of the match's
+/// text has one byte more.
+pub fn here(guest_nonce: &[u8; 16]) -> Vec<u8> {
+    guest_nonce.to_vec()
 }
 
 /// The keys of a link, from each end: what the guest tags with and what the host tags with.

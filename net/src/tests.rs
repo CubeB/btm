@@ -764,6 +764,37 @@ fn a_guest_dropped_before_it_loaded_is_not_waited_for() {
 }
 
 #[test]
+fn a_guest_in_the_lobby_is_kept_moved_or_removed() {
+    let mut m = Match::new(2, Net::new(43, 0, 0, 10, 0));
+    m.host.drop_ms = 1_000;
+    // the guests send nothing of the session (no packet is carried here), but say in the lobby that they are there: they stay
+    for t in (0..3_000).step_by(250) {
+        m.host.heard(1001, t);
+        m.host.heard(1002, t);
+        m.host.poll(t);
+    }
+    assert!(m.host.take_events().is_empty());
+    // one that stops saying so is dropped for silence
+    for t in (3_000..4_500).step_by(250) {
+        m.host.heard(1001, t);
+        m.host.poll(t);
+    }
+    assert!(m.host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 2, tick: 0, .. })));
+    let mut m = Match::new(2, Net::new(43, 0, 0, 10, 0));
+    // before the first tick a guest's slot can be moved; the host knows where it is
+    assert!(m.host.set_slot(1002, 5));
+    assert!(m.host.addr_of(5).is_some() && m.host.addr_of(2).is_none());
+    // the host removes it: dropped at tick 0, the slot free and no leave to follow
+    assert!(m.host.kick(5));
+    assert!(!m.host.kick(5));
+    assert!(m.host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 5, tick: 0, why: "the host removed it" })));
+    let (_, b) = m.host.close_tick();
+    assert!(b.0.is_empty());
+    // once the match has begun a slot stays where it is
+    assert!(!m.host.set_slot(1001, 7));
+}
+
+#[test]
 fn a_peer_with_the_secret_cannot_make_a_session_fail() {
     // what the fuzz target does (net/fuzz), with a seeded generator in the fuzzer's place: bodies of random bytes, and bodies that are
     // nearly right, in packets tagged rightly, of every type, into a host and a guest

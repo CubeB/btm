@@ -3,7 +3,7 @@
 //! are therefore also given the bytes directly, as they would get them from a peer that has the secret.
 #![no_main]
 use btm_net::invite::Invite;
-use btm_net::join::{Hello, Welcome};
+use btm_net::join::{Hello, Lobby, Welcome};
 use btm_net::msg::{self, Bundles, Input, State, Verdict};
 use btm_net::session::{Guest, Host};
 use btm_net::{mac, packet, stun};
@@ -16,6 +16,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = packet::open(&key, data);
     let _ = Hello::open(secret, data);
     let _ = Welcome::open(secret, &[7; 16], data);
+    let _ = Lobby::open(secret, &[7; 16], data);
     let _ = Input::decode(data);
     let _ = Bundles::decode(data);
     let _ = State::decode(data);
