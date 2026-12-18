@@ -1452,6 +1452,26 @@ tests in `netplay/`. Not checked: a real window; closing the window (the leave o
 end, but no test closes a window); the team's button is wider than the Team column (the narrowest text button of
 the art), so it reaches into the empty Resolution column.
 
+### 9.17 The merge of the module manifests (2026-12-18)
+
+`origin/main` at `940ffcc` was merged in. It gives each module a manifest of its own, embedded in the binary,
+and the core checks every binary against its manifest and the core's at load (`core/src/linkcheck.rs`). The
+multiplayer build of the presentation module imports the group `netlobby`, which no manifest declared, so the
+check refused it. What was done, with no upstream file changed:
+
+- `presentation/manifest_mp.json` holds only what the multiplayer build adds (the group's major and its four
+  imports). `playtest/build-modules.sh` merges it into the plain manifest and embeds the result in
+  `presentation_mp.wasm` in the place of the one `build.sh` embedded; an addition that names something the
+  plain manifest has fails the build.
+- The core declares the group in memory (`netlobby::declare`), only for a machine that loads the multiplayer
+  build. `core/manifest.json` does not know it, and a test says so.
+- The plain `presentation.wasm` built from this branch is the one `origin/main` builds, byte for byte
+  (SHA-256 `335657e7...`). The baseline of the single-player check is now a build of `940ffcc`.
+
+Two unit tests of the core fail (`eslots_mission`: `campaign_mission_load_and_queries`,
+`size_tier_checksum_and_translation`). They fail the same way on `origin/main` alone on this machine, and the
+file is the same in both: not this branch's.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
