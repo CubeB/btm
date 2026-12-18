@@ -374,6 +374,19 @@ fn face_normal(p: &[[i32; 3]], own: &[u16], ext: &[u16]) -> [f32; 3] {
 }
 
 impl Renderer {
+    /// What a face's texture name stands for, kept by the name as the face gives it.
+    fn tex_name(&mut self, name: &str) -> Option<&TexName> {
+        if !self.tex_names.contains_key(name) {
+            let t = self.tex_lookup(name).map(|(file, entry)| {
+                let gaf = self.gaf(&file);
+                let n = gaf.as_ref().map(|g| g.entries[entry].frames.len()).unwrap_or(0);
+                TexName { file: file.into(), entry, gaf, frames: vec![None; n] }
+            });
+            self.tex_names.insert(name.to_string(), t);
+        }
+        self.tex_names.get(name)?.as_ref()
+    }
+
     fn tex_lookup(&mut self, name: &str) -> Option<(String, usize)> {
         if self.tex_index.is_none() {
             let mut idx = std::collections::HashMap::new();
@@ -435,8 +448,8 @@ impl Renderer {
 
     /// The texture picture of a face's texture name; None when the face is flat.
     fn texture(&mut self, name: &str, colour: i32, live: bool) -> Option<Rc<Picture>> {
-        let (file, entry) = self.tex_lookup(name)?;
-        let g = self.gaf(&file)?;
+        let t = self.tex_name(name)?;
+        let (file, entry, g) = (t.file.clone(), t.entry, t.gaf.clone()?);
         let nf = g.entries[entry].frames.len();
         let frame = if nf == 1 {
             0
@@ -454,8 +467,17 @@ impl Renderer {
         } else {
             return None;
         };
+        if let Some(Some(p)) = self.tex_names.get(name).and_then(|t| t.as_ref()?.frames.get(frame)) {
+            return p.clone();
+        }
         let ename = g.entries[entry].name.clone();
-        self.gaf_frame(&file, &ename, frame, None)
+        let p = self.gaf_frame(&file, &ename, frame, None);
+        if let Some(Some(t)) = self.tex_names.get_mut(name) {
+            if let Some(slot) = t.frames.get_mut(frame) {
+                *slot = Some(p.clone());
+            }
+        }
+        p
     }
 
     fn face_mode(&mut self, tex: &Option<String>, colour_word: i32, colour: i32, live: bool) -> Result<(Mode, bool), ()> {
@@ -463,7 +485,7 @@ impl Renderer {
         match tex {
             None => Ok((Mode::Flat(colour_word as u8), true)),
             Some(name) => {
-                if self.tex_lookup(name).is_none() {
+                if self.tex_name(name).is_none() {
                     return Ok((Mode::Flat(209), true));
                 }
                 match self.texture(name, colour, live) {
@@ -1059,7 +1081,7 @@ impl Renderer {
                 let (flat, tex) = match &prim.tex {
                     None => (Some(prim.colour as u8), None),
                     Some(name) => {
-                        if self.tex_lookup(name).is_none() {
+                        if self.tex_name(name).is_none() {
                             (Some(209u8), None)
                         } else {
                             match self.texture(name, it.colour, live) {
@@ -1170,7 +1192,7 @@ impl Renderer {
             let (flat, tex) = match &prim.tex {
                 None => (Some(prim.colour as u8), None),
                 Some(name) => {
-                    if this.tex_lookup(name).is_none() {
+                    if this.tex_name(name).is_none() {
                         (Some(209u8), None)
                     } else {
                         match this.texture(name, colour, true) {
