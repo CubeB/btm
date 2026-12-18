@@ -884,7 +884,7 @@ whole(z) - (h >> 1) - scrollY + 32)`. A circle with a **label** is followed, aft
 `(lx, ly)` is the second end of segment `3 j`, `j` the circle's **label number**; when `3 j > n` (or that point is `0 0`),
 the second end of the last segment **[S]**. The module makes every line and every label; the host leaves out a `line` whose
 box is outside the view and a `text` whose box is not inside it, one flush with the view's right or bottom edge
-(`x` plus the width 640, or `y` plus the height 448) included (`specs/host-display.md`, 4.5).
+(`x` plus the width 640, or `y` plus the height 448, at 640 by 480; `W` and `H - 32` at another size, Unrecorded) included (`specs/host-display.md`, 4.5).
 
 **With the option off** (the default): when the unit's `mincloakdistance` (below) is not 0 and its cloak bit
 (`activateFlags & 4`) is set, a circle of that radius in `UiColour[15]`. Then, when the definition's `kamikaze` key has its
@@ -1141,7 +1141,7 @@ to 147, of stopped ticks, hold 10 and that of frame 148 holds 20). In watch mode
 
 **The network statistics** (stage 21, `showBps` option): not specified (A-U13). **The pause picture** (stage 24): when the
 interface's pause is on (the key Pause, key code 19, toggles it; the options and exit menus set it while open; #1288):
-`Sprite("anims/igtitles.gaf:igpaused:0", 384, 240)`, centre `((640 + 128) / 2, 480 / 2)`. The pause shows in the frame
+`Sprite("anims/igtitles.gaf:igpaused:0", 384, 240)`, centre `((640 + 128) / 2, 480 / 2)` at 640 by 480 and `((W + 128) / 2, H / 2)` at another size (recorded: `igpaused:0 576 384` at 1024 by 768 in `screen-options-1024` and `864 600` at 1600 by 1200 in `screen-options-1600`). The pause shows in the frame
 after a Pause key press while ticks run (`ui-dialogs` frame 14) and in the same frame when ticks are already stopped
 (frame 19 hides it). The 30 lists hold it only in `ui-dialogs`, frames 14 to 18 (the key), 29 to 52 (the options panel)
 and 92 to 123 (the exit menu), in `view-overlays`, frames 213 to 217 (the key), in `view-pause-pieces`, frames 169 to 173
@@ -1167,7 +1167,7 @@ battle frames go on, each with the banner, until the match ends (4.A.1, item 5).
 (each a decimal padded with `0` to two digits), the word `Game Time` as the translation table gives (A-U13). No stored list
 shows hours or minutes other than `00`, in this clock (`view-overlays` frames 33 to 485 alone, up to `00:00:15`) or in the
 status panel's (A-U13).
-**The lag hourglass** (stage 24): `anims/cursors.gaf:cursorhourglass:0` at `(640 - 16, 480 - 80)` while the driver reports lag
+**The lag hourglass** (stage 24): `anims/cursors.gaf:cursorhourglass:0` at `(640 - 16, 480 - 80)` at 640 by 480 (Unrecorded at another size: no scenario shows the lag) while the driver reports lag
 (never in a stored run).
 **The profile bars** (stage 26): off.
 
