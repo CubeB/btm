@@ -875,7 +875,7 @@ as a key-up. The module reads the key and the character events and tracks the sh
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
 input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`docs/commands.md`, section 1). At any other time the close button ends the
-session at once. A battle is on from the load of a match until the match ends or is left; whether it still is between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
+session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
