@@ -4353,7 +4353,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v225` and `reference-traces-v110`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v227` and `reference-traces-v111`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
