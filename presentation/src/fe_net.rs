@@ -1,0 +1,1450 @@
+//! The screens of the multiplayer build (docs/multiplayer-screens.md): hosting and joining a match between people from the game's own
+//! menus. Only the build with the feature `mp` has this file; the plain build's menus are as the spec says.
+//!
+//! The screens are the game's own GUI files: Select Connection (`SELPROV.GUI`) with its three ways in, the name and the invite code in
+//! the TCP/IP box (`TCP.GUI`), the battle room's layout (`LOUNGE2.GUI`) with its seats, map, options and Start, the message box
+//! (`MSGBOX.GUI`) for what failed and what is being waited for, the yes-or-no box (`YESORNO.GUI`) to remove a player, and the
+//! skirmish's map selector. They are driven by the host program's network side through the import group `netlobby`: `State` gives
+//! the session as one record, `Act` asks for something. This file draws what the record says and asks for what the player clicks.
+//!
+//! The battle room here is not `fe_save.rs`'s room: that one follows the spec's lobby model (ready flags, CDs, versions, the unit
+//! sync) and has no network. This one shows what a match between people of btm has: the seats and their names and sides, the map,
+//! four options, the message lines and Start.
+
+use crate::fe::*;
+use crate::gui::{self, gad, Gadget, Layer};
+use crate::mem::*;
+use crate::{display, netlobby, text};
+
+// ---- the record `State` gives (written by btm-netplay's menu.rs; the layout is fixed and versioned) --------------------------------
+
+const VERSION: u32 = 1;
+/// No session.
+const PH_IDLE: i32 = 0;
+/// The session is being set up: the socket, the servers asked, the host joined.
+const PH_BUSY: i32 = 1;
+/// In the battle room.
+const PH_ROOM: i32 = 2;
+/// The host started the match: it is being fixed and loaded.
+const PH_STARTING: i32 = 3;
+/// The match runs (the core plays it).
+const PH_MATCH: i32 = 4;
+/// Something failed: the text says what.
+const PH_FAILED: i32 = 5;
+/// The match is over and the player has left its score screen: the menus open again.
+const PH_OVER: i32 = 6;
+
+const ROLE_HOST: i32 = 1;
+
+const F_CAN_START: i32 = 1;
+/// The host's room says a player who cannot get through may send a reply code.
+const F_REPLY_HINT: i32 = 2;
+const F_HAS_NAME: i32 = 4;
+
+// ---- what `Act` asks for ---------------------------------------------------------------------------------------------------------
+
+const ACT_HOST_LAN: i32 = 1;
+const ACT_HOST_NET: i32 = 2;
+const ACT_JOIN: i32 = 3;
+const ACT_NAME: i32 = 4;
+const ACT_MAP: i32 = 5;
+const ACT_OPTION: i32 = 6;
+const ACT_SIDE: i32 = 7;
+const ACT_KICK: i32 = 8;
+const ACT_START: i32 = 9;
+const ACT_REPLY: i32 = 10;
+const ACT_LEAVE: i32 = 11;
+const ACT_SCORE_DONE: i32 = 12;
+const ACT_ACK: i32 = 13;
+const ACT_COPY: i32 = 14;
+
+/// The options of `ACT_OPTION`: commander death (0 or 1), fixed start positions (0 or 1), mapping (the scenario's: 1 unmapped), line
+/// of sight (the room's button: 0 true, 1 circular, 2 permanent).
+const O_COMMANDER: i32 = 1;
+const O_FIXED: i32 = 2;
+const O_MAPPING: i32 = 3;
+const O_LOS: i32 = 4;
+
+// ---- the stages and the pending actions of this file -----------------------------------------------------------------------------
+
+/// Select Connection opens (its layer; the frame ends with a blank).
+const S_SEL: i32 = 500;
+/// Select Connection's picture and list.
+const S_SEL2: i32 = 501;
+/// A frame of a screen of this file.
+const S_RUN: i32 = 502;
+/// The battle room opens.
+const S_ROOM: i32 = 503;
+
+/// From the main menu's MULTI: the screen is blanked, Select Connection opens next frame.
+const A_MAIN: i32 = 500;
+/// The box of the dialog `NET.pending` opens.
+const A_DLG: i32 = 501;
+/// The way in chosen on Select Connection goes on (the name is known).
+const A_GO: i32 = 502;
+/// Every layer closes and Select Connection opens again.
+const A_TO_SEL: i32 = 503;
+/// The main menu opens.
+const A_TO_MAIN: i32 = 504;
+/// Every layer closes and the battle room opens.
+const A_ROOM: i32 = 505;
+/// The skirmish's map selector opens over the room.
+const A_SELECTOR: i32 = 506;
+
+// The dialogs (`NET.dlg`: the one on top; `NET.pending`: the one asked for).
+const D_NONE: i32 = 0;
+/// The name box (TCP.GUI).
+const D_NAME: i32 = 1;
+/// The invite code box (TCP.GUI).
+const D_CODE: i32 = 2;
+/// A box with no OK: the session is being set up (Cancel leaves).
+const D_WAIT: i32 = 3;
+/// The notice before the servers are asked (OK, Cancel).
+const D_NOTICE: i32 = 4;
+/// A failure (OK goes back to Select Connection).
+const D_FAIL: i32 = 5;
+/// Remove a player? (YESORNO.GUI)
+const D_KICK: i32 = 6;
+/// A message over another box or the room (OK closes it, nothing else).
+const D_INFO: i32 = 7;
+
+// The ways in of Select Connection, the rows of its list.
+const W_LAN: i32 = 0;
+const W_NET: i32 = 1;
+const W_JOIN: i32 = 2;
+
+// ---- the state ----------------------------------------------------------------------------------------------------------------------
+
+const NET: usize = R_FE + 0xB_0000;
+const RAW_CAP: usize = 4096;
+const LINES: usize = 24;
+const LINE_LEN: usize = 96;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Seat {
+    slot: i32,
+    taken: i32,
+    side: i32,
+    name: [u8; 24],
+}
+
+#[repr(C)]
+struct Net {
+    // the last record, read
+    have: i32,
+    phase: i32,
+    role: i32,
+    me: i32,
+    rev: u32,
+    flags: i32,
+    commander: i32,
+    fixed: i32,
+    mapping: i32,
+    los: i32,
+    nseats: i32,
+    nlines: i32,
+    name: [u8; 32],
+    invite: [u8; 64],
+    reply: [u8; 64],
+    map: [u8; 64],
+    notice: [u8; 64],
+    fail: [u8; 256],
+    seats: [Seat; 10],
+    /// The room's message rows (a list's rows, `LINE_LEN` bytes each).
+    lines: [[u8; LINE_LEN]; LINES],
+    /// Select Connection's rows (64 bytes each).
+    sel_rows: [[u8; 64]; 3],
+    // the screens
+    /// 1 while the battle room is the screen under the dialogs, 0 while Select Connection is.
+    in_room: i32,
+    dlg: i32,
+    /// The dialog under a message box (the code box a refusal is shown over), on top again when the box closes.
+    under: i32,
+    pending: i32,
+    /// The way in chosen on Select Connection.
+    way: i32,
+    /// The record's revision and phase the screen last showed.
+    shown_rev: u32,
+    shown_phase: i32,
+    /// The reply code the wait box last showed.
+    shown_reply: [u8; 64],
+    /// The text of the box asked for.
+    box_text: [u8; 320],
+    kick_slot: i32,
+    /// The map selector is open over the room; the skirmish's map it showed before.
+    selector: i32,
+    old_map: [u8; 256],
+    /// The first of the room's seat gadgets.
+    base: i32,
+    /// The record as `State` gave it.
+    raw: [u8; RAW_CAP],
+}
+
+const _: () = assert!(core::mem::size_of::<Net>() <= 0x1_0000);
+
+#[inline(always)]
+unsafe fn st() -> &'static mut Net {
+    &mut *(NET as *mut Net)
+}
+
+#[inline(never)]
+fn cut(b: &[u8]) -> &[u8] {
+    let mut n = 0;
+    while n < b.len() && b[n] != 0 {
+        n += 1;
+    }
+    &b[..n]
+}
+
+/// Called once at the module's load: no session is shown.
+pub unsafe fn load() {
+    zero(NET, core::mem::size_of::<Net>());
+}
+
+// ---- the record ---------------------------------------------------------------------------------------------------------------------
+
+/// A reader of the record with bounds checks: a read past its end gives zeros and marks it bad.
+struct Rd {
+    p: usize,
+    end: usize,
+    bad: bool,
+}
+
+impl Rd {
+    unsafe fn u8(&mut self) -> i32 {
+        if self.p >= self.end {
+            self.bad = true;
+            return 0;
+        }
+        let v = r8(self.p) as i32;
+        self.p += 1;
+        v
+    }
+    unsafe fn u32(&mut self) -> u32 {
+        let mut v = 0u32;
+        for k in 0..4 {
+            v |= (self.u8() as u32) << (8 * k);
+        }
+        v
+    }
+    /// A string: a length byte and the bytes, copied into `dst` (cut to fit, NUL ended).
+    unsafe fn text(&mut self, dst: &mut [u8]) {
+        let n = self.u8() as usize;
+        if self.p + n > self.end {
+            self.bad = true;
+            dst[0] = 0;
+            return;
+        }
+        strcopy(dst, bytes(self.p, n));
+        self.p += n;
+    }
+}
+
+/// Asks the host program for the session's state and reads it into `NET`. False when there is no backend or the record is not one
+/// this file reads.
+#[inline(never)]
+unsafe fn poll() -> bool {
+    let s = st();
+    let raw = s.raw.as_mut_ptr() as usize;
+    let n = netlobby::State(raw as i32, RAW_CAP as i32);
+    if n <= 0 || n as usize > RAW_CAP {
+        s.have = 0;
+        return false;
+    }
+    let mut r = Rd { p: raw, end: raw + n as usize, bad: false };
+    if r.u8() as u32 != VERSION {
+        s.have = 0;
+        return false;
+    }
+    s.phase = r.u8();
+    s.role = r.u8();
+    s.me = r.u8();
+    s.rev = r.u32();
+    s.flags = r.u8();
+    s.commander = r.u8();
+    s.fixed = r.u8();
+    s.mapping = r.u8();
+    s.los = r.u8();
+    let ns = r.u8().min(10);
+    let nl = r.u8().min(LINES as i32);
+    let _ = r.u8();
+    r.text(&mut s.name);
+    r.text(&mut s.invite);
+    r.text(&mut s.reply);
+    r.text(&mut s.map);
+    r.text(&mut s.notice);
+    r.text(&mut s.fail);
+    for i in 0..ns as usize {
+        let x = &mut *s.seats.as_mut_ptr().add(i);
+        x.slot = r.u8();
+        x.taken = r.u8();
+        x.side = r.u8();
+        r.text(&mut x.name);
+    }
+    for i in 0..nl as usize {
+        let row = &mut *s.lines.as_mut_ptr().add(i);
+        r.text(row);
+    }
+    s.nseats = ns;
+    s.nlines = nl;
+    s.have = (!r.bad) as i32;
+    !r.bad
+}
+
+unsafe fn act(kind: i32, a: i32, b: i32, t: &[u8]) -> bool {
+    netlobby::Act(kind, a, b, t.as_ptr() as i32, t.len() as i32) != 0
+}
+
+// ---- small helpers --------------------------------------------------------------------------------------------------------------
+
+unsafe fn by(l: &Layer, n: &[u8]) -> Option<&'static mut Gadget> {
+    gui::find_exact(l, n).map(|i| gad(l, i))
+}
+
+unsafe fn set_txt(l: &Layer, n: &[u8], t: &[u8]) {
+    if let Some(i) = gui::find_exact(l, n) {
+        gui::set_text(l, i, t, false);
+    }
+}
+
+unsafe fn hide(l: &Layer, n: &[u8]) {
+    if let Some(g) = by(l, n) {
+        g.active = 0;
+    }
+}
+
+/// The layer stays and the selection is cleared.
+fn stay() -> bool {
+    gui::w().hot = -1;
+    true
+}
+
+#[inline(never)]
+unsafe fn labels_shadow(l: &Layer) {
+    for i in 1..l.ngad as usize {
+        let g = gad(l, i);
+        if g.kind == gui::K_LABEL {
+            g.attribs |= 8;
+        }
+    }
+}
+
+/// Closes every layer of the frontend.
+#[inline(never)]
+unsafe fn close_all() {
+    while gui::count() > 0 {
+        gui::close_top();
+    }
+    st().dlg = D_NONE;
+    st().selector = 0;
+}
+
+/// Closes the dialog on top of the screen (when there is one of this file's).
+#[inline(never)]
+unsafe fn close_dlg() {
+    let s = st();
+    if s.dlg != D_NONE && gui::count() > 1 {
+        gui::close_top();
+    }
+    s.dlg = D_NONE;
+}
+
+// ---- the way in: the main menu's MULTI ----------------------------------------------------------------------------------------------
+
+/// The main menu's `MULTI` in the multiplayer build: Select Connection opens after the blank. The menu's layer closes after this.
+pub unsafe fn multi_clicked() -> bool {
+    play(text!("BIGBUTTON"));
+    let f = fe();
+    f.stage = ST_NONE;
+    f.pend = A_MAIN;
+    false
+}
+
+/// Select Connection opens: its layer, then a blank (the picture follows in the next frame).
+#[inline(never)]
+unsafe fn sel_open() {
+    let s = st();
+    s.in_room = 0;
+    s.dlg = D_NONE;
+    set_game_palette();
+    gui::make_ctab();
+    gui::w().key_commands = 1;
+    if !gui::open(text!("SELPROV.GUI"), gui::M_NOBG, gui::LK_FE) {
+        open_main_menu();
+        return;
+    }
+    blank();
+    fe().stage = S_SEL2;
+}
+
+/// Select Connection's second frame: the picture, the three ways in, the buttons.
+#[inline(never)]
+unsafe fn sel_pic() {
+    let f = fe();
+    let l = match gui::top() {
+        Some(l) if l.is(text!("SELPROV.GUI")) => l,
+        _ => {
+            f.stage = S_RUN;
+            return;
+        }
+    };
+    if pic_request(text!("selconnect2"), false).is_some() {
+        set_backdrop(l, text!("selconnect2"));
+    }
+    let s = st();
+    strcopy(&mut s.sel_rows[0], text!("Host a game on the local network"));
+    strcopy(&mut s.sel_rows[1], text!("Host a game over the internet"));
+    strcopy(&mut s.sel_rows[2], text!("Join a game with an invite code"));
+    if let Some(i) = gui::find_exact(l, text!("DPLAY")) {
+        let g = gad(l, i);
+        g.rows = s.sel_rows.as_ptr() as u32;
+        g.rstride = 64;
+        g.nrows = 3;
+        g.first_row = 0;
+        g.sel = 0;
+        gui::bar_from_list(l, i);
+    }
+    // the list's slider and its end buttons: three rows fit
+    if let Some(g) = by(l, text!("SLIDER")) {
+        g.active = 0;
+    }
+    hide(l, text!("SERVICEX"));
+    // `Options` changes the player's name
+    set_txt(l, text!("SETTINGS"), text!("Your Name"));
+    if let Some(i) = gui::find_exact(l, text!("SELECT")) {
+        l.enter_g = i as i32;
+    }
+    labels_shadow(l);
+    l.kbmode = 1;
+    gui::redraw(l, true, false);
+    f.stage = S_RUN;
+    opening_done();
+    body();
+}
+
+/// The way in of the list's selected row goes on: the name first, when there is none yet.
+#[inline(never)]
+unsafe fn sel_go(l: &Layer) {
+    let s = st();
+    s.way = match gui::find_exact(l, text!("DPLAY")) {
+        Some(i) => gad(l, i).sel.clamp(0, 2),
+        None => 0,
+    };
+    poll();
+    if s.have == 0 {
+        ask(D_INFO, text!("Multiplayer is not available in this program."));
+        return;
+    }
+    if s.flags & F_HAS_NAME == 0 {
+        s.pending = D_NAME;
+        fe().pend = A_DLG;
+    } else {
+        fe().pend = A_GO;
+    }
+}
+
+/// Goes on with the chosen way in (the name is known).
+#[inline(never)]
+unsafe fn go() {
+    let s = st();
+    match s.way {
+        W_LAN => {
+            if act(ACT_HOST_LAN, 0, 0, &[]) {
+                wait_box();
+            } else {
+                failed_now();
+            }
+        }
+        W_NET => {
+            let mut b = Sb::new();
+            b.s(text!("To host over the internet, two public servers (stun.l.google.com and stun.cloudflare.com) are asked "));
+            b.s(text!("what address this machine has from outside. They see this machine's public IP address and nothing else.\n\n"));
+            b.s(text!("OK asks them. Cancel asks nobody."));
+            ask(D_NOTICE, b.bytes());
+        }
+        _ => {
+            s.pending = D_CODE;
+            open_dlg();
+        }
+    }
+}
+
+/// An action was refused at once: the record's failure text, in a box over the screen.
+#[inline(never)]
+unsafe fn failed_now() {
+    poll();
+    let s = st();
+    let f = cut(&s.fail);
+    if f.is_empty() {
+        ask(D_INFO, text!("That did not work."));
+    } else {
+        let mut b = Sb::new();
+        b.s(f);
+        ask(D_INFO, b.bytes());
+    }
+}
+
+// ---- the boxes ----------------------------------------------------------------------------------------------------------------------
+
+/// Asks for a box of kind `kind` with `text`; it opens after the update.
+#[inline(never)]
+unsafe fn ask(kind: i32, t: &[u8]) {
+    let s = st();
+    strcopy(&mut s.box_text, &t[..t.len().min(319)]);
+    s.pending = kind;
+    fe().pend = A_DLG;
+}
+
+/// Opens the dialog asked for (`pending`).
+#[inline(never)]
+unsafe fn open_dlg() {
+    let s = st();
+    let k = s.pending;
+    s.pending = D_NONE;
+    match k {
+        D_NAME | D_CODE => code_box(k),
+        D_KICK => kick_box(),
+        D_WAIT | D_NOTICE | D_FAIL | D_INFO => text_box(k),
+        _ => {}
+    }
+}
+
+/// The wait box of a session being set up, with what is known so far.
+#[inline(never)]
+unsafe fn wait_box() {
+    poll();
+    let s = st();
+    let mut b = Sb::new();
+    let reply = cut(&s.reply);
+    if !reply.is_empty() {
+        b.s(text!("The host does not answer yet. Your reply code was copied to the clipboard: send it to the host the way the invite came.\n\n"));
+        b.s(reply);
+    } else if s.way == W_JOIN {
+        b.s(text!("Joining the game..."));
+    } else if s.way == W_NET {
+        b.s(text!("Asking the servers for this machine's address..."));
+    } else {
+        b.s(text!("Opening the game..."));
+    }
+    s.shown_reply = s.reply;
+    strcopy(&mut s.box_text, &b.bytes()[..b.n.min(319)]);
+    if s.dlg != D_NONE {
+        close_dlg();
+    }
+    text_box(D_WAIT);
+}
+
+/// Breaks `t` into lines no wider than `wrap` pixels (at spaces, and at line ends); the lines' (start, end) into `out`. The count.
+#[inline(never)]
+unsafe fn wrap_lines(t: &[u8], wrap: i32, out: &mut [(usize, usize); 16]) -> usize {
+    let font = gui::font(false);
+    let width = |a: usize, b: usize| font.as_ref().map(|f| f.width(&t[a..b])).unwrap_or(((b - a) * 7) as i32);
+    let mut n = 0;
+    let mut p = 0;
+    while p < t.len() && n < 16 {
+        // one paragraph: up to a line end
+        let mut e = p;
+        while e < t.len() && t[e] != b'\n' {
+            e += 1;
+        }
+        if e == p {
+            // an empty line keeps its place
+            out[n] = (p, p);
+            n += 1;
+        }
+        let mut a = p;
+        while a < e && n < 16 {
+            // the longest run from a that fits, cut at a space
+            let mut b = a;
+            let mut last_space = 0usize;
+            while b < e && width(a, b + 1) <= wrap {
+                if t[b] == b' ' {
+                    last_space = b;
+                }
+                b += 1;
+            }
+            if b < e && last_space > a {
+                b = last_space;
+            }
+            if b == a {
+                b = a + 1;
+            }
+            out[n] = (a, b.min(a + 127));
+            n += 1;
+            a = b;
+            while a < e && t[a] == b' ' {
+                a += 1;
+            }
+        }
+        p = e + 1;
+    }
+    n
+}
+
+/// A message box of this file's (`MSGBOX.GUI`, the frontend's own layer): the text `box_text`, and the buttons of its kind: OK for a
+/// failure and a message, OK and Cancel for the notice, Cancel alone while a session is being set up.
+#[inline(never)]
+unsafe fn text_box(kind: i32) {
+    let s = st();
+    if !gui::open(text!("MSGBOX.GUI"), gui::M_DIM, gui::LK_FE) {
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    s.under = if kind == D_INFO { s.dlg } else { D_NONE };
+    s.dlg = kind;
+    gui::lose_targets(l);
+    let wrap = 400;
+    let mut lines = [(0usize, 0usize); 16];
+    let tb = cut(&s.box_text);
+    let m = tmp_mark();
+    let tcopy = tmp_alloc(320);
+    copy(tcopy, tb.as_ptr() as usize, tb.len());
+    let t = bytes(tcopy, tb.len());
+    let n = wrap_lines(t, wrap, &mut lines);
+    let step = fnt_height() + 5;
+    let ok = gui::find_exact(l, text!("OK"));
+    let okh = ok.map(|i| gad(l, i).h).unwrap_or(20);
+    let wd = wrap + 20;
+    let ht = step * n as i32 + okh + 45;
+    let mut y = 20;
+    for k in 0..n {
+        let Some(at) = new_gadget(l) else { break };
+        let gd = gad(l, at);
+        gd.kind = gui::K_LABEL;
+        gd.set_name(text!("TEXT"));
+        gd.x = 10;
+        gd.y = y;
+        gd.w = wd - 20;
+        gd.h = 15;
+        gd.colorf = 15;
+        gd.attribs = 2;
+        let (a, b) = lines[k];
+        gd.text[..b - a].copy_from_slice(&t[a..b]);
+        gd.tlen = (b - a) as i32;
+        y += step;
+    }
+    tmp_release(m);
+    {
+        let pg = gad(l, 0);
+        pg.w = wd;
+        pg.h = ht;
+    }
+    l.w = wd;
+    l.h = ht;
+    l.x = (crate::screen::w() - wd) / 2;
+    l.y = (crate::screen::h() - ht) / 2;
+    if let Some(i) = ok {
+        let (gw, gh) = {
+            let g = gad(l, i);
+            (g.w, g.h)
+        };
+        let two = kind == D_NOTICE;
+        // Cancel: a copy of OK, to its left
+        if two || kind == D_WAIT {
+            if let Some(c) = new_gadget(l) {
+                copy(gad(l, c) as *mut Gadget as usize, gad(l, i) as *mut Gadget as usize, core::mem::size_of::<Gadget>());
+                let g = gad(l, c);
+                g.set_name(text!("CANCEL"));
+                gui::set_text(l, c, text!("Cancel"), false);
+                g.quick = 27;
+                g.w = gw.max(90);
+                g.x = if two { wd - gw - 15 - g.w - 15 } else { wd - g.w - 15 };
+                g.y = ht - gh - 15;
+                l.esc_g = c as i32;
+                if !two {
+                    l.enter_g = c as i32;
+                }
+            }
+        }
+        let g = gad(l, i);
+        if kind == D_WAIT {
+            g.active = 0;
+        } else {
+            g.x = wd - gw - 15;
+            g.y = ht - gh - 15;
+            l.enter_g = i as i32;
+            if !two {
+                l.esc_g = i as i32;
+            }
+        }
+    }
+    l.kbmode = 1;
+    gui::full_draw(l);
+    gui::w().hot = -1;
+    gui::w().changed = 1;
+}
+
+/// The TCP/IP box as the name box or as the invite code box.
+#[inline(never)]
+unsafe fn code_box(kind: i32) {
+    let s = st();
+    gui::w().key_commands = 1;
+    if !gui::open(text!("TCP.GUI"), gui::M_DIM, gui::LK_FE) {
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    s.dlg = kind;
+    let ai = gui::find_exact(l, text!("ADDRESS"));
+    if kind == D_NAME {
+        set_txt(l, text!("TEXT"), text!("Your name, as the other players will see it:"));
+        if let Some(i) = ai {
+            let g = gad(l, i);
+            g.maxchars = 20;
+            let nm = cut(&s.name);
+            gui::set_text(l, i, nm, false);
+            g.caret = g.tlen;
+        }
+    } else {
+        set_txt(l, text!("TEXT"), text!("Invite code (Ctrl+V pastes it):"));
+        if let Some(i) = ai {
+            let g = gad(l, i);
+            // the code is 43 characters: the box is made wide enough for the widest code, under the label and above the buttons
+            g.maxchars = 60;
+            g.x = 15;
+            g.w = 470;
+            gui::set_text(l, i, &[], false);
+            g.caret = 0;
+        }
+    }
+    if let Some(g) = by(l, text!("TEXT")) {
+        g.w = 330;
+        g.x = 20;
+    }
+    if let Some(i) = gui::find_exact(l, text!("OK")) {
+        l.enter_g = i as i32;
+    }
+    if let Some(i) = ai {
+        gui::w().focus = i as i32;
+        l.cur = i as i32;
+        crate::ui::keys_clear();
+    }
+    labels_shadow(l);
+    l.kbmode = 1;
+    gui::full_draw(l);
+    gui::w().hot = -1;
+    gui::w().changed = 1;
+}
+
+/// The yes-or-no box to remove the player of seat `kick_slot`.
+#[inline(never)]
+unsafe fn kick_box() {
+    let s = st();
+    if !gui::open(text!("YESORNO.GUI"), gui::M_DIM, gui::LK_FE) {
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    s.dlg = D_KICK;
+    let mut b = Sb::new();
+    b.s(text!("Remove "));
+    for i in 0..s.nseats as usize {
+        if s.seats[i].slot == s.kick_slot {
+            b.s(cut(&s.seats[i].name));
+        }
+    }
+    b.s(text!(" from the game?"));
+    set_txt(l, text!("TITLE"), b.bytes());
+    if let Some(i) = gui::find_exact(l, text!("CHOICE2")) {
+        l.esc_g = i as i32;
+    }
+    if let Some(i) = gui::find_exact(l, text!("CHOICE1")) {
+        l.enter_g = i as i32;
+    }
+    l.kbmode = 1;
+    gui::full_draw(l);
+    gui::w().hot = -1;
+    gui::w().changed = 1;
+}
+
+// ---- the battle room ----------------------------------------------------------------------------------------------------------------
+
+/// The templates of a seat's gadgets that the room copies for each seat: the name, the side and the colour.
+unsafe fn template(k: usize) -> &'static [u8] {
+    match k {
+        0 => text!("PLAYERx"),
+        1 => text!("SIDEx"),
+        _ => text!("LOGOx"),
+    }
+}
+
+/// Opens the battle room (the layout of `LOUNGE2.GUI`).
+#[inline(never)]
+unsafe fn room_open() {
+    let s = st();
+    let f = fe();
+    f.mode = MODE_MENUS;
+    f.stage = S_RUN;
+    s.in_room = 1;
+    s.dlg = D_NONE;
+    s.selector = 0;
+    if !gui::open(text!("LOUNGE2.GUI"), 0, gui::LK_FE) {
+        f.pend = A_TO_SEL;
+        return;
+    }
+    let l = match gui::top() {
+        Some(l) => l,
+        None => return,
+    };
+    if let Some(i) = pic_request(text!("battleroom"), false) {
+        set_backdrop(l, text!("battleroom"));
+        give_palette(fe().pc[i].pal.as_ptr() as usize);
+    }
+    // what a match between people of btm has not: the spec's lobby model's gadgets
+    for nm in [
+        text!("MEMx"), text!("READYx"), text!("PINGx"), text!("RESx"), text!("ALLYx"), text!("CDx"), text!("TEAMICONSx"),
+        text!("METAL"), text!("ENERGY"), text!("RESCTEXT"), text!("ENERGYTEXT"), text!("METALTEXT"), text!("MAXUNITS"),
+        text!("MAXUNITSTEXT"), text!("GAMEOPEN"), text!("CHEATING"), text!("WATCHING"), text!("RESTRICTIONS"), text!("SYNCHING"),
+        text!("battlestart"),
+    ] {
+        hide(l, nm);
+    }
+    // the labels of those gadgets (a label names its gadget in `link`)
+    for i in 1..l.ngad as usize {
+        let g = gad(l, i);
+        if g.kind != gui::K_LABEL {
+            continue;
+        }
+        let k = g.linkname();
+        if k == text!("ENERGY") || k == text!("METAL") || k == text!("MAXUNITS") || k == text!("CHEATING") || k == text!("WATCHING") || k == text!("GAMEOPEN") {
+            g.active = 0;
+        }
+    }
+    // the seats: a copy of each template for each seat, 20 pixels apart
+    let mut ti = [0usize; 3];
+    for k in 0..3 {
+        ti[k] = gui::find_exact(l, template(k)).unwrap_or(0);
+        if ti[k] != 0 {
+            gad(l, ti[k]).active = 0;
+        }
+    }
+    s.base = l.ngad;
+    let sz = core::mem::size_of::<Gadget>();
+    for p in 0..10 {
+        for k in 0..3 {
+            let Some(ni) = new_gadget(l) else { continue };
+            copy(gad(l, ni) as *mut Gadget as usize, gad(l, ti[k]) as *mut Gadget as usize, sz);
+            let g = gad(l, ni);
+            let mut nm = Sb::new();
+            let tn = g.name();
+            nm.s(&tn[..tn.len().saturating_sub(1)]).i(p);
+            g.set_name(nm.bytes());
+            g.y += 20 * p;
+            g.assoc = 0;
+            g.active = 0;
+            if k == 2 {
+                // the colour of the seat's player: the frame of the logos' entry
+                g.hotspot_pic = 1;
+                strcopy(&mut g.pic_path, text!("textures/logos.gaf"));
+                strcopy(&mut g.ent_name, text!("32xlogos"));
+                g.frame_base = p;
+                g.attribs &= !1;
+            }
+        }
+    }
+    if let Some(i) = gui::find_exact(l, text!("MESSAGE")) {
+        let g = gad(l, i);
+        g.maxchars = 127;
+        // as wide as the message lines above it: a reply code is 43 characters
+        g.w = 414;
+        g.caret = g.tlen;
+        gui::w().focus = i as i32;
+        l.cur = i as i32;
+        crate::ui::keys_clear();
+    }
+    s.shown_rev = 0;
+    room_refresh(l);
+    labels_shadow(l);
+    l.kbmode = 1;
+    gui::redraw(l, true, false);
+    opening_done();
+}
+
+unsafe fn seat_gad(l: &Layer, p: usize, k: usize) -> &'static mut Gadget {
+    gad(l, st().base as usize + p * 3 + k)
+}
+
+/// The room shows the record: the seats, the options, the map, the message lines, Start.
+#[inline(never)]
+unsafe fn room_refresh(l: &mut Layer) {
+    let s = st();
+    let host = s.role == ROLE_HOST;
+    let base = s.base as usize;
+    for p in 0..10usize {
+        if base + p * 3 + 2 >= l.ngad as usize {
+            break;
+        }
+        let used = (p as i32) < s.nseats;
+        let x = s.seats[p];
+        {
+            let g = seat_gad(l, p, 0);
+            g.active = used as i32;
+        }
+        if used {
+            let mut b = Sb::new();
+            if x.taken != 0 {
+                b.s(cut(&x.name));
+                if x.slot == s.me {
+                    b.s(text!(" (you)"));
+                }
+            } else {
+                b.s(text!("Open"));
+            }
+            gui::set_text(l, base + p * 3, b.bytes(), false);
+            // a guest's seat is a button for the host (to remove the player); every other seat is shown, not clicked
+            let g = seat_gad(l, p, 0);
+            g.grayed = (!(host && x.taken != 0 && x.slot != s.me)) as i32;
+        }
+        {
+            let g = seat_gad(l, p, 1);
+            g.active = used as i32;
+            g.stage = x.side.clamp(0, 1);
+            g.grayed = (!host) as i32;
+        }
+        {
+            let g = seat_gad(l, p, 2);
+            g.active = (used && x.taken != 0) as i32;
+            g.frame_base = x.slot;
+        }
+    }
+    // the options: the host's to change
+    for (nm, stage) in [
+        (text!("COMMANDER"), s.commander.clamp(0, 1)),
+        (text!("FIXEDLOC"), s.fixed.clamp(0, 1)),
+        (text!("MAPPING"), (s.mapping == 0) as i32),
+        (text!("LOSTYPE"), s.los.clamp(0, 2)),
+    ] {
+        if let Some(g) = by(l, nm) {
+            g.stage = stage;
+            g.grayed = (!host) as i32;
+        }
+    }
+    set_txt(l, text!("MAPNAME"), cut(&s.map));
+    if let Some(g) = by(l, text!("MAP")) {
+        g.grayed = (!host) as i32;
+    }
+    // the message lines
+    if let Some(g) = by(l, text!("OUTPUT")) {
+        g.rows = s.lines.as_ptr() as u32;
+        g.rstride = LINE_LEN as i32;
+        g.nrows = s.nlines;
+        let per = (g.h / g.itemh.max(1)).max(1);
+        g.first_row = (s.nlines - per).max(0);
+        g.sel = -1;
+    }
+    if let Some(i) = gui::find_exact(l, text!("START")) {
+        // the button's picture does not show it grayed: its word says whether it works
+        if host && s.flags & F_CAN_START != 0 {
+            gui::set_text(l, i, text!("Start Game"), false);
+        } else if s.phase == PH_STARTING {
+            gui::set_text(l, i, text!("Starting"), false);
+        } else {
+            gui::set_text(l, i, text!("Waiting"), false);
+        }
+        let g = gad(l, i);
+        g.grayed = (!(host && s.flags & F_CAN_START != 0)) as i32;
+    }
+    let help: &[u8] = if host && s.flags & F_REPLY_HINT != 0 {
+        text!("A player cannot get through: paste their reply code into the box above and press Enter.")
+    } else {
+        &[]
+    };
+    set_txt(l, text!("HELPTEXT"), help);
+    if let Some(g) = by(l, text!("HELPTEXT")) {
+        // above the message box, not on it
+        g.y = 322;
+        g.x = 21;
+        g.w = 300;
+    }
+    s.shown_rev = s.rev;
+    gui::w().changed = 1;
+    l.dirty = 1;
+    gui::redraw(l, true, false);
+}
+
+unsafe fn room_layer() -> Option<&'static mut Layer> {
+    gui::find_layer(text!("LOUNGE2.GUI")).map(|i| gui::layer(i))
+}
+
+// ---- the frame ----------------------------------------------------------------------------------------------------------------------
+
+/// What the record says that the screen must follow: the room opens when the session is in it, a failure is shown, the menus open
+/// after a match. Runs before the frame's update.
+#[inline(never)]
+unsafe fn follow() {
+    let s = st();
+    if !poll() {
+        return;
+    }
+    let ph = s.phase;
+    match ph {
+        PH_ROOM | PH_STARTING => {
+            if s.in_room == 0 {
+                if s.dlg == D_WAIT || s.dlg == D_NONE {
+                    close_all();
+                    blank();
+                    fe().stage = S_ROOM;
+                }
+            } else if s.rev != s.shown_rev && s.selector == 0 && s.dlg == D_NONE {
+                if let Some(l) = room_layer() {
+                    room_refresh(l);
+                }
+            }
+        }
+        PH_BUSY => {
+            // the reply code appeared: the wait box says so
+            if s.dlg == D_WAIT && cut(&s.reply) != cut(&s.shown_reply) {
+                wait_box();
+            }
+        }
+        PH_FAILED => {
+            if s.dlg != D_FAIL && s.shown_phase != PH_FAILED {
+                let mut b = Sb::new();
+                let f = cut(&s.fail);
+                b.s(if f.is_empty() { text!("The game ended.") } else { f });
+                strcopy(&mut s.box_text, &b.bytes()[..b.n.min(319)]);
+                if s.in_room != 0 || gui::count() == 0 {
+                    // back to Select Connection, with the box over it
+                    close_all();
+                    blank();
+                    s.pending = D_FAIL;
+                    fe().stage = S_SEL;
+                } else {
+                    close_dlg();
+                    text_box(D_FAIL);
+                }
+            }
+        }
+        PH_OVER => {
+            // the player left the score screen of a match: the main menu
+            act(ACT_ACK, 0, 0, &[]);
+            close_all();
+            s.in_room = 0;
+            open_main_menu();
+        }
+        _ => {}
+    }
+    s.shown_phase = ph;
+}
+
+/// A frame of a stage of this file.
+#[inline(never)]
+pub unsafe fn stage(st_: i32) -> bool {
+    match st_ {
+        S_SEL => {
+            sel_open();
+        }
+        S_SEL2 => {
+            sel_pic();
+            // a box asked for while Select Connection was not open (a failure in the room)
+            if st().pending != D_NONE {
+                open_dlg();
+            }
+        }
+        S_ROOM => room_open(),
+        S_RUN => {
+            follow();
+            let f = fe();
+            if f.mode == MODE_MENUS && f.stage == S_RUN {
+                body();
+                selector_check();
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The map selector over the room was closed: the map it chose, if it is another, is asked for; the skirmish keeps its own.
+#[inline(never)]
+unsafe fn selector_check() {
+    let s = st();
+    if s.selector == 0 || gui::find_layer(text!("SELMAP.GUI")).is_some() {
+        return;
+    }
+    s.selector = 0;
+    let k = crate::fe_skirm::sk();
+    let m = tmp_mark();
+    let chosen = tmp_alloc(256);
+    copy(chosen, k.op.map.as_ptr() as usize, 256);
+    k.op.map = s.old_map;
+    let name = cstr_at(chosen);
+    if !name.is_empty() && name != cut(&s.map) {
+        act(ACT_MAP, 0, 0, name);
+    }
+    tmp_release(m);
+    s.shown_rev = 0;
+}
+
+/// An action asked for after the update.
+#[inline(never)]
+pub unsafe fn pend(p: i32) -> bool {
+    let s = st();
+    match p {
+        A_MAIN => {
+            blank();
+            fe().stage = S_SEL;
+        }
+        A_DLG => open_dlg(),
+        A_GO => go(),
+        A_TO_SEL => {
+            close_all();
+            blank();
+            fe().stage = S_SEL;
+        }
+        A_TO_MAIN => {
+            close_all();
+            open_main_menu();
+        }
+        A_ROOM => {
+            close_all();
+            blank();
+            fe().stage = S_ROOM;
+        }
+        A_SELECTOR => {
+            let k = crate::fe_skirm::sk();
+            s.old_map = k.op.map;
+            strcopy(&mut k.op.map, cut(&s.map));
+            s.selector = 1;
+            crate::fe_skirm::selector_open();
+        }
+        _ => return false,
+    }
+    true
+}
+
+// ---- the clicks ---------------------------------------------------------------------------------------------------------------------
+
+/// The selected gadget of a layer of this file; None when the layer is not this file's.
+#[inline(never)]
+pub unsafe fn selected(l: &mut Layer, gi: usize) -> Option<bool> {
+    let s = st();
+    if l.is(text!("SELPROV.GUI")) {
+        return Some(sel_selected(l, gi));
+    }
+    if l.is(text!("TCP.GUI")) && (s.dlg == D_NAME || s.dlg == D_CODE) {
+        return Some(code_selected(l, gi));
+    }
+    if l.is(text!("MSGBOX.GUI")) && s.dlg != D_NONE && l.owner == gui::LK_FE {
+        return Some(box_selected(l, gi));
+    }
+    if l.is(text!("YESORNO.GUI")) && s.dlg == D_KICK {
+        let n = gad(l, gi).name();
+        if n == text!("CHOICE1") {
+            play(text!("MULTI"));
+            act(ACT_KICK, s.kick_slot, 0, &[]);
+        } else if n != text!("CHOICE2") {
+            return Some(stay());
+        }
+        s.dlg = D_NONE;
+        s.shown_rev = 0;
+        return Some(false);
+    }
+    if l.is(text!("LOUNGE2.GUI")) && s.in_room != 0 {
+        return Some(room_selected(l, gi));
+    }
+    None
+}
+
+#[inline(never)]
+unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
+    let n = gad(l, gi).name();
+    if n == text!("SELECT") || n == text!("DPLAY") {
+        play(text!("BIGBUTTON"));
+        sel_go(l);
+        return stay();
+    }
+    if n == text!("PREVMENU") {
+        play(text!("PREVIOUS"));
+        fe().pend = P_OPEN_MAIN;
+        return false;
+    }
+    if n == text!("SETTINGS") {
+        play(text!("OPTIONS"));
+        st().way = -1;
+        st().pending = D_NAME;
+        fe().pend = A_DLG;
+        return stay();
+    }
+    stay()
+}
+
+/// The name box's and the code box's OK (or Enter in the box), and Cancel.
+#[inline(never)]
+unsafe fn code_selected(l: &mut Layer, gi: usize) -> bool {
+    let s = st();
+    let n = gad(l, gi).name();
+    if n == text!("PREV") {
+        play(text!("PREVIOUS"));
+        s.dlg = D_NONE;
+        return false;
+    }
+    if n != text!("OK") && n != text!("ADDRESS") {
+        return stay();
+    }
+    play(text!("BIGBUTTON"));
+    let t = match gui::find_exact(l, text!("ADDRESS")) {
+        Some(i) => trim(gad(l, i).text()),
+        None => &[],
+    };
+    if s.dlg == D_NAME {
+        if t.is_empty() {
+            ask(D_INFO, text!("Type a name first."));
+            return stay();
+        }
+        if !act(ACT_NAME, 0, 0, t) {
+            failed_now();
+            return stay();
+        }
+        s.dlg = D_NONE;
+        // the name box asked for before a way in: the way goes on
+        if s.way >= 0 {
+            fe().pend = A_GO;
+        }
+        return false;
+    }
+    // the invite code: a mistyped code is refused here, with the reason, and the box stays to correct it
+    if t.is_empty() {
+        ask(D_INFO, text!("Paste the invite code with Ctrl+V, or type it."));
+        return stay();
+    }
+    if !act(ACT_JOIN, 0, 0, t) {
+        failed_now();
+        return stay();
+    }
+    s.dlg = D_NONE;
+    s.pending = D_WAIT;
+    fe().pend = A_DLG;
+    false
+}
+
+/// A button of one of this file's message boxes.
+#[inline(never)]
+unsafe fn box_selected(l: &mut Layer, gi: usize) -> bool {
+    let s = st();
+    let n = gad(l, gi).name();
+    let ok = n == text!("OK");
+    let cancel = n == text!("CANCEL");
+    if !ok && !cancel {
+        return stay();
+    }
+    play(if ok { text!("BIGBUTTON") } else { text!("PREVIOUS") });
+    let k = s.dlg;
+    s.dlg = D_NONE;
+    match k {
+        D_WAIT => {
+            // Cancel: the session is left
+            act(ACT_LEAVE, 0, 0, &[]);
+        }
+        D_NOTICE => {
+            if ok {
+                if act(ACT_HOST_NET, 0, 0, &[]) {
+                    s.pending = D_WAIT;
+                    fe().pend = A_DLG;
+                } else {
+                    s.pending = D_NONE;
+                    failed_now();
+                }
+            }
+        }
+        D_FAIL => {
+            // the failure was read: the session is idle again
+            act(ACT_ACK, 0, 0, &[]);
+        }
+        // a message over another dialog: that one is on top again
+        D_INFO => s.dlg = s.under,
+        _ => {}
+    }
+    false
+}
+
+#[inline(never)]
+unsafe fn room_selected(l: &mut Layer, gi: usize) -> bool {
+    let s = st();
+    let host = s.role == ROLE_HOST;
+    let name = gad(l, gi).name();
+    if name == text!("PREVMENU") {
+        play(text!("PREVIOUS"));
+        act(ACT_LEAVE, 0, 0, &[]);
+        fe().pend = A_TO_SEL;
+        return false;
+    }
+    if name == text!("START") {
+        if host && s.flags & F_CAN_START != 0 {
+            play(text!("BIGBUTTON"));
+            if !act(ACT_START, 0, 0, &[]) {
+                failed_now();
+            }
+        }
+        return stay();
+    }
+    let base = s.base as usize;
+    if gi >= base && gi < base + 30 {
+        let (p, k) = ((gi - base) / 3, (gi - base) % 3);
+        if (p as i32) < s.nseats && host {
+            let x = s.seats[p];
+            if k == 0 && x.taken != 0 && x.slot != s.me {
+                play(text!("MULTI"));
+                s.kick_slot = x.slot;
+                s.pending = D_KICK;
+                fe().pend = A_DLG;
+            } else if k == 1 {
+                play(text!("MULTI"));
+                act(ACT_SIDE, x.slot, 1 - x.side.clamp(0, 1), &[]);
+            }
+        }
+        s.shown_rev = 0;
+        return stay();
+    }
+    if host {
+        let opt = if name == text!("COMMANDER") {
+            Some((O_COMMANDER, 1 - s.commander.clamp(0, 1)))
+        } else if name == text!("FIXEDLOC") {
+            Some((O_FIXED, 1 - s.fixed.clamp(0, 1)))
+        } else if name == text!("MAPPING") {
+            Some((O_MAPPING, (s.mapping == 0) as i32))
+        } else if name == text!("LOSTYPE") {
+            Some((O_LOS, (s.los.clamp(0, 2) + 1) % 3))
+        } else {
+            None
+        };
+        if let Some((o, v)) = opt {
+            play(text!("MULTI"));
+            act(ACT_OPTION, o, v, &[]);
+            s.shown_rev = 0;
+            return stay();
+        }
+        if name == text!("MAP") {
+            play(text!("MULTI"));
+            fe().pend = A_SELECTOR;
+            return stay();
+        }
+    }
+    if name == text!("MESSAGE") {
+        // Enter in the message box: a reply code for the host; the box is emptied
+        let g = gad(l, gi);
+        let t = trim(g.text());
+        if !t.is_empty() {
+            if host {
+                act(ACT_REPLY, 0, 0, t);
+            } else {
+                act(ACT_COPY, 0, 0, t);
+            }
+            let g = gad(l, gi);
+            g.text = [0; 128];
+            g.tlen = 0;
+            g.caret = 0;
+            s.shown_rev = 0;
+        }
+        gui::w().focus = gi as i32;
+        return stay();
+    }
+    if name == text!("OUTPUT") {
+        // a click on the message lines copies the invite code again
+        if host && !cut(&s.invite).is_empty() {
+            act(ACT_COPY, 0, 0, &[]);
+            s.shown_rev = 0;
+        }
+        return stay();
+    }
+    if !host && (name == text!("COMMANDER") || name == text!("FIXEDLOC") || name == text!("MAPPING") || name == text!("LOSTYPE")) {
+        // the kit turned the button's stage; the host's value is shown again
+        s.shown_rev = 0;
+    }
+    stay()
+}
+
+/// The close rule of this file's layers; true when the layer is this file's.
+pub unsafe fn on_close(l: &mut Layer) -> bool {
+    let s = st();
+    if l.is(text!("SELPROV.GUI")) || (l.is(text!("LOUNGE2.GUI")) && s.in_room != 0) {
+        return true;
+    }
+    if (l.is(text!("TCP.GUI")) || l.is(text!("YESORNO.GUI")) || l.is(text!("MSGBOX.GUI"))) && l.owner == gui::LK_FE && s.dlg != D_NONE {
+        return true;
+    }
+    false
+}
+
+// ---- outside the screens ------------------------------------------------------------------------------------------------------------
+
+/// Ctrl+V in a text input: the clipboard's text is put in at the caret, a character at a time by the input's own rules (the count, the
+/// width, the characters it takes). Line ends and other control characters are left out. The text's new length and caret.
+#[inline(never)]
+pub unsafe fn paste(g: &mut Gadget, mut len: usize, mut caret: usize) -> (usize, usize) {
+    let m = tmp_mark();
+    let buf = tmp_alloc(256);
+    let n = netlobby::ClipboardGet(buf as i32, 255).clamp(0, 255) as usize;
+    let font = gui::font(false);
+    for k in 0..n {
+        let ch = r8(buf + k) as u8;
+        if !(32..127).contains(&ch) {
+            continue;
+        }
+        // a code's spaces at its ends are not wanted
+        if ch == b' ' && (len == 0 || k + 1 == n) {
+            continue;
+        }
+        let allowed = g.attribs & 2 == 0 || ch.is_ascii_alphanumeric() || ch == b'_' || ch == b' ' || ch == b'\'';
+        if !allowed || len as i32 >= g.maxchars || len >= 127 {
+            continue;
+        }
+        let mut tx = g.text;
+        let mut j = len;
+        while j > caret {
+            tx[j] = tx[j - 1];
+            j -= 1;
+        }
+        tx[caret] = ch;
+        let fits = match &font {
+            Some(f) => f.width(&tx[..len + 1]) <= g.w - 4,
+            None => true,
+        };
+        if !fits {
+            break;
+        }
+        g.text = tx;
+        len += 1;
+        caret += 1;
+    }
+    tmp_release(m);
+    (len, caret)
+}
+
+/// The score screen's button after a match between people: the host program is told, and the menus of the session open again.
+pub unsafe fn score_left() {
+    act(ACT_SCORE_DONE, 0, 0, &[]);
+}
+
+/// The match's notice (docs/multiplayer-screens.md, section 1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn
+/// where the pause banner is: the game's own picture for a pause, a line of text for a wait. `paused` is the local pause.
+#[inline(never)]
+pub unsafe fn draw_notice(x: i32, y: i32, paused: bool) {
+    let s = st();
+    if !poll() || s.phase != PH_MATCH {
+        return;
+    }
+    let t = cut(&s.notice);
+    if t.is_empty() {
+        return;
+    }
+    let pause = t == text!("paused by a player");
+    if pause && !paused {
+        display::Sprite(cs(text!("anims/igtitles.gaf:igpaused:0")), x, y);
+    }
+    if !pause {
+        let mut b = Sb::new();
+        b.s(t);
+        let font = cs(text!("comix"));
+        let w = gui::font(false).map(|f| f.width(t)).unwrap_or(0);
+        display::Text(font, 255, 254, 254, x - w / 2, y, b.ptr());
+    }
+}

@@ -242,7 +242,7 @@ pub unsafe fn draw_banners() {
     let (x, y) = ((crate::screen::w() + 128) / 2, crate::screen::h() / 2);
     if s.paused != 0 {
         display::Sprite(cs(b"anims/igtitles.gaf:igpaused:0"), x, y);
-    }
+    } #[cfg(feature = "mp")] crate::fe_net::draw_notice(x, y, s.paused != 0); // a match between people: the session's notice
     let end = r16(view() + V_END_FLAGS);
     if end & 0x20 != 0 {
         display::Sprite(cs(b"anims/igtitles.gaf:igvictory:0"), x, y);
