@@ -2384,7 +2384,7 @@ Every place the game's interface reads a modifier or another key state is in the
    commander).
 9. **Alt**
    - decides what a digit press (49 to 57) means when it is handled: with Alt held it recalls control group `n`, and without
-     Alt it opens page `n` of the build menu. A game option swaps the two meanings (`ui-groups` has the option off);
+     Alt it opens page `n` of the build menu. A game option swaps the two meanings (`ui-groups` has the option off; `ui-groups-switchalt` turns it on with the chat line `+switchalt`, `specs/presentation-interface.md` 4.7);
    - lets the hotkeys of the gadgets of a menu work while a text field has the focus (a text field with the focus ignores them
      unless Alt is held), and, while Alt is held, hands the text field no typed key.
 10. **Space** (32), held, slides the score panel (the multiplayer one) and the status panel into view and, released, out of
