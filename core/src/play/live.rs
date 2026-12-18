@@ -363,6 +363,12 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
                 let status = hook.status();
                 // the hook says goodbye and the network thread ends before the backend is told
                 drop(hook);
+                // the menus' screen is back at the size this machine's module last made it (the match's machine made it the match's)
+                if let Some(p) = host(c).present.as_mut() {
+                    p.disp.ensure();
+                    let (w, h) = (p.disp.surfaces[0].w, p.disp.surfaces[0].h);
+                    p.disp.target_create(b"screen", w, h);
+                }
                 let (why, failed) = match &r {
                     Ok((why, frame)) => {
                         s.frame = *frame;
@@ -688,6 +694,15 @@ impl<F: Front> Live<'_, F> {
             ..Default::default()
         };
         present::load(c, &rec)?;
+        // the screen takes the match's size. The module shows a match it was loaded into at the load's size and tells the host only
+        // of a change of it (a match started from its menus begins at 640 by 480), so the host's screen is made that size here, as
+        // the module will draw it (its limits: screen.rs)
+        {
+            let (w, h) = (width.clamp(640, 3840), height.clamp(480, 2160));
+            let d = &mut host(c).present.get_or_insert_with(Default::default).disp;
+            d.ensure();
+            d.target_create(b"screen", w, h);
+        }
         let mut s = new_sess(&sc);
         s.frame = frame;
         s.net = Some(Vec::new());
