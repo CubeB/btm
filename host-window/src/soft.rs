@@ -39,6 +39,9 @@ pub struct Soft {
     window: (u32, u32),
     /// The frame column of every shown column, for the fit it was made for.
     columns: (Fit, Vec<u32>),
+    /// What the last present showed, when only the cursor has changed since: the fit and the frame rows the cursor was drawn
+    /// on (none for no cursor). `None` after a new frame or size, which the next present shows in full.
+    shown: Option<(Fit, Option<(u32, u32)>)>,
 }
 
 impl Soft {
@@ -53,6 +56,7 @@ impl Soft {
             cursor: Vec::new(),
             window: (size.0.max(1), size.1.max(1)),
             columns: (Fit { frame: (0, 0), shown: (0, 0), offset: (0, 0) }, Vec::new()),
+            shown: None,
         })
     }
 
@@ -62,6 +66,7 @@ impl Soft {
 
     pub fn resize(&mut self, w: u32, h: u32) {
         self.window = (w.max(1), h.max(1));
+        self.shown = None;
     }
 
     /// The conversion step: each pixel's palette entry.
@@ -75,6 +80,7 @@ impl Soft {
             self.cursor.clear();
         }
         self.size = f.size;
+        self.shown = None;
         self.rgb.clear();
         self.rgb.extend(f.pixels.iter().map(|p| table[*p as usize]));
         self.rgb.resize((f.size.0 * f.size.1) as usize, 0);
@@ -90,7 +96,17 @@ impl Soft {
         }
     }
 
-    /// The scaling step and the present.
+    /// The frame rows the cursor covers, if it is drawn.
+    fn cursor_rows(&self, cursor: bool) -> Option<(u32, u32)> {
+        let w = self.size.0.max(1) as usize;
+        let rows = self.cursor.iter().map(|(i, _)| (i / w) as u32);
+        let (lo, hi) = rows.fold((u32::MAX, 0), |(lo, hi), r| (lo.min(r), hi.max(r + 1)));
+        (cursor && lo < hi).then_some((lo, hi))
+    }
+
+    /// The scaling step and the present. When only the cursor moved since the last present and the window system kept that
+    /// picture, only the window rows the cursor left and entered are drawn again and sent: a pointer move then costs a strip
+    /// of the window, not all of it.
     pub fn show(&mut self, cursor: bool) -> Shown {
         let (ww, wh) = self.window;
         let (Some(nw), Some(nh)) = (NonZeroU32::new(ww), NonZeroU32::new(wh)) else { return Shown::Skipped };
@@ -111,12 +127,33 @@ impl Soft {
                 }
             }
         }
+        let now_rows = self.cursor_rows(cursor);
         let shown = match self.surface.buffer_mut() {
             Ok(mut buf) => {
-                scale(&self.rgb, &self.columns.1, fit, (ww, wh), &mut buf);
-                if buf.present().is_ok() {
+                let strip = match self.shown {
+                    Some((f, was)) if f == fit && buf.age() == 1 => Some(window_rows(fit, wh, union(was, now_rows))),
+                    _ => None,
+                };
+                let done = match strip {
+                    Some(None) => Ok(()),
+                    Some(Some((y0, y1))) => {
+                        scale_rows(&self.rgb, &self.columns.1, fit, (ww, wh), &mut buf, y0 as usize..y1 as usize);
+                        let (h, w) = (NonZeroU32::new(y1 - y0), NonZeroU32::new(ww));
+                        match (w, h) {
+                            (Some(width), Some(height)) => buf.present_with_damage(&[softbuffer::Rect { x: 0, y: y0, width, height }]),
+                            _ => Ok(()),
+                        }
+                    }
+                    None => {
+                        scale(&self.rgb, &self.columns.1, fit, (ww, wh), &mut buf);
+                        buf.present()
+                    }
+                };
+                if done.is_ok() {
+                    self.shown = Some((fit, now_rows));
                     Shown::Done
                 } else {
+                    self.shown = None;
                     Shown::Again
                 }
             }
@@ -129,9 +166,31 @@ impl Soft {
     }
 }
 
+/// Two ranges of rows as one that holds both.
+fn union(a: Option<(u32, u32)>, b: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+        (x, None) | (None, x) => x,
+    }
+}
+
+/// The window rows that show frame rows `rows` at `fit`, with a row to spare at each end, within a window `wh` rows high.
+fn window_rows(fit: Fit, wh: u32, rows: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let (a, b) = rows?;
+    let (fh, sh, oy) = (fit.frame.1.max(1) as u64, fit.shown.1 as u64, fit.offset.1 as u64);
+    let y0 = (oy + a as u64 * sh / fh).saturating_sub(1);
+    let y1 = (oy + (b as u64 * sh).div_ceil(fh) + 1).min(wh as u64);
+    (y0 < y1).then_some((y0 as u32, y1 as u32))
+}
+
 /// The frame into the window's pixels at the size and offset of `fit`, the border elsewhere. A row of the window that shows the
 /// same row of the frame as the one above it is a copy of that row, so a whole factor of n looks each pixel up once in n rows.
 fn scale(rgb: &[u32], columns: &[u32], fit: Fit, (ww, wh): (u32, u32), out: &mut [u32]) {
+    scale_rows(rgb, columns, fit, (ww, wh), out, 0..wh as usize);
+}
+
+/// `scale` for the window rows `ys` only; the other rows of `out` are left as they are.
+fn scale_rows(rgb: &[u32], columns: &[u32], fit: Fit, (ww, wh): (u32, u32), out: &mut [u32], ys: std::ops::Range<usize>) {
     let (ww, wh) = (ww as usize, wh as usize);
     if out.len() < ww * wh || rgb.len() < (fit.frame.0 * fit.frame.1) as usize {
         return;
@@ -140,7 +199,7 @@ fn scale(rgb: &[u32], columns: &[u32], fit: Fit, (ww, wh): (u32, u32), out: &mut
     let (sw, sh) = ((fit.shown.0 as usize).min(ww - ox.min(ww)), (fit.shown.1 as usize).min(wh - oy.min(wh)));
     let fw = fit.frame.0 as usize;
     let mut last: Option<usize> = None;
-    for y in 0..wh {
+    for y in ys.start..ys.end.min(wh) {
         let row = y * ww;
         if y < oy || y >= oy + sh {
             out[row..row + ww].fill(BORDER);
@@ -273,6 +332,34 @@ mod tests {
         scale(&rgb, &cols, f, (6, 5), &mut out);
         let b = BORDER;
         assert_eq!(out, [b, 1, 1, 2, 2, b, b, 1, 1, 2, 2, b, b, 3, 3, 4, 4, b, b, 3, 3, 4, 4, b, b, b, b, b, b, b]);
+    }
+
+    #[test]
+    fn a_strip_of_rows_is_drawn_as_the_whole_picture_draws_those_rows() {
+        let rgb: Vec<u32> = (0..12).collect();
+        let (f, cols) = fit((4, 3), (7, 5), (1, 1));
+        let mut whole = vec![9; 9 * 7];
+        scale(&rgb, &cols, f, (9, 7), &mut whole);
+        for (y0, y1) in [(0, 7), (2, 4), (3, 6), (6, 7)] {
+            let mut part = vec![9; 9 * 7];
+            scale_rows(&rgb, &cols, f, (9, 7), &mut part, y0..y1);
+            assert_eq!(part[y0 * 9..y1 * 9], whole[y0 * 9..y1 * 9], "rows {y0}..{y1}");
+            assert!(part[..y0 * 9].iter().chain(&part[y1 * 9..]).all(|p| *p == 9));
+        }
+    }
+
+    #[test]
+    fn the_window_rows_of_frame_rows_hold_every_row_that_shows_them() {
+        let f = Fit { frame: (640, 480), shown: (1440, 1080), offset: (240, 0) };
+        let (y0, y1) = window_rows(f, 1080, Some((100, 120))).unwrap();
+        for y in 0..1080u32 {
+            let q = y * 480 / 1080;
+            if (100..120).contains(&q) {
+                assert!(y0 <= y && y < y1, "window row {y} shows frame row {q}");
+            }
+        }
+        assert_eq!(window_rows(f, 1080, None), None);
+        assert_eq!(union(Some((5, 9)), Some((2, 3))), Some((2, 9)));
     }
 
     #[test]
