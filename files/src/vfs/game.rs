@@ -126,8 +126,11 @@ pub struct GameFiles {
     handles: HashMap<i64, Handle>,
     next_handle: i64,
     /// The disk listings kept by `listing`, with each directory's modification time.
-    listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, std::sync::Arc<Vec<(Vec<u8>, OsString)>>)>>,
+    listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
 }
+
+/// A disk directory's entries as `read_disk_dir` gives them, shared.
+type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;
 
 /// The sort key of a disk listing: ASCII `a` to `z` folded to upper case.
 fn listing_key(name: &[u8]) -> Vec<u8> {
@@ -186,8 +189,10 @@ impl GameFiles {
     /// every directory on its path, and a match's load looks thousands of names up, so a listing is kept with the directory's
     /// modification time and read again only once that changes (an entry added, removed or renamed changes it). A file system
     /// that gives no time is listed every time.
-    fn listing(&self, dir: &Path, meta: &std::fs::Metadata) -> std::sync::Arc<Vec<(Vec<u8>, OsString)>> {
-        let Ok(time) = meta.modified() else { return std::sync::Arc::new(read_disk_dir(dir)) };
+    fn listing(&self, dir: &Path, meta: &std::fs::Metadata) -> Listing {
+        let Ok(time) = meta.modified() else {
+            return std::sync::Arc::new(read_disk_dir(dir));
+        };
         let mut kept = self.listings.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((t, l)) = kept.get(dir) {
             if *t == time {
