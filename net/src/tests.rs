@@ -52,14 +52,24 @@ const TYPES: [Type; 15] = [
 
 #[test]
 fn keys_differ_by_secret_nonce_and_direction() {
-    let (g, h) = ([1u8; 16], [2u8; 16]);
-    let a = mac::link_key(b"0123456789", &g, &h, true);
-    assert_ne!(a, mac::link_key(b"0123456789", &g, &h, false));
-    assert_ne!(a, mac::link_key(b"0123456780", &g, &h, true));
-    assert_ne!(a, mac::link_key(b"0123456789", &[9u8; 16], &h, true));
-    assert_ne!(a, mac::link_key(b"0123456789", &g, &[9u8; 16], true));
+    let (g, h, s) = ([1u8; 16], [2u8; 16], [3u8; 32]);
+    let a = mac::link_key(b"0123456789", &g, &h, &s, true);
+    assert_ne!(a, mac::link_key(b"0123456789", &g, &h, &s, false));
+    assert_ne!(a, mac::link_key(b"0123456780", &g, &h, &s, true));
+    assert_ne!(a, mac::link_key(b"0123456789", &[9u8; 16], &h, &s, true));
+    assert_ne!(a, mac::link_key(b"0123456789", &g, &[9u8; 16], &s, true));
+    assert_ne!(a, mac::link_key(b"0123456789", &g, &h, &[4u8; 32], true));
     assert_ne!(a, mac::hello_key(b"0123456789"));
-    assert_eq!(a, mac::link_key(b"0123456789", &g, &h, true));
+    assert_eq!(a, mac::link_key(b"0123456789", &g, &h, &s, true));
+    // both ends of the exchange share the same value; a key of small order is refused
+    let (gs, hs) = ([0x11u8; 32], [0x22u8; 32]);
+    let (gp, hp) = (mac::dh_public(&gs), mac::dh_public(&hs));
+    assert_eq!(mac::dh_shared(&gs, &hp), mac::dh_shared(&hs, &gp));
+    assert!(mac::dh_shared(&gs, &hp).is_some());
+    assert_eq!(mac::dh_shared(&gs, &[0u8; 32]), None);
+    let mut one = [0u8; 32];
+    one[0] = 1;
+    assert_eq!(mac::dh_shared(&gs, &one), None);
     let t = mac::tag(&a, b"data");
     assert!(mac::tag_ok(&a, b"data", &t));
     assert!(!mac::tag_ok(&a, b"datb", &t));
@@ -432,7 +442,8 @@ const DELAY: u32 = 2;
 
 fn keys(i: usize) -> (Key, Key) {
     let (g, h) = ([i as u8; 16], [0x80 | i as u8; 16]);
-    (mac::link_key(b"a secret..", &g, &h, true), mac::link_key(b"a secret..", &g, &h, false))
+    let s = [0x40 | i as u8; 32];
+    (mac::link_key(b"a secret..", &g, &h, &s, true), mac::link_key(b"a secret..", &g, &h, &s, false))
 }
 
 impl Match {
@@ -849,4 +860,17 @@ fn a_peer_with_the_secret_cannot_make_a_session_fail() {
             assert!(d.len() <= packet::MAX_DATAGRAM);
         }
     }
+}
+
+#[test]
+fn a_guest_hash_of_a_tick_the_host_has_not_closed_is_not_kept() {
+    let (to_host, to_guest) = keys(1);
+    let mut host: Host<u8> = Host::new(1, DELAY, 0);
+    host.add_link(1, 7, 1, to_host, to_guest, 0);
+    let hashes: Vec<(u32, u64)> = vec![(0, 5), (1_000_000, 1), (1_000_001, 2)];
+    let state = State { tick: 0, pause_rev: 0, paused: false, ack: 0, first: 0, hashes };
+    host.receive(&1, &packet::seal(&to_host, Type::State, 7, 1, &state.encode()).unwrap(), 1);
+    assert_eq!(host.reported(0), 1);
+    assert_eq!(host.reported(1_000_000), 0);
+    assert_eq!(host.reported(1_000_001), 0);
 }

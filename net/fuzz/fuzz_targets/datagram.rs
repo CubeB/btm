@@ -30,7 +30,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = Invite::decode(text);
     }
     // a host and a guest of one link, given the bytes as a datagram from anywhere
-    let (to_host, to_guest) = (mac::link_key(secret, &[1; 16], &[2; 16], true), mac::link_key(secret, &[1; 16], &[2; 16], false));
+    let (to_host, to_guest) = (mac::link_key(secret, &[1; 16], &[2; 16], &[3; 32], true), mac::link_key(secret, &[1; 16], &[2; 16], &[3; 32], false));
     let mut host: Host<u8> = Host::new(1, 2, 0);
     host.add_link(1, 99, 1, to_host, to_guest, 0);
     host.receive(&9, data, 5);

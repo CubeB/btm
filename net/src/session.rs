@@ -171,10 +171,14 @@ impl<A: Clone + PartialEq> Host<A> {
             }
         }
         // a hash every guest has answered is not needed again
-        while self.own_hashes.len() > 256 {
-            let k = *self.own_hashes.keys().next().unwrap();
-            self.own_hashes.remove(&k);
-            self.their_hashes.remove(&k);
+        if self.own_hashes.len() > 256 {
+            while self.own_hashes.len() > 256 {
+                let k = *self.own_hashes.keys().next().unwrap();
+                self.own_hashes.remove(&k);
+            }
+            // with them the guests' hashes of those ticks, and of the ticks between them that the host does not hash
+            let oldest = *self.own_hashes.keys().next().unwrap();
+            self.their_hashes.retain(|t, _| *t >= oldest);
         }
     }
 
@@ -278,7 +282,9 @@ impl<A: Clone + PartialEq> Host<A> {
                 if !fresh.is_empty() {
                     l.dirty = true;
                 }
-                for (tick, h) in fresh {
+                // a guest plays only ticks the host has closed: a hash of a later tick would be kept for a host hash that never comes
+                let closed = self.tick;
+                for (tick, h) in fresh.into_iter().filter(|(t, _)| *t <= closed) {
                     self.compare(slot, tick, h);
                 }
             }
@@ -375,6 +381,11 @@ impl<A: Clone + PartialEq> Host<A> {
             }
             None => false,
         }
+    }
+
+    /// Where the guest of a link is, as its newest valid packet says.
+    pub fn addr_of_link(&self, id: u64) -> Option<A> {
+        self.links.iter().find(|l| l.id == id && !l.gone).map(|l| l.addr.clone())
     }
 
     /// Where the guest of a slot is.

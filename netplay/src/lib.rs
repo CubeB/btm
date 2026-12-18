@@ -577,6 +577,11 @@ fn hello_packet(secret: &[u8], ty: Type, body: &[u8]) -> Vec<u8> {
 struct Member {
     nonce: [u8; 16],
     host_nonce: [u8; 16],
+    /// the host's X25519 public key for this link, so that the same hello again gets the same welcome
+    host_key: [u8; 32],
+    /// where its hello came from: a lobby packet is answered only there, since one without a packet number can be sent again by
+    /// anybody, from any address they claim
+    addr: SocketAddr,
     link: u64,
     slot: u8,
     name: String,
@@ -604,7 +609,7 @@ struct Room {
     /// the maps of the game data, for `map` (a match made of the flags only)
     maps: Vec<String>,
     /// the guests the host removed: each is told so whenever it asks
-    kicked: Vec<[u8; 16]>,
+    kicked: Vec<([u8; 16], SocketAddr)>,
     /// once the match is fixed: the hash and the length of its text
     fixed: Option<([u8; 32], u16)>,
     /// once the match is fixed: the slots of the people in it, the host's among them
@@ -916,17 +921,17 @@ impl Inner {
                             Err(Some((nonce, why))) => (nonce, Welcome::Refused(why)),
                             Ok(h) => {
                                 // the welcome names no text: the text is fixed when the match starts, and the lobby names it then
-                                let welcome = |hn: [u8; 16], link: u64, slot: u8| Welcome::Joined { nonce: hn, link, slot, config: [0u8; 32], text_len: 0, first_tick: 1, delay: self.delay, hash_every: self.hash_every };
+                                let welcome = |hn: [u8; 16], hk: [u8; 32], link: u64, slot: u8| Welcome::Joined { nonce: hn, key: hk, link, slot, config: [0u8; 32], text_len: 0, first_tick: 1, delay: self.delay, hash_every: self.hash_every };
                                 // before the start, a slot of the lobby; after it, a slot of somebody who was in the match and is gone
                                 let pool: Vec<u8> = if room.fixed.is_some() { room.people.clone() } else { humans.clone() };
                                 // a seat the host gave a computer player is not a guest's to take
                                 let ai = if room.fixed.is_some() { Vec::new() } else { room.ai_slots() };
                                 let free = |s: u8, joined: &Vec<Member>| s != self.slot && pool.contains(&s) && !ai.contains(&s) && !joined.iter().any(|j| j.slot == s);
-                                let known = joined.iter().find(|j| j.nonce == h.nonce).map(|j| (j.host_nonce, j.link, j.slot));
-                                let w = if let Some((hn, link, slot)) = known {
+                                let known = joined.iter().find(|j| j.nonce == h.nonce).map(|j| (j.host_nonce, j.host_key, j.link, j.slot));
+                                let w = if let Some((hn, hk, link, slot)) = known {
                                     // the same hello again: the same welcome
-                                    welcome(hn, link, slot)
-                                } else if room.kicked.contains(&h.nonce) {
+                                    welcome(hn, hk, link, slot)
+                                } else if room.kicked.iter().any(|(n, _)| *n == h.nonce) {
                                     Welcome::Refused(Refusal::Closed)
                                 } else if h.config != room.base_config && h.config != [0u8; 32] {
                                     Welcome::Refused(Refusal::Config)
@@ -940,10 +945,13 @@ impl Inner {
                                     match slot {
                                         None => Welcome::Refused(if room.fixed.is_some() || h.slot == join::ANY_SLOT { Refusal::Closed } else { Refusal::Slot }),
                                         Some(slot) => {
-                                            let (hn, link) = (random::<16>(), u64::from_le_bytes(random::<8>()));
-                                            let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn);
+                                            let (hn, link, hs) = (random::<16>(), u64::from_le_bytes(random::<8>()), random::<{ mac::DH }>());
+                                            let hk = mac::dh_public(&hs);
+                                            // a guest key of small order would give a link key that anyone who saw the join could make
+                                            let Some(shared) = mac::dh_shared(&hs, &h.key) else { return };
+                                            let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn, &shared);
                                             host.add_link(slot, link, from, to_host, to_guest, now);
-                                            joined.push(Member { nonce: h.nonce, host_nonce: hn, link, slot, name: h.name.clone(), req: 0 });
+                                            joined.push(Member { nonce: h.nonce, host_nonce: hn, host_key: hk, addr: from, link, slot, name: h.name.clone(), req: 0 });
                                             if room.fixed.is_none() {
                                                 let filled = room.filled(self.slot, joined);
                                                 room.own_colour(&filled, slot);
@@ -959,7 +967,7 @@ impl Inner {
                                             if room.fixed.is_some() {
                                                 self.notes.push(format!("netplay: slot {slot} takes the place of a player who left; the match keeps the name it was fixed with"));
                                             }
-                                            welcome(hn, link, slot)
+                                            welcome(hn, hk, link, slot)
                                         }
                                     }
                                 };
@@ -976,12 +984,16 @@ impl Inner {
                             return;
                         }
                         let nonce: [u8; 16] = p.body[..16].try_into().unwrap();
-                        if room.kicked.contains(&nonce) {
+                        if room.kicked.iter().any(|(n, at)| *n == nonce && *at == from) {
                             let l = lobby_message(room, joined, humans, self.slot, None);
                             let _ = sock.send_to(&l.seal(&self.secret, &nonce), from);
                             return;
                         }
                         let Some(m) = joined.iter().find(|j| j.nonce == nonce) else { return };
+                        // answered only where the guest is: its hello's address, or where its link's packets come from now
+                        if from != m.addr && host.addr_of_link(m.link) != Some(from) {
+                            return;
+                        }
                         host.heard(m.link, now);
                         if p.body.len() == 16 {
                             let l = lobby_message(room, joined, humans, self.slot, Some(m.slot));
@@ -1242,7 +1254,7 @@ impl Inner {
                     None => self.notes.push(format!("netplay: no player who joined has the slot or the name {rest:?}")),
                     Some(m) => {
                         let (slot, nonce) = (m.slot, m.nonce);
-                        room.kicked.push(nonce);
+                        room.kicked.push((nonce, m.addr));
                         if room.kicked.len() > 64 {
                             room.kicked.remove(0);
                         }
@@ -1609,7 +1621,8 @@ struct Joined {
 fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
     let nonce = random::<16>();
     let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
-    let hello = Hello { nonce, slot, config, build: build_digest(), data: data_digest(&a.game), name: name.to_string() }.seal(secret);
+    let dh = random::<{ mac::DH }>();
+    let hello = Hello { nonce, slot, config, build: build_digest(), data: data_digest(&a.game), key: mac::dh_public(&dh), name: name.to_string() }.seal(secret);
     sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let mut last: Option<Instant> = None;
@@ -1673,8 +1686,9 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
             }
         }
     };
-    let Welcome::Joined { nonce: hn, link, slot: lobby_slot, first_tick, delay, hash_every, .. } = welcome else { unreachable!() };
-    let (to_host, to_guest) = join::link_keys(secret, &nonce, &hn);
+    let Welcome::Joined { nonce: hn, key: hk, link, slot: lobby_slot, first_tick, delay, hash_every, .. } = welcome else { unreachable!() };
+    let shared = mac::dh_shared(&dh, &hk).ok_or("the host's welcome holds a key that is not one")?;
+    let (to_host, to_guest) = join::link_keys(secret, &nonce, &hn, &shared);
     // the host is told at once when this guest goes before the match: a `Bye` of the link, sent a few times since one may be lost
     let bye = || {
         for n in 0..3 {

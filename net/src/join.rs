@@ -14,8 +14,8 @@ use crate::wire::{Rd, Wr};
 /// 2: the guest waits in a lobby after the welcome, and the match's text is fixed at the start, not at the welcome. 3: a guest sets
 /// its own seat (`Seat`), a seat may be a computer player's, the lobby's extra bytes hold each seat's side, colour, team and kind,
 /// and the host's `Bye` reaches a guest in the lobby. 4: the keys are made of the stretched secret of a code of 20 characters
-/// (`mac::stretch`).
-pub const PROTOCOL: u8 = 4;
+/// (`mac::stretch`). 5: the keys of a link mix in an X25519 exchange (`Hello::key`, `Welcome::Joined::key`).
+pub const PROTOCOL: u8 = 5;
 pub const MAX_NAME: usize = 20;
 /// The most bytes of a map's name in a `Lobby`.
 pub const MAX_MAP: usize = 64;
@@ -35,6 +35,8 @@ pub struct Hello {
     /// the digests of the guest's build (its module binaries) and of its game data (section 7)
     pub build: [u8; 32],
     pub data: [u8; 32],
+    /// the guest's X25519 public key for this link (`mac::dh_public`)
+    pub key: [u8; 32],
     pub name: String,
 }
 
@@ -42,6 +44,8 @@ pub struct Hello {
 pub enum Welcome {
     Joined {
         nonce: [u8; 16],
+        /// the host's X25519 public key for this link
+        key: [u8; 32],
         link: u64,
         /// the guest's slot in the lobby, the hash of the match's text and its length. The text is fixed only when the match starts,
         /// so the host sends zeros here and the `Lobby` of the start names the text
@@ -111,6 +115,7 @@ impl Hello {
         w.bytes(&self.config);
         w.bytes(&self.build);
         w.bytes(&self.data);
+        w.bytes(&self.key);
         let name = clean_name(&self.name);
         w.u8(name.len() as u8);
         w.bytes(name.as_bytes());
@@ -133,13 +138,14 @@ impl Hello {
         let config: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
         let build: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
         let data: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let key: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
         let n = r.u8().ok_or(None)? as usize;
         if n > MAX_NAME {
             return Err(None);
         }
         let name = clean_name(&String::from_utf8_lossy(r.bytes(n).ok_or(None)?));
         r.end().ok_or(None)?;
-        Ok(Hello { nonce, slot, config, build, data, name })
+        Ok(Hello { nonce, slot, config, build, data, key, name })
     }
 }
 
@@ -149,9 +155,10 @@ impl Welcome {
         // the guest's nonce, so that a welcome is an answer to one hello and to no other
         w.bytes(guest_nonce);
         match self {
-            Welcome::Joined { nonce, link, slot, config, text_len, first_tick, delay, hash_every } => {
+            Welcome::Joined { nonce, key, link, slot, config, text_len, first_tick, delay, hash_every } => {
                 w.u8(0);
                 w.bytes(nonce);
+                w.bytes(key);
                 w.u64(*link);
                 w.u8(*slot);
                 w.bytes(config);
@@ -178,13 +185,14 @@ impl Welcome {
         let v = match r.u8()? {
             0 => {
                 let nonce: [u8; 16] = r.bytes(16)?.try_into().unwrap();
+                let key: [u8; 32] = r.bytes(32)?.try_into().unwrap();
                 let (link, slot) = (r.u64()?, r.u8()?);
                 let config: [u8; 32] = r.bytes(32)?.try_into().unwrap();
                 let (text_len, first_tick, delay, hash_every) = (r.u16()?, r.u32()?, r.u32()?, r.u32()?);
                 if hash_every == 0 || delay > 60 || slot >= 10 || text_len as usize > MAX_MATCH_TEXT {
                     return None;
                 }
-                Welcome::Joined { nonce, link, slot, config, text_len, first_tick, delay, hash_every }
+                Welcome::Joined { nonce, key, link, slot, config, text_len, first_tick, delay, hash_every }
             }
             1 => Welcome::Refused(Refusal::Protocol),
             2 => Welcome::Refused(Refusal::Config),
@@ -349,9 +357,10 @@ pub fn read_seat_request(body: &[u8]) -> Option<(u8, u8)> {
     }
 }
 
-/// The keys of a link, from each end: what the guest tags with and what the host tags with.
-pub fn link_keys(secret: &[u8], guest_nonce: &[u8; 16], host_nonce: &[u8; 16]) -> (Key, Key) {
-    (mac::link_key(secret, guest_nonce, host_nonce, true), mac::link_key(secret, guest_nonce, host_nonce, false))
+/// The keys of a link, from each end: what the guest tags with and what the host tags with. `shared` is `mac::dh_shared` of the
+/// link's exchange.
+pub fn link_keys(secret: &[u8], guest_nonce: &[u8; 16], host_nonce: &[u8; 16], shared: &[u8; 32]) -> (Key, Key) {
+    (mac::link_key(secret, guest_nonce, host_nonce, shared, true), mac::link_key(secret, guest_nonce, host_nonce, shared, false))
 }
 
 /// The body of a guest's `Ready`: the part of the match's text it wants next.

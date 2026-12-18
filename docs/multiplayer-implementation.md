@@ -184,8 +184,8 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 
 | Type | No. | Direction | Body |
 | --- | --- | --- | --- |
-| `Hello` | 1 | guest to host | nonce (16), join protocol (1), slot asked for (255: any), hash of a match text the guest was given (32, zeros for none), build digest (32), data digest (32), name (at most 20 bytes) |
-| `Welcome` | 2 | host to guest | the guest's nonce, then either: host nonce (16), link id, lobby slot, match hash and length (zeros: the text is not fixed yet), first tick, input delay, hash interval; or a refusal code |
+| `Hello` | 1 | guest to host | nonce (16), join protocol (1), slot asked for (255: any), hash of a match text the guest was given (32, zeros for none), build digest (32), data digest (32), the guest's X25519 public key (32), name (at most 20 bytes) |
+| `Welcome` | 2 | host to guest | the guest's nonce, then either: host nonce (16), the host's X25519 public key (32), link id, lobby slot, match hash and length (zeros: the text is not fixed yet), first tick, input delay, hash interval; or a refusal code |
 | `Lobby` | 3 | host to guest | the guest's nonce, revision, state (waiting; removed; started with the match text's hash, length and the guest's slot in it), the seats (slot, taken, name), the map, and up to 64 extra bytes (5.7) |
 | `Ready` | 4 | guest to host | the guest's nonce alone ("still in the lobby"), or the nonce and the index of the part of the match text it wants |
 | `Start` | 5 | host to guest | the guest's nonce, a part index, and up to 1000 bytes of the match text |
@@ -529,7 +529,13 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
   `mac::stretch` makes the session's key material from it: 400,000 rounds of keyed BLAKE3 over the secret and
   the round number, from a key derived from the code's format and the secret; about 30 ms in a release build,
   the same on every machine. The hello key is derived from that alone. The key of each direction of a link is
-  derived from it, both nonces of `Hello` and `Welcome`, and the direction.
+  derived from it, both nonces of `Hello` and `Welcome`, an X25519 exchange, and the direction: each end makes
+  a new X25519 key for the link, sends its public half in `Hello` or `Welcome`, and mixes the shared value into
+  the link's keys. Every member has the secret and the nonces travel in the clear, so without the exchange a
+  member who saw another's join could make that link's keys and send as that player. A public key of small order
+  (a shared value of zeros) is refused. The exchange is not authenticated beyond the hello key: a member who can
+  stand between a guest and the host, and change their packets, can still take the link; one who only sees them
+  cannot.
 - **Tags.** Every datagram ends with an 8-byte tag, the first 8 bytes of a keyed BLAKE3 hash of the datagram
   before it. A datagram with a wrong tag is dropped and counted. Without the secret a packet cannot be forged,
   whatever source address it claims.
@@ -544,8 +550,9 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
 - **Replay.** The packet number is under the tag. A number is taken once; one 64 or more below the highest taken
   is refused. A captured packet whose original never arrived can be taken once: it is the peer's own packet,
   late, and carries only what the peer's next packet carries anyway. The lobby's `Ready`, `Lobby` and `Start`
-  have no packet number: a captured `Ready` sent again is answered with the roster or a part of the match text,
-  to whoever sent it. A `Seat` must be newer than the last one taken.
+  have no packet number, so a captured `Ready` can be sent again by anyone. The host answers a `Ready` only at
+  the address the guest's `Hello` came from or where its link's packets come from now, never at an address the
+  sender claims, so it cannot be turned on a third party. A `Seat` must be newer than the last one taken.
 - **Amplification.** A peer answers only datagrams with a valid tag. STUN requests go only to the configured
   servers; a discovery answer is never larger than its query and is rate limited (5.8).
 - **Malformed input.** Datagrams above 1200 bytes or below the header size are dropped unread. Every decoder
@@ -972,7 +979,8 @@ For `btm-net` and `btm-netplay` only. The core gains none.
 | Crate | Licence | Used by | Use |
 | --- | --- | --- | --- |
 | `blake3` (feature `pure`: no C or assembly is built) | CC0-1.0 or Apache-2.0 | `btm-net`, `btm-netplay` | the tag, key derivation and stretching, the digests, the hash of the match text |
-| `getrandom` | MIT or Apache-2.0 | `btm-netplay` | the secret, nonces, link ids, seeds, STUN transaction ids |
+| `getrandom` | MIT or Apache-2.0 | `btm-netplay` | the secret, nonces, link ids, seeds, STUN transaction ids, the X25519 secrets of the links |
+| `x25519-dalek` (no default features; pure Rust) | BSD-3-Clause | `btm-net` | the key exchange of a link (section 6) |
 
 Not used: an async runtime (one blocking socket and one thread suffice), a serialisation crate (the format is
 small and fixed), a STUN, NAT-PMP or UPnP crate, an encryption crate, `socket2` (`std::net::UdpSocket` does what

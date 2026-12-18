@@ -9,3 +9,5 @@ license = "MIT"
 [dependencies]
 # pure: no C or assembly is built, so the crate needs no C compiler and is the same code on every build machine
 blake3 = { version = "1", features = ["pure"] }
+# the key exchange of a link (mac::dh_public, mac::dh_shared): pure Rust as well
+x25519-dalek = { version = "2", default-features = false }

@@ -18,7 +18,7 @@ fn a_hello_of_another_protocol_is_refused_with_its_own_nonce() {
 #[test]
 fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     let secret = b"a secret..";
-    let hello = Hello { nonce: [7; 16], slot: 1, config: [9; 32], build: [4; 32], data: [5; 32], name: "Guest".to_string() };
+    let hello = Hello { nonce: [7; 16], slot: 1, config: [9; 32], build: [4; 32], data: [5; 32], key: [6; 32], name: "Guest".to_string() };
     let d = hello.seal(secret);
     assert_eq!(Hello::open(secret, &d), Ok(hello.clone()));
     // another secret, a changed byte, a cut datagram: no answer at all
@@ -34,7 +34,7 @@ fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     let long = Hello { name: "x".repeat(50), ..hello.clone() };
     assert_eq!(Hello::open(secret, &long.seal(secret)).unwrap().name, "x".repeat(20));
 
-    let joined = Welcome::Joined { nonce: [8; 16], link: 0xfeed, slot: 1, config: [3; 32], text_len: 2500, first_tick: 1, delay: 2, hash_every: 30 };
+    let joined = Welcome::Joined { nonce: [8; 16], key: [2; 32], link: 0xfeed, slot: 1, config: [3; 32], text_len: 2500, first_tick: 1, delay: 2, hash_every: 30 };
     let w = joined.seal(secret, &hello.nonce);
     assert_eq!(Welcome::open(secret, &hello.nonce, &w), Some(joined));
     // a welcome answers one hello: not another guest's, and not without the secret
@@ -52,9 +52,9 @@ fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {
     assert_eq!(Welcome::open(secret, &hello.nonce, &d), None);
     assert_eq!(Hello::open(secret, &w), Err(None));
     // the two ends make the same two keys, one for each direction
-    let (a, b) = link_keys(secret, &[7; 16], &[8; 16]);
+    let (a, b) = link_keys(secret, &[7; 16], &[8; 16], &[1; 32]);
     assert_ne!(a, b);
-    assert_eq!((a, b), link_keys(secret, &[7; 16], &[8; 16]));
+    assert_eq!((a, b), link_keys(secret, &[7; 16], &[8; 16], &[1; 32]));
 }
 
 #[test]

@@ -1,8 +1,9 @@
 //! The keys of a session and the tag of a datagram (docs/multiplayer-implementation.md, section 6).
 //!
 //! The invite code holds a secret of 40 bits, which `stretch` makes the session's key material of. A guest's first packet is tagged with a key made of the secret alone. Every later packet of a link
-//! is tagged with a key made of the secret, the nonce each end chose, and the direction, so that a packet of one link or one direction
-//! is not a packet of another. The tag is the first 8 bytes of a keyed BLAKE3 hash of the datagram before it. ("The secret" below is
+//! is tagged with a key made of the secret, the nonce each end chose, an X25519 exchange between the two ends, and the direction, so
+//! that a packet of one link or one direction is not a packet of another. Every member of a session has the secret, and the nonces
+//! travel in the clear: the exchange is what keeps a member who sees another's join from making that link's keys. The tag is the first 8 bytes of a keyed BLAKE3 hash of the datagram before it. ("The secret" below is
 //! what `stretch` gave.)
 
 pub type Key = [u8; 32];
@@ -39,16 +40,33 @@ pub fn hello_key(secret: &[u8]) -> Key {
     blake3::derive_key("btm-net 1 hello", secret)
 }
 
-/// The key of one direction of a link. `to_host` is the direction of the packets it tags.
-pub fn link_key(secret: &[u8], guest_nonce: &[u8; 16], host_nonce: &[u8; 16], to_host: bool) -> Key {
-    let mut m = Vec::with_capacity(secret.len() + 34);
+/// The bytes of an X25519 key.
+pub const DH: usize = 32;
+
+/// The public key of an X25519 secret (32 random bytes, used for one link and dropped).
+pub fn dh_public(secret: &[u8; DH]) -> [u8; DH] {
+    x25519_dalek::x25519(*secret, x25519_dalek::X25519_BASEPOINT_BYTES)
+}
+
+/// What the two ends of a link share: X25519 of one end's secret and the other's public key. None when the other's key is a point
+/// of small order, which makes the result all zeros, a value anyone could compute.
+pub fn dh_shared(secret: &[u8; DH], theirs: &[u8; DH]) -> Option<[u8; DH]> {
+    let s = x25519_dalek::x25519(*secret, *theirs);
+    (s != [0; DH]).then_some(s)
+}
+
+/// The key of one direction of a link. `shared` is `dh_shared` of the link's exchange; `to_host` is the direction of the packets it
+/// tags.
+pub fn link_key(secret: &[u8], guest_nonce: &[u8; 16], host_nonce: &[u8; 16], shared: &[u8; DH], to_host: bool) -> Key {
+    let mut m = Vec::with_capacity(secret.len() + 66);
     // the secret's length first, so that no two inputs of different shapes give the same bytes
     m.push(secret.len() as u8);
     m.extend_from_slice(secret);
     m.extend_from_slice(guest_nonce);
     m.extend_from_slice(host_nonce);
+    m.extend_from_slice(shared);
     m.push(to_host as u8);
-    blake3::derive_key("btm-net 1 link", &m)
+    blake3::derive_key("btm-net 2 link", &m)
 }
 
 pub fn tag(key: &Key, data: &[u8]) -> [u8; TAG] {
