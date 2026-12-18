@@ -2430,7 +2430,7 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    shows but the places move and the command is sent as in any frame (Unrecorded: no gap is open in such a frame). That
    frame is the one case where `PLAYERS_COMPACT_RANKS` is sent though the panel draws nothing: `docs/commands.md`,
    section 8, words its sender as the score panel "on a frame it draws", and for this frame this step is the rule.
-   With L = W − s (W the screen's width, 640 in every stored scenario: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
+   With L = W − s (W the screen's width, 640 in every stored scenario but four, section 4.11: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated player and one in watch mode
    count, an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
    `view-speed` and `view-overlays`: rows 0 and 1, n = 2. The headings are the translation lookups (section 4.2) of
@@ -3931,9 +3931,8 @@ that recording only; the same rules are the module's own choice at 800 by 600 an
 does not offer (2100 by 900, say) nothing is recorded and the module's choice is its own.
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
-are the items of every other scenario (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): their display digests
-(`reference/display`, frames 1 and 2) are those of every scenario of 640 by 480. Frame 3 (tick 0, no view) is the first that
+are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is that of every scenario on the same map (The Pass) at 640 by 480 (the load screen holds the map's picture). Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240` (the hourglass is not moved to the centre of the larger screen). At 1600 by
