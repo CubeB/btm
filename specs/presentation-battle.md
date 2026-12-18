@@ -2161,7 +2161,7 @@ removal of a match's units (below) (`docs/presentation-recordings.md`, "The sim 
 exploded pieces make their trails again **[V]** (`view-pause-pieces` frames 170 to 174, of tick 166, each with 34 pieces that have both trail bits: the particle items and `view` counts agree, and without those frames' trails the items differ from frame 170).
 
 **The match's end.** The frame with `matchEvent` `PRESENTATION_MATCH_ENDED` holds the view of the tick that ended the match and is
-done like any other (except after a leave that the module asked for with `LeaveMatch`: the frontend spec's 4.F.1, "Leaving a match early", says what its frames draw, which is the main menu's opening and nothing of the battle): step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
+done like any other (a leave that the module asked for with `LeaveMatch` has no such frame: the frontend spec's 4.F.1, "Leaving a match early", says what its frames draw, which is the main menu's opening and nothing of the battle): step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
 creations of 4.D.6.3. After that frame 3.1c removes every unit of the match, and the removal raises sim events. They are among
 the `events` of the first frame drawn after they are raised, each with the tick that ended the match
 (`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0 (after a leave, the frames of the menus' state hold the held view of the last tick and the module ignores it: the frontend spec's 4.F.1, "The leave state and the scope"). In a match of game type
