@@ -304,7 +304,13 @@ pub fn mount_all(files: &mut files::vfs::GameFiles) {
 pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
     let mut m = Machine::new_with(true)?;
     m.init_state();
-    let c = &mut m.store;
+    let r = session(&mut m.store, game, front);
+    // `CORE_PROFILE=1`: where the session's time went
+    crate::play::run::print_profile(&mut m.store);
+    r
+}
+
+fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F) -> Result<(), String> {
     let mut files = files::vfs::GameFiles::new(game);
     mount_all(&mut files);
     let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
