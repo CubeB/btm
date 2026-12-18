@@ -77,10 +77,10 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   - `sound`: all 8 calls of `SoundCalls`. This part asks for its sounds with `Play` (section 4.4, "interface sound"),
     and queues a unit's select speech, which the sound spec plays with `PlayFile` (its 4.6); it makes no other sound
     call.
-  - `interface`: all 10 calls of `InterfaceCalls`. This part makes `Select`, `Group`, `Groupsel`, `Console`, `Pause`
-    (section 4.8), `Speed` (`[int] -> void`, sections 4.7 and 4.8.3) and `RestoreSpeed` (`[int] -> void`, section
+  - `interface`: all 12 calls of `InterfaceCalls`. This part makes `Select`, `Group`, `Groupsel`, `Console`, `Pause`
+    (section 4.8), `LeaveMatch` (section 4.8.4), `Speed` (`[int] -> void`, sections 4.7 and 4.8.3) and `RestoreSpeed` (`[int] -> void`, section
     4.8.3); `Scroll` and `View` are made by the battle spec (its 4.E.15 "The interface records"), which owns the camera
-    and the count of draws from the view stream, and `StartMatch` by the frontend spec.
+    and the count of draws from the view stream, and `StartMatch` and `GraphicsRuntimeTooOld` by the frontend spec.
   - `commands`: `Send`.
   - `files`: the 13 read calls of section 17. This part opens the `.GUI` files, the GAF files whose frames it measures,
     the units' 3DO models,
