@@ -3596,7 +3596,7 @@ the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), then the module calls `LeaveMatch` (`docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16) and sends nothing else: no `Send`, no `Console`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
+| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), the question closes (its saved background is put back) and the module closes the layers beneath it as the frontend spec's 4.F.1 says, then the module calls `LeaveMatch` (`docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16) and sends nothing else: no `Send`, no `Console`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -4353,8 +4353,8 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part against `interfaces-v191` and `reference-traces-v98`, the pair of the kit export this spec
-was written against: `interfaces/presentation.h`, version 1.14 (the leave and the graphics-runtime call are written against `interfaces-v225`, version 1.17); `interfaces/view.h`, version 3.2; `interfaces/files.h`,
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v225` and `reference-traces-v110`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+`interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
