@@ -384,8 +384,19 @@ impl Sb {
         self
     }
     pub unsafe fn s(&mut self, s: &[u8]) -> &mut Sb {
-        for &c in s {
-            self.c(c);
+        // what `c` byte by byte leaves, copied at once; byte by byte when `s` lies over the slot (as `c` would read it)
+        let k = s.len().min(NAME_SLOT - 1 - self.n);
+        let (src, dst) = (s.as_ptr() as usize, self.p + self.n);
+        if src < dst + k + 1 && dst < src + s.len() {
+            for &c in s {
+                self.c(c);
+            }
+            return self;
+        }
+        if k > 0 {
+            core::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, k);
+            self.n += k;
+            *((self.p + self.n) as *mut u8) = 0;
         }
         self
     }
@@ -397,26 +408,23 @@ impl Sb {
         self
     }
     pub unsafe fn i(&mut self, v: i32) -> &mut Sb {
+        // the digits from the last, then the sign, written at once
         let mut tmp = [0u8; 12];
-        let mut n = 0;
-        let mut u = (v as i64).unsigned_abs();
-        if u == 0 {
-            tmp[0] = b'0';
-            n = 1;
-        }
-        while u > 0 {
-            tmp[n] = b'0' + (u % 10) as u8;
+        let mut k = tmp.len();
+        let mut u = v.unsigned_abs();
+        loop {
+            k -= 1;
+            tmp[k] = b'0' + (u % 10) as u8;
             u /= 10;
-            n += 1;
+            if u == 0 {
+                break;
+            }
         }
         if v < 0 {
-            self.c(b'-');
+            k -= 1;
+            tmp[k] = b'-';
         }
-        while n > 0 {
-            n -= 1;
-            self.c(tmp[n]);
-        }
-        self
+        self.s(&tmp[k..])
     }
     /// `v` as `digits` lower-case hexadecimal digits.
     pub unsafe fn hex(&mut self, v: u64, digits: usize) -> &mut Sb {
@@ -462,19 +470,52 @@ pub fn hb(data: &[u8]) -> u64 {
     h
 }
 
-/// The spelled copy of the NUL-ended string at `p` (spec section 2): a byte below 0x21 or above 0x7e, and `%`, become `%` and
-/// two upper-case hexadecimal digits. The string itself when no byte needs it; else a copy in a slot of the ring.
-pub unsafe fn spell(p: i32) -> i32 {
-    let mut q = p as usize;
-    let mut need = false;
-    while *(q as *const u8) != 0 {
+/// Whether a byte of the NUL-ended string at `q` is below 0x21 or above 0x7e, or is `%`. Eight bytes a step where the string is
+/// plain: an aligned word holding the NUL lies in the memory as the NUL does, so reading past it is safe.
+#[inline(never)]
+unsafe fn needs_spelling(mut q: usize) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    loop {
+        if q & 7 == 0 {
+            let w = *(q as *const u64);
+            // a byte below 0x21 (the NUL too), above 0x7e, or `%` (exact as to whether the word has one)
+            let low = w.wrapping_sub(ONES * 0x21) & !w & HIGH;
+            let high = (w.wrapping_add(ONES * (0x7f - 0x7e)) | w) & HIGH;
+            let pc = w ^ (ONES * b'%' as u64);
+            let pct = pc.wrapping_sub(ONES) & !pc & HIGH;
+            if low | high | pct == 0 {
+                q += 8;
+                continue;
+            }
+            // the word's bytes one by one
+            for _ in 0..8 {
+                let c = *(q as *const u8);
+                if c == 0 {
+                    return false;
+                }
+                if c < 0x21 || c > 0x7e || c == b'%' {
+                    return true;
+                }
+                q += 1;
+            }
+            continue;
+        }
         let c = *(q as *const u8);
+        if c == 0 {
+            return false;
+        }
         if c < 0x21 || c > 0x7e || c == b'%' {
-            need = true;
+            return true;
         }
         q += 1;
     }
-    if !need {
+}
+
+/// The spelled copy of the NUL-ended string at `p` (spec section 2): a byte below 0x21 or above 0x7e, and `%`, become `%` and
+/// two upper-case hexadecimal digits. The string itself when no byte needs it; else a copy in a slot of the ring.
+pub unsafe fn spell(p: i32) -> i32 {
+    if !needs_spelling(p as usize) {
         return p;
     }
     let mut b = Sb::new();

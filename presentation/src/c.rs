@@ -160,6 +160,7 @@ pub unsafe fn remove_unit(id: u32) {
 /// anew), or when no model row has the number and no row with `drawn` 0 stands on the memory's cell with its `featureIndex`.
 #[inline(never)]
 unsafe fn sync_feature_spots() {
+    const _: () = assert!(F_DRAWN == F_MODEL + 1);
     let stamp = r32(HDR + H_STAMP).wrapping_add(1);
     w32(HDR + H_STAMP, stamp);
     let st = stamp & 0xffff;
@@ -170,7 +171,8 @@ unsafe fn sync_feature_spots() {
     let n = r32(v + V_FEATURE_COUNT) as usize;
     for k in 0..n {
         let f = v + V_FEATURES + k * F_SIZE;
-        if r8(f + F_MODEL) != 1 || r8(f + F_DRAWN) != 1 {
+        // `model` and `drawn` (adjacent bytes) both 1
+        if r16(f + F_MODEL) != 0x0101 {
             continue;
         }
         let spot = r16(f + F_SPOT);

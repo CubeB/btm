@@ -656,14 +656,91 @@ unsafe fn stage(pass2: bool, row: i32) {
     }
 }
 
-/// Stage `B.F1`: the features of pass 1 in the window.
-pub unsafe fn stage_f1() {
-    stage(false, 0);
+/// The features of pass 2 in the window, gathered by stage `B.F1`'s scan of the table so that stage `B.F2` need not scan the whole
+/// table again for each row. They are kept by row, in the table's order within a row: the order in which `stage(true, row)` finds
+/// them. The lists live in the chapter's region past its state: `TALL_ROWS + 1` row starts (u32), then the features' places in
+/// the view's table (u16), then the gathered features before the sort (u32: the row in the window above the place).
+const TALL: usize = R_B + 0x1_0000;
+const TALL_ROWS: usize = 256;
+const TALL_CAP: usize = (V_PROJECTILES - V_FEATURES) / F_SIZE;
+const TALL_LIST: usize = TALL + (TALL_ROWS + 1) * 4;
+const TALL_RAW: usize = TALL_LIST + TALL_CAP * 2;
+const _: () = assert!(core::mem::size_of::<B>() <= TALL - R_B && TALL_RAW + TALL_CAP * 4 <= R_DEFS && TALL_CAP <= 0x1_0000);
+
+/// What stage `B.F1` gathered for stage `B.F2`: the window's first row and its rows, or `None` when stage `B.F2` scans the table.
+pub struct Tall(Option<(i32, i32)>);
+
+/// Stage `B.F1`: the features of pass 1 in the window. The features of pass 2 are gathered for stage `B.F2`.
+#[inline(never)]
+pub unsafe fn stage_f1() -> Tall {
+    let v = g().view;
+    if v == 0 {
+        return Tall(None);
+    }
+    let (x0, y0, w, h, _) = window();
+    let n = r32(v + V_FEATURE_COUNT) as usize;
+    if h > TALL_ROWS as i32 || n > TALL_CAP {
+        stage(false, 0);
+        return Tall(None);
+    }
+    let count = st().count as usize;
+    let mut a = v + V_FEATURES;
+    let mut k = 0usize;
+    for i in 0..n {
+        let cz = r16(a + F_CELL_Z) as i32;
+        let cx = r16(a + F_CELL_X) as i32;
+        if r8(a + F_DRAWN) == 1 && cx >= x0 && cx < x0 + w && cz >= y0 && cz < y0 + h {
+            let idx = r16(a + F_FEATURE_INDEX) as usize;
+            if idx < count {
+                if feat(idx).height >= 10 {
+                    w32(TALL_RAW + k * 4, ((cz - y0) as u32) << 16 | i as u32);
+                    k += 1;
+                } else {
+                    draw_feature(a);
+                }
+            }
+        }
+        a += F_SIZE;
+    }
+    // a counting sort by row, which keeps the table's order within a row: TALL[r + 1] counts row r, then becomes row r's start
+    let rows = h.max(0) as usize;
+    zero(TALL, (rows + 1) * 4);
+    for j in 0..k {
+        let r = TALL + 4 + (r32(TALL_RAW + j * 4) >> 16) as usize * 4;
+        w32(r, r32(r) + 1);
+    }
+    let mut at = 0;
+    for r in 1..=rows {
+        let c = r32(TALL + r * 4);
+        w32(TALL + r * 4, at);
+        at += c;
+    }
+    for j in 0..k {
+        let e = r32(TALL_RAW + j * 4);
+        let r = TALL + 4 + (e >> 16) as usize * 4;
+        let at = r32(r);
+        w32(r, at + 1);
+        w16(TALL_LIST + at as usize * 2, e & 0xffff);
+    }
+    // now TALL[r + 1] is the end of row r, so TALL[r] (and TALL[0] = 0) its start
+    Tall(Some((y0, h)))
 }
 
 /// Stage `B.F2(r)`: the features of pass 2 of map row `r`.
-pub unsafe fn stage_f2(row: i32) {
-    stage(true, row);
+#[inline(never)]
+pub unsafe fn stage_f2(tall: &Tall, row: i32) {
+    let Some((y0, h)) = tall.0 else {
+        stage(true, row);
+        return;
+    };
+    if row < y0 || row >= y0 + h {
+        return;
+    }
+    let r = (row - y0) as usize;
+    let v = g().view;
+    for i in r32(TALL + r * 4)..r32(TALL + (r + 1) * 4) {
+        draw_feature(v + V_FEATURES + r16(TALL_LIST + i as usize * 2) as usize * F_SIZE);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -741,6 +818,33 @@ unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, p
 /// The most cells of a sight grid the module compares between frames (the arena holds a copy).
 const SIGHT_MAX: usize = 1_048_576;
 
+/// Whether a cell of the sight grids at `a` and `b` (`n` cells) differs in its low two bits: 32 bytes a step (the grid can be
+/// hundreds of kilobytes, and is compared every frame), then 4, then 1.
+#[inline(never)]
+unsafe fn sight_differs(a: usize, b: usize, n: usize) -> bool {
+    const M: u64 = 0x0303_0303_0303_0303;
+    let r64 = |p: usize| core::ptr::read_unaligned(p as *const u64);
+    let blocks = n / 32;
+    for i in 0..blocks {
+        let (p, q) = (a + i * 32, b + i * 32);
+        let d = (r64(p) ^ r64(q)) | (r64(p + 8) ^ r64(q + 8)) | (r64(p + 16) ^ r64(q + 16)) | (r64(p + 24) ^ r64(q + 24));
+        if d & M != 0 {
+            return true;
+        }
+    }
+    for i in blocks * 8..n / 4 {
+        if (r32(a + i * 4) ^ r32(b + i * 4)) & 0x0303_0303 != 0 {
+            return true;
+        }
+    }
+    for j in n / 4 * 4..n {
+        if (r8(a + j) ^ r8(b + j)) & 3 != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 #[inline(never)]
 unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> bool {
     let s = st();
@@ -770,26 +874,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
     s.ids = now;
     if !anew && !switched && n > 0 && s.prev_grid != 0 {
         // the sight grid itself
-        let (a, b) = (src, s.prev_grid as usize);
-        let words = n / 4;
-        let mut i = 0;
-        while i < words {
-            if (r32(a + i * 4) ^ r32(b + i * 4)) & 0x0303_0303 != 0 {
-                anew = true;
-                break;
-            }
-            i += 1;
-        }
-        if !anew {
-            let mut j = words * 4;
-            while j < n {
-                if (r8(a + j) ^ r8(b + j)) & 3 != 0 {
-                    anew = true;
-                    break;
-                }
-                j += 1;
-            }
-        }
+        anew = sight_differs(src, s.prev_grid as usize, n);
     }
     s.prev_viewer = viewer as u32;
     if anew || switched {
