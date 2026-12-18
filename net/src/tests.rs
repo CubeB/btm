@@ -30,7 +30,7 @@ fn key(n: u8) -> Key {
     [n; 32]
 }
 
-const TYPES: [Type; 14] = [
+const TYPES: [Type; 15] = [
     Type::Hello,
     Type::Welcome,
     Type::Lobby,
@@ -45,6 +45,7 @@ const TYPES: [Type; 14] = [
     Type::Pong,
     Type::Punch,
     Type::Bye,
+    Type::Seat,
 ];
 
 // ---- mac
@@ -77,9 +78,9 @@ fn a_packet_of_every_type_round_trips() {
         assert_eq!((p.ty, p.link, p.number, p.body), (*ty, 0x1122334455667788, 42 + i as u64, &body[..]));
         assert_eq!(packet::peek(&d), Ok((*ty, 0x1122334455667788)));
     }
-    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), 14);
+    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), 15);
     assert_eq!(Type::from_u8(0), None);
-    assert_eq!(Type::from_u8(15), None);
+    assert_eq!(Type::from_u8(16), None);
 }
 
 #[test]

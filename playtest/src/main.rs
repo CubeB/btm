@@ -150,6 +150,15 @@ impl live::Front for Front {
             for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("wait ")) {
                 wait_for(t);
             }
+            // test knob: `<frame> act KIND A B` asks the menus' network side directly, as the module would (to ask for what the
+            // room's buttons never ask, such as a colour another seat has)
+            for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("act ")) {
+                let v: Vec<i32> = t.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+                if let [kind, a, b] = v[..] {
+                    let ok = engine_core::play::netlobby::with(|l| l.act(kind, a, b, &[])).unwrap_or(false);
+                    println!("act: {kind} {a} {b}: {}", if ok { "sent" } else { "refused" });
+                }
+            }
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
         let mut q = self.link.queues.lock().unwrap();
@@ -186,7 +195,7 @@ impl live::Front for Front {
 }
 
 /// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
-/// played), `wait seats N` (N seats of the lobby are taken), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
+/// played), `wait seats N` (N seats of the lobby are taken by people), `wait computers N` (N by computer players), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
 fn wait_for(line: &str) {
     let w: Vec<&str> = line.split_whitespace().collect();
     let (what, arg) = (w.get(1).copied().unwrap_or(""), w.get(2..).map(|v| v.join(" ")).unwrap_or_default());
@@ -202,6 +211,7 @@ fn wait_for(line: &str) {
             // the match is fixed: starting, or already in the match
             "started" => matches!(rec.get(1), Some(3) | Some(4)),
             "seats" => btm_netplay::menu::taken_seats(&rec) >= arg.parse().unwrap_or(99),
+            "computers" => btm_netplay::menu::seats_of_kind(&rec, true) >= arg.parse().unwrap_or(99),
             "file" => std::path::Path::new(&arg).exists(),
             _ => true,
         };
@@ -605,6 +615,13 @@ fn run() -> Result<(), String> {
     let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
+    // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
+    // host that its seat is free), and the goodbyes are given a moment to go out
+    let in_room = engine_core::play::netlobby::with(|l| matches!(l.state().get(1), Some(1..=3))).unwrap_or(false);
+    if in_room {
+        engine_core::play::netlobby::with(|l| l.act(11, 0, 0, &[]));
+        std::thread::sleep(Duration::from_millis(300));
+    }
     shown.and(played)
 }
 

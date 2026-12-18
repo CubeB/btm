@@ -26,6 +26,8 @@ pub enum Type {
     Pong = 12,
     Punch = 13,
     Bye = 14,
+    /// a guest's change to its own seat in the lobby (its side, colour or team), tagged with the key of its link
+    Seat = 15,
 }
 
 impl Type {
@@ -46,6 +48,7 @@ impl Type {
             12 => Pong,
             13 => Punch,
             14 => Bye,
+            15 => Seat,
             _ => return None,
         })
     }

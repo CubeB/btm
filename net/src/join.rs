@@ -11,8 +11,10 @@ use crate::mac::{self, Key};
 use crate::packet::{self, Type};
 use crate::wire::{Rd, Wr};
 
-/// 2: the guest waits in a lobby after the welcome, and the match's text is fixed at the start, not at the welcome.
-pub const PROTOCOL: u8 = 2;
+/// 2: the guest waits in a lobby after the welcome, and the match's text is fixed at the start, not at the welcome. 3: a guest sets
+/// its own seat (`Seat`), a seat may be a computer player's, the lobby's extra bytes hold each seat's side, colour, team and kind,
+/// and the host's `Bye` reaches a guest in the lobby.
+pub const PROTOCOL: u8 = 3;
 pub const MAX_NAME: usize = 20;
 /// The most bytes of a map's name in a `Lobby`.
 pub const MAX_MAP: usize = 64;
@@ -228,7 +230,7 @@ pub struct Lobby {
 }
 
 /// The most bytes of `Lobby::extra`.
-pub const MAX_LOBBY_EXTRA: usize = 32;
+pub const MAX_LOBBY_EXTRA: usize = 64;
 
 impl Lobby {
     /// The `Lobby` packet for the guest of `guest_nonce`, tagged with the secret's key as the join's packets are.
@@ -327,6 +329,23 @@ impl Lobby {
 /// text has one byte more.
 pub fn here(guest_nonce: &[u8; 16]) -> Vec<u8> {
     guest_nonce.to_vec()
+}
+
+/// What a guest's `Seat` asks for: its side (0 ARM, 1 CORE), its colour (0 to 9) or its team (0 none, 1 to 4).
+pub const SEAT_SIDE: u8 = 1;
+pub const SEAT_COLOR: u8 = 2;
+pub const SEAT_TEAM: u8 = 3;
+
+/// The body of a guest's `Seat`: what it changes and the value.
+pub fn seat_request(what: u8, value: u8) -> Vec<u8> {
+    vec![what, value]
+}
+
+pub fn read_seat_request(body: &[u8]) -> Option<(u8, u8)> {
+    match body {
+        [w @ (SEAT_SIDE | SEAT_COLOR | SEAT_TEAM), v] => Some((*w, *v)),
+        _ => None,
+    }
 }
 
 /// The keys of a link, from each end: what the guest tags with and what the host tags with.

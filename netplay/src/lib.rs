@@ -103,6 +103,12 @@ pub struct Generated {
     pub fixed: bool,
     pub mapping: u32,
     pub los: u8,
+    /// by lobby slot, as `sides`: the colour (0 to 9, distinct among the seats taken), the team (0 none, 1 to 4: the same team is
+    /// allies) and whether the seat is a computer player's (the game's battle room sets these; a match of the command line has the
+    /// defaults: colour of the slot, no team, nobody a computer)
+    pub colors: Vec<u8>,
+    pub teams: Vec<u8>,
+    pub ai: Vec<bool>,
 }
 
 impl Generated {
@@ -125,11 +131,25 @@ impl Generated {
         if map.is_empty() || map.len() > join::MAX_MAP || map.chars().any(|c| c.is_control()) {
             return Err("--map needs the name of a map".to_string());
         }
-        Ok(Generated { map, sides: v, commander_death, seeds: random_seeds(), ticks: ticks.unwrap_or(4_000_000).max(1), fixed: true, mapping: 1, los: 0 })
+        Ok(Generated {
+            map,
+            colors: (0..v.len() as u8).collect(),
+            teams: vec![0; v.len()],
+            ai: vec![false; v.len()],
+            sides: v,
+            commander_death,
+            seeds: random_seeds(),
+            ticks: ticks.unwrap_or(4_000_000).max(1),
+            fixed: true,
+            mapping: 1,
+            los: 0,
+        })
     }
 
-    /// The match's text for the people of the given lobby slots, in this order: the i-th of them is slot i of the match, with the side
-    /// of its lobby slot.
+    /// The match's text for the players of the given lobby slots, in this order: the i-th of them is slot i of the match, with the
+    /// side, the colour, the team and the controller (a person or the computer) of its lobby slot. A colour is written only where it
+    /// is not the slot's default (the slot's number), and a team only where there is one, so that a match of the command line is as
+    /// it was.
     pub fn text(&self, lobby_slots: &[u8]) -> String {
         let [g, c, v] = self.seeds;
         let pos = if self.fixed { "fixed" } else { "random" };
@@ -145,7 +165,14 @@ impl Generated {
         }
         for (p, s) in lobby_slots.iter().enumerate() {
             let side = self.sides.get(*s as usize).map(|x| x.as_str()).unwrap_or(if p % 2 == 0 { "ARM" } else { "CORE" });
-            t.push_str(&format!("player{p}.controller human\nplayer{p}.side {side}\n"));
+            let who = if self.ai.get(*s as usize).copied().unwrap_or(false) { "ai" } else { "human" };
+            t.push_str(&format!("player{p}.controller {who}\nplayer{p}.side {side}\n"));
+            if let Some(c) = self.colors.get(*s as usize).filter(|c| **c as usize != p && **c < 10) {
+                t.push_str(&format!("player{p}.color {c}\n"));
+            }
+            if let Some(k) = self.teams.get(*s as usize).filter(|k| (1..=4).contains(*k)) {
+                t.push_str(&format!("player{p}.team {k}\n"));
+            }
         }
         t
     }
@@ -504,6 +531,8 @@ struct Member {
     link: u64,
     slot: u8,
     name: String,
+    /// the number of the last `Seat` taken from it: one that is not newer is old, or was sent again by somebody else
+    req: u64,
 }
 
 /// What the match is made of until the host starts it.
@@ -540,12 +569,108 @@ impl Room {
             Base::File(t) => t.lines().find_map(|l| l.trim().strip_prefix("map ").map(|m| m.trim().to_string())).unwrap_or_default(),
         }
     }
+
+    /// Whether the seat of a lobby slot is a computer player's (only in a match of the flags, which the battle room makes).
+    fn is_ai(&self, slot: u8) -> bool {
+        matches!(&self.base, Base::Generated(g) if g.ai.get(slot as usize).copied().unwrap_or(false))
+    }
+
+    /// The lobby slots of the computer players.
+    fn ai_slots(&self) -> Vec<u8> {
+        match &self.base {
+            Base::Generated(g) => (0..g.ai.len() as u8).filter(|s| g.ai[*s as usize]).collect(),
+            Base::File(_) => Vec::new(),
+        }
+    }
+
+    /// The seats that are taken, by a person or by the computer: the host's, the guests', the computer players'.
+    fn filled(&self, host_slot: u8, joined: &[Member]) -> Vec<u8> {
+        let mut v: Vec<u8> = std::iter::once(host_slot).chain(joined.iter().map(|j| j.slot)).chain(self.ai_slots()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// A seat that is taken now keeps its colour when no other taken seat has it; otherwise it gets the lowest colour nobody has.
+    fn own_colour(&mut self, filled: &[u8], slot: u8) {
+        let Base::Generated(g) = &mut self.base else { return };
+        let used: Vec<u8> = filled.iter().filter(|s| **s != slot).filter_map(|s| g.colors.get(*s as usize).copied()).collect();
+        if let Some(c) = g.colors.get_mut(slot as usize) {
+            if used.contains(c) {
+                if let Some(free) = (0..10u8).find(|k| !used.contains(k)) {
+                    *c = free;
+                }
+            }
+        }
+    }
+}
+
+/// A change to the seat of lobby slot `slot` of a match of the flags (the game's battle room sends these; a guest asks for its own
+/// seat with a `Seat`): its side, its colour or its team (`join::SEAT_*`). The host is the authority: a value out of range is refused,
+/// and so is a colour that another taken seat has. Ok: the words for the host's terminal; Err: why it is refused.
+fn set_seat(room: &mut Room, filled: &[u8], slot: u8, what: u8, v: u8) -> Result<String, String> {
+    if room.fixed.is_some() {
+        return Err("the match has started: it is fixed".to_string());
+    }
+    let Base::Generated(g) = &mut room.base else { return Err("this match is a scenario file's: its seats are the file's".to_string()) };
+    let s = slot as usize;
+    if s >= g.sides.len() || !filled.contains(&slot) {
+        return Err(format!("slot {slot} is not a seat that is taken"));
+    }
+    let now = match what {
+        join::SEAT_SIDE => (g.sides[s] == "CORE") as u8,
+        join::SEAT_COLOR => g.colors[s],
+        _ => g.teams[s],
+    };
+    if now == v {
+        // the same again (a guest sends each change a few times): nothing to say
+        return Ok(String::new());
+    }
+    let said = match what {
+        join::SEAT_SIDE if v <= 1 => {
+            g.sides[s] = if v == 1 { "CORE" } else { "ARM" }.to_string();
+            format!("slot {slot} plays {}", g.sides[s])
+        }
+        join::SEAT_COLOR if v < 10 => {
+            if let Some(o) = filled.iter().find(|o| **o != slot && g.colors.get(**o as usize) == Some(&v)) {
+                return Err(format!("colour {v} is slot {o}'s"));
+            }
+            g.colors[s] = v;
+            format!("slot {slot} has colour {v}")
+        }
+        join::SEAT_TEAM if v <= 4 => {
+            g.teams[s] = v;
+            if v == 0 {
+                format!("slot {slot} is on no team")
+            } else {
+                format!("slot {slot} is on team {v}")
+            }
+        }
+        _ => return Err(format!("no such value for slot {slot}")),
+    };
+    room.rev += 1;
+    Ok(said)
+}
+
+/// Why the host may not start a match of the flags with these seats, in the words of the room's messages; None when it may.
+fn start_refused(room: &Room, filled: &[u8]) -> Option<String> {
+    if filled.len() < 2 {
+        return Some("Nobody to play against yet: wait for a player to join, or click an open seat for a computer player.".to_string());
+    }
+    if let Base::Generated(g) = &room.base {
+        let teams: Vec<u8> = filled.iter().map(|s| g.teams.get(*s as usize).copied().unwrap_or(0)).collect();
+        if teams[0] != 0 && teams.iter().all(|t| *t == teams[0]) {
+            return Some("Everybody is on one team, so the match would be over at once. Put a player on another team, or on none.".to_string());
+        }
+    }
+    None
 }
 
 /// What a guest of the lobby is shown: the slots of people (before the start those of the lobby, after it those of the match), the
-/// map and the state. `slot` None: the guest was removed.
+/// map and the state. `slot` None: the guest was removed. A computer player's seat is not taken by a person: the extra bytes say
+/// whose it is.
 fn lobby_message(room: &Room, joined: &[Member], humans: &[u8], host_slot: u8, slot: Option<u8>) -> Lobby {
-    let pool: &[u8] = if room.fixed.is_some() { &room.people } else { humans };
+    let pool: &[u8] = if room.fixed.is_some() && !matches!(room.base, Base::Generated(_)) { &room.people } else { humans };
     let seats = pool
         .iter()
         .map(|s| {
@@ -568,16 +693,31 @@ fn lobby_message(room: &Room, joined: &[Member], humans: &[u8], host_slot: u8, s
 }
 
 /// What a guest's menus show of a match of the flags beside the seats and the map (menu.rs): commander death, fixed start positions,
-/// the mapping, the line of sight as the room's button has it, then the side of each lobby slot (0 ARM, 1 CORE). Empty for a
-/// scenario file's match.
+/// the mapping, the line of sight as the room's button has it, the number of seats, then for each lobby slot its side (0 ARM, 1
+/// CORE), its colour (0 to 9), its team (0 none, 1 to 4) and whether it is a computer player's (0, 1). Empty for a scenario file's
+/// match.
 fn room_extra(room: &Room) -> Vec<u8> {
     match &room.base {
         Base::Generated(g) => {
-            let mut v = vec![g.commander_death.min(255) as u8, g.fixed as u8, g.mapping.min(255) as u8, g.los, g.sides.len().min(10) as u8];
-            v.extend(g.sides.iter().take(10).map(|s| (s == "CORE") as u8));
+            let n = g.sides.len().min(10);
+            let mut v = vec![g.commander_death.min(255) as u8, g.fixed as u8, g.mapping.min(255) as u8, g.los, n as u8];
+            for s in 0..n {
+                v.extend([(g.sides[s] == "CORE") as u8, g.colors.get(s).copied().unwrap_or(s as u8), g.teams.get(s).copied().unwrap_or(0), g.ai.get(s).copied().unwrap_or(false) as u8]);
+            }
             v
         }
         Base::File(_) => Vec::new(),
+    }
+}
+
+/// The side, the colour, the team and whether it is a computer player's, of the seat of lobby slot `slot`, as the lobby's extra bytes
+/// say (`room_extra`); the defaults when they say nothing of it.
+pub(crate) fn seat_extra(extra: &[u8], slot: u8) -> (u8, u8, u8, bool) {
+    let n = extra.get(4).copied().unwrap_or(0);
+    let b = 5 + 4 * slot as usize;
+    match extra.get(b..b + 4) {
+        Some(v) if slot < n => (v[0].min(1), v[1].min(9), v[2].min(4), v[3] == 1),
+        _ => (slot % 2, slot, 0, false),
     }
 }
 
@@ -594,7 +734,15 @@ fn roster_lines(l: &Lobby, me: u8, host: bool) -> Vec<String> {
             s.name.clone()
         };
         let mark = if s.slot == me { if host { " (the host, this machine)" } else { " (this machine)" } } else { "" };
-        v.push(format!("netplay:     slot {}: {who}{mark}", s.slot));
+        // a match of the battle room: the seat's side, colour and team, and whether a computer player has it
+        let (side, color, team, ai) = seat_extra(&l.extra, s.slot);
+        let who = if ai && !s.taken { "a computer player".to_string() } else { who };
+        let more = if l.extra.len() > 5 && (s.taken || ai) {
+            format!(", {}, colour {color}, {}", if side == 1 { "CORE" } else { "ARM" }, if team == 0 { "no team".to_string() } else { format!("team {team}") })
+        } else {
+            String::new()
+        };
+        v.push(format!("netplay:     slot {}: {who}{mark}{more}", s.slot));
     }
     v
 }
@@ -652,6 +800,8 @@ struct Inner {
     /// the match's thread is done: the other end is told before the socket closes
     leaving: bool,
     byes: u32,
+    /// the host left its lobby (the game's menus): since when its guests are told so
+    closing: Option<Instant>,
     /// what the guest last said of the host: paused, and silent
     said_paused: bool,
     said_waiting: bool,
@@ -706,7 +856,9 @@ impl Inner {
                                 let welcome = |hn: [u8; 16], link: u64, slot: u8| Welcome::Joined { nonce: hn, link, slot, config: [0u8; 32], text_len: 0, first_tick: 1, delay: self.delay, hash_every: self.hash_every };
                                 // before the start, a slot of the lobby; after it, a slot of somebody who was in the match and is gone
                                 let pool: Vec<u8> = if room.fixed.is_some() { room.people.clone() } else { humans.clone() };
-                                let free = |s: u8, joined: &Vec<Member>| s != self.slot && pool.contains(&s) && !joined.iter().any(|j| j.slot == s);
+                                // a seat the host gave a computer player is not a guest's to take
+                                let ai = if room.fixed.is_some() { Vec::new() } else { room.ai_slots() };
+                                let free = |s: u8, joined: &Vec<Member>| s != self.slot && pool.contains(&s) && !ai.contains(&s) && !joined.iter().any(|j| j.slot == s);
                                 let known = joined.iter().find(|j| j.nonce == h.nonce).map(|j| (j.host_nonce, j.link, j.slot));
                                 let w = if let Some((hn, link, slot)) = known {
                                     // the same hello again: the same welcome
@@ -725,12 +877,16 @@ impl Inner {
                                     // the slot asked for, or the lowest free one
                                     let slot = if h.slot == join::ANY_SLOT { pool.iter().copied().find(|s| free(*s, joined)) } else { Some(h.slot).filter(|s| free(*s, joined)) };
                                     match slot {
-                                        None => Welcome::Refused(if room.fixed.is_some() { Refusal::Closed } else { Refusal::Slot }),
+                                        None => Welcome::Refused(if room.fixed.is_some() || h.slot == join::ANY_SLOT { Refusal::Closed } else { Refusal::Slot }),
                                         Some(slot) => {
                                             let (hn, link) = (random::<16>(), u64::from_le_bytes(random::<8>()));
                                             let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn);
                                             host.add_link(slot, link, from, to_host, to_guest, now);
-                                            joined.push(Member { nonce: h.nonce, host_nonce: hn, link, slot, name: h.name.clone() });
+                                            joined.push(Member { nonce: h.nonce, host_nonce: hn, link, slot, name: h.name.clone(), req: 0 });
+                                            if room.fixed.is_none() {
+                                                let filled = room.filled(self.slot, joined);
+                                                room.own_colour(&filled, slot);
+                                            }
                                             room.rev += 1;
                                             self.notes.push(format!("netplay: slot {slot} joined as {:?}", h.name));
                                             if room.fixed.is_some() {
@@ -771,6 +927,26 @@ impl Inner {
                             }
                         }
                     }
+                    // a guest changes its own seat (its side, colour or team): tagged with the key of its link, and newer than the last
+                    // it sent, so that a captured one sent again does nothing. The host is the authority: what it refuses stays as it was
+                    Ok((Type::Seat, id)) => {
+                        let Some((key_in, _, _)) = host.link_of(id) else { return };
+                        let Ok(p) = packet::open(&key_in, d) else { return };
+                        let Some(m) = joined.iter_mut().find(|j| j.link == id) else { return };
+                        if p.number < m.req {
+                            return;
+                        }
+                        m.req = p.number + 1;
+                        let slot = m.slot;
+                        host.heard(id, now);
+                        let Some((what, v)) = join::read_seat_request(p.body) else { return };
+                        let filled = room.filled(self.slot, joined);
+                        match set_seat(room, &filled, slot, what, v) {
+                            Ok(said) if said.is_empty() => {}
+                            Ok(said) => self.notes.push(format!("netplay: {said}, as its player asked")),
+                            Err(why) => self.notes.push(format!("netplay: slot {slot} asked for a change of its seat, refused: {why}")),
+                        }
+                    }
                     _ => host.receive(&from, d, now),
                 }
             }
@@ -797,8 +973,9 @@ impl Inner {
             return;
         }
         joined.sort_by_key(|j| j.slot);
-        let mut present: Vec<u8> = std::iter::once(host_slot).chain(joined.iter().map(|j| j.slot)).collect();
-        present.sort();
+        // the players present: the people, and the computer players the host put in the room (a match of the flags only), in the
+        // order of their lobby slots; the match's text names each, so that every machine numbers them alike
+        let present: Vec<u8> = room.filled(host_slot, joined);
         // each slot of the lobby and its slot in the match
         let (base, moves): (String, Vec<(u8, u8)>) = match &room.base {
             Base::Generated(g) => (g.text(&present), present.iter().enumerate().map(|(i, s)| (*s, i as u8)).collect()),
@@ -821,8 +998,17 @@ impl Inner {
             fin = base.clone();
         }
         room.people = names.iter().map(|(s, _)| *s).collect();
-        match &room.base {
-            Base::Generated(_) => *humans = room.people.clone(),
+        match &mut room.base {
+            Base::Generated(g) => {
+                // the room shows the match as it was fixed: its seats are the match's slots now, each with what its lobby slot had
+                *humans = (0..present.len() as u8).collect();
+                let n = g.sides.len();
+                let pick = |i: usize| present.get(i).map(|s| *s as usize).filter(|s| *s < n);
+                g.sides = (0..n).map(|i| pick(i).map(|s| g.sides[s].clone()).unwrap_or_else(|| if i % 2 == 0 { "ARM" } else { "CORE" }.to_string())).collect();
+                g.colors = (0..n).map(|i| pick(i).map(|s| g.colors[s]).unwrap_or(i as u8)).collect();
+                g.teams = (0..n).map(|i| pick(i).map(|s| g.teams[s]).unwrap_or(0)).collect();
+                g.ai = (0..n).map(|i| pick(i).map(|s| g.ai[s]).unwrap_or(false)).collect();
+            }
             Base::File(_) => {
                 for s in humans.iter().filter(|s| !room.people.contains(s)) {
                     self.notes.push(format!("netplay: slot {s} of the scenario has nobody: it stays in the match as a player who does nothing"));
@@ -862,10 +1048,13 @@ impl Inner {
             "start" => {
                 if room.fixed.is_some() {
                     self.notes.push("netplay: the match has started already".to_string());
-                } else if joined.is_empty() {
-                    self.notes.push("netplay: nobody has joined yet".to_string());
+                } else if let Some(why) = start_refused(room, &room.filled(host_slot, joined)) {
+                    // the room's messages say why; the terminal too
+                    self.notes.push(format!("netplay: not started: {why}"));
+                    menu::say(&self.panel, &why);
                 } else {
-                    self.notes.push(format!("netplay: starting with the {} who joined, when they have loaded", joined.len()));
+                    let ai = room.ai_slots().len();
+                    self.notes.push(format!("netplay: starting with the {} who joined{}, when they have loaded", joined.len(), if ai > 0 { format!(" and {ai} computer players") } else { String::new() }));
                     self.fix_match();
                 }
             }
@@ -890,18 +1079,60 @@ impl Inner {
                 }
             }
             // the side of a lobby slot and the options of a match of the flags (the game's battle room sends these; the terminal may too)
-            "side" | "option" if room.fixed.is_some() => self.notes.push("netplay: the match has started: it is fixed".to_string()),
-            "side" | "option" if !matches!(room.base, Base::Generated(_)) => self.notes.push("netplay: this match is a scenario file's: its sides and options are the file's".to_string()),
-            "side" => {
+            "side" | "color" | "team" | "computer" | "open" | "option" if room.fixed.is_some() => self.notes.push("netplay: the match has started: it is fixed".to_string()),
+            "side" | "color" | "team" | "computer" | "open" | "option" if !matches!(room.base, Base::Generated(_)) => {
+                self.notes.push("netplay: this match is a scenario file's: its seats and options are the file's".to_string())
+            }
+            // a seat's side, colour or team: `side SLOT ARM|CORE`, `color SLOT 0-9`, `team SLOT 0-4` (0: no team)
+            "side" | "color" | "team" => {
                 let mut w = rest.split_whitespace();
-                let (slot, side) = (w.next().and_then(|v| v.parse::<usize>().ok()), w.next().map(|v| v.to_uppercase()));
-                match (slot, side, &mut room.base) {
-                    (Some(s), Some(side), Base::Generated(g)) if s < g.sides.len() && (side == "ARM" || side == "CORE") => {
-                        self.notes.push(format!("netplay: slot {s} plays {side}"));
-                        g.sides[s] = side;
-                        room.rev += 1;
+                let slot = w.next().and_then(|v| v.parse::<u8>().ok());
+                let val = w.next().map(|v| v.to_uppercase()).unwrap_or_default();
+                let (what, v) = match word.as_str() {
+                    "side" => (join::SEAT_SIDE, match val.as_str() {
+                        "ARM" => Some(0),
+                        "CORE" => Some(1),
+                        _ => None,
+                    }),
+                    "color" => (join::SEAT_COLOR, val.parse::<u8>().ok()),
+                    _ => (join::SEAT_TEAM, val.parse::<u8>().ok()),
+                };
+                match (slot, v) {
+                    (Some(s), Some(v)) => {
+                        let mut filled = room.filled(host_slot, joined);
+                        // the terminal may set the side of a seat nobody has yet, as it always could
+                        if what == join::SEAT_SIDE && !filled.contains(&s) {
+                            filled.push(s);
+                        }
+                        match set_seat(room, &filled, s, what, v) {
+                            Ok(said) if said.is_empty() => {}
+                            Ok(said) => self.notes.push(format!("netplay: {said}")),
+                            Err(why) => self.notes.push(format!("netplay: refused: {why}")),
+                        }
                     }
-                    _ => self.notes.push("netplay: side SLOT ARM, or side SLOT CORE".to_string()),
+                    _ => self.notes.push("netplay: side SLOT ARM|CORE, color SLOT 0-9, team SLOT 0-4 (0 is no team)".to_string()),
+                }
+            }
+            // a computer player in a seat nobody has (`computer SLOT`), and out of it again (`open SLOT`)
+            "computer" | "open" => {
+                let slot = rest.parse::<u8>().ok();
+                let filled = room.filled(host_slot, joined);
+                let is_ai = slot.is_some_and(|s| room.is_ai(s));
+                let Base::Generated(g) = &mut room.base else { return };
+                match slot {
+                    Some(s) if word == "computer" && (s as usize) < g.ai.len() && !filled.contains(&s) => {
+                        g.ai[s as usize] = true;
+                        let filled = room.filled(host_slot, joined);
+                        room.own_colour(&filled, s);
+                        room.rev += 1;
+                        self.notes.push(format!("netplay: slot {s} is a computer player"));
+                    }
+                    Some(s) if word == "open" && is_ai => {
+                        g.ai[s as usize] = false;
+                        room.rev += 1;
+                        self.notes.push(format!("netplay: slot {s} is open again"));
+                    }
+                    _ => self.notes.push("netplay: computer SLOT puts a computer player in an open seat; open SLOT takes it out".to_string()),
                 }
             }
             "option" => {
@@ -984,6 +1215,22 @@ impl Inner {
     fn pump(&mut self, sock: &UdpSocket) {
         let now = self.now();
         if self.done {
+            return;
+        }
+        // the host left its lobby: a `Bye` of each guest's link every 30 ms for 150 ms, then the socket closes. A guest in the lobby
+        // shows that the host closed the game; one that misses every `Bye` learns it when the host is silent too long
+        if let (Some(since), Role::Host { host, .. }) = (self.closing, &mut self.role) {
+            let ms = since.elapsed().as_millis() as u32;
+            if ms >= 150 {
+                self.done = true;
+                return;
+            }
+            if self.byes <= ms / 30 {
+                self.byes += 1;
+                for (to, d) in host.bye(true) {
+                    let _ = sock.send_to(&d, to);
+                }
+            }
             return;
         }
         // the host's terminal, and a lobby that is full when the host starts by itself
@@ -1367,6 +1614,13 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
         }
     };
     let removed = "the host removed this player from the match";
+    // the host's `Bye` of this link: it left its lobby, and says so at once
+    let host_left = |d: &[u8]| packet::open(&to_guest, d).is_ok_and(|p| p.ty == Type::Bye && p.link == link);
+    let closed = "the host closed the game";
+    // the changes the game's menus ask for this guest's own seat, as lines (`side 0|1`, `color 0-9`, `team 0-4`): each goes to the host
+    // as a `Seat` of the link, three times since one may be lost (the host takes the same change again as nothing)
+    let typed = a.typed.as_ref().and_then(|t| t.lock().unwrap().take());
+    let mut seat_number: u64 = 1 << 32;
     eprintln!("netplay: joined the lobby in slot {lobby_slot}; waiting for the host to start the match");
     if let Some(p) = &a.panel {
         let mut pl = p.lock().unwrap();
@@ -1390,7 +1644,26 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
             asked = Some(Instant::now());
             let _ = sock.send_to(&hello_packet(secret, Type::Ready, &join::here(&nonce)), to);
         }
+        while let Some(line) = typed.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            let mut w = line.split_whitespace();
+            let what = match w.next().unwrap_or("") {
+                "side" => join::SEAT_SIDE,
+                "color" => join::SEAT_COLOR,
+                "team" => join::SEAT_TEAM,
+                _ => continue,
+            };
+            let Some(v) = w.next().and_then(|v| v.parse::<u8>().ok()) else { continue };
+            for _ in 0..3 {
+                if let Some(d) = packet::seal(&to_host, Type::Seat, link, seat_number, &join::seat_request(what, v)) {
+                    let _ = sock.send_to(&d, to);
+                }
+                seat_number += 1;
+            }
+        }
         let Ok((n, _)) = sock.recv_from(&mut buf) else { continue };
+        if host_left(&buf[..n]) {
+            return Err(closed.to_string());
+        }
         let Some(l) = Lobby::open(secret, &nonce, &buf[..n]) else { continue };
         heard_at = Instant::now();
         if rev != Some(l.rev) {
@@ -1435,6 +1708,9 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
         if let Ok((n, _)) = sock.recv_from(&mut buf) {
             if Lobby::open(secret, &nonce, &buf[..n]).is_some_and(|l| l.state == LobbyState::Kicked) {
                 return Err(removed.to_string());
+            }
+            if host_left(&buf[..n]) {
+                return Err(closed.to_string());
             }
             if let Ok(p) = packet::open(&mac::hello_key(secret), &buf[..n]) {
                 if p.ty == Type::Start && p.body.len() > 16 && p.body[..16] == nonce {
@@ -1690,7 +1966,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone() }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone() }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -1723,7 +1999,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
                 }
                 // the game's menus left the lobby: the network thread ends, and the socket with it
                 if a.cancel.as_ref().is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst)) {
-                    g.done = true;
+                    // every guest is told at once, a few times since a datagram may be lost; the network thread then ends
+                    g.closing = Some(Instant::now());
                     return Ok(Start::Failed("left".to_string()));
                 }
             }
@@ -1820,6 +2097,51 @@ mod tests {
         assert_eq!(t, format!("ticks 9\nplayer0.name Alice\nplayer2.name a map Other\nplayer3.name {}\n", "x".repeat(20)));
         // a text with no last line end gets one before the names
         assert_eq!(with_names("ticks 9", &[(0, "A".to_string())]), "ticks 9\nplayer0.name A\n");
+    }
+
+    fn room_of(g: Generated) -> Room {
+        Room { rev: 1, base: Base::Generated(g), base_config: [0; 32], auto_start: false, host_name: "A".to_string(), maps: Vec::new(), kicked: Vec::new(), fixed: None, people: Vec::new() }
+    }
+
+    #[test]
+    fn a_seat_is_changed_only_to_what_the_host_allows() {
+        let mut r = room_of(Generated::new("Painted Desert", 4, &[], 0, Some(300)).unwrap());
+        let filled = [0u8, 1, 3];
+        assert_eq!(set_seat(&mut r, &filled, 1, join::SEAT_COLOR, 5), Ok("slot 1 has colour 5".to_string()));
+        // a colour another taken seat has, a value out of range, a seat nobody has
+        assert_eq!(set_seat(&mut r, &filled, 3, join::SEAT_COLOR, 5), Err("colour 5 is slot 1's".to_string()));
+        assert!(set_seat(&mut r, &filled, 1, join::SEAT_COLOR, 10).is_err());
+        assert!(set_seat(&mut r, &filled, 1, join::SEAT_TEAM, 5).is_err());
+        assert!(set_seat(&mut r, &filled, 2, join::SEAT_SIDE, 0).is_err());
+        // the same again says nothing
+        assert_eq!(set_seat(&mut r, &filled, 1, join::SEAT_COLOR, 5), Ok(String::new()));
+        // the colour of a seat nobody has may be anything: a seat that is taken then gets a free one
+        if let Base::Generated(g) = &mut r.base {
+            g.colors[2] = 5;
+        }
+        r.own_colour(&[0, 1, 2, 3], 2);
+        assert!(matches!(&r.base, Base::Generated(g) if g.colors[2] == 1));
+        // everybody on one team may not start
+        for s in filled {
+            set_seat(&mut r, &filled, s, join::SEAT_TEAM, 2).unwrap();
+        }
+        assert!(start_refused(&r, &filled).is_some_and(|w| w.starts_with("Everybody is on one team")));
+        set_seat(&mut r, &filled, 3, join::SEAT_TEAM, 0).unwrap();
+        assert_eq!(start_refused(&r, &filled), None);
+        assert!(start_refused(&r, &[0]).is_some());
+    }
+
+    #[test]
+    fn the_match_of_the_room_names_computer_players_colours_and_teams() {
+        let mut g = Generated::new("Painted Desert", 4, &[], 0, Some(300)).unwrap();
+        g.ai[3] = true;
+        g.colors[3] = 7;
+        g.teams[0] = 1;
+        g.teams[3] = 2;
+        // the players of lobby slots 0 and 3: slots 0 and 1 of the match
+        let t = g.text(&[0, 3]);
+        assert!(t.contains("player0.controller human\nplayer0.side ARM\nplayer0.team 1\nplayer1.controller ai\nplayer1.side CORE\nplayer1.color 7\nplayer1.team 2\n"), "{t}");
+        assert!(!t.contains("player0.color") && !t.contains("player2."));
     }
 
     #[test]

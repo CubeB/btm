@@ -7,11 +7,11 @@
 //! back in a `Panel` both sides share. When the match is fixed the core takes it (`take_match`) and plays it under the hook `connect`
 //! made; when it is over the menus are back where they were.
 //!
-//! The record `State` gives the module (the layout `fe_net.rs` reads; version 1, little endian):
+//! The record `State` gives the module (the layout `fe_net.rs` reads; version 2, little endian):
 //!
 //! | Bytes | What |
 //! | --- | --- |
-//! | 1 | the version, 1 |
+//! | 1 | the version, 2 |
 //! | 1 | the phase: 0 idle, 1 being set up, 2 the battle room, 3 starting, 4 in the match, 5 failed, 6 over (back to the menus) |
 //! | 1 | the role: 0 none, 1 host, 2 guest |
 //! | 1 | this machine's lobby slot (255 none) |
@@ -19,8 +19,8 @@
 //! | 1 | flags: 1 Start may be pressed, 2 the host may be sent a reply code, 4 the player has a name |
 //! | 4 | the options: commander death (0, 1), fixed start positions (0, 1), the scenario's mapping (1 unmapped), the line of sight (0 true, 1 circular, 2 permanent) |
 //! | 1, 1, 1 | the number of seats, the number of message lines, 0 |
-//! | strings | the player's name, the invite code, the reply code, the map, the match's notice, the failure: each a length byte and the bytes |
-//! | seats | each: the slot, taken (0, 1), the side (0 ARM, 1 CORE), the name as a string |
+//! | strings | the player's name, the invite code, the reply code, the map, the match's notice, the failure, the notice before hosting over the internet: each a length byte and the bytes |
+//! | seats | each: the slot, whose it is (0 open, 1 a person's, 2 a computer player's), the side (0 ARM, 1 CORE), the colour (0 to 9), the team (0 none, 1 to 4), the name as a string |
 //! | lines | each a string: the room's message lines, oldest first |
 use super::*;
 use btm_net::join::Seat;
@@ -116,18 +116,29 @@ const ACT_LEAVE: i32 = 11;
 const ACT_SCORE_DONE: i32 = 12;
 const ACT_ACK: i32 = 13;
 const ACT_COPY: i32 = 14;
+const ACT_COLOR: i32 = 15;
+const ACT_TEAM: i32 = 16;
+const ACT_COMPUTER: i32 = 17;
+
+/// The record's version.
+const VERSION: u8 = 2;
+/// A seat's kind in the record.
+const SEAT_OPEN: u8 = 0;
+const SEAT_PERSON: u8 = 1;
+const SEAT_COMPUTER: u8 = 2;
 
 /// How many people a match hosted from the menus has room for.
 const SEATS: usize = 4;
 /// The most message lines the room keeps.
 const LINES: usize = 24;
-/// The most characters of a message line the room shows whole.
-const LINE_WIDTH: usize = 58;
+/// The most characters of a message line the room shows whole: fewer than the area's width holds of the narrow letters, so that a
+/// line of wide ones fits too.
+const LINE_WIDTH: usize = 48;
 
 /// A session being set up or in its lobby: `connect` on a thread of its own.
 struct Session {
     panel: Arc<Mutex<Panel>>,
-    /// The host's lobby commands.
+    /// The host's lobby commands, or a guest's changes to its own seat.
     tx: Option<Sender<String>>,
     cancel: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<Result<Start, String>>>,
@@ -234,12 +245,10 @@ impl MenuLobby {
     fn begin(&mut self, mut a: Args, host: bool) {
         let panel = Arc::new(Mutex::new(Panel::default()));
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut tx = None;
-        if host {
-            let (t, rx) = std::sync::mpsc::channel();
-            tx = Some(t);
-            a.typed = Some(Arc::new(Mutex::new(Some(rx))));
-        }
+        // the lines the menus send: the host's lobby commands, or a guest's changes to its own seat
+        let (t, rx) = std::sync::mpsc::channel();
+        let tx = Some(t);
+        a.typed = Some(Arc::new(Mutex::new(Some(rx))));
         a.panel = Some(panel.clone());
         a.cancel = Some(cancel.clone());
         let thread = std::thread::Builder::new().name("lobby".into()).spawn(move || connect(&a)).ok();
@@ -285,6 +294,11 @@ impl MenuLobby {
         let mut a = self.base_args();
         a.host = true;
         a.players = SEATS;
+        let mut g = g;
+        // test knob: a match of the room that ends at this tick (the room's own match runs until it is decided)
+        if let Some(t) = std::env::var("BTM_NET_TEST_TICKS").ok().and_then(|v| v.parse::<u32>().ok()) {
+            g.ticks = t.max(1);
+        }
         match std::env::var("BTM_NET_TEST_SCENARIO") {
             // test knob: a scenario file in the place of a match of the menus (one that is decided early, for the end's screens)
             Ok(path) if !path.is_empty() => {
@@ -365,15 +379,17 @@ impl MenuLobby {
         let mut said: Vec<String> = Vec::new();
         if host && !code.is_empty() && !s.told_code {
             s.told_code = true;
-            said.push(format!("Invite code: {code}"));
+            // short lines, each whole in the message area, the code on a line of its own
             if self.clip.set(&code) {
-                said.push("It was copied to the clipboard (click here to copy again).".to_string());
+                said.push("Invite code, on the clipboard (click to copy):".to_string());
             } else {
-                said.push("There is no clipboard here: give the code as it is shown.".to_string());
+                said.push("Invite code (no clipboard: give it as shown):".to_string());
             }
-            said.push("Give it only to those you invite: it holds your address.".to_string());
+            said.push(code.clone());
+            said.push("Give it only to the people you invite:".to_string());
+            said.push("it holds your address.".to_string());
             if public {
-                said.push("Players who cannot get through will send a reply code.".to_string());
+                said.push("A player who cannot get through sends a reply code.".to_string());
             }
             if symmetric {
                 // the servers saw this machine at two addresses (section 5.3)
@@ -443,6 +459,78 @@ impl MenuLobby {
         n
     }
 
+    /// The servers asked when hosting over the internet: those the test knob names, or the public ones of section 5.3.
+    fn servers(&self) -> Vec<String> {
+        match std::env::var("BTM_NET_STUN") {
+            Ok(v) if !v.trim().is_empty() => v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+            _ => DEFAULT_STUN.iter().map(|x| x.to_string()).collect(),
+        }
+    }
+
+    /// The notice before hosting over the internet (section 5.3), naming the servers that will be asked.
+    fn net_notice(&self) -> String {
+        let names: Vec<String> = self.servers().iter().map(|s| s.rsplit_once(':').map(|(h, _)| h).unwrap_or(s).to_string()).collect();
+        let list = match names.len() {
+            0 => String::new(),
+            1 => names[0].clone(),
+            n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
+        };
+        let (who, verb) = if names.len() == 1 { ("one public server", "is") } else { ("public servers", "are") };
+        format!(
+            "To host over the internet, {who} ({list}) {verb} asked what address this machine has from outside. They see this machine's public IP address and nothing else.\n\nOK asks them. Cancel asks nobody."
+        )
+    }
+
+    /// The seat of lobby slot `slot` as the room has it now: whether a person has it, and its side, colour, team and computer flag.
+    fn seat(&self, slot: u8) -> Option<(bool, (u8, u8, u8, bool))> {
+        let s = self.sess.as_ref()?;
+        let pl = s.panel.lock().unwrap();
+        let x = pl.seats.iter().find(|x| x.slot == slot)?;
+        Some((x.taken, seat_extra(&pl.extra, slot)))
+    }
+
+    /// The colours of the seats taken, by people or computer players, but for the seat of `slot`.
+    fn colours_but(&self, slot: u8) -> Vec<u8> {
+        let Some(s) = self.sess.as_ref() else { return Vec::new() };
+        let pl = s.panel.lock().unwrap();
+        pl.seats.iter().filter(|x| x.slot != slot).filter_map(|x| {
+            let k = seat_extra(&pl.extra, x.slot);
+            (x.taken || k.3).then_some(k.1)
+        }).collect()
+    }
+
+    /// A change to a seat (its side, colour or team) from the room. A player changes its own seat; the host also a computer player's.
+    /// The host's goes to its lobby as a command, a guest's to the host as a `Seat` (the host is the authority, and its next lobby
+    /// message shows what it took).
+    fn seat_change(&mut self, word: &str, slot: i32, v: i32) -> bool {
+        let Ok(slot) = u8::try_from(slot) else { return false };
+        let me = self.sess.as_ref().map(|s| s.panel.lock().unwrap().me).unwrap_or(255);
+        let Some((_, (_, _, _, ai))) = self.seat(slot) else { return false };
+        let host = self.role == 1;
+        if !(slot == me || (host && ai)) {
+            eprintln!("menu: the seat of slot {slot} is not this player's to change");
+            return false;
+        }
+        let max = match word {
+            "side" => 1,
+            "color" => 9,
+            _ => 4,
+        };
+        if !(0..=max).contains(&v) {
+            return false;
+        }
+        if word == "color" && self.colours_but(slot).contains(&(v as u8)) {
+            // the room asks only for a free colour; the host checks again, since another may have taken it meanwhile
+            eprintln!("menu: colour {v} is another seat's");
+        }
+        if host {
+            let val = if word == "side" { if v == 1 { "CORE".to_string() } else { "ARM".to_string() } } else { v.to_string() };
+            self.send(format!("{word} {slot} {val}"))
+        } else {
+            self.send(format!("{word} {v}"))
+        }
+    }
+
     fn record(&mut self) -> Vec<u8> {
         let phase = self.phase();
         let (mut seats, mut map, mut extra, mut me, mut reply, mut code, mut public, mut fixed) = (Vec::new(), String::new(), Vec::new(), 255u8, String::new(), String::new(), false, false);
@@ -458,7 +546,8 @@ impl MenuLobby {
             fixed = pl.fixed;
         }
         let host = self.role == 1;
-        let taken = seats.iter().filter(|x| x.taken).count();
+        // the seats taken, by people and by computer players: a match needs two
+        let taken = seats.iter().filter(|x| x.taken || seat_extra(&extra, x.slot).3).count();
         let mut flags = 0u8;
         if host && taken >= 2 && !fixed && self.sess.as_ref().is_some_and(|s| s.connected.is_none()) {
             flags |= 1;
@@ -470,7 +559,7 @@ impl MenuLobby {
             flags |= 4;
         }
         let opt = |i: usize, d: u8| extra.get(i).copied().unwrap_or(d);
-        let mut w: Vec<u8> = vec![1, phase, self.role, me, 0, 0, 0, 0, flags, opt(0, 1), opt(1, 1), opt(2, 1), opt(3, 0), seats.len().min(10) as u8, self.lines.len().min(LINES) as u8, 0];
+        let mut w: Vec<u8> = vec![VERSION, phase, self.role, me, 0, 0, 0, 0, flags, opt(0, 1), opt(1, 1), opt(2, 1), opt(3, 0), seats.len().min(10) as u8, self.lines.len().min(LINES) as u8, 0];
         let text = |w: &mut Vec<u8>, t: &str| {
             let b = t.as_bytes();
             let n = b.len().min(255);
@@ -486,13 +575,13 @@ impl MenuLobby {
         text(&mut w, &map);
         text(&mut w, &notice);
         text(&mut w, &self.fail);
-        let nsides = opt(4, 0) as usize;
+        text(&mut w, &self.net_notice());
         for x in seats.iter().take(10) {
+            let (side, color, team, ai) = seat_extra(&extra, x.slot);
             w.push(x.slot);
-            w.push(x.taken as u8);
-            let side = if (x.slot as usize) < nsides { opt(5 + x.slot as usize, 0) } else { x.slot % 2 };
-            w.push(side);
-            text(&mut w, &x.name);
+            w.push(if x.taken { SEAT_PERSON } else if ai { SEAT_COMPUTER } else { SEAT_OPEN });
+            w.extend([side, color, team]);
+            text(&mut w, if ai && !x.taken { "Computer" } else { &x.name });
         }
         for l in self.lines.iter().take(LINES) {
             text(&mut w, l);
@@ -508,25 +597,32 @@ impl MenuLobby {
     }
 }
 
-/// The number of taken seats in a record `State` gave (for a test's script to wait on).
-pub fn taken_seats(rec: &[u8]) -> usize {
-    if rec.len() < 16 || rec[0] != 1 {
+/// The number of seats a person has in a record `State` gave (for a test's script to wait on); with `computer`, those of computer
+/// players.
+pub fn seats_of_kind(rec: &[u8], computer: bool) -> usize {
+    if rec.len() < 16 || rec[0] != VERSION {
         return 0;
     }
     let n = rec[13] as usize;
     let mut p = 16;
-    // the six strings
-    for _ in 0..6 {
+    // the seven strings
+    for _ in 0..7 {
         let Some(l) = rec.get(p) else { return 0 };
         p += 1 + *l as usize;
     }
-    let mut taken = 0;
+    let want = if computer { SEAT_COMPUTER } else { SEAT_PERSON };
+    let mut count = 0;
     for _ in 0..n {
-        let (Some(t), Some(l)) = (rec.get(p + 1), rec.get(p + 3)) else { return taken };
-        taken += (*t == 1) as usize;
-        p += 4 + *l as usize;
+        let (Some(t), Some(l)) = (rec.get(p + 1), rec.get(p + 5)) else { return count };
+        count += (*t == want) as usize;
+        p += 6 + *l as usize;
     }
-    taken
+    count
+}
+
+/// The number of seats people have in a record `State` gave (for a test's script to wait on).
+pub fn taken_seats(rec: &[u8]) -> usize {
+    seats_of_kind(rec, false)
 }
 
 /// A name as the room shows it.
@@ -565,6 +661,8 @@ pub fn friendly(why: &str) -> String {
         "The game has begun or is full.".to_string()
     } else if has("removed this player") {
         "The host removed you from the game.".to_string()
+    } else if has("the host closed the game") {
+        "The host closed the game.".to_string()
     } else if has("stopped answering in the lobby") {
         "The host left the game, or the connection was lost.".to_string()
     } else if has("connection to host lost") || has("the host is gone") {
@@ -618,7 +716,11 @@ impl NetLobby for MenuLobby {
                 };
                 self.send(line)
             }
-            ACT_SIDE => self.send(format!("side {} {}", a.clamp(0, 9), if b != 0 { "CORE" } else { "ARM" })),
+            ACT_SIDE => self.seat_change("side", a, b),
+            ACT_COLOR => self.seat_change("color", a, b),
+            ACT_TEAM => self.seat_change("team", a, b),
+            // the host puts a computer player in an open seat (b 1), or takes it out (b 0)
+            ACT_COMPUTER if self.role == 1 => self.send(format!("{} {}", if b != 0 { "computer" } else { "open" }, a.clamp(0, 9))),
             ACT_KICK => self.send(format!("kick {}", a.clamp(0, 9))),
             ACT_START => self.send("start".to_string()),
             ACT_REPLY => {
@@ -632,6 +734,7 @@ impl NetLobby for MenuLobby {
             }
             ACT_LEAVE => {
                 if let Some(s) = self.sess.take() {
+                    eprintln!("menu: left the session");
                     s.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
                     // a match already fixed and joined is left as a match is: the hook says goodbye when it is dropped
                     drop(s.connected);
