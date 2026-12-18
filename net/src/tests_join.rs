@@ -1,5 +1,19 @@
 //! The join's packets.
-use crate::join::{clean_name, link_keys, Hello, Refusal, Welcome};
+use crate::join::{clean_name, link_keys, Hello, Refusal, Welcome, PROTOCOL};
+use crate::mac;
+use crate::packet::{self, Type};
+
+#[test]
+fn a_hello_of_another_protocol_is_refused_with_its_own_nonce() {
+    let secret = b"a secret..";
+    let mut body = vec![7u8; 16];
+    body.push(PROTOCOL + 1);
+    let d = packet::seal(&mac::hello_key(secret), Type::Hello, 0, 0, &body).unwrap();
+    let Err(Some((nonce, why))) = Hello::open(secret, &d) else { panic!("not refused") };
+    assert_eq!((nonce, why), ([7; 16], Refusal::Protocol));
+    let w = Welcome::Refused(why).seal(secret, &nonce);
+    assert_eq!(Welcome::open(secret, &[7; 16], &w), Some(Welcome::Refused(Refusal::Protocol)));
+}
 
 #[test]
 fn a_hello_and_a_welcome_need_the_secret_and_answer_each_other() {

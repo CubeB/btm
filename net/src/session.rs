@@ -22,8 +22,9 @@ pub const BEHIND_DROP_MS: u64 = 30_000;
 pub const MAX_PENDING_COMMANDS: usize = 256;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
 pub const MAX_AHEAD: usize = 900;
-/// The most sync hashes waiting for an acknowledgement.
-const MAX_PENDING_HASHES: usize = 64;
+/// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
+/// but never acknowledges fills it.
+const MAX_PENDING_HASHES: usize = 4096;
 
 /// What the host tells the program that runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -494,7 +495,10 @@ impl<A: Clone + PartialEq> Guest<A> {
 
     /// This guest's sync hash after `tick`.
     pub fn hash(&mut self, tick: u32, sync: u64) {
-        let _ = self.hashes.push((tick, sync));
+        // a hash that cannot be sent leaves its tick unchecked: the match cannot go on as if it were
+        if self.hashes.push((tick, sync)).is_err() {
+            self.ended = Some("the host does not acknowledge this machine's sync hashes");
+        }
         self.dirty = true;
     }
 

@@ -355,7 +355,14 @@ fn args() -> Result<Args, String> {
             "--name" => n.name = v()?,
             "--slot" => n.slot = num(v()?)?.min(200) as u8,
             "--net-out" => n.out = v()?,
-            "--secret" => n.secret = Some((0..5).map(|i| u8::from_str_radix(v_hex(&k, i)?, 16).map_err(|_| "--secret is 10 hex digits".to_string())).collect::<Result<Vec<u8>, String>>()?),
+            "--secret" => {
+                let s = v()?;
+                let bad = || "--secret is 10 hex digits".to_string();
+                if s.len() != 10 || !s.is_ascii() {
+                    return Err(bad());
+                }
+                n.secret = Some((0..5).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| bad())).collect::<Result<Vec<u8>, String>>()?);
+            }
             "--tick-ms" => {
                 n.tick_ms = num(v()?)?.max(1);
                 a.tick_ms = n.tick_ms;
@@ -396,16 +403,6 @@ fn args() -> Result<Args, String> {
         a.net = Some(n);
     }
     Ok(a)
-}
-
-/// Hex digit pair `i` of the value of `--secret`, read from the arguments again (the closure above has the iterator).
-fn v_hex(_k: &str, i: usize) -> Result<&'static str, String> {
-    static SECRET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let s = SECRET.get_or_init(|| {
-        let v: Vec<String> = std::env::args().collect();
-        v.iter().position(|x| x == "--secret").and_then(|p| v.get(p + 1).cloned()).unwrap_or_default()
-    });
-    s.get(2 * i..2 * i + 2).ok_or("--secret is 10 hex digits".to_string())
 }
 
 fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {

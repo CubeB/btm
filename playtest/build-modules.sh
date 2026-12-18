@@ -32,16 +32,7 @@ fi
 rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"
 # Its manifest is the plain one with presentation/manifest_mp.json's additions (the group netlobby), put in place of the one
 # build.sh embedded. An addition that names a group the plain manifest has already fails the build.
-python3 -I -c '
-import json, sys
-base, extra = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
-for key, add in extra.items():
-    have = base.setdefault(key, {})
-    if not isinstance(have, dict) or have.keys() & add.keys():
-        sys.exit(f"{sys.argv[2]}: {key} overlaps {sys.argv[1]}")
-    have.update(add)
-json.dump(base, open(sys.argv[3], "w", encoding="utf-8"), indent=1)
-' "$m/manifest.json" "$m/manifest_mp.json" "$m/.playtest-manifest-mp.json"
+python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mp.json" "$m/.playtest-manifest-mp.json"
 python3 -I tools/manifest.py embed "$m/.playtest-manifest-mp.json" "$m/module.wasm"
 rm -f "$m/.playtest-manifest-mp.json"
 cp "$m/module.wasm" "core/modules/presentation_mp.wasm"

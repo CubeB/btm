@@ -485,7 +485,7 @@ pub fn data_digest(game: &str) -> [u8; 32] {
 /// begin. This is the check. Loading the mod is the work of another branch; where it is called, the file checked here is the one to load.
 pub fn check_ai_mod(text: &str, file: Option<&str>) -> Result<(), String> {
     let Some(want) = text.lines().find_map(|l| l.strip_prefix("ai_mod ").map(|v| v.trim().to_lowercase())) else { return Ok(()) };
-    let short = &want[..want.len().min(12)];
+    let short: String = want.chars().take(12).collect();
     let Some(path) = file else {
         return Err(format!("the match plays its computer players with a mod (digest {short}...) and this machine was given none: name the file with --ai-mod FILE"));
     };
@@ -913,7 +913,7 @@ impl Inner {
                                 }
                                 return;
                             }
-                            Err(Some(why)) => ([0u8; 16], Welcome::Refused(why)),
+                            Err(Some((nonce, why))) => (nonce, Welcome::Refused(why)),
                             Ok(h) => {
                                 // the welcome names no text: the text is fixed when the match starts, and the lobby names it then
                                 let welcome = |hn: [u8; 16], link: u64, slot: u8| Welcome::Joined { nonce: hn, link, slot, config: [0u8; 32], text_len: 0, first_tick: 1, delay: self.delay, hash_every: self.hash_every };

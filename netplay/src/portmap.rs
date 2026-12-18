@@ -106,7 +106,7 @@ pub fn map(port: u16) -> Option<Mapping> {
         .name("portmap".into())
         .spawn(move || {
             // renewed at half its lease (a lease of 0 is for good); deleted at the end
-            let mut renew_at = Instant::now() + Duration::from_secs((life.max(120) / 2) as u64);
+            let mut renew_at = Instant::now() + Duration::from_secs((life / 2).max(5) as u64);
             while !st.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(100));
                 if life != 0 && Instant::now() >= renew_at {
@@ -118,7 +118,7 @@ pub fn map(port: u16) -> Option<Mapping> {
                     if !ok {
                         eprintln!("netplay: the router did not renew the forwarded port");
                     }
-                    renew_at = Instant::now() + Duration::from_secs((life.max(120) / 2) as u64);
+                    renew_at = Instant::now() + Duration::from_secs((life / 2).max(5) as u64);
                 }
             }
             delete(&way, port);

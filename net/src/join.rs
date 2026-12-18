@@ -117,9 +117,9 @@ impl Hello {
         packet::seal(&mac::hello_key(secret), Type::Hello, 0, 0, &w.0).expect("a hello fits a datagram")
     }
 
-    /// The `Hello` of a datagram tagged with the secret's key. `Err(Some(_))` is a `Hello` of someone who has the secret and must be
-    /// refused; `Err(None)` is anything else, which gets no answer.
-    pub fn open(secret: &[u8], d: &[u8]) -> Result<Hello, Option<Refusal>> {
+    /// The `Hello` of a datagram tagged with the secret's key. `Err(Some((nonce, why)))` is a `Hello` of someone who has the secret
+    /// and must be refused, with the nonce the refusal answers; `Err(None)` is anything else, which gets no answer.
+    pub fn open(secret: &[u8], d: &[u8]) -> Result<Hello, Option<([u8; 16], Refusal)>> {
         let p = packet::open(&mac::hello_key(secret), d).map_err(|_| None)?;
         if p.ty != Type::Hello {
             return Err(None);
@@ -127,7 +127,7 @@ impl Hello {
         let mut r = Rd::new(p.body);
         let nonce: [u8; 16] = r.bytes(16).ok_or(None)?.try_into().unwrap();
         if r.u8().ok_or(None)? != PROTOCOL {
-            return Err(Some(Refusal::Protocol));
+            return Err(Some((nonce, Refusal::Protocol)));
         }
         let slot = r.u8().ok_or(None)?;
         let config: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();

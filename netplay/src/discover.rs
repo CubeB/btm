@@ -9,7 +9,7 @@
 //! Test knob: `BTM_NET_TEST_DISCOVER=127.0.0.1:P[,127.0.0.1:Q...]` stands for the broadcast. A host listens on the first address of
 //! the list, a guest asks every one. Only loopback addresses, and not the real port, are taken: a test sends nothing to the network.
 use btm_net::discover::{self, Game};
-use btm_net::invite::Invite;
+use btm_net::invite::{self, Invite};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -194,6 +194,7 @@ impl Responder {
         };
         let sock = bind_shared(addr).map_err(|e| format!("cannot listen on UDP port {}: {e}", addr.port()))?;
         sock.set_read_timeout(Some(Duration::from_millis(100))).map_err(|e| e.to_string())?;
+        let own = crate::lan_address().ok();
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         let thread = std::thread::Builder::new()
@@ -209,6 +210,9 @@ impl Responder {
                 while !st.load(Ordering::SeqCst) {
                     let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
                     let Some(nonce) = discover::read_query(&buf[..n]) else { continue };
+                    if !on_this_network(from, own) {
+                        continue;
+                    }
                     let now = Instant::now();
                     tokens = (tokens + now.duration_since(last_fill).as_secs_f64() * ANSWERS_PER_S).min(ANSWER_BURST);
                     last_fill = now;
@@ -257,6 +261,13 @@ impl Drop for Responder {
 }
 
 // ---- the guest's side -----------------------------------------------------------------------------------------------------------
+
+/// Whether a query comes from the local network: a private, link-local or loopback address, or one in the /24 of this machine's own
+/// (a network numbered with public addresses). The answer carries the invite code, secret and all, so nobody farther off gets one.
+fn on_this_network(from: SocketAddr, own: Option<Ipv4Addr>) -> bool {
+    let SocketAddr::V4(a) = from else { return false };
+    invite::is_private(*a.ip()) || own.is_some_and(|o| o.octets()[..3] == a.ip().octets()[..3])
+}
 
 /// A game on the list.
 #[derive(Clone, Debug)]
@@ -421,5 +432,24 @@ fn ask(list: Arc<Mutex<Vec<Found>>>, looked: Arc<Mutex<Instant>>, stop: Arc<Atom
             }
             keep
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_this_network;
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    #[test]
+    fn only_the_local_network_is_answered() {
+        let at = |a: [u8; 4]| SocketAddr::from((Ipv4Addr::from(a), 40000));
+        let own = Some(Ipv4Addr::new(130, 1, 2, 3));
+        for a in [[192, 168, 1, 9], [10, 0, 0, 2], [172, 16, 5, 5], [169, 254, 1, 1], [127, 0, 0, 1], [130, 1, 2, 200]] {
+            assert!(on_this_network(at(a), own), "{a:?}");
+        }
+        for a in [[8, 8, 8, 8], [130, 1, 3, 4]] {
+            assert!(!on_this_network(at(a), own), "{a:?}");
+        }
+        assert!(!on_this_network(at([130, 1, 2, 200]), None));
     }
 }

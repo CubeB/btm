@@ -557,6 +557,8 @@ impl<F: Front> Live<'_, F> {
                     lh::dump_desync(c, dir, t, seat, n);
                 }
                 ended = Some(format!("desync at tick {t}; stopped after tick {n}"));
+                // the machines may not agree on who won: the desync is the match's end, not the result
+                decided = None;
             }
             if let Some(stand) = &decided {
                 // the players module would have set these for the local player; nobody is local while a tick runs, so they are set
@@ -614,6 +616,11 @@ impl<F: Front> Live<'_, F> {
                             std::thread::sleep(self.next - now);
                         }
                         self.next = Instant::now() + UNIT;
+                    }
+                    // the others' hashes of the last ticks may come after the end: a desync they show undoes the result
+                    if let Some(t) = ls.desync() {
+                        self.decided = false;
+                        return Ok(format!("desync at tick {t}, found after the match was decided at tick {n}"));
                     }
                     match self.frame(c, s, n, 0, false, 0)? {
                         Next::Quit => break,
