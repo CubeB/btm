@@ -1387,8 +1387,8 @@ again, and a second match in the same process.
   themselves are in `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - **The channel** is the import group `netlobby` (`core/src/play/netlobby.rs`): `State`, `Act`, `ClipboardGet`,
   `ClipboardSet`. The backend is `netplay/src/menu.rs`; the lobby of 9.14 runs on a thread of its own and is
-  driven by the same lines the terminal gives it. The clipboard is in `host-window/src/clipboard.rs` (Windows
-  only; `BTM_CLIPBOARD_FILE` makes a file stand for it in tests).
+  driven by the same lines the terminal gives it. The clipboard is in `host-window/src/clipboard.rs` (Win32 on
+  Windows, elsewhere `wl-paste`/`wl-copy`, `xclip`, `xsel` or `pbpaste`/`pbcopy`; `BTM_CLIPBOARD_FILE` makes a file stand for it in tests).
 - **The match runs on a machine of its own,** built as `run_match` builds one, so that it is the match the
   record replays; the menus' machine waits and is used again after it. Two instances of the presentation module
   are alive during such a match.
