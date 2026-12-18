@@ -41,6 +41,15 @@ pub fn name_field(s: &[u8]) -> String {
     s.iter().map(|b| *b as char).collect()
 }
 
+/// `name_field` appended to `out`.
+pub fn push_name_field(out: &mut String, s: &[u8]) {
+    match s {
+        [] => out.push('-'),
+        b"-" => out.push_str("%2D"),
+        _ => out.extend(s.iter().map(|b| *b as char)),
+    }
+}
+
 /// The bytes of a spelled name: every `%XX` decoded.
 pub fn unspell(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
@@ -175,6 +184,8 @@ pub struct Display {
     gafs: HashMap<String, Option<Rc<files::gaf::GafMetadata>>>,
     /// `gaf_rect`'s answers, by picture name
     gaf_rects: HashMap<Vec<u8>, Option<Rect>>,
+    /// A buffer the sprite imports build their fields in, kept between calls
+    pub fields: String,
     fonts: HashMap<String, Option<Rc<files::fnt::Fnt>>>,
     /// the full list of every frame (CORE_DISPLAYLIST), when asked for
     pub list: Option<String>,
@@ -291,18 +302,21 @@ impl Display {
         if !nonempty(area) {
             return;
         }
+        use std::fmt::Write;
         let cur = self.cur;
-        self.surfaces[cur].used = true;
-        let target = self.surfaces[cur].log.clone();
-        let battle = [128, 32, self.surfaces[cur].w, self.surfaces[cur].h - 32];
+        let surf = &mut self.surfaces[cur];
+        surf.used = true;
+        let target = surf.log.clone();
+        let battle = [128, 32, surf.w, surf.h - 32];
         let scope = if !self.frame.has_view {
             2
-        } else if self.surfaces[cur].base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
+        } else if surf.base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
             0
         } else {
             1
         };
-        let mut line = format!("{kind} {target} {} {} {} {}", area[0], area[1], area[2], area[3]);
+        let mut line = String::with_capacity(kind.len() + target.len() + fields.len() + 48);
+        let _ = write!(line, "{kind} {target} {} {} {} {}", area[0], area[1], area[2], area[3]);
         if !fields.is_empty() {
             line.push(' ');
             line.push_str(fields);
@@ -318,6 +332,18 @@ impl Display {
     }
 
     // ---- pictures
+
+    /// `picture_rect` with the name the log gives the picture written to `out`, which for a picture of a GAF file (nearly every
+    /// sprite) takes no string of its own.
+    pub fn picture_rect_into(&mut self, files: Option<&files::vfs::GameFiles>, name: &[u8], out: &mut String) -> (Option<Rect>, Option<String>) {
+        if name.starts_with(b"target:") || name.first() == Some(&b'@') || name.first() == Some(&b'?') {
+            let (r, shown, reads) = self.picture_rect(files, name);
+            out.push_str(&shown);
+            return (r, reads);
+        }
+        push_name_field(out, name);
+        (self.gaf_rect(files, name), None)
+    }
 
     /// The rectangle of a picture relative to its origin (left, top, right, bottom), and the name the log gives it.
     pub fn picture_rect(&mut self, files: Option<&files::vfs::GameFiles>, name: &[u8]) -> (Option<Rect>, String, Option<String>) {
