@@ -173,6 +173,8 @@ pub struct Display {
     pub clip: Rect,
     pub pictures: HashMap<Vec<u8>, Pic>,
     gafs: HashMap<String, Option<Rc<files::gaf::GafMetadata>>>,
+    /// `gaf_rect`'s answers, by picture name
+    gaf_rects: HashMap<Vec<u8>, Option<Rect>>,
     fonts: HashMap<String, Option<Rc<files::fnt::Fnt>>>,
     /// the full list of every frame (CORE_DISPLAYLIST), when asked for
     pub list: Option<String>,
@@ -348,7 +350,18 @@ impl Display {
         (self.gaf_rect(files, name), shown, None)
     }
 
+    /// The rectangle of a picture of a GAF file, by its name. It is the same for a name all session long (the game's files and the
+    /// cache of `gafs` do not change), and a frame asks for hundreds, so it is kept once found.
     fn gaf_rect(&mut self, files: Option<&files::vfs::GameFiles>, name: &[u8]) -> Option<Rect> {
+        if let Some(r) = self.gaf_rects.get(name) {
+            return *r;
+        }
+        let r = self.gaf_rect_uncached(files, name);
+        self.gaf_rects.insert(name.to_vec(), r);
+        r
+    }
+
+    fn gaf_rect_uncached(&mut self, files: Option<&files::vfs::GameFiles>, name: &[u8]) -> Option<Rect> {
         let dec = unspell(name);
         let s = dec.as_slice();
         // split from the right
@@ -376,7 +389,7 @@ impl Display {
         }
         let g = self.gafs.get(&key)?.as_ref()?;
         let e = g.entries.iter().find(|e| e.name.eq_ignore_ascii_case(entry))?;
-        let f = e.frames.get(frame)?.frame.clone();
+        let f = &e.frames.get(frame)?.frame;
         if f.subframe_count != 0 && !f.subframes.is_empty() {
             let mut r: Option<Rect> = None;
             for sf in &f.subframes {
