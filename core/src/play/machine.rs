@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, MemoryType, Module as WModule, Ref, RefType, Store, Table, TableType, Val, ValType};
 
-const MANIFEST: &str = include_str!("manifest.json");
+const MANIFEST: &str = include_str!("../../manifest.json");
 
 macro_rules! wasm_bytes {
     ($n:expr) => {
@@ -110,6 +110,7 @@ pub struct Machine {
     pub store: Store<Host>,
     pub engine: Engine,
     pub memory: Memory,
+    /// the core's own manifest
     pub manifest: Value,
     pub with_presentation: bool,
 }
@@ -531,10 +532,15 @@ enum Target2 {
     Native(Native),
 }
 
-fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<(), wasmi::Error> {
+fn sig_type(sig: &crate::linkcheck::Sig) -> FuncType {
+    let ret = (sig.1 != "void").then(|| val_type(&sig.1));
+    FuncType::new(sig.0.iter().map(|k| val_type(k)), ret)
+}
+
+fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Func {
     let ty = imp.ty.clone();
     let iname = format!("import {}.{}", imp.group, imp.name);
-    let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
+    Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
         match &target {
             Target2::Native(n) => {
                 if host(&mut caller).prof.is_none() {
@@ -574,9 +580,7 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
                 r
             }
         }
-    });
-    linker.define(&imp.group, &imp.name, f)?;
-    Ok(())
+    })
 }
 
 impl Machine {
@@ -630,27 +634,27 @@ impl Machine {
     }
 
     fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {
-        let entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
+        let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
+        entries.retain(|e| self.with_presentation || e["name"] != "presentation");
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n))).collect();
+        let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
         // host data: one ModInfo per Module index
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
         let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
         let mut instances: Vec<(Module, wasmi::Instance, Vec<String>, Vec<String>)> = Vec::new();
-        for e in &entries {
+        for (e, own) in entries.iter().zip(&checked) {
             let name = e["name"].as_str().unwrap_or("").to_string();
-            if name == "presentation" && !self.with_presentation {
-                continue;
-            }
             let module = match Module::from_name(&name) {
                 Some(m) => m,
                 None => return Err(format!("unknown module {name}")),
             };
             let data_base = e["data_base"].as_u64().unwrap_or(0) as u32;
             let table_base = e["table_base"].as_u64().unwrap_or(0) as u32;
-            let exports: Vec<String> = e["exports"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            let data: Vec<String> = e["data"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            let publishes: HashMap<u32, u32> = e["publishes"]
+            let exports: Vec<String> = own.manifest["exports"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let data: Vec<String> = own.manifest["data"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let publishes: HashMap<u32, u32> = own.manifest["publishes"]
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()? as u32))).collect())
                 .unwrap_or_default();
@@ -672,9 +676,17 @@ impl Machine {
                     continue;
                 }
                 let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
-                let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
+                let mut d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
                 let target = resolve_import(&d, &mut once)?;
-                define_import(&mut self.store, &mut linker, &d, target).map_err(|e| format!("{name}: {e}"))?;
+                let adapted = own.adapted.get(&(d.group.clone(), d.name.clone()));
+                if let Some((_, _, provider)) = adapted {
+                    d.ty = sig_type(provider);
+                }
+                let mut f = import_func(&mut self.store, &d, target);
+                if let Some((ad, importer, provider)) = adapted {
+                    f = crate::linkcheck::adapted_import(&mut self.store, ad.clone(), importer, provider, f);
+                }
+                linker.define(group, n, f).map_err(|e| format!("{name}: {e}"))?;
             }
             let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
@@ -833,3 +845,37 @@ pub fn ret_i32(r: &mut [Val], v: i32) {
     }
 }
 pub fn _unused(_: &impl AsContext) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_modules_fit() {
+        for with_presentation in [false, true] {
+            Machine::new_with(with_presentation).map(|_| ()).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_core_lists_its_native_slots() {
+        use crate::play::{eslots_ai, eslots_misc, eslots_mission, eslots_players};
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let listed = |m: Module, slot: &str| core["modules"].as_array().unwrap().iter().any(|p| p["name"] == m.name() && p["engine"].get(slot).is_some());
+        let native = [eslots_ai::NATIVE, eslots_misc::NATIVE, eslots_mission::NATIVE, eslots_players::NATIVE].concat();
+        let missing: Vec<String> = native.iter().filter(|(m, s)| !listed(*m, s)).map(|(m, s)| format!("{}.{s}", m.name())).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn the_core_provides_what_it_declares() {
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        for (group, slots) in core["signatures"].as_object().unwrap() {
+            for slot in slots.as_object().unwrap().keys() {
+                let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: FuncType::new([], []) };
+                let target = resolve_import(&d, &mut HashMap::new());
+                assert!(matches!(target, Ok(Target2::Native(_))), "{group}.{slot}");
+            }
+        }
+    }
+}

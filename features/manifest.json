@@ -1,0 +1,107 @@
+{
+  "name": "features",
+  "interface": "features",
+  "majors": {
+    "features": 5,
+    "los_radar": 5,
+    "map": 9,
+    "mission": 2,
+    "network": 2,
+    "scripts": 4,
+    "weapons": 4,
+    "files": 3,
+    "services": 4
+  },
+  "layout": 1,
+  "fuel_budget": 7797520,
+  "size_budget": 71000,
+  "exports": [
+    "UpdateFeatures",
+    "LoadFeatureFileList",
+    "FreeFeatureFileList",
+    "NopAfterFeatureEnum",
+    "ResolveFeatureLinks",
+    "InitFeatureAnimPool",
+    "PlaceMissionFeatures",
+    "StampFeatureMetal",
+    "GetCellFeature",
+    "FindOrLoadFeatureType",
+    "GetFootprintCentre",
+    "Apply",
+    "Place",
+    "FeatureTypeCount",
+    "AnimateFeatureType",
+    "ScanFeatureCell",
+    "FirstFeatureSpot",
+    "UpdateFeatureSpot",
+    "FindFeatureAtPos",
+    "LoadFeatureType"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "UpdateFeatures": [[], "void"],
+    "LoadFeatureFileList": [[], "void"],
+    "FreeFeatureFileList": [[], "void"],
+    "NopAfterFeatureEnum": [[], "void"],
+    "ResolveFeatureLinks": [[], "void"],
+    "InitFeatureAnimPool": [["linear"], "void"],
+    "PlaceMissionFeatures": [[], "void"],
+    "StampFeatureMetal": [[], "void"],
+    "GetCellFeature": [["block"], "int"],
+    "FindOrLoadFeatureType": [["linear"], "int"],
+    "GetFootprintCentre": [["linear", "block", "linear"], "void"],
+    "Apply": [["linear", "int"], "int"],
+    "Place": [["linear"], "int"],
+    "FeatureTypeCount": [[], "int"],
+    "AnimateFeatureType": [["int"], "void"],
+    "ScanFeatureCell": [[], "void"],
+    "FirstFeatureSpot": [[], "int"],
+    "UpdateFeatureSpot": [["int"], "int"],
+    "FindFeatureAtPos": [["linear", "linear", "linear"], "int"],
+    "LoadFeatureType": [["linear"], "int"]
+  },
+  "imports": {
+    "los_radar": {"GetMapCell": [["int", "int"], "block"], "SoundHeardMask": [["linear"], "int"]},
+    "map": {"GetCellMeanHeight": [["linear"], "int"], "GetGroundHeight": [["linear"], "int"]},
+    "mission": {
+      "GetGameType": [[], "int"],
+      "CountMissionFeatures": [[], "int"],
+      "GetMissionFeature": [["int", "linear"], "int"]
+    },
+    "network": {
+      "SendFeatureHit": [["block", "int", "int"], "void"],
+      "SendFeatureKilled": [["int", "int"], "void"],
+      "SendFeatureBurning": [["int", "int"], "void"],
+      "SendFeatureReclaimed": [["block", "int", "int"], "void"]
+    },
+    "scripts": {"ObjectStateSize": [["linear"], "int"]},
+    "weapons": {"FindWeaponByName": [["linear"], "block"]},
+    "files": {
+      "LengthByName": [["linear"], "int"],
+      "ReadAt": [["linear", "linear", "int", "int"], "linear"],
+      "FindFirst": [["linear", "linear", "int", "int"], "int"],
+      "FindNext": [["int", "linear"], "int"],
+      "FindClose": [["int"], "int"]
+    },
+    "services": {
+      "GameRand": [["int"], "int"],
+      "RandomInt": [["int"], "int"],
+      "FatalError": [["linear"], "void"],
+      "SimAllocTagged": [["linear", "int"], "linear"],
+      "SimRealloc": [["linear", "int"], "linear"],
+      "LoadAlloc": [["int"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "InitGafSequence": [["linear", "linear", "int"], "void"],
+      "StepGafSequence": [["linear"], "int"],
+      "GetGafSequenceFrame": [["linear"], "linear"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "ECONOMY_INCOME": 24,
+    "FEATURES_EFFECT_FREE_STATE": 8,
+    "FEATURES_EFFECT_INIT_STATE": 12,
+    "FEATURES_EFFECT_PASS_MAPS": 20,
+    "FEATURES_EFFECT_AREA_DAMAGE": 20
+  }
+}

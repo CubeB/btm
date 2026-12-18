@@ -64,6 +64,7 @@ jobs:
           set -- target/wasm32-unknown-unknown/release/*.wasm
           [ "$#" -eq 1 ] || { echo "expected exactly one .wasm" >&2; exit 1; }
           python3 "$GITHUB_WORKSPACE/tools/meter.py" "$1" "$GITHUB_WORKSPACE/out/module.wasm"
+          python3 "$GITHUB_WORKSPACE/tools/manifest.py" embed manifest.json "$GITHUB_WORKSPACE/out/module.wasm"
           printf '%s\n' "$SUBSYSTEM" > "$GITHUB_WORKSPACE/out/subsystem"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: hashFiles('gate.toml') != ''

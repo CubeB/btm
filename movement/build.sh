@@ -9,3 +9,4 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cp target/wasm32-unknown-unknown/release/movement.wasm "$T/raw.wasm"
 python3 -I /data/tools/wasm_fuel.py "$T/raw.wasm" -o module.wasm
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

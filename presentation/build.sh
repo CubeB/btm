@@ -16,3 +16,4 @@ echo "__stack_pointer $sp"
 python3 -I tools/stack_depth.py --selftest >/dev/null || { echo "stack_depth.py selftest failed" >&2; exit 1; }
 out=$(python3 -I tools/stack_depth.py module.wasm 3584) || { echo "$out" >&2; exit 1; }
 echo "$out" | tail -1
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

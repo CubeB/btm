@@ -1,4 +1,5 @@
 {
+ "layout": 1,
  "tools": {
   "clang": "22.1.8",
   "wasm-tools": "1.262.0"
@@ -36,10 +37,14 @@
  "table_slots": 32,
  "majors": {
   "ai": 6,
+  "commands": 1,
+  "display": 1,
   "economy": 5,
+  "econworld": 5,
   "features": 5,
   "files": 3,
   "host": 3,
+  "interface": 1,
   "los_radar": 5,
   "map": 9,
   "mission": 2,
@@ -47,6 +52,7 @@
   "network": 2,
   "orders": 6,
   "pathfinding": 4,
+  "pathworld": 4,
   "players": 5,
   "presentation": 1,
   "quirks": 1,
@@ -55,18 +61,13 @@
   "scripts": 4,
   "services": 4,
   "sim_events": 1,
+  "sound": 1,
   "state_writer": 1,
   "targeting": 4,
   "units": 7,
   "view": 3,
   "weapons": 4,
-  "wind_meteors": 3,
-  "econworld": 5,
-  "pathworld": 4,
-  "display": 1,
-  "sound": 1,
-  "interface": 1,
-  "commands": 1
+  "wind_meteors": 3
  },
  "signatures": {
   "ai": {
@@ -679,9 +680,45 @@
     [],
     "void"
    ],
+   "LoadFeatureFileList": [
+    [],
+    "void"
+   ],
+   "FreeFeatureFileList": [
+    [],
+    "void"
+   ],
+   "NopAfterFeatureEnum": [
+    [],
+    "void"
+   ],
+   "ResolveFeatureLinks": [
+    [],
+    "void"
+   ],
+   "InitFeatureAnimPool": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "PlaceMissionFeatures": [
+    [],
+    "void"
+   ],
+   "StampFeatureMetal": [
+    [],
+    "void"
+   ],
    "GetCellFeature": [
     [
      "block"
+    ],
+    "int"
+   ],
+   "FindOrLoadFeatureType": [
+    [
+     "linear"
     ],
     "int"
    ],
@@ -738,47 +775,11 @@
     ],
     "int"
    ],
-   "LoadFeatureFileList": [
-    [],
-    "void"
-   ],
-   "FreeFeatureFileList": [
-    [],
-    "void"
-   ],
-   "NopAfterFeatureEnum": [
-    [],
-    "void"
-   ],
-   "ResolveFeatureLinks": [
-    [],
-    "void"
-   ],
-   "FindOrLoadFeatureType": [
-    [
-     "linear"
-    ],
-    "int"
-   ],
    "LoadFeatureType": [
     [
      "linear"
     ],
     "int"
-   ],
-   "InitFeatureAnimPool": [
-    [
-     "linear"
-    ],
-    "void"
-   ],
-   "PlaceMissionFeatures": [
-    [],
-    "void"
-   ],
-   "StampFeatureMetal": [
-    [],
-    "void"
    ]
   },
   "files": {
@@ -944,6 +945,13 @@
    ]
   },
   "los_radar": {
+   "Apply": [
+    [
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
    "GetMapCell": [
     [
      "int",
@@ -951,52 +959,11 @@
     ],
     "block"
    ],
-   "SoundHeardMask": [
-    [
-     "linear"
-    ],
-    "int"
-   ],
-   "IsPointVisible": [
-    [
-     "block",
-     "linear"
-    ],
-    "int"
-   ],
-   "GetSeenUnitsInRadius": [
-    [
-     "int",
-     "linear",
-     "int",
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
    "GetMapCellAtPosition": [
     [
      "linear"
     ],
     "block"
-   ],
-   "GetVisibleEnemiesInRadius": [
-    [
-     "int",
-     "linear",
-     "int",
-     "int",
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
-   "Apply": [
-    [
-     "linear",
-     "int"
-    ],
-    "int"
    ],
    "GetOriginCellAtPosition": [
     [
@@ -1016,6 +983,12 @@
     [
      "block",
      "block"
+    ],
+    "int"
+   ],
+   "SoundHeardMask": [
+    [
+     "linear"
     ],
     "int"
    ],
@@ -1041,8 +1014,44 @@
     [],
     "void"
    ],
+   "LoadTntMap": [
+    [],
+    "void"
+   ],
+   "InitRadar": [
+    [],
+    "void"
+   ],
+   "GetVisibleEnemiesInRadius": [
+    [
+     "int",
+     "linear",
+     "int",
+     "int",
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
    "HasReadyUnitInRange": [
     [
+     "int",
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "IsPointVisible": [
+    [
+     "block",
+     "linear"
+    ],
+    "int"
+   ],
+   "GetSeenUnitsInRadius": [
+    [
+     "int",
+     "linear",
      "int",
      "linear",
      "int"
@@ -1084,24 +1093,27 @@
    "Shutdown": [
     [],
     "block"
-   ],
-   "LoadTntMap": [
-    [],
-    "void"
-   ],
-   "InitRadar": [
-    [],
-    "void"
    ]
   },
   "map": {
-   "GetCellMeanHeight": [
+   "Apply": [
     [
-     "linear"
+     "linear",
+     "int"
     ],
     "int"
    ],
-   "GetGroundHeight": [
+   "UnitsInRange": [
+    [
+     "linear",
+     "int",
+     "int",
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "GetCellMeanHeight": [
     [
      "linear"
     ],
@@ -1125,15 +1137,12 @@
     ],
     "int"
    ],
-   "UnitsInRange": [
+   "BuildAllPassMaps": [
     [
-     "linear",
-     "int",
-     "int",
      "linear",
      "int"
     ],
-    "int"
+    "void"
    ],
    "SnapWorldPosToFootprint": [
     [
@@ -1156,20 +1165,6 @@
     ],
     "int"
    ],
-   "Apply": [
-    [
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
-   "BuildAllPassMaps": [
-    [
-     "linear",
-     "int"
-    ],
-    "void"
-   ],
    "PickRandomReclaimableResourcesInRadius": [
     [
      "linear",
@@ -1177,6 +1172,12 @@
      "linear",
      "linear",
      "linear",
+     "linear"
+    ],
+    "int"
+   ],
+   "GetGroundHeight": [
+    [
      "linear"
     ],
     "int"
@@ -1227,12 +1228,6 @@
     ],
     "linear"
    ],
-   "GetMissionParams": [
-    [
-     "linear"
-    ],
-    "void"
-   ],
    "GetMissionIndex": [
     [],
     "int"
@@ -1255,6 +1250,12 @@
    "HasMissionName": [
     [],
     "int"
+   ],
+   "GetMissionParams": [
+    [
+     "linear"
+    ],
+    "void"
    ],
    "CountMissionUnits": [
     [],
@@ -1280,6 +1281,33 @@
    ]
   },
   "movement": {
+   "Apply": [
+    [
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "UpdateMotion": [
+    [
+     "block"
+    ],
+    "void"
+   ],
+   "ApplyPathEvent": [
+    [
+     "linear",
+     "int",
+     "linear"
+    ],
+    "void"
+   ],
+   "HasNetState": [
+    [
+     "block"
+    ],
+    "int"
+   ],
    "NewPathOrderAt": [
     [
      "int",
@@ -1352,33 +1380,6 @@
     "int"
    ],
    "UnitTarget": [
-    [
-     "block"
-    ],
-    "int"
-   ],
-   "Apply": [
-    [
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
-   "UpdateMotion": [
-    [
-     "block"
-    ],
-    "void"
-   ],
-   "ApplyPathEvent": [
-    [
-     "linear",
-     "int",
-     "linear"
-    ],
-    "void"
-   ],
-   "HasNetState": [
     [
      "block"
     ],
@@ -1560,15 +1561,6 @@
    ]
   },
   "orders": {
-   "GetOrderType": [
-    [
-     "int",
-     "block",
-     "block",
-     "linear"
-    ],
-    "int"
-   ],
    "Apply": [
     [
      "linear",
@@ -1594,11 +1586,24 @@
     ],
     "int"
    ],
+   "GetOrderType": [
+    [
+     "int",
+     "block",
+     "block",
+     "linear"
+    ],
+    "int"
+   ],
    "MissionTypeFromName": [
     [
      "linear"
     ],
     "int"
+   ],
+   "RegisterAllOrderTypes": [
+    [],
+    "void"
    ],
    "ExpandGroupCommand": [
     [
@@ -1606,24 +1611,9 @@
      "int"
     ],
     "int"
-   ],
-   "RegisterAllOrderTypes": [
-    [],
-    "void"
    ]
   },
   "pathfinding": {
-   "CellsChanged": [
-    [
-     "int",
-     "int",
-     "int",
-     "int",
-     "int",
-     "int"
-    ],
-    "void"
-   ],
    "RegionSize": [
     [
      "linear"
@@ -1650,6 +1640,17 @@
    ],
    "Cancel": [
     [
+     "int"
+    ],
+    "void"
+   ],
+   "CellsChanged": [
+    [
+     "int",
+     "int",
+     "int",
+     "int",
+     "int",
      "int"
     ],
     "void"
@@ -1796,6 +1797,10 @@
     [],
     "void"
    ],
+   "InitPlayers": [
+    [],
+    "void"
+   ],
    "DeactivateConditions": [
     [
      "block"
@@ -1848,10 +1853,6 @@
    "Shutdown": [
     [],
     "block"
-   ],
-   "InitPlayers": [
-    [],
-    "void"
    ]
   },
   "presentation": {
@@ -1873,9 +1874,24 @@
    ]
   },
   "scripts": {
-   "ObjectStateSize": [
+   "Apply": [
     [
-     "linear"
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "StartScriptWithArgsByIndex": [
+    [
+     "linear",
+     "int",
+     "linear",
+     "int",
+     "int",
+     "int",
+     "int",
+     "int",
+     "int"
     ],
     "int"
    ],
@@ -1886,6 +1902,13 @@
      "linear",
      "linear",
      "linear",
+     "linear"
+    ],
+    "int"
+   ],
+   "FindScript": [
+    [
+     "block",
      "linear"
     ],
     "int"
@@ -1906,6 +1929,21 @@
     ],
     "void"
    ],
+   "GetPieceAngles": [
+    [
+     "block",
+     "int",
+     "linear"
+    ],
+    "void"
+   ],
+   "GetNanoPiecePosition": [
+    [
+     "linear",
+     "linear"
+    ],
+    "void"
+   ],
    "GetAimFromPosition": [
     [
      "linear",
@@ -1921,16 +1959,8 @@
     ],
     "void"
    ],
-   "FindScript": [
+   "PoseUnitModel": [
     [
-     "block",
-     "linear"
-    ],
-    "int"
-   ],
-   "GetNanoPiecePosition": [
-    [
-     "linear",
      "linear"
     ],
     "void"
@@ -1946,6 +1976,18 @@
      "block"
     ],
     "void"
+   ],
+   "UpdateObjectState": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "ObjectStateSize": [
+    [
+     "linear"
+    ],
+    "int"
    ],
    "NewUnitScript": [
     [
@@ -1975,57 +2017,16 @@
     ],
     "void"
    ],
-   "DeleteScript": [
-    [
-     "linear"
-    ],
-    "void"
-   ],
-   "Apply": [
-    [
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
-   "StartScriptWithArgsByIndex": [
-    [
-     "linear",
-     "int",
-     "linear",
-     "int",
-     "int",
-     "int",
-     "int",
-     "int",
-     "int"
-    ],
-    "int"
-   ],
-   "GetPieceAngles": [
-    [
-     "block",
-     "int",
-     "linear"
-    ],
-    "void"
-   ],
-   "PoseUnitModel": [
-    [
-     "linear"
-    ],
-    "void"
-   ],
-   "UpdateObjectState": [
-    [
-     "linear"
-    ],
-    "void"
-   ],
    "RunScripts": [
     [
      "block",
      "int"
+    ],
+    "void"
+   ],
+   "DeleteScript": [
+    [
+     "linear"
     ],
     "void"
    ],
@@ -2305,17 +2306,16 @@
    ]
   },
   "targeting": {
+   "Apply": [
+    [
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
    "GetWeaponTargetUnit": [
     [
      "block",
-     "int"
-    ],
-    "block"
-   ],
-   "FindWeaponTarget": [
-    [
-     "block",
-     "int",
      "int"
     ],
     "block"
@@ -2328,12 +2328,13 @@
     ],
     "int"
    ],
-   "Apply": [
+   "FindWeaponTarget": [
     [
-     "linear",
+     "block",
+     "int",
      "int"
     ],
-    "int"
+    "block"
    ],
    "FindBestTargetIfFireAtWill": [
     [
@@ -2356,6 +2357,40 @@
    ]
   },
   "units": {
+   "Apply": [
+    [
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "UpdateAllUnits": [
+    [],
+    "void"
+   ],
+   "AllocateUnitMemory": [
+    [],
+    "void"
+   ],
+   "LoadUnitTypes": [
+    [],
+    "void"
+   ],
+   "LoadDownloadMenus": [
+    [],
+    "void"
+   ],
+   "InitUnitCategories": [
+    [],
+    "void"
+   ],
+   "KillUnit": [
+    [
+     "block",
+     "int"
+    ],
+    "void"
+   ],
    "CreateUnit": [
     [
      "int",
@@ -2364,6 +2399,12 @@
      "int",
      "int",
      "int"
+    ],
+    "block"
+   ],
+   "FindUnitType": [
+    [
+     "linear"
     ],
     "block"
    ],
@@ -2410,6 +2451,31 @@
     ],
     "int"
    ],
+   "UnitRefUnlink": [
+    [
+     "block"
+    ],
+    "void"
+   ],
+   "UpdateUnitHead": [
+    [
+     "block"
+    ],
+    "void"
+   ],
+   "UpdateUnitBody": [
+    [
+     "block"
+    ],
+    "int"
+   ],
+   "UpdateUnitTail": [
+    [
+     "block",
+     "int"
+    ],
+    "void"
+   ],
    "GetFactoriesInRadius": [
     [
      "int",
@@ -2419,6 +2485,24 @@
      "int"
     ],
     "int"
+   ],
+   "CreateFactoryIndex": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "FreeFactoryIndex": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "RefreshFactoryIndex": [
+    [
+     "int"
+    ],
+    "void"
    ],
    "UnitRefInit": [
     [
@@ -2448,89 +2532,6 @@
     ],
     "void"
    ],
-   "Apply": [
-    [
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
-   "UpdateAllUnits": [
-    [],
-    "void"
-   ],
-   "KillUnit": [
-    [
-     "block",
-     "int"
-    ],
-    "void"
-   ],
-   "FindUnitType": [
-    [
-     "linear"
-    ],
-    "block"
-   ],
-   "UnitRefUnlink": [
-    [
-     "block"
-    ],
-    "void"
-   ],
-   "UpdateUnitHead": [
-    [
-     "block"
-    ],
-    "void"
-   ],
-   "UpdateUnitBody": [
-    [
-     "block"
-    ],
-    "int"
-   ],
-   "UpdateUnitTail": [
-    [
-     "block",
-     "int"
-    ],
-    "void"
-   ],
-   "CreateFactoryIndex": [
-    [
-     "int"
-    ],
-    "void"
-   ],
-   "FreeFactoryIndex": [
-    [
-     "int"
-    ],
-    "void"
-   ],
-   "RefreshFactoryIndex": [
-    [
-     "int"
-    ],
-    "void"
-   ],
-   "AllocateUnitMemory": [
-    [],
-    "void"
-   ],
-   "LoadUnitTypes": [
-    [],
-    "void"
-   ],
-   "LoadDownloadMenus": [
-    [],
-    "void"
-   ],
-   "InitUnitCategories": [
-    [],
-    "void"
-   ],
    "GetMovementLimits": [
     [
      "linear",
@@ -2540,28 +2541,6 @@
    ]
   },
   "weapons": {
-   "FindWeaponByName": [
-    [
-     "linear"
-    ],
-    "block"
-   ],
-   "FindTargetableProjectile": [
-    [
-     "block",
-     "int"
-    ],
-    "block"
-   ],
-   "WeaponCanReachPos": [
-    [
-     "block",
-     "linear",
-     "linear",
-     "int"
-    ],
-    "int"
-   ],
    "Apply": [
     [
      "linear",
@@ -2583,6 +2562,12 @@
     ],
     "void"
    ],
+   "FindWeaponByName": [
+    [
+     "linear"
+    ],
+    "block"
+   ],
    "GetWeaponRange": [
     [
      "block",
@@ -2594,6 +2579,22 @@
     [
      "block",
      "block",
+     "int"
+    ],
+    "int"
+   ],
+   "FindTargetableProjectile": [
+    [
+     "block",
+     "int"
+    ],
+    "block"
+   ],
+   "WeaponCanReachPos": [
+    [
+     "block",
+     "linear",
+     "linear",
      "int"
     ],
     "int"
@@ -2667,10 +2668,9 @@
     "weapons": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 920,
-   "size_budget": 13100,
-   "data_base": 196608,
-   "table_base": 48,
+   "size_budget": 27000,
    "exports": [
     "UpdateWind",
     "UpdateMeteors",
@@ -2855,7 +2855,9 @@
    },
    "publishes": {
     "80": 36
-   }
+   },
+   "data_base": 196608,
+   "table_base": 48
   },
   {
    "name": "economy",
@@ -2866,11 +2868,9 @@
     "network": 2,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 136740,
-   "size_budget": 11100,
-   "data_base": 229376,
-   "table_base": 80,
-   "blocked": true,
+   "size_budget": 23000,
    "exports": [
     "RegionSize",
     "Init",
@@ -2891,9 +2891,6 @@
     "g_blockBase",
     "g_region"
    ],
-   "engine": {
-    "WriteState": "a dump query, called from the harness only"
-   },
    "slots": {
     "RegionSize": [
      [
@@ -3080,6 +3077,12 @@
     "16": 16,
     "17": 16,
     "18": 28
+   },
+   "data_base": 229376,
+   "table_base": 80,
+   "blocked": true,
+   "engine": {
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {
@@ -3096,11 +3099,9 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 7797520,
-   "size_budget": 15800,
-   "data_base": 262144,
-   "table_base": 112,
-   "blocked": true,
+   "size_budget": 71000,
    "exports": [
     "UpdateFeatures",
     "LoadFeatureFileList",
@@ -3129,11 +3130,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "FreeFeaturePool": "engine free: releases the pool of feature animations at the end of a match, which the engine keeps",
-    "SaveFeatures": "a query of a saved game, outside the tick",
-    "LoadFeatures": "saved game: reads the features of a saved game, outside the tick and the match load"
-   },
    "slots": {
     "UpdateFeatures": [
      [],
@@ -3458,6 +3454,14 @@
     "49": 12,
     "50": 20,
     "51": 20
+   },
+   "data_base": 262144,
+   "table_base": 112,
+   "blocked": true,
+   "engine": {
+    "FreeFeaturePool": "engine free: releases the pool of feature animations at the end of a match, which the engine keeps",
+    "SaveFeatures": "a query of a saved game, outside the tick",
+    "LoadFeatures": "saved game: reads the features of a saved game, outside the tick and the match load"
    }
   },
   {
@@ -3474,10 +3478,9 @@
     "map": 9,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 45100000,
-   "size_budget": 59800,
-   "data_base": 294912,
-   "table_base": 144,
+   "size_budget": 120000,
    "exports": [
     "Apply",
     "CreatePlayerAI",
@@ -3496,14 +3499,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "DumpPlayerAI": "a dump query: writes its report to a file, which no import gives a module",
-    "ResetAIPlayers": "reload: resets the computer players' unit tables as AI_RELOAD_PROFILES does (docs/module-abi.md 18.6), outside the load",
-    "ParseDownloadableAiWeightScripts": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
-    "ReparseAiWeightScriptsIfLimitNotSticky": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
-    "WriteState": "a dump query, called from the harness only",
-    "LoadProfiles": "reload: runs after AI_RELOAD_PROFILES (docs/module-abi.md 18.6); players.InitPlayers (step 25) calls it too, as its own import"
-   },
    "slots": {
     "Apply": [
      [
@@ -3739,6 +3734,16 @@
     "243": 12,
     "245": 16,
     "246": 16
+   },
+   "data_base": 294912,
+   "table_base": 144,
+   "engine": {
+    "DumpPlayerAI": "a dump query: writes its report to a file, which no import gives a module",
+    "ResetAIPlayers": "reload: resets the computer players' unit tables as AI_RELOAD_PROFILES does (docs/module-abi.md 18.6), outside the load",
+    "ParseDownloadableAiWeightScripts": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
+    "ReparseAiWeightScriptsIfLimitNotSticky": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
+    "WriteState": "a dump query, called from the harness only",
+    "LoadProfiles": "reload: runs after AI_RELOAD_PROFILES (docs/module-abi.md 18.6); players.InitPlayers (step 25) calls it too, as its own import"
    }
   },
   {
@@ -3748,11 +3753,9 @@
     "pathfinding": 4,
     "pathworld": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
-   "size_budget": 18700,
-   "data_base": 327680,
-   "table_base": 176,
-   "blocked": true,
+   "size_budget": 38000,
    "exports": [
     "RegionSize",
     "Init",
@@ -3770,11 +3773,6 @@
     "g_blockBase",
     "g_region"
    ],
-   "engine": {
-    "WriteState": "a dump query, called from the harness only",
-    "SetSearchScale": "optional, null for an implementation without it; called by a console command",
-    "DebugCell": "optional, null for an implementation without it; called by the debug overlay"
-   },
    "slots": {
     "RegionSize": [
      [
@@ -3948,6 +3946,14 @@
       "void"
      ]
     }
+   },
+   "data_base": 327680,
+   "table_base": 176,
+   "blocked": true,
+   "engine": {
+    "WriteState": "a dump query, called from the harness only",
+    "SetSearchScale": "optional, null for an implementation without it; called by a console command",
+    "DebugCell": "optional, null for an implementation without it; called by the debug overlay"
    }
   },
   {
@@ -3966,11 +3972,9 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 3976070,
-   "size_budget": 87800,
-   "data_base": 360448,
-   "table_base": 208,
-   "blocked": true,
+   "size_budget": 182000,
    "exports": [
     "Apply",
     "UpdateProjectiles",
@@ -3991,14 +3995,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "FreeWeaponArray": "engine free: frees the table of projectiles at the end of a match, which the engine keeps",
-    "FreeWeaponTypes": "engine free: frees the weapon definitions at the end of a match, which the engine keeps",
-    "FreeExplosions": "engine free: frees the explosion tables at the end of a match, which the engine keeps",
-    "LoadState": "saved game: sets a weapon slot to the state a saved game keeps, outside the tick and the match load",
-    "WriteState": "a dump query, called from the harness only",
-    "SaveState": "a query of a saved game, outside the tick"
-   },
    "slots": {
     "Apply": [
      [
@@ -4313,6 +4309,15 @@
       ],
       "linear"
      ],
+     "BuildDataPath": [
+      [
+       "linear",
+       "linear",
+       "linear",
+       "linear"
+      ],
+      "linear"
+     ],
      "RecordSimEvent": [
       [
        "int",
@@ -4367,6 +4372,17 @@
     "281": 12,
     "282": 8,
     "283": 8
+   },
+   "data_base": 360448,
+   "table_base": 208,
+   "blocked": true,
+   "engine": {
+    "FreeWeaponArray": "engine free: frees the table of projectiles at the end of a match, which the engine keeps",
+    "FreeWeaponTypes": "engine free: frees the weapon definitions at the end of a match, which the engine keeps",
+    "FreeExplosions": "engine free: frees the explosion tables at the end of a match, which the engine keeps",
+    "LoadState": "saved game: sets a weapon slot to the state a saved game keeps, outside the tick and the match load",
+    "WriteState": "a dump query, called from the harness only",
+    "SaveState": "a query of a saved game, outside the tick"
    }
   },
   {
@@ -4380,11 +4396,9 @@
     "scripts": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 11420,
-   "size_budget": 6200,
-   "data_base": 393216,
-   "table_base": 240,
-   "blocked": true,
+   "size_budget": 13000,
    "exports": [
     "Apply",
     "GetWeaponTargetUnit",
@@ -4517,7 +4531,10 @@
    },
    "publishes": {
     "112": 12
-   }
+   },
+   "data_base": 393216,
+   "table_base": 240,
+   "blocked": true
   },
   {
    "name": "los_radar",
@@ -4531,11 +4548,9 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 10123370,
-   "size_budget": 23800,
-   "data_base": 425984,
-   "table_base": 272,
-   "blocked": true,
+   "size_budget": 60000,
    "exports": [
     "Apply",
     "GetMapCell",
@@ -4568,14 +4583,6 @@
     "g_blockBase",
     "g_region"
    ],
-   "engine": {
-    "FreeRadar": "engine free: releases the radar picture surfaces at the end of a match, which the engine keeps",
-    "FreeMapResources": "engine free: releases the map's line of sight, sorting and icon data at the end of a match, which the engine keeps",
-    "SightCache": "a query of a saved game, outside the tick",
-    "WriteState": "a dump query, called from the harness only",
-    "LoadMappingData": "saved game: reads the visibility layer of a saved game from a bank",
-    "SaveMappingData": "saved game: writes the visibility layer of a saved game to a bank"
-   },
    "slots": {
     "Apply": [
      [
@@ -4876,6 +4883,17 @@
    "publishes": {
     "32": 48,
     "68": 12
+   },
+   "data_base": 425984,
+   "table_base": 272,
+   "blocked": true,
+   "engine": {
+    "FreeRadar": "engine free: releases the radar picture surfaces at the end of a match, which the engine keeps",
+    "FreeMapResources": "engine free: releases the map's line of sight, sorting and icon data at the end of a match, which the engine keeps",
+    "SightCache": "a query of a saved game, outside the tick",
+    "WriteState": "a dump query, called from the harness only",
+    "LoadMappingData": "saved game: reads the visibility layer of a saved game from a bank",
+    "SaveMappingData": "saved game: writes the visibility layer of a saved game to a bank"
    }
   },
   {
@@ -4896,11 +4914,9 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 638590,
-   "size_budget": 98100,
-   "data_base": 458752,
-   "table_base": 304,
-   "blocked": true,
+   "size_budget": 197000,
    "exports": [
     "Apply",
     "RunOrders",
@@ -4917,12 +4933,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "ClearOrderTypeTable": "engine free: empties the order type table when the game shuts down, which the engine keeps",
-    "LoadOrders": "save class: reads the banks of a saved game",
-    "SaveOrders": "save class: writes the banks of a saved game",
-    "WriteState": "a dump query, called from the harness only"
-   },
    "slots": {
     "Apply": [
      [
@@ -5457,6 +5467,15 @@
     "329": 16,
     "330": 16,
     "331": 16
+   },
+   "data_base": 458752,
+   "table_base": 304,
+   "blocked": true,
+   "engine": {
+    "ClearOrderTypeTable": "engine free: empties the order type table when the game shuts down, which the engine keeps",
+    "LoadOrders": "save class: reads the banks of a saved game",
+    "SaveOrders": "save class: writes the banks of a saved game",
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {
@@ -5477,11 +5496,9 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
-   "size_budget": 48000,
-   "data_base": 491520,
-   "table_base": 336,
-   "blocked": true,
+   "size_budget": 100000,
    "exports": [
     "Apply",
     "UpdateAllUnits",
@@ -5518,24 +5535,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "UnitTypeSetAddTypeOrCategory": "engine load: a name lookup that ai.LoadProfiles and the console call, and no step of docs/schedule.md is its own",
-    "FreeUnitMemory": "engine free: frees the unit table at the end of a match, which the engine keeps",
-    "FreeUnitInfo": "engine free: frees the unit type information at the end of a match, which the engine keeps",
-    "RefreshUnitInfo": "reload: reads the unit type information again from the unit files, between menu frames",
-    "FreeUnitTypes": "engine free: frees every unit type at the end of a match, which the engine keeps",
-    "FreeDownloadMenus": "engine free: frees the build menus at the end of a match, which the engine keeps",
-    "FreeMovementClasses": "engine free: frees the movement classes at the end of a match, which the engine keeps",
-    "FreeUnitCategories": "engine free: frees the table of unit categories at the end of a match, which the engine keeps",
-    "KillAllUnits": "engine free: kills every unit (the UNITS_KILL_ALL event), which the engine keeps",
-    "KillUnitsOfType": "reload: kills the units of a type inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
-    "ReloadUnitType": "reload: loads a unit type again from its file inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
-    "LoadUnits": "saved game: reads the units of a saved game from a bank",
-    "SaveUnits": "a query of a saved game, outside the tick",
-    "LoadUnit": "saved game: reads one unit of a saved game from a bank",
-    "FindMissionUnit": "only units itself calls it, through the seam, while it places the units of a mission at the mission's load, which no recording holds",
-    "WriteState": "a dump query, called from the harness only"
-   },
    "slots": {
     "Apply": [
      [
@@ -6101,6 +6100,27 @@
     "323": 12,
     "324": 12,
     "416": 76
+   },
+   "data_base": 491520,
+   "table_base": 336,
+   "blocked": true,
+   "engine": {
+    "UnitTypeSetAddTypeOrCategory": "engine load: a name lookup that ai.LoadProfiles and the console call, and no step of docs/schedule.md is its own",
+    "FreeUnitMemory": "engine free: frees the unit table at the end of a match, which the engine keeps",
+    "FreeUnitInfo": "engine free: frees the unit type information at the end of a match, which the engine keeps",
+    "RefreshUnitInfo": "reload: reads the unit type information again from the unit files, between menu frames",
+    "FreeUnitTypes": "engine free: frees every unit type at the end of a match, which the engine keeps",
+    "FreeDownloadMenus": "engine free: frees the build menus at the end of a match, which the engine keeps",
+    "FreeMovementClasses": "engine free: frees the movement classes at the end of a match, which the engine keeps",
+    "FreeUnitCategories": "engine free: frees the table of unit categories at the end of a match, which the engine keeps",
+    "KillAllUnits": "engine free: kills every unit (the UNITS_KILL_ALL event), which the engine keeps",
+    "KillUnitsOfType": "reload: kills the units of a type inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
+    "ReloadUnitType": "reload: loads a unit type again from its file inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
+    "LoadUnits": "saved game: reads the units of a saved game from a bank",
+    "SaveUnits": "a query of a saved game, outside the tick",
+    "LoadUnit": "saved game: reads one unit of a saved game from a bank",
+    "FindMissionUnit": "only units itself calls it, through the seam, while it places the units of a mission at the mission's load, which no recording holds",
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {
@@ -6120,11 +6140,9 @@
     "economy": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
-   "size_budget": 19600,
-   "data_base": 524288,
-   "table_base": 368,
-   "blocked": true,
+   "size_budget": 40000,
    "exports": [
     "Apply",
     "UpdatePlayers",
@@ -6146,24 +6164,6 @@
     "g_blockBase",
     "g_region"
    ],
-   "engine": {
-    "LoadDefaultAIScript": "engine load: no step of docs/schedule.md calls it: it runs ai.LoadProfiles, which step 25 reaches through players.InitPlayers",
-    "FreePlayers": "engine free: frees the player slots at the end of a match, which the engine keeps",
-    "InitPlayerResources": "engine load: the engine's match setup gives each player the starting metal and energy of its game type (the mission's under game type 1, once; the options' under game type 2, twice; the host slot's under game type 3, once) after the steps of docs/schedule.md",
-    "LoadPlayerControllers": "saved game: reads which player is a human and which a computer from a saved game",
-    "LoadPlayers": "saved game: reads the players of a saved game from a bank",
-    "SavePlayers": "saved game: writes the players of a saved game to a bank",
-    "RebuildAIFeatureCells": "engine load: the engine's match setup rebuilds the computer players' feature cells after the steps of docs/schedule.md",
-    "SetupPlayerSlot": "engine load: the menus and the main loop fill the player slots before the steps of docs/schedule.md",
-    "UpdateBlink": "presentation: steps the blink of the player markers, called by the in-game dialogs",
-    "LoadConditions": "saved game: reads the conditions state of a saved game from a bank",
-    "SaveConditions": "saved game: writes the conditions state of a saved game to a bank",
-    "RegisterConditions": "engine load: the mission loader reads the conditions of a mission file, before the steps of docs/schedule.md",
-    "FreeConditions": "engine free: frees the condition objects, which the engine keeps",
-    "DeleteConditions": "engine free: frees the condition objects and the conditions object, which the engine keeps",
-    "NewConditions": "engine load: the mission loader builds the conditions object, before the steps of docs/schedule.md",
-    "WriteState": "a dump query, called from the harness only"
-   },
    "slots": {
     "Apply": [
      [
@@ -6509,6 +6509,27 @@
     "208": 12,
     "209": 12,
     "210": 48
+   },
+   "data_base": 524288,
+   "table_base": 368,
+   "blocked": true,
+   "engine": {
+    "LoadDefaultAIScript": "engine load: no step of docs/schedule.md calls it: it runs ai.LoadProfiles, which step 25 reaches through players.InitPlayers",
+    "FreePlayers": "engine free: frees the player slots at the end of a match, which the engine keeps",
+    "InitPlayerResources": "engine load: the engine's match setup gives each player the starting metal and energy of its game type (the mission's under game type 1, once; the options' under game type 2, twice; the host slot's under game type 3, once) after the steps of docs/schedule.md",
+    "LoadPlayerControllers": "saved game: reads which player is a human and which a computer from a saved game",
+    "LoadPlayers": "saved game: reads the players of a saved game from a bank",
+    "SavePlayers": "saved game: writes the players of a saved game to a bank",
+    "RebuildAIFeatureCells": "engine load: the engine's match setup rebuilds the computer players' feature cells after the steps of docs/schedule.md",
+    "SetupPlayerSlot": "engine load: the menus and the main loop fill the player slots before the steps of docs/schedule.md",
+    "UpdateBlink": "presentation: steps the blink of the player markers, called by the in-game dialogs",
+    "LoadConditions": "saved game: reads the conditions state of a saved game from a bank",
+    "SaveConditions": "saved game: writes the conditions state of a saved game to a bank",
+    "RegisterConditions": "engine load: the mission loader reads the conditions of a mission file, before the steps of docs/schedule.md",
+    "FreeConditions": "engine free: frees the condition objects, which the engine keeps",
+    "DeleteConditions": "engine free: frees the condition objects and the conditions object, which the engine keeps",
+    "NewConditions": "engine load: the mission loader builds the conditions object, before the steps of docs/schedule.md",
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {
@@ -6520,11 +6541,9 @@
     "features": 5,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2147483647,
-   "size_budget": 21700,
-   "data_base": 557056,
-   "table_base": 400,
-   "blocked": true,
+   "size_budget": 44000,
    "exports": [
     "Apply",
     "UnitsInRange",
@@ -6548,17 +6567,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "FreePassMaps": "engine free: frees the pass maps when the map is unloaded",
-    "LoadMetalPlotmap": "save class: reads the metal plot map of a saved game into a width x height buffer of the engine",
-    "LoadPlayerFeaturesPlotmap": "save class: reads a player's feature plot map of a saved game into a buffer of the engine",
-    "SaveMetalPlotmap": "save class: writes the metal plot map of a saved game from a width x height buffer of the engine",
-    "SavePlayerFeaturesPlotmap": "save class: writes a player's feature plot map of a saved game from a buffer of the engine",
-    "AllocateBuckets": "engine load: allocates the spatial buckets when the map is loaded",
-    "FreeBuckets": "engine free: frees the spatial buckets when the map is unloaded",
-    "WriteState": "a dump query, called from the harness only",
-    "PathLockStamp": "a query of a saved game, outside the tick"
-   },
    "slots": {
     "Apply": [
      [
@@ -6732,6 +6740,20 @@
    "publishes": {
     "132": 20,
     "176": 32
+   },
+   "data_base": 557056,
+   "table_base": 400,
+   "blocked": true,
+   "engine": {
+    "FreePassMaps": "engine free: frees the pass maps when the map is unloaded",
+    "LoadMetalPlotmap": "save class: reads the metal plot map of a saved game into a width x height buffer of the engine",
+    "LoadPlayerFeaturesPlotmap": "save class: reads a player's feature plot map of a saved game into a buffer of the engine",
+    "SaveMetalPlotmap": "save class: writes the metal plot map of a saved game from a width x height buffer of the engine",
+    "SavePlayerFeaturesPlotmap": "save class: writes a player's feature plot map of a saved game from a buffer of the engine",
+    "AllocateBuckets": "engine load: allocates the spatial buckets when the map is loaded",
+    "FreeBuckets": "engine free: frees the spatial buckets when the map is unloaded",
+    "WriteState": "a dump query, called from the harness only",
+    "PathLockStamp": "a query of a saved game, outside the tick"
    }
   },
   {
@@ -6744,11 +6766,9 @@
     "files": 3,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 2611040,
-   "size_budget": 38800,
-   "data_base": 589824,
-   "table_base": 432,
-   "blocked": true,
+   "size_budget": 78000,
    "exports": [
     "Apply",
     "StartScriptWithArgsByIndex",
@@ -6779,11 +6799,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "SaveScriptState": "save class: a saved game",
-    "LoadScriptState": "save class: a saved game",
-    "WriteState": "a query for the trace dump, outside the tick"
-   },
    "slots": {
     "Apply": [
      [
@@ -7056,6 +7071,14 @@
     "264": 16,
     "357": 20,
     "386": 16
+   },
+   "data_base": 589824,
+   "table_base": 432,
+   "blocked": true,
+   "engine": {
+    "SaveScriptState": "save class: a saved game",
+    "LoadScriptState": "save class: a saved game",
+    "WriteState": "a query for the trace dump, outside the tick"
    }
   },
   {
@@ -7069,11 +7092,9 @@
     "pathfinding": 4,
     "services": 4
    },
+   "layout": 1,
    "fuel_budget": 258980,
-   "size_budget": 37700,
-   "data_base": 622592,
-   "table_base": 464,
-   "blocked": true,
+   "size_budget": 76000,
    "exports": [
     "Apply",
     "UpdateMotion",
@@ -7096,14 +7117,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "GetMotionState": "a query of a saved game, outside the tick",
-    "ReadNetState": "network class: reads a bit stream of a network game",
-    "WriteNetState": "network class: writes a bit stream of a network game",
-    "LoadTarget": "save class: reads the banks of a saved game",
-    "SaveTarget": "save class: writes the banks of a saved game",
-    "WriteState": "a dump query, called from the harness only"
-   },
    "slots": {
     "Apply": [
      [
@@ -7321,6 +7334,17 @@
     "345": 16,
     "346": 8,
     "347": 12
+   },
+   "data_base": 622592,
+   "table_base": 464,
+   "blocked": true,
+   "engine": {
+    "GetMotionState": "a query of a saved game, outside the tick",
+    "ReadNetState": "network class: reads a bit stream of a network game",
+    "WriteNetState": "network class: writes a bit stream of a network game",
+    "LoadTarget": "save class: reads the banks of a saved game",
+    "SaveTarget": "save class: writes the banks of a saved game",
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {
@@ -7329,11 +7353,9 @@
    "majors": {
     "mission": 2
    },
+   "layout": 1,
    "fuel_budget": 55620,
-   "size_budget": 3200,
-   "data_base": 655360,
-   "table_base": 496,
-   "blocked": true,
+   "size_budget": 7000,
    "exports": [
     "GetGameType",
     "GetNameSlot",
@@ -7354,30 +7376,6 @@
     "g_extTdf",
     "g_blockBase"
    ],
-   "engine": {
-    "SetMissionType": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "FreeOtaEnumCacheAndMission": "engine free: frees the cache of map names and the mission, which the engine keeps",
-    "AdvanceMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "GetCampaignName": "a query no match makes: it serves the menus and the map list",
-    "LoadCampaign": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "LoadMissionByName": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "MissionExists": "a campaign query no match makes: it reads the campaign file",
-    "RefreshMapList": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "SelectMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "ComputeMapChecksum": "a query no match makes: it serves the menus and the map list",
-    "GetTerrainLength": "a query no match makes: it serves the menus and the map list",
-    "CountMissions": "a query no match makes: it serves the menus and the map list",
-    "GetCampaignMissionName": "a query no match makes: it serves the menus and the map list",
-    "GetBriefing": "a query no match makes: it serves the menus and the map list",
-    "GetDescription": "a query no match makes: it serves the menus and the map list",
-    "GetPlanet": "a query no match makes: it serves the menus and the map list",
-    "GetTerrainSizeTier": "a query no match makes: it serves the menus and the map list",
-    "GetTranslatedName": "a query no match makes: it serves the menus and the map list",
-    "SelectSchema": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "SetMissionUnitPosition": "engine load: the engine places the start units after the steps of docs/schedule.md",
-    "GetMemory": "a query no match makes: it serves the menus and the map list",
-    "GetNumPlayers": "a query no match makes: it serves the menus and the map list"
-   },
    "slots": {
     "GetGameType": [
      [],
@@ -7441,7 +7439,34 @@
      "int"
     ]
    },
-   "imports": {}
+   "imports": {},
+   "data_base": 655360,
+   "table_base": 496,
+   "blocked": true,
+   "engine": {
+    "SetMissionType": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "FreeOtaEnumCacheAndMission": "engine free: frees the cache of map names and the mission, which the engine keeps",
+    "AdvanceMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "GetCampaignName": "a query no match makes: it serves the menus and the map list",
+    "LoadCampaign": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "LoadMissionByName": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "MissionExists": "a campaign query no match makes: it reads the campaign file",
+    "RefreshMapList": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "SelectMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "ComputeMapChecksum": "a query no match makes: it serves the menus and the map list",
+    "GetTerrainLength": "a query no match makes: it serves the menus and the map list",
+    "CountMissions": "a query no match makes: it serves the menus and the map list",
+    "GetCampaignMissionName": "a query no match makes: it serves the menus and the map list",
+    "GetBriefing": "a query no match makes: it serves the menus and the map list",
+    "GetDescription": "a query no match makes: it serves the menus and the map list",
+    "GetPlanet": "a query no match makes: it serves the menus and the map list",
+    "GetTerrainSizeTier": "a query no match makes: it serves the menus and the map list",
+    "GetTranslatedName": "a query no match makes: it serves the menus and the map list",
+    "SelectSchema": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "SetMissionUnitPosition": "engine load: the engine places the start units after the steps of docs/schedule.md",
+    "GetMemory": "a query no match makes: it serves the menus and the map list",
+    "GetNumPlayers": "a query no match makes: it serves the menus and the map list"
+   }
   },
   {
    "name": "presentation",
@@ -7455,9 +7480,7 @@
     "files": 3,
     "view": 3
    },
-   "data_base": 688128,
-   "table_base": 528,
-   "blocked": true,
+   "layout": 1,
    "exports": [
     "Load",
     "Frame",
@@ -8080,7 +8103,10 @@
       "int"
      ]
     }
-   }
+   },
+   "data_base": 688128,
+   "table_base": 528,
+   "blocked": true
   }
  ]
 }

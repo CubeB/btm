@@ -5,3 +5,4 @@ cargo rustc --locked --release --target wasm32-unknown-unknown -- -C linker="$PW
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=458752 -C link-arg=--table-base=304 \
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 python3 -I /data/tools/wasm_fuel.py target/wasm32-unknown-unknown/release/orders.wasm -o module.wasm
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

@@ -5,6 +5,7 @@ mod console;
 mod events;
 mod hash;
 mod host;
+mod linkcheck;
 mod loader;
 mod nan;
 mod play;

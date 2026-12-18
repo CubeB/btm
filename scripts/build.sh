@@ -11,3 +11,4 @@ T=$(mktemp -d)
 cp target/wasm32-unknown-unknown/release/scripts.wasm "$T/raw.wasm"
 python3 "$PASS" "$T/raw.wasm" -o module.wasm
 rm -rf "$T"
+python3 -I ../tools/manifest.py embed manifest.json module.wasm

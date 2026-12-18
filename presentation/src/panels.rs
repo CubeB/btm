@@ -845,7 +845,7 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
     // 3. the owner's logo
     if owner < 10 {
         let r = sd.r[LOGO2];
-        logo(rd_color(v + V_PLAYERS + owner as usize * P_SIZE), r[0], r[1], r[2], r[3], false);
+        logo(rd_color(v + V_PLAYERS + owner as usize * P_SIZE), r[0], r[1].wrapping_add(c.yo), r[2], r[3].wrapping_add(c.yo), false);
     }
     // 4. the unit's own figures
     if owner == viewer || ui::debug_mode() {

@@ -1,0 +1,82 @@
+{
+  "name": "scripts",
+  "interface": "scripts",
+  "majors": {"scripts": 4, "map": 9, "los_radar": 5, "files": 3, "services": 4},
+  "layout": 1,
+  "fuel_budget": 2611040,
+  "size_budget": 78000,
+  "exports": [
+    "Apply",
+    "StartScriptWithArgsByIndex",
+    "QueryScript",
+    "FindScript",
+    "GetPieceOffset",
+    "GetPiecePosition",
+    "GetPieceAngles",
+    "GetNanoPiecePosition",
+    "GetAimFromPosition",
+    "GetSweetSpot",
+    "PoseUnitModel",
+    "CreateObjectState",
+    "FreeObjectState",
+    "UpdateObjectState",
+    "ObjectStateSize",
+    "NewUnitScript",
+    "SetCob",
+    "CreatePlayerObjectState",
+    "SetObjectState",
+    "RunScripts",
+    "DeleteScript",
+    "LoadScript"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "StartScriptWithArgsByIndex": [["linear", "int", "linear", "int", "int", "int", "int", "int", "int"], "int"],
+    "QueryScript": [["block", "linear", "linear", "linear", "linear", "linear"], "int"],
+    "FindScript": [["block", "linear"], "int"],
+    "GetPieceOffset": [["block", "int", "linear"], "void"],
+    "GetPiecePosition": [["block", "int", "linear"], "void"],
+    "GetPieceAngles": [["block", "int", "linear"], "void"],
+    "GetNanoPiecePosition": [["linear", "linear"], "void"],
+    "GetAimFromPosition": [["linear", "linear", "int"], "void"],
+    "GetSweetSpot": [["linear", "linear"], "void"],
+    "PoseUnitModel": [["linear"], "void"],
+    "CreateObjectState": [["linear"], "block"],
+    "FreeObjectState": [["block"], "void"],
+    "UpdateObjectState": [["linear"], "void"],
+    "ObjectStateSize": [["linear"], "int"],
+    "NewUnitScript": [["block"], "void"],
+    "SetCob": [["block", "block"], "void"],
+    "CreatePlayerObjectState": [["linear", "block", "block"], "block"],
+    "SetObjectState": [["block", "block"], "void"],
+    "RunScripts": [["block", "int"], "void"],
+    "DeleteScript": [["linear"], "void"],
+    "LoadScript": [["block", "linear"], "int"]
+  },
+  "imports": {
+    "map": {
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"],
+      "GetGroundHeight": [["linear"], "int"]
+    },
+    "los_radar": {"IsUnitVisibleToPlayer": [["block", "block"], "int"]},
+    "files": {"LengthByName": [["linear"], "int"], "ReadAt": [["linear", "linear", "int", "int"], "linear"]},
+    "services": {
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimAllocTagged": [["linear", "int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "SimRealloc": [["linear", "int"], "linear"],
+      "LoadAlloc": [["int"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "MAP_SET_YARD": 12,
+    "WEAPONS_AIM_DONE": 16,
+    "WEAPONS_EXPLODE_PIECE": 16,
+    "UNITS_ATTACH_TO_PIECE": 20,
+    "UNITS_SCRIPT_VALUE": 16
+  }
+}
