@@ -13,6 +13,44 @@ const EVERY: Duration = Duration::from_millis(500);
 const KEPT: usize = 10;
 /// A longer gap is the game standing still (the window lost the focus), not a slow frame.
 const PAUSE: Duration = Duration::from_secs(1);
+/// The least contrast of the text against its box: WCAG's for body text.
+const CONTRAST: f64 = 4.5;
+
+/// How close a line is to dropping frames: green, yellow, red.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Level {
+    Fine,
+    Near,
+    Over,
+}
+
+impl Level {
+    /// By the lowest frames a second: 29 and up has dropped none, under 25 drops one frame in six.
+    fn of_fps(low: Option<f64>) -> Level {
+        match low {
+            Some(v) if v < 25.0 => Level::Over,
+            Some(v) if v < 29.0 => Level::Near,
+            _ => Level::Fine,
+        }
+    }
+
+    /// By the most a frame's work took, against the 33 ms of a frame.
+    fn of_ms(max: Option<f64>) -> Level {
+        match max {
+            Some(v) if v >= 30.0 => Level::Over,
+            Some(v) if v >= 20.0 => Level::Near,
+            _ => Level::Fine,
+        }
+    }
+
+    fn rgb(self) -> [u8; 3] {
+        match self {
+            Level::Fine => [0, 255, 0],
+            Level::Near => [255, 255, 0],
+            Level::Over => [255, 0, 0],
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Work {
@@ -89,7 +127,7 @@ impl Fps {
 
     /// The text: the frames shown a second in the last reading and the lowest reading of the last 5 s; the game's and the
     /// drawing's time a frame, on average and at most, over the last 5 s.
-    fn lines(&self) -> Vec<String> {
+    fn lines(&self) -> Vec<(String, Level)> {
         let rs = &self.readings;
         let num = |v: Option<f64>| v.map_or("   --".into(), |v| format!("{v:5.1}"));
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
@@ -97,10 +135,11 @@ impl Fps {
         let work = |name: &str, w: fn(&Reading) -> Work| {
             let avg = (frames > 0).then(|| ms(rs.iter().map(|r| w(r).sum).sum()) / frames as f64);
             let max = rs.iter().map(|r| w(r).max).max().map(ms);
-            format!("{name:5}{} max {} ms", num(avg), num(max))
+            (format!("{name:5}{} max {} ms", num(avg), num(max)), Level::of_ms(max))
         };
+        let low = rs.iter().map(Reading::fps).reduce(f64::min);
         vec![
-            format!("FPS  {} low {}", num(rs.back().map(Reading::fps)), num(rs.iter().map(Reading::fps).reduce(f64::min))),
+            (format!("FPS  {} low {}", num(rs.back().map(Reading::fps)), num(low)), Level::of_fps(low)),
             work("game", |r| r.game),
             work("draw", |r| r.draw),
         ]
@@ -116,16 +155,19 @@ impl Fps {
         let (w, h) = (w as usize, h as usize);
         let s = (w / 640).min(h / 480).max(1);
         let (pad, step) = (2 * s, 9 * s);
-        let len = lines.iter().map(String::len).max().unwrap_or(0);
+        let len = lines.iter().map(|(t, _)| t.len()).max().unwrap_or(0);
         let (bw, bh) = (len * 8 * s + 2 * pad, lines.len() * step - s + 2 * pad);
         if bw > w || bh > h || pix.len() < w * h {
             return;
         }
-        let (x0, ink, back) = (w - bw, nearest(palette, [255, 255, 0]), nearest(palette, [0, 0, 0]));
+        let (x0, back) = (w - bw, nearest(palette, [0, 0, 0], |_| true));
+        let shade = |i: u8| &palette[i as usize * 4..i as usize * 4 + 3];
+        let ink = |l: Level| nearest(palette, l.rgb(), |e| contrast(e, shade(back)) >= CONTRAST);
         for y in 0..bh {
             pix[y * w + x0..y * w + w].fill(back);
         }
-        for (l, line) in lines.iter().enumerate() {
+        for (l, (line, level)) in lines.iter().enumerate() {
+            let ink = ink(*level);
             for (n, &ch) in line.as_bytes().iter().enumerate() {
                 for (row, bits) in host_window::font::glyph(ch).iter().enumerate() {
                     for col in (0..8).filter(|c| bits >> c & 1 == 1) {
@@ -140,10 +182,23 @@ impl Fps {
     }
 }
 
-/// The palette entry (4 bytes each) nearest to `rgb`.
-fn nearest(palette: &[u8], rgb: [u8; 3]) -> u8 {
+/// The palette entry (4 bytes each) nearest to `rgb` of those that `ok` takes, or of all when it takes none: a menu's palette
+/// may have no bright red.
+fn nearest(palette: &[u8], rgb: [u8; 3], ok: impl Fn(&[u8]) -> bool) -> u8 {
     let d = |e: &[u8]| (0..3).map(|i| (e[i] as i32 - rgb[i] as i32).pow(2)).sum::<i32>();
-    palette.chunks_exact(4).take(256).enumerate().min_by_key(|(_, e)| d(e)).map_or(0, |(i, _)| i as u8)
+    let entries = || palette.chunks_exact(4).take(256).enumerate();
+    let best = |it: &mut dyn Iterator<Item = (usize, &[u8])>| it.min_by_key(|(_, e)| d(e)).map(|(i, _)| i as u8);
+    best(&mut entries().filter(|(_, e)| ok(e))).or_else(|| best(&mut entries())).unwrap_or(0)
+}
+
+/// WCAG's contrast ratio of two colours.
+fn contrast(a: &[u8], b: &[u8]) -> f64 {
+    let lum = |e: &[u8]| {
+        let c = |v: u8| (v as f64 / 255.0).powf(2.2);
+        0.2126 * c(e[0]) + 0.7152 * c(e[1]) + 0.0722 * c(e[2])
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 #[cfg(test)]
@@ -154,9 +209,17 @@ mod tests {
 
     fn palette() -> Vec<u8> {
         let mut p = vec![128u8; 1024];
-        p[4 * 7..4 * 7 + 3].copy_from_slice(&[250, 250, 10]);
+        p[4 * 6..4 * 6 + 3].copy_from_slice(&[10, 250, 10]);
         p[4 * 9..4 * 9 + 3].copy_from_slice(&[5, 5, 5]);
         p
+    }
+
+    fn text(f: &Fps) -> Vec<String> {
+        f.lines().into_iter().map(|(t, _)| t).collect()
+    }
+
+    fn levels(f: &Fps) -> Vec<Level> {
+        f.lines().into_iter().map(|(_, l)| l).collect()
     }
 
     /// `n` frames shown `gap` ms apart after the one at `t`, each with `game` and `draw` ms of work; the time of the last.
@@ -173,14 +236,35 @@ mod tests {
         let (mut f, t) = (Fps::new(true), Instant::now());
         f.frame(t, 4 * MS, MS);
         let t = play(&mut f, t, 16, 33, 4, 1);
-        assert_eq!(f.lines(), ["FPS   30.3 low  30.3", "game   4.0 max   4.0 ms", "draw   1.0 max   1.0 ms"]);
+        assert_eq!(text(&f), ["FPS   30.3 low  30.3", "game   4.0 max   4.0 ms", "draw   1.0 max   1.0 ms"]);
         // A slow frame of the game, which drops one, then a slower pace.
         let t = play(&mut f, t, 1, 66, 50, 1);
         let t = play(&mut f, t, 14, 33, 4, 2);
-        assert_eq!(f.lines(), ["FPS   28.4 low  28.4", "game   5.4 max  50.0 ms", "draw   1.4 max   2.0 ms"]);
+        assert_eq!(text(&f), ["FPS   28.4 low  28.4", "game   5.4 max  50.0 ms", "draw   1.4 max   2.0 ms"]);
+        assert_eq!(levels(&f), [Level::Near, Level::Over, Level::Fine]);
         // 5 s later the slow frame has gone.
         play(&mut f, t, 160, 33, 4, 2);
-        assert_eq!(f.lines(), ["FPS   30.3 low  30.3", "game   4.0 max   4.0 ms", "draw   2.0 max   2.0 ms"]);
+        assert_eq!(text(&f), ["FPS   30.3 low  30.3", "game   4.0 max   4.0 ms", "draw   2.0 max   2.0 ms"]);
+        assert_eq!(levels(&f), [Level::Fine; 3]);
+    }
+
+    #[test]
+    fn it_goes_yellow_then_red_as_a_line_nears_the_limit() {
+        assert_eq!([None, Some(29.0), Some(28.9), Some(25.0), Some(24.9)].map(Level::of_fps), [Level::Fine, Level::Fine, Level::Near, Level::Near, Level::Over]);
+        assert_eq!([None, Some(19.9), Some(20.0), Some(29.9), Some(30.0)].map(Level::of_ms), [Level::Fine, Level::Fine, Level::Near, Level::Near, Level::Over]);
+    }
+
+    #[test]
+    fn a_colour_too_dark_to_read_on_the_box_is_passed_over() {
+        let mut p = vec![0u8; 1024];
+        p[4..7].copy_from_slice(&[120, 0, 0]);
+        p[8..11].copy_from_slice(&[255, 110, 110]);
+        let back = [0, 0, 0];
+        assert_eq!(nearest(&p, [255, 0, 0], |_| true), 1);
+        assert_eq!(nearest(&p, [255, 0, 0], |e| contrast(e, &back) >= CONTRAST), 2);
+        // None is readable: the nearest of all.
+        assert_eq!(nearest(&p, [255, 0, 0], |_| false), 1);
+        assert!(contrast(&[255, 0, 0], &back) > CONTRAST);
     }
 
     #[test]
@@ -190,21 +274,21 @@ mod tests {
         let t = play(&mut f, t, 5, 33, 1, 1);
         let t = play(&mut f, t, 1, 3000, 1, 1);
         play(&mut f, t, 16, 33, 1, 1);
-        assert_eq!(f.lines()[0], "FPS   30.3 low  30.3");
+        assert_eq!(text(&f)[0], "FPS   30.3 low  30.3");
     }
 
     #[test]
     fn it_shows_no_numbers_before_a_reading_and_none_from_before_it_was_hidden() {
         let mut f = Fps::new(true);
         let none = ["FPS     -- low    --", "game    -- max    -- ms", "draw    -- max    -- ms"];
-        assert_eq!(f.lines(), none);
+        assert_eq!(text(&f), none);
         let t = Instant::now();
         f.frame(t, MS, MS);
         play(&mut f, t, 20, 33, 1, 1);
         f.toggle();
         f.toggle();
         assert!(f.shown);
-        assert_eq!(f.lines(), none);
+        assert_eq!(text(&f), none);
     }
 
     #[test]
@@ -221,13 +305,13 @@ mod tests {
             for x in 0..w {
                 let c = pix[y * w + x];
                 if x >= w - bw && y < bh {
-                    assert!(c == 7 || c == 9, "{x},{y}: {c}");
+                    assert!(c == 6 || c == 9, "{x},{y}: {c}");
                 } else {
                     assert_eq!(c, 1, "{x},{y}");
                 }
             }
         }
-        assert!(pix.contains(&7));
+        assert!(pix.contains(&6));
     }
 
     #[test]
