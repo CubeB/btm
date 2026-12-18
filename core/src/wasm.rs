@@ -100,8 +100,16 @@ mod imp {
         Engine::new(&cfg).expect("the wasmtime configuration is one the host supports")
     }
 
+    /// The module compiled, without its fuel meter (`unmeter`) unless `BTM_KEEP_FUEL` is set.
     pub fn module(engine: &Engine, name: &str, wasm: &[u8]) -> Result<Module, String> {
-        super::cache::module(engine, name, wasm)
+        if std::env::var_os("BTM_KEEP_FUEL").is_some() {
+            return super::cache::module(engine, name, wasm);
+        }
+        let (bare, n) = super::unmeter::unmeter(wasm);
+        if std::env::var_os("BTM_UNMETER_LOG").is_some() {
+            eprintln!("unmeter {name}: {n} meters, {} -> {} bytes", wasm.len(), bare.len());
+        }
+        super::cache::module(engine, name, &bare)
     }
 
     pub fn error(msg: String) -> Error {
@@ -186,5 +194,6 @@ mod imp {
 
 #[cfg(feature = "jit")]
 mod cache;
+pub mod unmeter;
 
 pub use imp::*;

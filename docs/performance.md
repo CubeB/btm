@@ -18,6 +18,12 @@ of a build compiles.
 
 The compiled runtime has no 32-bit ARM back end: a 32-bit system keeps the interpreter.
 
+The compiled path also takes the fuel meter out of each module (`core/src/wasm/unmeter.rs`): the ten instructions of fuel rule
+v1 at every function entry and loop top. A play session never runs a module out of fuel (the core gives 2^61, the
+presentation module 2^31 a frame), so there the meter only stops a frame that would never end. With it gone, such a frame
+hangs instead of ending the run with a trap. `BTM_KEEP_FUEL=1` keeps the meter; `BTM_UNMETER_LOG=1` prints what was taken
+out. On an x86 desktop it makes no measurable difference; it is there for the in-order cores of the Pi.
+
 ## Measuring
 
 `bench/duel.txt` is two computer players on Painted Desert for 9000 ticks (five minutes of play):
