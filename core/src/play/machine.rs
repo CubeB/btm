@@ -18,10 +18,30 @@ macro_rules! wasm_bytes {
 /// The module binaries built into this program, by name: what two machines must have alike to play one match
 /// (docs/multiplayer-plan.md, section 7, the build digest).
 pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
-    MODULE_NAMES.iter().skip(1).map(|n| (*n, module_bytes(n))).collect()
+    let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().skip(1).map(|n| (*n, plain_module_bytes(n))).collect();
+    // the multiplayer build of the presentation module (docs/multiplayer-screens.md, section 2.1): the screens differ, so it is in
+    // the digest too
+    v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
+    v
+}
+
+/// Whether the machines this process makes load the multiplayer build of the presentation module. Off unless the host program asks
+/// (`btm-playtest` does); `core play` and every judged path never do.
+static PRESENTATION_MP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes every machine made after it load the multiplayer build of the presentation module (`on`), or the plain one.
+pub fn use_presentation_mp(on: bool) {
+    PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
 fn module_bytes(name: &str) -> &'static [u8] {
+    if name == "presentation" && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst) {
+        return wasm_bytes!("presentation_mp");
+    }
+    plain_module_bytes(name)
+}
+
+fn plain_module_bytes(name: &str) -> &'static [u8] {
     match name {
         "wind_meteors" => wasm_bytes!("wind_meteors"),
         "economy" => wasm_bytes!("economy"),
@@ -759,7 +779,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" | "netlobby" => None,
         g => Module::from_name(g),
     }
 }
@@ -781,6 +801,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
         "display" | "sound" | "interface" | "commands" => super::present::resolve(g, n),
+        // only the multiplayer build of the presentation module imports it
+        "netlobby" => super::netlobby::resolve(n),
         _ => None,
     };
     match native {

@@ -54,7 +54,7 @@ fn a_lobby_answers_one_guest_and_keeps_its_bounds() {
         Seat { slot: 2, taken: false, name: String::new() },
     ];
     for state in [LobbyState::Waiting, LobbyState::Kicked, LobbyState::Started { config: [3; 32], text_len: 2500, slot: 1 }] {
-        let l = Lobby { rev: 12, seats: seats.clone(), map: "Red Hot Lava".to_string(), state };
+        let l = Lobby { rev: 12, seats: seats.clone(), map: "Red Hot Lava".to_string(), state, extra: vec![1, 0, 1, 2, 2, 0, 1] };
         let d = l.seal(secret, &nonce);
         assert_eq!(Lobby::open(secret, &nonce, &d), Some(l.clone()));
         // not another guest's, not without the secret, not a changed byte, not a cut datagram
@@ -73,6 +73,7 @@ fn a_lobby_answers_one_guest_and_keeps_its_bounds() {
         seats: vec![Seat { slot: 3, taken: true, name: "a\u{1b}[31mred\nname that is far too long".to_string() }],
         map: format!("map\r\n{}", "m".repeat(100)),
         state: LobbyState::Waiting,
+        extra: Vec::new(),
     };
     let got = Lobby::open(secret, &nonce, &wild.seal(secret, &nonce)).unwrap();
     assert_eq!(got.seats[0].name, clean_name(&wild.seats[0].name));
@@ -80,7 +81,7 @@ fn a_lobby_answers_one_guest_and_keeps_its_bounds() {
     assert_eq!(got.map.len(), MAX_MAP);
     assert!(got.map.starts_with("map  m"));
     // more than ten seats are not sent
-    let many = Lobby { rev: 1, seats: (0..12).map(|i| Seat { slot: i % 10, taken: false, name: String::new() }).collect(), map: String::new(), state: LobbyState::Waiting };
+    let many = Lobby { rev: 1, seats: (0..12).map(|i| Seat { slot: i % 10, taken: false, name: String::new() }).collect(), map: String::new(), state: LobbyState::Waiting, extra: Vec::new() };
     assert_eq!(Lobby::open(secret, &nonce, &many.seal(secret, &nonce)).unwrap().seats.len(), 10);
     // a body tagged rightly but out of bounds is refused: a slot of 10, a taken flag of 2, a started match of no text or of a slot of 10
     let raw = |body: Vec<u8>| crate::packet::seal(&crate::mac::hello_key(secret), crate::packet::Type::Lobby, 0, 0, &body).unwrap();
@@ -117,7 +118,7 @@ fn a_lobby_answers_one_guest_and_keeps_its_bounds() {
         let _ = Lobby::open(secret, &nonce, &raw(b));
     }
     // a lobby is no welcome and no hello, and the guest's note that it is here is its nonce alone
-    let d = Lobby { rev: 1, seats: vec![], map: String::new(), state: LobbyState::Waiting }.seal(secret, &nonce);
+    let d = Lobby { rev: 1, seats: vec![], map: String::new(), state: LobbyState::Waiting, extra: Vec::new() }.seal(secret, &nonce);
     assert_eq!(Welcome::open(secret, &nonce, &d), None);
     assert_eq!(Hello::open(secret, &d), Err(None));
     assert_eq!(here(&nonce), nonce.to_vec());

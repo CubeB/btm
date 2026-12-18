@@ -222,7 +222,13 @@ pub struct Lobby {
     pub seats: Vec<Seat>,
     pub map: String,
     pub state: LobbyState,
+    /// What else the host shows its guests of the match it is making (the sides, the options), at most `MAX_LOBBY_EXTRA` bytes the
+    /// host and its guests agree on; empty when there is none. The lobby only carries it.
+    pub extra: Vec<u8>,
 }
+
+/// The most bytes of `Lobby::extra`.
+pub const MAX_LOBBY_EXTRA: usize = 32;
 
 impl Lobby {
     /// The `Lobby` packet for the guest of `guest_nonce`, tagged with the secret's key as the join's packets are.
@@ -253,6 +259,12 @@ impl Lobby {
         let map = clean_text(&self.map, MAX_MAP);
         w.u8(map.len() as u8);
         w.bytes(map.as_bytes());
+        // the extra bytes, after everything else, only when there are some: a lobby with none is as it was
+        let extra = &self.extra[..self.extra.len().min(MAX_LOBBY_EXTRA)];
+        if !extra.is_empty() {
+            w.u8(extra.len() as u8);
+            w.bytes(extra);
+        }
         packet::seal(&mac::hello_key(secret), Type::Lobby, 0, 0, &w.0).expect("a lobby fits a datagram")
     }
 
@@ -298,8 +310,16 @@ impl Lobby {
             return None;
         }
         let map = clean_text(&String::from_utf8_lossy(r.bytes(len)?), MAX_MAP);
+        let mut extra = Vec::new();
+        if r.end().is_none() {
+            let n = r.u8()? as usize;
+            if n == 0 || n > MAX_LOBBY_EXTRA {
+                return None;
+            }
+            extra = r.bytes(n)?.to_vec();
+        }
         r.end()?;
-        Some(Lobby { rev, seats, map, state })
+        Some(Lobby { rev, seats, map, state, extra })
     }
 }
 

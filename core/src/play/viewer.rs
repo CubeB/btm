@@ -56,6 +56,12 @@ pub fn enable(seat: u8, canon: u8, canon_local: u8) {
     ST.with(|s| *s.borrow_mut() = State { canon, canon_local, seat, in_pass: false, in_logic: false, held: seat, bits: Vec::new() });
 }
 
+/// Turns the viewer handling off again: the match between people is over and this thread goes back to the menus, whose next match
+/// may be a single-player one (the multiplayer build of `btm-playtest`).
+pub fn disable() {
+    ON.with(|o| o.set(false));
+}
+
 /// The study's switch (`CORE_VIEWER=follow`, with `CORE_VIEWER_CANON` and `CORE_VIEWER_LOCAL` to try other neutral players).
 fn env_enable(h: &Host) {
     thread_local! { static DONE: Cell<bool> = const { Cell::new(false) }; }
