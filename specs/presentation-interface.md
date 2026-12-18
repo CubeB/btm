@@ -3920,7 +3920,7 @@ too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
 
 ### 4.11 Screen sizes other than 640 by 480
 
-Four stored scenarios of the kit `interfaces-v232` / `reference-traces-v113` run the match at another size, set by the scenario's
+Four stored scenarios of the kit `interfaces-v233` / `reference-traces-v113` run the match at another size, set by the scenario's
 `screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
 menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
 the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
