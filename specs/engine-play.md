@@ -29,7 +29,7 @@ skirmish, 3 for the multiplayer rules) are those of `docs/sim-events.md`, Terms.
 | --- | --- |
 | The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `reference/scenarios/` (`docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `interfaces/files.h`, version 3.0; its behaviour is `docs/files-gate.md` |
-| The presentation module | a module of `interfaces/presentation.h`, version 1.15, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The presentation module | a module of `interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
@@ -56,7 +56,7 @@ is `failed` for its whole scenario and its directory is not read, so a played ru
 
 ### The interfaces it names
 
-`interfaces/presentation.h`, version 1.15: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
 `PresentationEntries` and the four call tables. `interfaces/view.h`, version 3.2: the view the frame carries.
 `interfaces/sim_events.h`, version 1.0. `interfaces/players.h`, version 5.5, `interfaces/features.h`, version 5.2,
 `interfaces/mission.h`, version 2.0 and `interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `interfaces/host.h`,
@@ -744,6 +744,15 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
   `created`, and it comes before any scripted line of the next tick (`docs/commands.md`, section 1). A kind or a size
   the kit does not allow is refused (`docs/module-abi.md`, section 17).
+- **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it removes every unit of the
+  match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
+  While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
+  host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
+  run's log. (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call and the frame that carries the removal's events, which come in the core's choice of frame; so are when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
+- **`GraphicsRuntimeTooOld()`** (since interface 1.17) takes nothing and returns an int: 1 when the platform's graphics runtime is
+  too old for the game, 0 when it is not; the answer does not change during a run. The main menu's first opening of a run answers
+  a 1 with a warning box (the frontend spec, 4.A.3.1 and 4.F.1). It is not a command: no record of `ui.txt` or `commands.txt` is
+  made. A live core's answer is the platform's own check, as 3.1c's is (Unrecorded: only the gate's host is defined); the module asks only in a run whose first `Load` has a map (the frontend spec's 4.F.1 "Which run asks"). The gate's host returns 1 in every recording, as the platform of the reference's recordings answers.
 - **`Scroll`, `View`, `Select`, `Group`, `Groupsel`** are records of the UI log (4.10); in a live session the core stores
   the camera and the selection the module reports.
 
@@ -817,7 +826,7 @@ contract between the core, the module and the host; the clock and the player's i
 
 **The loop.** Each iteration of the host loop:
 
-1. pumps the host's events; a close or quit request ends the loop (below);
+1. pumps the host's events; a close or quit request ends the loop, except the window's close request while a battle is on, which is the module's (below);
 2. when the window has no focus and the game is not a network game, makes **no pass**: it waits for the next host event and
    goes round, so no tick runs and no frame is drawn;
 3. runs a pass: decides the ticks, runs them as 4.4 says, with the commands the module sent in the last frame delivered at
@@ -864,9 +873,9 @@ move replaces an earlier unqueued move; at most one mouse event and one key even
 scenario's `input` lines allow one of each per frame, so the queues never fill. A key-up is delivered
 as a key-up. The module reads the key and the character events and tracks the shift, control and alt state itself; the host
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
-input and the module asks the player (`specs/presentation-battle.md`); the module's confirmation sends `PLAYERS_LEAVE_GAME`
+input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`docs/commands.md`, section 1). At any other time the close button ends the
-session at once.
+session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
@@ -1027,5 +1036,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `presentation` 1.15, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v233` and `reference-traces-v113`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
