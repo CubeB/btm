@@ -28,6 +28,8 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// The wait for the frame's thirtieth of a second is over: its work starts.
+    fn paced(&mut self) {}
     /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
     fn display_size(&self) -> (i32, i32) {
         (640, 480)
@@ -169,6 +171,7 @@ impl<F: Front> Live<'_, F> {
             }
             self.next += UNIT;
         }
+        self.front.paced();
         true
     }
 
