@@ -10,7 +10,7 @@ use super::setup::Setup;
 use super::view::{Outside, ViewCtl};
 use super::{cmds, iface_cmds, load, removal, setup, tick};
 use std::cell::Cell;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 fn vk(name: &str) -> Option<i32> {
     let n = name.to_ascii_lowercase();
@@ -174,7 +174,7 @@ fn take_collected<C: AsContextMut<Data = Host>>(c: &mut C) -> (Vec<crate::events
     (recs, radar)
 }
 
-fn err<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
+fn err<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 

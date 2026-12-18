@@ -11,5 +11,9 @@ btm_raster = { package = "core", path = "../host" }
 files = { package = "btm-files", path = "../files" }
 png = "0.17"
 
+[features]
+# the modules compiled to machine code and not interpreted (docs/performance.md)
+jit = ["engine-core/jit"]
+
 [profile.release.package.core]
 overflow-checks = false

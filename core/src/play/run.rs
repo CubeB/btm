@@ -7,7 +7,7 @@ use super::routes::Module;
 use super::scenario::{self, Scenario};
 use super::{cmds, load, setup, tick};
 use std::io::Write;
-use wasmi::{AsContextMut, Store};
+use crate::wasm::{AsContextMut, Store};
 
 pub struct Args {
     pub game: String,
@@ -187,6 +187,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     // the match setup (4.2)
+    let t_session = std::time::Instant::now();
     let mut st = setup::setup_match(store, &sc, sides)?;
     dbg_phase("setup_game_record");
     setup_game_record(store, &sc, &mut st).map_err(|e| { dbg_phase(&format!("setup_game_record failed: {e}")); e })?;
@@ -201,6 +202,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
         eprintln!("{msg}");
         print_profile(store);
+        print_times(store, t_session, sc.ticks);
         write_out(&a.out, "trace.txt", trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
@@ -239,10 +241,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         tick::drain(store, &mut digest, "sharing");
         let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
-        if host(store).prof.is_some() {
-            host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
-            host(store).prof_hash_ns += t_h.elapsed().as_nanos() as u64;
-        }
+        host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
         if let Some(k) = dump_every {
             if k > 0 && (n % k == 0 || n == 1) {
@@ -259,6 +258,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     }
     eprintln!("{last_msg}");
     print_profile(store);
+    print_times(store, t_session, sc.ticks);
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
     write_out(&a.out, "events.txt", digest.text().as_bytes())?;
     Ok(())
@@ -402,6 +402,21 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
         let a = cmds::player_addr(h, i);
         eprintln!("  player {i}: type {} ai {:x} active {}", h.mem.r8(a + L::Player::type_), h.mem.r32(a + L::Player::ai), h.mem.r32(a + L::Player::active));
         eprintln!("  player {i}: metal {} energy {} units {}", h.mem.rf32(a + L::Player::metal), h.mem.rf32(a + L::Player::energy), h.mem.r16(a + L::Player::unitCount));
+    }
+}
+
+/// `CORE_TIMES=1`: the time of the run on stderr, without the per-call clock of `CORE_PROFILE` (which costs more than a short
+/// engine call does): the whole session from the match setup, the ticks' logic, and the state hash rows of the trace.
+fn print_times(store: &mut Store<Host>, start: std::time::Instant, ticks: u32) {
+    if std::env::var_os("CORE_TIMES").is_none() {
+        return;
+    }
+    let (h, all) = (host(store), start.elapsed().as_secs_f64() * 1e3);
+    let (logic, hash) = (h.prof_logic_ns as f64 / 1e6, h.prof_hash_ns as f64 / 1e6);
+    eprintln!("TIMES runtime {}", crate::wasm::NAME);
+    eprintln!("TIMES session {all:.1} ms, without the state hash {:.1} ms ({:.3} ms a tick over {ticks} ticks)", all - hash, (all - hash) / ticks.max(1) as f64);
+    if logic > 0.0 {
+        eprintln!("TIMES tick logic {logic:.1} ms ({:.3} ms a tick)", logic / ticks.max(1) as f64);
     }
 }
 

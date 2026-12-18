@@ -1,0 +1,190 @@
+//! The WebAssembly runtime of a play session: the interpreter (wasmi), or with the `jit` feature the compiling one (wasmtime).
+//!
+//! The two have nearly the same interface. This module names the one in use and holds the few calls that differ, so that the
+//! rest of the core is written once. The gate groups (`host`, `loader`, `runtime`) keep the interpreter in both builds.
+
+#[cfg(not(feature = "jit"))]
+mod imp {
+    pub use wasmi::{
+        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
+        ValType,
+    };
+
+    pub const NAME: &str = "wasmi (interpreter)";
+
+    pub fn engine() -> Engine {
+        let mut cfg = wasmi::Config::default();
+        cfg.ignore_custom_sections(true);
+        Engine::new(&cfg)
+    }
+
+    pub fn module(engine: &Engine, _name: &str, wasm: &[u8]) -> Result<Module, String> {
+        Module::new(engine, wasm).map_err(|e| e.to_string())
+    }
+
+    pub fn error(msg: String) -> Error {
+        Error::new(msg)
+    }
+
+    pub fn func_type(_engine: &Engine, params: Vec<ValType>, results: Vec<ValType>) -> FuncType {
+        FuncType::new(params, results)
+    }
+
+    pub fn memory<T>(store: &mut Store<T>, pages: u32) -> Result<Memory, String> {
+        Memory::new(store, MemoryType::new(pages, Some(pages))).map_err(|e| e.to_string())
+    }
+
+    pub fn func_table<T>(store: &mut Store<T>, size: u32) -> Result<Table, String> {
+        Table::new(store, TableType::new(RefType::Func, size, Some(size)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| e.to_string())
+    }
+
+    pub fn func_ref(f: Func) -> Ref {
+        Ref::Func(wasmi::Nullable::Val(f))
+    }
+
+    pub fn define<T>(linker: &mut Linker<T>, _store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {
+        linker.define(group, name, item).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    pub fn instantiate<T>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+        Ok(linker.instantiate_and_start(store, module)?)
+    }
+
+    pub fn val_f32(v: f32) -> Val {
+        Val::F32(v.into())
+    }
+
+    pub fn val_f64(v: f64) -> Val {
+        Val::F64(v.into())
+    }
+
+    pub fn f64_of(v: &Val) -> Option<f64> {
+        match v {
+            Val::F64(x) => Some(f64::from(*x)),
+            _ => None,
+        }
+    }
+
+    /// The type of a function's first result.
+    pub fn result_type(f: &Func, ctx: impl AsContext) -> Option<ValType> {
+        f.ty(ctx).results().first().cloned()
+    }
+
+    /// A host function of the given type.
+    pub fn host_func<T: 'static>(store: &mut Store<T>, ty: FuncType, f: impl Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<(), Error> + Send + Sync + 'static) -> Func {
+        Func::new(store, ty, f)
+    }
+}
+
+#[cfg(feature = "jit")]
+mod imp {
+    pub use wasmtime::{
+        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
+        ValType,
+    };
+
+    pub const NAME: &str = "wasmtime (compiled)";
+
+    /// The stack a chain of module calls may use. The threads that run a session have a stack of 1 GiB (`play::run`, the
+    /// play-test's simulation thread); the interpreter keeps its frames on the heap and has no such bound.
+    const WASM_STACK: usize = 256 << 20;
+
+    pub fn engine() -> Engine {
+        let mut cfg = wasmtime::Config::new();
+        cfg.cranelift_opt_level(wasmtime::OptLevel::Speed);
+        cfg.max_wasm_stack(WASM_STACK);
+        // no call here is async; the runtime only wants this bound no smaller than the one above
+        cfg.async_stack_size(WASM_STACK);
+        // the float results are already made canonical by the rewrite of `crate::nan`, in the module's own code
+        cfg.cranelift_nan_canonicalization(false);
+        Engine::new(&cfg).expect("the wasmtime configuration is one the host supports")
+    }
+
+    pub fn module(engine: &Engine, name: &str, wasm: &[u8]) -> Result<Module, String> {
+        super::cache::module(engine, name, wasm)
+    }
+
+    pub fn error(msg: String) -> Error {
+        Error::msg(msg)
+    }
+
+    pub fn func_type(engine: &Engine, params: Vec<ValType>, results: Vec<ValType>) -> FuncType {
+        FuncType::new(engine, params, results)
+    }
+
+    pub fn memory<T>(store: &mut Store<T>, pages: u32) -> Result<Memory, String> {
+        let ty = MemoryType::new(pages, Some(pages)).map_err(|e| e.to_string())?;
+        Memory::new(store, ty).map_err(|e| e.to_string())
+    }
+
+    pub fn func_table<T>(store: &mut Store<T>, size: u32) -> Result<Table, String> {
+        let ty = TableType::new(RefType::FUNCREF, size, Some(size)).map_err(|e| e.to_string())?;
+        Table::new(store, ty, Ref::Func(None)).map_err(|e| e.to_string())
+    }
+
+    pub fn func_ref(f: Func) -> Ref {
+        Ref::Func(Some(f))
+    }
+
+    pub fn define<T: 'static>(linker: &mut Linker<T>, store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {
+        linker.define(store, group, name, item).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    pub fn instantiate<T: 'static>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+        linker.instantiate(store, module)
+    }
+
+    pub fn val_f32(v: f32) -> Val {
+        Val::F32(v.to_bits())
+    }
+
+    pub fn val_f64(v: f64) -> Val {
+        Val::F64(v.to_bits())
+    }
+
+    pub fn f64_of(v: &Val) -> Option<f64> {
+        match v {
+            Val::F64(x) => Some(f64::from_bits(*x)),
+            _ => None,
+        }
+    }
+
+    /// The type of a function's first result.
+    pub fn result_type(f: &Func, ctx: impl AsContext) -> Option<ValType> {
+        f.ty(ctx).results().next()
+    }
+
+    /// A host function of the given type. One whose arguments are all `i32` and whose result is an `i32` or none (nearly
+    /// every import of the modules) is made with its type known when the host is built, which a module calls several times
+    /// faster than the general form: the modules make thousands of such calls a tick.
+    pub fn host_func<T: 'static>(store: &mut Store<T>, ty: FuncType, f: impl Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<(), Error> + Send + Sync + 'static) -> Func {
+        let ints = |mut it: Box<dyn Iterator<Item = ValType> + '_>| it.all(|t| matches!(t, ValType::I32));
+        let (np, nr) = (ty.params().len(), ty.results().len());
+        if !ints(Box::new(ty.params())) || !ints(Box::new(ty.results())) || nr > 1 {
+            return Func::new(store, ty, f);
+        }
+        macro_rules! typed {
+            ($($n:literal => ($($a:ident),*)),*) => {
+                match (np, nr) {
+                    $(($n, 0) => Func::wrap(&mut *store, move |c: Caller<'_, T>, $($a: i32),*| -> Result<(), Error> { f(c, &[$(Val::I32($a)),*], &mut []) }),
+                    ($n, 1) => Func::wrap(&mut *store, move |c: Caller<'_, T>, $($a: i32),*| -> Result<i32, Error> {
+                        let mut r = [Val::I32(0)];
+                        f(c, &[$(Val::I32($a)),*], &mut r)?;
+                        Ok(match r[0] {
+                            Val::I32(v) => v,
+                            _ => 0,
+                        })
+                    }),)*
+                    _ => Func::new(store, ty, f),
+                }
+            };
+        }
+        typed!(0 => (), 1 => (a), 2 => (a, b), 3 => (a, b, c2), 4 => (a, b, c2, d), 5 => (a, b, c2, d, e), 6 => (a, b, c2, d, e, g), 7 => (a, b, c2, d, e, g, h),
+            8 => (a, b, c2, d, e, g, h, i), 9 => (a, b, c2, d, e, g, h, i, j), 10 => (a, b, c2, d, e, g, h, i, j, k))
+    }
+}
+
+#[cfg(feature = "jit")]
+mod cache;
+
+pub use imp::*;
