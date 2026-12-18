@@ -2200,9 +2200,9 @@ then one "MessageArrived". The removal in a match of game type 1 or 3 is **[S]**
 
 A run without `after_end` ends at the tick that ends the match and draws neither the ended frame nor the removal's: the module
 gets neither that tick's events nor the removal's. 3.1c removes the units in the same
-way when a match is left from the exit menu, restarted or replaced by a loaded game; the interface has no call for leaving a
-match early (`docs/presentation-interface.md`, "What the interface does not say"), and the module does nothing of its own
-there either: it acts on the events its frames hold.
+way when a match is left from the exit menu, restarted or replaced by a loaded game; the exit menu's main-menu
+`Yes` asks for the leave with the interface call `LeaveMatch` (since 1.16; the interface spec's 4.8.4), and a restart or a loaded game
+has no call; the battle part does nothing of its own there: it acts on the events its frames hold.
 
 ### 4.D.2 The view random stream
 
