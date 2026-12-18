@@ -494,7 +494,7 @@ With `vx = scrollX / 16`, `vy = scrollY / 16` (truncating), and `MW`, `MH` = `Pl
 
 ### 4.A.3 The terrain item
 
-Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 640, 448)`.
+Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 640, 448)` (`128, 32, W, H - 32` at another size, 4.A.10: `terrain screen 128 32 1600 1168` at 1600 by 1200).
 
 - `map` is the match's map name, as the scenario's `map` key spells it (`The Pass`, `Hundred Isles`, ...; in a run that
   starts from a saved game, the saved game's map as the save holds it), passed spelled (section 2: `The%20Pass`):
@@ -566,7 +566,7 @@ and `p3` for `(x, y + 1)`, and `sea` = `PlayerView.seaLevel`, mode 2 makes:
    then `mid(p2, p3) - (0, 2)` to `mid(p3, p0) + (2, 0)`, then `mid(p3, p0) + (2, 0)` to `mid(p0, p1) + (0, 2)`. No stored overlay
    frame holds a flagged cell, so no stored list holds these lines (Unrecorded A-U6).
 
-After each row, if no cell of the row had `p0.y < 480`, the overlay stops (the row is finished first). `Line` items whose box lies
+After each row, if no cell of the row had `p0.y < 480`, the overlay stops (the row is finished first; the bound 480 is the screen's height at 640 by 480, and at another size it is Unrecorded: no stored run draws the overlay there). `Line` items whose box lies
 outside `VR` are dropped by the host. Occupancy, checked on `display-debug-overlay` frames 26 to 33: the commander at `(560, 240)`
 (footprint 2 by 2) holds the cells `(34, 14)`, `(35, 14)`, `(34, 15)`, `(35, 15)`, each with unit 1, and gets colour 1 (its id); the other player's
 commander holds four cells with unit 251. A feature of footprint `(a, b)` (the feature definition's `footprintx`, `footprintz`) anchored at
@@ -1206,10 +1206,10 @@ Four scenarios of `reference-traces-v114` show a match at 1024 by 768 or 1600 by
   1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
 - **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
   `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
-- **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), to the right of 639 and inside the 1600 view, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11). Unrecorded: the bound `H - 33`, the bound `W - 1`, and the clamp of a pointer outside the view: no recorded pointer is beyond them, and they are the module's choice.
+- **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), to the right of 639 and inside the 1600 view, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11). The bounds `W - 1` and `H - 33` and the clamp are the general form of the rule of 4.E.8 ("The point is in the view" and its first step), which takes `width` and `height` of `PresentationLoad`; no recorded pointer lies on or beyond them, so the exact pixel of each bound and the clamp of a pointer outside the view are not reached by a stored scenario (Unrecorded).
 - **Which units are drawn** (4.A.3, the list of 4.A.2.1): `left <= W - 1` and `top <= H - 33` replace 639 and 447, `right >= 128` and `bottom >= 32` stay, and the unit's `bottom` limit of the slide in 4.A.8 is `H - 33 + v`. Recorded: the enemy model of `screen-hover-1600` is in the list at screen x 828 (frames 24, 44 and 74), which the 640 limit would drop. Unrecorded: the exact pixel of the right and bottom limits.
 - **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where the armed units the recording shows stand at map x 560 or more (the Arm commander at 560, the `CORAK` at 700, the `ARMPW` at 560), beyond the 512 of the 640 view, which would give -1585 (Unrecorded: the other player's commander start, and which unit fired).
-- **The fog** at another size is recorded: its fills and pictures are in the `battle` scope of the four recordings, and the tiles are the `NX` by `NY` of 4.B.6 (30 by 24 at 1024 by 768, 48 by 38 at 1600 by 1200), the mask loops and the edge copies of 4.B.6 taking those counts. The top copy is reached at both starts (`gy0` is -1 at scroll y 0) and the left copy at (0, 0) only (at (112, 0), `rX` is 16, `gx0` is 3). Unrecorded: the bottom and right edge copies of the masks (no stored scroll of these four reaches them). **The model passes** (4.C): the slots and rows of the passes at another size are Unrecorded (4.C gives them for 512 by 416; the highest unit row any of the four recordings reaches is 41, in 4.A.2's rows).
+- **The fog** at another size is recorded: its fills and pictures are in the `battle` scope of the four recordings, and the tiles are the `NX` by `NY` of 4.B.6 (30 by 24 at 1024 by 768, 48 by 38 at 1600 by 1200; the stored items need only NX of at least 47 and NY of at least 36 at 1600 by 1200 and 28 and 23 at 1024 by 768, so the rule of 3 more tiles on a size that is not a multiple of 32 is not tested by a stored list), the mask loops and the edge copies of 4.B.6 taking those counts. The top copy is reached at both starts (`gy0` is -1 at scroll y 0) and the left copy at (0, 0) only (at (112, 0), `rX` is 16, `gx0` is 3). Unrecorded: the bottom and right edge copies of the masks (no stored scroll of these four reaches them). **The model passes** (4.C): the slots and rows of the passes at another size are Unrecorded (4.C gives them for 512 by 416; the highest unit row any of the four recordings reaches is 41, in 4.A.2's rows).
 - **Unrecorded.** The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size 3.1c does not offer, are the module's choice; so is the scroll by the window's edges (4.E.6) at another size.
 
 #### 4.A.P Pointers of chapter 4.A
@@ -1562,7 +1562,7 @@ and what 4.A.2.1 calls `mx0 mx1 mz0 mz1 my0 my1 my1H` is the high 16 bits of eac
 pose, its pieces and its script play no part in the bounds. A unit with `unitDefIndex` 0 has none and is not a candidate.
 
 **The rows.** A candidate's row is `R = trunc((uz - scrollY) / 16) + 16`; a candidate with `R < 0` or `R >= 58` is drawn in
-no pass. There are 58 rows (the view's 416 pixels over 16, plus 32) of 44 slots (the view's 512 pixels over 16, plus 12).
+no pass. There are 58 rows (the view's 416 pixels over 16, plus 32) of 44 slots (the view's 512 pixels over 16, plus 12) at 640 by 480; at another size the counts are Unrecorded (the highest row any unit of the four recordings reaches is 41, 4.A.10).
 The candidates go into their rows in the order of `PlayerView.units`, and what the passes below walk as a row are that row's
 **entries** (4.A.2.1): the row's candidates in order, but for a row of more than 44, whose entries run on into the next
 row's slots, so that a unit can be drawn twice or lose its place (checked there).
@@ -2029,7 +2029,7 @@ Needed from other areas:
   shadows switch, the Undo Changes and Restore Defaults of its page and the menu's Cancel, which set the options shadows and
   unit shadows (4.C.9).
 - **The camera** (area E): `scrollX scrollY` at the frame's draw; and from
-  area A the clip `128 32 640 448` set before the items, the stage order (first pass, second pass, `B.F1`, `B.F2(r)`),
+  area A the clip `128 32 640 448` (`128 32 W H-32` at another size) set before the items, the stage order (first pass, second pass, `B.F1`, `B.F2(r)`),
   the selection box before each selected unit, the keys of the debug overlay's mode (4.C.9) and that objects are drawn.
 - **Area B:** the height grid (`4.B.9`) for the non-ground box; which features are models and their stage (`4.B.3`,
   `4.B.8`). Where `4.B.8` says "`s` and `t` (with `z` when the model's depth rule gives it)", 4.C.8 says `z` always and

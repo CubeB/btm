@@ -665,7 +665,7 @@ the string's box, which the host computes from the font: from (x, y) to (x + w, 
 excluded as in every area, where w is the string's width (below) and h the font's line height, byte 0 of its `.fnt`
 file. A string whose box is not inside the clip is not drawn and is no item (`docs/display-log.md`, "Kinds"); inside
 means that x + w and y + h are themselves columns and rows of the clip, so on the whole 640 by 480 screen a box whose
-x + w is 640 is not drawn. The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
+x + w is 640 is not drawn (W at W by H, the same rule on that screen's columns). The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
 widths of its characters' glyphs in the `.fnt` file up to the string's end or its first line feed, a character below
 the file's first code or without a glyph adding 0 (the frontend spec's 4.A.5.4 "The FNT files", which gives the
 layout). `view-overlays`, frame 482: `text screen 464 344 470 355 console 255 254 254 464 344 1` (`1` is 6 wide in
@@ -2336,12 +2336,12 @@ order mode 14 or with the pointer off the battle view and the minimap.)
    `hidedamage=1`, the bar of `DAMAGEBAR2` for its `health` out of its `maxdamage`. `ui-scroll-groups`, frame 90:
    `Peewee` at 536 452.
 
-**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Recorded at a nonzero yOffset, section 4.11: the title, the four figures and the order's name in `screen-hover-1600` and `screen-panels-1024`, the target's name in `screen-hover-1600`, and a hovered button's `DESCRIPTION` in `screen-panels-1024` frames 24 and 26 (`Infantry Kbot` at 132 753). Unrecorded: `Weapon` and the feature's name at a nonzero yOffset.)
+**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Recorded at a nonzero yOffset, section 4.11: the title, the four figures and the order's name in `screen-hover-1600` and `screen-panels-1024`, the target's name in `screen-hover-1600`, a hovered button's `DESCRIPTION` in `screen-panels-1024` frames 24 and 26 (`Infantry Kbot` at 132 753) and the hover feature's name in frame 4 of the four (`Metal` at 132 1172 at 1600 by 1200 and at 132 740 at 1024 by 768, which is 452 plus yOffset). Unrecorded: `Weapon` at a nonzero yOffset.)
 
 **A hover feature**, when its type has no `nodisplayinfo=1` or in debug mode: the name is the type's `description`
 (in debug mode, the type's section name). When the type has `indestructible=1` the text is the name; otherwise it
 is the name, a space, then ` M:<m>` when `metal` is not 0 and ` E:<e>` when `energy` is not 0 (each truncated, as
-`%d`). The text is at `NAME`. The feature is named whatever the viewer's sight. `combat-deaths`, frame 4: `Metal`
+`%d`). The text is at `NAME`, plus yOffset (above). The feature is named whatever the viewer's sight. `combat-deaths`, frame 4: `Metal`
 at 132 452.
 
 **Nothing**: only the tiles. `combat-deaths`, frame 5.
@@ -3080,7 +3080,7 @@ it is open, character events go to its `TALK` gadget. When the line is sent: lea
 then starts with `+` is given to `Console`, `+` included, and is then added to the message log like any other line. What
 is added for a line that is not empty (its name, its addressed forms, its `+`, key 4, unit 0 and last 10, so with no
 sound) is the battle spec's: its 4.A.7 "The message log", the table's row for a line typed in the chat dialog.
-**The opening.** The key of code 13 (section 4.7, "The game keys") opens `TALK.GUI` (a panel 512 by 33 at (128, 447)) in
+**The opening.** The key of code 13 (section 4.7, "The game keys") opens `TALK.GUI` (a panel 512 by 33 at (128, 447) at 640 by 480; at another size its place is Unrecorded, section 4.11) in
 step 4 of the frame that handles it, with the dim mode and the no-background mode (section 4.3.3), unless a rule above keeps
 it shut. After its full draw its current gadget is `SENDTO` (the file names no default focus, and the "next" step from the
 panel reaches `SENDTO` before `TALK`: their row-major keys are 375 + 5000 × 6 = 30,375 and 16 + 5000 × 7 = 35,016, the
@@ -3934,14 +3934,14 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`; the digest is that of a match on the same map and side whatever the size, and the other digests of The Pass (11 of its 102 scenarios) come from other pictures among those six, not from a size (Unrecorded which setting changes them). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`; the digest is that of a match on the same map and side whatever the size, and the other digests of The Pass (11 of its 102 scenarios) come from the match's `mapping` line (0 or 1; a scenario with no `mapping` line, `ui-right-click`, holds the digest of the `mapping 1` ones) and from a Core viewer (`local_player 1` or `player0.side Core`), as at 640 by 480 (the frontend spec's 4.A.6 and the battle spec's 4.E.14 give the six items). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240`: the pointer starts at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move. At 1600 by
 1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
 1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
 is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
-640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it. Only the first tile of each is drawn
+640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it; it also depends on the viewer's side (`armint` or `corint`, section 4.5, "The light bars"), as at 640 by 480, where 13 scenarios hold `78a12a5bfca74b2e` and 142 hold `3976862d1e199a9a`; at 1600 by 1200 it is `ece1f370860ad7ec` and at 1024 by 768 `8feb82757868f330` (Arm viewers). Only the first tile of each is drawn
 in frame 3: the later tiles come with frame 4.
 
 **The top bar and the bottom panel.** The tiles of section 4.5 run to W: at 1600 by 1200, frame 4 draws `PANELTOP` at 129 to 642,
@@ -3950,15 +3950,15 @@ anims/armint.gaf:PANELBOT:0 1155 -33`; at 1024 by 768 the second (and last) tile
 `642 1168 1155 1200` and `1155 1168 1600 1200` (`... PANELBOT:0 129 1135`, `642 1135`, `1155 1135`) and, at 1024 by 768, `129 736 642 768` and `642 736 1024 768`.
 The other items of the top bar are at their 640 places (the logo `quad screen 132 5 153 26`, the bars, the figures at x 609): the bar
 is not centred and not spread. **yOffset** is H - 480 (the stock `SIDEDATA.TDF` has no `baseheight`): 720 at 1600 by 1200 and 288
-at 1024 by 768. Every item of the bottom panel is at its 640 y plus yOffset, the x unchanged. `screen-hover-1600` (frames 24, 44 and 74, the mouse resting at ticks 20, 40
+at 1024 by 768. Every item of the bottom panel is at its 640 y plus yOffset, the x unchanged. `screen-hover-1600` (frames 24, 44 and 74, ticks 21, 41 and 71, after the mouse moves at ticks 20, 40
 and 70): own `Peewee` at `text screen 226 1172 264 1183 console 83 254 254 226 1172 Peewee`, the health bar's fill at `200 1183 291 1186` in colour 233, the
 logo quad `132 1175 153 1196` of the first logo frame (`32xlogos:0`), the figures at `350 1178`, `400 1178`, `350 1188` and `400 1188`, and the order's name `Standby` at `363 1169`;
 the enemy `A.K.` at `235 1172`, its health bar at `200 1183 291 1186` and its logo `32xlogos:1` (the second frame) at the same place and with no figures (not the viewer's);
 the own plant half built (frame 74): `Vehicle%20Plant` at `207 1172 283 1183`, the bar in two fills (`200 1183 201 1186` in colour 233 and `201 1183 291 1186` in colour 213), the
 logo `32xlogos:0` at the same quad, the four figures, `Under%20construction` at `332 1169` and the builder's row, `Construction%20KBot` at `505 1172` with its bar `510 1183 601 1186`.
-With none of it hovered, frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
+In frame 4, before any pointer move, the hover feature is the one the match starts with (section 4.7, "The hover feature"; `Metal` on The Pass): frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`, at 132 740 at 1024 by 768. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
 panel plus 288: `Kbot%20Lab` at `220 740`, the logo quad `132 743 153 764`, the figures at `350 746`, `400 746`, `350 756`, `400 756` and `Ready` at `368 737`.
-**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items, and two stored frames are such redraws that nothing in the list explains by a changed item. `screen-hover-1600` frame 33 (tick 30, no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24 (the snapshot differs in a part that no item shows; frame 25, which has no change, draws nothing of it); which part is Unrecorded. `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the first order's name changed, which is a snapshot change (4.5, "The change test").
+**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items, and two stored frames are such redraws that nothing in the list explains by a changed item. `screen-hover-1600` frame 33 (tick 30, no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24 (frames 25 to 32 and 34 draw nothing of it); which part of the snapshot changes is not given by the kit, which stores the views only at ticks 30, 50 and 80 and has none that differs in a checked part, and is Unrecorded: the frame is the only one of the four recordings a module must redraw without a visible change. `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the first order's name changed, which is a snapshot change (4.5, "The change test").
 The score panel at another size (L = W - s, section 4.5) is Unrecorded: no frame of these scenarios holds it.
 
 **The side panel.** It does not grow: the panel layers (the build menu, the orders and the options pages) are at (0, 128) with their own sizes, `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`
@@ -3974,7 +3974,7 @@ and menu at another size are Unrecorded. The exit menu's blank after a leave (se
 
 **The minimap's view rectangle** uses the view's size at W by H: the battle spec's 4.A.10.
 
-**Unrecorded at these sizes.** `Weapon` and the hover feature's name at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
+**Unrecorded at these sizes.** `Weapon` at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
 
 ## 5. Exactness
 
