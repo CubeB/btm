@@ -12,7 +12,7 @@ Frame numbers count from 1. In the 126 stored runs that begin in a match, frames
 
 Besides the view and the frame input, the battle view needs three things. It reads the game's files (the map, the definitions, the pictures, the models, the palettes) at run time through the `files` group of the manifest (`docs/presentation-interface.md`, "The view and the files"); the data kit holds none of them. The hovered unit, the selection, the order mode, a drag box in progress and the other state of the panels, the cursor and the commands are the same module's, kept by the part that ozgb/byte-tactics-moddable#1288 specifies, and the battle view reads them (4.A.5, 4.A.6, 4.E.6). The unit speech queue, whose lines draw from the view stream, is the sound part's (`specs/presentation-sound.md`; 4.D.1, step 1).
 
-The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: the items on the target `screen` whose clip rectangle lies inside the battle view `128 32 640 448`, counted and digested for each frame, in the order the module made them for the items that depend on each other (`docs/display-log.md`, "Which orders count"). The minimap's items are on other targets and are in the `interface` scope; they are in the whole-frame `display` digest, so they are specified here.
+The battle view is judged by the `battle` scope of `docs/presentation-gate.md`: the items on the target `screen` whose clip rectangle lies inside the battle view `128 32 640 448` (`128 32 W H-32` at another size, 4.A.10), counted and digested for each frame, in the order the module made them for the items that depend on each other (`docs/display-log.md`, "Which orders count"). The minimap's items are on other targets and are in the `interface` scope; they are in the whole-frame `display` digest, so they are specified here.
 
 ## 2. Interface
 
@@ -258,7 +258,7 @@ Within one call of `Frame`, the observable result is the display calls, the inte
 ### 4.A Chapter A: the frame, its terrain and its overlays
 
 Everything here is the `battle` scope: items on the target `screen` whose clip rectangle is inside the battle view
-`128 32 640 448`. Words used below, defined once:
+`128 32 640 448` (`128 32 W H-32` at another size, 4.A.10). Words used below, defined once:
 
 - **View rectangle** `VR`: `Clip(128, 32, 640, 448)` on `screen`. Its inclusive form is `128 32 639 447`, `VW` = 512, `VH` = 416. This is the view of a screen of 640 by 480; at another size, 4.A.10.
 - **scrollX, scrollY**: the camera, in pixels of the map. Area E gives them (the same two numbers the `terrain` item carries).
@@ -1202,9 +1202,9 @@ Four scenarios of `reference-traces-v113` show a match at 1024 by 768 or 1600 by
   1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
 - **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
   `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
-- **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), outside 128 to 639, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11).
+- **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), to the right of 639 and inside the 1600 view, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11). Unrecorded: the bound `H - 33`, the bound `W - 1`, and the clamp of a pointer outside the view: no recorded pointer is beyond them, and they are the module's choice.
 - **Which units are drawn** (4.A.3, the list of 4.A.2.1): `left <= W - 1` and `top <= H - 33` replace 639 and 447, `right >= 128` and `bottom >= 32` stay, and the unit's `bottom` limit of the slide in 4.A.8 is `H - 33 + v`. Recorded: the enemy model of `screen-hover-1600` is in the list at screen x 828 (frames 24, 44 and 74), which the 640 limit would drop. Unrecorded: the exact pixel of the right and bottom limits.
-- **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where every armed unit of the scenario stands at map x 560 or more (the spawns at 560 and 700, the commander's start at 560), beyond the 512 of the 640 view, which would give -1585.
+- **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where the armed units the recording shows stand at map x 560 or more (the Arm commander at 560, the `CORAK` at 700, the `ARMPW` at 560), beyond the 512 of the 640 view, which would give -1585 (Unrecorded: the other player's commander start, and which unit fired).
 - **The fog and the model passes** at another size: the fog items of the four lists are the recorded behaviour, and nothing beyond them is judged. Unrecorded: how many tiles and slots the passes ask for (4.B.6 and 4.C give them for 512 by 416) and the bottom and right edge copies of the masks (no stored scroll of these four reaches them: the top and left copies are the ones the starts at (0, 0) and (112, 0) use).
 - **Unrecorded.** The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size 3.1c does not offer, are the module's choice; so is the scroll by the window's edges (4.E.6) at another size.
 
@@ -1236,7 +1236,7 @@ Four things the battle view draws or decides: the features (trees, rocks, wrecks
 | `B.F2(r)` | the features of pass 2 of map row `r` (4.B.3) | inside the row loop of the ground units: for `i` from 0 to `h-1`, first the ground units of sort row `i + skip`, then `B.F2(y0 + i)`. `skip`, `y0` and `h` are defined in 4.B.3 |
 | `B.Fog` | the fog tiles (4.B.6) | after particle list 9 and the selected-unit goal overlay, before the drag rectangle, the score and status panels, the messages and every later text item |
 
-Every item of these stages is on the target `screen`, with the clip rectangle `128 32 640 448` (the battle view, `docs/presentation-recordings.md`, "The rule"), so each is in the `battle` scope.
+Every item of these stages is on the target `screen`, with the clip rectangle `128 32 640 448` (`128 32 W H-32` at another size, 4.A.10; the battle view, `docs/presentation-recordings.md`, "The rule"), so each is in the `battle` scope.
 
 The camera is area E's. This chapter reads two integers of it, `scrollX` and `scrollY`: the map position, in pixels, of the top left corner of the view, as the `Terrain` call of the frame carries them (`sx`, `sy`, `docs/display-log.md`, `terrain`). They include any shake offset. They are 32-bit signed. The recorded data never has one below 0.
 
@@ -1517,7 +1517,7 @@ selection boxes and health bars are area A's; the features' stages are area B's 
 A unit makes exactly one `model` item (and one `cargo` item for each unit it carries). That item stands for everything the
 unit draws: the model, its shadow, the see-through blend of a cloaked unit, the build-up effect of a unit under
 construction and the nano-lathe's effect. No other item (no sprite, no shadow, no line) is made for them. The items are on
-the target `screen` while the clip is the battle view `128 32 640 448` (area A sets it); that clip is each item's area.
+the target `screen` while the clip is the battle view `128 32 640 448` (`128 32 W H-32` at another size, 4.A.10; area A sets it); that clip is each item's area.
 
 Words defined here:
 
@@ -2797,7 +2797,7 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = PlayerView.playWidth`** and
   **`MapH = PlayerView.playHeight`** are the camera's world in pixels, taken from each frame's view: `16 MW - 32` and
   `16 MH - 128` as a match starts (the map less its unplayable edge), until the console's `+edge` command sets them.
-  `MapW` and `MapH` are what the camera clamps to and what the minimap scales: every scroll limit of the stored data
+  `MapW` and `MapH` are what the camera clamps to and what the minimap scales: every scroll limit of the stored data at 640 by 480
   is `MapW - 512` (3040 on The Pass, `MW` 224) and `MapH - 416` (1088, `MH` 102). In every stored first view `baseWidth` is `16 MW` and `baseHeight` `16 MH` (3584 and 1632 on The Pass, in pixels); `+edge` with two numbers sets
   `playWidth` and `playHeight` to `baseWidth` and `baseHeight` less them (`view-fog-edges`, `+edge 0 0`).
 - **`UiColour[n]`**: area A's table of 16 palette indices (`0, 4, 2, 6, 213, 5, 203, 85, 90, 9, 233, 32, 211, 253, 194, 255`).
@@ -3149,7 +3149,7 @@ ticks 212 to 330 follow from these.
 
 **Edge and arrow scrolling.** The game scrolls by `min(speed * dt, 128)` pixels a frame (`dt` the frame time in clock units of 1/30 second since the previous frame: the frame call's `frameTime` (presentation 1.15), which a live host gives as 1 a pass (`specs/engine-play.md`, 4.11) and a `CORE play` run as 0; `speed` the scroll-speed setting, 32 by default; nothing happens when the product is 0) while an arrow key is held (virtual keys 37 to 40, not while a talk dialog is
 open) or the current mouse event's position is on the window's edge (`x` 0, `x` 639, `y` 0, `y` 479, the left and top edges only above the panel's
-bottom, `y < 480`, `x < 640`), left (arrow or edge) before right, up before down; when the scroll
+bottom, `y < 480`, `x < 640`; at another size these edges are the module's choice, Unrecorded, 4.A.10), left (arrow or edge) before right, up before down; when the scroll
 moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no frame time (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
 ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module takes `dt` from the frame's `frameTime`, which is 0 in every test-mode frame, so it never scrolls by these in a run; a live session's frames carry a `frameTime` of 1 (`specs/engine-play.md`, 4.11).

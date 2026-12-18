@@ -71,7 +71,7 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 - **`PresentationFrameInput`** (`interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
   a `PresentationEvent`: the `tick` that raised it and a `ViewMessage`), `inputs`, `view` and
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
-- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480), and `map`, the map's name, which is
+- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480 unless the scenario's `screen` line says another), and `map`, the map's name, which is
   empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
   `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` and `frontend-endgame` have it
   empty, and the other 135 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
@@ -228,7 +228,7 @@ sound of that kind gives 65535, and nothing is asked for). Then:
   the whole part of each: `px` is the high 16 bits of `args[1]` as a signed value, `py` of `args[2]`
   and `pz` of `args[3]`.
 - **With the sound mode 1 (flat sound, the default)**: let `sx` and `sz` be the camera scroll in pixels.
-  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with every armed unit at x 560 or more, beyond the 512 of the 640 view)
+  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with the armed units the recording shows at x 560 or more, beyond the 512 of the 640 view; Unrecorded: which unit fired)
   (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
   on-screen sound with volume -585 and no position.
 - **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1

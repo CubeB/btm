@@ -101,7 +101,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
 - **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` (`128 32 W H-32` at another size, section 4.11) is judged
   in `battle`, every other item of a frame with a view in `interface` (`docs/presentation-recordings.md`, "The
   rule"). Every item below therefore names the clip it is drawn with: "the whole screen" is `0 0 640 480`, "the
-  battle view" is `128 32 640 448`. In a frame with a view the frame line and the cursor line are not items: `ic`
+  battle view" is `128 32 640 448` (`0 0 W H` and `128 32 W H-32` at another size, section 4.11). In a frame with a view the frame line and the cursor line are not items: `ic`
   does not count them, but `io` and `is` hash them (the frame line first, the cursor line last; same doc, "scopes.txt"),
   so a frame with a view and no interface item has `ic` 0 and `io` = `is` = HB of those two lines, not
   `cbf29ce484222325` (`view-overlays`, frames 214 to 218). The module makes both lines: the frame line with
@@ -3932,7 +3932,7 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture) and the viewer's side (its panel picture), as at 640 by 480, and not on the size. Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240`: the pointer starts at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move. At 1600 by
