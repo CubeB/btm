@@ -177,6 +177,7 @@ fn set_share_bit(h: &Host, info: u32, bit: u16, on: bool) {
 /// The logic of one tick: the phases of docs/schedule.md "The tick", in a test-mode run.
 pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Result<(), wasmi::Error> {
     host(c).in_tick = true;
+    super::viewer::begin(c);
     // 1 units
     call_void(c, Module::Units, "UpdateAllUnits", &[])?;
     deliver_all(c)?;
@@ -233,6 +234,7 @@ pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Re
     }
     deliver_all(c)?;
     deliver_all(c)?;
+    super::viewer::end(c);
     host(c).in_tick = false;
     Ok(())
 }

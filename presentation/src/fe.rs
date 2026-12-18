@@ -157,7 +157,7 @@ pub unsafe fn load() {
     crate::fe_camp::load();
     crate::fe_opt::load();
     crate::fe_mp::load();
-    crate::fe_save::load();
+    crate::fe_save::load(); #[cfg(feature = "mp")] crate::fe_net::load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -518,7 +518,7 @@ unsafe fn menus_frame() {
             body();
         }
         ST_RUN => body(),
-        st => {
+        st => { #[cfg(feature = "mp")] if crate::fe_net::stage(st) { return; }
             let _ = crate::fe_camp::stage(st) || crate::fe_opt::stage(st) || crate::fe_mp::stage(st) || crate::fe_save::stage(st);
         }
     }
@@ -572,7 +572,7 @@ pub unsafe fn after_update() {
         }
         P_OPEN_SELECTOR => crate::fe_skirm::selector_open(),
         P_OPEN_NEWGAME => crate::fe_camp::open_newgame(),
-        p => {
+        p => { #[cfg(feature = "mp")] if crate::fe_net::pend(p) { crate::fe_msg::flush(); return; }
             let _ = crate::fe_camp::pend(p) || crate::fe_opt::pend(p) || crate::fe_mp::pend(p) || crate::fe_save::pend(p);
         }
     }
@@ -732,7 +732,7 @@ pub unsafe fn key_ends(s: &[u8]) -> bool {
 // The dispatch of the selected gadgets and the close of a layer.
 
 #[inline(never)]
-pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
+pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool { #[cfg(feature = "mp")] if let Some(r) = crate::fe_net::selected(l, gi) { return r; }
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_selected(l, gi)
     } else if l.is(b"SINGLE.GUI") {
@@ -757,7 +757,7 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
 
 /// The owner's close rule (4.3.4), before the kit frees the targets.
 #[inline(never)]
-pub unsafe fn on_close(l: &mut gui::Layer) {
+pub unsafe fn on_close(l: &mut gui::Layer) { #[cfg(feature = "mp")] if crate::fe_net::on_close(l) { return; }
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_close();
     } else if l.is(b"SKIRMISH.GUI") {

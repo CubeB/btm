@@ -1,0 +1,29 @@
+# Each player has a radar tower, a targeting facility and a long-range battery; the other's tanks drive into radar range.
+ticks 3000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+spawn 5 0 ARMRAD 2000 1200
+spawn 5 0 ARMTARG 2000 1100
+spawn 5 0 ARMGUARD 2100 1300
+spawn 5 1 CORRAD 7500 8200
+spawn 5 1 CORTARG 7450 8050
+spawn 5 1 CORPUN 7400 8150
+spawn 5 1 CORRAID 3600 1300
+spawn 5 1 CORRAID 3650 1400
+spawn 5 1 CORRAID 3600 1500
+spawn 5 0 ARMSTUMP 6000 8200
+spawn 5 0 ARMSTUMP 6050 8300
+spawn 5 0 ARMSTUMP 6000 8400
+order 300 1:CORRAID:1 move 2700 1300
+order 300 1:CORRAID:2 move 2700 1400
+order 300 1:CORRAID:3 move 2700 1500
+order 320 0:ARMSTUMP:1 move 6900 8200
+order 320 0:ARMSTUMP:2 move 6900 8300
+order 320 0:ARMSTUMP:3 move 6900 8400
