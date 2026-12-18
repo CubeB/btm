@@ -6,11 +6,18 @@ presentation module loaded and a script of mouse input: each player selects its 
 
   * both run their frames and end without an error;
   * each player's order travelled: the host's record holds a command of each slot;
-  * the guest presses the pause key twice: the host says the match is paused, and then that it goes on;
+  * the guest presses the pause key twice: the host says the match is paused, and then that it goes on; both windows are told to
+    show "paused by a player" (with no window it is a line `status: ...` on the standard output), and the second press clears it;
   * the two records (every delivered command, every sync hash) are equal as far as both go (a peer stops when its frames are done,
     so one record is a little longer);
   * the host's record replays in the headless core, with no presentation module, as the other player, with every sync hash equal.
     So the windowed loop computes the match the headless loop computes.
+  * the scenario `decided`: both end at the tick it is decided, and the match both played names the players (`--name Alice` on the
+    host, `--name Bob` on the guest). That the two names are in the score table of the end's screen was looked at by hand, in the
+    screenshot each writes (`end/host/shots/frame-04000.png`, `end/guest/shots/frame-04000.png`); this check holds that the names
+    are in the match's text both machines used.
+
+The host is given `--auto-start`: it starts the match when the guest has joined, with nobody at its terminal.
 
 Every socket is on the loopback address.
 
@@ -64,7 +71,7 @@ def end_case(a, out):
         os.makedirs(d, exist_ok=True)
     logs = {k: open(os.path.join(dirs[k], "log.txt"), "w") for k in dirs}
     host = subprocess.Popen(common + ["--shots", os.path.join(dirs["host"], "shots"), "--net-out", dirs["host"], "--host", "--scenario", os.path.join(SCEN, "decided.txt"),
-                                      "--advertise", "127.0.0.1", "--port", str(port)], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
+                                      "--advertise", "127.0.0.1", "--port", str(port), "--auto-start", "--name", "Alice"], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
     code = None
     for _ in range(200):
         try:
@@ -74,7 +81,7 @@ def end_case(a, out):
         except OSError:
             pass
         time.sleep(0.05)
-    guest = subprocess.Popen(common + ["--shots", os.path.join(dirs["guest"], "shots"), "--net-out", dirs["guest"], "--join", code or "none"], stdout=logs["guest"], stderr=subprocess.STDOUT, cwd=out)
+    guest = subprocess.Popen(common + ["--shots", os.path.join(dirs["guest"], "shots"), "--net-out", dirs["guest"], "--join", code or "none", "--name", "Bob"], stdout=logs["guest"], stderr=subprocess.STDOUT, cwd=out)
     codes = {}
     for k, p in (("host", host), ("guest", guest)):
         try:
@@ -98,7 +105,20 @@ def end_case(a, out):
         except (OSError, IndexError):
             ends.append(None)
     res.append(("with the same last hash, of that tick", ends[0] is not None and ends[0] == ends[1] and ends[0].startswith("h 900 "), str(ends[0])))
+    texts = [scenario_of(dirs[k]) for k in dirs]
+    res.append(("both played a match that names the players Alice and Bob", texts[0] == texts[1] and "player0.name Alice" in texts[0] and "player1.name Bob" in texts[0], ""))
     return res
+
+
+def scenario_of(d):
+    """The match's text a peer played, as its record holds it."""
+    try:
+        for l in open(open(os.path.join(d, "record.txt")).read().strip()):
+            if l.startswith("scenario "):
+                return bytes.fromhex(l.split()[1]).decode()
+    except (OSError, ValueError):
+        pass
+    return ""
 
 
 def main():
@@ -129,7 +149,7 @@ def main():
         os.makedirs(d, exist_ok=True)
     logs = {k: open(os.path.join(dirs[k], "log.txt"), "w") for k in dirs}
     host = subprocess.Popen(common + ["--script", script, "--shots", os.path.join(dirs["host"], "shots"), "--net-out", dirs["host"], "--host", "--scenario", os.path.join(SCEN, a.scenario + ".txt"),
-                                      "--advertise", "127.0.0.1", "--port", str(port)], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
+                                      "--advertise", "127.0.0.1", "--port", str(port), "--auto-start"], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
     code = None
     for _ in range(200):
         try:
@@ -167,6 +187,11 @@ def main():
     res.append(("each player's order travelled", slots == ["0", "1"], "commands of slots %s" % (", ".join(slots) or "none")))
     hlog = open(os.path.join(dirs["host"], "log.txt")).read()
     res.append(("the guest's pause key pauses the host's clock, and again lets it go on", 0 <= hlog.find("the match is paused") < hlog.find("the match goes on"), ""))
+    # what each window is told to show of it (its title; with no window, a line on the standard output)
+    for k in dirs:
+        st = [l.strip() for l in open(os.path.join(dirs[k], "log.txt")) if l.startswith("status: ")]
+        at = st.index("status: paused by a player") if "status: paused by a player" in st else -1
+        res.append(("the %s shows the pause, and the second press clears it" % k, at >= 0 and any(l != "status: paused by a player" for l in st[at + 1:]), " / ".join(st[max(0, at - 1):at + 3])))
     shots = [os.path.exists(os.path.join(dirs[k], "shots", "frame-01400.png")) for k in dirs]
     res.append(("each drew its match", all(shots), ""))
     if paths["host"]:

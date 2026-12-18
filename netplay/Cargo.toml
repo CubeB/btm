@@ -9,6 +9,7 @@ license = "MIT"
 [dependencies]
 engine-core = { path = "../core" }
 btm-net = { path = "../net" }
+files = { package = "btm-files", path = "../files" }
 blake3 = "1"
 getrandom = "0.2"
 

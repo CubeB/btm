@@ -241,6 +241,7 @@ name = "btm-netplay"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "btm-files",
  "btm-net",
  "engine-core",
  "getrandom 0.2.17",
