@@ -302,7 +302,7 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
    (30 frames, ticks 1 to 30) and 306 to 431 have none (of the three others, `frontend-still-mouse` has its first view in frame 276, `frontend-menu-settings` in frame 834 and `frontend-endmission` in frame 163, each preceded by the frame of the load's events, 274, 832 and 161). The frame whose ticks end a match (`matchEvent`
    `PRESENTATION_MATCH_ENDED`) holds a view and a whole battle frame like any other (`frontend-endgame` frame 305: `scopes.txt`
    counts 106 `battle` items), and the frames after it, in the menus, have no view and no battle item. In the 128 recordings
-   `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one.
+   `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one; the leave's recording `ui-exit-to-menu` has the held view of tick 11 in its frames 38 to 86 and no battle item in them (the frontend spec's 4.F.1).
 2. Every frame with a view draws the whole battle frame again, whether or not ticks ran: a frame with `steps` 0 holds the same
    stages as one with `steps` 1. What differs is only what steps by tick (D's particles, E's camera, GAF animations of the
    pictures) and what depends on the input alone. No tick steps anything in a frame of 0 steps and no message expires in it;
@@ -312,9 +312,9 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
    menus that F2 opens hold frames 25 to 51 of `view-shadow-again` at `steps` 0, tick 21, and, in two lists of
    `reference-traces-v86`, frames 125 to 147 of `ui-message-keys` and 275 to 297 of `ui-score-panel`): the 60 frames of `ui-dialogs` with a view and `steps` 0 are 15 to 19 (the pause), 30 to 52 (the options
    panel) and 93 to 124 (the exit menu), and 59 of them have a battle frame (124 is the exit frame of item 3).
-3. The one frame with a view that holds no battle frame is the frame in which the exit menu's Yes is clicked and the
-  interface leaves the match (#1288): it holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
-   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`). It is the last frame of the run.
+3. The frames with a view that hold no battle frame are the frame in which the exit menu's Yes is clicked and the
+  interface leaves the match (#1288), and, in `ui-exit-to-menu`, frames 38 to 86 (the held view of tick 11; frame 38 is the click's, the others are the menus' frames of the frontend spec's 4.F.1): the click's frame holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
+   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`, the last frame of that run; frame 38 of `ui-exit-to-menu` ends with the same blank after its closings).
 4. The battle frame has two conditions, "draw the objects" and "present". Every frame of every stored scenario
    runs it with both 1 ("present" only flips the finished picture to the display: no item). With "draw the objects" 0 (a
    screenshot of the whole map and the movie capture, both reached only by debug keys that no stored scenario presses) the
@@ -2150,7 +2150,7 @@ and an end tick `T + n` are counted from it: it is first stepped by the next tic
 
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
 (4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the 128 recordings a frame with a view has `steps` 1
-except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), 5 of `view-overlays` (frames 214 to 218), 5 of `view-pause-pieces` (frames 170 to 174) and 27 of `view-shadow-again` (frames 25 to 51, tick 21), which have 0, and the frames of `view-steps` and `view-steps-pieces`, which have 3 (of the recordings `reference-traces-v86` adds, `ui-message-keys` frames 125 to 147 and `ui-score-panel` frames 275 to 297 have 0 too). Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
+except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), 5 of `view-overlays` (frames 214 to 218), 5 of `view-pause-pieces` (frames 170 to 174) and 27 of `view-shadow-again` (frames 25 to 51, tick 21), which have 0 (as do frames 15 to 86 of `ui-exit-to-menu`, tick 11, a recording outside these 128), and the frames of `view-steps` and `view-steps-pieces`, which have 3 (of the recordings `reference-traces-v86` adds, `ui-message-keys` frames 125 to 147 and `ui-score-panel` frames 275 to 297 have 0 too). Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
 holds the load's events (tick 0; `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse` start at the menus: their load's events come with frame 274 (832 in `frontend-menu-settings`, 161 in `frontend-endmission`), and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
 **A frame of several steps** (`view-steps` and `view-steps-pieces`, three ticks a drawn frame). The module steps by `steps` **[V]** (the particle items
@@ -2161,14 +2161,14 @@ removal of a match's units (below) (`docs/presentation-recordings.md`, "The sim 
 exploded pieces make their trails again **[V]** (`view-pause-pieces` frames 170 to 174, of tick 166, each with 34 pieces that have both trail bits: the particle items and `view` counts agree, and without those frames' trails the items differ from frame 170).
 
 **The match's end.** The frame with `matchEvent` `PRESENTATION_MATCH_ENDED` holds the view of the tick that ended the match and is
-done like any other: step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
+done like any other (a leave that the module asked for with `LeaveMatch` has no such frame: the frontend spec's 4.F.1, "Leaving a match early", says what its frames draw, which is the main menu's opening and nothing of the battle): step 0, the speech step, its ticks with their events and `View` records, and its own drawing with the
 creations of 4.D.6.3. After that frame 3.1c removes every unit of the match, and the removal raises sim events. They are among
 the `events` of the first frame drawn after they are raised, each with the tick that ended the match
-(`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0. In a match of game type
-1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events:
+(`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0 (after a leave, the frames of the menus' state hold the held view of the last tick and the module ignores it: the frontend spec's 4.F.1, "The leave state and the scope"). In a match of game type
+1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events (after a leave it asks for the removal's sounds itself and takes none from them: the frontend spec's 4.F.1, "The sounds, by frame"; the sounds of a leave in another match are Unrecorded there):
 it makes no announcement, no emptying of the speech queue and no other effect of its own from the ended frame's view. Which
 events come depends on the game type and the commander-death setting (the same section), and the module has no rule of its own
-for that.
+for that (a leave is the one case the module sounds without events: the frontend spec's 4.F.1).
 
 The removal's events are events of step 0 (their tick is `frame.tick - steps`), and what step 0 says holds for them, in the
 order of `events`:
@@ -2200,9 +2200,9 @@ then one "MessageArrived". The removal in a match of game type 1 or 3 is **[S]**
 
 A run without `after_end` ends at the tick that ends the match and draws neither the ended frame nor the removal's: the module
 gets neither that tick's events nor the removal's. 3.1c removes the units in the same
-way when a match is left from the exit menu, restarted or replaced by a loaded game; the interface has no call for leaving a
-match early (`docs/presentation-interface.md`, "What the interface does not say"), and the module does nothing of its own
-there either: it acts on the events its frames hold.
+way when a match is left from the exit menu, restarted or replaced by a loaded game; the exit menu's main-menu
+`Yes` asks for the leave with the interface call `LeaveMatch` (since 1.16; the interface spec's 4.8.4), and a restart or a loaded game
+has no call; the battle part does nothing of its own there: it acts on the events its frames hold (a leave's frames hold none; the sounds the module plays itself there are the frontend spec's 4.F.1, "The sounds, by frame", and in another match than the recorded one they are the module's choice, Unrecorded).
 
 ### 4.D.2 The view random stream
 
@@ -4347,6 +4347,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
 
 The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
+
+This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v233`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as

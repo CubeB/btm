@@ -211,12 +211,14 @@ phases are in `docs/sim-events.md`, and are not restated).
 | `SIM_EVENT_BUILD_QUEUE_SOUND` | when `args[0]` is `PlayerView.viewer`: looks up the name "addbuild" when `args[1]` is above 0, and "subbuild" otherwise, and asks for it by `Play` with volume -585 and no position under the gates of 4.2. Another player's event does nothing. |
 | `SIM_EVENT_UNIT_SPEECH` | queues a speech line: 4.6. |
 | `SIM_EVENT_REMOVE_UNIT_SPEECH` | removes every entry of the unit `args[0]` from the speech queue: 4.6. |
-| `SIM_EVENT_FORCES_DESTROYED` | draws once from the view stream (section 5) and puts the announcement in the message log (the in-game interface's spec); the message log's adding of a line made for a player asks for the sound named "MessageArrived" (4.7) under the gates of 4.2. |
+| `SIM_EVENT_FORCES_DESTROYED` | draws once from the view stream (section 5) and puts the announcement in the message log (the in-game interface's spec); the message log's adding of a line made for a player asks for the sound named "MessageArrived" (4.7) under the gates of 4.2 |
 | `SIM_EVENT_PLAYER_LEFT` | as `SIM_EVENT_FORCES_DESTROYED`, with a draw taken `& 7` (section 5), unless the local player was rejected or the id names no player slot, in which case it draws nothing and asks for nothing. |
 | `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9) when either player is `PlayerView.controller`; no request. |
 | every other kind | no sound request. |
 
 An event of an unknown kind does nothing.
+
+**After a leave from the exit question** the frames of the menus' state hold no event, and the module asks for the removal's sounds itself (the frontend spec's 4.F.1, "The sounds, by frame"): the one recorded leave fixes `xplomed2` and two `MessageArrived` after `EXIT`, in the frame of the click, at volume -585 with no position. Which sounds a leave asks for in another match is the module's choice and Unrecorded.
 
 ### 4.5 A sound at a position
 
@@ -569,6 +571,6 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4.
+The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v233`).
 
 The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
