@@ -22,6 +22,15 @@ Cases and checks:
   * build: a guest of another build is refused with that reason.
   * internet: the host hosts "over the internet", accepts the notice, learns its address from a fake STUN server on loopback, and a
     guest joins by that code.
+  * hostleave, guestleave: the host (the guest) leaves the room by Previous Menu; the other is told within 2 seconds ("The host
+    closed the game.", "Bob left.").
+  * computer: the host alone puts a computer player in an open seat, sets its colour, side and team, opens another seat and gives
+    it back, and starts; the match's text has the computer player, the match plays 450 ticks (`BTM_NET_TEST_TICKS`) and its record
+    replays headless.
+  * seats: a guest sets its own colour, side and team and both rooms show them; a colour another seat has (asked for directly with
+    the script's `act`, as the room never would) is refused; the host adds a computer player; with everybody on one team Start is
+    refused with the reason in the messages; two allied people against the computer play 600 ticks with equal records, whose text
+    carries the seats, and the host's replays headless as the guest.
 
 The screenshots are written beside each case's logs (`<out>/<case>/<host|guest>/shots/frame-NNNNN.png`); they are what a person
 looks at to judge the screens.
@@ -355,7 +364,173 @@ def internet_case(a):
             ("and a guest joins by that code", 'slot 1 joined as "Bob"' in hl, "exit %s" % codes)]
 
 
-CASES = {"main": main_case, "room": room_case, "code": code_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case}
+PREVMENU = (570, 425)
+
+
+def seat_xy(p, k):
+    """Where seat `p`'s name (k 0), side (1), colour (2) and team (3) are in the room."""
+    return ((57, 149, 187, 267)[k], 79 + 20 * p)
+
+
+class Watch(threading.Thread):
+    """Watches the logs of a case while it runs: the time each pattern was first seen in each log."""
+
+    def __init__(self, c, wanted):
+        super().__init__(daemon=True)
+        self.c, self.wanted, self.seen, self.stop = c, wanted, {}, False
+
+    def run(self):
+        while not self.stop:
+            for who, pat in self.wanted:
+                if (who, pat) not in self.seen and pat in self.c.log(who):
+                    self.seen[(who, pat)] = time.time()
+            time.sleep(0.02)
+
+    def between(self, a, b):
+        """Seconds from the first sight of `a` to that of `b` (each a (who, pattern)); None when either was not seen."""
+        if a in self.seen and b in self.seen:
+            return self.seen[b] - self.seen[a]
+        return None
+
+
+def leave_case(a, who_leaves):
+    """The host (or the guest) leaves the room by Previous Menu: the other is told at once, not after the 15 seconds of silence."""
+    c = Case(a, "%sleave" % who_leaves)
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP}
+    h = host_session(60, "Alice") + "170 wait seats 2\n175 wait ms 1500\n"
+    g = guest_session(60, "Bob") + "180 wait phase 2\n185 wait ms 1500\n"
+    if who_leaves == "host":
+        h += click(200, PREVMENU) + "230 shot\n"
+        g += "190 wait phase 5\n200 shot\n"
+        told = ("guest", "menu: failed: The host closed the game.")
+    else:
+        g += click(200, PREVMENU) + "230 shot\n"
+        h += "190 wait seats 1\n195 wait ms 300\n200 shot\n"
+        told = ("host", "menu: room: Bob left.")
+    left = (who_leaves, "menu: left the session")
+    w = Watch(c, [left, told])
+    w.start()
+    c.start("host", h, 300, env)
+    c.wait_code()
+    c.start("guest", g, 300, env)
+    codes = c.finish()
+    w.stop = True
+    dt = w.between(left, told)
+    hl = c.log("host")
+    if who_leaves == "host":
+        return [("the host leaves its room: the guest is told within 2 seconds", dt is not None and dt < 2, "%s s, exit %s" % ("%.2f" % dt if dt is not None else "never", codes))]
+    return [("a guest leaves the room: its seat is free on the host at once", dt is not None and dt < 2 and "is gone before the match began (it left)" in hl,
+             "%s s, exit %s" % ("%.2f" % dt if dt is not None else "never", codes))]
+
+
+def hostleave_case(a):
+    return leave_case(a, "host")
+
+
+def guestleave_case(a):
+    return leave_case(a, "guest")
+
+
+def rec_text(path):
+    """The match's text a record holds (its `scenario` line, in hex)."""
+    try:
+        for l in open(path, errors="replace"):
+            if l.startswith("scenario "):
+                return bytes.fromhex(l.split()[1]).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def reached(path, tick):
+    """Whether a record holds the sync hash of `tick`: the match was played that far."""
+    return any(l.startswith("h %d " % tick) for l in rec_lines(path))
+
+
+def replay(a, c, rec, name, slot):
+    rd = os.path.join(c.dir, name)
+    r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", rec, "--slot", str(slot)], capture_output=True, text=True)
+    line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
+    n = sum(1 for l in rec_lines(rec) if l[0] == "h")
+    return ("%d sync hashes equal to the record's" % n) in line and "desync" not in line and n > 0, line
+
+
+def computer_case(a):
+    """The host alone puts a computer player in the open seat, gives it a colour and a team, and starts: the match is the host and
+    the computer, its text says so, and it plays to its end (a short match, by a test knob) and replays headless."""
+    c = Case(a, "computer")
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_TICKS": "450"}
+    h = host_session(60, "Alice") + "160 shot\n" + click(170, seat_xy(1, 0)) + "185 wait computers 1\n190 shot\n"
+    # the computer's colour twice (1 to 2 to 3), its side, its team; then it is taken out and put back
+    h += click(195, seat_xy(1, 2)) + click(210, seat_xy(1, 2)) + click(225, seat_xy(1, 1)) + click(240, seat_xy(1, 3)) + "255 wait ms 500\n260 shot\n"
+    h += click(270, seat_xy(2, 0)) + "285 wait computers 2\n" + click(290, seat_xy(2, 0)) + "305 wait ms 500\n310 shot\n"
+    h += click(320, START) + "335 wait started\n800 shot\n"
+    c.start("host", h, 900, env)
+    codes = c.finish()
+    hl = c.log("host")
+    recs = c.records("host")
+    t = rec_text(recs[0]) if recs else ""
+    res = [("an open seat takes a computer player on a click, and gives it back on another", "slot 1 is a computer player" in hl and "slot 2 is open again" in hl, "exit %s" % codes),
+           ("the host sets the computer player's colour, side and team", "slot 1 has colour 3" in hl and "slot 1 plays ARM" in hl and "slot 1 is on team 1" in hl, ""),
+           ("Start works with the host and a computer player", "starting with the 0 who joined and 1 computer players" in hl, ""),
+           ("the match's text has the computer player as it was set", "player1.controller ai" in t and "player1.side ARM" in t and "player1.color 3" in t and "player1.team 1" in t and "player2." not in t, "")]
+    # the match stands at its last tick (nobody is beaten in 15 seconds) until the program ends
+    res.append(("the match plays its 450 ticks", bool(recs) and reached(recs[0], 450), ""))
+    if recs:
+        ok, line = replay(a, c, recs[0], "replay", 0)
+        res.append(("its record replays headless", ok, line))
+    else:
+        res.append(("its record replays headless", False, "no record"))
+    return res
+
+
+def seats_case(a):
+    """A guest sets its own colour, side and team; a colour another seat has is refused; the host adds a computer player; with
+    everybody on one team Start is refused; with the computer on another team the match of two allied people against the computer
+    plays, with equal records that replay headless."""
+    c = Case(a, "seats")
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_TICKS": "600"}
+    h = host_session(60, "Alice") + "170 wait seats 2\n175 wait ms 500\n" + click(180, seat_xy(3, 0)) + "195 wait computers 1\n200 shot\n"
+    h += "210 wait ms 4000\n215 shot\n"
+    # the host's team and the computer's: all on team 1, Start is refused; the computer on team 2, Start
+    h += click(220, seat_xy(0, 3)) + click(235, seat_xy(3, 3)) + "250 wait ms 500\n" + click(255, START) + "270 wait ms 500\n275 shot\n"
+    h += click(285, seat_xy(3, 3)) + "300 wait ms 500\n305 shot\n" + click(310, START) + "325 wait started\n900 shot\n"
+    g = guest_session(60, "Bob") + "180 wait phase 2\n185 wait ms 1500\n"
+    # the guest's colour (1 to 2: the next nobody has), its side (CORE to ARM), its team (none to 1); then colour 0, the host's, asked
+    # for directly as the room never would
+    g += click(190, seat_xy(1, 2)) + click(205, seat_xy(1, 1)) + click(220, seat_xy(1, 3)) + "235 act 15 1 0\n240 wait ms 1500\n245 shot\n"
+    g += "260 wait ms 2500\n270 shot\n300 wait started\n900 shot\n"
+    c.start("host", h, 1000, env)
+    c.wait_code()
+    c.start("guest", g, 1000, env)
+    codes = c.finish()
+    hl, gl = c.log("host"), c.log("guest")
+    res = [("both end without an error", codes == {"host": 0, "guest": 0}, str(codes)),
+           ("the guest's own colour, side and team reach the host", "slot 1 has colour 2, as its player asked" in hl and "slot 1 plays ARM, as its player asked" in hl and "slot 1 is on team 1, as its player asked" in hl, ""),
+           ("the guest's room shows them", "slot 1: Bob (this machine), ARM, colour 2, team 1" in gl, ""),
+           ("and the computer player the host added", "slot 3: a computer player, CORE, colour 3" in gl, ""),
+           ("a colour another seat has is refused", "refused: colour 0 is slot 0's" in hl and "colour 0, as its player asked" not in hl, ""),
+           ("with everybody on one team, Start is refused with the reason in the messages", "menu: room: Everybody is on one team" in hl, ""),
+           ("with the computer on another team, the match starts", "starting with the 1 who joined and 1 computer players" in hl, "")]
+    hr, gr = c.records("host"), c.records("guest")
+    t = rec_text(hr[0]) if hr else ""
+    want = ["player0.team 1", "player1.controller human", "player1.side ARM", "player1.color 2", "player1.team 1", "player2.controller ai", "player2.color 3", "player2.team 2", "player3."]
+    # the computer of lobby slot 3 is slot 2 of the match: the seats are numbered again for the players present, alike on every machine
+    res.append(("the match's text carries the seats", all(w in t for w in want[:-1]) and want[-1] not in t, ", ".join(w for w in want[:-1] if w not in t)))
+    res.append(("the match plays its 600 ticks on both", bool(hr and gr) and reached(hr[0], 600) and reached(gr[0], 600), ""))
+    if hr and gr:
+        a1, b1 = rec_lines(hr[0]), rec_lines(gr[0])
+        n = min(len(a1), len(b1))
+        res.append(("the two records are equal", n > 0 and a1[:n] == b1[:n] and rec_text(hr[0]) == rec_text(gr[0]), "%d and %d lines" % (len(a1), len(b1))))
+        ok, line = replay(a, c, hr[0], "replay", 1)
+        res.append(("the host's record replays headless as the guest", ok, line))
+    else:
+        res.append(("the two records are equal", False, "host %d, guest %d records" % (len(hr), len(gr))))
+    return res
+
+
+CASES = {"main": main_case, "room": room_case, "code": code_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case,
+         "hostleave": hostleave_case, "guestleave": guestleave_case, "computer": computer_case, "seats": seats_case}
 
 
 def main():

@@ -10,19 +10,34 @@ invite code; the others join with it.
 Start `btm-playtest` as for a single-player game and choose **MULTI** in the main menu. Select Connection lists:
 
 - **Host a game on the local network**: everyone is on the same network.
-- **Host a game over the internet**: a box first says which two public servers are asked for your address from
-  outside, and that they see your public IP address and nothing else; OK asks them, Cancel asks nobody.
+- **Host a game over the internet**: a box first names the public servers that are asked for your address from
+  outside, and says that they see your public IP address and nothing else; OK asks them, Cancel asks nobody.
 - **Join a game with an invite code**: paste the code with Ctrl+V (or type it) and press Enter.
 
 The first time, a box asks for your name; **Your Name** on the same screen changes it. It is kept in
 `btm-net/player-name.txt`.
 
 The host's battle room shows the invite code in its message lines and copies it to the clipboard (a click on the
-message lines copies it again). Give it only to the people you invite: it holds your address. The host chooses the
-map (Select Map), the four options and each seat's side; a click on a guest's name offers to remove them. **Start
-Game** works once somebody has joined. A guest's room shows the same, read-only. If a guest cannot get through, its
-screen shows a reply code, copied to its clipboard: the guest sends it to the host, who pastes it into the room's
-message box and presses Enter.
+message lines copies it again). Give it only to the people you invite: it holds your address. The room has four
+seats:
+
+- **Each player chooses their own side, colour and team.** A click on your side button changes ARM to CORE and back;
+  a click on your colour square gives the next colour nobody else has; a click on your team button (under "Team")
+  goes through "-" (no team), 1, 2, 3 and 4. Players with the same team number are allies.
+- **Computer players.** The host clicks an "Open" seat and a computer player takes it; a click on "Computer" opens
+  the seat again. The host sets the computer players' sides, colours and teams. People who join take only open
+  seats.
+- A click on a guest's name offers the host to remove them.
+
+The host also chooses the map (Select Map) and the four options. **Start Game** works once two seats are taken, by
+people or computer players (the host and one computer player is a match). With everybody on one team the match
+would be over at once, so Start is refused and the messages say why. If a guest cannot get through, its screen
+shows a reply code, copied to its clipboard: the guest sends it to the host, who pastes it into the room's message
+box and presses Enter.
+
+When the host leaves its room (Previous Menu, or closing the program), every guest's room closes at once with "The
+host closed the game." When a guest leaves, its seat is free at once and the host's messages say so. A player who
+is lost without a word (the network, a crash) is noticed after 15 seconds.
 
 After the match the score screen's Main Menu button goes back to the main menu; another match can be hosted or
 joined without restarting. When something fails, a box says what and goes back to Select Connection.
@@ -64,9 +79,11 @@ The host's terminal is the lobby. The match does not begin until the host types 
 
 | Type | What it does |
 | --- | --- |
-| `players` | shows who has joined |
+| `players` | shows who has joined, and each seat's side, colour and team |
 | `map NAME` | changes the map (for a match made with `--map`) |
 | `kick NAME` or `kick SLOT` | removes a player; their seat is free again |
+| `computer SLOT`, `open SLOT` | puts a computer player in a free seat, and takes it out (a match made with `--map`) |
+| `side SLOT ARM`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0 is no team) |
 | `start` | begins the match with the players who have joined |
 
 (`--auto-start` begins the match by itself as soon as `--players` people are there.)
@@ -101,7 +118,8 @@ begun.
 - Chat and the console are not carried.
 - A player who closes the window leaves: their units are destroyed. If the host leaves, the match ends for
   everyone.
-- The match ends when only allies are left.
+- The match ends when only allies are left. Teams are chosen in the room and stay as they are for the whole
+  match: a change of allies during a match is not carried between the machines.
 
 ## If something goes wrong
 

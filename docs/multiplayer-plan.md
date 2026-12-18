@@ -1412,6 +1412,46 @@ Team, Resolution, Mem., Ping, Go?); the invite code's lines are cut at the right
 there is no picture of the map; a guest learns that the host left its room only after 15 seconds; the notice
 before hosting over the internet always names the two default servers.
 
+### 9.16 The room: leaving at once, computer players, colours, sides and teams (2026-12-18)
+
+- **Leaving is told at once.** A host that leaves its room (Previous Menu, or closing `btm-playtest`) sends each guest
+  a `Bye` of its link every 30 ms for 150 ms before its socket closes; a guest in the lobby (or fetching the match's
+  text) takes it and shows "The host closed the game.". A guest that leaves already sent its `Bye`; the host frees the
+  seat and says "NAME left.". `btm-playtest` leaves the session when its window closes in a room, and waits 300 ms for
+  the goodbyes. The 15 seconds of silence stay as the fallback. Measured on loopback: 0.03 s both ways.
+- **Computer players.** In a match of the room (`Generated`), a seat may be a computer player's (`computer SLOT`,
+  `open SLOT` on the lobby; a click on "Open" or "Computer" in the room). Guests take only open seats (a guest that
+  finds none is refused as "full"). Start needs two seats taken in all. At the start the players present, people and
+  computer players, are numbered again in the order of their lobby slots (`fix_match`); the text names each
+  (`playerN.controller ai`), so every machine numbers them alike.
+- **Colours, sides and teams.** Each seat has a colour (0 to 9, distinct among the seats taken; a seat that is taken
+  keeps its colour or gets the lowest free one), a side and a team (none, 1 to 4: `playerN.team`, same team = allies).
+  A player sets its own seat; the host also sets the computer players'. A colour is written to the match only where
+  it is not the slot's default, a team only where there is one, so a match of the command line is as it was. With
+  everybody on one team, Start is refused with a line in the messages.
+- **A guest's request.** A new packet type `Seat` (15), tagged with the key of the guest's link and numbered from
+  2^32 up; the host takes only one newer than the last, and only for the guest's own seat. The host validates (range,
+  colour free) and its next `Lobby` carries the result. The guest sends each change three times (the same value
+  again is nothing). The terminal lobby has `side`, `color`, `team`, `computer`, `open`.
+- **Protocol 3.** `Lobby::extra` is now the options, then for each seat its side, colour, team and computer flag (at
+  most 64 bytes, was 32). A build of protocol 2 is refused at its hello with "the host speaks another version" (the
+  build digest refuses another commit anyway).
+- **The menus' record is version 2**: a seat has a kind (open, a person, a computer player), a colour and a team, and
+  the record holds the notice before hosting over the internet, which names the servers that will be asked (the
+  default ones, or those of `BTM_NET_STUN`).
+- **The room.** The team is a button in the Team column with "-" or a number (the game's own team icons are symbols
+  that do not say "1, 2, 3"); the colour square is a click target. The invite's lines are each at most 48
+  characters, the code on a line of its own.
+- **Alliances during a match: not carried.** None of the 13 kinds the lockstep carries (`lockstep_hook.rs`,
+  `SEND_KINDS`) is an alliance, nor is there an alliance kind among the routes; the presentation's allies dialog
+  (`fe_save.rs`, 4.G.5.3) only turns a flag of its own copy of the slot. Allies are fixed at the setup from
+  `playerN.team`.
+
+Checked: `screens_check.py` gained the cases `hostleave`, `guestleave`, `computer` and `seats` (21 checks); 2 unit
+tests in `netplay/`. Not checked: a real window; closing the window (the leave on exit runs in every headless test's
+end, but no test closes a window); the team's button is wider than the Team column (the narrowest text button of
+the art), so it reaches into the empty Resolution column.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
