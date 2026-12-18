@@ -751,6 +751,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
   run's log. (Unrecorded: no stored recording calls it, so the frame that carries the ending and the frame that carries the
   removal's events are not fixed by a recording.)
+- **`GraphicsRuntimeTooOld()`** (since interface 1.17) takes nothing and returns an int: 1 when the platform's graphics runtime is
+  too old for the game, 0 when it is not; the answer does not change during a run. The main menu's first opening of a run answers
+  a 1 with a warning box (the frontend spec, 4.A.3.1 and 4.F.1). It is not a command: no record of `ui.txt` or `commands.txt` is
+  made. The gate's host returns 1 in every recording, as the reference's test mode does.
 - **`Scroll`, `View`, `Select`, `Group`, `Groupsel`** are records of the UI log (4.10); in a live session the core stores
   the camera and the selection the module reports.
 
