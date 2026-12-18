@@ -315,18 +315,23 @@ are fixed at the setup from the teams (7).
 From the menus: section 10. From the command line:
 
 ```
-btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1]
-             (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--name S] [--auto-start]
+btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
+             [--ai SLOTS] [--commander-death 0|1]
+             (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
+             [--name S] [--auto-start]
 btm-playtest --game DIR --host --scenario FILE ...
-btm-playtest --game DIR --join [CODE] [--name S]
+btm-playtest --game DIR --join [CODE] [--port P] [--no-stun] [--slot S] [--name S]
              [--net-out DIR]
+btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
-btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--commander-death 0|1] [--ticks N]
-btm-netplay --game DIR --out DIR --join [CODE]
+btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
+            [--commander-death 0|1] [--ticks N]
+btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
 btm-netplay --digest FILE
+btm-netplay --version
 ```
 
 - `--join` with no value asks for the code at a prompt, so that the secret is in no shell history or process
@@ -335,7 +340,59 @@ btm-netplay --digest FILE
 - The host's terminal is the lobby (5.7). `btm-playtest --host` waits for `start` unless `--auto-start` is given;
   `btm-netplay --host` starts by itself when `--players` people are in unless `--lobby` is given.
 - With `--map` the host is slot 0 and the match is made from the flags; with a scenario the match is the file's.
+  `--players N` counts every seat, people and computer players (2 to 10). `--sides`, `--teams` (0 no team, 1 to 4)
+  and `--colors` (0 to 9, all different) give one value per seat, in slot order; `--ai SLOTS` names the seats of
+  computer players (not slot 0). The host's terminal can still change all of them before the start.
+- `--port P` on a guest binds that port in the place of any free one.
+- `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
+  host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
 - `--to-end` stops a headless match at the tick it is decided.
+
+**Launched by a lobby.** A program outside btm, such as [btm-lobby](https://github.com/ozgb/btm-lobby), may set a match up and start
+`btm-playtest` with it. btm only takes input: the lobby picks the UDP ports and the secret, does STUN, the router's
+port mapping and the hole punch (5.3, 5.4, 5.9), builds the invite code with `btm-net` and hands everything over as
+arguments and on stdin. `--no-stun` on both sides says the lobby has done this: the host asks no server and its
+code holds the `--advertise` address, and a guest makes no reply code. The router's mapping and the punched hole
+belong to the port, so btm binding the same port within a second keeps them. btm owns this interface.
+
+```
+btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
+    --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
+    --commander-death 0|1 --auto-start --name NAME --net-out DIR
+btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
+```
+
+- Host: stdin's first line is the secret; stdin then stays its terminal (5.7). `--auto-start` begins the match
+  when every seat that is not a computer player's has a person.
+- Guest: stdin's first line is the invite code (`--join` with no value).
+
+The program prints nothing for the lobby to parse. It gives back its exit status, and `<net-out>/lockstep.txt` holds
+a line saying why, to be shown as it is:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | the match ended normally: decided, or a player or the host left |
+| 1 | an error before or outside a match (arguments, game directory, ...) |
+| 2 | the match never started: the join was refused or got no answer, or the players never all arrived |
+| 3 | the connection was lost during the match |
+| 4 | desync (4.7) |
+
+A match has started for a machine once it has played tick 1. A host never reports 3: a guest that goes is a player
+who left (4.6). A guest the host removes during the match ends with 0.
+
+`btm-playtest --version` needs no game directory, prints exactly these four lines and exits 0, so that the lobby can
+compare builds before it launches (the build digest is section 7's):
+
+```
+btm-playtest <crate version>
+commit <12 hex digits of the commit>[+dirty]
+build <build digest, 64 hex digits>
+join <the join's protocol number>
+```
+
+`btm-netplay` takes the same flags and `--version` (its first line `btm-netplay ...`). Its exit status is its own,
+for the checks of section 9: 0 the match ended, 2 an error, 3 a desync (or a replay that differs from its record), 4 a
+join that failed or any other end.
 
 ### 5.2 The invite code
 

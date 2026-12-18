@@ -67,11 +67,15 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | Option | What it does |
 | --- | --- |
 | `--map NAME` | the map. `--scenario FILE` gives a whole scenario file in its place |
-| `--players N` | how many people play, 2 to 10 (default 2) |
-| `--sides ARM,CORE` | the side of each player, in the order of their slots (default: ARM and CORE in turn) |
+| `--players N` | how many seats the match has, people and computer players together, 2 to 10 (default 2) |
+| `--sides ARM,CORE` | the side of each seat, in the order of their slots (default: ARM and CORE in turn) |
+| `--teams 1,2` | the team of each seat, in slot order: 0 is no team, 1 to 4 a team (default: no teams) |
+| `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
+| `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
-| `--port P` | the UDP port to listen on (default: any free one) |
+| `--port P` | the UDP port to listen on (default: any free one; for a guest too) |
+| `--secret -` | read the session's secret, 10 hex digits, from the first line typed (or piped) in, in the place of a random one |
 
 The host must say how the others reach it, with one of:
 
@@ -99,7 +103,7 @@ The host's terminal is the lobby. The match does not begin until the host types 
 | `side SLOT ARM`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0 is no team) |
 | `start` | begins the match with the players who have joined |
 
-(`--auto-start` begins the match by itself as soon as `--players` people are there.)
+(`--auto-start` begins the match by itself as soon as every seat that is not a computer player's has a person.)
 
 ## Joining
 
@@ -128,6 +132,9 @@ If it says the host "refused", the reason follows: other game data, a match that
 build of the program is let in, and the host's room warns about it: the match may go out of step, and if it does, it
 stops with a desync.
 
+`btm-playtest --version` shows the program's version, the commit it was built from, its build digest and the join's
+protocol number. Two players whose build digests differ run different builds.
+
 ## In the match
 
 - Each player sees the match at the size of its own `--size` (the players' sizes may differ).
@@ -142,6 +149,9 @@ stops with a desync.
   match: a change of allies during a match is not carried between the machines.
 
 ## If something goes wrong
+
+The program's exit status says how the match ended: 0 it ended (decided, or a player left), 1 an error, 2 it never
+started (the join failed, or the players never all arrived), 3 the connection was lost, 4 a desync.
 
 Each machine writes to `./btm-net` (or `--net-out DIR`):
 
