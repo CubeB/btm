@@ -26,12 +26,19 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --fps            start with the frame-rate counter shown; F9 switches
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
-  --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1]   host a match, or: --host --scenario FILE
+  --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
+         host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
+         none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
-         [--port P] [--auto-start]: the host's terminal is the lobby: type start to begin (players, map NAME, kick SLOT also work);
-         with --auto-start the match starts by itself when --players have joined
-  --join [CODE]    join the host of an invite code; with no code it is asked for, which keeps it out of the shell's history
-  --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)";
+         [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
+         map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
+         has a person. --secret - reads the session's secret from the first line of stdin
+  --join [CODE] [--port P]   join the host of an invite code; with no code it is asked for, which keeps it out of the
+         shell's history
+  --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)
+  --version        the program's version, commit, build digest and join protocol
+ exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
+ 4 desync";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
 /// event and one key press a frame.
@@ -299,10 +306,13 @@ struct Args {
     tick_ms: u64,
     map: Option<String>,
     sides: Vec<String>,
+    teams: Vec<u8>,
+    colors: Vec<u8>,
+    ai: Vec<u8>,
     commander_death: u32,
 }
 
-fn args() -> Result<Args, String> {
+fn args(argv: Vec<String>) -> Result<Args, String> {
     // Windows has no HOME of its own: the profile directory stands for it there.
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let mut a = Args {
@@ -322,13 +332,16 @@ fn args() -> Result<Args, String> {
         tick_ms: 33,
         map: None,
         sides: Vec::new(),
+        teams: Vec::new(),
+        colors: Vec::new(),
+        ai: Vec::new(),
         commander_death: 1,
     };
     let mut n = btm_netplay::Args::new();
     n.out = "btm-net".into();
     // a person at the host's terminal starts the match: the lobby stays open until then
     n.auto_start = false;
-    let mut it = std::env::args().skip(1).peekable();
+    let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
         // `--join` may stand with no code: it is then asked for on the terminal
         if k == "--join" {
@@ -346,6 +359,9 @@ fn args() -> Result<Args, String> {
             "--scenario" => n.scenario = Some(v()?),
             "--players" => n.players = num(v()?)? as usize,
             "--sides" => a.sides = v()?.split(',').map(|s| s.trim().to_uppercase()).collect(),
+            "--teams" => a.teams = btm_netplay::seat_numbers(&k, &v()?)?,
+            "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
+            "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
@@ -355,14 +371,10 @@ fn args() -> Result<Args, String> {
             "--name" => n.name = v()?,
             "--slot" => n.slot = num(v()?)?.min(200) as u8,
             "--net-out" => n.out = v()?,
-            "--secret" => {
-                let s = v()?;
-                let bad = || "--secret is 10 hex digits".to_string();
-                if s.len() != 10 || !s.is_ascii() {
-                    return Err(bad());
-                }
-                n.secret = Some((0..5).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| bad())).collect::<Result<Vec<u8>, String>>()?);
-            }
+            "--secret" => match v()?.as_str() {
+                "-" => n.secret_stdin = true,
+                s => n.secret = Some(btm_netplay::secret_of(s)?),
+            },
             "--tick-ms" => {
                 n.tick_ms = num(v()?)?.max(1);
                 a.tick_ms = n.tick_ms;
@@ -384,6 +396,7 @@ fn args() -> Result<Args, String> {
         }
     }
     a.net_out = n.out.clone();
+    check_net_flags(&a, &n)?;
     if !std::path::Path::new(&a.game).is_dir() {
         return Err(format!("no game directory {}", a.game));
     }
@@ -395,7 +408,8 @@ fn args() -> Result<Args, String> {
             // the match the host's flags describe: people in the first slots, a side each. The lobby makes it again for the people
             // present when the host starts it
             let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
-            let g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
+            let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
+            g.set_seats(&a.teams, &a.colors, &a.ai)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
         }
@@ -403,6 +417,18 @@ fn args() -> Result<Args, String> {
         a.net = Some(n);
     }
     Ok(a)
+}
+
+/// What the flags of a match between people allow together, before anything is read.
+fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
+    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty());
+    if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
+        return Err("--teams, --colors and --ai are for --host --map".into());
+    }
+    if n.secret_stdin && !n.host {
+        return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
+    }
+    Ok(())
 }
 
 fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
@@ -593,8 +619,9 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
     }
 }
 
-fn run() -> Result<(), String> {
-    let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
+/// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
+fn run() -> Result<i32, String> {
+    let a = args(std::env::args().skip(1).collect()).map_err(|e| format!("{e}\n{USAGE}"))?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus and none is installed
     engine_core::play::machine::use_presentation_mp(true);
@@ -607,7 +634,8 @@ fn run() -> Result<(), String> {
     let net = match &a.net {
         Some(n) => match btm_netplay::connect(n)? {
             btm_netplay::Start::Connected(c) => Some(c),
-            btm_netplay::Start::Failed(msg) => return Err(msg),
+            // `connect` said why, on stderr and in lockstep.txt
+            btm_netplay::Start::Failed(_) => return Ok(btm_netplay::Outcome::NotStarted.code()),
         },
         None => None,
     };
@@ -624,7 +652,7 @@ fn run() -> Result<(), String> {
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
-        None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)),
+        None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front).map(|_| 0)),
         Some(c) => {
             let out = a.net.as_ref().map(|n| n.out.clone()).unwrap_or_default();
             std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
@@ -636,9 +664,10 @@ fn run() -> Result<(), String> {
                 let msg = format!("lockstep: {why}; {}", hook.status());
                 eprintln!("{msg}");
                 let _ = std::fs::write(format!("{out}/lockstep.txt"), format!("{msg}\n"));
+                let outcome = hook.outcome();
                 drop(hook);
                 let _ = c.net.join();
-                Ok(())
+                Ok(outcome.code())
             })
         }
     }
@@ -778,6 +807,27 @@ mod tests {
         assert_eq!(frames, vec![(5, 12), (6, 14), (4, 15)]);
     }
 
+    fn parse(s: &str) -> Result<Args, String> {
+        let dir = std::env::temp_dir();
+        args(format!("--game {} {s}", dir.display()).split_whitespace().map(str::to_string).collect())
+    }
+
+    #[test]
+    fn the_lobby_launches_a_host_with_its_seats_and_a_guest_on_its_port() {
+        let a = parse("--host --port 4000 --advertise 127.0.0.1 --no-stun --secret - --map M --players 4 --sides ARM,CORE,ARM,CORE --teams 1,1,2,2 --colors 0,1,2,3 --ai 3 --commander-death 0 --auto-start --name A").unwrap();
+        let n = a.net.unwrap();
+        assert!(n.secret_stdin && n.secret.is_none() && n.auto_start && n.no_stun && n.port == 4000);
+        let g = n.generate.unwrap();
+        assert_eq!((g.sides.len(), g.teams, g.colors, g.ai), (4, vec![1, 1, 2, 2], vec![0, 1, 2, 3], vec![false, false, false, true]));
+        assert!(n.scenario_text.unwrap().contains("player3.controller ai\n"));
+        let n = parse("--join --port 4001 --no-stun --slot 2 --name B").unwrap().net.unwrap();
+        assert_eq!((n.port, n.no_stun, n.slot, n.join.as_deref()), (4001, true, 2, Some("")));
+        assert_eq!(parse("--host --map M --lan --secret 00ff00ff00").unwrap().net.unwrap().secret, Some(vec![0, 255, 0, 255, 0]));
+        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn sizes() {
         assert_eq!(parse_size("1920x1080"), Ok(Size::Pixels(1920, 1080)));
@@ -789,13 +839,18 @@ mod tests {
 }
 
 fn main() {
+    // before anything else, so that it needs no game directory
+    if std::env::args().skip(1).any(|a| a == "--version") {
+        print!("{}", btm_netplay::version_text("btm-playtest", env!("CARGO_PKG_VERSION")));
+        return;
+    }
     btm_netplay::install_crash_report();
-    let r = run();
-    if let Err(e) = &r {
+    let code = run().unwrap_or_else(|e| {
         eprintln!("btm-playtest: {e}");
-    }
+        btm_netplay::Outcome::Error.code()
+    });
     if shared().audio.get().is_some() {
-        end_program(r.is_err() as i32);
+        end_program(code);
     }
-    std::process::exit(r.is_err() as i32);
+    std::process::exit(code);
 }

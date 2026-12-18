@@ -42,6 +42,10 @@ fn run(a: Args) -> Result<i32, String> {
 fn main() {
     btm_netplay::install_crash_report();
     let v: Vec<String> = std::env::args().skip(1).collect();
+    if v.iter().any(|a| a == "--version") {
+        print!("{}", btm_netplay::version_text("btm-netplay", env!("CARGO_PKG_VERSION")));
+        return;
+    }
     // `--digest FILE`: the digest a match names a computer-player mod by (`ai_mod` in its text)
     if let [flag, file] = &v[..] {
         if flag == "--digest" {
