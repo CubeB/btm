@@ -901,7 +901,7 @@ Anything else at exit is the host's.
 
 **The program.** `CORE live --game DIR` takes the retail game directory, which the files service reads, and nothing else
 is required. It does what 4.1 does with no scenario: it seeds the main stream (below), mounts the game data, opens the window
-with `host_window_open` (a title, 640, 480, not fullscreen) and the display with `host_display_mode_set` (640 by 480 at the start; a match at another size, 4.11 of `specs/presentation-interface.md`, sets that size by `PresentationLoad.width` and `height`, the display palette), loads the modules, calls the presentation module's `Load` with the record of 4.7 (`map` empty, `difficulty` 0, `side`
+with `host_window_open` (a title, 640, 480, not fullscreen) and the display with `host_display_mode_set` (640 by 480 at the start; a match at another size, 4.11 of `specs/presentation-interface.md`, sets that size by `PresentationLoad.width` and `height`; how a live session learns it is Unrecorded here, the display palette), loads the modules, calls the presentation module's `Load` with the record of 4.7 (`map` empty, `difficulty` 0, `side`
 0, `interfaceType` and `debugKeys` from the settings), and runs the loop above from frame 1, which is a menu frame, until the
 module returns 1 from `Frame` or a quit ends the loop. The session exits with status 0. Everything a match needs comes from
 the module's `StartMatch` (4.7).
