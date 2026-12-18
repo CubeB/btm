@@ -3,8 +3,33 @@
 This is the guide for players. How it works and what has been checked is in `docs/multiplayer-plan.md`.
 
 Every player needs the game's data and `btm-playtest` of the same build. One player hosts and gives the others an
-invite code; the others join with it. There are no menus for this yet: the match is chosen on the host's command
-line and starts when everyone has joined and loaded.
+invite code; the others join with it.
+
+## From the game's menus
+
+Start `btm-playtest` as for a single-player game and choose **MULTI** in the main menu. Select Connection lists:
+
+- **Host a game on the local network**: everyone is on the same network.
+- **Host a game over the internet**: a box first says which two public servers are asked for your address from
+  outside, and that they see your public IP address and nothing else; OK asks them, Cancel asks nobody.
+- **Join a game with an invite code**: paste the code with Ctrl+V (or type it) and press Enter.
+
+The first time, a box asks for your name; **Your Name** on the same screen changes it. It is kept in
+`btm-net/player-name.txt`.
+
+The host's battle room shows the invite code in its message lines and copies it to the clipboard (a click on the
+message lines copies it again). Give it only to the people you invite: it holds your address. The host chooses the
+map (Select Map), the four options and each seat's side; a click on a guest's name offers to remove them. **Start
+Game** works once somebody has joined. A guest's room shows the same, read-only. If a guest cannot get through, its
+screen shows a reply code, copied to its clipboard: the guest sends it to the host, who pastes it into the room's
+message box and presses Enter.
+
+After the match the score screen's Main Menu button goes back to the main menu; another match can be hosted or
+joined without restarting. When something fails, a box says what and goes back to Select Connection.
+
+## From the command line
+
+The match is chosen on the host's command line and starts when everyone has joined and loaded.
 
 ## Hosting
 

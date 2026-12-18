@@ -1,6 +1,7 @@
 # The in-game multiplayer screens: design
 
-Status: design, not built. Decided by the user on 2026-12-18: multiplayer is a mod, not meant to conform to the
+Status: built on 2026-12-18; what was built, where it differs from this design and what is not checked is in
+`docs/multiplayer-plan.md`, section 9.15. Decided by the user on 2026-12-18: multiplayer is a mod, not meant to conform to the
 specs or to be 1:1 with the original; the mod may change the presentation module; and hosting and joining must be
 easy, straightforward and intuitive, from the game's own menus, with no command line and no terminal.
 

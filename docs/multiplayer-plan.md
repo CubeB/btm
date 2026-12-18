@@ -1373,6 +1373,45 @@ knows a map by its file's name only.
 multiplayer build of the presentation module. The user decided on 2026-12-18 that multiplayer is a mod, not
 meant to conform to the specs or to be 1:1, and that the mod may change the presentation module.
 
+### 9.15 The in-game screens (2026-12-18)
+
+Built to `docs/multiplayer-screens.md`. `btm-playtest` with no option: MULTI, Select Connection with the three
+lines, the name box, the join box with paste, the battle room, the match, the score screen, the main menu
+again, and a second match in the same process.
+
+- **Two builds of the presentation module.** The feature `mp` gives `core/modules/presentation_mp.wasm`;
+  `btm-playtest` loads it, `core play` and every judged path load the plain one. The plain binary is unchanged
+  byte for byte (SHA-256 `f3fb45c2...`, before and after; the build is reproducible). It holds panic locations
+  by line number, so every hook in an existing file of the module is written on the end of an existing line,
+  behind `#[cfg(feature = "mp")]`: **an added line in those files changes the judged binary.** The screens
+  themselves are in `presentation/src/fe_net.rs`, which only the `mp` build compiles.
+- **The channel** is the import group `netlobby` (`core/src/play/netlobby.rs`): `State`, `Act`, `ClipboardGet`,
+  `ClipboardSet`. The backend is `netplay/src/menu.rs`; the lobby of 9.14 runs on a thread of its own and is
+  driven by the same lines the terminal gives it. The clipboard is in `host-window/src/clipboard.rs` (Windows
+  only; `BTM_CLIPBOARD_FILE` makes a file stand for it in tests).
+- **The match runs on a machine of its own,** built as `run_match` builds one, so that it is the match the
+  record replays; the menus' machine waits and is used again after it. Two instances of the presentation module
+  are alive during such a match.
+- **The room** is new code on `LOUNGE2.GUI`'s layout, not the room of `fe_save.rs`. Four seats; the host
+  chooses the map, the four options and every seat's side; a guest's room is read-only; the message box takes a
+  reply code and nothing else. The lobby message gained an optional tail of at most 32 bytes for the options
+  and the sides (`net/src/join.rs`); the protocol number did not change.
+
+Checked on one machine, on loopback, with no window (`netplay/tools/screens_check.py`, 32 checks): the path
+above with two matches, equal records that replay headless, the pause notice on both, the options, the sides,
+the map selector, a reply code, a mistyped code, a host that is gone, a removed guest, another build, and
+hosting over the internet against a fake STUN server on loopback. The suite after it: single player 64 same,
+viewer 12 (quick), lockstep 65, netplay 97, playtest 13, screens 32.
+
+**Not checked:** the Win32 clipboard code has never run (the tests use the file); a real window; the notices
+"waiting for the host" and "waiting for NAME" drawn; the box after a connection lost in a match; a reply code
+that makes a real host punch through.
+
+**Known to be clumsy:** the room keeps the columns of its background picture that mean nothing here (Ally,
+Team, Resolution, Mem., Ping, Go?); the invite code's lines are cut at the right edge of the message area;
+there is no picture of the map; a guest learns that the host left its room only after 15 seconds; the notice
+before hosting over the internet always names the two default servers.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.
