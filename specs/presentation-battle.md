@@ -1292,8 +1292,8 @@ A picture of an entry is named `anims/<filename lower-cased>.gaf:<entry name>:<f
 **The window.** A frame draws only the features whose anchor cell is in a window of the map. With `W` and `Hm` the view's `mapWidth` and `mapHeight`, and the C integer division (truncating toward 0) throughout:
 
 1. `vx = scrollX / 16`, `vy = scrollY / 16`.
-2. `y0 = vy - 16`, `h = 58`. When `y0 < 0`: `skip = -y0`, `h = h - skip`, `y0 = 0`; otherwise `skip = 0`. When `h + y0 > Hm - 1`: `h = Hm - y0 - 1`.
-3. `x0 = vx - 10`, `w = 44`. When `x0 < 0`: `w = w + x0`, `x0 = 0`. When `w + x0 > W - 1`: `w = W - x0 - 1`.
+2. `y0 = vy - 16`, `h = 58` (`HR` at another size). When `y0 < 0`: `skip = -y0`, `h = h - skip`, `y0 = 0`; otherwise `skip = 0`. When `h + y0 > Hm - 1`: `h = Hm - y0 - 1`.
+3. `x0 = vx - 10`, `w = 44` (`WS` at another size). When `x0 < 0`: `w = w + x0`, `x0 = 0`. When `w + x0 > W - 1`: `w = W - x0 - 1`.
 
 The window is the cells with `x0 <= x < x0 + w` and `y0 <= y < y0 + h`. (58 and 44 are the view's height in cells plus 32, and its width in cells plus 12: `VH / 16 + 32` and `VW / 16 + 12` at any size, 4.A.10. `skip` is the number of the 58 sort rows of the units that lie above the map.)
 
@@ -1306,7 +1306,7 @@ The window is the cells with `x0 <= x < x0 + w` and `y0 <= y < y0 + h`. (58 and 
 
 `B.F1` is every pass-1 feature of the window in row order, `cellZ` rising, and inside a row `cellX` rising (which is the order of `ViewFeature` rows). `B.F2(r)` is the pass-2 features of row `r` in `cellX` order. Rows outside `y0 .. y0 + h - 1` have no `B.F2`. A feature makes the same items in both stages.
 
-The row of a ground unit that A places between the stages is the unit's sort row `(zw - scrollY) / 16 + 16`, where `zw` is the whole part of its `z` (`ViewUnit.z >> 16`, a signed 16-bit value) and `/` is the C division; a unit whose sort row is outside 0 to 57 is not drawn. The ground units of sort row `i + skip` are drawn before `B.F2(y0 + i)`. (The order of the units inside a row is A's: in every stored scenario it is the order of `ViewUnit` rows.)
+The row of a ground unit that A places between the stages is the unit's sort row `(zw - scrollY) / 16 + 16`, where `zw` is the whole part of its `z` (`ViewUnit.z >> 16`, a signed 16-bit value) and `/` is the C division; a unit whose sort row is outside 0 to 57 (`HR - 1` at another size) is not drawn. The ground units of sort row `i + skip` are drawn before `B.F2(y0 + i)`. (The order of the units inside a row is A's: in every stored scenario it is the order of `ViewUnit` rows.)
 
 ### 4.B.4 The items of a feature
 
@@ -3565,7 +3565,7 @@ A frame with `steps` 0 makes no `Scroll` or `View` call (no tick has run): a scr
 - **C-Q2** (cargo): a unit that has only ever been carried draws `n` in every frame.
 - **C-Q3** (the bottom rows): the first pass stops at `mapHeight - 1 - y0`, so a ground unit in the last map row is not
   drawn at all; a non-ground unit is drawn in any row 0 to 57 (`HR - 1` at another size, 4.A.10).
-- **C-Q4** (row overflow): a row has 44 slots; the units past the 44th of a row are written over the next row's slots, where
+- **C-Q4** (row overflow): a row has 44 slots (`WS` at another size); the units past the 44th of a row are written over the next row's slots, where
   that row's own units overwrite them or are overwritten, and each row draws its own count of slots (4.A.2.1): some units
   are drawn twice in a frame and some not at all.
 - **C-Q5** (cloak in debug mode): every item says `cloak` 1 while the debug overlay's mode is not 0, cloaked or not.
@@ -4046,7 +4046,7 @@ holding the commander (`x` 560, `y` 240, `color` 0, `flags` 2, `radar` 400, `son
 
 - **A-U1** the battle frame with "draw the objects" 0 (screenshot, movie), and a second battle frame in one frame (game type 3 end).
 - **A-U2** a unit whose definition has no script (4.C.2's file test fails): every one of the 278 definitions of the stock data has a non-empty script file.
-- **A-U3** unit rows of more than 44 (4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
+- **A-U3** unit rows of more than 44 (`WS` at another size; 4.A.2.1): a shared slot that the next row's own unit wins, a unit drawn twice with a
   cargo or a selection box, two rows over 44 in one frame, a row of more than 57 units, and a row 57 over 44 (not specified, 4.A.2.1).
 - **A-U4** the terrain's map name of a campaign match the module starts with `StartMatch`, other than the stored case: the record's `map` is the settings' map name, whatever the mission (the frontend spec's 4.B.9), and `frontend-endmission` stores one such match (`Canal%20Crossing`, with the mission's file read for the cells). The four other stored runs that call `StartMatch` (`frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse`, `frontend-menu-settings`) start skirmishes on
   `Coast To Coast`; they have no display list, only the counts and digests of `scopes.txt`.
@@ -4200,7 +4200,7 @@ Rules that no stored list reaches (each is a scenario gap):
 - **U10** the footprint of a movement class: 13 definitions have a class footprint that differs from their FBI's (for
   example `armvader` 2 against 1). The one such unit on a stored list, `corsub` in `view-fleet`, gets the same items from
   either.
-- **U11** a unit row `R` outside 0 to 57: in no stored list. Rows of more than 44 units are 4.A.2.1's (A-U3 lists what of
+- **U11** a unit row `R` outside 0 to 57 (`HR - 1` at another size): in no stored list. Rows of more than 44 units are 4.A.2.1's (A-U3 lists what of
   them no list holds).
 - **U12** the console lines `light`, `Shading`, `AntiAlias`, `Shadow`, `TShadow`, `FShadow`, `RCache` and `Logo`, the options menu's
   switches for shading and anti-aliasing, its Cancel after a change of a switch and the Restore Defaults of the page with
