@@ -4354,7 +4354,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 ## 8. Kit version
 
 The gate judges this part against `interfaces-v191` and `reference-traces-v98`, the pair of the kit export this spec
-was written against: `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
+was written against: `interfaces/presentation.h`, version 1.14 (the leave and the graphics-runtime call are written against `interfaces-v225`, version 1.17); `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
