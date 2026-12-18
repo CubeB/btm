@@ -260,7 +260,7 @@ Within one call of `Frame`, the observable result is the display calls, the inte
 Everything here is the `battle` scope: items on the target `screen` whose clip rectangle is inside the battle view
 `128 32 640 448`. Words used below, defined once:
 
-- **View rectangle** `VR`: `Clip(128, 32, 640, 448)` on `screen`. Its inclusive form is `128 32 639 447`, `VW` = 512, `VH` = 416.
+- **View rectangle** `VR`: `Clip(128, 32, 640, 448)` on `screen`. Its inclusive form is `128 32 639 447`, `VW` = 512, `VH` = 416. This is the view of a screen of 640 by 480; at another size, 4.A.10.
 - **scrollX, scrollY**: the camera, in pixels of the map. Area E gives them (the same two numbers the `terrain` item carries).
 - **s16(v)**: the low 16 bits of `v` as a signed number. **whole(v)**: `s16(v >> 16)` with `>>` an arithmetic shift of a 32-bit
   value (the whole part of a 16.16 number). `>>` and `/` on possibly negative numbers: `>>` is arithmetic, `/` truncates to zero.
@@ -503,8 +503,8 @@ Stage 1, once in every battle frame: `Terrain(map, scrollX, scrollY, 128, 32, 64
   The name for a campaign match started with `StartMatch` (game type 1) is the same: the record's `map`, which the menus fill with the stored settings' map name, **not** the mission's name in the campaign (the frontend spec's 4.B.9; recorded in `frontend-endmission`, whose `Terrain` items carry `Canal%20Crossing` while the match's cells, features and start position are those of the mission's file, 4.B.2). Which other settings' names occur is Unrecorded A-U4.
 - `scrollX`, `scrollY` are E's camera of this frame (`terrain screen 128 32 640 448 The%20Pass 304 32` in every frame of
   `ui-scroll-groups` that has not scrolled).
-- The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` (the display is always
-  640 by 480 in the recordings).
+- The rectangle is always the view rectangle: `x0 = 128`, `y0 = 32`, `x1 = 128 + 512`, `y1 = 32 + 416` at 640 by 480, the size of every
+  recording but four; at another size it is `x1 = W` and `y1 = H - 32` (4.A.10).
 - There is exactly one `Terrain` item in each battle frame (checked in all 30 lists, 11428 items; in the 14 of `reference-traces-v80`: 900, 250, 27, 30, 20, 900, 1450, 3610,
   70, 40, 70, 120, 655 and 55 items for as many frames with a view, and none in the exit frame of 4.A.1).
 
@@ -1190,6 +1190,22 @@ text, before drawing it, with `clock = 33 * (F - 1)`: `accum += clock - read` an
 `accum = 1000`; if `accum > 1000` then `rate = frames`, `accum -= 1000`, `frames = 0`. The text shows the `rate` after this step.
 Checked on 50 frames (`display-debug-overlay` 14 to 33, `ui-debug-keys` 44 to 73).
 
+### 4.A.10 The view at other screen sizes
+
+Four scenarios of `reference-traces-v113` show a match at 1024 by 768 or 1600 by 1200 (the interface spec's 4.11 lists them; `PresentationLoad.width` and
+`height` are W and H). The size takes the sidebar's 128 pixels off the width and the bars' 32 and 32 off the height:
+
+- **The view rectangle** is `Clip(128, 32, W, H - 32)`, `VW = W - 128`, `VH = H - 64`: 896 by 704 at 1024 by 768 (`terrain screen 128 32 1024 736 The%20Pass 112 0`) and 1472 by 1136
+  at 1600 by 1200 (`terrain screen 128 32 1600 1168 The%20Pass 0 0`). The `Terrain` item's rectangle is that clip; every item of this chapter's `battle` scope is under it. The battle scope of the four recordings is judged
+  there.
+- **The start camera** (4.E.3) takes the half view `HX = VW / 2`, `HY = VH / 2` of this view, and the scroll limits are `MapW - VW` and `MapH - VH`: the player's commander starts at (560, 240) (the start position of the map: `304 32` at 640 by 480 is `560 - 256` and `240 - 208`), which gives `560 - 448 = 112` and a negative y that clamps to 0 at
+  1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
+- **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
+  `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
+- **Unrecorded.** The number of tiles and slots the fog pass (4.B.6) and the model passes (4.C) ask for, which these chapters give for 512 by 416: the recordings hold the items that change a pixel, and the module's
+  count is its choice as long as the list is equal. The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size
+  3.1c does not offer, are the module's choice.
+
 #### 4.A.P Pointers of chapter 4.A
 
 - From **E**: `scrollX`, `scrollY` of the frame (4.A.3, every stage), the cursor world position `(cx, cz, ch)`, the camera's clamp; the
@@ -1224,7 +1240,7 @@ The camera is area E's. This chapter reads two integers of it, `scrollX` and `sc
 
 The map's size is the view's `mapWidth` and `mapHeight`, in cells of 16 pixels (`W` and `Hm` below): the `+edge` console command does not change them (they are 224 and 102 on The Pass in `console-edge` before and after its `+edge 2000 1100`).
 
-The display is 640 by 480 in every scenario. The view of the map is 512 by 416 pixels, the rectangle `128 32 640 448`. Every constant below that depends on that size is given for it.
+The display is 640 by 480 in every scenario but four (4.A.10). The view of the map is 512 by 416 pixels, the rectangle `128 32 640 448`. Every constant below that depends on that size is given for it; at another size it is Unrecorded where 4.A.10 does not give it.
 
 ### 4.B.2 The feature table: from `featureIndex` to a definition
 
@@ -1749,8 +1765,8 @@ the match is then shown at (the display size set for matches, already in force w
 of the loading screen): `trunc(W * H * 2 * 1.3)` bytes, times a factor that grows with the machine's physical memory and is
 5 with 80 MB or more, as in every reference run, rounded up to a multiple of 4096. At 640 by 480, the size of every
 recording and of this spec, `trunc(640 * 480 * 2 * 1.3)` = 798,720 and **M = 3,993,600**; logged runs of 3.1c set to 800 by
-600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. No recording is shown larger (**[S]** for the items of a match
-shown larger). Only where each picture lies matters to the items.
+600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. The formula gives 24,961,024 at 1600 by 1200. The four recordings at 1024 by 768 and 1600 by 1200 (4.A.10) are the only ones larger: **[S]** for the items of a match
+shown larger, and Unrecorded whether any item of those four depends on M. Only where each picture lies matters to the items.
 
 **What is kept.** The memory is a row of **stretches** that cover its M bytes, each with a length and holding either one
 picture (a kept picture or a shadow picture) or none, and a **position** `c` at which a stretch starts. At a match start it
@@ -2775,7 +2791,7 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **`>>`** is an arithmetic shift of a 32-bit signed value, **`/`** truncates toward zero, **`s16(v)`** is the low 16 bits of `v` read as a
   signed number, **`whole(v)`** is `s16(v >> 16)`, the whole part of a 16.16 value (area A's definitions).
 - **View rectangle**: the battle view `128 32 640 448`, `VW = 512` wide and `VH = 416` high. **Half view**: `HX = VW / 2 = 256`,
-  `HY = VH / 2 = 208`.
+  `HY = VH / 2 = 208`. At 1024 by 768 and 1600 by 1200 they are `W - 128` and `H - 64` (4.A.10).
 - **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = PlayerView.playWidth`** and
   **`MapH = PlayerView.playHeight`** are the camera's world in pixels, taken from each frame's view: `16 MW - 32` and
   `16 MH - 128` as a match starts (the map less its unplayable edge), until the console's `+edge` command sets them.
@@ -3325,7 +3341,7 @@ picture `PANELBOT` (the order of the whole frame is area A's and #1288's; the ne
        r0 = rw * scrollX / MapW + posX                    r1 = rh * scrollY / MapH + posY
        r2 = rw * (32 * 16) / MapW + r0 - 1                r3 = rh * (26 * 16) / MapH + r1 - 1
 
-   (`/` truncating, 32-bit; `32 * 16` and `26 * 16` are the view's size, 512 and 416, in pixels), using the **scroll as the frame draws it**
+   (`/` truncating, 32-bit; `32 * 16` and `26 * 16` are the view's size, 512 and 416, in pixels at 640 by 480, `VW` and `VH` of 4.A.10 at another size), using the **scroll as the frame draws it**
    (after the keys of 4.E.6 are handled); the list line `outline screen r0 r1 r2+1 r3+1 r0 r1 r2 r3 194`.
    Checked on the 8240 frames of the 14 lists of `reference-traces-v80`: `blit` and `outline` are on every frame that has a view and a radar event, with the stored values, and on no other frame but three of `ui-dialogs`, below.
 

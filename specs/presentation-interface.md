@@ -2078,7 +2078,7 @@ the whole screen as the clip and are judged in the `interface` scope. The light 
 Words used in this part:
 
 - Game types are those of `docs/sim-events.md`, Terms.
-- **W** and **H**: the screen's width and height, 640 and 480 in every stored scenario.
+- **W** and **H**: the screen's width and height (`PresentationLoad.width` and `height`), 640 and 480 in every stored scenario but four, which are 1024 by 768 or 1600 by 1200 (section 4.11).
 - **Colour n** (n from 0 to 15): as section 4.2 defines it. In the stored palette colour 0 is 0, 4 is 213, 10 is
   233, 12 is 211, 14 is 194 and 15 is 255.
 - **The frame clock**: 33 milliseconds for each frame drawn since the module started, as `docs/display-log.md`
@@ -2130,7 +2130,7 @@ and these subsections, each with keys `x1`, `y1`, `x2`, `y2` (stock values, the 
 | `DESCRIPTION` | 132, 465 | | |
 
 Where only x1 and y1 are listed, only they are used. The section `GENERAL`, key `baseheight` (480 when absent; the
-stock file has none) gives the panel offset: **yOffset** = H minus `baseheight`, 0 in every stored scenario. The
+stock file has none) gives the panel offset: **yOffset** = H minus `baseheight`, 0 at 640 by 480, 288 at 1024 by 768 and 720 at 1600 by 1200 (section 4.11, "The bottom panel"). The
 subsections `TOTALUNITS`, `TOTALTIME` and `RELOAD1` to `RELOAD3` are read and never drawn.
 
 Sides are read from `SIDE0` upward, up to the first section that is missing. A missing `energycolor` or `metalcolor`
@@ -2202,8 +2202,9 @@ of them but frames 58 to 62, where N equals the shown record (step 6). Frames 74
 **Items**, in this order, with S the viewer's side and N the shown record:
 
 1. The tiles: x starts at 129. The first tile is `PANELTOP` frame 0 and every later tile `PANELBOT` frame 0, each
-   at (x, 0); x grows by the frame's width; tiles are drawn while x is below W. At W 640 `PANELTOP` (511 wide) is the
-   only tile.
+   at (x, 0); x grows by the frame's width; tiles are drawn while x is below W. At W 640 `PANELTOP` is the only tile and its item ends at 640
+   (`sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`); at a W of 642 or more its item is 129 to 642 and the next
+   tile starts at 642 (section 4.11, "The top bar and the bottom panel").
 2. The logo of the viewer in `LOGO`: area 132 5 153 26.
 3. When the energy capacity is above 0: the energy bar, filled from (`ENERGYBAR`.x1, y1) to (r, y2) in
    `energycolor`, where r is the truncated double `(x2 − x1) × shown energy ÷ energy capacity + x1`. Then, when
@@ -2304,7 +2305,7 @@ order mode 14 or with the pointer off the battle view and the minimap.)
    frame 14: `Kbot Lab` at 220 452 (width 50).
 2. When the owner is the viewer or the type has no `hidedamage=1`: the bar of `DAMAGEBAR` for `health` out of the
    type's `maxdamage` (below).
-3. The owner's logo in `LOGO2`: the logo item of the rectangle (132, 455 + yOffset, 152, 475 + yOffset) (the definition under "A **logo** of player p"), which is the item for 132 455 152 475 when yOffset is 0, as in every stored scenario (Unrecorded: no stored scenario has a nonzero yOffset).
+3. The owner's logo in `LOGO2`: the logo item of the rectangle (132, 455 + yOffset, 152, 475 + yOffset) (the definition under "A **logo** of player p"), which is the item for 132 455 152 475 when yOffset is 0, as at 640 by 480, and `quad screen 132 1175 153 1196 textures/logos.gaf:32xlogos:0 132,1175 152,1175 152,1195 132,1195 0,0,32,0,32,32,0,32` at 1600 by 1200 (`screen-hover-1600`, frame 24, section 4.11).
 4. When the owner is the viewer, or in debug mode:
    - in colour 10: `+` and `metalMake` as `%.1f` at `UNITMETALMAKE`; `+` and `energyMake` as `%.0f` at
      `UNITENERGYMAKE`;
@@ -2335,7 +2336,7 @@ order mode 14 or with the pointer off the battle view and the minimap.)
    `hidedamage=1`, the bar of `DAMAGEBAR2` for its `health` out of its `maxdamage`. `ui-scroll-groups`, frame 90:
    `Peewee` at 536 452.
 
-**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Unrecorded: every stored scenario has yOffset 0.)
+**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (`screen-hover-1600` shows every one of them, section 4.11; Unrecorded: the feature's name at a nonzero yOffset.)
 
 **A hover feature**, when its type has no `nodisplayinfo=1` or in debug mode: the name is the type's `description`
 (in debug mode, the type's section name). When the type has `indestructible=1` the text is the name; otherwise it
@@ -3343,7 +3344,7 @@ X >  L:  (L, Y), (X, Y - A), (X, 479), (L, 479), and then X increases by 1 when 
 ```
 
 and the changed flag is set (so the top layer is redrawn in full every such frame). `ui-dialogs`, frames 33, 34, 35:
-`quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 ...`, then `42,116`, then `63,110`.
+`quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 ...`, then `42,116`, then `63,110`; the bottom row is 479 at every screen size (section 4.11).
 The update after the opening redraws the layer without its background (section 4.3.13, step 5: the mode of step 4 above is kept), and
 every update after it does the same while the light bar or the selection box sets the flag. Its items are the 53 of the layer, in this
 order, and no background (no `BackTile` item):
@@ -3916,6 +3917,62 @@ where the stored record is `132 scroll 333 693`, and every later record of the r
 records up to tick 130 agree with or without it. The same rules, with rule 3 in place of E-U3's row search, reproduce the 105 records after
 the first of `view-follow-structure` (36 ticks with `followShot` 1, never a hold), where E-U3's search agreed with them
 too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
+
+### 4.11 Screen sizes other than 640 by 480
+
+Four stored scenarios of the kit `interfaces-v232` / `reference-traces-v113` run the match at another size, set by the scenario's
+`screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
+menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
+the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
+resting on an own unit, an enemy unit and an own plant half built). W and H of this chapter are `PresentationLoad.width` and
+`height` of the match; the menus and the loading screen before it stay at 640 by 480. **Which sizes:** 3.1c offers 640 by
+480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Every rule below that names a recording is recorded at the sizes of
+that recording only; the same rules are the module's own choice at 800 by 600 and 1280 by 1024 (Unrecorded). At a size 3.1c
+does not offer (2100 by 900, say) nothing is recorded and the module's choice is its own.
+
+**The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
+are the items of every other scenario (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): their display digests
+(`reference/display`, frames 1 and 2) are those of every scenario of 640 by 480. Frame 3 (tick 0, no view) is the first that
+holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
+`PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
+`cursor anims/cursors.gaf:cursorhourglass 320 240` (the hourglass is not moved to the centre of the larger screen). At 1600 by
+1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
+1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
+is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
+640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it. Only the first tile of each is drawn
+in frame 3: the later tiles come with frame 4.
+
+**The top bar and the bottom panel.** The tiles of section 4.5 run to W: at 1600 by 1200, frame 4 draws `PANELTOP` at 129 to 642,
+then `sprite screen 642 0 1155 33 anims/armint.gaf:PANELBOT:0 642 -33` and `sprite screen 1155 0 1600 33
+anims/armint.gaf:PANELBOT:0 1155 -33`; at 1024 by 768 the second (and last) tile is `642 0 1024 33`. The bottom panel's tiles are `129 1168 642 1200`,
+`642 1168 1155 1200` and `1155 1168 1600 1200` (`... PANELBOT:0 129 1135`, `642 1135`, `1155 1135`) and, at 1024 by 768, `129 736 642 768` and `642 736 1024 768`.
+The other items of the top bar are at their 640 places (the logo `quad screen 132 5 153 26`, the bars, the figures at x 609): the bar
+is not centred and not spread. **yOffset** is H - 480 (the stock `SIDEDATA.TDF` has no `baseheight`): 720 at 1600 by 1200 and 288
+at 1024 by 768. Every item of the bottom panel is at its 640 y plus yOffset, the x unchanged. `screen-hover-1600` (frames 24, 44 and 74, the mouse resting at ticks 20, 40
+and 70): own `Peewee` at `text screen 226 1172 264 1183 console 83 254 254 226 1172 Peewee`, the health bar's fill at `200 1183 291 1186` in colour 233, the
+logo quad `132 1175 153 1196` of the first logo frame (`32xlogos:0`), the figures at `350 1178`, `400 1178`, `350 1188` and `400 1188`, and the order's name `Standby` at `363 1169`;
+the enemy `A.K.` at `235 1172`, its health bar at `200 1183 291 1186` and its logo `32xlogos:1` (the second frame) at the same place and with no figures (not the viewer's);
+the own plant half built (frame 74): `Vehicle%20Plant` at `207 1172 283 1183`, the bar in two fills (`200 1183 201 1186` in colour 233 and `201 1183 291 1186` in colour 213), the
+logo `32xlogos:0` at the same quad, the four figures, `Under%20construction` at `332 1169` and the builder's row, `Construction%20KBot` at `505 1172` with its bar `510 1183 601 1186`.
+With none of it hovered, frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
+panel plus 288: `Kbot%20Lab` at `220 740`, the logo quad `132 743 153 764`, the figures at `350 746`, `400 746`, `350 756`, `400 756` and `Ready` at `368 737`.
+The score panel at another size (L = W - s, section 4.5) is Unrecorded: no frame of these scenarios holds it.
+
+**The side panel.** It does not grow: the panel layers (the build menu, the orders and the options pages) are at (0, 128) with their own sizes, `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`
+and `blit screen 0 128 128 480 ARMOPT.GUI 0 128`, the minimap at (0, 36) with its own size, at 1024 by 768 and at 1600 by 1200 (`screen-panels-1024` frame 25, `screen-options-1600` frames 9 to 11).
+**The options panel's light bar** takes the panel's bottom row, not the screen's: `quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 1,1,127,1,127,351,1,351`,
+then `42 116 128 480` (`42,116 127,128 127,479 42,479`) and `63 110 128 480`, at 1600 by 1200 and at 1024 by 768 as at 640 by 480 (`screen-options-1600` frames 12 to 14; section 4.8.3). The
+restores of its layer (`blit screen 0 126 128 480 PREFS.GUI 0 126`) cover rows up to 480, so nothing is left below row 480.
+
+**The dialogs.** A dialog that centres itself uses W and H (section 4.3.3): the unit information dialog (325 by 190) of `screen-panels-1024` is at (413, 289):
+`blit UNITINFOx.GUI 0 0 325 190 screen -413 -289`, the save-under `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, `blit screen 413 289 738 479 UNITINFOx.GUI 413 289`, and its close
+`blit screen 413 289 738 479 SAVE%20UNDER#2 413 289` (frames 34 and 46): `x = (1024 - 128 - 325) / 2 + 128`, `y = (768 - 190) / 2`. Dialogs at 1600 by 1200 and every other dialog
+and menu at another size are Unrecorded. The exit menu's blank after a leave (section 4.8.4) is recorded at 640 by 480 only (`clear screen 0 0 640 480 0`); at another size what it clears is the module's choice (Unrecorded).
+
+**The minimap's view rectangle** uses the view's size at W by H: the battle spec's 4.A.10.
+
+**Unrecorded at these sizes.** The hover feature's name at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
 
 ## 5. Exactness
 
