@@ -110,8 +110,9 @@ If the program says **"no answer from the host's address"**: the host's firewall
 - If the host's program said its router "maps per destination", joining works only if the host forwards its port
   and uses `--advertise`.
 
-If it says the host "refused", the reason follows: another build of the program, other game data, a match that has
-begun.
+If it says the host "refused", the reason follows: other game data, a match that has begun. A guest with another
+build of the program is let in, and the host's room warns about it: the match may go out of step, and if it does, it
+stops with a desync.
 
 ## In the match
 

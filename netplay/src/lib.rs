@@ -504,7 +504,7 @@ fn salted(mut h: blake3::Hasher, var: &str) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
-/// `BTM_NET_ALLOW_MISMATCH=1`, for development: a host with it takes a guest whose build or data differs.
+/// `BTM_NET_ALLOW_MISMATCH=1`, for development: a host with it takes a guest whose game data differs.
 fn allow_mismatch() -> bool {
     std::env::var_os("BTM_NET_ALLOW_MISMATCH").is_some()
 }
@@ -867,8 +867,6 @@ impl Inner {
                                     Welcome::Refused(Refusal::Closed)
                                 } else if h.config != room.base_config && h.config != [0u8; 32] {
                                     Welcome::Refused(Refusal::Config)
-                                } else if h.build != self.build && !allow_mismatch() {
-                                    Welcome::Refused(Refusal::Build)
                                 } else if h.data != self.data && !allow_mismatch() {
                                     Welcome::Refused(Refusal::Data)
                                 } else if started.is_some() || (room.fixed.is_none() && joined.len() >= *expected) {
@@ -889,6 +887,12 @@ impl Inner {
                                             }
                                             room.rev += 1;
                                             self.notes.push(format!("netplay: slot {slot} joined as {:?}", h.name));
+                                            // a warning, not a refusal: players test their own builds together, and the sync hash of tick 0
+                                            // and the desync check still stop a match that does not compute the same
+                                            if h.build != self.build {
+                                                self.notes.push(format!("netplay: warning: slot {slot} ({:?}) runs another build of the program; the match may go out of step", h.name));
+                                                menu::say(&self.panel, &format!("Warning: {} runs another build of the program. The match may go out of step.", join::clean_name(&h.name)));
+                                            }
                                             if room.fixed.is_some() {
                                                 self.notes.push(format!("netplay: slot {slot} takes the place of a player who left; the match keeps the name it was fixed with"));
                                             }

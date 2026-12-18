@@ -19,7 +19,7 @@ Cases and checks:
   * code: a mistyped code is refused on the spot with the reason; nothing is sent.
   * nohost: a code whose host has gone: the guest says the host does not answer.
   * kick: the host removes the guest from its room; the guest is told.
-  * build: a guest of another build is refused with that reason.
+  * build: a guest of another build joins, and the host warns that it runs another build.
   * internet: the host hosts "over the internet", accepts the notice, learns its address from a fake STUN server on loopback, and a
     guest joins by that code.
   * hostleave, guestleave: the host (the guest) leaves the room by Previous Menu; the other is told within 2 seconds ("The host
@@ -338,12 +338,13 @@ def kick_case(a):
 def build_case(a):
     c = Case(a, "build")
     env = {"BTM_NET_TEST_ADVERTISE": LOOP}
-    c.start("host", host_session(60, "Alice") + "500 shot\n", 520, env)
+    c.start("host", host_session(60, "Alice") + "170 wait seats 2\n500 shot\n", 520, env)
     c.wait_code()
-    c.start("guest", guest_session(60, "Bob") + "300 shot\n", 320, dict(env, BTM_NET_TEST_BUILD_SALT="another"))
+    c.start("guest", guest_session(60, "Bob") + "180 wait phase 2\n300 shot\n", 320, dict(env, BTM_NET_TEST_BUILD_SALT="another"))
     codes = c.finish()
-    gl = c.log("guest")
-    return [("a guest of another build is refused with that reason", "menu: failed: The host's program is of another build." in gl, "exit %s" % codes)]
+    hl, gl = c.log("host"), c.log("guest")
+    return [("a guest of another build joins", "slot 1: Bob (this machine)" in gl and "menu: failed" not in gl, "exit %s" % codes),
+            ("and the host warns that it runs another build", "runs another build" in hl, "")]
 
 
 def internet_case(a):
