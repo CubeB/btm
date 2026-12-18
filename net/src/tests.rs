@@ -1,4 +1,4 @@
-//! The tests of docs/multiplayer-plan.md, section 9.2, that need no socket.
+//! The tests of docs/multiplayer-implementation.md, section 9.2, that need no socket.
 use crate::mac::{self, Key};
 use crate::msg::{self, Bundle, Bundles, Command, Input, State, Verdict};
 use crate::packet::{self, Reject, Type, Window};

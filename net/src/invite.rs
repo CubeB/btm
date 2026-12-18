@@ -1,4 +1,4 @@
-//! The invite code (docs/multiplayer-plan.md, sections 5.2 and 9.19): `BTM-` and 20 characters of Crockford's base32, in groups of
+//! The invite code (docs/multiplayer-implementation.md, section 5.2): `BTM-` and 20 characters of Crockford's base32, in groups of
 //! four, which hold 100 bits:
 //!
 //! | Bits | Content |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The lockstep check of docs/multiplayer-plan.md, section 9.3, with no network.
+"""The lockstep check of docs/multiplayer-implementation.md, section 9.3, with no network.
 
 For each scenario of netplay/scenarios:
   * record: the match is played once as player 0 under the local hook, every player's scripted orders given as commands and

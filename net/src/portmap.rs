@@ -1,4 +1,4 @@
-//! Asking the host's own router to forward its port (docs/multiplayer-plan.md, section 9.19): the messages of NAT-PMP (RFC 6886) and of
+//! Asking the host's own router to forward its port (docs/multiplayer-implementation.md, section 5.9): the messages of NAT-PMP (RFC 6886) and of
 //! UPnP's Internet Gateway Device (SSDP discovery, the device description, the SOAP actions of WANIPConnection). Nothing here opens a
 //! socket; `btm-netplay` talks only to the machine's default gateway (NAT-PMP) or to the device on the local network that answered its
 //! SSDP search (UPnP). Every reply is read with its bounds checked: it comes from the local network.

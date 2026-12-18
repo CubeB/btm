@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The windowed loop of a match between people (docs/multiplayer-plan.md, 3.3), run with no window.
+"""The windowed loop of a match between people (docs/multiplayer-implementation.md, 3.3), run with no window.
 
 Two processes of btm-playtest on 127.0.0.1, one `--host`, one `--join` with the host's invite code, each `--headless` with the
 presentation module loaded and a script of mouse input: each player selects its commander and orders it to move. Checked:

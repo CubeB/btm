@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The viewer-invariance study of docs/multiplayer-plan.md, section 8.
+"""The viewer-invariance study of docs/multiplayer-implementation.md, section 9.6.
 
 Plays one scenario once for each `local_player` given, with the core's state dumps and sync hashes on, and reports:
   * which bytes of the state differ between the runs, named by record and field where the trace schema knows them;

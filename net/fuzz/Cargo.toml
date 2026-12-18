@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-# A fuzz target for everything in btm-net that reads bytes a stranger can send (docs/multiplayer-plan.md, 9.2).
+# A fuzz target for everything in btm-net that reads bytes a stranger can send (docs/multiplayer-implementation.md, 9.2).
 # Not part of any build or of CI. It needs a nightly toolchain and cargo-fuzz, on Linux:
 #   cargo install cargo-fuzz
 #   cd net && cargo +nightly fuzz run datagram

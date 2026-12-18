@@ -1,4 +1,4 @@
-//! Finding the games hosted on the local network (docs/multiplayer-plan.md, section 9.19): a guest asks, every host that hosts "on the
+//! Finding the games hosted on the local network (docs/multiplayer-implementation.md, section 5.8): a guest asks, every host that hosts "on the
 //! local network" answers it with one small record. Nothing here opens a socket; `btm-netplay` owns them.
 //!
 //! A guest sends a query to the broadcast address on UDP port `PORT`; each such host listens on that port and answers the address the

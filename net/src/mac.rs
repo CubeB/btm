@@ -1,4 +1,4 @@
-//! The keys of a session and the tag of a datagram (docs/multiplayer-plan.md, section 6).
+//! The keys of a session and the tag of a datagram (docs/multiplayer-implementation.md, section 6).
 //!
 //! The invite code holds a secret of 40 bits, which `stretch` makes the session's key material of. A guest's first packet is tagged with a key made of the secret alone. Every later packet of a link
 //! is tagged with a key made of the secret, the nonce each end chose, and the direction, so that a packet of one link or one direction

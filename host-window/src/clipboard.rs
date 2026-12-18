@@ -1,4 +1,4 @@
-//! The system's clipboard as text, for the multiplayer menus' invite and reply codes (docs/multiplayer-screens.md, section 2.2).
+//! The system's clipboard as text, for the multiplayer menus' invite and reply codes (docs/multiplayer-implementation.md, section 10.6).
 //!
 //! Windows: the Win32 clipboard (`CF_UNICODETEXT`). Elsewhere the system's clipboard programs (Wayland: `wl-paste`/`wl-copy`; X11:
 //! `xclip` or `xsel`; macOS: `pbpaste`/`pbcopy`), since winit has no clipboard; with none of them `get` gives None and `set` false,

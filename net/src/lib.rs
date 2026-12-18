@@ -1,7 +1,7 @@
-//! The transport of a multiplayer match (docs/multiplayer-plan.md, sections 4 and 6).
+//! The transport of a multiplayer match (docs/multiplayer-implementation.md, sections 4 and 6).
 //!
 //! Nothing here opens a socket or reads a clock: a session is given the datagrams that arrived and the time, and says which datagrams
-//! to send. The program that owns the socket is `btm-netplay` (milestone 3). Nothing here knows the core either: a command is the
+//! to send. The program that owns the socket is `btm-netplay`. Nothing here knows the core either: a command is the
 //! bytes the core's lockstep hook made of it.
 //!
 //!  * `discover`: the query a guest sends to find the games on its network, and a host's answer;

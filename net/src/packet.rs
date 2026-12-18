@@ -1,4 +1,4 @@
-//! The frame of a datagram (docs/multiplayer-plan.md, section 4.3): `magic` (2 bytes), `version` (1), `type` (1), `link id` (8),
+//! The frame of a datagram (docs/multiplayer-implementation.md, section 4.3): `magic` (2 bytes), `version` (1), `type` (1), `link id` (8),
 //! `packet number` (8), the body, and the tag (8). All integers little endian, at most 1200 bytes.
 use crate::mac::{self, Key, TAG};
 

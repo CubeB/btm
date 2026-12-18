@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The localhost check of docs/multiplayer-plan.md, section 9.4: processes of btm-netplay on 127.0.0.1.
+"""The localhost check of docs/multiplayer-implementation.md, section 9.4: processes of btm-netplay on 127.0.0.1.
 
 Every socket is on the loopback address; nothing here reaches another machine.
 

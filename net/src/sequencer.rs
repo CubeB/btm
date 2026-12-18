@@ -1,4 +1,4 @@
-//! The host's sequencing (docs/multiplayer-plan.md, section 4.1): for each tick one bundle, the commands of every player the host had
+//! The host's sequencing (docs/multiplayer-implementation.md, section 4.1): for each tick one bundle, the commands of every player the host had
 //! when it closed the tick, ordered by slot and then by each player's own order. A command that comes later goes into a later bundle.
 use crate::msg::{Bundle, Command, MAX_BUNDLE_BYTES};
 use std::collections::VecDeque;

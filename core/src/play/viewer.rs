@@ -1,4 +1,4 @@
-//! The viewer of a multiplayer match (docs/multiplayer-plan.md, section 8.2): which player the logic takes as the viewed and the local one.
+//! The viewer of a multiplayer match (docs/multiplayer-implementation.md, section 8.2): which player the logic takes as the viewed and the local one.
 //!
 //! The modules keep one viewed player (`Game.playerIndex`) and one local player (`Game.localPlayer`), and part of the logic reads them: a
 //! unit's radar, sonar and jammed bits are those of the viewed player, the visibility tests read the viewed player's bit of the mask, and a

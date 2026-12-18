@@ -1,5 +1,5 @@
 #!/bin/sh
-# The check of docs/multiplayer-plan.md, section 9.1: a run with no multiplayer option gives the same trace and the same event digest
+# The check of docs/multiplayer-implementation.md, section 9.1: a run with no multiplayer option gives the same trace and the same event digest
 # as the core it is compared with.
 #
 #   check_single_player.sh BASE_CORE NEW_CORE GAME_DIR OUT_DIR [scenario.txt ...]

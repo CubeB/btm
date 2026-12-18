@@ -1,4 +1,4 @@
-//! Debug aids for the viewer-invariance study of docs/multiplayer-plan.md, section 8: raw dumps of the state and a file of sync hashes.
+//! Debug aids for the viewer-invariance study of docs/multiplayer-implementation.md, section 8: raw dumps of the state and a file of sync hashes.
 //! Both are off unless their environment variables are set, and neither changes a judged output.
 //!
 //!  * `CORE_STATEDUMP_DIR=DIR` with `CORE_STATEDUMP_TICKS=t1,t2,...`: after each named tick, `DIR/state-<tick>.bin` (the memory from 0 to

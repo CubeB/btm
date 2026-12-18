@@ -1,4 +1,4 @@
-//! A host and a guest of a match (docs/multiplayer-plan.md, sections 4.1 to 4.7), with no socket and no clock: each is given the
+//! A host and a guest of a match (docs/multiplayer-implementation.md, sections 4.1 to 4.7), with no socket and no clock: each is given the
 //! datagrams that arrived and the time in milliseconds, and says which datagrams to send.
 //!
 //! A star: each guest has one link, to the host. A guest sends its commands; the host closes one bundle a tick and sends every guest

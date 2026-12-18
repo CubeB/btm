@@ -598,7 +598,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
-    // the multiplayer build of the presentation module (docs/multiplayer-screens.md, 2.1): its menus host and join matches between
+    // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus and none is installed
     engine_core::play::machine::use_presentation_mp(true);
     if a.net.is_none() {

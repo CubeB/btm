@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The viewer-invariance check of docs/multiplayer-plan.md, section 8.2.
+"""The viewer-invariance check of docs/multiplayer-implementation.md, section 9.6.
 
 Plays every scenario of netplay/scenarios, and variants of them, once for each player as the local one, with the viewer handling of
 a multiplayer match on (`CORE_VIEWER=follow`), and requires the sync hash to be equal at every tick whoever is local. A case fails
@@ -43,7 +43,7 @@ def cases(quick):
     for cd in (0, 1, 2):
         add("defeat3", "0,1,2", tag="cd%d" % cd, extra=["commander_death %d" % cd])
         add("combat", tag="cd%d" % cd, extra=["commander_death %d" % cd])
-    # the multiplayer game type of the modules (the match configuration uses 2: section 8.2)
+    # the multiplayer game type of the modules (the match configuration uses 2: section 7)
     for n in ("combat", "targ", "defeat3", "ai"):
         add(n, "0,1,2" if n == "defeat3" else "0,1", tag="gt3", extra=["game_type 3"])
     # other seeds

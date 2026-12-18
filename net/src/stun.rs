@@ -1,5 +1,5 @@
 //! The client side of a STUN Binding request (RFC 5389), which tells a machine the address its socket has from outside
-//! (docs/multiplayer-plan.md, section 5.3).
+//! (docs/multiplayer-implementation.md, section 5.3).
 //!
 //! What is sent is 20 bytes: the fixed header and a random transaction id. No name, no attribute, nothing of the game. The server
 //! necessarily sees the public address the request comes from. The answer's XOR-MAPPED-ADDRESS is read, and MAPPED-ADDRESS only when

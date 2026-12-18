@@ -16,10 +16,10 @@ macro_rules! wasm_bytes {
 }
 
 /// The module binaries built into this program, by name: what two machines must have alike to play one match
-/// (docs/multiplayer-plan.md, section 7, the build digest).
+/// (docs/multiplayer-implementation.md, section 7, the build digest).
 pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().skip(1).map(|n| (*n, plain_module_bytes(n))).collect();
-    // the multiplayer build of the presentation module (docs/multiplayer-screens.md, section 2.1): the screens differ, so it is in
+    // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
     // the digest too
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     v

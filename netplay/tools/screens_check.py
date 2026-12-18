@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The in-game multiplayer screens (docs/multiplayer-screens.md, section 3), run with no window.
+"""The in-game multiplayer screens (docs/multiplayer-implementation.md, section 9.8), run with no window.
 
 Two processes of btm-playtest, each `--headless --realtime` with a script of mouse and key input, go through the game's own menus:
 nobody types on a terminal and no option names a match. Every socket is on the loopback address: the host's code is made to hold

@@ -1,4 +1,4 @@
-//! Records the commit the program is built from, for the build digest (docs/multiplayer-plan.md, section 7): `BTM_BUILD_COMMIT` is
+//! Records the commit the program is built from, for the build digest (docs/multiplayer-implementation.md, section 7): `BTM_BUILD_COMMIT` is
 //! `git rev-parse HEAD`, with `-dirty` when tracked files had changes, or `unknown` when git cannot say. Only the commit and the flag
 //! are recorded, nothing of the changes.
 //!

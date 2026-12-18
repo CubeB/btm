@@ -1,4 +1,4 @@
-//! The game's menus as the way into a match between people (docs/multiplayer-screens.md): the backend the core's `netlobby` import
+//! The game's menus as the way into a match between people (docs/multiplayer-implementation.md, section 10): the backend the core's `netlobby` import
 //! group talks to, for the multiplayer build of the presentation module.
 //!
 //! It is the lobby of `connect`, driven by calls in the place of the terminal and the command line: `connect` runs on a thread of its

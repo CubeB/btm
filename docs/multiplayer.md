@@ -1,6 +1,6 @@
 # Playing a match with other people
 
-This is the guide for players. How it works and what has been checked is in `docs/multiplayer-plan.md`.
+This is the guide for players. How it works and what has been checked is in `docs/multiplayer-implementation.md`.
 
 Every player needs the game's data and `btm-playtest` of the same build. One player hosts and gives the others an
 invite code; the others join with it.

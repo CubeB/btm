@@ -1,6 +1,6 @@
-//! Lockstep for a multiplayer match (docs/multiplayer-plan.md): the sync hash two peers would compare.
+//! Lockstep for a multiplayer match (docs/multiplayer-implementation.md): the sync hash two peers would compare.
 //!
-//! The logic of a multiplayer match runs under a viewer that is the same on every machine (`viewer.rs`; the plan's section 8.2), and the
+//! The logic of a multiplayer match runs under a viewer that is the same on every machine (`viewer.rs`; section 8.2), and the
 //! machine's own player is put back after each tick for the display. The hash is taken then, so it masks what is the machine's own.
 //! Nothing here is used by a run yet but the study's diagnostics (`syncdiag`).
 use super::host::*;
@@ -47,7 +47,7 @@ fn no_mask() -> bool {
 
 /// Puts each viewer-dependent byte to its masked value and returns what it held.
 ///
-/// The list is what the machine's own player leaves in the state after a tick (docs/multiplayer-plan.md, section 8.2): who is local and
+/// The list is what the machine's own player leaves in the state after a tick (docs/multiplayer-implementation.md, section 8.4): who is local and
 /// viewed, the display's timer, and the viewed player's radar, sonar and jammed bits of each unit. Everything else is hashed, the unit
 /// index of los_radar included.
 fn mask_viewer(h: &Host) -> Vec<(u32, u8)> {

@@ -1,4 +1,4 @@
-//! Joining a match (docs/multiplayer-plan.md, sections 4.3 and 5.4): a guest's `Hello` and the host's `Welcome`.
+//! Joining a match (docs/multiplayer-implementation.md, sections 4.3 and 5.4): a guest's `Hello` and the host's `Welcome`.
 //!
 //! Both are tagged with the key made of the invite's secret alone, since the keys of the link need both nonces, which these two
 //! packets carry. A `Hello` or a `Welcome` sent again by a stranger gains nothing: the keys of the link come from both nonces, and

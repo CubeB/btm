@@ -1,4 +1,4 @@
-//! A host over the internet asks its own router to forward its UDP port (`btm_net::portmap`, docs/multiplayer-plan.md 9.19), so that
+//! A host over the internet asks its own router to forward its UDP port (`btm_net::portmap`, docs/multiplayer-implementation.md 5.9), so that
 //! the invite code alone lets a player in: no reply code is needed.
 //!
 //! Two ways are tried, at once: NAT-PMP (RFC 6886) to the machine's default gateway on UDP 5351, and UPnP's Internet Gateway Device

@@ -1,4 +1,4 @@
-//! The network side of a peer of a multiplayer match (docs/multiplayer-plan.md, milestones 3 to 5), and the options of the program
+//! The network side of a peer of a multiplayer match (docs/multiplayer-implementation.md, sections 3 to 5), and the options of the program
 //! `btm-netplay`, a headless peer.
 //!
 //! It plays a match with no presentation module under a lockstep hook that speaks `btm-net` over one UDP socket. The host is given
@@ -20,7 +20,7 @@
 //! so that the secret is in no shell history.
 //!
 //! A guest that joins waits in the lobby. The host starts the match by itself when `--players` people are in, or, with `--lobby`,
-//! when `start` is typed on its terminal, where `map NAME`, `kick SLOT` (or a name) and `players` also work (section 5.1). The
+//! when `start` is typed on its terminal, where `map NAME`, `kick SLOT` (or a name) and `players` also work (section 5.7). The
 //! start fixes the match's text: a match made of the flags (`--map`) is made again for the people present, and every text gets the
 //! players' names.
 use btm_net::invite::{self, Invite};
@@ -40,7 +40,7 @@ pub mod discover;
 pub mod menu;
 pub mod portmap;
 
-/// The public servers asked when none is named (section 5.3; the choice is a question for the project's owners, 11.2).
+/// The public servers asked when none is named (section 5.3).
 const DEFAULT_STUN: [&str; 2] = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
 
 pub struct Args {
@@ -592,7 +592,7 @@ enum Base {
     Generated(Generated),
 }
 
-/// The lobby (section 5.1): open until the host starts the match, which fixes its text.
+/// The lobby (section 5.7): open until the host starts the match, which fixes its text.
 struct Room {
     /// changes whenever anything a guest is shown of the lobby changes
     rev: u32,
@@ -1094,7 +1094,7 @@ impl Inner {
         self.fixed = Some((fin, me));
     }
 
-    /// A line typed on the host's terminal (section 5.1): `start`, `map NAME`, `kick SLOT` or `kick NAME`, `players` (or nothing), or
+    /// A line typed on the host's terminal (section 5.7): `start`, `map NAME`, `kick SLOT` or `kick NAME`, `players` (or nothing), or
     /// a guest's reply code (section 5.4, step 5).
     fn command(&mut self, line: &str, sock: &UdpSocket) {
         let host_slot = self.slot;
@@ -1604,7 +1604,7 @@ struct Joined {
     nonce: [u8; 16],
 }
 
-/// A guest's join, before it loads anything (sections 5.1, 5.4 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then
+/// A guest's join, before it loads anything (sections 5.4, 5.7 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then
 /// the lobby until the host starts the match, then the match's text a part at a time, checked against the hash the start gave.
 fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
     let nonce = random::<16>();

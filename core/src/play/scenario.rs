@@ -197,7 +197,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             "save" => s.has_save = true,
             "load" => s.has_load = true,
             "quirks" | "pathfinder" | "ai" | "record" => {}
-            // a match between people names the computer-player mod every machine must load (docs/multiplayer-plan.md, section 7);
+            // a match between people names the computer-player mod every machine must load (docs/multiplayer-implementation.md, section 7);
             // the keys are the match's, checked by the program that joins it, and mean nothing to the load here
             "ai_mod" | "ai_mod_players" => {}
             "debug_keys" => s.debug_keys = num("is not a number")? != 0,

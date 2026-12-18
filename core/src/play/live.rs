@@ -449,7 +449,7 @@ fn campaign_mission(h: &Host, campaign: &str, index: i32) -> Option<(String, Str
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// A match between people (docs/multiplayer-plan.md, sections 3.3 and 8.2)
+// A match between people (docs/multiplayer-implementation.md, sections 3.3 and 8.2)
 use super::super::{lockstep, lockstep_hook, netlobby, viewer};
 
 /// What a match between people is played from: the scenario every machine was given, with this machine's `local_player`.

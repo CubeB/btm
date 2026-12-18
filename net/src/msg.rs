@@ -1,4 +1,4 @@
-//! The bodies of the packets of a match (docs/multiplayer-plan.md, section 4.3). Every decoder checks each length and count against
+//! The bodies of the packets of a match (docs/multiplayer-implementation.md, section 4.3). Every decoder checks each length and count against
 //! the body before it uses it, allocates nothing a field sizes beyond the bounds here, and takes a body only when it ends exactly.
 use crate::wire::{Rd, Wr};
 

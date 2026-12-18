@@ -1,4 +1,4 @@
-//! The sockets of finding games on the local network (`btm_net::discover`, docs/multiplayer-plan.md 9.19): a host that hosts "on the
+//! The sockets of finding games on the local network (`btm_net::discover`, docs/multiplayer-implementation.md 5.8): a host that hosts "on the
 //! local network" from the menus answers queries (`Responder`); Select Connection asks while it is open (`Finder`).
 //!
 //! A query goes to the broadcast address 255.255.255.255 and to this machine's network's (taken as the /24 of its address, when that

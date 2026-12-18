@@ -1,4 +1,4 @@
-//! Lockstep for a multiplayer match (docs/multiplayer-plan.md, sections 3.1, 4.3, 4.8 and 6): the commands, the hook the tick loop
+//! Lockstep for a multiplayer match (docs/multiplayer-implementation.md, sections 3.1, 4.3, 4.8 and 6): the commands, the hook the tick loop
 //! asks, validation and delivery, the record of a match, and the two hooks that need no network.
 use super::host::*;
 use super::iface_cmds::{REF_OFFSET, REF_STRIDE};

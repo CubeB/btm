@@ -1,5 +1,5 @@
 //! The channel between the multiplayer build of the presentation module and the host program's network side
-//! (docs/multiplayer-screens.md, section 2.2): the import group `netlobby`, which only that build imports.
+//! (docs/multiplayer-implementation.md, section 10.3): the import group `netlobby`, which only that build imports.
 //!
 //! The host program installs a backend (`install`); with none installed every call answers "multiplayer is not available": `State`
 //! gives no record, `Act` refuses, the clipboard is empty. Nothing here runs in `core play` or any path with the plain module: the plain
@@ -30,7 +30,7 @@ pub fn declare(core: &mut serde_json::Value) {
     });
 }
 
-/// A match the backend has fixed, for the core's loop to play (docs/multiplayer-screens.md, section 2.3).
+/// A match the backend has fixed, for the core's loop to play (docs/multiplayer-implementation.md, section 10.4).
 pub struct NetStart {
     /// The match's text with this machine's `local_player` line.
     pub scenario: String,

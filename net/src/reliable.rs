@@ -1,4 +1,4 @@
-//! Reliable, ordered delivery over datagrams (docs/multiplayer-plan.md, section 4.4): the sender numbers its items and sends every one
+//! Reliable, ordered delivery over datagrams (docs/multiplayer-implementation.md, section 4.4): the sender numbers its items and sends every one
 //! the other end has not acknowledged, oldest first, in each packet; the receiver takes an item once, in order, by its number, and
 //! acknowledges the number of the next it expects. Loss, duplication and reordering of datagrams need nothing more.
 use std::collections::VecDeque;

@@ -1,4 +1,4 @@
-//! The screens of the multiplayer build (docs/multiplayer-screens.md): hosting and joining a match between people from the game's own
+//! The screens of the multiplayer build (docs/multiplayer-implementation.md, section 10): hosting and joining a match between people from the game's own
 //! menus. Only the build with the feature `mp` has this file; the plain build's menus are as the spec says.
 //!
 //! The screens are the game's own GUI files: Select Connection (`SELPROV.GUI`) with its three ways in, the name and the invite code in
@@ -1830,7 +1830,7 @@ pub unsafe fn score_left() {
     act(ACT_SCORE_DONE, 0, 0, &[]);
 }
 
-/// The match's notice (docs/multiplayer-screens.md, section 1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn
+/// The match's notice (docs/multiplayer-implementation.md, section 10.1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn
 /// where the pause banner is: the game's own picture for a pause, a line of text for a wait. `paused` is the local pause.
 #[inline(never)]
 pub unsafe fn draw_notice(x: i32, y: i32, paused: bool) {
