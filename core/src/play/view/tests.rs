@@ -488,7 +488,7 @@ fn events_are_judged_per_kind_at_the_end_of_the_tick() {
     let rec = |kind: u16, a: [u32; 6]| Rec { kind, flags: 0, tick: 5, args: a };
     let rd = {
         let all = m.all();
-        Rd { b: &all[..VIEW_BASE as usize] }
+        Rd::new(&all[..VIEW_BASE as usize], all)
     };
     let j = |r: &Rec| events::judge(&rd, w.game, 0, 0, r, false);
     assert!(j(&rec(1, [1, 0, 0, 0, 0, 0])), "the viewer's live unit speaks");

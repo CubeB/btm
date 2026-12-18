@@ -28,6 +28,8 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// The wait for the frame's thirtieth of a second is over: its work starts.
+    fn paced(&mut self) {}
     /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
     fn display_size(&self) -> (i32, i32) {
         (640, 480)
@@ -86,7 +88,7 @@ impl Clock {
 struct Fresh {
     low: Vec<u8>,
     block: Vec<u8>,
-    load: Vec<u8>,
+    load: Vec<(u32, Vec<u8>)>,
     alloc_top: u32,
     alloc_live: std::collections::HashMap<u32, u32>,
     load_top: u32,
@@ -102,7 +104,7 @@ impl Fresh {
         Fresh {
             low: h.mem.read(0, PRES_WINDOW as usize),
             block: h.mem.read(BLOCK_BASE, (h.alloc_top - BLOCK_BASE) as usize),
-            load: h.mem.read(LOAD_BASE, (h.load_top - LOAD_BASE) as usize),
+            load: h.load_used().into_iter().map(|(a, n)| (a, h.mem.read(a, n as usize))).collect(),
             alloc_top: h.alloc_top,
             alloc_live: h.alloc_live.clone(),
             load_top: h.load_top,
@@ -114,10 +116,14 @@ impl Fresh {
 
     fn restore(&self, h: &mut Host) {
         h.mem.fill(BLOCK_BASE, (h.alloc_top - BLOCK_BASE) as usize, 0);
-        h.mem.fill(LOAD_BASE, (h.load_top - LOAD_BASE) as usize, 0);
+        for (a, n) in h.load_used() {
+            h.mem.fill(a, n as usize, 0);
+        }
         h.mem.write(0, &self.low);
         h.mem.write(BLOCK_BASE, &self.block);
-        h.mem.write(LOAD_BASE, &self.load);
+        for (a, d) in &self.load {
+            h.mem.write(*a, d);
+        }
         h.alloc_top = self.alloc_top;
         h.alloc_live = self.alloc_live.clone();
         h.alloc_free.clear();
@@ -184,6 +190,7 @@ impl<F: Front> Live<'_, F> {
             }
             self.next += UNIT;
         }
+        self.front.paced();
         true
     }
 

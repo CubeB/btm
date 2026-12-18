@@ -150,7 +150,16 @@ pub fn resolve(name: &str) -> Option<Native> {
                     ret_i32(r, a as i32);
                     Ok(())
                 }
-                Err(m) => fatal(c, m),
+                Err(m) => {
+                    // the message is the spec's; what did not fit goes to the standard error
+                    let by = h.stack.last().map(|(m, f)| format!("{m:?}.{f}")).unwrap_or_default();
+                    eprintln!(
+                        "load_data: {by} asked for {n} bytes with {} MiB of the load data's {} MiB in use",
+                        h.load_in_use() >> 20,
+                        (LOAD_SIZE as u64 + LOAD_MORE_SIZE as u64) >> 20
+                    );
+                    fatal(c, m)
+                }
             }
         },
         "RecordSimEvent" => record_sim_event,

@@ -606,7 +606,7 @@ impl Machine {
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
-        let pages = MEMORY_PAGES;
+        let pages = HOST_PAGES;
         let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages))).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
         let len = memory.data_size(&store);

@@ -86,20 +86,17 @@ jobs:
             targets: x86_64-pc-windows-msvc
             # Without it the player needs the Visual C++ runtime installed.
             rustflags: -C target-feature=+crt-static
-          - platform: macos-universal
-            os: macos-15
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    defaults:
+    runs-on: &build-runs-on ${{ matrix.os }}
+    defaults: &build-defaults
       run:
         shell: bash
-    env:
+    env: &build-env
       NAME: ${{ needs.modules.outputs.name }}-${{ matrix.platform }}
       TARGETS: ${{ matrix.targets }}
       RUSTFLAGS: ${{ matrix.rustflags }}
       # release-notes.md names it.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -144,6 +141,21 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
           if-no-files-found: error
+
+  # Its own job so the release need not wait for a macOS runner: publish-macos adds it afterwards.
+  build-macos:
+    needs: modules
+    strategy:
+      matrix:
+        include:
+          - platform: macos-universal
+            os: macos-15
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            rustflags: ""
+    runs-on: *build-runs-on
+    defaults: *build-defaults
+    env: *build-env
+    steps: *build-steps
 
   publish:
     if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish)
@@ -198,3 +210,27 @@ jobs:
           fi
           gh release create nightly dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Nightly $NAME" --notes-file notes.md
+
+  publish-macos:
+    needs: [modules, publish, build-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ needs.modules.outputs.name }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-macos-universal
+          path: dist
+      - name: Add to the release
+        run: |
+          set -eu
+          case "$GITHUB_EVENT_NAME" in
+            push) tag=$GITHUB_REF_NAME ;;
+            workflow_dispatch) tag=$NAME ;;
+            schedule) tag=nightly ;;
+          esac
+          gh release upload "$tag" dist/* --clobber

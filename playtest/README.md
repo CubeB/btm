@@ -10,6 +10,17 @@ Plays the engine core, its WASM modules and the presentation module in a window,
 always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter
 switches at any time.
 
+F9 shows or hides a frame-rate counter at the top right. `FPS` is the frames the window shows a second, read every half second,
+with the lowest reading of the last 5 s; the game's pacing caps it at 30. `game` and `draw` are the time a frame's work takes,
+without that wait, on average and at most over the last 5 s: the game's ticks and the modules' frame, and the rasterising and
+presenting. They run on threads of their own, so a frame is dropped once either passes 33 ms. A gap of over a second, the game
+standing still without the focus, is left out. `--fps` starts with it shown.
+
+Each line is green while it is fine, yellow as it nears dropping frames and red once it does or nearly does: `FPS` by its low
+(yellow under 29, red under 25), `game` and `draw` by their max (yellow from 20 ms, red from 30 ms). The colours are the
+palette's nearest that still read on the dark box. The game never sees F9, which it has no use for. The counter is
+the play-test's own, for debugging, and is not the game's `FRATE` debug text.
+
 The frame fills the window or the screen as far as its shape allows. Where that is not a whole step, the frame is scaled
 sharp-bilinear: each pixel becomes a block of the whole step and only the blocks' edges are blended, so pixels come out even and
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that

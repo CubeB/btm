@@ -102,7 +102,7 @@ impl Default for ViewCtl {
 
 fn low<'a>(mem: &'a Mem) -> Rd<'a> {
     let all = mem.all();
-    Rd { b: &all[..all.len().min(VIEW_BASE as usize)] }
+    Rd::new(&all[..all.len().min(VIEW_BASE as usize)], all)
 }
 
 impl ViewCtl {

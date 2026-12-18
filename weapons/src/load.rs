@@ -7,6 +7,9 @@ use core::cell::Cell;
 /// The load data starts after the class word table (49 words, ABI 7.1), whose bytes a module never writes.
 const LD_BASE: u32 = CLASS_WORDS + 200;
 const LD_END: u32 = CLASS_WORDS + 67_108_864;
+/// The host's second load data region (btm#181): above the manifest's memory of 6426 pages, 256 MiB.
+const MORE_BASE: u32 = 421_134_336;
+const MORE_SIZE: u32 = 268_435_456;
 
 const G_VERTICES: u32 = 125071;
 const G_FRAMES: u32 = 153871;
@@ -56,26 +59,39 @@ extern "C" {
 fn la(n: u32) -> u32 {
     unsafe { load_alloc(n as i32) }
 }
+/// `n` bytes at `a` lie in the load data: the manifest's region after the class word table, or the host's second region (btm#181).
+/// The view and the presentation memory between the two are not load data.
+#[inline(never)]
+fn ldok(a: u32, n: u32) -> bool {
+    (a >= LD_BASE && a <= LD_END && n <= LD_END - a) || (a >= MORE_BASE && n <= MORE_SIZE && a - MORE_BASE <= MORE_SIZE - n)
+}
+/// A write of `n` (1, 2 or 4) bytes of `v`, done when they lie in the load data.
+#[inline(never)]
+fn lw(a: u32, v: u32, n: u32) {
+    if ldok(a, n) {
+        unsafe {
+            match n {
+                1 => *(a as *mut u8) = v as u8,
+                2 => write_unaligned(a as *mut u16, v as u16),
+                _ => write_unaligned(a as *mut u32, v),
+            }
+        }
+    }
+}
 #[inline(always)]
 fn lw8(a: u32, v: u8) {
-    if a >= LD_BASE && a < LD_END {
-        unsafe { *(a as *mut u8) = v }
-    }
+    lw(a, v as u32, 1)
 }
 #[inline(always)]
 fn lw16(a: u32, v: u16) {
-    if a >= LD_BASE && a <= LD_END - 2 {
-        unsafe { write_unaligned(a as *mut u16, v) }
-    }
+    lw(a, v as u32, 2)
 }
 #[inline(always)]
 fn lw32(a: u32, v: u32) {
-    if a >= LD_BASE && a <= LD_END - 4 {
-        unsafe { write_unaligned(a as *mut u32, v) }
-    }
+    lw(a, v, 4)
 }
 fn lcopy(dst: u32, src: u32, n: u32) {
-    if n != 0 && dst >= LD_BASE && dst <= LD_END && n <= LD_END - dst && src <= MEM_LIMIT && n <= MEM_LIMIT - src {
+    if n != 0 && ldok(dst, n) && src <= MEM_LIMIT && n <= MEM_LIMIT - src {
         unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
     }
 }
@@ -994,7 +1010,7 @@ pub extern "C" fn InitExplosions() {
 
 /// The picture of one explosion frame: one draw of the load stream for each pixel, row by row.
 fn fill_frame(pic: u32, s: u32, h: f64) {
-    if !(pic >= LD_BASE && s * s <= LD_END - pic) {
+    if !ldok(pic, s * s) {
         return;
     }
     let mut y = 0;
