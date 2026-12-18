@@ -12,6 +12,7 @@ mod play;
 mod rand;
 mod runtime;
 mod statehash;
+mod wasm;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[global_allocator]

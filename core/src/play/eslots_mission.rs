@@ -12,7 +12,7 @@ use super::mem::Mem;
 use super::routes::Module;
 use files::tdf::{Document, Section};
 use std::cell::RefCell;
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 engine_slots! {
     (Mission, "SetMissionType", s_set_mission_type),
@@ -494,7 +494,7 @@ pub fn delete_conditions(h: &mut Host, list: u32) {
     h.sim_free(list);
 }
 
-fn s_new_conditions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_new_conditions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     match new_conditions(host(c)) {
         Ok(a) => {
             ret_i32(r, a as i32);
@@ -504,19 +504,19 @@ fn s_new_conditions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut
     }
 }
 
-fn s_register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     match register_conditions(host(c), au32(a, 0), None) {
         Ok(()) => Ok(()),
         Err(e) => fatal(c, e),
     }
 }
 
-fn s_free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     free_conditions(host(c), au32(a, 0));
     Ok(())
 }
 
-fn s_delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     delete_conditions(host(c), au32(a, 0));
     Ok(())
 }
@@ -620,14 +620,14 @@ pub fn set_mission_type(h: &mut Host, ty: i32) -> LResult<()> {
     Ok(())
 }
 
-fn s_set_mission_type<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_set_mission_type<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     match set_mission_type(host(c), ai32(a, 0)) {
         Ok(()) => Ok(()),
         Err(e) => fatal(c, e),
     }
 }
 
-fn s_free_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_free_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     free_record(h);
     h.gw32(L::Game::net, 0);
@@ -659,7 +659,7 @@ fn mission_record_name(doc: &Document, index: i32, size: usize) -> Option<Vec<u8
     Some(lstr(sec, "missionname", size, FALLBACK_NAME).0)
 }
 
-fn s_get_campaign_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_campaign_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     let v = if rec != 0 && h.mem.r8(rec + L::Mission::campaign) != 0 { rec + L::Mission::campaign } else { 0 };
@@ -667,21 +667,21 @@ fn s_get_campaign_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &
     Ok(())
 }
 
-fn s_count_missions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_count_missions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     ret_i32(r, if rec == 0 { 0 } else { campaign_count(h, rec) });
     Ok(())
 }
 
-fn s_mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     ret_i32(r, (rec != 0 && campaign_count(h, rec) > ai32(a, 0)) as i32);
     Ok(())
 }
 
-fn s_get_campaign_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_campaign_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (index, out, size) = (ai32(a, 0), au32(a, 1), ai32(a, 2));
     let h = host(c);
     let rec = mrec(h);
@@ -798,7 +798,7 @@ pub fn select_mission<C: AsContextMut<Data = Host>>(c: &mut C, index: i32) -> LR
     load_mission(c, None)
 }
 
-fn s_load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let s = host(c).mem.cstr(au32(a, 0), 4096).unwrap_or_default();
     match load_campaign(c, &s) {
         Ok(()) => Ok(()),
@@ -806,7 +806,7 @@ fn s_load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut 
     }
 }
 
-fn s_load_mission_by_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_load_mission_by_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let s = host(c).mem.cstr(au32(a, 0), 4096).unwrap_or_default();
     match load_mission_by_name(c, &s) {
         Ok(v) => {
@@ -817,7 +817,7 @@ fn s_load_mission_by_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r:
     }
 }
 
-fn s_select_mission<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_select_mission<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     match select_mission(c, ai32(a, 0)) {
         Ok(v) => {
             ret_i32(r, v as i32);
@@ -827,7 +827,7 @@ fn s_select_mission<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut 
     }
 }
 
-fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     if rec == 0 {
@@ -851,29 +851,29 @@ fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mu
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Simple queries.
 
-fn field_addr<C: AsContextMut<Data = Host>>(c: &mut C, r: &mut [Val], off: u32) -> Result<(), wasmi::Error> {
+fn field_addr<C: AsContextMut<Data = Host>>(c: &mut C, r: &mut [Val], off: u32) -> Result<(), crate::wasm::Error> {
     let rec = mrec(host(c));
     ret_i32(r, if rec == 0 { 0 } else { (rec + off) as i32 });
     Ok(())
 }
 
-fn s_get_description<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_description<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     field_addr(c, r, L::Mission::description)
 }
-fn s_get_planet<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_planet<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     field_addr(c, r, L::Mission::planet)
 }
-fn s_get_memory<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_memory<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     field_addr(c, r, L::Mission::memory)
 }
-fn s_get_num_players<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_num_players<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     field_addr(c, r, L::Mission::numPlayers)
 }
-fn s_get_translated_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_translated_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     field_addr(c, r, L::Mission::text_b14)
 }
 
-fn s_get_briefing<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_briefing<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     let v = if rec == 0 { 0 } else { h.blk(h.mem.r32(rec + L::Mission::briefing)) };
@@ -881,14 +881,14 @@ fn s_get_briefing<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [
     Ok(())
 }
 
-fn s_get_terrain_length<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_terrain_length<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     ret_i32(r, if rec == 0 { 0 } else { h.mem.r32(rec + L::Mission::exists) as i32 });
     Ok(())
 }
 
-fn s_get_terrain_size_tier<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_get_terrain_size_tier<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     let e = if rec == 0 { 0 } else { h.mem.r32(rec + L::Mission::exists) as i32 };
@@ -909,7 +909,7 @@ fn s_get_terrain_size_tier<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], 
     Ok(())
 }
 
-fn s_set_mission_unit_position<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_set_mission_unit_position<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (index, pos) = (ai32(a, 0), au32(a, 1));
     let h = host(c);
     let rec = mrec(h);
@@ -968,7 +968,7 @@ fn read_range(h: &Host, name: &[u8], pos: i64, size: i64, total: i64) -> Vec<u8>
     }
 }
 
-fn s_compute_map_checksum<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_compute_map_checksum<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
     if rec == 0 {
@@ -1095,7 +1095,7 @@ fn match_players(h: &Host, ty: i32) -> i32 {
     p
 }
 
-fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (ty, parser, schema) = (ai32(a, 0), au32(a, 1), au32(a, 2));
     let h = host(c);
     let root = h.mem.r32(parser);
@@ -1134,7 +1134,7 @@ fn wind_meteors_loaded(h: &Host) -> bool {
 }
 
 /// Publishes one wind_meteors event from the engine's outbox (when no module is loaded, only the log of published effects sees it).
-fn publish_meteors<C: AsContextMut<Data = Host>>(c: &mut C, bytes: &[u8]) -> Result<(), wasmi::Error> {
+fn publish_meteors<C: AsContextMut<Data = Host>>(c: &mut C, bytes: &[u8]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     if wind_meteors_loaded(h) {
         publish(c, Module::Engine, bytes)
@@ -1147,7 +1147,7 @@ fn publish_meteors<C: AsContextMut<Data = Host>>(c: &mut C, bytes: &[u8]) -> Res
 }
 
 /// `wind_meteors.LoadMeteorDefaults(params)` over a 48-byte `MeteorShowerParams`; without the module the params stay.
-fn meteor_defaults<C: AsContextMut<Data = Host>>(c: &mut C, params: &mut [u8; 48]) -> Result<(), wasmi::Error> {
+fn meteor_defaults<C: AsContextMut<Data = Host>>(c: &mut C, params: &mut [u8; 48]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     if !wind_meteors_loaded(h) {
         return Ok(());
@@ -1479,7 +1479,7 @@ fn build_map_list(h: &Host) -> Vec<Vec<u8>> {
     names
 }
 
-fn s_refresh_map_list<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn s_refresh_map_list<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let mp = ai32(a, 0);
     let h = host(c);
     let rec = mrec(h);
@@ -1606,7 +1606,7 @@ mod tests {
     use crate::play::engine_slots::call_engine_slot;
     use crate::play::host::{BLOCK_BASE, GAME_OFF};
     use std::path::PathBuf;
-    use wasmi::{Engine, Store};
+    use crate::wasm::{Engine, Store};
 
     struct Rig {
         store: Store<Host>,

@@ -5,7 +5,7 @@ use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
 use super::scenario::Scenario;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// Hands the sim events recorded since the last drain to the digest and empties the radar arena.
 pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase: &str) {
@@ -175,7 +175,7 @@ fn set_share_bit(h: &Host, info: u32, bit: u16, on: bool) {
 }
 
 /// The logic of one tick: the phases of docs/schedule.md "The tick", in a test-mode run.
-pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Result<(), wasmi::Error> {
+pub fn logic<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Result<(), crate::wasm::Error> {
     host(c).in_tick = true;
     // 1 units
     call_void(c, Module::Units, "UpdateAllUnits", &[])?;

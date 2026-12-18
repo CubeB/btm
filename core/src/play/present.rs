@@ -12,7 +12,7 @@ use super::frame_types::*;
 use super::host::*;
 use super::machine::*;
 use super::routes::Module;
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 mod dispimp;
 pub mod display;
@@ -262,7 +262,7 @@ pub(crate) fn state<'a>(h: &'a mut Host) -> &'a mut PresentState {
     st
 }
 
-fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
+fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
