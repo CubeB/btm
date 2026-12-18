@@ -18,7 +18,7 @@ use crate::{display, netlobby, text};
 
 // ---- the record `State` gives (written by btm-netplay's menu.rs; the layout is fixed and versioned) --------------------------------
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// No session.
 const PH_IDLE: i32 = 0;
 /// The session is being set up: the socket, the servers asked, the host joined.
@@ -41,6 +41,11 @@ const F_CAN_START: i32 = 1;
 const F_REPLY_HINT: i32 = 2;
 const F_HAS_NAME: i32 = 4;
 
+/// Whose a seat is.
+const SEAT_OPEN: i32 = 0;
+const SEAT_PERSON: i32 = 1;
+const SEAT_COMPUTER: i32 = 2;
+
 // ---- what `Act` asks for ---------------------------------------------------------------------------------------------------------
 
 const ACT_HOST_LAN: i32 = 1;
@@ -57,6 +62,9 @@ const ACT_LEAVE: i32 = 11;
 const ACT_SCORE_DONE: i32 = 12;
 const ACT_ACK: i32 = 13;
 const ACT_COPY: i32 = 14;
+const ACT_COLOR: i32 = 15;
+const ACT_TEAM: i32 = 16;
+const ACT_COMPUTER: i32 = 17;
 
 /// The options of `ACT_OPTION`: commander death (0 or 1), fixed start positions (0 or 1), mapping (the scenario's: 1 unmapped), line
 /// of sight (the room's button: 0 true, 1 circular, 2 permanent).
@@ -124,8 +132,13 @@ const LINE_LEN: usize = 96;
 #[derive(Clone, Copy)]
 struct Seat {
     slot: i32,
-    taken: i32,
+    /// `SEAT_OPEN`, `SEAT_PERSON` or `SEAT_COMPUTER`
+    kind: i32,
     side: i32,
+    /// 0 to 9
+    color: i32,
+    /// 0 none, 1 to 4
+    team: i32,
     name: [u8; 24],
 }
 
@@ -150,6 +163,8 @@ struct Net {
     map: [u8; 64],
     notice: [u8; 64],
     fail: [u8; 256],
+    /// the notice before hosting over the internet, naming the servers that will be asked
+    net_notice: [u8; 320],
     seats: [Seat; 10],
     /// The room's message rows (a list's rows, `LINE_LEN` bytes each).
     lines: [[u8; LINE_LEN]; LINES],
@@ -275,11 +290,14 @@ unsafe fn poll() -> bool {
     r.text(&mut s.map);
     r.text(&mut s.notice);
     r.text(&mut s.fail);
+    r.text(&mut s.net_notice);
     for i in 0..ns as usize {
         let x = &mut *s.seats.as_mut_ptr().add(i);
         x.slot = r.u8();
-        x.taken = r.u8();
+        x.kind = r.u8();
         x.side = r.u8();
+        x.color = r.u8();
+        x.team = r.u8();
         r.text(&mut x.name);
     }
     for i in 0..nl as usize {
@@ -457,10 +475,9 @@ unsafe fn go() {
             }
         }
         W_NET => {
+            // the notice names the servers the host program will ask
             let mut b = Sb::new();
-            b.s(text!("To host over the internet, two public servers (stun.l.google.com and stun.cloudflare.com) are asked "));
-            b.s(text!("what address this machine has from outside. They see this machine's public IP address and nothing else.\n\n"));
-            b.s(text!("OK asks them. Cancel asks nobody."));
+            b.s(cut(&s.net_notice));
             ask(D_NOTICE, b.bytes());
         }
         _ => {
@@ -767,10 +784,14 @@ unsafe fn kick_box() {
 
 // ---- the battle room ----------------------------------------------------------------------------------------------------------------
 
-/// The templates of a seat's gadgets that the room copies for each seat: the name, the side and the colour.
+/// How many gadgets a seat has.
+const PER_SEAT: usize = 4;
+
+/// The templates of a seat's gadgets that the room copies for each seat: the name, the side, the colour and the team. The team is a
+/// button as the name's, with a number ("-" for none), in the place of the game's team icon under the room's "Team".
 unsafe fn template(k: usize) -> &'static [u8] {
     match k {
-        0 => text!("PLAYERx"),
+        0 | 3 => text!("PLAYERx"),
         1 => text!("SIDEx"),
         _ => text!("LOGOx"),
     }
@@ -819,23 +840,49 @@ unsafe fn room_open() {
         }
     }
     // the seats: a copy of each template for each seat, 20 pixels apart
-    let mut ti = [0usize; 3];
-    for k in 0..3 {
+    let mut ti = [0usize; PER_SEAT];
+    for k in 0..PER_SEAT {
         ti[k] = gui::find_exact(l, template(k)).unwrap_or(0);
         if ti[k] != 0 {
             gad(l, ti[k]).active = 0;
         }
     }
+    // where the team's button goes: the place of the game's team icon
+    let (tx, tw) = match by(l, text!("TEAMICONSx")) {
+        Some(g) => (g.x, g.w),
+        None => (248, 38),
+    };
     s.base = l.ngad;
     let sz = core::mem::size_of::<Gadget>();
     for p in 0..10 {
-        for k in 0..3 {
+        for k in 0..PER_SEAT {
             let Some(ni) = new_gadget(l) else { continue };
             copy(gad(l, ni) as *mut Gadget as usize, gad(l, ti[k]) as *mut Gadget as usize, sz);
             let g = gad(l, ni);
             let mut nm = Sb::new();
             let tn = g.name();
-            nm.s(&tn[..tn.len().saturating_sub(1)]).i(p);
+            if k == 3 {
+                nm.s(text!("TEAM")).i(p);
+                g.x = tx;
+                // the button's picture of the common archive's that is nearest the icon's size, as the layout chooses one
+                if g.zero_off != 0 {
+                    let (mut best, mut f) = (i32::MAX, 0usize);
+                    while f < g.pic_ent.frames {
+                        if let Some((fw, fh, _, _)) = g.pic_ent.frame(&g.pic_gaf, f) {
+                            // a button of the name's height (not one of the small round ones), as wide as the icon or near it
+                            let d = (tw - fw).abs();
+                            if fh == g.h && d < best {
+                                best = d;
+                                g.frame_base = f as i32;
+                                g.w = fw;
+                            }
+                        }
+                        f += 4;
+                    }
+                }
+            } else {
+                nm.s(&tn[..tn.len().saturating_sub(1)]).i(p);
+            }
             g.set_name(nm.bytes());
             g.y += 20 * p;
             g.assoc = 0;
@@ -869,7 +916,36 @@ unsafe fn room_open() {
 }
 
 unsafe fn seat_gad(l: &Layer, p: usize, k: usize) -> &'static mut Gadget {
-    gad(l, st().base as usize + p * 3 + k)
+    gad(l, st().base as usize + p * PER_SEAT + k)
+}
+
+/// Whether this player may change the side, the colour and the team of seat `x`: its own seat, and for the host a computer player's.
+fn editable(s: &Net, x: &Seat) -> bool {
+    x.slot == s.me || (s.role == ROLE_HOST && x.kind == SEAT_COMPUTER)
+}
+
+/// The word of a team's button: its number, or "-" for none.
+fn team_word(team: i32) -> &'static [u8] {
+    match team {
+        1 => b"1",
+        2 => b"2",
+        3 => b"3",
+        4 => b"4",
+        _ => b"-",
+    }
+}
+
+/// The colour after `c` that no other seat taken has (`c` itself when every other is taken).
+fn next_colour(s: &Net, p: usize, c: i32) -> i32 {
+    let mut k = c;
+    for _ in 0..10 {
+        k = (k + 1) % 10;
+        let used = (0..s.nseats as usize).any(|j| j != p && s.seats[j].kind != SEAT_OPEN && s.seats[j].color == k);
+        if !used {
+            return k;
+        }
+    }
+    c
 }
 
 /// The room shows the record: the seats, the options, the map, the message lines, Start.
@@ -879,40 +955,58 @@ unsafe fn room_refresh(l: &mut Layer) {
     let host = s.role == ROLE_HOST;
     let base = s.base as usize;
     for p in 0..10usize {
-        if base + p * 3 + 2 >= l.ngad as usize {
+        if base + p * PER_SEAT + PER_SEAT - 1 >= l.ngad as usize {
             break;
         }
         let used = (p as i32) < s.nseats;
         let x = s.seats[p];
+        let filled = used && x.kind != SEAT_OPEN;
+        let mine = editable(s, &x);
         {
             let g = seat_gad(l, p, 0);
             g.active = used as i32;
         }
         if used {
             let mut b = Sb::new();
-            if x.taken != 0 {
+            if x.kind == SEAT_PERSON {
                 b.s(cut(&x.name));
                 if x.slot == s.me {
                     b.s(text!(" (you)"));
                 }
+            } else if x.kind == SEAT_COMPUTER {
+                b.s(text!("Computer"));
             } else {
                 b.s(text!("Open"));
             }
-            gui::set_text(l, base + p * 3, b.bytes(), false);
-            // a guest's seat is a button for the host (to remove the player); every other seat is shown, not clicked
+            gui::set_text(l, base + p * PER_SEAT, b.bytes(), false);
+            // for the host every seat but its own is a button: a guest's to remove the player, an open one for a computer player,
+            // a computer player's to open it again; for a guest no seat is
             let g = seat_gad(l, p, 0);
-            g.grayed = (!(host && x.taken != 0 && x.slot != s.me)) as i32;
+            g.grayed = (!(host && x.slot != s.me)) as i32;
         }
         {
             let g = seat_gad(l, p, 1);
-            g.active = used as i32;
+            g.active = filled as i32;
             g.stage = x.side.clamp(0, 1);
-            g.grayed = (!host) as i32;
+            g.grayed = (!mine) as i32;
         }
         {
+            // the colour: a click gives the next one nobody has
             let g = seat_gad(l, p, 2);
-            g.active = (used && x.taken != 0) as i32;
-            g.frame_base = x.slot;
+            g.active = filled as i32;
+            g.frame_base = x.color.clamp(0, 9);
+            if mine {
+                g.attribs |= 1;
+            } else {
+                g.attribs &= !1;
+            }
+        }
+        {
+            // the team: a click gives the next of none, 1, 2, 3, 4; the same team is allies
+            gui::set_text(l, base + p * PER_SEAT + 3, team_word(x.team), false);
+            let g = seat_gad(l, p, 3);
+            g.active = filled as i32;
+            g.grayed = (!mine) as i32;
         }
     }
     // the options: the host's to change
@@ -1287,18 +1381,36 @@ unsafe fn room_selected(l: &mut Layer, gi: usize) -> bool {
         return stay();
     }
     let base = s.base as usize;
-    if gi >= base && gi < base + 30 {
-        let (p, k) = ((gi - base) / 3, (gi - base) % 3);
-        if (p as i32) < s.nseats && host {
+    if gi >= base && gi < base + 10 * PER_SEAT {
+        let (p, k) = ((gi - base) / PER_SEAT, (gi - base) % PER_SEAT);
+        if (p as i32) < s.nseats {
             let x = s.seats[p];
-            if k == 0 && x.taken != 0 && x.slot != s.me {
+            let mine = editable(s, &x) && x.kind != SEAT_OPEN;
+            if k == 0 && host && x.slot != s.me {
                 play(text!("MULTI"));
-                s.kick_slot = x.slot;
-                s.pending = D_KICK;
-                fe().pend = A_DLG;
-            } else if k == 1 {
+                match x.kind {
+                    SEAT_PERSON => {
+                        s.kick_slot = x.slot;
+                        s.pending = D_KICK;
+                        fe().pend = A_DLG;
+                    }
+                    // an open seat takes a computer player, and a computer player's seat is open again
+                    SEAT_OPEN => {
+                        act(ACT_COMPUTER, x.slot, 1, &[]);
+                    }
+                    _ => {
+                        act(ACT_COMPUTER, x.slot, 0, &[]);
+                    }
+                }
+            } else if k == 1 && mine {
                 play(text!("MULTI"));
                 act(ACT_SIDE, x.slot, 1 - x.side.clamp(0, 1), &[]);
+            } else if k == 2 && mine {
+                play(text!("MULTI"));
+                act(ACT_COLOR, x.slot, next_colour(s, p, x.color), &[]);
+            } else if k == 3 && mine {
+                play(text!("MULTI"));
+                act(ACT_TEAM, x.slot, (x.team.clamp(0, 4) + 1) % 5, &[]);
             }
         }
         s.shown_rev = 0;
