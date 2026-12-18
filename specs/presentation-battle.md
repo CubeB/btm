@@ -1192,7 +1192,7 @@ Checked on 50 frames (`display-debug-overlay` 14 to 33, `ui-debug-keys` 44 to 73
 
 ### 4.A.10 The view at other screen sizes
 
-Four scenarios of `reference-traces-v113` show a match at 1024 by 768 or 1600 by 1200 (the interface spec's 4.11 lists them; `PresentationLoad.width` and
+Four scenarios of `reference-traces-v114` show a match at 1024 by 768 or 1600 by 1200 (the interface spec's 4.11 lists them; `PresentationLoad.width` and
 `height` are W and H). The size takes the sidebar's 128 pixels off the width and the bars' 32 and 32 off the height:
 
 - **The view rectangle** is `Clip(128, 32, W, H - 32)`, `VW = W - 128`, `VH = H - 64`: 896 by 704 at 1024 by 768 (`terrain screen 128 32 1024 736 The%20Pass 112 0`) and 1472 by 1136
@@ -4366,7 +4366,7 @@ The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that
 
 The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
 
-This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v233`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
+This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v234`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as

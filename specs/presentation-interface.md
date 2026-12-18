@@ -3922,7 +3922,7 @@ too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
 
 ### 4.11 Screen sizes other than 640 by 480
 
-Four stored scenarios of the kit `interfaces-v233` / `reference-traces-v113` run the match at another size, set by the scenario's
+Four stored scenarios of the kit `interfaces-v234` / `reference-traces-v114` run the match at another size, set by the scenario's
 `screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
 menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
 the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
@@ -4409,7 +4409,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v233` and `reference-traces-v113`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v234` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
