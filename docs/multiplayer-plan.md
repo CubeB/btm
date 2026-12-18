@@ -1342,6 +1342,37 @@ comparisons over 16 scenarios, all byte-identical; `viewer_check.py` 86 of 86; `
 `netplay_check.py` 77 of 77; `playtest_check.py` 10 of 10; 30 tests in `net/` and 8 in the core's lockstep
 module.
 
+### 9.14 The terminal lobby, names, the pause's notice, the commit (2026-12-18)
+
+Written by a second agent to this session's design, reviewed here, and the whole suite rerun here on its
+changes: the single-player check 64 of 64, `viewer_check.py --quick` 12 of 12, `lockstep_check.py` 65 of 65,
+`netplay_check.py` 97 of 97 (20 new), `playtest_check.py` 13 of 13 (3 new), 32 tests in `net/`, 3 in `netplay/`.
+
+- **A lobby before the match.** A guest that is welcomed waits and does not load. The host's terminal takes
+  `start`, `map NAME` (checked against the game's maps), `kick SLOT` or `kick NAME`, and `players`. The match
+  is fixed at `start`: for a match made from `--map` it is built for the people present, and a guest learns its
+  final slot then; a match from a scenario file keeps its slots, and a seat nobody took stays idle. A guest who
+  is removed is told at once and its slot is free again. `btm-netplay` starts by itself when its `--players`
+  have joined unless `--lobby` is given; `btm-playtest --host` waits for `start` unless `--auto-start` is.
+  The join's protocol number is now 2.
+- **Names.** The match's text names its players (`playerN.name`, a new key of the scenario format, at most 20
+  bytes); the setup writes a name only where the key is. The score screen of two windowless playtests shows
+  "Alice" and "Bob" (looked at, both screenshots).
+- **The session's state for the player.** `Lockstep::notice` and `Front::status`: "paused by a player",
+  "waiting for the host", "waiting for players". `btm-playtest` shows it in the window's title, and prints it
+  when it has no window; the check sees it on both machines. The title itself has been seen by no test.
+- **The commit** (`git rev-parse HEAD`, and whether the tree had changes) is in the build digest and is printed
+  when hosting and joining, so two builds of different commits refuse each other with "another build". The
+  mark of a changed tree can be stale: it is taken when the commit last moved.
+
+Known and left: the host's window opens only after `start`; a lobby or text request can be answered to
+whoever resends a captured one (the roster's names and the map, as the match's text already could be); `map`
+knows a map by its file's name only.
+
+**The next step is `docs/multiplayer-screens.md`:** the same lobby behind the game's own menus, in a
+multiplayer build of the presentation module. The user decided on 2026-12-18 that multiplayer is a mod, not
+meant to conform to the specs or to be 1:1, and that the mod may change the presentation module.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.

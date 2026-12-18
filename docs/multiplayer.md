@@ -18,7 +18,7 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--players N` | how many people play, 2 to 10 (default 2) |
 | `--sides ARM,CORE` | the side of each player, in the order of their slots (default: ARM and CORE in turn) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
-| `--name NAME` | your name, shown to the host when you join |
+| `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
 | `--port P` | the UDP port to listen on (default: any free one) |
 
 The host must say how the others reach it, with one of:
@@ -35,7 +35,16 @@ The host prints an invite code, `BTM-` and 32 characters. **The code is not a pa
 holds your address and the secret of this one session, and anyone who sees it can read both. Give it only to the
 people you invite. It stops working when the match starts or you quit.
 
-Typing `start` and Enter on the host's terminal starts the match with the players who have joined so far.
+The host's terminal is the lobby. The match does not begin until the host types `start` and Enter. Before that:
+
+| Type | What it does |
+| --- | --- |
+| `players` | shows who has joined |
+| `map NAME` | changes the map (for a match made with `--map`) |
+| `kick NAME` or `kick SLOT` | removes a player; their seat is free again |
+| `start` | begins the match with the players who have joined |
+
+(`--auto-start` begins the match by itself as soon as `--players` people are there.)
 
 ## Joining
 
