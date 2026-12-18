@@ -451,7 +451,7 @@ controller's, the list holds neither **[V]**.
 - `left = x1 + 128` and `right = x2 + 128`; `top` is `z1 + 32` less half of `y2` (`y2 >> 1`), and `bottom` is `z2 + 32` less half of `y1`.
 - The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32` (at another size `W - 1` and `H - 33` replace 639 and 447, 4.A.10).
 
-The **unit rows**: 58 rows of 44 **slots** each, one array of `58 * 44` slots, slot `row * 44 + k` being the `k`-th of
+The **unit rows** (58 and 44 are those of a 640 by 480 screen; `VH / 16 + 32` rows and `VW / 16 + 12` slots at another size, 4.A.10): 58 rows of 44 **slots** each, one array of `58 * 44` slots, slot `row * 44 + k` being the `k`-th of
 row `row`, and a count for each row, all counts 0 at the start of the frame. For each unit of the visible list in order,
 `row = (uz - scrollY) / 16 + 16` (C division, toward zero; `uz` the unit's `whole(z)`). When `0 <= row < 58`, with `n` the
 units already counted in that row, the unit is written to slot `row * 44 + n` and the row's count becomes `n + 1`. Nothing
@@ -483,7 +483,7 @@ then draws is not specified (Unrecorded A-U3).
 
 With `vx = scrollX / 16`, `vy = scrollY / 16` (truncating), and `MW`, `MH` = `PlayerView.mapWidth`, `mapHeight` (cells):
 
-- `y0 = vy - 16`, `h = 58`; when `y0 < 0`: `skip = -y0`, `h = h - skip`, `y0 = 0`; else `skip = 0`. When `h + y0 > MH - 1`:
+- (`h = 58` and `w = 44` below are `HR` and `WS` of 4.A.10 at another size.) `y0 = vy - 16`, `h = 58`; when `y0 < 0`: `skip = -y0`, `h = h - skip`, `y0 = 0`; else `skip = 0`. When `h + y0 > MH - 1`:
   `h = MH - y0 - 1`.
 - `x0 = vx - 10`, `w = 44`; when `x0 < 0`: `w = w + x0`, `x0 = 0`. When `w + x0 > MW - 1`: `w = MW - x0 - 1`.
 - Stage 7 visits the cells `(x, y)` for `y = y0 .. y0 + h - 1`, `x = x0 .. x0 + w - 1`, row by row, left to right. B says what a
@@ -1202,14 +1202,15 @@ Four scenarios of `reference-traces-v114` show a match at 1024 by 768 or 1600 by
 - **The view rectangle** is `Clip(128, 32, W, H - 32)`, `VW = W - 128`, `VH = H - 64`: 896 by 704 at 1024 by 768 (`terrain screen 128 32 1024 736 The%20Pass 112 0`) and 1472 by 1136
   at 1600 by 1200 (`terrain screen 128 32 1600 1168 The%20Pass 0 0`). The `Terrain` item's rectangle is that clip; every item of this chapter's `battle` scope is under it. The battle scope of the four recordings is judged
   there.
-- **The start camera** (4.E.3) takes the half view `HX = VW / 2`, `HY = VH / 2` of this view, and the scroll limits are `MapW - VW` and `MapH - VH`: the player's commander starts at (560, 240) (the start position of the map: `304 32` at 640 by 480 is `560 - 256` and `240 - 208`), which gives `560 - 448 = 112` and a negative y that clamps to 0 at
+- **The start camera** (4.E.3) takes the half view `HX = VW / 2`, `HY = VH / 2` of this view, and the scroll limits are `MapW - VW` and `MapH - VH`: the player's commander starts at (560, 240) (the commander's start position, which 4.E.3 takes from the first view for game type 2, and which is the map's start position here: `304 32` at 640 by 480 is `560 - 256` and `240 - 208`), which gives `560 - 448 = 112` and a negative y that clamps to 0 at
   1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
 - **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
   `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
 - **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), to the right of 639 and inside the 1600 view, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11). The bounds `W - 1` and `H - 33` are this rule's own (4.E.8 repeats them for 640 by 480 and refers here), `W` and `H` being `width` and `height` of `PresentationLoad`; no recorded pointer lies on or beyond them, so the exact pixel of each bound and the clamp of a pointer outside the view are not reached by a stored scenario (Unrecorded).
 - **Which units are drawn** (4.A.3, the list of 4.A.2.1): `left <= W - 1` and `top <= H - 33` replace 639 and 447, `right >= 128` and `bottom >= 32` stay, and the unit's `bottom` limit of the slide in 4.A.8 is `H - 33 + v`. Recorded: the enemy model of `screen-hover-1600` is in the list at screen x 828 (frames 24, 44 and 74), which the 640 limit would drop. Unrecorded: the exact pixel of the right and bottom limits.
 - **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where the armed units the recording shows stand at map x 560 or more (the Arm commander at 560, the `CORAK` at 700, the `ARMPW` at 560), beyond the 512 of the 640 view, which would give -1585 (Unrecorded: the other player's commander start, and which unit fired).
-- **The fog** at another size is recorded: its fills and pictures are in the `battle` scope of the four recordings, and the tiles are the `NX` by `NY` of 4.B.6 (30 by 24 at 1024 by 768, 48 by 38 at 1600 by 1200; the stored items need only NX of at least 47 and NY of at least 36 at 1600 by 1200 and 28 and 23 at 1024 by 768, so the rule of 3 more tiles on a size that is not a multiple of 32 is not tested by a stored list), the mask loops and the edge copies of 4.B.6 taking those counts. The top copy is reached at both starts (`gy0` is -1 at scroll y 0) and the left copy at (0, 0) only (at (112, 0), `rX` is 16, `gx0` is 3). Unrecorded: the bottom and right edge copies of the masks (no stored scroll of these four reaches them). **The model passes** (4.C): the slots and rows of the passes at another size are Unrecorded (4.C gives them for 512 by 416; the highest unit row any of the four recordings reaches is 41, in 4.A.2's rows).
+- **The feature window and the unit rows** at another size: `HR = VH / 16 + 32` and `WS = VW / 16 + 12` (integer divisions) replace 58 and 44 wherever 4.A.2.1, 4.B.3 and 4.C use them: the window's `h` starts at `HR` and its `w` at `WS`, `skip` is a number of the `HR` sort rows, a unit row is in range when it is below `HR`, stage 12 walks the rows 0 to `HR - 1`, and a row has `WS` slots. They are 103 and 104 at 1600 by 1200 (`VH` 1136, `VW` 1472), 76 and 68 at 1024 by 768 (704 and 896), 58 and 44 at 640 by 480. Recorded: with the start scrolls (0, 0) and (112, 0) the window covers the columns 0 to 93 (`x0` -10, `w` 94) and 0 to 64 (`x0` -3, `w` 65) and the rows 0 to 86 (`skip` 16, `h` 87) and 0 to 59 (`skip` 16, `h` 60), and the feature items of `screen-hover-1600` reach cell column 92 and row 70, and those of `screen-panels-1024` column 63 and row 46, which the 640 by 480 window (columns below 34 at scroll x 0 and below 41 at 112, rows below 42) would drop. The sizes of the four recordings are multiples of 16 on both axes; at 800 by 600 (`VH` 536) the division is Unrecorded.
+- **The fog** at another size is recorded: its fills and pictures are in the `battle` scope of the four recordings, and the tiles are the `NX` by `NY` of 4.B.6 (30 by 24 at 1024 by 768, 48 by 38 at 1600 by 1200; the stored items need only NX of at least 47 and NY of at least 36 at 1600 by 1200 and 28 and 23 at 1024 by 768, so the rule of 3 more tiles on a size that is not a multiple of 32 is not tested by a stored list), the mask loops and the edge copies of 4.B.6 taking those counts. The top copy is reached at both starts (`gy0` is -1 at scroll y 0) and the left copy at (0, 0) only (at (112, 0), `rX` is 16, `gx0` is 3). Unrecorded: the bottom and right edge copies of the masks (no stored scroll of these four reaches them). **The model passes** (4.C) take the `HR` rows of `WS` slots above; the highest unit row any of the four recordings reaches is 41, in 4.A.2's rows.
 - **Unrecorded.** The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size 3.1c does not offer, are the module's choice; so is the scroll by the window's edges (4.E.6) at another size.
 
 #### 4.A.P Pointers of chapter 4.A
@@ -1294,7 +1295,7 @@ A picture of an entry is named `anims/<filename lower-cased>.gaf:<entry name>:<f
 2. `y0 = vy - 16`, `h = 58`. When `y0 < 0`: `skip = -y0`, `h = h - skip`, `y0 = 0`; otherwise `skip = 0`. When `h + y0 > Hm - 1`: `h = Hm - y0 - 1`.
 3. `x0 = vx - 10`, `w = 44`. When `x0 < 0`: `w = w + x0`, `x0 = 0`. When `w + x0 > W - 1`: `w = W - x0 - 1`.
 
-The window is the cells with `x0 <= x < x0 + w` and `y0 <= y < y0 + h`. (58 and 44 are the view's height in cells plus 32, and its width in cells plus 12. `skip` is the number of the 58 sort rows of the units that lie above the map.)
+The window is the cells with `x0 <= x < x0 + w` and `y0 <= y < y0 + h`. (58 and 44 are the view's height in cells plus 32, and its width in cells plus 12: `VH / 16 + 32` and `VW / 16 + 12` at any size, 4.A.10. `skip` is the number of the 58 sort rows of the units that lie above the map.)
 
 **Which features.** A `ViewFeature` row is a candidate when its (`cellX`, `cellZ`) is in the window and its `drawn` is 1. A row with `drawn` 0 makes no item. No other test is made: in particular a feature under black fog is still asked for (B-Q4), and `ViewFeature` has one row for the anchor cell of each feature only, so a feature with a footprint of several cells is drawn once.
 
@@ -1562,7 +1563,7 @@ and what 4.A.2.1 calls `mx0 mx1 mz0 mz1 my0 my1 my1H` is the high 16 bits of eac
 pose, its pieces and its script play no part in the bounds. A unit with `unitDefIndex` 0 has none and is not a candidate.
 
 **The rows.** A candidate's row is `R = trunc((uz - scrollY) / 16) + 16`; a candidate with `R < 0` or `R >= 58` is drawn in
-no pass. There are 58 rows (the view's 416 pixels over 16, plus 32) of 44 slots (the view's 512 pixels over 16, plus 12) at 640 by 480; at another size the counts are Unrecorded (the highest row any unit of the four recordings reaches is 41, 4.A.10).
+no pass. There are 58 rows (the view's 416 pixels over 16, plus 32) of 44 slots (the view's 512 pixels over 16, plus 12) at 640 by 480; at another size they are `HR` rows of `WS` slots (4.A.10; the highest row any unit of the four recordings reaches is 41).
 The candidates go into their rows in the order of `PlayerView.units`, and what the passes below walk as a row are that row's
 **entries** (4.A.2.1): the row's candidates in order, but for a row of more than 44, whose entries run on into the next
 row's slots, so that a unit can be drawn twice or lose its place (checked there).
@@ -2797,7 +2798,7 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **`>>`** is an arithmetic shift of a 32-bit signed value, **`/`** truncates toward zero, **`s16(v)`** is the low 16 bits of `v` read as a
   signed number, **`whole(v)`** is `s16(v >> 16)`, the whole part of a 16.16 value (area A's definitions).
 - **View rectangle**: the battle view `128 32 640 448`, `VW = 512` wide and `VH = 416` high. **Half view**: `HX = VW / 2 = 256`,
-  `HY = VH / 2 = 208`. At 1024 by 768 and 1600 by 1200 they are `W - 128` and `H - 64` (4.A.10).
+  `HY = VH / 2 = 208`. At 1024 by 768 and 1600 by 1200 `VW` and `VH` are `W - 128` and `H - 64`, and `HX` and `HY` their halves (4.A.10).
 - **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = PlayerView.playWidth`** and
   **`MapH = PlayerView.playHeight`** are the camera's world in pixels, taken from each frame's view: `16 MW - 32` and
   `16 MH - 128` as a match starts (the map less its unplayable edge), until the console's `+edge` command sets them.

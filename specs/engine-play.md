@@ -901,8 +901,7 @@ Anything else at exit is the host's.
 
 **The program.** `CORE live --game DIR` takes the retail game directory, which the files service reads, and nothing else
 is required. It does what 4.1 does with no scenario: it seeds the main stream (below), mounts the game data, opens the window
-with `host_window_open` (a title, 640, 480, not fullscreen) and the display with `host_display_mode_set` (640 by 480, the display
-palette), loads the modules, calls the presentation module's `Load` with the record of 4.7 (`map` empty, `difficulty` 0, `side`
+with `host_window_open` (a title, 640, 480, not fullscreen) and the display with `host_display_mode_set` (640 by 480 at the start; a match at another size, 4.11 of `specs/presentation-interface.md`, sets that size by `PresentationLoad.width` and `height`, the display palette), loads the modules, calls the presentation module's `Load` with the record of 4.7 (`map` empty, `difficulty` 0, `side`
 0, `interfaceType` and `debugKeys` from the settings), and runs the loop above from frame 1, which is a menu frame, until the
 module returns 1 from `Frame` or a quit ends the loop. The session exits with status 0. Everything a match needs comes from
 the module's `StartMatch` (4.7).
@@ -918,7 +917,7 @@ In a live session the core calls the slots of `interfaces/host.h` (the host is l
 the module made them, and handed over before the frame is presented:
 
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `docs/display-log.md`. At the end of
-  `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen`,
+  `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
   locks the back frame (`host_frame_lock` with `HOST_FRAME_BACK`), writes the target's pixels to it, unlocks it, and calls
   `host_frame_present` with 1, which swaps it with the frame on the screen. The pointer
