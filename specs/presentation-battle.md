@@ -302,7 +302,7 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
    (30 frames, ticks 1 to 30) and 306 to 431 have none (of the three others, `frontend-still-mouse` has its first view in frame 276, `frontend-menu-settings` in frame 834 and `frontend-endmission` in frame 163, each preceded by the frame of the load's events, 274, 832 and 161). The frame whose ticks end a match (`matchEvent`
    `PRESENTATION_MATCH_ENDED`) holds a view and a whole battle frame like any other (`frontend-endgame` frame 305: `scopes.txt`
    counts 106 `battle` items), and the frames after it, in the menus, have no view and no battle item. In the 128 recordings
-   `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one.
+   `scopes.txt` counts battle items in every frame with a view but `ui-dialogs` frame 124 (item 3), and in no frame without one; the leave's recording `ui-exit-to-menu` has the held view of tick 11 in its frames 38 to 86 and no battle item in them (the frontend spec's 4.F.1).
 2. Every frame with a view draws the whole battle frame again, whether or not ticks ran: a frame with `steps` 0 holds the same
    stages as one with `steps` 1. What differs is only what steps by tick (D's particles, E's camera, GAF animations of the
    pictures) and what depends on the input alone. No tick steps anything in a frame of 0 steps and no message expires in it;
@@ -312,9 +312,9 @@ facts, observed in the 30 stored lists and in `scopes.txt`:
    menus that F2 opens hold frames 25 to 51 of `view-shadow-again` at `steps` 0, tick 21, and, in two lists of
    `reference-traces-v86`, frames 125 to 147 of `ui-message-keys` and 275 to 297 of `ui-score-panel`): the 60 frames of `ui-dialogs` with a view and `steps` 0 are 15 to 19 (the pause), 30 to 52 (the options
    panel) and 93 to 124 (the exit menu), and 59 of them have a battle frame (124 is the exit frame of item 3).
-3. The one frame with a view that holds no battle frame is the frame in which the exit menu's Yes is clicked and the
-  interface leaves the match (#1288): it holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
-   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`). It is the last frame of the run.
+3. The frames with a view that hold no battle frame are the frame in which the exit menu's Yes is clicked and the
+  interface leaves the match (#1288), and, in `ui-exit-to-menu`, frames 38 to 86 (the held view of tick 11): it holds `Clear` of the whole `screen` and the dialog's own items, and no `Terrain`
+   (`ui-dialogs` frame 124: `clear screen 0 0 640 480 0`, the last frame of that run; the frames of `ui-exit-to-menu` are the menus' frames of the frontend spec's 4.F.1).
 4. The battle frame has two conditions, "draw the objects" and "present". Every frame of every stored scenario
    runs it with both 1 ("present" only flips the finished picture to the display: no item). With "draw the objects" 0 (a
    screenshot of the whole map and the movie capture, both reached only by debug keys that no stored scenario presses) the
@@ -2150,7 +2150,7 @@ and an end tick `T + n` are counted from it: it is first stepped by the next tic
 
 What a frame draws can make particles and draw numbers: the exploded pieces' trails (4.D.6.3) and the lightning of a projectile
 (4.D.5) do, in every frame drawn, whether or not a tick ran in it. In the 128 recordings a frame with a view has `steps` 1
-except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), 5 of `view-overlays` (frames 214 to 218), 5 of `view-pause-pieces` (frames 170 to 174) and 27 of `view-shadow-again` (frames 25 to 51, tick 21), which have 0, and the frames of `view-steps` and `view-steps-pieces`, which have 3 (of the recordings `reference-traces-v86` adds, `ui-message-keys` frames 125 to 147 and `ui-score-panel` frames 275 to 297 have 0 too). Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
+except 60 frames of `ui-dialogs` (5 at tick 11, 23 at tick 21, 32 at tick 61), 5 of `view-overlays` (frames 214 to 218), 5 of `view-pause-pieces` (frames 170 to 174), 27 of `view-shadow-again` (frames 25 to 51, tick 21) and frames 15 to 86 of `ui-exit-to-menu` (tick 11), which have 0, and the frames of `view-steps` and `view-steps-pieces`, which have 3 (of the recordings `reference-traces-v86` adds, `ui-message-keys` frames 125 to 147 and `ui-score-panel` frames 275 to 297 have 0 too). Frames 1 to 3 of every one of them have `steps` 0 and no view, and `tick` 0 but for the three loaded saved games (`load-midgame`, `load-targets` and `load-camera`, whose frames 2 and 3 carry the saved tick); in a scenario that begins in a match, frame 2
 holds the load's events (tick 0; `frontend-skirmish`, `frontend-endgame` and `frontend-still-mouse` start at the menus: their load's events come with frame 274 (832 in `frontend-menu-settings`, 161 in `frontend-endmission`), and their frames 1 to 3 have none; the frames of `frontend-endgame` after 305, the match's last, have no view and no steps, and of them only 306 has events, the removal's), and the menu frames of `ui-dialogs` have `steps` 0 and no view.
 
 **A frame of several steps** (`view-steps` and `view-steps-pieces`, three ticks a drawn frame). The module steps by `steps` **[V]** (the particle items
