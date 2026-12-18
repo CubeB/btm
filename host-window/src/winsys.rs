@@ -16,7 +16,8 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::display::Snapshot;
-use crate::gpu::{Gpu, Screen, Shown};
+use crate::gpu::Shown;
+use crate::soft::Backend;
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
 use crate::platform::{self, HiddenPointer};
@@ -24,8 +25,8 @@ use crate::state::{lock, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
 pub struct Win {
-    pub screen: Screen,
-    pub gpu: Gpu,
+    /// What shows the frames: the graphics adapter or the processor.
+    pub back: Backend,
     pub window: Arc<Window>,
     cursor_visible: bool,
     /// What the platform hides the pointer with.
@@ -42,7 +43,7 @@ pub struct Win {
 impl Win {
     fn fit(&self) -> keys::Fit {
         let s = self.window.inner_size();
-        keys::Fit::new(self.gpu.size(), (s.width, s.height))
+        keys::Fit::new(self.back.size(), (s.width, s.height))
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -156,7 +157,7 @@ pub fn resize_frame(width: u32, height: u32) {
             #[cfg(target_os = "macos")]
             let now = now.or_else(|| Some(w.window.inner_size()));
             if let Some(now) = now {
-                w.screen.resize(&w.gpu, now.width, now.height);
+                w.back.resize(now.width, now.height);
                 regrab(w);
             }
         }
@@ -214,14 +215,13 @@ pub fn open(title: &str) -> bool {
         platform::place(&window, &m, (640 * f + fw, 480 * f + fh));
     }
     let size = window.inner_size();
-    let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
+    let back = match Backend::open(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
-        Err(e) => die(&e.to_string()),
+        Err(e) => die(&e),
     };
     *lock(&OWNER) = Some(std::thread::current().id());
     *win() = Some(Win {
-        screen,
-        gpu,
+        back,
         window,
         cursor_visible: true,
         hidden_pointer,
@@ -327,14 +327,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.cursor_visible = snap.windowed;
     }
     if let Some(f) = snap.frame {
-        w.gpu.resize(f.size);
-        w.gpu.upload_indices(&f.pixels);
-        w.gpu.upload_palette(&f.palette);
-        w.gpu.convert_frame();
+        w.back.set_frame(&f);
         w.shown_serial = snap.serial;
     }
     if let Some(c) = snap.cursor {
-        w.gpu.set_cursor(&c);
+        w.back.set_cursor(&c);
         w.shown_origin = snap.cursor_origin;
     }
     // A surface made again shows the frame again; when three tries in a row did not (the window system kept answering that the
@@ -343,7 +340,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     let tries = if round == 0 { 3 } else { 1 };
     let mut done = false;
     for _ in 0..tries {
-        match w.screen.show(&mut w.gpu, true, from_present) {
+        match w.back.show(true, from_present) {
             Shown::Again => continue,
             Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
             Shown::Done | Shown::Skipped => {
@@ -454,7 +451,7 @@ fn handle(event: WindowEvent) {
             {
                 let mut g = win();
                 if let Some(w) = g.as_mut() {
-                    w.screen.resize(&w.gpu, size.width, size.height);
+                    w.back.resize(size.width, size.height);
                     REGRAB_DUE.store(true, Ordering::SeqCst);
                 }
             }
@@ -617,12 +614,12 @@ pub mod hooks {
 
     /// The frame texture as 4 bytes a pixel, before the cursor and before scaling.
     pub fn read_frame_texture() -> Option<Vec<u8>> {
-        win().as_ref().map(|w| w.gpu.read_frame_texture())
+        win().as_ref().and_then(|w| w.back.gpu().map(|g| g.read_frame_texture()))
     }
 
     /// The frame texture drawn through the scaling pass at factor `f` into an off-screen target, read back.
     pub fn scaled_frame(f: u32) -> Option<Vec<u8>> {
-        win().as_mut().map(|w| w.gpu.scaled_frame(f))
+        win().as_mut().and_then(|w| w.back.gpu_mut().map(|g| g.scaled_frame(f)))
     }
 
     /// The X window id of the window.
@@ -644,9 +641,12 @@ pub mod hooks {
     }
 
     pub fn adapter_name() -> Option<String> {
-        win().as_ref().map(|w| {
-            let i = w.gpu.adapter.get_info();
-            format!("{} ({:?})", i.name, i.backend)
+        win().as_ref().map(|w| match w.back.gpu() {
+            Some(g) => {
+                let i = g.adapter.get_info();
+                format!("{} ({:?})", i.name, i.backend)
+            }
+            None => "the processor (softbuffer)".to_string(),
         })
     }
 }

@@ -16,6 +16,7 @@ pub mod platform;
 pub mod requests;
 pub mod settings;
 pub mod slots;
+pub mod soft;
 pub mod sound;
 pub mod state;
 pub mod winsys;

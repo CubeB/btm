@@ -34,3 +34,16 @@ call does. On the desktop the work was measured on, per tick, without the state 
 | with the presentation module | 2.17 ms | 0.87 ms |
 
 Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt`.
+
+`bench/skirmish.script` plays the same build through the menus into a skirmish on Canal Crossing, with the frames drawn
+(the simulation, the presentation module and the rasteriser, on their two threads):
+
+    btm-playtest --game DIR --headless --script bench/skirmish.script --shots OUT --frames 6005
+
+## Showing the frames without a graphics adapter
+
+The window's path to the screen (`host-window/src/gpu.rs`) needs an adapter that `wgpu` can use, with integer textures.
+The Pi Zero 2 W's stops at OpenGL ES 2.0. `host-window/src/soft.rs` converts and scales the frame on the processor
+and hands the window system plain pixels. It is chosen by itself where no adapter can run the first path, or where the
+only one is a software renderer; `btm-playtest --software` or `BTM_PRESENT=software` asks for it, and
+`BTM_PRESENT=gpu` refuses it. A scale that is not whole is nearest-neighbour on this path, not sharp-bilinear.

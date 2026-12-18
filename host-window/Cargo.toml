@@ -29,6 +29,8 @@ btm-host-window = { path = ".", features = ["fixtures"] }
 [dependencies]
 btm_raster = { package = "core", path = "../host" }
 wgpu = "31"
+# the processor path to the screen (src/soft.rs), for adapters that cannot run the wgpu one
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 winit = "0.30"
 cpal = "0.18"
 symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
