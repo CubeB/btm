@@ -212,6 +212,23 @@ pub fn setup_slot(h: &Host, st: &Setup, i: usize) {
     }
 }
 
+/// The names a scenario gives its players (`playerN.name`, a match between people names its players so), in the two fields the
+/// setup gave "Player" or a side's name. Only a slot that is a human's or a computer's, and not in game type 3; a scenario with no
+/// name key changes nothing.
+pub fn put_player_names(h: &Host, sc: &Scenario, game_type: u32) {
+    if game_type == 3 {
+        return;
+    }
+    for (i, k) in sc.slots.iter().enumerate() {
+        let Some(name) = k.name.as_deref().filter(|n| !n.is_empty()) else { continue };
+        let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+        if matches!(h.mem.r8(p + L::Player::type_), 1 | 2) {
+            put_name(h, p, L::Player::name, name.as_bytes());
+            put_name(h, p, L::Player::fullName, name.as_bytes());
+        }
+    }
+}
+
 /// The player record's fields that depend on the options, set for the slots below the count (items 5 and 6).
 pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc: &Scenario) {
     let h = host(c);

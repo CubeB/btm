@@ -6,6 +6,11 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The multiplayer build (docs/multiplayer-implementation.md, section 10.2): the screens to host and join a match between people, and the
+# import group `netlobby` they talk to the host program through. The plain build has none of it.
+mp = []
+
 [profile.release]
 panic = "abort"
 opt-level = "z"

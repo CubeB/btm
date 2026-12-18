@@ -16,6 +16,8 @@ pub struct SlotKeys {
     pub share_metal: Option<f64>,
     pub share_energy: Option<f64>,
     pub share_mapping: Option<i64>,
+    /// the player's name (`playerN.name`), for a match between people; None leaves the default name
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -80,6 +82,18 @@ pub fn parse_num(s: &str) -> Option<i64> {
         t.parse::<i64>().ok()?
     };
     Some(if neg { -v } else { v })
+}
+
+/// A player's name as the match may hold it: at most 20 bytes, cut at a character, with no control character, and no spaces at its ends.
+pub fn player_name(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if out.len() + c.len_utf8() > 20 {
+            break;
+        }
+        out.push(if c.is_control() { ' ' } else { c });
+    }
+    out.trim().to_string()
 }
 
 fn bad(line: usize, key: &str, what: &str) -> String {
@@ -183,6 +197,9 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             "save" => s.has_save = true,
             "load" => s.has_load = true,
             "quirks" | "pathfinder" | "ai" | "record" => {}
+            // a match between people names the computer-player mod every machine must load (docs/multiplayer-implementation.md, section 7);
+            // the keys are the match's, checked by the program that joins it, and mean nothing to the load here
+            "ai_mod" | "ai_mod_players" => {}
             "debug_keys" => s.debug_keys = num("is not a number")? != 0,
             "block_bytes" => s.block_bytes = num("is not a number")? as u32,
             "search_steps" => s.search_steps = num("is not a number")? as u32,
@@ -218,7 +235,10 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                     return Err(bad(ln, key, "names a slot above 9"));
                 }
                 let sl = &mut s.slots[n];
-                sl.named = true;
+                // a name alone does not make a slot a player's: it names the player a slot's other keys make
+                if sub != "name" {
+                    sl.named = true;
+                }
                 let f = || parse_num(val).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
                 match sub {
                     "controller" => match val {
@@ -236,6 +256,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                     "share_metal" => sl.share_metal = f(),
                     "share_energy" => sl.share_energy = f(),
                     "share_mapping" => sl.share_mapping = Some(num("is not a number")?),
+                    "name" => sl.name = Some(player_name(val)).filter(|v| !v.is_empty()),
                     _ => return Err(bad(ln, key, "is not a key")),
                 }
             }

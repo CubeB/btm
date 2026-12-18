@@ -192,7 +192,7 @@ pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
         crate::fe::release_cursor();
         f.pend = P_OPEN_SINGLE;
         false
-    } else if n == b"MULTI" {
+    } else if n == b"MULTI" { #[cfg(feature = "mp")] return crate::fe_net::multi_clicked();
         play(b"BIGBUTTON");
         set_cursor(20);
         if crate::fs::exists(b"maps/multiplay.tdf") {
