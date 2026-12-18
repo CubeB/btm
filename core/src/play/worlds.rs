@@ -78,6 +78,11 @@ fn last_unit(h: &Host, p: i32) -> u32 {
         _ => 0,
     }
 }
+#[cfg(test)]
+pub(crate) fn next_unit_for_test(unit: u32) -> u32 {
+    next_unit(unit)
+}
+
 /// The slot after a slot: the next 280-byte record (0 stays 0). The walk is bounded by LastUnit, which the caller compares.
 #[inline]
 fn next_unit(unit: u32) -> u32 {

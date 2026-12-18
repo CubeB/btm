@@ -70,6 +70,11 @@ mod imp {
         f.ty(ctx).results().first().cloned()
     }
 
+    /// Whether a function takes one `i32` and returns one.
+    pub fn is_i32_to_i32(t: &FuncType) -> bool {
+        matches!(t.params(), [ValType::I32]) && matches!(t.results(), [ValType::I32])
+    }
+
     /// A host function of the given type.
     pub fn host_func<T: 'static>(store: &mut Store<T>, ty: FuncType, f: impl Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<(), Error> + Send + Sync + 'static) -> Func {
         Func::new(store, ty, f)
@@ -160,6 +165,12 @@ mod imp {
     /// The type of a function's first result.
     pub fn result_type(f: &Func, ctx: impl AsContext) -> Option<ValType> {
         f.ty(ctx).results().next()
+    }
+
+    /// Whether a function takes one `i32` and returns one.
+    pub fn is_i32_to_i32(t: &FuncType) -> bool {
+        let (p, r): (Vec<ValType>, Vec<ValType>) = (t.params().collect(), t.results().collect());
+        matches!(p.as_slice(), [ValType::I32]) && matches!(r.as_slice(), [ValType::I32])
     }
 
     /// A host function of the given type. One whose arguments are all `i32` and whose result is an `i32` or none (nearly
