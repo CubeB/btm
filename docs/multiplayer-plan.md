@@ -1472,6 +1472,15 @@ Two unit tests of the core fail (`eslots_mission`: `campaign_mission_load_and_qu
 `size_tier_checksum_and_translation`). They fail the same way on `origin/main` alone on this machine, and the
 file is the same in both: not this branch's.
 
+### 9.18 The first try between two machines (2026-12-18)
+
+The user hosted from the menus on one network with the release `btm-playtest-0d7a4c0`. The other machine could
+not join: the host's Windows Firewall had no rule for `btm-playtest.exe` (no prompt was answered, and the
+network was marked Public), so the guest's packets were dropped. The host was listening and its code held the
+right address. With an inbound rule for the program (UDP, the local subnet) the user reported that it works.
+What it shows: the room should say what to do when nobody can get through, in the room itself; the reply code
+was the way round it with no administrator, and was not tried.
+
 ## 10. Milestones
 
 In dependency order. Sizes are rough and of new code, tests included.

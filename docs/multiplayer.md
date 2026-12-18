@@ -99,7 +99,11 @@ history.) The host gives you your slot and the match; your window shows your com
 
 If the program says **"no answer from the host's address"**: the host's firewall or router did not let you in.
 
-- On one network: the host must allow the program on private networks when Windows asks.
+- On one network: the host must allow the program when Windows asks. Windows does not always ask (it did not on
+  the first try between two machines, where the network was marked Public). Then, in a PowerShell run as
+  administrator on the host, with the path of your copy:
+  `New-NetFirewallRule -DisplayName "btm-playtest" -Direction Inbound -Action Allow -Protocol UDP -RemoteAddress LocalSubnet -Program "C:\path\to\btm-playtest.exe"`.
+  Or, with no administrator: the guest's reply code, as below.
 - Over the internet: after 5 seconds with no answer the program shows a **reply code**. Send it to the host the
   same way the invite came; the host pastes it into its terminal and presses Enter. The reply code holds your
   address and the session's secret, like the invite.
