@@ -1233,9 +1233,10 @@ presentation module with input does not disturb the shared state (8's row on the
   two programs do their parts, not what a router does. That is the manual checklist of 9.5.
 
 - **The digests** (section 7). A guest's hello carries the digest of its build (the join's protocol and the
-  hash of each built-in module binary) and of its game data. A host whose digests differ refuses with the
-  reason: another build, or other game data. `BTM_NET_ALLOW_MISMATCH=1` on the host takes the guest all the
-  same. **The data digest is weaker than section 7 planned:** it is the names and sizes of the archives in the
+  hash of each built-in module binary) and of its game data. A host whose data digest differs refuses with
+  the reason; `BTM_NET_ALLOW_MISMATCH=1` on the host takes the guest all the same. Another build is a warning,
+  not a refusal: the host takes the guest and says so in its terminal and its room, and the sync hash of tick 0
+  still stops a match that loaded differently. **The data digest is weaker than section 7 planned:** it is the names and sizes of the archives in the
   game directory, not their contents, which are gigabytes to hash. It is there to give a reason early; what
   proves two machines loaded one match is the sync hash of tick 0, compared before the first tick. The check
   makes a guest's digest another with a test knob, since two different builds are not at hand: both refusals
@@ -1379,7 +1380,7 @@ changes: the single-player check 64 of 64, `viewer_check.py --quick` 12 of 12, `
   "waiting for the host", "waiting for players". `btm-playtest` shows it in the window's title, and prints it
   when it has no window; the check sees it on both machines. The title itself has been seen by no test.
 - **The commit** (`git rev-parse HEAD`, and whether the tree had changes) is in the build digest and is printed
-  when hosting and joining, so two builds of different commits refuse each other with "another build". The
+  when hosting and joining, so a host warns of a guest built from another commit. The
   mark of a changed tree can be stale: it is taken when the commit last moved.
 
 Known and left: the host's window opens only after `start`; a lobby or text request can be answered to
@@ -1404,8 +1405,8 @@ again, and a second match in the same process.
   themselves are in `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - **The channel** is the import group `netlobby` (`core/src/play/netlobby.rs`): `State`, `Act`, `ClipboardGet`,
   `ClipboardSet`. The backend is `netplay/src/menu.rs`; the lobby of 9.14 runs on a thread of its own and is
-  driven by the same lines the terminal gives it. The clipboard is in `host-window/src/clipboard.rs` (Windows
-  only; `BTM_CLIPBOARD_FILE` makes a file stand for it in tests).
+  driven by the same lines the terminal gives it. The clipboard is in `host-window/src/clipboard.rs` (Win32 on
+  Windows, elsewhere `wl-paste`/`wl-copy`, `xclip`, `xsel` or `pbpaste`/`pbcopy`; `BTM_CLIPBOARD_FILE` makes a file stand for it in tests).
 - **The match runs on a machine of its own,** built as `run_match` builds one, so that it is the match the
   record replays; the menus' machine waits and is used again after it. Two instances of the presentation module
   are alive during such a match.
