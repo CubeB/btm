@@ -3941,7 +3941,7 @@ holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (
 1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
 1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
 is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
-640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it; it also depends on the viewer's side (`armint` or `corint`, section 4.5, "The light bars"), as at 640 by 480, where among the scenarios of kit v235 that start in their match 13 (Core viewers) hold `78a12a5bfca74b2e` and 142 (Arm viewers) hold `3976862d1e199a9a`; at 1600 by 1200 it is `ece1f370860ad7ec` and at 1024 by 768 `8feb82757868f330` (Arm viewers). Only the first tile of each is drawn
+640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it; it also depends on the viewer's side (`armint` or `corint`, section 4.5, "The light bars"), as at 640 by 480, where among the 155 scenarios of kit v235 that start in their match at 640 by 480 and are not a loaded saved game, 13 (Core viewers) hold `78a12a5bfca74b2e` and 142 (Arm viewers) hold `3976862d1e199a9a`; at 1600 by 1200 it is `ece1f370860ad7ec` and at 1024 by 768 `8feb82757868f330` (Arm viewers). Only the first tile of each is drawn
 in frame 3: the later tiles come with frame 4.
 
 **The top bar and the bottom panel.** The tiles of section 4.5 run to W: at 1600 by 1200, frame 4 draws `PANELTOP` at 129 to 642,
