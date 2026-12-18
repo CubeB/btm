@@ -21,4 +21,14 @@ for m in wind_meteors economy features ai pathfinding weapons targeting los_rada
   rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"
   if [ -f "$m/module.wasm" ]; then cp "$m/module.wasm" "core/modules/$m.wasm"; else cp "$m/$m.wasm" "core/modules/$m.wasm"; fi
 done
+# The multiplayer build of the presentation module (docs/multiplayer-screens.md, section 2.1): the same source with the feature mp.
+# btm-playtest loads it; core play and every judged path load the plain one above.
+m=presentation
+sed "s#/data/tools/#$KIT/tools/#g$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
+[ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
+if ! (cd "$m" && CARGO_FLAGS="--features mp" sh ./.playtest-build.sh) > "core/modules/presentation_mp.log" 2>&1; then
+  rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"; echo "build of presentation_mp failed" >&2; tail -20 "core/modules/presentation_mp.log" >&2; exit 1
+fi
+rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"
+cp "$m/module.wasm" "core/modules/presentation_mp.wasm"
 ls -l core/modules/*.wasm

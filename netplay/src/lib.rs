@@ -36,6 +36,8 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod menu;
+
 /// The public servers asked when none is named (section 5.3; the choice is a question for the project's owners, 11.2).
 const DEFAULT_STUN: [&str; 2] = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
 
@@ -75,6 +77,11 @@ pub struct Args {
     pub generate: Option<Generated>,
     /// the host starts the match by itself when `--players` people are in; false waits for `start` on its terminal
     pub auto_start: bool,
+    /// the game's menus (menu.rs): what the session shows them, the lines that stand for the host's terminal, and a flag that ends
+    /// the session before the match. None for the command line's way
+    pub panel: Option<Arc<Mutex<menu::Panel>>>,
+    pub typed: Option<Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>>,
+    pub cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined";
@@ -91,6 +98,11 @@ pub struct Generated {
     pub seeds: [u32; 3],
     /// the match's length in ticks; it is meant to end before (a test makes it short)
     pub ticks: u32,
+    /// the options the game's battle room sets (menu.rs): the start positions fixed or random, the scenario's `mapping` (1: the
+    /// terrain is black until explored), and the line of sight as the room's button has it (0 true, 1 circular, 2 permanent)
+    pub fixed: bool,
+    pub mapping: u32,
+    pub los: u8,
 }
 
 impl Generated {
@@ -113,14 +125,24 @@ impl Generated {
         if map.is_empty() || map.len() > join::MAX_MAP || map.chars().any(|c| c.is_control()) {
             return Err("--map needs the name of a map".to_string());
         }
-        Ok(Generated { map, sides: v, commander_death, seeds: random_seeds(), ticks: ticks.unwrap_or(4_000_000).max(1) })
+        Ok(Generated { map, sides: v, commander_death, seeds: random_seeds(), ticks: ticks.unwrap_or(4_000_000).max(1), fixed: true, mapping: 1, los: 0 })
     }
 
     /// The match's text for the people of the given lobby slots, in this order: the i-th of them is slot i of the match, with the side
     /// of its lobby slot.
     pub fn text(&self, lobby_slots: &[u8]) -> String {
         let [g, c, v] = self.seeds;
-        let mut t = format!("ticks {}\ngame_type 2\nmap {}\ngame_seed {g}\ncrt_seed {c}\nview_seed {v}\nstart_positions fixed\ncommander_death {}\n", self.ticks, self.map, self.commander_death);
+        let pos = if self.fixed { "fixed" } else { "random" };
+        let mut t = format!("ticks {}\ngame_type 2\nmap {}\ngame_seed {g}\ncrt_seed {c}\nview_seed {v}\nstart_positions {pos}\ncommander_death {}\n", self.ticks, self.map, self.commander_death);
+        // the options the scenario has by default are not written, so that a match of the command line is as it was
+        if self.mapping != 1 {
+            t.push_str(&format!("mapping {}\n", self.mapping));
+        }
+        match self.los {
+            1 => t.push_str("los_type 0\n"),
+            2 => t.push_str("line_of_sight 0\n"),
+            _ => {}
+        }
         for (p, s) in lobby_slots.iter().enumerate() {
             let side = self.sides.get(*s as usize).map(|x| x.as_str()).unwrap_or(if p % 2 == 0 { "ARM" } else { "CORE" });
             t.push_str(&format!("player{p}.controller human\nplayer{p}.side {side}\n"));
@@ -225,6 +247,9 @@ impl Args {
             ai_mod: None,
             generate: None,
             auto_start: true,
+            panel: None,
+            typed: None,
+            cancel: None,
         }
     }
 }
@@ -539,7 +564,21 @@ fn lobby_message(room: &Room, joined: &[Member], humans: &[u8], host_slot: u8, s
         (Some(s), Some((config, text_len))) => LobbyState::Started { config, text_len, slot: s },
         (Some(_), None) => LobbyState::Waiting,
     };
-    Lobby { rev: room.rev, seats, map: room.map(), state }
+    Lobby { rev: room.rev, seats, map: room.map(), state, extra: room_extra(room) }
+}
+
+/// What a guest's menus show of a match of the flags beside the seats and the map (menu.rs): commander death, fixed start positions,
+/// the mapping, the line of sight as the room's button has it, then the side of each lobby slot (0 ARM, 1 CORE). Empty for a
+/// scenario file's match.
+fn room_extra(room: &Room) -> Vec<u8> {
+    match &room.base {
+        Base::Generated(g) => {
+            let mut v = vec![g.commander_death.min(255) as u8, g.fixed as u8, g.mapping.min(255) as u8, g.los, g.sides.len().min(10) as u8];
+            v.extend(g.sides.iter().take(10).map(|s| (s == "CORE") as u8));
+            v
+        }
+        Base::File(_) => Vec::new(),
+    }
 }
 
 /// The lines that show a lobby on a terminal. `me` is this machine's slot.
@@ -618,6 +657,8 @@ struct Inner {
     said_waiting: bool,
     /// the host's match once it is fixed: its text and the host's slot in it, for `connect` to take
     fixed: Option<(String, u8)>,
+    /// the game's menus, when they are the way in (menu.rs): what the lobby shows them
+    panel: Option<Arc<Mutex<menu::Panel>>>,
 }
 
 /// Why a guest the host removed is dropped, as the session says it.
@@ -848,6 +889,51 @@ impl Inner {
                     self.notes.push(format!("netplay: the game data has no map named {want:?}; the map stays {}", room.map()));
                 }
             }
+            // the side of a lobby slot and the options of a match of the flags (the game's battle room sends these; the terminal may too)
+            "side" | "option" if room.fixed.is_some() => self.notes.push("netplay: the match has started: it is fixed".to_string()),
+            "side" | "option" if !matches!(room.base, Base::Generated(_)) => self.notes.push("netplay: this match is a scenario file's: its sides and options are the file's".to_string()),
+            "side" => {
+                let mut w = rest.split_whitespace();
+                let (slot, side) = (w.next().and_then(|v| v.parse::<usize>().ok()), w.next().map(|v| v.to_uppercase()));
+                match (slot, side, &mut room.base) {
+                    (Some(s), Some(side), Base::Generated(g)) if s < g.sides.len() && (side == "ARM" || side == "CORE") => {
+                        self.notes.push(format!("netplay: slot {s} plays {side}"));
+                        g.sides[s] = side;
+                        room.rev += 1;
+                    }
+                    _ => self.notes.push("netplay: side SLOT ARM, or side SLOT CORE".to_string()),
+                }
+            }
+            "option" => {
+                let mut w = rest.split_whitespace();
+                let (key, val) = (w.next().unwrap_or("").to_lowercase(), w.next().unwrap_or("").to_lowercase());
+                let Base::Generated(g) = &mut room.base else { return };
+                let ok = match (key.as_str(), val.as_str()) {
+                    ("commander_death", "0" | "1") => {
+                        g.commander_death = (val == "1") as u32;
+                        true
+                    }
+                    ("start_positions", "fixed" | "random") => {
+                        g.fixed = val == "fixed";
+                        true
+                    }
+                    ("mapping", "0" | "1") => {
+                        g.mapping = (val == "1") as u32;
+                        true
+                    }
+                    ("los", "0" | "1" | "2") => {
+                        g.los = val.parse().unwrap_or(0);
+                        true
+                    }
+                    _ => false,
+                };
+                if ok {
+                    self.notes.push(format!("netplay: the option {key} is now {val}"));
+                    room.rev += 1;
+                } else {
+                    self.notes.push("netplay: option commander_death 0|1, option start_positions fixed|random, option mapping 0|1, option los 0|1|2".to_string());
+                }
+            }
             "kick" => {
                 let target = match rest.parse::<u8>() {
                     Ok(n) => joined.iter().find(|j| j.slot == n),
@@ -880,9 +966,16 @@ impl Inner {
                     self.notes.push(format!("netplay: punching towards {to} for 20 seconds"));
                     punching.push((to, Instant::now(), Instant::now() - Duration::from_secs(1)));
                     *deaf = false;
+                    menu::say(&self.panel, "Reply code taken: reaching that player for 20 seconds.");
                 }
-                Ok(_) => self.notes.push("netplay: that reply code is of another session".to_string()),
-                Err(e) => self.notes.push(format!("netplay: not a reply code, nor start, map, kick or players: {}", e.text())),
+                Ok(_) => {
+                    self.notes.push("netplay: that reply code is of another session".to_string());
+                    menu::say(&self.panel, "That reply code is of another game.");
+                }
+                Err(e) => {
+                    self.notes.push(format!("netplay: not a reply code, nor start, map, kick or players: {}", e.text()));
+                    menu::say(&self.panel, &format!("That is not a reply code: {}.", e.text()));
+                }
             },
         }
     }
@@ -1032,6 +1125,15 @@ impl Inner {
                 for (to, d) in guest.poll(now, false) {
                     let _ = sock.send_to(&d, to);
                 }
+            }
+        }
+        // the game's menus show the lobby as the host has it
+        if let (Some(p), Role::Host { room, joined, humans, .. }) = (&self.panel, &self.role) {
+            let mut pl = p.lock().unwrap();
+            if pl.room_rev != room.rev {
+                pl.room_rev = room.rev;
+                let l = lobby_message(room, joined, humans, self.slot, Some(self.slot));
+                pl.set_lobby(&l, self.slot, room.fixed.is_some());
             }
         }
         for n in self.notes.drain(..) {
@@ -1201,7 +1303,11 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
     let mut heard = false;
     let mut replied = false;
     let mut punched = false;
+    let cancelled = || a.cancel.as_ref().is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst));
     let welcome = loop {
+        if cancelled() {
+            return Err("left".to_string());
+        }
         if start.elapsed() > Duration::from_secs(if replied { 60 } else { 20 }) {
             return Err(if heard { "the host's address answers, but not with a welcome" } else { "no answer from the host's address" }.to_string());
         }
@@ -1220,6 +1326,11 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
                     let code = Invite { addr: *mine.ip(), port: mine.port(), secret: sec, symmetric }.encode();
                     eprintln!("netplay: the reply code, for the host to paste:");
                     eprintln!("    {code}");
+                    if let Some(p) = &a.panel {
+                        let mut pl = p.lock().unwrap();
+                        pl.reply = code.clone();
+                        pl.rev += 1;
+                    }
                     eprintln!("netplay: it holds this machine's address ({mine}) and the session's secret: send it only the way the invite came.");
                     if symmetric {
                         eprintln!("netplay: this machine's router maps per destination: the host's packets may not find the way back");
@@ -1257,6 +1368,12 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
     };
     let removed = "the host removed this player from the match";
     eprintln!("netplay: joined the lobby in slot {lobby_slot}; waiting for the host to start the match");
+    if let Some(p) = &a.panel {
+        let mut pl = p.lock().unwrap();
+        pl.me = lobby_slot;
+        pl.joined = true;
+        pl.rev += 1;
+    }
     // the lobby: this guest says it is there every 250 ms, and the host answers with who is in and whether the match is fixed
     let mut rev: Option<u32> = None;
     let mut heard_at = Instant::now();
@@ -1264,6 +1381,10 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
     let (theirs, text_len, slot) = loop {
         if heard_at.elapsed() > Duration::from_millis(btm_net::session::DROP_MS) {
             return Err("the host stopped answering in the lobby".to_string());
+        }
+        if cancelled() {
+            bye();
+            return Err("left".to_string());
         }
         if asked.map_or(true, |t| t.elapsed() >= Duration::from_millis(250)) {
             asked = Some(Instant::now());
@@ -1281,6 +1402,9 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
             for line in roster_lines(&l, me, false) {
                 eprintln!("{line}");
             }
+            if let Some(p) = &a.panel {
+                p.lock().unwrap().set_lobby(&l, me, matches!(l.state, LobbyState::Started { .. }));
+            }
         }
         match l.state {
             LobbyState::Waiting => {}
@@ -1296,6 +1420,10 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
         if since.elapsed() > Duration::from_secs(20) {
             bye();
             return Err("the host started the match but did not send it".to_string());
+        }
+        if cancelled() {
+            bye();
+            return Err("left".to_string());
         }
         let want = (text.len() / join::CHUNK) as u8;
         if asked.map_or(true, |t| t.elapsed() >= Duration::from_millis(100)) {
@@ -1453,6 +1581,14 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         );
         let _ = std::fs::write(format!("{}/invite.txt", a.out), format!("{code}\n"));
         let _ = std::fs::write(format!("{}/port.txt", a.out), format!("{port}\n"));
+        if let Some(p) = &a.panel {
+            let mut pl = p.lock().unwrap();
+            pl.code = code.clone();
+            pl.me = slot;
+            pl.public = !invite::is_private(*addr.ip());
+            pl.symmetric = symmetric;
+            pl.rev += 1;
+        }
         let base_config = *blake3::hash(shared.as_bytes()).as_bytes();
         let mut host = Host::new(1, a.delay, slot);
         if let Some(d) = a.drop_ms {
@@ -1472,7 +1608,10 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             due: Instant::now(),
             paused: false,
             keep,
-            typed: {
+            typed: match a.typed.as_ref().and_then(|t| t.lock().unwrap().take()) {
+                // the game's menus send their lines in the place of a terminal
+                Some(rx) => rx,
+                None => {
                 // the terminal is read on a thread of its own: a line may never come
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
@@ -1484,6 +1623,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
                     }
                 });
                 rx
+                }
             },
             punching: Vec::new(),
             deaf: a.deaf,
@@ -1550,7 +1690,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, said_paused: false, said_waiting: false, fixed: None }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone() }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -1580,6 +1720,11 @@ pub fn connect(a: &Args) -> Result<Start, String> {
                 if let Some((text, s)) = g.fixed.take() {
                     (shared, slot) = (text, s);
                     break;
+                }
+                // the game's menus left the lobby: the network thread ends, and the socket with it
+                if a.cancel.as_ref().is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst)) {
+                    g.done = true;
+                    return Ok(Start::Failed("left".to_string()));
                 }
             }
             std::thread::sleep(Duration::from_millis(10));

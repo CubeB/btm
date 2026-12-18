@@ -146,6 +146,10 @@ const TITLE: &str = "TA: Byte Tactics (btm play-test)";
 impl live::Front for Front {
     fn input(&mut self, frame: u32) -> Vec<FInput> {
         if let Some(s) = &self.script {
+            // a test's script waits for the session of the menus where the network makes it wait (`<frame> wait ...`)
+            for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("wait ")) {
+                wait_for(t);
+            }
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
         let mut q = self.link.queues.lock().unwrap();
@@ -181,6 +185,34 @@ impl live::Front for Front {
     }
 }
 
+/// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
+/// played), `wait seats N` (N seats of the lobby are taken), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
+fn wait_for(line: &str) {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    let (what, arg) = (w.get(1).copied().unwrap_or(""), w.get(2..).map(|v| v.join(" ")).unwrap_or_default());
+    if what == "ms" {
+        std::thread::sleep(Duration::from_millis(arg.parse().unwrap_or(0)));
+        return;
+    }
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(120) {
+        let rec = engine_core::play::netlobby::with(|b| b.state()).unwrap_or_default();
+        let done = match what {
+            "phase" => rec.get(1).map(|p| p.to_string()) == Some(arg.clone()),
+            // the match is fixed: starting, or already in the match
+            "started" => matches!(rec.get(1), Some(3) | Some(4)),
+            "seats" => btm_netplay::menu::taken_seats(&rec) >= arg.parse().unwrap_or(99),
+            "file" => std::path::Path::new(&arg).exists(),
+            _ => true,
+        };
+        if done {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("wait: gave up waiting for {what} {arg}");
+}
+
 /// The cursor follows the pointer, unless the game has put it somewhere else than the pointer it was told (a mouse-scroll
 /// holds it at the centre of the screen).
 fn cursor_at(line: &str, pointer: Option<(i32, i32)>) -> CursorAt {
@@ -190,6 +222,18 @@ fn cursor_at(line: &str, pointer: Option<(i32, i32)>) -> CursorAt {
         CursorAt::Pointer
     } else {
         CursorAt::Fixed(x, y)
+    }
+}
+
+/// The system's clipboard, for the menus' invite and reply codes (a file stands for it when `BTM_CLIPBOARD_FILE` names one).
+struct Clip;
+
+impl btm_netplay::menu::Clipboard for Clip {
+    fn get(&mut self) -> Option<String> {
+        host_window::clipboard::get()
+    }
+    fn set(&mut self, text: &str) -> bool {
+        host_window::clipboard::set(text)
     }
 }
 
@@ -229,6 +273,9 @@ struct Args {
     frames: u32,
     /// a match between people: `--host` or `--join`
     net: Option<btm_netplay::Args>,
+    /// where the record, a desync's dump and the player's name go (`--net-out`)
+    net_out: String,
+    tick_ms: u64,
     map: Option<String>,
     sides: Vec<String>,
     commander_death: u32,
@@ -249,6 +296,8 @@ fn args() -> Result<Args, String> {
         shots: ".".into(),
         frames: 600,
         net: None,
+        net_out: String::new(),
+        tick_ms: 33,
         map: None,
         sides: Vec::new(),
         commander_death: 1,
@@ -285,7 +334,10 @@ fn args() -> Result<Args, String> {
             "--slot" => n.slot = num(v()?)?.min(200) as u8,
             "--net-out" => n.out = v()?,
             "--secret" => n.secret = Some((0..10).map(|i| u8::from_str_radix(v_hex(&k, i)?, 16).map_err(|_| "--secret is 20 hex digits".to_string())).collect::<Result<Vec<u8>, String>>()?),
-            "--tick-ms" => n.tick_ms = num(v()?)?.max(1),
+            "--tick-ms" => {
+                n.tick_ms = num(v()?)?.max(1);
+                a.tick_ms = n.tick_ms;
+            }
             "--auto-start" => n.auto_start = true,
             "--delay" => n.delay = num(v()?)?.min(60) as u32,
             "--game" => a.game = v()?,
@@ -301,6 +353,7 @@ fn args() -> Result<Args, String> {
             _ => return Err(format!("unknown argument {k}")),
         }
     }
+    a.net_out = n.out.clone();
     if !std::path::Path::new(&a.game).is_dir() {
         return Err(format!("no game directory {}", a.game));
     }
@@ -501,6 +554,14 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, link: &Link) -> Re
 
 fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
+    // the multiplayer build of the presentation module (docs/multiplayer-screens.md, 2.1): its menus host and join matches between
+    // people through the network side installed here; with --host or --join the match needs no menus and none is installed
+    engine_core::play::machine::use_presentation_mp(true);
+    if a.net.is_none() {
+        let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
+        lobby.tick_ms = a.tick_ms;
+        engine_core::play::netlobby::install(Box::new(lobby));
+    }
     // a match between people: the join comes first, before a window is opened, so that a code that fails says so at once
     let net = match &a.net {
         Some(n) => match btm_netplay::connect(n)? {

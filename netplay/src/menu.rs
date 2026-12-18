@@ -1,0 +1,708 @@
+//! The game's menus as the way into a match between people (docs/multiplayer-screens.md): the backend the core's `netlobby` import
+//! group talks to, for the multiplayer build of the presentation module.
+//!
+//! It is the lobby of `connect`, driven by calls in the place of the terminal and the command line: `connect` runs on a thread of its
+//! own, so that nothing the menus call blocks; the host's lobby commands (`start`, `map`, `kick`, `side`, `option`, a reply code) are
+//! sent to it as lines, as its terminal would; what the lobby has to show (the invite code, the seats, the map, a reply code) comes
+//! back in a `Panel` both sides share. When the match is fixed the core takes it (`take_match`) and plays it under the hook `connect`
+//! made; when it is over the menus are back where they were.
+//!
+//! The record `State` gives the module (the layout `fe_net.rs` reads; version 1, little endian):
+//!
+//! | Bytes | What |
+//! | --- | --- |
+//! | 1 | the version, 1 |
+//! | 1 | the phase: 0 idle, 1 being set up, 2 the battle room, 3 starting, 4 in the match, 5 failed, 6 over (back to the menus) |
+//! | 1 | the role: 0 none, 1 host, 2 guest |
+//! | 1 | this machine's lobby slot (255 none) |
+//! | 4 | the revision: it changes when anything else does |
+//! | 1 | flags: 1 Start may be pressed, 2 the host may be sent a reply code, 4 the player has a name |
+//! | 4 | the options: commander death (0, 1), fixed start positions (0, 1), the scenario's mapping (1 unmapped), the line of sight (0 true, 1 circular, 2 permanent) |
+//! | 1, 1, 1 | the number of seats, the number of message lines, 0 |
+//! | strings | the player's name, the invite code, the reply code, the map, the match's notice, the failure: each a length byte and the bytes |
+//! | seats | each: the slot, taken (0, 1), the side (0 ARM, 1 CORE), the name as a string |
+//! | lines | each a string: the room's message lines, oldest first |
+use super::*;
+use btm_net::join::Seat;
+use engine_core::play::netlobby::{NetLobby, NetStart};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Sender;
+
+/// What the lobby of `connect` shows the menus, written by its threads.
+#[derive(Default)]
+pub struct Panel {
+    /// Changes whenever anything here changes.
+    pub rev: u32,
+    /// The host's room revision last written here.
+    pub room_rev: u32,
+    pub code: String,
+    /// A guest's reply code, once it has one.
+    pub reply: String,
+    /// The host's address in the code is a public one: a guest that cannot get through may send a reply code.
+    pub public: bool,
+    pub symmetric: bool,
+    /// This machine's lobby slot.
+    pub me: u8,
+    /// A guest is in the host's lobby.
+    pub joined: bool,
+    /// The host has fixed the match.
+    pub fixed: bool,
+    pub seats: Vec<Seat>,
+    pub map: String,
+    /// The sides and the options (`room_extra`).
+    pub extra: Vec<u8>,
+    /// Lines for the room's messages, taken by the backend.
+    pub lines: Vec<String>,
+}
+
+impl Panel {
+    pub fn set_lobby(&mut self, l: &Lobby, me: u8, fixed: bool) {
+        self.seats = l.seats.clone();
+        self.map = l.map.clone();
+        self.extra = l.extra.clone();
+        self.me = me;
+        self.fixed = fixed;
+        self.rev += 1;
+    }
+}
+
+/// A line for the room's messages.
+pub fn say(p: &Option<Arc<Mutex<Panel>>>, line: &str) {
+    if let Some(p) = p {
+        let mut pl = p.lock().unwrap();
+        pl.lines.push(line.to_string());
+        pl.rev += 1;
+    }
+}
+
+/// The system's clipboard as text (the host program gives it; `host-window` has one).
+pub trait Clipboard: Send {
+    fn get(&mut self) -> Option<String>;
+    fn set(&mut self, text: &str) -> bool;
+}
+
+/// No clipboard: the code is shown and typed.
+pub struct NoClipboard;
+
+impl Clipboard for NoClipboard {
+    fn get(&mut self) -> Option<String> {
+        None
+    }
+    fn set(&mut self, _: &str) -> bool {
+        false
+    }
+}
+
+// The phases, the roles and the actions, as fe_net.rs numbers them.
+const PH_IDLE: u8 = 0;
+const PH_BUSY: u8 = 1;
+const PH_ROOM: u8 = 2;
+const PH_STARTING: u8 = 3;
+const PH_MATCH: u8 = 4;
+const PH_FAILED: u8 = 5;
+const PH_OVER: u8 = 6;
+
+const ACT_HOST_LAN: i32 = 1;
+const ACT_HOST_NET: i32 = 2;
+const ACT_JOIN: i32 = 3;
+const ACT_NAME: i32 = 4;
+const ACT_MAP: i32 = 5;
+const ACT_OPTION: i32 = 6;
+const ACT_SIDE: i32 = 7;
+const ACT_KICK: i32 = 8;
+const ACT_START: i32 = 9;
+const ACT_REPLY: i32 = 10;
+const ACT_LEAVE: i32 = 11;
+const ACT_SCORE_DONE: i32 = 12;
+const ACT_ACK: i32 = 13;
+const ACT_COPY: i32 = 14;
+
+/// How many people a match hosted from the menus has room for.
+const SEATS: usize = 4;
+/// The most message lines the room keeps.
+const LINES: usize = 24;
+/// The most characters of a message line the room shows whole.
+const LINE_WIDTH: usize = 58;
+
+/// A session being set up or in its lobby: `connect` on a thread of its own.
+struct Session {
+    panel: Arc<Mutex<Panel>>,
+    /// The host's lobby commands.
+    tx: Option<Sender<String>>,
+    cancel: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<Result<Start, String>>>,
+    connected: Option<Box<Connected>>,
+    host: bool,
+    /// The panel's revision last read.
+    seen: u32,
+    /// The invite code has been shown (and copied).
+    told_code: bool,
+    told_joined: bool,
+    told_reply: String,
+}
+
+/// A match the core is playing: what the notices are read from.
+struct Playing {
+    inner: Arc<Mutex<Inner>>,
+    net: Option<std::thread::JoinHandle<()>>,
+    /// The players' names by their slot in the match.
+    names: Vec<(u8, String)>,
+}
+
+/// The backend of the game's menus.
+pub struct MenuLobby {
+    game: String,
+    out: String,
+    name: String,
+    clip: Box<dyn Clipboard>,
+    /// The phase when there is no session.
+    rest: u8,
+    fail: String,
+    role: u8,
+    rev: u32,
+    last: Vec<u8>,
+    sess: Option<Session>,
+    playing: Option<Playing>,
+    lines: Vec<String>,
+    /// The seats last shown, for the lines that say who joined and who left.
+    seen_seats: Vec<(u8, String)>,
+    score_left: bool,
+    /// a tick every so many milliseconds at the normal speed (a test makes it short)
+    pub tick_ms: u64,
+    /// the maps of the game data, once listed
+    maps: Vec<String>,
+}
+
+/// The file the player's name is kept in.
+fn name_file(out: &str) -> String {
+    format!("{out}/player-name.txt")
+}
+
+impl MenuLobby {
+    /// `game` the game data, `out` where the record, a desync's dump and the player's name go.
+    pub fn new(game: &str, out: &str, clip: Box<dyn Clipboard>) -> MenuLobby {
+        let name = std::fs::read_to_string(name_file(out)).map(|s| join::clean_name(s.trim())).unwrap_or_default();
+        MenuLobby {
+            game: game.to_string(),
+            out: out.to_string(),
+            name,
+            clip,
+            rest: PH_IDLE,
+            fail: String::new(),
+            role: 0,
+            rev: 1,
+            last: Vec::new(),
+            sess: None,
+            playing: None,
+            lines: Vec::new(),
+            seen_seats: Vec::new(),
+            score_left: false,
+            tick_ms: 33,
+            maps: Vec::new(),
+        }
+    }
+
+    /// A line of the room's messages, broken at spaces into pieces the message area shows whole.
+    fn line(&mut self, t: &str) {
+        eprintln!("menu: room: {t}");
+        let mut rest = t.trim();
+        while !rest.is_empty() {
+            let piece = if rest.chars().count() <= LINE_WIDTH {
+                rest
+            } else {
+                let cut = rest.char_indices().nth(LINE_WIDTH).map(|(i, _)| i).unwrap_or(rest.len());
+                let at = rest[..cut].rfind(' ').filter(|i| *i > 0).unwrap_or(cut);
+                &rest[..at]
+            };
+            self.lines.push(piece.to_string());
+            rest = rest[piece.len()..].trim_start();
+        }
+        while self.lines.len() > LINES {
+            self.lines.remove(0);
+        }
+    }
+
+    fn fail_now(&mut self, why: &str) {
+        // said on the standard error too, where a test sees what the box says
+        eprintln!("menu: failed: {why}");
+        self.fail = why.to_string();
+        self.rest = PH_FAILED;
+        self.sess = None;
+    }
+
+    /// Starts `connect` on its own thread with what the menus give.
+    fn begin(&mut self, mut a: Args, host: bool) {
+        let panel = Arc::new(Mutex::new(Panel::default()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut tx = None;
+        if host {
+            let (t, rx) = std::sync::mpsc::channel();
+            tx = Some(t);
+            a.typed = Some(Arc::new(Mutex::new(Some(rx))));
+        }
+        a.panel = Some(panel.clone());
+        a.cancel = Some(cancel.clone());
+        let thread = std::thread::Builder::new().name("lobby".into()).spawn(move || connect(&a)).ok();
+        self.lines.clear();
+        self.seen_seats.clear();
+        self.fail.clear();
+        self.score_left = false;
+        self.role = if host { 1 } else { 2 };
+        self.rest = PH_IDLE;
+        self.sess = Some(Session { panel, tx, cancel, thread, connected: None, host, seen: 0, told_code: false, told_joined: false, told_reply: String::new() });
+    }
+
+    fn base_args(&self) -> Args {
+        let mut a = Args::new();
+        a.game = self.game.clone();
+        a.out = self.out.clone();
+        a.name = self.name.clone();
+        a.auto_start = false;
+        a.tick_ms = self.tick_ms;
+        // test knob: the servers a guest asks for its reply code (a fake one on loopback in the tests)
+        if let Ok(s) = std::env::var("BTM_NET_STUN") {
+            a.stun = s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+        }
+        a
+    }
+
+    fn host(&mut self, internet: bool) -> bool {
+        if self.sess.is_some() || self.playing.is_some() {
+            return false;
+        }
+        if self.maps.is_empty() {
+            self.maps = game_maps(&self.game);
+        }
+        let maps = &self.maps;
+        let map = maps.iter().find(|m| m.eq_ignore_ascii_case("Painted Desert")).or(maps.first()).cloned().unwrap_or_else(|| "Painted Desert".to_string());
+        let g = match Generated::new(&map, SEATS, &[], 1, None) {
+            Ok(g) => g,
+            Err(e) => {
+                self.fail_now(&e);
+                return false;
+            }
+        };
+        let mut a = self.base_args();
+        a.host = true;
+        a.players = SEATS;
+        match std::env::var("BTM_NET_TEST_SCENARIO") {
+            // test knob: a scenario file in the place of a match of the menus (one that is decided early, for the end's screens)
+            Ok(path) if !path.is_empty() => {
+                a.scenario = Some(path);
+                a.players = 2;
+            }
+            _ => {
+                a.scenario_text = Some(g.full_text());
+                a.generate = Some(g);
+            }
+        }
+        if internet {
+            // the servers of section 5.3, or those the test knob names; the notice was the menus'
+        } else if let Some(ip) = std::env::var("BTM_NET_TEST_ADVERTISE").ok().and_then(|v| v.parse::<Ipv4Addr>().ok()) {
+            // test knob: the code holds this address (127.0.0.1 in the tests: nothing leaves the machine)
+            a.advertise = Some(ip);
+        } else {
+            a.lan = true;
+        }
+        self.begin(a, true);
+        true
+    }
+
+    fn join(&mut self, code: &str) -> bool {
+        if self.sess.is_some() || self.playing.is_some() {
+            return false;
+        }
+        let code = code.trim();
+        if let Err(e) = Invite::decode(code) {
+            // refused on the spot, with the reason; nothing is sent
+            self.fail = sentence(&e.text());
+            eprintln!("menu: the code is refused: {}", self.fail);
+            return false;
+        }
+        let mut a = self.base_args();
+        a.join = Some(code.to_string());
+        self.begin(a, false);
+        true
+    }
+
+    /// A lobby command of the host, as its terminal would type it.
+    fn send(&mut self, line: String) -> bool {
+        match self.sess.as_ref().and_then(|s| s.tx.as_ref()) {
+            Some(tx) => tx.send(line).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Takes what the session's threads did since the last look.
+    fn update(&mut self) {
+        let Some(s) = self.sess.as_mut() else { return };
+        if s.thread.as_ref().is_some_and(|t| t.is_finished()) {
+            let r = s.thread.take().map(|t| t.join().unwrap_or_else(|_| Err("the lobby's thread failed".to_string())));
+            match r {
+                Some(Ok(Start::Connected(c))) => s.connected = Some(c),
+                Some(Ok(Start::Failed(m))) | Some(Err(m)) => {
+                    let left = s.cancel.load(std::sync::atomic::Ordering::SeqCst) || m.ends_with("left");
+                    self.sess = None;
+                    if left {
+                        self.rest = PH_IDLE;
+                    } else {
+                        self.fail_now(&friendly(&m));
+                    }
+                    return;
+                }
+                None => {}
+            }
+        }
+        let (rev, code, reply, public, symmetric, joined, seats, extra_lines) = {
+            let mut pl = s.panel.lock().unwrap();
+            if pl.rev == s.seen {
+                return;
+            }
+            (pl.rev, pl.code.clone(), pl.reply.clone(), pl.public, pl.symmetric, pl.joined, pl.seats.clone(), std::mem::take(&mut pl.lines))
+        };
+        s.seen = rev;
+        let host = s.host;
+        let mut said: Vec<String> = Vec::new();
+        if host && !code.is_empty() && !s.told_code {
+            s.told_code = true;
+            said.push(format!("Invite code: {code}"));
+            if self.clip.set(&code) {
+                said.push("It was copied to the clipboard (click here to copy again).".to_string());
+            } else {
+                said.push("There is no clipboard here: give the code as it is shown.".to_string());
+            }
+            said.push("Give it only to those you invite: it holds your address.".to_string());
+            if public {
+                said.push("Players who cannot get through will send a reply code.".to_string());
+            }
+            if symmetric {
+                // the servers saw this machine at two addresses (section 5.3)
+                said.push("This router maps per destination: players on the internet may not get through. Forward a port to this machine, or host on the local network.".to_string());
+            }
+        }
+        if !host && joined && !s.told_joined {
+            s.told_joined = true;
+            said.push("You are in the game. The host starts the match.".to_string());
+        }
+        if !host && !reply.is_empty() && reply != s.told_reply {
+            s.told_reply = reply.clone();
+            self.clip.set(&reply);
+        }
+        // who joined and who left
+        let now: Vec<(u8, String)> = seats.iter().filter(|x| x.taken).map(|x| (x.slot, x.name.clone())).collect();
+        for (slot, name) in &now {
+            if !self.seen_seats.iter().any(|(s2, n2)| s2 == slot && n2 == name) && !self.seen_seats.is_empty() {
+                said.push(format!("{} joined.", shown(name)));
+            }
+        }
+        for (slot, name) in &self.seen_seats {
+            if !now.iter().any(|(s2, n2)| s2 == slot && n2 == name) {
+                said.push(format!("{} left.", shown(name)));
+            }
+        }
+        if !now.is_empty() {
+            self.seen_seats = now;
+        }
+        for l in said.into_iter().chain(extra_lines) {
+            self.line(&l);
+        }
+    }
+
+    fn phase(&self) -> u8 {
+        if self.playing.is_some() {
+            return PH_MATCH;
+        }
+        match &self.sess {
+            None => self.rest,
+            Some(s) if s.connected.is_some() => PH_STARTING,
+            Some(s) => {
+                let pl = s.panel.lock().unwrap();
+                let in_room = if s.host { !pl.code.is_empty() } else { pl.joined };
+                if !in_room {
+                    PH_BUSY
+                } else if pl.fixed {
+                    PH_STARTING
+                } else {
+                    PH_ROOM
+                }
+            }
+        }
+    }
+
+    /// The match's notice, with a player's name where the session names a slot.
+    fn notice(&self) -> String {
+        let Some(p) = &self.playing else { return String::new() };
+        let n = p.inner.lock().unwrap().notice().unwrap_or_default();
+        if let Some(rest) = n.strip_prefix("waiting for slot ") {
+            if let Ok(slot) = rest.trim().parse::<u8>() {
+                if let Some((_, name)) = p.names.iter().find(|(s, _)| *s == slot) {
+                    return format!("waiting for {}", shown(name));
+                }
+            }
+        }
+        n
+    }
+
+    fn record(&mut self) -> Vec<u8> {
+        let phase = self.phase();
+        let (mut seats, mut map, mut extra, mut me, mut reply, mut code, mut public, mut fixed) = (Vec::new(), String::new(), Vec::new(), 255u8, String::new(), String::new(), false, false);
+        if let Some(s) = &self.sess {
+            let pl = s.panel.lock().unwrap();
+            seats = pl.seats.clone();
+            map = pl.map.clone();
+            extra = pl.extra.clone();
+            me = pl.me;
+            reply = pl.reply.clone();
+            code = pl.code.clone();
+            public = pl.public;
+            fixed = pl.fixed;
+        }
+        let host = self.role == 1;
+        let taken = seats.iter().filter(|x| x.taken).count();
+        let mut flags = 0u8;
+        if host && taken >= 2 && !fixed && self.sess.as_ref().is_some_and(|s| s.connected.is_none()) {
+            flags |= 1;
+        }
+        if host && public && !fixed {
+            flags |= 2;
+        }
+        if !self.name.is_empty() {
+            flags |= 4;
+        }
+        let opt = |i: usize, d: u8| extra.get(i).copied().unwrap_or(d);
+        let mut w: Vec<u8> = vec![1, phase, self.role, me, 0, 0, 0, 0, flags, opt(0, 1), opt(1, 1), opt(2, 1), opt(3, 0), seats.len().min(10) as u8, self.lines.len().min(LINES) as u8, 0];
+        let text = |w: &mut Vec<u8>, t: &str| {
+            let b = t.as_bytes();
+            let n = b.len().min(255);
+            // cut at a character's boundary
+            let n = (0..=n).rev().find(|i| t.is_char_boundary(*i)).unwrap_or(0);
+            w.push(n as u8);
+            w.extend_from_slice(&b[..n]);
+        };
+        let notice = self.notice();
+        text(&mut w, &self.name);
+        text(&mut w, &code);
+        text(&mut w, &reply);
+        text(&mut w, &map);
+        text(&mut w, &notice);
+        text(&mut w, &self.fail);
+        let nsides = opt(4, 0) as usize;
+        for x in seats.iter().take(10) {
+            w.push(x.slot);
+            w.push(x.taken as u8);
+            let side = if (x.slot as usize) < nsides { opt(5 + x.slot as usize, 0) } else { x.slot % 2 };
+            w.push(side);
+            text(&mut w, &x.name);
+        }
+        for l in self.lines.iter().take(LINES) {
+            text(&mut w, l);
+        }
+        // the revision changes whenever the rest does
+        let same = self.last.len() == w.len() && self.last[..4] == w[..4] && self.last[8..] == w[8..];
+        if !same {
+            self.rev = self.rev.wrapping_add(1);
+            self.last = w.clone();
+        }
+        w[4..8].copy_from_slice(&self.rev.to_le_bytes());
+        w
+    }
+}
+
+/// The number of taken seats in a record `State` gave (for a test's script to wait on).
+pub fn taken_seats(rec: &[u8]) -> usize {
+    if rec.len() < 16 || rec[0] != 1 {
+        return 0;
+    }
+    let n = rec[13] as usize;
+    let mut p = 16;
+    // the six strings
+    for _ in 0..6 {
+        let Some(l) = rec.get(p) else { return 0 };
+        p += 1 + *l as usize;
+    }
+    let mut taken = 0;
+    for _ in 0..n {
+        let (Some(t), Some(l)) = (rec.get(p + 1), rec.get(p + 3)) else { return taken };
+        taken += (*t == 1) as usize;
+        p += 4 + *l as usize;
+    }
+    taken
+}
+
+/// A name as the room shows it.
+fn shown(name: &str) -> String {
+    if name.is_empty() {
+        "A player".to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// A reason as a sentence: a capital first and a full stop.
+fn sentence(t: &str) -> String {
+    let mut c = t.chars();
+    let mut s: String = match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    };
+    if !s.ends_with('.') {
+        s.push('.');
+    }
+    s
+}
+
+/// What failed, in the words of a player: the network side's reasons, and what to do about them.
+pub fn friendly(why: &str) -> String {
+    let w = why.trim_start_matches("netplay: ").trim_start_matches("lockstep: ").trim_start_matches("ended before tick 1: ");
+    let has = |s: &str| w.contains(s);
+    if has("no answer from the host's address") {
+        "The host does not answer. Check that the code is the one the host gave and that the host's game is still open. On one network, the host's firewall must let btm-playtest in on private networks.".to_string()
+    } else if has("another build") {
+        "The host's program is of another build. Both players need btm-playtest of the same build.".to_string()
+    } else if has("game data differs") {
+        "The host's game data differs from this machine's.".to_string()
+    } else if has("has begun or is full") {
+        "The game has begun or is full.".to_string()
+    } else if has("removed this player") {
+        "The host removed you from the game.".to_string()
+    } else if has("stopped answering in the lobby") {
+        "The host left the game, or the connection was lost.".to_string()
+    } else if has("connection to host lost") || has("the host is gone") {
+        "The connection to the host was lost.".to_string()
+    } else if has("desync") {
+        "The players' games stopped agreeing (a desync), so the match was stopped. The records are in the btm-net folder.".to_string()
+    } else if has("no STUN server answered") {
+        "No server answered, so this machine's address from outside is not known. UDP may be blocked here. On one network, host on the local network instead.".to_string()
+    } else if has("maps per destination") {
+        "This router maps per destination: players on the internet may not get through. Forward a port to this machine, or host on the local network.".to_string()
+    } else if has("no network route") {
+        "This machine has no network.".to_string()
+    } else {
+        sentence(w)
+    }
+}
+
+impl NetLobby for MenuLobby {
+    fn state(&mut self) -> Vec<u8> {
+        self.update();
+        self.record()
+    }
+
+    fn act(&mut self, kind: i32, a: i32, b: i32, text: &[u8]) -> bool {
+        let t = String::from_utf8_lossy(text).trim().to_string();
+        self.update();
+        match kind {
+            ACT_HOST_LAN => self.host(false),
+            ACT_HOST_NET => self.host(true),
+            ACT_JOIN => self.join(&t),
+            ACT_NAME => {
+                let n = join::clean_name(&t);
+                let n = n.trim();
+                if n.is_empty() {
+                    self.fail = "Type a name first.".to_string();
+                    return false;
+                }
+                self.name = n.to_string();
+                let _ = std::fs::create_dir_all(&self.out);
+                let _ = std::fs::write(name_file(&self.out), format!("{n}\n"));
+                true
+            }
+            ACT_MAP => self.send(format!("map {t}")),
+            ACT_OPTION => {
+                let line = match (a, b) {
+                    (1, v) => format!("option commander_death {}", (v != 0) as u8),
+                    (2, v) => format!("option start_positions {}", if v != 0 { "fixed" } else { "random" }),
+                    (3, v) => format!("option mapping {}", (v != 0) as u8),
+                    (4, v) => format!("option los {}", v.clamp(0, 2)),
+                    _ => return false,
+                };
+                self.send(line)
+            }
+            ACT_SIDE => self.send(format!("side {} {}", a.clamp(0, 9), if b != 0 { "CORE" } else { "ARM" })),
+            ACT_KICK => self.send(format!("kick {}", a.clamp(0, 9))),
+            ACT_START => self.send("start".to_string()),
+            ACT_REPLY => {
+                // only a code goes to the lobby: a word there could be one of its commands
+                if t.to_uppercase().starts_with("BTM") {
+                    self.send(t)
+                } else {
+                    self.line("Only a player's reply code can be pasted there.");
+                    true
+                }
+            }
+            ACT_LEAVE => {
+                if let Some(s) = self.sess.take() {
+                    s.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+                    // a match already fixed and joined is left as a match is: the hook says goodbye when it is dropped
+                    drop(s.connected);
+                }
+                self.rest = PH_IDLE;
+                self.role = 0;
+                true
+            }
+            ACT_SCORE_DONE => {
+                self.score_left = true;
+                true
+            }
+            ACT_ACK => {
+                self.rest = PH_IDLE;
+                self.fail.clear();
+                self.lines.clear();
+                self.role = 0;
+                true
+            }
+            ACT_COPY => {
+                let code = self.sess.as_ref().map(|s| s.panel.lock().unwrap().code.clone()).unwrap_or_default();
+                if !code.is_empty() && self.clip.set(&code) {
+                    self.line("The invite code was copied to the clipboard again.");
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn clipboard_get(&mut self) -> Option<String> {
+        self.clip.get()
+    }
+
+    fn clipboard_set(&mut self, text: &str) -> bool {
+        self.clip.set(text)
+    }
+
+    fn take_match(&mut self) -> Option<NetStart> {
+        self.update();
+        let c = self.sess.as_mut()?.connected.take()?;
+        self.sess = None;
+        let c = *c;
+        let names: Vec<(u8, String)> = c
+            .shared
+            .lines()
+            .filter_map(|l| {
+                let rest = l.strip_prefix("player")?;
+                let (slot, name) = rest.split_once(".name ")?;
+                Some((slot.parse().ok()?, name.trim().to_string()))
+            })
+            .collect();
+        self.playing = Some(Playing { inner: c.hook.inner.clone(), net: Some(c.net), names });
+        Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
+    }
+
+    fn match_over(&mut self, why: &str, failed: bool) {
+        if let Some(p) = self.playing.take() {
+            if let Some(h) = p.net {
+                let _ = h.join();
+            }
+        }
+        let _ = std::fs::write(format!("{}/lockstep.txt", self.out), format!("lockstep: {why}\n"));
+        if failed {
+            self.fail_now(&friendly(why));
+        } else {
+            self.rest = PH_OVER;
+        }
+    }
+
+    fn left_score(&mut self) -> bool {
+        self.score_left
+    }
+}
