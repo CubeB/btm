@@ -34,8 +34,9 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-fn module_bytes(name: &str) -> &'static [u8] {
-    if name == "presentation" && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst) {
+/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module.
+fn module_bytes(name: &str, mp: bool) -> &'static [u8] {
+    if name == "presentation" && mp {
         return wasm_bytes!("presentation_mp");
     }
     plain_module_bytes(name)
@@ -590,7 +591,15 @@ impl Machine {
 
     /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
     pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
-        let manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// `mp`: the presentation module is its multiplayer build, and the core's manifest declares the group that build imports.
+    fn build(with_presentation: bool, mp: bool) -> Result<Machine, String> {
+        let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        if mp {
+            super::netlobby::declare(&mut manifest);
+        }
         let mut cfg = wasmi::Config::default();
         cfg.ignore_custom_sections(true);
         let engine = Engine::new(&cfg);
@@ -606,7 +615,7 @@ impl Machine {
         let table = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
         let ptable = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
-        m.load_modules(table, ptable)?;
+        m.load_modules(table, ptable, mp)?;
         Ok(m)
     }
 
@@ -633,10 +642,10 @@ impl Machine {
         h.load_mark = h.load_top;
     }
 
-    fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {
+    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n))).collect();
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -666,7 +675,7 @@ impl Machine {
             linker.define("env", "memory", self.memory).map_err(|e| e.to_string())?;
             let t = if module == Module::Presentation { ptable } else { table };
             linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
-            let wasm = module_bytes(&name);
+            let wasm = module_bytes(&name, mp);
             let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
             let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
@@ -854,6 +863,23 @@ mod tests {
     fn the_built_in_modules_fit() {
         for with_presentation in [false, true] {
             Machine::new_with(with_presentation).map(|_| ()).unwrap();
+        }
+    }
+
+    /// The multiplayer build of the presentation module fits with the core's manifest and netlobby's declaration, and the plain build
+    /// does not import the group. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
+    #[test]
+    fn the_multiplayer_presentation_fits() {
+        Machine::build(true, true).map(|_| ()).unwrap();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
+        super::super::netlobby::declare(&mut core);
+        for slot in core["signatures"]["netlobby"].as_object().unwrap().keys() {
+            let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: FuncType::new([], []) };
+            assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
     }
 

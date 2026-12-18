@@ -18,6 +18,18 @@ use super::machine::{ai32, au32, ret_i32, Native};
 use std::sync::Mutex;
 use wasmi::Caller;
 
+/// What the core declares of the group, as `core/manifest.json` declares its other groups: added to the core's manifest only for a
+/// machine that loads the multiplayer build (machine.rs), so that every other machine checks against the manifest unchanged.
+pub fn declare(core: &mut serde_json::Value) {
+    core["majors"]["netlobby"] = serde_json::json!(1);
+    core["signatures"]["netlobby"] = serde_json::json!({
+        "State": [["linear", "int"], "int"],
+        "Act": [["int", "int", "int", "linear", "int"], "int"],
+        "ClipboardGet": [["linear", "int"], "int"],
+        "ClipboardSet": [["linear", "int"], "int"],
+    });
+}
+
 /// A match the backend has fixed, for the core's loop to play (docs/multiplayer-screens.md, section 2.3).
 pub struct NetStart {
     /// The match's text with this machine's `local_player` line.
