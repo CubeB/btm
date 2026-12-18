@@ -306,7 +306,9 @@ impl Display {
             line.push_str(fields);
         }
         if let Some(l) = self.live.as_mut() {
-            l.push(LiveOp::Line(line.clone()));
+            // a live host draws the line and keeps no log of the frame (see `end`)
+            l.push(LiveOp::Line(line));
+            return;
         }
         self.frame.items.push(Item { line, target, area, reads, scope, layer: 0 });
     }
@@ -411,6 +413,14 @@ impl Display {
 
     /// Layers, digests; the frame is closed.
     pub fn end(&mut self) -> Closed {
+        if self.live.is_some() {
+            // A live host has drawn the operations as they came and writes no display log: the layers and the digests of the
+            // log, which cost more than the frame's drawing orders themselves, are not made.
+            self.frame.open = false;
+            self.taken.clear();
+            self.closed_frames += 1;
+            return Closed { digest: String::new(), scopes: [(0, 0, 0); 3], frame_line: String::new(), lines: Vec::new() };
+        }
         assign_layers(&mut self.frame.items);
         let f = &self.frame;
         let pal = if self.palette_set { self.palette } else { hb(&[0u8; 1024]) };
