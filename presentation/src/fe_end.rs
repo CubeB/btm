@@ -532,7 +532,7 @@ pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     let e = en();
     let n = gad(l, gi).name();
     gui::w().hot = -1;
-    if n == b"MainMenu" {
+    if n == b"MainMenu" { #[cfg(feature = "mp")] crate::fe_net::score_left(); // after a match between people the host program takes the session back to its menus
         play(b"BigButton");
         crate::fe::release_cursor();
         // the end values: game type 0 when the frontend's step runs (Unrecorded)

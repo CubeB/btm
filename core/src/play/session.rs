@@ -81,7 +81,8 @@ struct Sess<'a> {
     /// The local player's selection as the module last reported it, and the unit the camera follows (the `t` and `T` keys, 4.E.6).
     selected: Vec<i32>,
     followed: Option<i32>,
-    keys_in_frame: Vec<i32>,
+    keys_in_frame: Vec<i32>,    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
+    pub net: Option<Vec<super::lockstep_hook::Cmd>>,
 }
 
 
@@ -257,6 +258,21 @@ impl Sess<'_> {
             }
         }
         self.follow_keys(c);
+        if let Some(net) = self.net.as_mut() {
+            // a match between people: a command is delivered when every machine delivers it. A console line is not carried at all
+            use super::lockstep_hook::Cmd;
+            for r in &out.requests {
+                match r {
+                    Request::Pause(_) => net.push(Cmd::Pause),
+                    Request::Speed(s) | Request::RestoreSpeed(s) => net.push(Cmd::Speed((*s).clamp(1, 20) as u8)),
+                    // it names nobody and ends the match of the machine that applies it: the player leaves instead
+                    Request::Send { kind, .. } if *kind == super::routes::kind::PLAYERS_LEAVE_GAME => net.push(Cmd::Leave),
+                    Request::Send { payload, .. } => net.push(Cmd::Send(payload.clone())),
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
         for r in &out.requests {
             match r {
                 Request::Pause(p) => {
@@ -308,6 +324,7 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         selected: Vec::new(),
         followed: None,
         keys_in_frame: Vec::new(),
+        net: None,
     }
 }
 
@@ -473,6 +490,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
+            super::syncdiag::after_tick(c, n);
             if n == 1 {
                 if let Ok(p) = std::env::var("CORE_MEMDUMP") {
                     let h = host(c);

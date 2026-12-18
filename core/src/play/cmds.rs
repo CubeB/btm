@@ -103,7 +103,23 @@ pub fn type_name(h: &Host, t: u32) -> Vec<u8> {
     h.mem.field_str(defs_base(h) + L::UnitDef::SIZE * t + L::UnitDef::unitname, 32)
 }
 
+thread_local! {
+    /// While it holds a list, the events of a scripted line are put there and not published (lockstep.rs: a scripted order of a
+    /// multiplayer match is a command, delivered when its bundle is).
+    pub static CAPTURE: std::cell::RefCell<Option<Vec<Vec<u8>>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, ev: Ev) -> Result<(), crate::wasm::Error> {
+    let taken = CAPTURE.with(|k| match k.borrow_mut().as_mut() {
+        Some(v) => {
+            v.push(ev.b.clone());
+            true
+        }
+        None => false,
+    });
+    if taken {
+        return Ok(());
+    }
     publish(c, Module::Engine, &ev.b)
 }
 

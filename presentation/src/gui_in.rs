@@ -200,7 +200,7 @@ unsafe fn input_key(l: &mut Layer, i: usize, key: u32) {
                 len -= 1;
             }
         }
-        KEY_INSERT | KEY_CTRL_V => {}
+        KEY_INSERT | KEY_CTRL_V => { #[cfg(feature = "mp")] if key == KEY_CTRL_V { (len, caret) = crate::fe_net::paste(g, len, caret); } } // the multiplayer build pastes the clipboard
         32..=127 => {
             let ch = key as u8;
             let allowed = g.attribs & 2 == 0 || ch.is_ascii_alphanumeric() || ch == b'_' || ch == b' ' || ch == b'\'';
