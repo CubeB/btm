@@ -1,8 +1,10 @@
 //! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
 mod draw;
+mod fps;
 mod sounds;
 
 use draw::Drawer;
+use fps::Fps;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
@@ -15,12 +17,13 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
+  --fps            start with the frame-rate counter shown; F9 switches
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
@@ -123,7 +126,9 @@ struct Link {
 
 struct Front {
     link: Arc<Link>,
-    tx: SyncSender<(live::Packet, CursorAt)>,
+    tx: SyncSender<(live::Packet, CursorAt, Duration)>,
+    /// When the game's work on the frame started, after its wait.
+    work_from: Instant,
     /// The pointer's position as the game was last told it.
     pointer: Option<(i32, i32)>,
     script: Option<Vec<(u32, String)>>,
@@ -144,8 +149,8 @@ impl live::Front for Front {
         k.into_iter().chain(m).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
-        let at = cursor_at(&p.cursor, self.pointer);
-        !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at)).is_ok()
+        let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
+        !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
     fn wait_active(&mut self) -> bool {
         while self.link.idle.load(Ordering::SeqCst) && !self.link.quit.load(Ordering::SeqCst) {
@@ -155,6 +160,9 @@ impl live::Front for Front {
     }
     fn realtime(&self) -> bool {
         self.realtime
+    }
+    fn paced(&mut self) {
+        self.work_from = Instant::now();
     }
     fn display_size(&self) -> (i32, i32) {
         (self.size.0 as i32, self.size.1 as i32)
@@ -202,6 +210,7 @@ struct Args {
     fullscreen: bool,
     whole_steps: bool,
     keep_running: bool,
+    fps: bool,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -218,6 +227,7 @@ fn args() -> Result<Args, String> {
         fullscreen: false,
         whole_steps: false,
         keep_running: false,
+        fps: false,
         headless: false,
         realtime: false,
         script: None,
@@ -233,6 +243,7 @@ fn args() -> Result<Args, String> {
             "--fullscreen" => a.fullscreen = true,
             "--whole-steps" => a.whole_steps = true,
             "--keep-running" => a.keep_running = true,
+            "--fps" => a.fps = true,
             "--headless" => a.headless = true,
             "--realtime" => a.realtime = true,
             "--script" => a.script = Some(v()?),
@@ -269,12 +280,12 @@ fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Re
     e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
 }
 
-fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, script: &[(u32, String)]) -> Result<(), String> {
+fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: &[(u32, String)]) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
-    while let Ok((mut p, _)) = rx.recv() {
+    while let Ok((mut p, _, _)) = rx.recv() {
         let t = Instant::now();
         let pix = d.draw(&mut p);
         drawing += t.elapsed();
@@ -296,21 +307,33 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, script: &[(u32, St
 }
 
 const VK_RETURN: u32 = 13;
+/// The game takes no press from F9 (code 234).
+const VK_F9: u32 = 120;
 
-/// The window's events into the game's queues. False: the player closed the window. `switching`: the Enter of an Alt+Enter is down.
-fn take_events(link: &Link, keep_running: bool, switching: &mut bool) -> bool {
+/// The window's events into the game's queues, but for Alt+Enter and F9, which the play-test takes. False: the player closed the
+/// window. `switching`: the Enter of an Alt+Enter is down.
+fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut Fps) -> bool {
     let mut e = hi::HostEvent::default();
     while unsafe { host_event_next(&mut e) } == 1 {
         let mut q = link.queues.lock().unwrap();
         match e.kind {
             hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
-            hi::EVENT_FOCUS if e.a == 0 => q.release_keys(),
+            hi::EVENT_FOCUS if e.a == 0 => {
+                q.release_keys();
+                fps.held = false;
+            }
             hi::EVENT_SYS_KEY_DOWN if e.a == VK_RETURN => {
                 if !std::mem::replace(switching, true) {
                     host_window::winsys::toggle_fullscreen();
                 }
             }
             hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP if e.a == VK_RETURN && *switching => *switching = false,
+            hi::EVENT_KEY_DOWN if e.a == VK_F9 => {
+                if !std::mem::replace(&mut fps.held, true) {
+                    fps.toggle();
+                }
+            }
+            hi::EVENT_KEY_UP if e.a == VK_F9 => fps.held = false,
             hi::EVENT_KEY_DOWN | hi::EVENT_SYS_KEY_DOWN => q.push(1, e.a as i32, 0),
             hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP => q.push(2, e.a as i32, 0),
             hi::EVENT_CHAR => q.push(3, e.a as i32, 0),
@@ -356,17 +379,21 @@ struct Drawn {
     cursor_at: CursorAt,
     sounds: Vec<String>,
     map: Option<String>,
+    /// The game's work on the frame, and the drawing so far.
+    game: Duration,
+    draw: Duration,
 }
 
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     let mut counts = host_window::cursor::FrameCounts::default();
-    while let Ok((mut p, cursor_at)) = rx.recv() {
+    while let Ok((mut p, cursor_at, work)) = rx.recv() {
+        let t = Instant::now();
         let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map };
+        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -374,21 +401,22 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt)>, tx: SyncSende
     Ok(())
 }
 
-fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, link: &Link) -> Result<(), String> {
+fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
     host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
     let mut switching = false;
+    let mut fps = Fps::new(a.fps);
     let (tx, drawn) = sync_channel(1);
     let game = a.game.clone();
     // Apart from the window's thread, so that the cursor moves while a frame is drawn.
     let drawer = std::thread::Builder::new().stack_size(64 << 20).spawn(move || draw_frames(&game, rx, tx)).map_err(|e| e.to_string())?;
     loop {
-        if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching) {
+        if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching, &mut fps) {
             return Ok(());
         }
-        let f = match drawn.recv_timeout(Duration::from_millis(3)) {
+        let mut f = match drawn.recv_timeout(Duration::from_millis(3)) {
             Ok(f) => f,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return drawer.join().unwrap_or_else(|_| Err("the drawing thread panicked".into())),
@@ -401,7 +429,11 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt)>, link: &Link) -> Re
             host_window::winsys::resize_frame(size.0, size.1);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
+        // The counter shows the readings before this frame: presenting it is part of what it counts.
+        fps.draw(&mut f.pix, f.size, &f.palette);
+        let t = Instant::now();
         host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
+        fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }
 }
@@ -417,7 +449,7 @@ fn run() -> Result<(), String> {
     };
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
