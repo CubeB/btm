@@ -447,7 +447,7 @@ controller's, the list holds neither **[V]**.
   the height byte of the map cell `(ux >> 4, uz >> 4)` (cell heights are byte 0 of the 4-byte records of the map's `.tnt`
   attribute table, `MW * MH` records row by row; the map is the one `Terrain` names, except that for a campaign match the menus started it is the mission's file, 4.B.2; a cell outside the map changes nothing).
 - `left = x1 + 128` and `right = x2 + 128`; `top` is `z1 + 32` less half of `y2` (`y2 >> 1`), and `bottom` is `z2 + 32` less half of `y1`.
-- The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32`.
+- The unit is in the list when `left <= 639`, `right >= 128`, `top <= 447` and `bottom >= 32` (at another size `W - 1` and `H - 33` replace 639 and 447, 4.A.10).
 
 The **unit rows**: 58 rows of 44 **slots** each, one array of `58 * 44` slots, slot `row * 44 + k` being the `k`-th of
 row `row`, and a count for each row, all counts 0 at the start of the frame. For each unit of the visible list in order,
@@ -667,7 +667,7 @@ cursor's world point (4.E.8), the camera and the view.
 
 *When it is drawn.* In a frame with "draw the objects" in which the order mode, as the interface has it when the battle
 view draws, is 14, and either the pointer `(mx, my)` of the frame (4.E.8) is inside `VR` (`128 <= mx <= 639` and
-`32 <= my <= 447`) or a selection box is being dragged (#1288). Nothing else is tested: neither a pause nor an open panel
+`32 <= my <= 447`; `W - 1` and `H - 33` at another size, 4.A.10) or a selection box is being dragged (#1288). Nothing else is tested: neither a pause nor an open panel
 or dialog keeps it away.
 
 *Its values* are the box's start and end world points, their height and the site's validity. They are made anew at the
@@ -1069,7 +1069,7 @@ every battle frame, first the slide steps, once:
 (`/` truncates. So it rises -10, -17, -21, -24, -26, -27, -28, -29, -30, -31 and falls -21, -14, -10, -7, -5, -4, -3, -2, -1,
 0.) 3.1c steps it when more than 15 ms have passed since its last step; in a test-mode run that is once in every battle frame
 (`docs/scenario-format.md`, "The status panel"), a frame of stopped ticks included **[S]**. The sounds of the slide are
-`specs/presentation-sound.md`'s. Then, when `v` is not 0, with `bottom = 447 + v`:
+`specs/presentation-sound.md`'s. Then, when `v` is not 0, with `bottom = 447 + v` (`H - 33 + v` at another size, 4.A.10):
 
 1. `Sprite("anims/commongui.gaf:LIGHTBAR:1:0,0", 128, bottom)`: frame 1 of the GAF entry `LIGHTBAR`, drawn with no offsets
    (the frame's own are not used);
@@ -1202,9 +1202,11 @@ Four scenarios of `reference-traces-v113` show a match at 1024 by 768 or 1600 by
   1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
 - **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
   `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
-- **Unrecorded.** The number of tiles and slots the fog pass (4.B.6) and the model passes (4.C) ask for, which these chapters give for 512 by 416: the recordings hold the items that change a pixel, and the module's
-  count is its choice as long as the list is equal. The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size
-  3.1c does not offer, are the module's choice.
+- **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), outside 128 to 639, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11).
+- **Which units are drawn** (4.A.3, the list of 4.A.2.1): `left <= W - 1` and `top <= H - 33` replace 639 and 447, `right >= 128` and `bottom >= 32` stay, and the unit's `bottom` limit of the slide in 4.A.8 is `H - 33 + v`. Recorded: the enemy model of `screen-hover-1600` is in the list at screen x 828 (frames 24, 44 and 74), which the 640 limit would drop. Unrecorded: the exact pixel of the right and bottom limits.
+- **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where every armed unit of the scenario stands at map x 560 or more (the spawns at 560 and 700, the commander's start at 560), beyond the 512 of the 640 view, which would give -1585.
+- **The fog and the model passes** at another size: the fog items of the four lists are the recorded behaviour, and nothing beyond them is judged. Unrecorded: how many tiles and slots the passes ask for (4.B.6 and 4.C give them for 512 by 416) and the bottom and right edge copies of the masks (no stored scroll of these four reaches them: the top and left copies are the ones the starts at (0, 0) and (112, 0) use).
+- **Unrecorded.** The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size 3.1c does not offer, are the module's choice; so is the scroll by the window's edges (4.E.6) at another size.
 
 #### 4.A.P Pointers of chapter 4.A
 
@@ -3187,7 +3189,7 @@ The cursor's world point `(cx, cz, ch)` (area A's cursor cross, #1288's orders, 
 1. When the pointer is over the minimap rectangle (4.E.9: `x` from `posX` to `posX + rw - 1`, `y` from `posY` to
    `posY + rh - 1`, both ends included) and no selection box is being dragged (#1288's box in progress; while one is, the pointer
    over the minimap is taken as in the second case, E-U7): `px = MapW * (mx - posX) / rw`, `ps = MapH * (my - posY) / rh` (`/` truncating, 32-bit, `posX posY rw rh` of 4.E.9).
-   Otherwise: `px = scrollX + min(max(mx, 128), 639) - 128` and `ps = scrollY + min(max(my, 32), 447) - 32`.
+   Otherwise: `px = scrollX + min(max(mx, 128), 639) - 128` and `ps = scrollY + min(max(my, 32), 447) - 32` (`W - 1` and `H - 33` for 639 and 447 at another size, 4.A.10).
 2. The point on the terrain: `x = min(max(px, 0), 16 MW - 1)`, `y = min(max(ps, 0), 16 MH - 1)` (the whole map, edges included,
    not `MapW`/`MapH`). With `G(x, z)` area A's ground height and `sea` = `PlayerView.seaLevel`, `h(z) = max(G(x, z), sea)`,
    and `t = y & ~15`: for `i` from `0x80` down to 0 in steps of 16, `z = t + i`, `s1 = z - (h(z) >> 1)`; the first `i` (largest `z`)

@@ -109,7 +109,7 @@ and the queue's entries are removed as section 4.6 says.
   (`ViewUnit.owner`, `ViewUnit.unitDefIndex` and its alive state), `docs/view.md`.
 - The camera scroll in pixels of the map (x, then z): owned by the battle view's spec, and recorded as
   the `scroll` record of the UI log (`docs/ui-log.md`). The size of the battle view, 512 by 416 pixels
-  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes").
+  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes"); at another screen size `W - 128` by `H - 64` (the battle spec's 4.A.10).
 - Whether a unit is drawn on the screen in the frame being made: the battle view's spec owns it.
 - The game's files, through the `files` imports: section 4.3 and 4.6 name them.
 
@@ -228,11 +228,11 @@ sound of that kind gives 65535, and nothing is asked for). Then:
   the whole part of each: `px` is the high 16 bits of `args[1]` as a signed value, `py` of `args[2]`
   and `pz` of `args[3]`.
 - **With the sound mode 1 (flat sound, the default)**: let `sx` and `sz` be the camera scroll in pixels.
-  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz`
+  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with every armed unit at x 560 or more, beyond the 512 of the 640 view)
   (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
   on-screen sound with volume -585 and no position.
 - **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1
-  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (the shift
+  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (256 and 208 are `VW / 2` and `VH / 2`, so they follow the screen size: Unrecorded) (the shift
   is arithmetic). No stored scenario uses sound mode 2: the position is unrecorded.
 
 ### 4.6 Unit speech

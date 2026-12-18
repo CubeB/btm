@@ -98,7 +98,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   spec writes each item as the display log shows it, `kind target x0 y0 x1 y1 fields`, with the area included so
   that a rule can be checked against a stored list; the module makes the call, and the area follows. A name passed to
   a display call is spelled as `docs/display-log.md`, "Names", spells it (a space as `%20`).
-- **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` is judged
+- **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` (`128 32 W H-32` at another size, section 4.11) is judged
   in `battle`, every other item of a frame with a view in `interface` (`docs/presentation-recordings.md`, "The
   rule"). Every item below therefore names the clip it is drawn with: "the whole screen" is `0 0 640 480`, "the
   battle view" is `128 32 640 448`. In a frame with a view the frame line and the cursor line are not items: `ic`
@@ -979,7 +979,7 @@ item of frames 43 to 48 until the page closes (the stored list has none in frame
 **Blitting the layers** happens once each frame, after the battle view and the panels, with the clip set to the
 whole screen. The layers are taken from the bottom of the stack to the top; each one that qualifies is drawn by
 `blit screen x y x+w y+h <layer> x y` and is then no longer dirty. In battle a layer qualifies when it is dirty or
-its rectangle (x, y)-(x + w - 1, y + h - 1) overlaps the battle view (128, 32)-(639, 447), both included; in the
+its rectangle (x, y)-(x + w - 1, y + h - 1) overlaps the battle view (128, 32)-(639, 447), both included (the view (128, 32)-(W - 1, H - 33) at another size, section 4.11); in the
 frontend only when it is dirty. So a side panel is blitted only in frames that drew on it (`ui-build-menu`, frames
 16, 25, 26, 27, none in frame 28), and a dialog over the view every frame (`display-tab-menu`, frames 14 to 23;
 `ui-share-chat`, frames 19 to 31). A layer becomes dirty when it opens, when it becomes the top layer, when it is
@@ -1838,7 +1838,7 @@ the start of its frame F, with the view and the scroll of the frame before (a ru
 such a pass has both: section 4.1, "Input passes"). They are made in every pass, paused or
 without ticks too, in which the order mode, as the pass's gadgets leave it, is 14 and (mx, my) (section 4.1; a button
 event's own position, though the pointer is elsewhere) is inside the battle view (128 to 639, 32 to 447, both ends
-included). Otherwise nothing of them
+included; 128 to W - 1 and 32 to H - 33 at another size, section 4.11). Otherwise nothing of them
 changes, and they keep their last values; the box's corners and height are also those of the drag box (section 4.7),
 so a box drag and a placement write the same values. At the match's start the order mode is 1, the definition being
 placed is index 0 and the validity is 0 (the corners and height before their first write: Unrecorded, no stored run
@@ -2547,7 +2547,7 @@ composition.
 Words used in this part (with those of section 4.1). The game types are those of `docs/sim-events.md`, Terms.
 
 - **The battle view** is the screen rectangle from (128, 32) to (639, 447), both corners included; it is 512 pixels
-  wide (**VW**) and 416 high (**VH**).
+  wide (**VW**) and 416 high (**VH**) at 640 by 480, and from (128, 32) to (W - 1, H - 33), `W - 128` by `H - 64`, at another size (section 4.11).
 - **The scroll** (sx, sz) is the camera's (the battle spec's `scrollX`, `scrollY`, 4.E.1 "The camera: state and the world to screen mapping"), as the `Scroll` record
   gives it.
 - **A unit** is an entry of the view's `units`; "unit i" is the unit whose `id` is i. Its position (x, y, z) is 16.16;
@@ -3932,10 +3932,10 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is the one most scenarios on The Pass have (`6a45bc40a9a3cf98`, the four of this section included); it varies with the match's settings, as at 640 by 480, and not with the size. Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture) and the viewer's side (its panel picture), as at 640 by 480, and not on the size. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
-`cursor anims/cursors.gaf:cursorhourglass 320 240` (the hourglass is not moved to the centre of the larger screen). At 1600 by
+`cursor anims/cursors.gaf:cursorhourglass 320 240`: the pointer starts at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move. At 1600 by
 1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
 1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
 is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
@@ -3960,9 +3960,9 @@ The score panel at another size (L = W - s, section 4.5) is Unrecorded: no frame
 
 **The side panel.** It does not grow: the panel layers (the build menu, the orders and the options pages) are at (0, 128) with their own sizes, `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`
 and `blit screen 0 128 128 480 ARMOPT.GUI 0 128`, the minimap at (0, 36) with its own size, at 1024 by 768 and at 1600 by 1200 (`screen-panels-1024` frame 25, `screen-options-1600` frames 9 to 11).
-**The options panel's light bar** takes the panel's bottom row, not the screen's: `quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 1,1,127,1,127,351,1,351`,
+**The options panel's light bar** has its bottom corners at row 479 at every size: `quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 1,1,127,1,127,351,1,351`,
 then `42 116 128 480` (`42,116 127,128 127,479 42,479`) and `63 110 128 480`, at 1600 by 1200 and at 1024 by 768 as at 640 by 480 (`screen-options-1600` frames 12 to 14; section 4.8.3). The
-restores of its layer (`blit screen 0 126 128 480 PREFS.GUI 0 126`) cover rows up to 480, so nothing is left below row 480.
+layer's restore is `blit screen 0 126 128 480 PREFS.GUI 0 126`, and no item of the panel lies below row 480.
 
 **The dialogs.** A dialog that centres itself uses W and H (section 4.3.3): the unit information dialog (325 by 190) of `screen-panels-1024` is at (413, 289):
 `blit UNITINFOx.GUI 0 0 325 190 screen -413 -289`, the save-under `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, `blit screen 413 289 738 479 UNITINFOx.GUI 413 289`, and its close
