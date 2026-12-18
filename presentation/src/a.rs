@@ -799,7 +799,7 @@ pub unsafe fn draw_frame() {
     d::draw_layer(1);
     d::draw_layer(2);
     // 7. the features that are not tall
-    b::stage_f1();
+    let tall = b::stage_f1();
     // 8. particle layers 3, 4
     d::draw_layer(3);
     d::draw_layer(4);
@@ -816,7 +816,7 @@ pub unsafe fn draw_frame() {
                 }
             }
         }
-        b::stage_f2(y0 + i);
+        b::stage_f2(&tall, y0 + i);
         i += 1;
     }
     // 10. particle layer 5
