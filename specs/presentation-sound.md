@@ -230,7 +230,7 @@ sound of that kind gives 65535, and nothing is asked for). Then:
   the whole part of each: `px` is the high 16 bits of `args[1]` as a signed value, `py` of `args[2]`
   and `pz` of `args[3]`.
 - **With the sound mode 1 (flat sound, the default)**: let `sx` and `sz` be the camera scroll in pixels.
-  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with the armed units the recording shows at x 560 or more, beyond the 512 of the 640 view; the shots are the Arm commander's, at (560, 240))
+  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with the armed units the recording shows at x 560 or more, beyond the 512 of the 640 view; the shots are the Arm commander's, at (560, 240), read from the positions: the sound events name no unit)
   (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
   on-screen sound with volume -585 and no position.
 - **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1
