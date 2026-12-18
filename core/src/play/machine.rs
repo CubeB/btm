@@ -15,7 +15,34 @@ macro_rules! wasm_bytes {
     };
 }
 
-fn module_bytes(name: &str) -> &'static [u8] {
+/// The module binaries built into this program, by name: what two machines must have alike to play one match
+/// (docs/multiplayer-implementation.md, section 7, the build digest).
+pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
+    let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().skip(1).map(|n| (*n, plain_module_bytes(n))).collect();
+    // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
+    // the digest too
+    v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
+    v
+}
+
+/// Whether the machines this process makes load the multiplayer build of the presentation module. Off unless the host program asks
+/// (`btm-playtest` does); `core play` and every judged path never do.
+static PRESENTATION_MP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes every machine made after it load the multiplayer build of the presentation module (`on`), or the plain one.
+pub fn use_presentation_mp(on: bool) {
+    PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module.
+fn module_bytes(name: &str, mp: bool) -> &'static [u8] {
+    if name == "presentation" && mp {
+        return wasm_bytes!("presentation_mp");
+    }
+    plain_module_bytes(name)
+}
+
+fn plain_module_bytes(name: &str) -> &'static [u8] {
     match name {
         "wind_meteors" => wasm_bytes!("wind_meteors"),
         "economy" => wasm_bytes!("economy"),
@@ -148,7 +175,13 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    // a multiplayer match: the viewed player follows the player the call computes for (viewer.rs)
+    let vw = if super::viewer::on() { super::viewer::pre(c, m, slot, args, results) } else { super::viewer::Pre::Go };
+    if let super::viewer::Pre::Skip = vw {
+        return Ok(());
+    }
     let r = invoke_raw(c, m, slot, args, results);
+    super::viewer::post(c, vw);
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
@@ -449,6 +482,9 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));
     }
+    if super::viewer::on() {
+        super::viewer::published(c, publisher, effect)?;
+    }
     for row in routes::routes_for(publisher, kind) {
         let built = {
             let h = host(c);
@@ -555,7 +591,15 @@ impl Machine {
 
     /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
     pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
-        let manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// `mp`: the presentation module is its multiplayer build, and the core's manifest declares the group that build imports.
+    fn build(with_presentation: bool, mp: bool) -> Result<Machine, String> {
+        let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        if mp {
+            super::netlobby::declare(&mut manifest);
+        }
         let engine = crate::wasm::engine();
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
@@ -569,7 +613,7 @@ impl Machine {
         let table = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
-        m.load_modules(table, ptable)?;
+        m.load_modules(table, ptable, mp)?;
         Ok(m)
     }
 
@@ -596,10 +640,10 @@ impl Machine {
         h.load_mark = h.load_top;
     }
 
-    fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {
+    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n))).collect();
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -629,7 +673,7 @@ impl Machine {
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
-            let wasm = module_bytes(&name);
+            let wasm = module_bytes(&name, mp);
             let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
             let wm = crate::wasm::module(&self.engine, &name, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
@@ -755,7 +799,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" | "netlobby" => None,
         g => Module::from_name(g),
     }
 }
@@ -777,6 +821,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
         "display" | "sound" | "interface" | "commands" => super::present::resolve(g, n),
+        // only the multiplayer build of the presentation module imports it
+        "netlobby" => super::netlobby::resolve(n),
         _ => None,
     };
     match native {
@@ -816,6 +862,23 @@ mod tests {
     fn the_built_in_modules_fit() {
         for with_presentation in [false, true] {
             Machine::new_with(with_presentation).map(|_| ()).unwrap();
+        }
+    }
+
+    /// The multiplayer build of the presentation module fits with the core's manifest and netlobby's declaration, and the plain build
+    /// does not import the group. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
+    #[test]
+    fn the_multiplayer_presentation_fits() {
+        Machine::build(true, true).map(|_| ()).unwrap();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
+        super::super::netlobby::declare(&mut core);
+        for slot in core["signatures"]["netlobby"].as_object().unwrap().keys() {
+            let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
+            assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
     }
 

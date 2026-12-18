@@ -25,7 +25,14 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --software       show the frames without the graphics adapter (it is chosen by itself where no adapter can)
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
-  --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
+  --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
+ a match between people (no menus; the match starts when the host starts it and every player has loaded):
+  --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1]   host a match, or: --host --scenario FILE
+         one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
+         [--port P] [--auto-start]: the host's terminal is the lobby: type start to begin (players, map NAME, kick SLOT also work);
+         with --auto-start the match starts by itself when --players have joined
+  --join [CODE]    join the host of an invite code; with no code it is asked for, which keeps it out of the shell's history
+  --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
 /// event and one key press a frame.
@@ -120,6 +127,8 @@ fn makes_press(e: FInput, ctrl: bool, alt: bool) -> bool {
 #[derive(Default)]
 struct Link {
     queues: Mutex<Queues>,
+    /// A new state of a match between people to show in the window's title (the outer Some: it changed).
+    status: Mutex<Option<Option<String>>>,
     /// The game stands still.
     idle: AtomicBool,
     quit: AtomicBool,
@@ -135,11 +144,27 @@ struct Front {
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
     size: (u32, u32),
+    headless: bool,
 }
+
+const TITLE: &str = "TA: Byte Tactics (btm play-test)";
 
 impl live::Front for Front {
     fn input(&mut self, frame: u32) -> Vec<FInput> {
         if let Some(s) = &self.script {
+            // a test's script waits for the session of the menus where the network makes it wait (`<frame> wait ...`)
+            for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("wait ")) {
+                wait_for(t);
+            }
+            // test knob: `<frame> act KIND A B` asks the menus' network side directly, as the module would (to ask for what the
+            // room's buttons never ask, such as a colour another seat has)
+            for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("act ")) {
+                let v: Vec<i32> = t.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+                if let [kind, a, b] = v[..] {
+                    let ok = engine_core::play::netlobby::with(|l| l.act(kind, a, b, &[])).unwrap_or(false);
+                    println!("act: {kind} {a} {b}: {}", if ok { "sent" } else { "refused" });
+                }
+            }
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
         let mut q = self.link.queues.lock().unwrap();
@@ -168,6 +193,45 @@ impl live::Front for Front {
     fn display_size(&self) -> (i32, i32) {
         (self.size.0 as i32, self.size.1 as i32)
     }
+    fn status(&mut self, text: Option<&str>) {
+        if self.headless {
+            // with no window, on the standard output, where a test can see it
+            println!("status: {}", text.unwrap_or("(none)"));
+        } else {
+            *self.link.status.lock().unwrap() = Some(text.map(str::to_string));
+        }
+    }
+}
+
+/// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
+/// played), `wait seats N` (N seats of the lobby are taken by people), `wait computers N` (N by computer players), `wait found N` (Select Connection lists exactly N games of the local network), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
+fn wait_for(line: &str) {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    let (what, arg) = (w.get(1).copied().unwrap_or(""), w.get(2..).map(|v| v.join(" ")).unwrap_or_default());
+    if what == "ms" {
+        std::thread::sleep(Duration::from_millis(arg.parse().unwrap_or(0)));
+        return;
+    }
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(120) {
+        let rec = engine_core::play::netlobby::with(|b| b.state()).unwrap_or_default();
+        let done = match what {
+            "phase" => rec.get(1).map(|p| p.to_string()) == Some(arg.clone()),
+            // the match is fixed: starting, or already in the match
+            "started" => matches!(rec.get(1), Some(3) | Some(4)),
+            "seats" => btm_netplay::menu::taken_seats(&rec) >= arg.parse().unwrap_or(99),
+            "computers" => btm_netplay::menu::seats_of_kind(&rec, true) >= arg.parse().unwrap_or(99),
+            // the list of Select Connection holds N games of the local network (exactly N)
+            "found" => btm_netplay::menu::found_games(&rec) == arg.parse().unwrap_or(99),
+            "file" => std::path::Path::new(&arg).exists(),
+            _ => true,
+        };
+        if done {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("wait: gave up waiting for {what} {arg}");
 }
 
 /// The cursor follows the pointer, unless the game has put it somewhere else than the pointer it was told (a mouse-scroll
@@ -179,6 +243,18 @@ fn cursor_at(line: &str, pointer: Option<(i32, i32)>) -> CursorAt {
         CursorAt::Pointer
     } else {
         CursorAt::Fixed(x, y)
+    }
+}
+
+/// The system's clipboard, for the menus' invite and reply codes (a file stands for it when `BTM_CLIPBOARD_FILE` names one).
+struct Clip;
+
+impl btm_netplay::menu::Clipboard for Clip {
+    fn get(&mut self) -> Option<String> {
+        host_window::clipboard::get()
+    }
+    fn set(&mut self, text: &str) -> bool {
+        host_window::clipboard::set(text)
     }
 }
 
@@ -218,6 +294,14 @@ struct Args {
     script: Option<String>,
     shots: String,
     frames: u32,
+    /// a match between people: `--host` or `--join`
+    net: Option<btm_netplay::Args>,
+    /// where the record, a desync's dump and the player's name go (`--net-out`)
+    net_out: String,
+    tick_ms: u64,
+    map: Option<String>,
+    sides: Vec<String>,
+    commander_death: u32,
 }
 
 fn args() -> Result<Args, String> {
@@ -236,11 +320,58 @@ fn args() -> Result<Args, String> {
         script: None,
         shots: ".".into(),
         frames: 600,
+        net: None,
+        net_out: String::new(),
+        tick_ms: 33,
+        map: None,
+        sides: Vec::new(),
+        commander_death: 1,
     };
-    let mut it = std::env::args().skip(1);
+    let mut n = btm_netplay::Args::new();
+    n.out = "btm-net".into();
+    // a person at the host's terminal starts the match: the lobby stays open until then
+    n.auto_start = false;
+    let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
+        // `--join` may stand with no code: it is then asked for on the terminal
+        if k == "--join" {
+            n.join = Some(match it.peek() {
+                Some(x) if !x.starts_with("--") => it.next().unwrap_or_default(),
+                _ => String::new(),
+            });
+            continue;
+        }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
+        let num = |s: String| s.parse::<u64>().map_err(|_| format!("{s} is not a number"));
         match k.as_str() {
+            "--host" => n.host = true,
+            "--map" => a.map = Some(v()?),
+            "--scenario" => n.scenario = Some(v()?),
+            "--players" => n.players = num(v()?)? as usize,
+            "--sides" => a.sides = v()?.split(',').map(|s| s.trim().to_uppercase()).collect(),
+            "--commander-death" => a.commander_death = num(v()?)? as u32,
+            "--lan" => n.lan = true,
+            "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
+            "--stun" => n.stun.push(v()?),
+            "--no-stun" => n.no_stun = true,
+            "--port" => n.port = num(v()?)?.min(65535) as u16,
+            "--name" => n.name = v()?,
+            "--slot" => n.slot = num(v()?)?.min(200) as u8,
+            "--net-out" => n.out = v()?,
+            "--secret" => {
+                let s = v()?;
+                let bad = || "--secret is 10 hex digits".to_string();
+                if s.len() != 10 || !s.is_ascii() {
+                    return Err(bad());
+                }
+                n.secret = Some((0..5).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| bad())).collect::<Result<Vec<u8>, String>>()?);
+            }
+            "--tick-ms" => {
+                n.tick_ms = num(v()?)?.max(1);
+                a.tick_ms = n.tick_ms;
+            }
+            "--auto-start" => n.auto_start = true,
+            "--delay" => n.delay = num(v()?)?.min(60) as u32,
             "--game" => a.game = v()?,
             "--size" => a.size = parse_size(&v()?)?,
             "--fullscreen" => a.fullscreen = true,
@@ -256,8 +387,24 @@ fn args() -> Result<Args, String> {
             _ => return Err(format!("unknown argument {k}")),
         }
     }
+    a.net_out = n.out.clone();
     if !std::path::Path::new(&a.game).is_dir() {
         return Err(format!("no game directory {}", a.game));
+    }
+    if n.host || n.join.is_some() {
+        if n.host && n.join.is_some() {
+            return Err("--host and --join are two different things".into());
+        }
+        if n.host && n.scenario.is_none() {
+            // the match the host's flags describe: people in the first slots, a side each. The lobby makes it again for the people
+            // present when the host starts it
+            let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
+            let g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
+            n.scenario_text = Some(g.full_text());
+            n.generate = Some(g);
+        }
+        n.game = a.game.clone();
+        a.net = Some(n);
     }
     Ok(a)
 }
@@ -360,7 +507,8 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
     host_window::keys::set_fill(!a.whole_steps);
     host_window::soft::prefer(a.software);
     unsafe {
-        host_window_open(c"TA: Byte Tactics (btm play-test)".as_ptr(), 640, 480, 0);
+        let title = std::ffi::CString::new(TITLE).unwrap_or_default();
+        host_window_open(title.as_ptr(), 640, 480, 0);
         host_display_mode_set(640, 480, 0, std::ptr::null());
     }
     if a.fullscreen {
@@ -421,6 +569,13 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching, &mut fps) {
             return Ok(());
         }
+        // the state of a match between people (paused, waiting) in the title, and the plain title when there is none
+        if let Some(t) = link.status.lock().unwrap().take() {
+            host_window::winsys::set_title(&match t {
+                Some(t) => format!("{TITLE} - {t}"),
+                None => TITLE.to_string(),
+            });
+        }
         let mut f = match drawn.recv_timeout(Duration::from_millis(3)) {
             Ok(f) => f,
             Err(RecvTimeoutError::Timeout) => continue,
@@ -445,6 +600,22 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
+    // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
+    // people through the network side installed here; with --host or --join the match needs no menus and none is installed
+    engine_core::play::machine::use_presentation_mp(true);
+    if a.net.is_none() {
+        let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
+        lobby.tick_ms = a.tick_ms;
+        engine_core::play::netlobby::install(Box::new(lobby));
+    }
+    // a match between people: the join comes first, before a window is opened, so that a code that fails says so at once
+    let net = match &a.net {
+        Some(n) => match btm_netplay::connect(n)? {
+            btm_netplay::Start::Connected(c) => Some(c),
+            btm_netplay::Start::Failed(msg) => return Err(msg),
+        },
+        None => None,
+    };
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     let size = match a.size {
@@ -454,13 +625,39 @@ fn run() -> Result<(), String> {
     };
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
-    let sim = std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)).map_err(|e| e.to_string())?;
+    let sim = match net {
+        None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front)),
+        Some(c) => {
+            let out = a.net.as_ref().map(|n| n.out.clone()).unwrap_or_default();
+            std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+                use engine_core::play::lockstep_hook::Lockstep;
+                let c = *c;
+                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(out.clone()) };
+                let mut hook = c.hook;
+                let why = live::run_match(&game, &mut front, &m, &mut hook)?;
+                let msg = format!("lockstep: {why}; {}", hook.status());
+                eprintln!("{msg}");
+                let _ = std::fs::write(format!("{out}/lockstep.txt"), format!("{msg}\n"));
+                drop(hook);
+                let _ = c.net.join();
+                Ok(())
+            })
+        }
+    }
+    .map_err(|e| e.to_string())?;
     let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
+    // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
+    // host that its seat is free), and the goodbyes are given a moment to go out
+    let in_room = engine_core::play::netlobby::with(|l| matches!(l.state().get(1), Some(1..=3))).unwrap_or(false);
+    if in_room {
+        engine_core::play::netlobby::with(|l| l.act(11, 0, 0, &[]));
+        std::thread::sleep(Duration::from_millis(300));
+    }
     shown.and(played)
 }
 
@@ -597,6 +794,7 @@ mod tests {
 }
 
 fn main() {
+    btm_netplay::install_crash_report();
     let r = run();
     if let Err(e) = &r {
         eprintln!("btm-playtest: {e}");

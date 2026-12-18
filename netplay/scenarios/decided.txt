@@ -1,0 +1,13 @@
+# Two human players; at tick 900 every unit of player 1 is destroyed, so the match is decided at a known tick.
+ticks 3000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+debug_keys 1
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+console 900 +kill 1

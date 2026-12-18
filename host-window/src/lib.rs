@@ -3,6 +3,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod audio;
+pub mod clipboard;
 pub mod cursor;
 pub mod display;
 pub mod font;
