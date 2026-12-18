@@ -49,6 +49,11 @@ pub trait Lockstep {
     fn desync(&mut self) -> Option<u32> {
         None
     }
+    /// A short line for the player about the session's state ("paused by a player", "waiting for the host"), or None when there is
+    /// nothing to say. The windowed loop shows it.
+    fn notice(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// A hook another program made, for the next headless match of this process (`btm-netplay` makes one that speaks to the network).

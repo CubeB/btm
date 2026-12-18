@@ -858,6 +858,7 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     em::set_mission_type(host(c), st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote);
+    setup::put_player_names(host(c), sc, st.game_type);
     let map = st.map.clone();
     let campaign = st.campaign.clone();
     match em::load_match_mission(c, st.game_type, campaign.as_deref().map(|s| s.as_bytes()), map.as_bytes(), st.difficulty) {

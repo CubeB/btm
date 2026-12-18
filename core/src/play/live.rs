@@ -32,6 +32,9 @@ pub trait Front {
     fn display_size(&self) -> (i32, i32) {
         (640, 480)
     }
+    /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
+    /// say. Called when it changes; a front with nowhere to show it ignores it.
+    fn status(&mut self, _text: Option<&str>) {}
 }
 
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -416,7 +419,14 @@ impl<F: Front> Live<'_, F> {
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
+        // what the player is told of the session (waiting, paused), given to the front when it changes
+        let mut said: Option<String> = None;
         loop {
+            let notice = ls.notice();
+            if notice != said {
+                self.front.status(notice.as_deref());
+                said = notice;
+            }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
             if self.front.realtime() {
                 let now = Instant::now();
