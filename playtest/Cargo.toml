@@ -9,6 +9,7 @@ engine-core = { path = "../core" }
 btm-host-window = { path = "../host-window" }
 btm_raster = { package = "core", path = "../host" }
 files = { package = "btm-files", path = "../files" }
+btm-netplay = { path = "../netplay" }
 png = "0.17"
 
 [profile.release.package.core]

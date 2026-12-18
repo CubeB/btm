@@ -1,0 +1,22 @@
+# Both commanders cloak; enemy tanks drive up to them and decloak them, and the commanders fire.
+ticks 3000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+spawn 5 1 CORRAID 2600 1050
+spawn 5 1 CORRAID 2600 1150
+spawn 5 0 ARMSTUMP 7000 8300
+spawn 5 0 ARMSTUMP 7000 8400
+order 30 0:ARMCOM:1 cloak on
+order 35 1:CORCOM:1 cloak on
+order 200 1:CORRAID:1 move 1900 1050
+order 200 1:CORRAID:2 move 1900 1100
+order 220 0:ARMSTUMP:1 move 7550 8300
+order 220 0:ARMSTUMP:2 move 7550 8350
+order 1500 0:ARMCOM:1 cloak off

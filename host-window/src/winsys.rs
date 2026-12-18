@@ -136,6 +136,13 @@ pub fn set_fullscreen(on: bool) {
     }
 }
 
+/// The window's title, as `host_window_open` first set it. Where the window system shows no title this does nothing.
+pub fn set_title(title: &str) {
+    if let Some(w) = win().as_ref() {
+        w.window.set_title(title);
+    }
+}
+
 pub fn toggle_fullscreen() {
     let on = win()
         .as_ref()

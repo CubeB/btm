@@ -1,0 +1,13 @@
+[package]
+name = "btm-net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The transport of a multiplayer match of btm: packets, their authentication, reliable delivery and the host's sequencing (docs/multiplayer-implementation.md)"
+license = "MIT"
+
+[dependencies]
+# pure: no C or assembly is built, so the crate needs no C compiler and is the same code on every build machine
+blake3 = { version = "1", features = ["pure"] }
+# the key exchange of a link (mac::dh_public, mac::dh_shared): pure Rust as well
+x25519-dalek = { version = "2", default-features = false }
