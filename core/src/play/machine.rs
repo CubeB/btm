@@ -653,6 +653,8 @@ impl Machine {
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
         let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
         let mut instances: Vec<(Module, wasmi::Instance, Vec<String>, Vec<String>)> = Vec::new();
+        // the unit walk of the world views, module to module (fastimports.rs); `CORE_HOST_WALK=1` keeps the host functions
+        let walk = if std::env::var_os("CORE_HOST_WALK").is_none() { super::fastimports::instantiate(&self.engine, &mut self.store, self.memory)? } else { Vec::new() };
         for (e, own) in entries.iter().zip(&checked) {
             let name = e["name"].as_str().unwrap_or("").to_string();
             let module = match Module::from_name(&name) {
@@ -685,9 +687,15 @@ impl Machine {
                     continue;
                 }
                 let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
+                let adapted = own.adapted.get(&(group.to_string(), n.to_string()));
+                if adapted.is_none() && super::fastimports::answers(group, n) && matches!(fty.params(), [ValType::I32]) && matches!(fty.results(), [ValType::I32]) {
+                    if let Some((_, f)) = walk.iter().find(|(k, _)| *k == n) {
+                        linker.define(group, n, *f).map_err(|e| format!("{name}: {e}"))?;
+                        continue;
+                    }
+                }
                 let mut d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
                 let target = resolve_import(&d, &mut once)?;
-                let adapted = own.adapted.get(&(d.group.clone(), d.name.clone()));
                 if let Some((_, _, provider)) = adapted {
                     d.ty = sig_type(provider);
                 }
