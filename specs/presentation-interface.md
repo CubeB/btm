@@ -42,7 +42,7 @@ It never writes the state block and calls no slot of another subsystem.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.14)
+### Slots (`interfaces/presentation.h`, version 1.17)
 
 | Slot | When the core calls it | This spec's part |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ section 4.8.4). The frontend spec says when else it returns 1.
 
 The kit's entry (`wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
 exactly; `docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
-the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"):
+the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
 
@@ -3561,7 +3561,7 @@ box on `MAINMENU`, the first button).
 | `CANCEL` | `OPTIONS` | the menu closes (auto-close) |
 | any other | `OPTIONS` | stays |
 
-**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; recorded in `gameType` 1 by `ui-restart-dialog`, kit v187, apart from what `Difficulty` and `RESTART` do, which no stored run selects: Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `docs/presentation-interface.md` lists none, and its section 5 says leaving a match early is not a call), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
+**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; recorded in `gameType` 1 by `ui-restart-dialog`, kit v187, apart from what `Difficulty` and `RESTART` do, which no stored run selects: Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `docs/presentation-interface.md` lists none; `LeaveMatch` ends a match and does not restart one), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
 
 `ui-restart-dialog` (kit v187; `gameType` 1, difficulty 0, the mission `Com Pattern Five`): the release on `RESTART` is handled in frame 32, which holds the exit menu's last redraw, its close (`blit screen 309 162 459 317 SAVE%20UNDER#3 309 162`), the redraw of `ARMOPT.GUI` (78 items), `blit RESTART.GUI 0 0 252 221 screen -258 -129` (no `fade`: there is no dim mode), `blit SAVE%20UNDER#4 0 0 252 221 RESTART.GUI 0 0`, the full draw (the panel at (258, 129), 252 by 221; the selection box around the whole panel, key commands being on), `blit RESTART.GUI 0 0 252 221 bitmaps\drestart.PCX 0 0`, the redraw with the box on `Difficulty` (the file's default focus: `outline_lit RESTART.GUI 66 126 188 148 66 126 187 147 31` to `61 121 193 153 61 121 192 152 6`) and the layers' last `blit` (`blit screen 258 129 510 350 RESTART.GUI 258 129`). `Difficulty` is drawn as `stagebuttn3:0` with `Easy`, the stage of the difficulty 0, at (67, 127); `CANCEL` and `RESTART` are `BUTTONS0:20` at (43, 178) and (134, 178) with their quick-key underlines; the labels and the mission's name are the frontend spec's 4.D.10. The opening sets the cursor mode to 19: the cursor line is `cursormove` in frame 32 and `cursornormal` in frames 33 to 36. The click on `CANCEL` is pressed in frame 35 (`BUTTONS0:21`) and the layer closes in frame 36 (`blit screen 258 129 510 350 SAVE%20UNDER#4 258 129`, then `blit screen 0 128 128 480 ARMOPT.GUI 0 128`); the exit menu is not reopened and frame 37 redraws `ARMOPT.GUI` (78 items) as the redraws after the exit menu's close do (section 4.3.4). The sound log holds `OPTIONS` four times at tick 21 (`EXIT`, `RESTART`, `CANCEL` and the menu's `OK`) and the commands list is empty.
 
@@ -4354,7 +4354,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 ## 8. Kit version
 
 The gate judges this part against `interfaces-v191` and `reference-traces-v98`, the pair of the kit export this spec
-was written against: `interfaces/presentation.h`, version 1.14; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
+was written against: `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,

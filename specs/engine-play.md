@@ -29,7 +29,7 @@ skirmish, 3 for the multiplayer rules) are those of `docs/sim-events.md`, Terms.
 | --- | --- |
 | The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `reference/scenarios/` (`docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `interfaces/files.h`, version 3.0; its behaviour is `docs/files-gate.md` |
-| The presentation module | a module of `interfaces/presentation.h`, version 1.15, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The presentation module | a module of `interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
@@ -56,7 +56,7 @@ is `failed` for its whole scenario and its directory is not read, so a played ru
 
 ### The interfaces it names
 
-`interfaces/presentation.h`, version 1.15: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
 `PresentationEntries` and the four call tables. `interfaces/view.h`, version 3.2: the view the frame carries.
 `interfaces/sim_events.h`, version 1.0. `interfaces/players.h`, version 5.5, `interfaces/features.h`, version 5.2,
 `interfaces/mission.h`, version 2.0 and `interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `interfaces/host.h`,
@@ -754,7 +754,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`GraphicsRuntimeTooOld()`** (since interface 1.17) takes nothing and returns an int: 1 when the platform's graphics runtime is
   too old for the game, 0 when it is not; the answer does not change during a run. The main menu's first opening of a run answers
   a 1 with a warning box (the frontend spec, 4.A.3.1 and 4.F.1). It is not a command: no record of `ui.txt` or `commands.txt` is
-  made. The gate's host returns 1 in every recording, as the reference's test mode does.
+  made. The gate's host returns 1 in every recording, as the platform of the reference's recordings answers.
 - **`Scroll`, `View`, `Select`, `Group`, `Groupsel`** are records of the UI log (4.10); in a live session the core stores
   the camera and the selection the module reports.
 
