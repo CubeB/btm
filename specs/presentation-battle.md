@@ -2165,7 +2165,7 @@ done like any other (except after a leave that the module asked for with `LeaveM
 creations of 4.D.6.3. After that frame 3.1c removes every unit of the match, and the removal raises sim events. They are among
 the `events` of the first frame drawn after they are raised, each with the tick that ended the match
 (`docs/presentation-interface.md`, section 2, "The match's end"). That frame has no view and `steps` 0 (after a leave, the frames of the menus' state hold the held view of the last tick and the module ignores it: the frontend spec's 4.F.1, "The leave state and the scope"). In a match of game type
-1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events (after a leave it asks for the removal's sounds itself and takes none from them: the frontend spec's 4.F.1, "The sounds, by frame"):
+1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events (after a leave it asks for the removal's sounds itself and takes none from them: the frontend spec's 4.F.1, "The sounds, by frame"; the sounds of a leave in another match are Unrecorded there):
 it makes no announcement, no emptying of the speech queue and no other effect of its own from the ended frame's view. Which
 events come depends on the game type and the commander-death setting (the same section), and the module has no rule of its own
 for that.
