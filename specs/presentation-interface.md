@@ -3932,7 +3932,7 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is that of every scenario on the same map (The Pass) at 640 by 480 (the load screen holds the map's picture). Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is the one most scenarios on The Pass have (`6a45bc40a9a3cf98`, the four of this section included); it varies with the match's settings, as at 640 by 480, and not with the size. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240` (the hourglass is not moved to the centre of the larger screen). At 1600 by
