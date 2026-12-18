@@ -170,7 +170,7 @@ This chapter's module state is:
 - the clock of the animating feature types (4.B.10), or no state at all: the frame is a function of the number of ticks run since the match loaded, which a module may count (the sum of `steps` of its frames from the one that loads the match) and compute at each frame;
 - the options `B-Opt-1` (feature shadows, default on) and `B-Opt-2` (dithered fog, default off), which the console area owns and this chapter reads at each frame; the in-game options menu (#1288) sets `B-Opt-1` too (4.C.9), and its visuals page's Undo Changes and its Cancel put `B-Opt-2` back (4.B.6).
 
-The fog's masks of 4.B.6 are state too: the module keeps the 18 by 15 pairs of masks from frame to frame of a match, with what 4.B.6 ("When the masks are taken") needs to decide when to take them anew: the cells' `ViewSight` and the `sightOptions` of the last frame that drew the fog, its `viewer`, the viewer's unit numbers in it, the death's watching points that live, and whether a camera operation or a tick's camera step since then calls for it. The fog's items and the features' items are not state: they are made in every frame.
+The fog's masks of 4.B.6 are state too: the module keeps the `NX` by `NY` pairs of masks (4.B.6) from frame to frame of a match, with what 4.B.6 ("When the masks are taken") needs to decide when to take them anew: the cells' `ViewSight` and the `sightOptions` of the last frame that drew the fog, its `viewer`, the viewer's unit numbers in it, the death's watching points that live, and whether a camera operation or a tick's camera step since then calls for it. The fog's items and the features' items are not state: they are made in every frame.
 
 ### 3.C State of chapter 4.C
 
@@ -363,6 +363,8 @@ the section named.
 | 25 | `Clip(0, 0, 640, 480)`; the menu layers (dialogs) | their own | #1288 | #1288 |
 | 26 | the profile bars and the options scroll bar | | 4.A.8 | A |
 
+The clips of this table are those of a 640 by 480 screen. At another size `Clip(128, 32, 640, 448)` is `Clip(128, 32, W, H - 32)` and `Clip(0, 0, 640, 480)` is `Clip(0, 0, W, H)` (4.A.10).
+
 Stages 4 and 19 (and the sound and interface calls of #1288 and #1290) are not battle scope, but their items are in the
 frame's list and the layers of the scope's digest are the whole frame's (`docs/presentation-recordings.md`, "The rule"): the
 module keeps stage 4 between stage 3 and stage 5 and stage 19 between stage 18 and stage 20, as the table has it.
@@ -382,7 +384,7 @@ is the panels and dialogs of #1288, and they are **not** items of the `battle` s
 view (`309 162 459 317`, `184 190 584 290` and `324 51 557 447` do): they are made before the frame's `Clip` of stage 0,
 so the clip of `screen` is not `VR` and the scope rule of `docs/presentation-recordings.md` puts them in the `interface`
 scope. Checked on every frame with a view of the 30 lists (11429 frames): the count of `battle` items of a frame (`bc` of
-`scopes.txt`) is exactly the number of its items on `screen` with an area inside `128 32 640 448` that are not `blit`, but
+`scopes.txt`) is exactly the number of its items on `screen` with an area inside `128 32 640 448` (`128 32 W H-32` in the four recordings of another size, 4.A.10) that are not `blit`, but
 in `view-overlays` frames 474 to 485 and `view-speed` frames 18 to 72, where the score panel (stage 19, `interface` scope)
 has 19 to 30 items inside the view that `bc` does not count either. Of the lists `reference-traces-v86` and `reference-traces-v87` add, `ui-message-keys`, `ui-view-place` and `ui-build-place` agree in every frame; `ui-score-panel` frames 129 to 200 and `ui-held-timers` frames 9 to 265, where the score panel is up, hold more such items than `bc` counts, the panel's. The module makes these items in the order above (they
 are the first of the frame's list) when its interface part (#1288) asks for them. None is a `battle` item, but a frame's
@@ -1080,6 +1082,8 @@ every battle frame, first the slide steps, once:
      `ViewPlayer` row, `m` `PlayerView.maxUnits`;
    - at `x = 508`: `Game Speed <s>`, `<s>` made from the view's two speeds (below).
 
+   These x positions and the bar's own are those of a 640 by 480 screen. Unrecorded: the panel at another size (its bottom limit is `H - 33 + v`, 4.A.10, and no stored run shows the panel there); where its texts and bar stand there is the module's choice.
+
    `Game Time`, `Total Units`, `Game Speed` and `Normal` are the translation table's texts, in English here.
 
 **The panel's speed.** The view holds two speeds, 1 to 20 with 10 the normal speed (`docs/view.md`): `gameSpeed`, the speed set,
@@ -1205,7 +1209,7 @@ Four scenarios of `reference-traces-v114` show a match at 1024 by 768 or 1600 by
 - **The pointer and the hover.** At W by H the pointer is in the view when `128 <= mx <= W - 1` and `32 <= my <= H - 33` (640 by 480: 639 and 447), and the ground point of a pointer outside it is that of the pointer clamped to those bounds (4.E.8, first step). Recorded by `screen-hover-1600`: the mouse rests at (688, 424) and (828, 356), to the right of 639 and inside the 1600 view, and the status bar shows the unit under it (frames 24 and 44; the interface spec's 4.11). Unrecorded: the bound `H - 33`, the bound `W - 1`, and the clamp of a pointer outside the view: no recorded pointer is beyond them, and they are the module's choice.
 - **Which units are drawn** (4.A.3, the list of 4.A.2.1): `left <= W - 1` and `top <= H - 33` replace 639 and 447, `right >= 128` and `bottom >= 32` stay, and the unit's `bottom` limit of the slide in 4.A.8 is `H - 33 + v`. Recorded: the enemy model of `screen-hover-1600` is in the list at screen x 828 (frames 24, 44 and 74), which the 640 limit would drop. Unrecorded: the exact pixel of the right and bottom limits.
 - **The sounds.** The on-screen test of the sound spec's 4.5 takes `VW` and `VH` for 512 and 416, and the positional sound's `HX` and `HY` for 256 and 208. Recorded: `lasrfir1` at tick 74 of `screen-hover-1600` is asked with volume -585 and no position (on screen) with the scroll at (0, 0), where the armed units the recording shows stand at map x 560 or more (the Arm commander at 560, the `CORAK` at 700, the `ARMPW` at 560), beyond the 512 of the 640 view, which would give -1585 (Unrecorded: the other player's commander start, and which unit fired).
-- **The fog and the model passes** at another size: the fog items of the four lists are the recorded behaviour, and nothing beyond them is judged. Unrecorded: how many tiles and slots the passes ask for (4.B.6 and 4.C give them for 512 by 416) and the bottom and right edge copies of the masks (no stored scroll of these four reaches them: the top and left copies are the ones the starts at (0, 0) and (112, 0) use).
+- **The fog** at another size is recorded: its fills and pictures are in the `battle` scope of the four recordings, and the tiles are the `NX` by `NY` of 4.B.6 (30 by 24 at 1024 by 768, 48 by 37 at 1600 by 1200), the mask loops and the edge copies of 4.B.6 taking those counts. The top copy is reached at both starts (`gy0` is -1 at scroll y 0) and the left copy at (0, 0) only (at (112, 0), `rX` is 16, `gx0` is 3). Unrecorded: the bottom and right edge copies of the masks (no stored scroll of these four reaches them). **The model passes** (4.C): the slots and rows of the passes at another size are Unrecorded (4.C gives them for 512 by 416; the stored lists of the four recordings use at most 41 of the 58 slots).
 - **Unrecorded.** The picture memory of 4.C.6a at 1600 by 1200 by its formula (24,961,024 bytes). The camera, the selection and the keys at 800 by 600 and 1280 by 1024, and at any size 3.1c does not offer, are the module's choice; so is the scroll by the window's edges (4.E.6) at another size.
 
 #### 4.A.P Pointers of chapter 4.A
@@ -1355,7 +1359,7 @@ Kinds in the recordings of `reference-traces-v80`: `die` in 19, `burn` in 9 and 
 
 ### 4.B.6 The fog of war
 
-**What is drawn.** Over the whole view, in one pass of `18 * 15` tiles of 32 by 32 pixels, row by row (`j` from 0 to 14, then `i` from 0 to 17 inside each row), the fog of the view's sight. The number of tiles is the view's size in pixels divided by 32, plus 2 each way (512 / 32 + 2 = 18, 416 / 32 + 2 = 15).
+**What is drawn.** Over the whole view, in one pass of `NX * NY` tiles of 32 by 32 pixels, row by row (`j` from 0 to `NY - 1`, then `i` from 0 to `NX - 1` inside each row), the fog of the view's sight. `NX = VW / 32 + 2` and `NY = VH / 32 + 2`, each division in integers: the view's size in pixels divided by 32, plus 2 each way. At 640 by 480 (`VW` 512, `VH` 416) `NX` is 18 and `NY` is 15; at 1024 by 768 (896 by 704) they are 30 and 24; at 1600 by 1200 (1472 by 1136) they are 48 and 37. Everything below that says 18 or 15 says `NX` or `NY`, and the stored fog items of the four recordings at the other two sizes (frame 4 holds 1460 fog fills at 1600 by 1200 and 412 at 1024 by 768) are made by these counts.
 
 **The tile's place.** With `rX = scrollX % 32` and `rY = scrollY % 32` (the C remainder):
 
@@ -1376,14 +1380,14 @@ A cell is **outside** when its column is negative or at least `gridWidth`, or it
 **The tile's two masks.** Each tile has a black mask `lo` and a gray mask `hi`, each 0 to 15, built from the view's `sight` (`sight[row * gridWidth + column]`, whose `ViewSight` is under `VIEW_SIGHT_STATE_MASK`) and `sightOptions`:
 
 1. both masks are 0;
-2. for every cell (`gx`, `gy`) of the `18 * 15` cells from (`gx0`, `gy0`), the cell not outside: with `s` its `ViewSight`,
-   - when `sightOptions` has bit 0x2 (line of sight on) and `s` is not `VIEW_SIGHT_IN_SIGHT`: the cell's bit is set in `hi` of each of the (up to four) tiles it is a corner of: the tile (`gx - gx0`, `gy - gy0`) gets bit 1, the tile (`gx - gx0 - 1`, `gy - gy0`) bit 2, the tile (`gx - gx0`, `gy - gy0 - 1`) bit 4 and the tile (`gx - gx0 - 1`, `gy - gy0 - 1`) bit 8, each only if that tile is among the 18 by 15;
+2. for every cell (`gx`, `gy`) of the `NX * NY` cells from (`gx0`, `gy0`), the cell not outside: with `s` its `ViewSight`,
+   - when `sightOptions` has bit 0x2 (line of sight on) and `s` is not `VIEW_SIGHT_IN_SIGHT`: the cell's bit is set in `hi` of each of the (up to four) tiles it is a corner of: the tile (`gx - gx0`, `gy - gy0`) gets bit 1, the tile (`gx - gx0 - 1`, `gy - gy0`) bit 2, the tile (`gx - gx0`, `gy - gy0 - 1`) bit 4 and the tile (`gx - gx0 - 1`, `gy - gy0 - 1`) bit 8, each only if that tile is among the `NX` by `NY`;
    - when `s` is `VIEW_SIGHT_HIDDEN`: the same in `lo`;
 3. the four **edge copies**, each applied to `lo` and, when `sightOptions` has bit 0x2, to `hi`, with the tiles' bits as they are after step 2 and, within one copy, in the order given:
    - when `gy0 < 0`: for each tile of row 0, bit 4 set sets bit 1, then bit 8 set sets bit 2;
-   - when `gy0 + 15 > mapHeight / 2`: for each tile of row 13 (the second last row), bit 1 set sets bit 4, then bit 2 set sets bit 8;
+   - when `gy0 + NY > mapHeight / 2`: for each tile of row `NY - 2` (the second last row, 13 at 640 by 480), bit 1 set sets bit 4, then bit 2 set sets bit 8;
    - when `gx0 < 0`: for each tile of column 0, bit 8 set sets bit 4, then bit 2 set sets bit 1;
-   - when `gx0 + 18 > mapWidth / 2`: for each tile of column 16 (the second last column), bit 4 set sets bit 8, then bit 1 set sets bit 2;
+   - when `gx0 + NX > mapWidth / 2`: for each tile of column `NX - 2` (the second last column, 16 at 640 by 480), bit 4 set sets bit 8, then bit 1 set sets bit 2;
    the four copies in the order top, bottom, left, right.
 
 (The copies make the tiles at the map's edge continue the fog of the cells just inside it. The 14 lists of `reference-traces-v80` reach only the top copy, in `commander-death` at frames 189 to 192 where `scrollY` is 14 to 15, and without it that frame differs; `view-fog-edges` reaches all four, and each decides items there.)
@@ -1768,7 +1772,7 @@ of the loading screen): `trunc(W * H * 2 * 1.3)` bytes, times a factor that grow
 5 with 80 MB or more, as in every reference run, rounded up to a multiple of 4096. At 640 by 480, the size of every
 recording and of this spec, `trunc(640 * 480 * 2 * 1.3)` = 798,720 and **M = 3,993,600**; logged runs of 3.1c set to 800 by
 600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. The formula gives 24,961,024 at 1600 by 1200. The four recordings at 1024 by 768 and 1600 by 1200 (4.A.10) are the only ones larger: **[S]** for the items of a match
-shown larger, and Unrecorded whether any item of those four depends on M. Only where each picture lies matters to the items.
+shown larger. No item of those four depends on M: every kept picture there is made with the model flags `n` and `k` (5 units), and no picture is evicted. Only where each picture lies matters to the items.
 
 **What is kept.** The memory is a row of **stretches** that cover its M bytes, each with a length and holding either one
 picture (a kept picture or a shadow picture) or none, and a **position** `c` at which a stretch starts. At a match start it
@@ -4366,7 +4370,7 @@ The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that
 
 The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.
 
-This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v234`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
+This part makes none of the calls added after 1.11 (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its references to the leave point to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`). The tallies of recordings below (the 128 of `reference-traces-v85` and the others) are those of this part's own kit and do not include `ui-exit-to-menu`, which this part names only for the exception of 4.D.1.
 
 The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 `interfaces/presentation.h` version 1.11 with `interfaces/view.h` version 3.1 (`docs/view.md`), which a manifest asks for as

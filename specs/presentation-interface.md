@@ -2336,7 +2336,7 @@ order mode 14 or with the pointer off the battle view and the minimap.)
    `hidedamage=1`, the bar of `DAMAGEBAR2` for its `health` out of its `maxdamage`. `ui-scroll-groups`, frame 90:
    `Peewee` at 536 452.
 
-**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (`screen-hover-1600` shows every one of them, section 4.11; Unrecorded: the feature's name at a nonzero yOffset.)
+**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Recorded at a nonzero yOffset, section 4.11: the title, the four figures and the order's name in `screen-hover-1600` and `screen-panels-1024`, the target's name in `screen-hover-1600`, and a hovered button's `DESCRIPTION` in `screen-panels-1024` frames 24 and 26 (`Infantry Kbot` at 132 753). Unrecorded: `Weapon` and the feature's name at a nonzero yOffset.)
 
 **A hover feature**, when its type has no `nodisplayinfo=1` or in debug mode: the name is the type's `description`
 (in debug mode, the type's section name). When the type has `indestructible=1` the text is the name; otherwise it
@@ -3922,7 +3922,7 @@ too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
 
 ### 4.11 Screen sizes other than 640 by 480
 
-Four stored scenarios of the kit `interfaces-v234` / `reference-traces-v114` run the match at another size, set by the scenario's
+Four stored scenarios of the kit `interfaces-v235` / `reference-traces-v114` run the match at another size, set by the scenario's
 `screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
 menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
 the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
@@ -3934,7 +3934,7 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`; the digest is that of a match on the same map and side whatever the size, and the other digests of The Pass (11 of its 102 scenarios) come from other pictures among those six, not from a size (Unrecorded which setting changes them). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240`: the pointer starts at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move. At 1600 by
@@ -3958,6 +3958,7 @@ the own plant half built (frame 74): `Vehicle%20Plant` at `207 1172 283 1183`, t
 logo `32xlogos:0` at the same quad, the four figures, `Under%20construction` at `332 1169` and the builder's row, `Construction%20KBot` at `505 1172` with its bar `510 1183 601 1186`.
 With none of it hovered, frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
 panel plus 288: `Kbot%20Lab` at `220 740`, the logo quad `132 743 153 764`, the figures at `350 746`, `400 746`, `350 756`, `400 756` and `Ready` at `368 737`.
+**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items, and two stored frames are such redraws that nothing in the list explains by a changed item. `screen-hover-1600` frame 33 (tick 30, no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24 (the snapshot differs in a part that no item shows; frame 25, which has no change, draws nothing of it); which part is Unrecorded. `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the first order's name changed, which is a snapshot change (4.5, "The change test").
 The score panel at another size (L = W - s, section 4.5) is Unrecorded: no frame of these scenarios holds it.
 
 **The side panel.** It does not grow: the panel layers (the build menu, the orders and the options pages) are at (0, 128) with their own sizes, `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`
@@ -3973,7 +3974,7 @@ and menu at another size are Unrecorded. The exit menu's blank after a leave (se
 
 **The minimap's view rectangle** uses the view's size at W by H: the battle spec's 4.A.10.
 
-**Unrecorded at these sizes.** The hover feature's name at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
+**Unrecorded at these sizes.** `Weapon` and the hover feature's name at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
 
 ## 5. Exactness
 
@@ -4409,7 +4410,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v234` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
