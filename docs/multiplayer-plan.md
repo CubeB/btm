@@ -407,16 +407,19 @@ when the match loads. A drawn lobby is left out of the first version.
 
 ### 5.2 The invite code
 
-`BTM-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`: 32 characters of Crockford base32 (20 bytes), read ignoring case,
-spaces and dashes, with `O` read as 0 and `I` and `L` as 1.
+`BTM-XXXX-XXXX-XXXX-XXXX-XXXX`: 20 characters of Crockford base32 (100 bits; 32 characters, 20 bytes, before
+9.19), read ignoring case, spaces and dashes, with `O` read as 0 and `I` and `L` as 1. A code of the earlier length
+is refused as "from another version of the program".
 
-| Bytes | Content |
+| Bits | Content |
 | --- | --- |
-| 1 | version (4 bits) and flags (4 bits: bit 0 "this is a private address", bit 1 "the host's router maps per destination") |
-| 4 | the host's IPv4 address |
-| 2 | the host's UDP port |
-| 10 | the session secret, random, made when the host starts |
-| 3 | a check: the first 3 bytes of a hash of the 17 bytes before, so that a slip is refused before anything is sent |
+| 2 | the format, 1 |
+| 1 | the host's router forwards its port (9.19): no reply code is needed |
+| 1 | the host's router maps per destination |
+| 32 | the host's IPv4 address |
+| 16 | the host's UDP port |
+| 40 | the session secret, random, made when the host starts; `mac::stretch` makes the keys of it (section 6) |
+| 8 | a check: the CRC-8 (polynomial 0x07) of the 92 bits before, which refuses every slip of one character before anything is sent (and about 255 in 256 of other slips) |
 
 - **What it leaks:** the host's public IPv4 address and port (or its LAN address with `--lan`), in the clear to
   anyone who sees the code. Base32 is an encoding, not encryption. The program says so when it prints the code.
@@ -500,13 +503,27 @@ the guests. A relay through a third party is listed as future work.
 
 Threats considered: a stranger who can send UDP to a peer, an observer on the path, and a hostile invited peer.
 
-- **Authentication of the invite.** The 80-bit secret in the code keys a MAC. A link key is derived from the
-  secret, both nonces of `Hello` and `Welcome`, and the direction. Every datagram ends with an 8-byte tag, a
-  keyed BLAKE3 over the whole datagram. `Hello` is tagged with a key from the secret alone. A datagram with a
-  wrong tag is dropped silently and counted.
+- **Authentication of the invite.** The code holds a 40-bit secret (80 bits before 9.19). It is never a key: once a
+  session (the host at its start, a guest at its join) `mac::stretch` makes the session's key material of it, 400,000
+  rounds of keyed BLAKE3 over the secret, its round number and the code's format (about 30 ms in a release build),
+  domain-separated and the same on every machine. A link key is derived from that, both nonces of `Hello` and
+  `Welcome`, and the direction. Every datagram ends with an 8-byte tag, a keyed BLAKE3 over the whole datagram.
+  `Hello` is tagged with a key from the stretched secret alone. A datagram with a wrong tag is dropped silently
+  and counted; a source (address and port) that sends 20 hellos with a wrong tag within 10 s is not heard for 60 s.
 - **Spoofing and injection.** Without the secret a packet cannot be forged, whatever source address it claims.
-  An observer on the path who captures one packet can attack the tag offline; 80 bits of secret make that
-  impractical. A forgery of one tag has a chance of 2^-64 per packet.
+  A forgery of one tag has a chance of 2^-64 per packet.
+- **What the shorter secret costs (9.19).** Someone who captures one packet of a session (on the path, or on the
+  same network) can try secrets offline until one gives that packet's tag. There are 2^40 secrets; each try costs
+  one `stretch`, about 30 ms of one core, so all of them cost about 1,000 core-years, half of that on average.
+  With many machines or special hardware this is no longer out of reach for a determined attacker, where 80 bits
+  were. What an attacker who finds the secret can then do: forge packets of that session (join it in a free seat,
+  or as a guest's link send what that guest could send), for as long as the session lasts; a session's secret is
+  random and dies with the host's lobby and match, so the work buys one session, never the next. What they cannot
+  do: read anything the code did not already show (nothing is encrypted in any case, see below), learn anything of
+  another session, or make a peer apply an invalid command (every command is checked by every peer). A stranger
+  guessing online gets no answer to a wrong hello, at most 20 tries per source address and port in 10 s before a minute of silence (a new port is a new socket),
+  and each try costs them a `stretch`: about 2^39 tries on average is far out of reach. Someone who has the code
+  needs no attack: the code is the key, as before.
 - **The reply code holds the secret too.** It is the invite's secret with the guest's address, so it must travel
   only by the channel that carried the invite. The program says so on the line where it prints the reply code.
 - **Replay.** The packet number is under the tag and must be above the last accepted for the link, within a
@@ -1480,6 +1497,70 @@ network was marked Public), so the guest's packets were dropped. The host was li
 right address. With an inbound rule for the program (UDP, the local subnet) the user reported that it works.
 What it shows: the room should say what to do when nobody can get through, in the room itself; the reply code
 was the way round it with no administrator, and was not tried.
+
+### 9.19 Games on the local network, the router's port, the size, the name box, the team box (2026-12-18)
+
+- **Finding games on the local network** (`net/src/discover.rs`, `netplay/src/discover.rs`). Query and answer, not announcements:
+  Select Connection sends a query every second while it is open, to 255.255.255.255 and to the /24 broadcast address of this
+  machine's private address, on **UDP port 40917**. A host that chose "on the local network" listens on that port (bound with
+  `SO_REUSEADDR`, so several hosts on one machine all hear a broadcast; Windows and Linux, elsewhere a plain bind) and answers the
+  asker directly from that port. A host over the internet does not listen. When the port cannot be bound the game still hosts and
+  its room says the others cannot see it. The query is exactly 160 bytes (`BTMD`, version 1, kind 1, an 8-byte number, zeros), as
+  long as the longest answer, so an answer is never bigger than what asked for it; the answer (`BTMD`, version 1, kind 2, the
+  number back, seats taken and in all, the host's name, the map, the invite code; at most 160 bytes) is read with every field
+  bounded and must be exactly one well-formed record with a code whose check holds. A host answers at most 10 a second (bursts of
+  20) and one asker at most every 250 ms. A match that began is answered as full; a host that leaves sends those who asked in the
+  last 4 seconds a full answer, which takes it off their lists at once; a host not heard for 3.5 s goes. The guest joins at the
+  address the answer came from, with the port and secret of the code. Test knob `BTM_NET_TEST_DISCOVER=127.0.0.1:P[,...]`
+  (loopback only, never the real port): a host listens on the first address, a guest asks every one. A run with any of the
+  tests' knobs (`BTM_CLIPBOARD_FILE`, `BTM_NET_STUN`, `BTM_NET_TEST_...`) and no discovery knob neither asks nor answers, and
+  asks no router.
+- **Select Connection** lists found games under its three lines (`Join Alice's game  (Painted Desert, 1/4)`), in the order they were
+  found; a row stays put while its game is there and the selection stays on its game. Three fit (the box has six rows). The record of
+  `State` is version 3 (a count and the games at its end); `Act` 18 (the screen is open or closed), 19 (join a game of the list), 20
+  (check a code without sending anything).
+- **The router's port** (`net/src/portmap.rs`, `netplay/src/portmap.rs`). A host over the internet asks its own router to forward its
+  UDP port, beside the STUN probe and within about 2 s: NAT-PMP (RFC 6886) to the default gateway on UDP 5351 (found by `GetBestRoute`
+  on Windows, `/proc/net/route` on Linux; not on other systems), and UPnP IGD (an SSDP search to 239.255.255.250:1900, the
+  description of the device that answered, which must be at a private address and the address it answered from, then
+  `GetExternalIPAddress` and `AddPortMapping` of the same port; a router that takes only permanent leases is asked again with lease
+  0). PCP (RFC 6887) is not written. The outside address the router gives must be the one STUN saw (else another router is in the
+  way and the mapping is not used). With a mapping the code holds the forwarded address and a new flag (invite byte 0, bit 2);
+  a guest of such a code, or of a host on the local network, is never given a reply code: it tries for the usual 20 s and then says
+  the host does not answer, with the firewall hint. The mapping is renewed at half its lease and deleted when the session ends.
+  The room says "Your router opened the port: the code is all a player needs." or "Your router did not open the port. A player who
+  cannot join gets a reply code: paste it below." No crate: written from the RFC and the UPnP IGD specification. Test knobs
+  `BTM_NET_TEST_GATEWAY` and `BTM_NET_TEST_UPNP` (loopback only); a host whose STUN servers are all on loopback asks no router unless
+  one is set; `--no-portmap` asks none.
+- **The size of a match between people.** The module draws a match it was loaded into at the load's size and tells the host of a
+  size only when it changes; the machine a network match runs on starts at 640 by 480, so the match was drawn at 640 by 480 with the
+  camera placed for the size asked (black, the terrain in a corner). `net_match_on` now makes the host's screen the match's size
+  after the load, and the menus' machine puts its own size back after the match. Both the command line and the menus go through it.
+  The sync hash does not see the size: players at 1280x960 and 800x600 have equal records.
+- **The name box comes after the code box** when joining with a code the first time (a code was once pasted into the name box and
+  became a player's name). The name box refuses a text that is or begins as a code (`BTM-`), says why and empties itself; a name is
+  at most 12 characters there, so that it fits the seat's button with " (you)".
+- **The room's lines** are six, the number the message area shows: the code's two, then on the local network that the game is in
+  the others' lists and the firewall hint, over the internet the warning to keep the code private and what the router did. A click
+  on the lines copies the code again and writes it again at their foot.
+- **The team box** is a hot spot showing a picture this file makes when the room opens: the name's button picture (78 pixels) cut to
+  36 (its two ends kept), with the number in the buttons' font, grayed for a seat the player may not change. The pictures are drawn
+  on a target and taken from it in the next frame (`PictureFromTarget` in the frame of the draws took nothing), under names of the
+  form `@NAME:WxH:HASH`.
+
+Checked on loopback: `screens_check.py` gained `found`, `unfound`, `gone`, `full`, `two`, `size`, `portmap`, `upnp`,
+`portmap-refused`, `portmap-gone`; `playtest_check.py` gained the two sizes; unit tests in `net/` for both encodings and for
+malformed input. **Not checked:** a real broadcast (the tests may send none), real firewalls (Windows' "unicast response to a
+broadcast" rule is what lets the answer in), every real router (NAT-PMP and UPnP were tried only against fakes on loopback), PCP-only
+routers, routers that refuse the same outside port (UPnP error 718), `SO_REUSEADDR` sharing between two real hosts on one machine, the
+gateway lookup on Linux, macOS (no gateway lookup: UPnP only).
+
+- **Shorter codes.** `BTM-` and 20 characters (above, 5.2): the secret is 40 bits and is stretched into the keys
+  (section 6 says what that costs); the check is a CRC-8 that refuses every one-character slip; the join protocol is 4.
+  The room's code line is 28 characters. `--secret` is 10 hex digits.
+
+**Still a second step:** a host behind two routers (the outer one is not asked), behind a router with neither NAT-PMP nor UPnP (or
+with them turned off), or behind a router that maps per destination: the guest's reply code remains the fallback there.
 
 ## 10. Milestones
 

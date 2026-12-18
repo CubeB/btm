@@ -11,15 +11,25 @@ Start `btm-playtest` as for a single-player game and choose **MULTI** in the mai
 
 - **Host a game on the local network**: everyone is on the same network.
 - **Host a game over the internet**: a box first names the public servers that are asked for your address from
-  outside, and says that they see your public IP address and nothing else; OK asks them, Cancel asks nobody.
+  outside, and says that they see your public IP address and nothing else; OK asks them, Cancel asks nobody. Your
+  own router is also asked to forward the game's port (NAT-PMP or UPnP, nothing outside your network); when it does,
+  the invite code is all a player needs.
 - **Join a game with an invite code**: paste the code with Ctrl+V (or type it) and press Enter.
+- Under these, **the games hosted on your local network**, for example `Join Alice's game  (Painted Desert, 1/4)`:
+  the host's name, the map, the seats taken and in all. Select one to join it; no code is needed. The list follows
+  the network while the screen is open (about every second); a game that is full, has begun or was closed leaves it.
+  It shows three games at most.
 
-The first time, a box asks for your name; **Your Name** on the same screen changes it. It is kept in
-`btm-net/player-name.txt`.
+The first time, a box asks for your name (when you join with a code, after the code box, so that the code is not
+pasted into the name box; the name box refuses a code). **Your Name** on the same screen changes it. A name is at
+most 12 characters. It is kept in `btm-net/player-name.txt`.
 
 The host's battle room shows the invite code in its message lines and copies it to the clipboard (a click on the
-message lines copies it again). Give it only to the people you invite: it holds your address. The room has four
-seats:
+message lines copies it again and shows it again at the foot of the lines). A host **on the local network** is seen
+by everyone on that network in their list, who can join without the code. A host **over the internet** is in nobody's
+list: give its code only to the people you invite, it holds your address. If a player cannot get in, the room says
+what to do: on the local network, let btm-playtest through the host's firewall (below); over the internet it says
+whether your router opened the port. The room has four seats:
 
 - **Each player chooses their own side, colour and team.** A click on your side button changes ARM to CORE and back;
   a click on your colour square gives the next colour nobody else has; a click on your team button (under "Team")
@@ -31,9 +41,11 @@ seats:
 
 The host also chooses the map (Select Map) and the four options. **Start Game** works once two seats are taken, by
 people or computer players (the host and one computer player is a match). With everybody on one team the match
-would be over at once, so Start is refused and the messages say why. If a guest cannot get through, its screen
-shows a reply code, copied to its clipboard: the guest sends it to the host, who pastes it into the room's message
-box and presses Enter.
+would be over at once, so Start is refused and the messages say why. Only when the host is over the internet and
+its router did not open the port, a guest that cannot get through is shown a reply code, copied to its clipboard:
+the guest sends it to the host, who pastes it into the room's message box and presses Enter. On the local network,
+or when the router opened the port, there is no reply code: a guest that gets no answer is told the host does not
+answer, and the host's firewall is what to look at.
 
 When the host leaves its room (Previous Menu, or closing the program), every guest's room closes at once with "The
 host closed the game." When a guest leaves, its seat is free at once and the host's messages say so. A player who
@@ -71,7 +83,8 @@ The host must say how the others reach it, with one of:
 | `--stun HOST:PORT` | ask this server in their place (may be given more than once) |
 | `--no-stun` | ask no server; needs `--lan` or `--advertise` |
 
-The host prints an invite code, `BTM-` and 32 characters. **The code is not a password that hides anything:** it
+The host prints an invite code, `BTM-` and 20 characters (`BTM-XXXX-XXXX-XXXX-XXXX-XXXX`; a code of the older, longer
+form is refused as from another version). **The code is not a password that hides anything:** it
 holds your address and the secret of this one session, and anyone who sees it can read both. Give it only to the
 people you invite. It stops working when the match starts or you quit.
 
@@ -99,11 +112,12 @@ history.) The host gives you your slot and the match; your window shows your com
 
 If the program says **"no answer from the host's address"**: the host's firewall or router did not let you in.
 
-- On one network: the host must allow the program when Windows asks. Windows does not always ask (it did not on
+- On one network: the host must allow the program when Windows asks (on private networks; the same rule lets the
+  others' lists find the game: it answers on UDP port 40917). Windows does not always ask (it did not on
   the first try between two machines, where the network was marked Public). Then, in a PowerShell run as
   administrator on the host, with the path of your copy:
   `New-NetFirewallRule -DisplayName "btm-playtest" -Direction Inbound -Action Allow -Protocol UDP -RemoteAddress LocalSubnet -Program "C:\path\to\btm-playtest.exe"`.
-  Or, with no administrator: the guest's reply code, as below.
+  There is no reply code on one network: the firewall rule is the way.
 - Over the internet: after 5 seconds with no answer the program shows a **reply code**. Send it to the host the
   same way the invite came; the host pastes it into its terminal and presses Enter. The reply code holds your
   address and the session's secret, like the invite.
@@ -115,6 +129,7 @@ begun.
 
 ## In the match
 
+- Each player sees the match at the size of its own `--size` (the players' sizes may differ).
 - Your orders reach every machine a few ticks after you give them (the input delay).
 - The pause key pauses the match for everyone, and any player can let it go on. The other players' terminals say
   the match is paused.
