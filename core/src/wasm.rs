@@ -102,6 +102,8 @@ mod imp {
         cfg.async_stack_size(WASM_STACK);
         // the float results are already made canonical by the rewrite of `crate::nan`, in the module's own code
         cfg.cranelift_nan_canonicalization(false);
+        #[cfg(feature = "guest-profile")]
+        super::guestprof::configure(&mut cfg);
         Engine::new(&cfg).expect("the wasmtime configuration is one the host supports")
     }
 
@@ -197,5 +199,7 @@ mod imp {
 
 #[cfg(feature = "jit")]
 mod cache;
+#[cfg(feature = "guest-profile")]
+pub mod guestprof;
 
 pub use imp::*;

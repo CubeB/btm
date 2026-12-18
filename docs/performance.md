@@ -33,3 +33,25 @@ call does. On the desktop the work was measured on, per tick, without the state 
 | with the presentation module | 2.17 ms | 0.87 ms |
 
 Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt`.
+
+`bench/battle.txt` is a large fight instead: 40 ARMSTUMP against 40 CORRAID spawned on Painted Desert and ordered into
+each other, 1800 ticks. It is the case a player notices (btm#222), and where the modules' own maths costs most.
+
+## Where the modules' time goes
+
+`CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which
+function inside it. The feature `guest-profile` (it implies `jit`) samples the modules' wasm stacks instead:
+
+    cargo build --release --manifest-path core/Cargo.toml --features guest-profile
+    BTM_GUEST_PROFILE=prof.txt CORE_NOPRES=1 core play --game DIR bench/battle.txt --out OUT
+
+Every `BTM_GUEST_PROFILE_US` microseconds (default 50) of the modules' own code, the stack is taken; `prof.txt` lists each
+function with the samples where it was the innermost frame (self) and those where it was anywhere on the stack
+(inclusive), by self. A tick that comes while the host runs (an engine call, or the host between module calls) is
+dropped, so the samples are module time only. The clock is a thread that spins, so the run takes a core of its own while
+it lasts. The game computes the same: the trace of a profiled run is that of an unprofiled one. The engine it makes
+differs from the `jit` one (it checks the clock), and the compiled-code cache keeps the two apart.
+
+A module whose build strips its function names (`units` and `weapons` today) shows as `?:#<index>`; the index is that
+of the function in the module's own `target/wasm32-unknown-unknown/release/<module>.wasm`, whose name section is
+whole (`wasm-tools print` lists the functions with their indices).
