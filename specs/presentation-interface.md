@@ -68,7 +68,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
 - `exports`, in this order: `Load` (`[linear] -> int`), `Frame` (`[linear] -> int`), `Shutdown` (`[] -> void`).
 - `imports`: `env.memory`, `env.__indirect_function_table`, and the five groups of section 17, each call as a
   function, and nothing else (the host refuses any other import before the module's code runs,
-  `docs/presentation-interface.md`, section 4). That is 73 calls (41, 8, 10, 1 and 13), as the manifest's entry lists
+  `docs/presentation-interface.md`, section 4). That is 75 calls (41, 8, 12, 1 and 13), as the manifest's entry lists
   them (and as `docs/presentation-gate.md`, "Running a module", counts them):
   - `display`: all 41 calls of `DisplayCalls`, by the names and kinds of the entry. This part makes `FrameBegin`,
     `FrameEnd`, `Palette`, `TargetCreate`, `TargetFree`, `Target`, `Clip`, `Picture`, `PictureFromTarget`, `Cursor`,

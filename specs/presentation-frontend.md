@@ -63,9 +63,9 @@ The kit's entry (`wasm/modules.json`, the entry named `presentation`; `docs/modu
   allocates in it. The host puts the load record and each frame's input with its arrays at the base of the scratch area,
   `[720896, 327680]` (`docs/presentation-gate.md`, "Running a module"); a frame whose input does not fit ends the run, and the largest
   of the stored recordings takes 194016 bytes.
-- **Imports of the entry**: the manifest's counts govern: 73 calls in all (`display` 41, `sound` 8, `interface` 10, `commands` 1, `files` 13). The lists below are the manifest's, and `docs/module-abi.md`, section 17, gives the same counts.
+- **Imports of the entry**: the manifest's counts govern: 75 calls in all (`display` 41, `sound` 8, `interface` 12, `commands` 1, `files` 13). The lists below are the manifest's, and `docs/module-abi.md`, section 17, gives the same counts.
 - **Exports, in order**: `Load` (`[linear] -> int`), `Frame` (`[linear] -> int`), `Shutdown` (`[] -> void`). `linear` is a pointer to a record of the module's memory.
-- **Imports**: `env.memory`, `env.__indirect_function_table` and five groups of calls and nothing else, 73 calls in all (41, 8, 10, 1 and 13); the host
+- **Imports**: `env.memory`, `env.__indirect_function_table` and five groups of calls and nothing else, 75 calls in all (41, 8, 12, 1 and 13); the host
   refuses a module that imports anything else before any code of it runs (`docs/presentation-interface.md`, section 4), and gives it a function table of its
   own, so that a `call_indirect` on an entry that is not its own traps. The third column says what this part, the frontend, uses each call for; "other parts' only" are made by the battle, interface or sound parts of the same module (the widget kit's `Target` and `Clip` are the kit's, used by every part). This part makes no `commands` call.
 
@@ -118,12 +118,14 @@ The kit's entry (`wasm/modules.json`, the entry named `presentation`; `docs/modu
 | `StopStream` | `[] -> void` | the briefing (4.B) |
 | `Wav`, `WavLoop`, `WavFile` | `[linear] -> void` | other parts' only |
 
-`interface`, 10 imports:
+`interface`, 12 imports:
 
 | Import | Kinds | This part uses it for |
 | --- | --- | --- |
 | `View` | `[int, int] -> void` | the view stream's draw count: the frontend makes no `View` call in a frame of tick 0; the sparks' draws count into the call of tick 1 (4.A.4) and the two draws of a match the menus start (4.A.6.4) into the call of tick 2 |
 | `StartMatch` | `[linear] -> int` | the skirmish Start (4.C.7) and a campaign mission's start (4.B.9); what it answers is under "What `StartMatch` answers" below |
+| `GraphicsRuntimeTooOld` | `[] -> int` | the first opening of the main menu in a run (4.A.3.1, and 4.F.1 "The recorded frames of a leave"): 1 opens the DirectX warning box, once per run |
+| `LeaveMatch` | `[] -> void` | other parts' only (the interface part's exit question, whose effect 4.F.1 "Leaving a match early" describes) |
 | `Scroll` | `[int, int, int] -> void` | other parts' only |
 | `Speed` | `[int] -> void` | the game speed slider of the options panel's speed page, for a controller who is not in watch mode (4.D.4; recorded in a match by `ui-options-speed-undo`, Unrecorded in the menus): the same request as the interface spec's options menu makes (`docs/presentation-interface.md`, section 4; the host writes the UI log's `speed` record from it) |
 | `RestoreSpeed` | `[int] -> void` | the options panel's Cancel, and the speed page's Undo and Restore for a controller who is in watch mode (4.D.4, 4.D.6; `ui-watch-speed` shows only that the two buttons ask no `Speed`: the calls are Unrecorded, and so is Cancel in watch mode): the same restores as the interface spec's options menu makes (interface spec 4.8.3, "Cancel and the speed"; the host writes no record for it) |
