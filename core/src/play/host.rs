@@ -17,6 +17,18 @@ pub const VIEW_SIZE: u32 = 17432576;
 pub const PRES_BASE: u32 = 354025472;
 pub const PRES_SIZE: u32 = 67108864;
 pub const MEMORY_PAGES: u32 = 6426;
+/// The load data's second region, the btm host's own (the manifest has none): it starts at the end of the manifest's memory, and
+/// `LoadAlloc` takes from it once the first region is full. The stock data fills about a third of the first region; a game directory
+/// with many added units, features or weapons can fill the whole of it (btm#181). The stored scenarios never reach this region.
+pub const LOAD_MORE_BASE: u32 = MEMORY_PAGES * 65536;
+pub const LOAD_MORE_SIZE: u32 = 256 << 20;
+/// The pages of the memory the host makes: the manifest's and the load data's second region.
+pub const HOST_PAGES: u32 = MEMORY_PAGES + LOAD_MORE_SIZE / 65536;
+
+/// True when `a` is an address of the load data (either region).
+pub fn in_load_region(a: u32) -> bool {
+    (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a) || (LOAD_MORE_BASE as u64..LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64).contains(&(a as u64))
+}
 pub const GAME_OFF: u32 = 0x1000;
 pub const ARENA_SIZE: u32 = 2 << 20;
 pub const INBOX_CAP: usize = 1024;
@@ -198,15 +210,34 @@ impl Host {
         }
     }
 
+    /// A `LoadAlloc`: from the first region while it has room, then from the second (`LOAD_MORE_BASE`); the rest of the first region is
+    /// left unused once an allocation has gone to the second.
     pub fn load_alloc(&mut self, size: u32) -> Result<u32, String> {
         let want = (size.wrapping_add(7)) & !7;
-        let a = self.load_top;
-        if (a as u64) + (want as u64) > (LOAD_BASE as u64 + LOAD_SIZE as u64) {
+        let mut a = self.load_top;
+        if a < LOAD_MORE_BASE && (a as u64) + (want as u64) > (LOAD_BASE as u64 + LOAD_SIZE as u64) {
+            a = LOAD_MORE_BASE;
+        }
+        if a >= LOAD_MORE_BASE && (a as u64) + (want as u64) > (LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64) {
             return Err("load_data: the region is full".to_string());
         }
         self.load_top = a + want;
         self.mem.fill(a, want as usize, 0);
         Ok(a)
+    }
+
+    /// The used parts of the load data, as (address, length): the first region from its base, and the second when the top is in it.
+    pub fn load_used(&self) -> Vec<(u32, u32)> {
+        if self.load_top >= LOAD_MORE_BASE {
+            vec![(LOAD_BASE, LOAD_SIZE), (LOAD_MORE_BASE, self.load_top - LOAD_MORE_BASE)]
+        } else {
+            vec![(LOAD_BASE, self.load_top - LOAD_BASE)]
+        }
+    }
+
+    /// The bytes of the load data in use, for a message.
+    pub fn load_in_use(&self) -> u64 {
+        self.load_used().iter().map(|r| r.1 as u64).sum()
     }
 
     /// A scratch copy of `bytes` (valid until the scratch top is restored); None when the area is full.
@@ -310,4 +341,28 @@ impl RouteCtx for RuleCtx<'_> {
 pub fn build_event(host: &Host, route: &super::routes::Route, effect: &[u8]) -> Built {
     let mut ctx = RuleCtx { host };
     super::routes::build(route, effect, &mut ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_alloc_goes_on_in_the_second_region() {
+        // a small memory: the fills of addresses past it are left out, the addresses are what is tested
+        let mut mem = vec![0u8; 4096];
+        let mut h = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
+        h.load_top = LOAD_BASE + LOAD_SIZE - 16;
+        assert_eq!(h.load_alloc(10), Ok(LOAD_BASE + LOAD_SIZE - 16));
+        assert_eq!(h.load_used(), vec![(LOAD_BASE, LOAD_SIZE)]);
+        // 8 bytes are left in the first region: 9 do not fit, so they come from the second, and so does what follows
+        assert_eq!(h.load_alloc(9), Ok(LOAD_MORE_BASE));
+        assert_eq!(h.load_alloc(1), Ok(LOAD_MORE_BASE + 16));
+        assert_eq!(h.load_used(), vec![(LOAD_BASE, LOAD_SIZE), (LOAD_MORE_BASE, 24)]);
+        assert!(in_load_region(LOAD_MORE_BASE + 16) && !in_load_region(VIEW_BASE));
+        assert_eq!(h.load_alloc(LOAD_MORE_SIZE), Err("load_data: the region is full".to_string()));
+        assert_eq!(h.load_top, LOAD_MORE_BASE + 24);
+        assert_eq!(h.load_alloc(LOAD_MORE_SIZE - 24), Ok(LOAD_MORE_BASE + 24));
+        assert!((HOST_PAGES as u64) * 65536 >= LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64);
+    }
 }

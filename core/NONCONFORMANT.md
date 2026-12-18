@@ -8,3 +8,6 @@
 - **The unit that a computer player's queued build names**: found by the unit name, from the recording `mission-passes-z` (the same line as btm#176).
 - **Hidden state not found**: the iwin family at tick 30, sub-pixel movement in the AI cluster (the first state difference between tick 4260 and 36210 in the large skirmishes), ballistic flame emitters whose `Projectile.speed` the core leaves 0, and the 8-player scenario that times out. Where the core fills such a field it fills it by its best reading, not a rule the spec states.
 - **Diagnostics left in the source**: the feature `probe` (a build that replaces `ui.txt` and `sound.txt` with the core's own state; never the default build and never handed to a gate as the result) and the session 3 probes (`CORE_DIAG`). They only read the core's own state.
+- **A second load region** (`LOAD_MORE_BASE`, `core/src/play/host.rs`, btm#181): the manifest gives the load data 64 MiB; the host adds
+  256 MiB above the manifest's memory and `LoadAlloc` continues there when the first region is full, so the memory has 4096 pages more
+  than `memory_pages`. 3.1c has no fixed load region; the stored scenarios use the retail data and never reach the second region.

@@ -251,7 +251,7 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
         let mut stack = vec![model];
         let mut cnt = [0u32; 6];
         while let Some(node) = stack.pop() {
-            if node < LOAD_BASE || node >= LOAD_BASE + LOAD_SIZE || !done.insert(node) {
+            if !in_load_region(node) || !done.insert(node) {
                 continue;
             }
             stack.push(m.r32(node + 44));
@@ -264,7 +264,7 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
                 let f = faces + 32 * k;
                 let flags = m.r32(f + 28) & !7;
                 let np = m.r32(f + 16);
-                let name = if np >= LOAD_BASE && np < LOAD_BASE + LOAD_SIZE { m.cstr(np, 64).unwrap_or_default() } else { Vec::new() };
+                let name = if in_load_region(np) { m.cstr(np, 64).unwrap_or_default() } else { Vec::new() };
                 match if name.is_empty() { None } else { find(&name) } {
                     Some((entry, from_logos)) => {
                         let frames = m.r16(entry) as u32;

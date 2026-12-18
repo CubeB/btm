@@ -380,7 +380,7 @@ fn gb() -> u32 {
 /// The class word table, at the load data base (ABI 7.1); `WeaponAimCobCb` is entry 48 of `layout.json`.
 const CLASS_WORDS: u32 = 0x1010_0000;
 const CLASS_AIM_CB: u32 = 48;
-const MEM_LIMIT: u32 = 336_592_896;
+const MEM_LIMIT: u32 = 421_134_336 + 268_435_456;
 #[inline(always)]
 fn r32(a: u32) -> i32 {
     if a > MEM_LIMIT - 4 {

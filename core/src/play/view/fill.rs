@@ -5,7 +5,7 @@
 use super::layout::{self as lay, PlayerView as PV};
 use super::rd::{Rd, Wr};
 use super::ViewCtl;
-use crate::play::host::{BLOCK_BASE, VIEW_BASE};
+use crate::play::host::{BLOCK_BASE, LOAD_MORE_BASE, VIEW_BASE};
 use crate::play::layout_gen as G;
 use std::collections::HashMap;
 
@@ -192,8 +192,10 @@ impl ViewCtl {
         if all.len() < VIEW_BASE as usize {
             return;
         }
-        let (lo, hi) = all.split_at_mut(VIEW_BASE as usize);
-        let rd = Rd { b: lo };
+        let (lo, above) = all.split_at_mut(VIEW_BASE as usize);
+        // the view and the presentation memory are written; the load data's second region above them is only read
+        let (hi, more) = above.split_at_mut(above.len().min((LOAD_MORE_BASE - VIEW_BASE) as usize));
+        let rd = Rd { b: lo, more };
         let mut w = Wr { b: hi };
         let g = env.game;
         let mut truncated: u16 = 0;
