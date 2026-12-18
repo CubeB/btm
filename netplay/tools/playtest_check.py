@@ -16,6 +16,9 @@ presentation module loaded and a script of mouse input: each player selects its 
     host, `--name Bob` on the guest). That the two names are in the score table of the end's screen was looked at by hand, in the
     screenshot each writes (`end/host/shots/frame-04000.png`, `end/guest/shots/frame-04000.png`); this check holds that the names
     are in the match's text both machines used.
+  * two sizes: the host at `--size 1280x960`, the guest at `800x600`. Each screenshot has its own size and the middle of the battle
+    view is drawn (a match between people once ignored the size: drawn at 640 by 480 with the camera placed for the size asked), and
+    the two records are equal (the size is no part of what the machines must agree on).
 
 The host is given `--auto-start`: it starts the match when the guest has joined, with nobody at its terminal.
 
@@ -110,6 +113,80 @@ def end_case(a, out):
     return res
 
 
+def view_centre_drawn(path, size):
+    """Whether a screenshot is `size` (w, h) and the middle of its battle view (what the side panel, 128 wide, and the two bars, 32
+    high, leave) is drawn: most pixels of a 40 by 40 square there are not black."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None, "no PIL"
+    try:
+        im = Image.open(path).convert("RGB")
+    except OSError:
+        return False, "no screenshot"
+    if im.size != tuple(size):
+        return False, "%dx%d" % im.size
+    w, h = size
+    cx, cy = 128 + (w - 128) // 2, 32 + (h - 64) // 2
+    px = [im.getpixel((x, y)) for x in range(cx - 20, cx + 20) for y in range(cy - 20, cy + 20)]
+    lit = sum(1 for p in px if sum(p) > 30)
+    return lit > len(px) // 2, "%dx%d, %d of %d pixels at the middle drawn" % (w, h, lit, len(px))
+
+
+def size_case(a, out):
+    """The host and the guest at different sizes (--size 1280x960 and 800x600): each draws the match at its own size, with the
+    terrain in the middle of the battle view (the commander starts there), and the two stay in step: their records are equal."""
+    out = os.path.join(out, "size")
+    os.makedirs(out, exist_ok=True)
+    script = os.path.join(out, "script.txt")
+    with open(script, "w", newline="\n") as f:
+        f.write("700 shot\n")
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    sizes = {"host": (1280, 960), "guest": (800, 600)}
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "800", "--tick-ms", "10", "--script", script]
+    dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
+    for d in dirs.values():
+        os.makedirs(d, exist_ok=True)
+    logs = {k: open(os.path.join(dirs[k], "log.txt"), "w") for k in dirs}
+    sz = lambda k: ["--size", "%dx%d" % sizes[k]]
+    host = subprocess.Popen(common + sz("host") + ["--shots", os.path.join(dirs["host"], "shots"), "--net-out", dirs["host"], "--host", "--scenario", os.path.join(SCEN, "ai.txt"),
+                                                    "--advertise", "127.0.0.1", "--port", str(port), "--auto-start"], stdout=logs["host"], stderr=subprocess.STDOUT, cwd=out)
+    code = None
+    for _ in range(200):
+        try:
+            code = open(os.path.join(dirs["host"], "invite.txt")).read().strip()
+            if code:
+                break
+        except OSError:
+            pass
+        time.sleep(0.05)
+    guest = subprocess.Popen(common + sz("guest") + ["--shots", os.path.join(dirs["guest"], "shots"), "--net-out", dirs["guest"], "--join", code or "none"], stdout=logs["guest"], stderr=subprocess.STDOUT, cwd=out)
+    codes = {}
+    for k, p in (("host", host), ("guest", guest)):
+        try:
+            codes[k] = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            codes[k] = "timeout"
+    res = []
+    for k in dirs:
+        ok, detail = view_centre_drawn(os.path.join(dirs[k], "shots", "frame-00700.png"), sizes[k])
+        res.append(("at --size %dx%d the %s draws its match at that size" % (sizes[k] + (k,)), bool(ok) and codes[k] == 0, "%s, exit %s" % (detail, codes[k])))
+    recs = {}
+    for k in dirs:
+        try:
+            recs[k] = [l for l in open(open(os.path.join(dirs[k], "record.txt")).read().strip()) if l[:2] in ("c ", "h ")]
+        except OSError:
+            recs[k] = []
+    n = min(len(recs["host"]), len(recs["guest"]))
+    hashes = sum(1 for l in recs["host"][:n] if l[0] == "h")
+    res.append(("players at two sizes stay in step: equal records", n > 0 and recs["host"][:n] == recs["guest"][:n] and hashes >= 5, "%d lines, %d sync hashes" % (n, hashes)))
+    return res
+
+
 def scenario_of(d):
     """The match's text a peer played, as its record holds it."""
     try:
@@ -201,6 +278,7 @@ def main():
         all_h = sum(1 for l in recs["host"] if l[0] == "h")
         res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
     res += end_case(a, out)
+    res += size_case(a, out)
     bad = 0
     for what, ok, detail in res:
         print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)

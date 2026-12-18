@@ -195,7 +195,7 @@ impl live::Front for Front {
 }
 
 /// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
-/// played), `wait seats N` (N seats of the lobby are taken by people), `wait computers N` (N by computer players), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
+/// played), `wait seats N` (N seats of the lobby are taken by people), `wait computers N` (N by computer players), `wait found N` (Select Connection lists exactly N games of the local network), `wait file PATH` (the file exists), `wait ms N`. It gives up after two minutes; the test then finds what is missing.
 fn wait_for(line: &str) {
     let w: Vec<&str> = line.split_whitespace().collect();
     let (what, arg) = (w.get(1).copied().unwrap_or(""), w.get(2..).map(|v| v.join(" ")).unwrap_or_default());
@@ -212,6 +212,8 @@ fn wait_for(line: &str) {
             "started" => matches!(rec.get(1), Some(3) | Some(4)),
             "seats" => btm_netplay::menu::taken_seats(&rec) >= arg.parse().unwrap_or(99),
             "computers" => btm_netplay::menu::seats_of_kind(&rec, true) >= arg.parse().unwrap_or(99),
+            // the list of Select Connection holds N games of the local network (exactly N)
+            "found" => btm_netplay::menu::found_games(&rec) == arg.parse().unwrap_or(99),
             "file" => std::path::Path::new(&arg).exists(),
             _ => true,
         };
@@ -343,7 +345,7 @@ fn args() -> Result<Args, String> {
             "--name" => n.name = v()?,
             "--slot" => n.slot = num(v()?)?.min(200) as u8,
             "--net-out" => n.out = v()?,
-            "--secret" => n.secret = Some((0..10).map(|i| u8::from_str_radix(v_hex(&k, i)?, 16).map_err(|_| "--secret is 20 hex digits".to_string())).collect::<Result<Vec<u8>, String>>()?),
+            "--secret" => n.secret = Some((0..5).map(|i| u8::from_str_radix(v_hex(&k, i)?, 16).map_err(|_| "--secret is 10 hex digits".to_string())).collect::<Result<Vec<u8>, String>>()?),
             "--tick-ms" => {
                 n.tick_ms = num(v()?)?.max(1);
                 a.tick_ms = n.tick_ms;
@@ -392,7 +394,7 @@ fn v_hex(_k: &str, i: usize) -> Result<&'static str, String> {
         let v: Vec<String> = std::env::args().collect();
         v.iter().position(|x| x == "--secret").and_then(|p| v.get(p + 1).cloned()).unwrap_or_default()
     });
-    s.get(2 * i..2 * i + 2).ok_or("--secret is 20 hex digits".to_string())
+    s.get(2 * i..2 * i + 2).ok_or("--secret is 10 hex digits".to_string())
 }
 
 fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {

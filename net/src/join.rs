@@ -13,8 +13,9 @@ use crate::wire::{Rd, Wr};
 
 /// 2: the guest waits in a lobby after the welcome, and the match's text is fixed at the start, not at the welcome. 3: a guest sets
 /// its own seat (`Seat`), a seat may be a computer player's, the lobby's extra bytes hold each seat's side, colour, team and kind,
-/// and the host's `Bye` reaches a guest in the lobby.
-pub const PROTOCOL: u8 = 3;
+/// and the host's `Bye` reaches a guest in the lobby. 4: the keys are made of the stretched secret of a code of 20 characters
+/// (`mac::stretch`).
+pub const PROTOCOL: u8 = 4;
 pub const MAX_NAME: usize = 20;
 /// The most bytes of a map's name in a `Lobby`.
 pub const MAX_MAP: usize = 64;

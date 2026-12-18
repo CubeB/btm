@@ -6,7 +6,7 @@ use btm_net::invite::Invite;
 use btm_net::join::{Hello, Lobby, Welcome};
 use btm_net::msg::{self, Bundles, Input, State, Verdict};
 use btm_net::session::{Guest, Host};
-use btm_net::{mac, packet, stun};
+use btm_net::{discover, mac, packet, stun};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -24,6 +24,8 @@ fuzz_target!(|data: &[u8]| {
     let _ = msg::decode_time(data);
     let _ = stun::response(&[1; 12], data);
     let _ = stun::txid_of(data);
+    let _ = discover::read_query(data);
+    let _ = discover::read_answer(data);
     if let Ok(text) = std::str::from_utf8(data) {
         let _ = Invite::decode(text);
     }

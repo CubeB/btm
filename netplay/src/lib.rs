@@ -36,7 +36,9 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod discover;
 pub mod menu;
+pub mod portmap;
 
 /// The public servers asked when none is named (section 5.3; the choice is a question for the project's owners, 11.2).
 const DEFAULT_STUN: [&str; 2] = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
@@ -82,6 +84,8 @@ pub struct Args {
     pub panel: Option<Arc<Mutex<menu::Panel>>>,
     pub typed: Option<Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>>,
     pub cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// a host over the internet does not ask its router to forward its port (`portmap.rs`)
+    pub no_portmap: bool,
 }
 
 pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined";
@@ -277,6 +281,7 @@ impl Args {
             panel: None,
             typed: None,
             cancel: None,
+            no_portmap: false,
         }
     }
 }
@@ -314,6 +319,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--advertise" => a.advertise = Some(val()?.parse::<Ipv4Addr>().map_err(|_| "--advertise takes an IPv4 address".to_string())?),
             "--stun" => a.stun.push(val()?),
             "--no-stun" => a.no_stun = true,
+            "--no-portmap" => a.no_portmap = true,
             "--replay" => a.replay = Some(val()?),
             "--tick-ms" => a.tick_ms = num(val()?)?.max(1),
             "--delay" => a.delay = num(val()?)?.min(60) as u32,
@@ -354,7 +360,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         return Err("--slot is 0 to 9".to_string());
     }
     if a.secret.as_ref().is_some_and(|s| s.len() != invite::SECRET) {
-        return Err("--secret is 10 bytes (20 hex digits)".to_string());
+        return Err("--secret is 5 bytes (10 hex digits)".to_string());
     }
     if a.host && !(2..=10).contains(&a.players) {
         return Err("--players is 2 to 10".to_string());
@@ -518,6 +524,49 @@ struct Keep {
     addr: SocketAddrV4,
     symmetric: bool,
     asked: u32,
+    /// the address is the one the router forwards (`portmap.rs`): only a change of the IP address makes a new code
+    mapped: bool,
+}
+
+/// A source (an address and a port) that sends this many hellos with a wrong secret within `GUESS_WINDOW` is not heard for
+/// `GUESS_SHUT`: a stranger guessing the secret online is slow (a player who has the code never sends one). By the port too, so that
+/// a guest with a stale code does not shut out the others behind the same router.
+const GUESSES: u32 = 20;
+const GUESS_WINDOW: Duration = Duration::from_secs(10);
+const GUESS_SHUT: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Guesses {
+    /// the address, the wrong hellos counted since, and when it may be heard again
+    by: Vec<(SocketAddr, u32, Instant, Option<Instant>)>,
+}
+
+impl Guesses {
+    /// Whether hellos from `ip` are not heard now.
+    fn shut(&mut self, ip: SocketAddr) -> bool {
+        self.by.iter().any(|(a, _, _, until)| *a == ip && until.is_some_and(|u| Instant::now() < u))
+    }
+    /// A wrong hello from `ip`; true when it is shut out by it.
+    fn wrong(&mut self, ip: SocketAddr) -> bool {
+        let now = Instant::now();
+        self.by.retain(|(_, _, since, until)| now.duration_since(*since) < GUESS_WINDOW || until.is_some_and(|u| now < u));
+        match self.by.iter_mut().find(|(a, ..)| *a == ip) {
+            Some(e) => {
+                e.1 += 1;
+                if e.1 >= GUESSES && e.3.is_none() {
+                    e.3 = Some(now + GUESS_SHUT);
+                    return true;
+                }
+            }
+            None => {
+                if self.by.len() >= 1024 {
+                    self.by.remove(0);
+                }
+                self.by.push((ip, 1, now, None));
+            }
+        }
+        false
+    }
 }
 
 fn hello_packet(secret: &[u8], ty: Type, body: &[u8]) -> Vec<u8> {
@@ -781,7 +830,12 @@ enum Role {
 
 struct Inner {
     role: Role,
+    /// the session's key material: what `mac::stretch` made of the code's secret
     secret: Vec<u8>,
+    /// the code's secret itself (a reply code must hold it)
+    raw_secret: Vec<u8>,
+    /// the sources of hellos with a wrong secret
+    guesses: Guesses,
     build: [u8; 32],
     data: [u8; 32],
     slot: u8,
@@ -809,6 +863,8 @@ struct Inner {
     fixed: Option<(String, u8)>,
     /// the game's menus, when they are the way in (menu.rs): what the lobby shows them
     panel: Option<Arc<Mutex<menu::Panel>>>,
+    /// the port the router forwards to the host, given back when the session ends
+    _portmap: Option<portmap::Mapping>,
 }
 
 /// Why a guest the host removed is dropped, as the session says it.
@@ -832,10 +888,11 @@ impl Inner {
                 if let Some(k) = keep.as_mut() {
                     if let Some(i) = k.servers.iter().position(|a| *a == from) {
                         if let Some(seen) = k.pending.get(i).and_then(|t| stun::response(t, d)) {
-                            if i == 0 && seen != k.addr && started.is_none() {
-                                k.addr = seen;
-                                if let Ok(sec) = <[u8; invite::SECRET]>::try_from(&self.secret[..]) {
-                                    let code = Invite { addr: *seen.ip(), port: seen.port(), secret: sec, symmetric: k.symmetric }.encode();
+                            let changed = if k.mapped { seen.ip() != k.addr.ip() } else { seen != k.addr };
+                            if i == 0 && changed && started.is_none() {
+                                k.addr = if k.mapped { SocketAddrV4::new(*seen.ip(), k.addr.port()) } else { seen };
+                                if let Ok(sec) = <[u8; invite::SECRET]>::try_from(&self.raw_secret[..]) {
+                                    let code = Invite { addr: *k.addr.ip(), port: k.addr.port(), secret: sec, symmetric: k.symmetric, mapped: k.mapped }.encode();
                                     self.notes.push(format!("netplay: this machine's address from outside changed to {seen}. The new invite code:"));
                                     self.notes.push(format!("    {code}"));
                                 }
@@ -846,10 +903,16 @@ impl Inner {
                 }
                 match packet::peek(d) {
                     Ok((Type::Hello, _)) if *deaf => {}
+                    Ok((Type::Hello, _)) if self.guesses.shut(from) => {}
                     Ok((Type::Hello, _)) => {
                         let answer = match Hello::open(&self.secret, d) {
-                            // no answer to what is not tagged with the secret
-                            Err(None) => return,
+                            // no answer to what is not tagged with the secret; a source that keeps guessing is not heard for a while
+                            Err(None) => {
+                                if self.guesses.wrong(from) {
+                                    self.notes.push(format!("netplay: {from} sent {GUESSES} hellos with a wrong secret within {} s: not heard for {} s", GUESS_WINDOW.as_secs(), GUESS_SHUT.as_secs()));
+                                }
+                                return;
+                            }
                             Err(Some(why)) => ([0u8; 16], Welcome::Refused(why)),
                             Ok(h) => {
                                 // the welcome names no text: the text is fixed when the match starts, and the lobby names it then
@@ -1192,7 +1255,7 @@ impl Inner {
             }
             _ if started.is_some() => {}
             _ => match Invite::decode(line) {
-                Ok(inv) if inv.secret[..] == self.secret[..] => {
+                Ok(inv) if inv.secret[..] == self.raw_secret[..] => {
                     let to = SocketAddr::V4(SocketAddrV4::new(inv.addr, inv.port));
                     self.notes.push(format!("netplay: punching towards {to} for 20 seconds"));
                     punching.push((to, Instant::now(), Instant::now() - Duration::from_secs(1)));
@@ -1539,7 +1602,7 @@ struct Joined {
 
 /// A guest's join, before it loads anything (sections 5.1, 5.4 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then
 /// the lobby until the host starts the match, then the match's text a part at a time, checked against the hash the start gave.
-fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
+fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: u8, own_text: Option<&str>, name: &str, epoch: Instant, a: &Args) -> Result<Joined, String> {
     let nonce = random::<16>();
     let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
     let hello = Hello { nonce, slot, config, build: build_digest(), data: data_digest(&a.game), name: name.to_string() }.seal(secret);
@@ -1560,17 +1623,20 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], slot: u8, own_text
         }
         // nothing came back: the host's router lets no stranger in. This machine's address from outside, as a reply code, lets the
         // host send first and so open its router (section 5.4, step 4)
-        if !replied && !a.no_stun && start.elapsed() >= Duration::from_millis(a.reply_after_ms) && (!to.ip().is_loopback() || !a.stun.is_empty()) {
+        // no reply code as a step of joining a host on this network, or one whose router forwards its port: the code alone is
+        // enough, and when the host does not answer it is its firewall (the failure says so)
+        let no_reply = Invite::decode(a.join.as_deref().unwrap_or("")).map_or(false, |i| i.mapped || (invite::is_private(i.addr) && !i.addr.is_loopback()));
+        if !replied && !no_reply && !a.no_stun && start.elapsed() >= Duration::from_millis(a.reply_after_ms) && (!to.ip().is_loopback() || !a.stun.is_empty()) {
             replied = true;
             let servers: Vec<String> = if a.stun.is_empty() { DEFAULT_STUN.iter().map(|s| s.to_string()).collect() } else { a.stun.clone() };
             eprintln!("netplay: no answer yet. To make a reply code, these STUN servers are about to be asked for this machine's address from outside: {}", servers.join(", "));
             eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
             let answers: Vec<SocketAddrV4> = stun_probe(sock, &servers).unwrap_or_default().into_iter().flatten().collect();
             sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
-            match (answers.first(), secret.try_into()) {
+            match (answers.first(), raw.try_into()) {
                 (Some(mine), Ok(sec)) => {
                     let symmetric = answers.iter().any(|x| x != mine);
-                    let code = Invite { addr: *mine.ip(), port: mine.port(), secret: sec, symmetric }.encode();
+                    let code = Invite { addr: *mine.ip(), port: mine.port(), secret: sec, symmetric, mapped: false }.encode();
                     eprintln!("netplay: the reply code, for the host to paste:");
                     eprintln!("    {code}");
                     if let Some(p) = &a.panel {
@@ -1770,7 +1836,9 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         },
     };
     let epoch = Instant::now();
-    let (sock, role, secret, delay, hash_every, nonce);
+    // the port the router forwards, held while the session lasts (deleted when it ends)
+    let mut held: Option<portmap::Mapping> = None;
+    let (sock, role, secret, raw, delay, hash_every, nonce);
     let (mut shared, mut slot): (String, u8);
     if a.host {
         // what the match is made of until the host starts it: a match of the flags, or a scenario
@@ -1813,6 +1881,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let port = sock.local_addr().map_err(|e| e.to_string())?.port();
         let mut symmetric = false;
         let mut keep = None;
+        let mut mapped: Option<portmap::Mapping> = None;
         let addr = if let Some(ip) = a.advertise {
             SocketAddrV4::new(ip, port)
         } else if a.lan {
@@ -1824,31 +1893,64 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             // said once, before the first request
             eprintln!("netplay: to learn this machine's address from outside, these STUN servers are about to be asked: {}", servers.join(", "));
             eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
-            let got = stun_probe_at(&sock, &servers)?;
+            // beside them, this machine's own router is asked to forward the port (portmap.rs): then the code alone lets a player in.
+            // Not when the servers are a test's on loopback, unless a test knob names a fake router
+            let test_servers = !a.stun.is_empty() && a.stun.iter().all(|s| s.rsplit_once(':').and_then(|(h, _)| h.parse::<Ipv4Addr>().ok()).is_some_and(|ip| ip.is_loopback()));
+            let knobs = std::env::var_os("BTM_NET_TEST_GATEWAY").is_some() || std::env::var_os("BTM_NET_TEST_UPNP").is_some();
+            let asking = (!a.no_portmap && (knobs || !test_servers)).then(|| std::thread::spawn(move || portmap::map(port)));
+            let got = stun_probe_at(&sock, &servers);
+            let mapping = asking.and_then(|t| t.join().ok().flatten());
+            let got = match (got, &mapping) {
+                (Ok(g), _) => g,
+                (Err(_), Some(_)) => Vec::new(),
+                (Err(e), None) => return Err(e),
+            };
             let answers: Vec<SocketAddrV4> = got.iter().filter_map(|(_, a)| *a).collect();
-            let first = *answers.first().ok_or("netplay: no STUN server answered (is UDP blocked?)")?;
-            symmetric = answers.iter().any(|x| *x != first);
+            symmetric = answers.first().is_some_and(|f| answers.iter().any(|x| x != f));
             // the servers that answered are asked again while the lobby is open, the one whose answer made the code first
             let answered: Vec<SocketAddr> = got.iter().filter(|(_, a)| a.is_some()).map(|(s, _)| *s).collect();
-            keep = Some(Keep { pending: Vec::new(), last: Instant::now(), addr: first, symmetric, asked: 0, servers: answered });
+            let first = match (answers.first(), mapping) {
+                // the router's outside address is the one the servers saw: its forwarded port is the code's
+                (Some(f), Some(m)) if m.external.ip() == f.ip() => {
+                    let e = m.external;
+                    mapped = Some(m);
+                    symmetric = false;
+                    e
+                }
+                (Some(f), Some(m)) => {
+                    // another router between this one and the internet: the forwarded port is of no use
+                    eprintln!("netplay: the router forwards a port at {}, but the servers saw this machine at {}: another router is in the way, the forwarded port is not used", m.external, f.ip());
+                    *f
+                }
+                (Some(f), None) => *f,
+                (None, Some(m)) => {
+                    let e = m.external;
+                    mapped = Some(m);
+                    e
+                }
+                (None, None) => return Err("netplay: no STUN server answered (is UDP blocked?)".to_string()),
+            };
+            keep = Some(Keep { pending: Vec::new(), last: Instant::now(), addr: first, symmetric, asked: 0, servers: answered, mapped: mapped.is_some() });
             if symmetric {
                 eprintln!("netplay: two servers saw this socket at different addresses: this router maps per destination, and direct play through it will only work for a guest it can reach by a forwarded port");
             }
             first
         };
         let sec: [u8; invite::SECRET] = match &a.secret {
-            Some(s) => s[..].try_into().map_err(|_| "netplay: the secret is 10 bytes")?,
+            Some(s) => s[..].try_into().map_err(|_| "netplay: the secret is 5 bytes")?,
             None => random::<{ invite::SECRET }>(),
         };
-        let code = Invite { addr: *addr.ip(), port: addr.port(), secret: sec, symmetric }.encode();
+        let code = Invite { addr: *addr.ip(), port: addr.port(), secret: sec, symmetric, mapped: mapped.is_some() }.encode();
         eprintln!("netplay: this build is {}", build_commit_short());
         if a.auto_start {
             eprintln!("netplay: hosting as slot {slot}; it begins the match when {} more have joined. The invite code:", a.players - 1);
         } else {
             eprintln!("netplay: hosting as slot {slot}; type start when everyone has joined (players, map NAME, kick SLOT also work). The invite code:");
         }
-        if !invite::is_private(*addr.ip()) {
-            eprintln!("netplay: if a guest cannot get through, it will show a reply code: paste it here and press Enter.");
+        if mapped.is_some() {
+            eprintln!("netplay: the router forwards this port: the code is all a player needs.");
+        } else if !invite::is_private(*addr.ip()) {
+            eprintln!("netplay: the router did not forward the port. If a guest cannot get through, it will show a reply code: paste it here and press Enter.");
         }
         eprintln!("    {code}");
         eprintln!(
@@ -1863,14 +1965,18 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             pl.me = slot;
             pl.public = !invite::is_private(*addr.ip());
             pl.symmetric = symmetric;
+            pl.portmap = if mapped.is_some() { 1 } else if keep.is_some() { 2 } else { 0 };
             pl.rev += 1;
         }
+        held = mapped;
         let base_config = *blake3::hash(shared.as_bytes()).as_bytes();
         let mut host = Host::new(1, a.delay, slot);
         if let Some(d) = a.drop_ms {
             host.drop_ms = d;
         }
-        secret = sec.to_vec();
+        raw = sec.to_vec();
+        // the session's keys are made of the secret, slowly, once (mac::stretch)
+        secret = mac::stretch(&sec, invite::VERSION).to_vec();
         (delay, hash_every, nonce) = (a.delay, a.hash_every, [0u8; 16]);
         role = Role::Host {
             host,
@@ -1933,7 +2039,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         sock = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
         eprintln!("netplay: this build is {}", build_commit_short());
         eprintln!("netplay: joining the host at {to}");
-        let j = match join_host(&sock, to, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
+        let key = mac::stretch(&sec, invite::VERSION);
+        let j = match join_host(&sock, to, &key, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
             Ok(j) => j,
             Err(why) => {
                 // said in the words the match's end is said in, so that one reader serves both
@@ -1961,12 +2068,13 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             return Ok(Start::Failed(msg));
         }
         shared = j.text;
-        secret = sec;
+        secret = key.to_vec();
+        raw = sec;
         (slot, delay, hash_every, nonce) = (j.slot, j.delay, j.hash_every, j.nonce);
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone() }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();

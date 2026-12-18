@@ -32,6 +32,18 @@ Cases and checks:
     refused with the reason in the messages; two allied people against the computer play 600 ticks with equal records, whose text
     carries the seats, and the host's replays headless as the guest.
 
+  * found, unfound, gone, full, two: games on the local network (the test knob `BTM_NET_TEST_DISCOVER` puts the queries on
+    loopback; no broadcast is sent): a LAN host is listed on a second process's Select Connection with its name, map and seats and
+    is joined by selecting it (the name box after, which refuses a code pasted into it) and a match plays with equal records; a host
+    over the internet is not listed; a host that leaves goes from the list within 2 s; a full or started game goes, and a game gone
+    from the list is refused with a plain message; two hosts are both listed.
+  * size: a match from the menus with the host at --size 1280x960 and the guest at 800x600: each is drawn at its size with the
+    middle of the battle view drawn, and the records are equal.
+  * portmap, upnp, portmap-refused, portmap-gone: a host over the internet asks a fake router on loopback (NAT-PMP, or UPnP) to
+    forward its port: the code holds it, the room says the code is all a player needs, a guest joins with no reply code, the mapping
+    is given back at the end; a refusing router leaves the old reply code way; a guest of a forwarded host that is gone is never
+    shown a reply code.
+
 The screenshots are written beside each case's logs (`<out>/<case>/<host|guest>/shots/frame-NNNNN.png`); they are what a person
 looks at to judge the screens.
 
@@ -51,11 +63,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCEN = os.path.join(HERE, "..", "scenarios")
 LOOP = "127.0.0.1"
-CODE = re.compile(r"BTM-[0-9A-Z]{4}(-[0-9A-Z]{4}){7}")
+CODE = re.compile(r"BTM-[0-9A-Z]{4}(-[0-9A-Z]{4}){4}")
 
 # Where things are on the 640 by 480 menus.
 MULTI = (185, 438)
-ROWS = [(200, 106), (200, 121), (200, 136)]
+ROWS = [(200, 106), (200, 121), (200, 136), (200, 151)]
 SELECT = (533, 293)
 START = (570, 452)
 SEAT1 = (57, 99)
@@ -98,13 +110,15 @@ def host_session(f, name=None):
 
 
 def guest_session(f, name=None, wait_ms=0):
-    """From the main menu to the guest's room: MULTI, the third line, Select (the name box the first time), Ctrl+V, Enter."""
+    """From the main menu to the guest's room: MULTI, the third line, Select, Ctrl+V and Enter in the code box, then the first time
+    the name box (it comes after the code box, so that the code is not pasted into it)."""
     s = click(f, MULTI) + click(f + 40, ROWS[2]) + click(f + 50, SELECT)
-    if name:
-        s += typed(f + 70, name) + enter(f + 80)
     if wait_ms:
-        s += "%d wait ms %d\n" % (f + 95, wait_ms)
-    return s + "%d shot\n" % (f + 98) + paste(f + 100) + "%d shot\n" % (f + 108) + enter(f + 110)
+        s += "%d wait ms %d\n" % (f + 60, wait_ms)
+    s += "%d shot\n" % (f + 68) + paste(f + 70) + "%d shot\n" % (f + 78) + enter(f + 80)
+    if name:
+        s += "%d shot\n" % (f + 88) + typed(f + 90, name) + enter(f + 105)
+    return s
 
 
 def free_port():
@@ -153,7 +167,7 @@ class Case:
         open(self.clip, "w").close()
         self.procs = {}
 
-    def start(self, who, script, frames, env=None, tick_ms=33):
+    def start(self, who, script, frames, env=None, tick_ms=33, extra=()):
         d = os.path.join(self.dir, who)
         os.makedirs(d, exist_ok=True)
         path = os.path.join(d, "script.txt")
@@ -163,7 +177,7 @@ class Case:
         e["BTM_CLIPBOARD_FILE"] = self.clip
         e.update(env or {})
         cmd = [os.path.abspath(self.a.playtest), "--game", self.a.game, "--headless", "--realtime", "--frames", str(frames), "--tick-ms", str(tick_ms),
-               "--script", path, "--shots", os.path.join(d, "shots"), "--net-out", os.path.join(d, "net")]
+               "--script", path, "--shots", os.path.join(d, "shots"), "--net-out", os.path.join(d, "net")] + list(extra)
         log = open(os.path.join(d, "log.txt"), "w")
         self.procs[who] = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=d, env=e)
 
@@ -266,8 +280,8 @@ def code_case(a):
     """A mistyped code: one character of a real code changed. Then a code of the widest characters: every one of its 43 must enter the
     box (a box too narrow would cut it, and the reason would be that it is not complete)."""
     res = []
-    good = "BTM-25ZG-0001-XT3P-MHTP-ZXSX-SGR8-AZZP-PG0C"
-    for name, text in (("code", good[:-1] + "D"), ("code-wide", "BTM-" + "-".join(["MWMW"] * 8))):
+    good = "BTM-8ZR0-000G-0281-081G-81EM"
+    for name, text in (("code", good[:-1] + "D"), ("code-wide", "BTM-" + "-".join(["MWMW"] * 5))):
         c = Case(a, name)
         with open(c.clip, "w") as f:
             f.write(text)
@@ -529,8 +543,363 @@ def seats_case(a):
     return res
 
 
+class FakeNatPmp(threading.Thread):
+    """A NAT-PMP gateway (RFC 6886) on loopback: its outside address is 127.0.0.1, and it maps a port to the same port (or refuses,
+    result 2, when `refuse`). It keeps what it was asked: (internal port, external port, lifetime) of each mapping request."""
+
+    def __init__(self, refuse=False):
+        super().__init__(daemon=True)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOOP, 0))
+        self.sock.settimeout(0.05)
+        self.port = self.sock.getsockname()[1]
+        self.refuse, self.stop, self.maps, self.addr_asked = refuse, False, [], 0
+
+    def run(self):
+        while not self.stop:
+            try:
+                d, src = self.sock.recvfrom(64)
+            except (socket.timeout, ConnectionResetError):
+                continue
+            code = (2 if self.refuse else 0).to_bytes(2, "big")
+            epoch = (1000).to_bytes(4, "big")
+            if d == b"\x00\x00":
+                self.addr_asked += 1
+                self.sock.sendto(b"\x00\x80" + code + epoch + socket.inet_aton(LOOP), src)
+            elif len(d) == 12 and d[:2] == b"\x00\x01":
+                internal, external, life = int.from_bytes(d[4:6], "big"), int.from_bytes(d[6:8], "big"), int.from_bytes(d[8:12], "big")
+                self.maps.append((internal, external, life))
+                given = internal if life else 0
+                self.sock.sendto(b"\x00\x81" + code + epoch + d[4:6] + given.to_bytes(2, "big") + life.to_bytes(4, "big"), src)
+
+
+class FakeUpnp(threading.Thread):
+    """A UPnP Internet Gateway Device on loopback: it answers an SSDP search (sent to it, as the test knob says, in the place of the
+    multicast address) with the address of its description, serves the description, and takes the SOAP actions GetExternalIPAddress
+    (127.0.0.1), AddPortMapping and DeletePortMapping, which it keeps."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        import http.server
+        fake = self
+        self.actions, self.searches, self.stop = [], 0, False
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, code, body):
+                b = body.encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "text/xml")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                self.reply(200, '<?xml version="1.0"?><root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1'
+                                '</serviceType><controlURL>/ctl</controlURL></service></serviceList></device></root>')
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(n).decode("utf-8", "replace")
+                action = self.headers.get("SOAPACTION", "").strip('"').split("#")[-1]
+                port = re.search(r"<NewExternalPort>(\d+)<", body)
+                fake.actions.append((action, int(port.group(1)) if port else None))
+                if action == "GetExternalIPAddress":
+                    self.reply(200, "<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress>127.0.0.1</NewExternalIPAddress>"
+                                    "</u:GetExternalIPAddressResponse></s:Body></s:Envelope>")
+                else:
+                    self.reply(200, "<s:Envelope><s:Body><u:%sResponse/></s:Body></s:Envelope>" % action)
+
+        self.http = http.server.ThreadingHTTPServer((LOOP, 0), H)
+        self.http_port = self.http.server_address[1]
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOOP, 0))
+        self.sock.settimeout(0.05)
+        self.port = self.sock.getsockname()[1]
+
+    def run(self):
+        while not self.stop:
+            try:
+                d, src = self.sock.recvfrom(2048)
+            except (socket.timeout, ConnectionResetError):
+                continue
+            if d.startswith(b"M-SEARCH"):
+                self.searches += 1
+                self.sock.sendto(("HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nLOCATION: http://%s:%d/desc.xml\r\n\r\n" % (LOOP, self.http_port)).encode(), src)
+
+    def close(self):
+        self.stop = True
+        self.http.shutdown()
+
+
+def internet_host(f=60):
+    """The host's script to its room over the internet: the second line, Select, the name, the notice's OK."""
+    return click(f, MULTI) + click(f + 40, ROWS[1]) + click(f + 50, SELECT) + typed(f + 70, "Alice") + enter(f + 80) + enter(f + 110) + "%d wait phase 2\n" % (f + 120)
+
+
+def portmap_case(a, way="natpmp"):
+    """A host over the internet whose router forwards its port (a fake NAT-PMP gateway, or a fake UPnP device, on loopback): the code
+    holds the forwarded port and says so, the room says that the code is all a player needs, a guest joins with the code alone and is
+    never shown a reply code, and the mapping is given back when the host leaves."""
+    c = Case(a, "portmap-" + way)
+    st = FakeStun()
+    st.start()
+    gw = FakeNatPmp() if way == "natpmp" else FakeUpnp()
+    gw.start()
+    env = {"BTM_NET_STUN": "%s:%d" % (LOOP, st.port), ("BTM_NET_TEST_GATEWAY" if way == "natpmp" else "BTM_NET_TEST_UPNP"): "%s:%d" % (LOOP, gw.port)}
+    h = internet_host() + "185 wait seats 2\n190 wait ms 1000\n200 shot\n" + click(220, PREVMENU) + "240 wait ms 500\n250 shot\n"
+    c.start("host", h, 270, env)
+    code = c.wait_code()
+    c.start("guest", guest_session(60, "Bob") + "180 wait phase 2\n200 shot\n", 220, env)
+    codes = c.finish()
+    st.stop = True
+    hl, gl = c.log("host"), c.log("guest")
+    if way == "natpmp":
+        gw.stop = True
+        made = [m for m in gw.maps if m[2] > 0]
+        deleted = any(m[2] == 0 for m in gw.maps)
+    else:
+        gw.close()
+        made = [x for x in gw.actions if x[0] == "AddPortMapping"]
+        deleted = any(x[0] == "DeletePortMapping" for x in gw.actions)
+    name = "NAT-PMP" if way == "natpmp" else "UPnP"
+    return [("%s: the router forwards the host's port, and the code says so" % name, code is not None and bool(made) and ("(%s, for" % name) in hl and "the code is all a player needs" in hl, "exit %s" % codes),
+            ("%s: the room says the code is all a player needs" % name, "menu: room: Your router opened the port: the code is all a player needs." in hl, ""),
+            ("%s: a guest joins with the code alone, and no reply code is made" % name, 'slot 1 joined as "Bob"' in hl and "reply code" not in gl, ""),
+            ("%s: the mapping is given back when the host leaves" % name, deleted and "the forwarded port was given back" in hl, "")]
+
+
+def portmap_natpmp_case(a):
+    return portmap_case(a, "natpmp")
+
+
+def portmap_upnp_case(a):
+    return portmap_case(a, "upnp")
+
+
+def portmap_refused_case(a):
+    """The router refuses to forward the port: the room says so, and the old way stays: a guest whose hellos get no answer is given a
+    reply code (its host is ended, as in the case nohost)."""
+    c = Case(a, "portmap-refused")
+    st = FakeStun()
+    st.start()
+    gw = FakeNatPmp(refuse=True)
+    gw.start()
+    env = {"BTM_NET_STUN": "%s:%d" % (LOOP, st.port), "BTM_NET_TEST_GATEWAY": "%s:%d" % (LOOP, gw.port)}
+    c.start("host", internet_host() + "200 wait ms 1500\n210 shot\n2000 shot\n", 2100, env)
+    code = c.wait_code()
+    time.sleep(3)
+    c.procs["host"].kill()
+    c.procs["host"].wait()
+    del c.procs["host"]
+    c.start("guest", guest_session(60, "Bob") + "400 shot\n", 420, env)
+    codes = c.finish()
+    st.stop = gw.stop = True
+    hl, gl = c.log("host"), c.log("guest")
+    return [("a router that refuses: the room says the port is not open", code is not None and "menu: room: Your router did not open the port." in hl and "the gateway refused (result 2)" in hl, ""),
+            ("and a guest that gets no answer is given a reply code, as before", "the reply code, for the host to paste" in gl, "exit %s" % codes)]
+
+
+def portmap_gone_case(a):
+    """A host whose router forwards its port, gone before the guest joins: the guest keeps trying and says the host does not answer;
+    it asks no server and shows no reply code."""
+    c = Case(a, "portmap-gone")
+    st = FakeStun()
+    st.start()
+    gw = FakeNatPmp()
+    gw.start()
+    env = {"BTM_NET_STUN": "%s:%d" % (LOOP, st.port), "BTM_NET_TEST_GATEWAY": "%s:%d" % (LOOP, gw.port)}
+    c.start("host", internet_host() + "2000 shot\n", 2100, env)
+    code = c.wait_code()
+    time.sleep(2)
+    c.procs["host"].kill()
+    c.procs["host"].wait()
+    del c.procs["host"]
+    asked = st.asked
+    c.start("guest", guest_session(60, "Bob") + "1300 shot\n", 1320, env)
+    codes = c.finish()
+    st.stop = gw.stop = True
+    gl = c.log("guest")
+    return [("a guest of a host whose router forwards the port is never given a reply code", code is not None and "reply code" not in gl and st.asked == asked and "menu: failed: The host does not answer." in gl, "exit %s" % codes)]
+
+
+def view_drawn(path, size):
+    """Whether a screenshot is `size` and the middle of its battle view is drawn (most of a 40 by 40 square not black)."""
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+    except (ImportError, OSError) as e:
+        return False, str(e)
+    if im.size != tuple(size):
+        return False, "%dx%d" % im.size
+    w, h = size
+    cx, cy = 128 + (w - 128) // 2, 32 + (h - 64) // 2
+    px = [im.getpixel((x, y)) for x in range(cx - 20, cx + 20) for y in range(cy - 20, cy + 20)]
+    lit = sum(1 for p in px if sum(p) > 30)
+    return lit > len(px) // 2, "%dx%d, %d of %d pixels at the middle drawn" % (w, h, lit, len(px))
+
+
+def size_case(a):
+    """A match from the menus at two sizes: the host at --size 1280x960, the guest at 800x600. Each draws the match at its size with
+    the commander in the middle of the battle view; the menus are at 640 by 480 before and after; the records are equal."""
+    c = Case(a, "size")
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_TICKS": "300"}
+    sizes = {"host": (1280, 960), "guest": (800, 600)}
+    h = host_session(60, "Alice") + "170 wait seats 2\n175 wait ms 1500\n" + click(190, START) + "200 wait started\n420 shot\n"
+    g = guest_session(60, "Bob") + "180 wait phase 2\n190 shot\n200 wait started\n420 shot\n"
+    c.start("host", h, 440, env, extra=["--size", "1280x960"])
+    c.wait_code()
+    c.start("guest", g, 440, env, extra=["--size", "800x600"])
+    codes = c.finish()
+    res = [("both end without an error", codes == {"host": 0, "guest": 0}, str(codes))]
+    for k in ("host", "guest"):
+        ok, detail = view_drawn(os.path.join(c.dir, k, "shots", "frame-00420.png"), sizes[k])
+        res.append(("the %s's match from the menus is drawn at its --size %dx%d" % ((k,) + sizes[k]), ok, detail))
+    try:
+        from PIL import Image
+        menu = Image.open(os.path.join(c.dir, "guest", "shots", "frame-00190.png")).size
+    except (ImportError, OSError):
+        menu = None
+    res.append(("the room before it is at 640 by 480", menu == (640, 480), str(menu)))
+    hr, gr = c.records("host"), c.records("guest")
+    if hr and gr:
+        a1, b1 = rec_lines(hr[0]), rec_lines(gr[0])
+        n = min(len(a1), len(b1))
+        res.append(("players at two sizes stay in step: equal records", n > 0 and a1[:n] == b1[:n] and reached(hr[0], 150) and reached(gr[0], 150), "%d and %d lines" % (len(a1), len(b1))))
+    else:
+        res.append(("players at two sizes stay in step: equal records", False, "no records"))
+    return res
+
+
+REAL_DISCOVER_PORT = 40917
+
+
+def knob_port():
+    """A free loopback port for the test knob `BTM_NET_TEST_DISCOVER`, never the real port of the discovery."""
+    while True:
+        p = free_port()
+        if p != REAL_DISCOVER_PORT:
+            return p
+
+
+def found_case(a):
+    """A host on the local network is found by a second process on Select Connection (by the test knob, on loopback); the guest
+    selects it, its name box follows, a code pasted into the name box is refused there, and the guest joins with a name; a match of
+    the two plays with equal records."""
+    c = Case(a, "found")
+    port = knob_port()
+    knob = "%s:%d" % (LOOP, port)
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_TICKS": "450", "BTM_NET_TEST_DISCOVER": knob}
+    h = host_session(60, "Alice") + "160 shot\n170 wait seats 2\n175 wait ms 1500\n180 shot\n" + click(190, START) + "200 wait started\n700 shot\n"
+    # the guest: MULTI, the list has the game (its fourth row), Select; the name box: the code from the clipboard is refused, the
+    # box is emptied by it and the name typed
+    g = click(60, MULTI) + "100 wait found 1\n105 wait ms 300\n110 shot\n" + click(115, ROWS[3]) + "125 shot\n" + click(130, SELECT)
+    g += "145 shot\n" + paste(150) + enter(160) + "170 shot\n" + enter(180)
+    g += typed(200, "Bob") + enter(215) + "270 wait phase 2\n275 wait ms 500\n280 shot\n300 wait started\n700 shot\n"
+    c.start("host", h, 720, env)
+    c.wait_code()
+    c.start("guest", g, 720, env)
+    codes = c.finish()
+    hl, gl = c.log("host"), c.log("guest")
+    res = [("both end without an error", codes == {"host": 0, "guest": 0}, str(codes)),
+           ("a LAN host answers on the knob's address, not the real port", ("on UDP %s" % knob) in hl, ""),
+           ("the guest's Select Connection lists Alice's game with the map and the seats", "menu: found Alice's game (Painted Desert, 1/4)" in gl, ""),
+           ("a code pasted into the name box is refused there", "menu: a code in the name box is refused" in gl, ""),
+           ("selecting the game joins it, with the name typed after", "menu: joining a game of the list" in gl and 'slot 1 joined as "Bob"' in hl, "")]
+    hr, gr = c.records("host"), c.records("guest")
+    if hr and gr:
+        a1, b1 = rec_lines(hr[0]), rec_lines(gr[0])
+        n = min(len(a1), len(b1))
+        res.append(("the match of the two plays, with equal records", reached(hr[0], 450) and reached(gr[0], 450) and a1[:n] == b1[:n] and n > 0, "%d and %d lines" % (len(a1), len(b1))))
+    else:
+        res.append(("the match of the two plays, with equal records", False, "host %d, guest %d records" % (len(hr), len(gr))))
+    return res
+
+
+def unfound_case(a):
+    """A host over the internet does not answer: a second process looking on the same knob address finds nothing."""
+    c = Case(a, "unfound")
+    st = FakeStun()
+    st.start()
+    knob = "%s:%d" % (LOOP, knob_port())
+    env = {"BTM_NET_STUN": "%s:%d" % (LOOP, st.port), "BTM_NET_TEST_DISCOVER": knob}
+    h = click(60, MULTI) + click(100, ROWS[1]) + click(110, SELECT) + typed(130, "Alice") + enter(140) + enter(170) + "180 wait phase 2\n400 shot\n"
+    c.start("host", h, 420, env)
+    code = c.wait_code()
+    c.start("guest", click(60, MULTI) + "100 wait ms 5000\n110 shot\n", 130, env)
+    codes = c.finish()
+    st.stop = True
+    hl, gl = c.log("host"), c.log("guest")
+    return [("a host over the internet does not listen for queries", code is not None and "answering queries" not in hl, "exit %s" % codes),
+            ("and a guest looking for 5 seconds finds nothing", "menu: found" not in gl and codes.get("guest") == 0, "")]
+
+
+def gone_case(a):
+    """A host that leaves its room is off the guest's list at once (it tells those who asked lately)."""
+    c = Case(a, "gone")
+    knob = "%s:%d" % (LOOP, knob_port())
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_DISCOVER": knob}
+    h = host_session(60, "Alice") + "170 wait ms 6000\n" + click(180, PREVMENU) + "200 shot\n"
+    g = click(60, MULTI) + "100 wait found 1\n105 shot\n110 wait found 0\n115 wait ms 300\n120 shot\n"
+    left = ("host", "menu: left the session")
+    off = ("guest", "is off the list")
+    w = Watch(c, [left, off])
+    w.start()
+    c.start("host", h, 220, env)
+    c.wait_code()
+    c.start("guest", g, 140, env)
+    codes = c.finish()
+    w.stop = True
+    dt = w.between(left, off)
+    gl = c.log("guest")
+    return [("a host that left is off the list within 2 seconds", "menu: found Alice's game" in gl and dt is not None and dt < 2,
+             "%s s, exit %s" % ("%.2f" % dt if dt is not None else "never", codes))]
+
+
+def full_case(a):
+    """A game whose seats are all taken is off the list, back when a seat opens, and off when it starts; a game no longer on the
+    list cannot be joined through it, with a plain message."""
+    c = Case(a, "full")
+    knob = "%s:%d" % (LOOP, knob_port())
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_DISCOVER": knob, "BTM_NET_TEST_TICKS": "150"}
+    h = host_session(60, "Alice") + "170 wait ms 3000\n" + click(180, seat_xy(1, 0)) + "185 wait computers 1\n" + click(190, seat_xy(2, 0)) + "195 wait computers 2\n"
+    h += click(200, seat_xy(3, 0)) + "205 wait computers 3\n210 wait ms 3000\n" + click(215, seat_xy(3, 0)) + "225 wait ms 3000\n" + click(230, START) + "240 wait started\n400 shot\n"
+    g = click(60, MULTI) + "100 wait found 1\n110 wait found 0\n120 wait found 1\n130 wait found 0\n140 act 19 1 0\n150 wait ms 500\n160 shot\n"
+    c.start("host", h, 420, env)
+    c.wait_code()
+    c.start("guest", g, 180, env)
+    codes = c.finish()
+    gl = c.log("guest")
+    return [("a full game is off the list, and back when a seat opens", "(Painted Desert, 3/4)" in gl and gl.count("it is full, has begun or was closed") >= 1 and gl.count("menu: found Alice's game") >= 2, "exit %s" % codes),
+            ("a game that began is off the list", gl.count("it is full, has begun or was closed") >= 2, ""),
+            ("a game gone from the list is refused with a plain message", "menu: the game of the list is gone: That game is no longer on the network." in gl and "act: 19 1 0: refused" in gl, "")]
+
+
+def two_case(a):
+    """Two hosts on the local network are both listed, in the order they were found."""
+    c = Case(a, "two")
+    p1, p2 = knob_port(), knob_port()
+    while p2 == p1:
+        p2 = knob_port()
+    k1, k2 = "%s:%d" % (LOOP, p1), "%s:%d" % (LOOP, p2)
+    base = {"BTM_NET_TEST_ADVERTISE": LOOP}
+    c.start("host", host_session(60, "Alice") + "500 shot\n", 520, dict(base, BTM_NET_TEST_DISCOVER=k1))
+    c.wait_code()
+    c.start("host2", host_session(60, "Carol") + "500 shot\n", 520, dict(base, BTM_NET_TEST_DISCOVER=k2))
+    time.sleep(3)
+    c.start("guest", click(60, MULTI) + "100 wait found 2\n105 wait ms 2500\n110 shot\n", 130, dict(base, BTM_NET_TEST_DISCOVER=k1 + "," + k2))
+    codes = c.finish()
+    gl = c.log("guest")
+    return [("two hosts are both listed", "menu: found Alice's game" in gl and "menu: found Carol's game" in gl and "wait: gave up" not in gl, "exit %s" % codes)]
+
+
 CASES = {"main": main_case, "room": room_case, "code": code_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case,
-         "hostleave": hostleave_case, "guestleave": guestleave_case, "computer": computer_case, "seats": seats_case}
+         "hostleave": hostleave_case, "guestleave": guestleave_case, "computer": computer_case, "seats": seats_case,
+         "found": found_case, "unfound": unfound_case, "gone": gone_case, "full": full_case, "two": two_case, "size": size_case,
+         "portmap": portmap_natpmp_case, "upnp": portmap_upnp_case, "portmap-refused": portmap_refused_case, "portmap-gone": portmap_gone_case}
 
 
 def main():

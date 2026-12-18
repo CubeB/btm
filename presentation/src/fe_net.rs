@@ -18,7 +18,7 @@ use crate::{display, netlobby, text};
 
 // ---- the record `State` gives (written by btm-netplay's menu.rs; the layout is fixed and versioned) --------------------------------
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// No session.
 const PH_IDLE: i32 = 0;
 /// The session is being set up: the socket, the servers asked, the host joined.
@@ -65,6 +65,12 @@ const ACT_COPY: i32 = 14;
 const ACT_COLOR: i32 = 15;
 const ACT_TEAM: i32 = 16;
 const ACT_COMPUTER: i32 = 17;
+/// Select Connection is open (1) or closed (0): the host program looks for games on the local network while it is open.
+const ACT_DISCOVER: i32 = 18;
+/// Join the game of the list numbered `a`.
+const ACT_JOIN_FOUND: i32 = 19;
+/// Is the text an invite code? (Nothing is sent.)
+const ACT_CHECK_CODE: i32 = 20;
 
 /// The options of `ACT_OPTION`: commander death (0 or 1), fixed start positions (0 or 1), mapping (the scenario's: 1 unmapped), line
 /// of sight (the room's button: 0 true, 1 circular, 2 permanent).
@@ -120,6 +126,16 @@ const D_INFO: i32 = 7;
 const W_LAN: i32 = 0;
 const W_NET: i32 = 1;
 const W_JOIN: i32 = 2;
+/// A game of the local network, from the rows under the three (`NET.found_id`).
+const W_FOUND: i32 = 3;
+/// The rows of Select Connection: the three ways in, then at most `MAX_FOUND` games of the local network.
+const MAX_FOUND: usize = 8;
+/// The most characters of a player's name typed in the name box.
+const NAME_CHARS: i32 = 12;
+const SEL_ROWS: usize = 3 + MAX_FOUND;
+/// The games the list shows: its box holds six rows, and it has no slider here.
+const SHOWN_FOUND: usize = 3;
+const SEL_LEN: usize = 80;
 
 // ---- the state ----------------------------------------------------------------------------------------------------------------------
 
@@ -140,6 +156,17 @@ struct Seat {
     /// 0 none, 1 to 4
     team: i32,
     name: [u8; 24],
+}
+
+/// A game found on the local network, as the record gives it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Found {
+    id: u32,
+    taken: i32,
+    total: i32,
+    name: [u8; 24],
+    map: [u8; 40],
 }
 
 #[repr(C)]
@@ -168,8 +195,17 @@ struct Net {
     seats: [Seat; 10],
     /// The room's message rows (a list's rows, `LINE_LEN` bytes each).
     lines: [[u8; LINE_LEN]; LINES],
-    /// Select Connection's rows (64 bytes each).
-    sel_rows: [[u8; 64]; 3],
+    /// The games found on the local network.
+    found: [Found; MAX_FOUND],
+    nfound: i32,
+    /// Select Connection's rows (`SEL_LEN` bytes each), how many, and the number of the found game of each row (0 for the three).
+    sel_rows: [[u8; SEL_LEN]; SEL_ROWS],
+    nsel: i32,
+    sel_ids: [u32; SEL_ROWS],
+    /// The game of the list chosen.
+    found_id: u32,
+    /// An invite code typed before the name was (the name box follows the code box the first time).
+    code_text: [u8; 64],
     // the screens
     /// 1 while the battle room is the screen under the dialogs, 0 while Select Connection is.
     in_room: i32,
@@ -192,6 +228,13 @@ struct Net {
     old_map: [u8; 256],
     /// The first of the room's seat gadgets.
     base: i32,
+    /// The team buttons' pictures are drawn on their target and are taken in the next frame (their height + 2); they have been.
+    team_pend: i32,
+    team_ready: i32,
+    /// The name box or the code box takes the keys again once the message over it has closed.
+    refocus: i32,
+    /// The height of the team buttons' pictures.
+    team_h: i32,
     /// The record as `State` gave it.
     raw: [u8; RAW_CAP],
 }
@@ -304,6 +347,16 @@ unsafe fn poll() -> bool {
         let row = &mut *s.lines.as_mut_ptr().add(i);
         r.text(row);
     }
+    let nf = r.u8().min(MAX_FOUND as i32);
+    for i in 0..nf as usize {
+        let x = &mut *s.found.as_mut_ptr().add(i);
+        x.id = r.u32();
+        x.taken = r.u8();
+        x.total = r.u8();
+        r.text(&mut x.name);
+        r.text(&mut x.map);
+    }
+    s.nfound = nf;
     s.nseats = ns;
     s.nlines = nl;
     s.have = (!r.bad) as i32;
@@ -410,20 +463,20 @@ unsafe fn sel_pic() {
     if pic_request(text!("selconnect2"), false).is_some() {
         set_backdrop(l, text!("selconnect2"));
     }
-    let s = st();
-    strcopy(&mut s.sel_rows[0], text!("Host a game on the local network"));
-    strcopy(&mut s.sel_rows[1], text!("Host a game over the internet"));
-    strcopy(&mut s.sel_rows[2], text!("Join a game with an invite code"));
+    // the games of the local network are looked for while the screen is open
+    act(ACT_DISCOVER, 1, 0, &[]);
+    poll();
+    sel_rows_fill();
     if let Some(i) = gui::find_exact(l, text!("DPLAY")) {
         let g = gad(l, i);
-        g.rows = s.sel_rows.as_ptr() as u32;
-        g.rstride = 64;
-        g.nrows = 3;
+        g.rows = st().sel_rows.as_ptr() as u32;
+        g.rstride = SEL_LEN as i32;
+        g.nrows = st().nsel;
         g.first_row = 0;
         g.sel = 0;
         gui::bar_from_list(l, i);
     }
-    // the list's slider and its end buttons: three rows fit
+    // the list's slider and its end buttons: the rows fit
     if let Some(g) = by(l, text!("SLIDER")) {
         g.active = 0;
     }
@@ -445,13 +498,22 @@ unsafe fn sel_pic() {
 #[inline(never)]
 unsafe fn sel_go(l: &Layer) {
     let s = st();
-    s.way = match gui::find_exact(l, text!("DPLAY")) {
-        Some(i) => gad(l, i).sel.clamp(0, 2),
+    let row = match gui::find_exact(l, text!("DPLAY")) {
+        Some(i) => gad(l, i).sel.clamp(0, s.nsel.max(1) - 1),
         None => 0,
     };
+    s.way = row.min(W_FOUND);
+    s.found_id = if row >= 3 { s.sel_ids[row as usize] } else { 0 };
     poll();
     if s.have == 0 {
         ask(D_INFO, text!("Multiplayer is not available in this program."));
+        return;
+    }
+    // joining with a code: the code first, then the name (with the name box first, a code was pasted into it)
+    if s.way == W_JOIN {
+        s.code_text = [0; 64];
+        s.pending = D_CODE;
+        fe().pend = A_DLG;
         return;
     }
     if s.flags & F_HAS_NAME == 0 {
@@ -480,11 +542,98 @@ unsafe fn go() {
             b.s(cut(&s.net_notice));
             ask(D_NOTICE, b.bytes());
         }
+        W_FOUND => {
+            if act(ACT_JOIN_FOUND, s.found_id as i32, 0, &[]) {
+                wait_box();
+            } else {
+                failed_now();
+            }
+        }
         _ => {
-            s.pending = D_CODE;
-            open_dlg();
+            // a code typed before the name box: the join goes on with it
+            let code = cut(&s.code_text);
+            if !code.is_empty() {
+                let m = tmp_mark();
+                let c = tmp_alloc(64);
+                copy(c, code.as_ptr() as usize, code.len());
+                let n = code.len();
+                s.code_text = [0; 64];
+                if act(ACT_JOIN, 0, 0, bytes(c, n)) {
+                    wait_box();
+                } else {
+                    failed_now();
+                }
+                tmp_release(m);
+            } else {
+                s.pending = D_CODE;
+                open_dlg();
+            }
         }
     }
+}
+
+/// Select Connection's rows from the record: the three ways in, then the games found on the local network in the order they were
+/// found (a row stays where it is while its game is there; a new one comes last).
+#[inline(never)]
+unsafe fn sel_rows_fill() {
+    let s = st();
+    strcopy(&mut s.sel_rows[0], text!("Host a game on the local network"));
+    strcopy(&mut s.sel_rows[1], text!("Host a game over the internet"));
+    strcopy(&mut s.sel_rows[2], text!("Join a game with an invite code"));
+    s.sel_ids = [0; SEL_ROWS];
+    let mut n = 3usize;
+    for i in 0..(s.nfound.max(0) as usize).min(SHOWN_FOUND) {
+        let x = s.found[i];
+        let mut b = Sb::new();
+        let name = cut(&x.name);
+        b.s(text!("Join ")).s(if name.is_empty() { text!("a player") } else { name }).s(text!("'s game  ("));
+        b.s(cut(&x.map)).s(text!(", ")).i(x.taken).c(b'/').i(x.total).c(b')');
+        let row = &mut *s.sel_rows.as_mut_ptr().add(n);
+        *row = [0; SEL_LEN];
+        strcopy(row, &b.bytes()[..b.n.min(SEL_LEN - 1)]);
+        s.sel_ids[n] = x.id;
+        n += 1;
+    }
+    for k in n..SEL_ROWS {
+        s.sel_rows[k] = [0; SEL_LEN];
+    }
+    s.nsel = n as i32;
+}
+
+/// Select Connection follows the record's list of games: its rows change only when a game came, went or says something new; the
+/// row selected stays on its game (or on the last row, when its game went).
+#[inline(never)]
+unsafe fn sel_follow() {
+    let s = st();
+    if s.in_room != 0 || s.have == 0 {
+        return;
+    }
+    let Some(l) = gui::top() else { return };
+    if !l.is(text!("SELPROV.GUI")) {
+        return;
+    }
+    let Some(i) = gui::find_exact(l, text!("DPLAY")) else { return };
+    let old_rows = s.sel_rows;
+    let old_ids = s.sel_ids;
+    let old_n = s.nsel;
+    let sel = gad(l, i).sel;
+    let sel_id = if sel >= 3 && (sel as usize) < SEL_ROWS { old_ids[sel as usize] } else { 0 };
+    sel_rows_fill();
+    if s.nsel == old_n && s.sel_rows == old_rows {
+        return;
+    }
+    let g = gad(l, i);
+    g.nrows = s.nsel;
+    if sel_id != 0 {
+        g.sel = match (3..s.nsel as usize).find(|&k| s.sel_ids[k] == sel_id) {
+            Some(k) => k as i32,
+            None => s.nsel - 1,
+        };
+    }
+    g.sel = g.sel.clamp(0, s.nsel - 1);
+    gui::bar_from_list(l, i);
+    gui::redraw(l, true, false);
+    gui::w().changed = 1;
 }
 
 /// An action was refused at once: the record's failure text, in a box over the screen.
@@ -535,9 +684,9 @@ unsafe fn wait_box() {
     let mut b = Sb::new();
     let reply = cut(&s.reply);
     if !reply.is_empty() {
-        b.s(text!("The host does not answer yet. Your reply code was copied to the clipboard: send it to the host the way the invite came.\n\n"));
+        b.s(text!("The host does not answer: its router let nothing in. Your reply code was copied to the clipboard: send it to the host the way the invite came, to paste in their room.\n\n"));
         b.s(reply);
-    } else if s.way == W_JOIN {
+    } else if s.way == W_JOIN || s.way == W_FOUND {
         b.s(text!("Joining the game..."));
     } else if s.way == W_NET {
         b.s(text!("Asking the servers for this machine's address..."));
@@ -713,7 +862,8 @@ unsafe fn code_box(kind: i32) {
         set_txt(l, text!("TEXT"), text!("Your name, as the other players will see it:"));
         if let Some(i) = ai {
             let g = gad(l, i);
-            g.maxchars = 20;
+            // a name the room's seat button shows whole with " (you)" after it
+            g.maxchars = NAME_CHARS;
             let nm = cut(&s.name);
             gui::set_text(l, i, nm, false);
             g.caret = g.tlen;
@@ -722,8 +872,9 @@ unsafe fn code_box(kind: i32) {
         set_txt(l, text!("TEXT"), text!("Invite code (Ctrl+V pastes it):"));
         if let Some(i) = ai {
             let g = gad(l, i);
-            // the code is 43 characters: the box is made wide enough for the widest code, under the label and above the buttons
-            g.maxchars = 60;
+            // the code is 28 characters: the box is made wide enough for the widest code (and room to spare), under the label and above the
+            // buttons
+            g.maxchars = 40;
             g.x = 15;
             g.w = 470;
             gui::set_text(l, i, &[], false);
@@ -786,12 +937,128 @@ unsafe fn kick_box() {
 
 /// How many gadgets a seat has.
 const PER_SEAT: usize = 4;
+/// The width of a seat's team button: inside the Team column, whose inside is about 42 pixels. (The game's narrowest button picture
+/// of the name's height is 78 pixels wide, twice the column.)
+const TEAM_W: i32 = 36;
+/// What the hot spot's quad adds to the picture's size to draw it 1 to 1 (it is drawn from (1, 1) to (w - 1, h - 1) of the picture).
+const TEAM_QW: i32 = 1;
+
+/// The name of the team button's picture for team `team` (0 to 4), grayed or not: a made picture's, `@NAME:WxH:HASH` (the hash of a
+/// picture taken from a target is 0).
+unsafe fn team_pic(team: i32, grayed: bool) -> Sb {
+    let mut b = Sb::new();
+    b.s(text!("@NETTEAM")).i(team.clamp(0, 4) * 2 + grayed as i32).c(b':').i(TEAM_W + 2).c(b'x').i(st().team_h).s(text!(":0000000000000000"));
+    b
+}
+
+/// Makes the pictures of the team buttons (`team_pic`): the button picture of the name's template `tpl`, cut to `TEAM_W` (its left
+/// half and its right half, so that both its ends are kept), with the team's word in the middle in the buttons' font, and grayed as a
+/// grayed button is. Each is `TEAM_W` + 2 by the height + 2, the button at (1, 1). The button's height.
+#[inline(never)]
+unsafe fn team_pictures(l: &Layer, tpl: usize) -> i32 {
+    let g = &*gad(l, tpl);
+    let h = if tpl != 0 { g.h } else { 18 };
+    if tpl == 0 || g.pic_src == 0 {
+        return h;
+    }
+    // the narrowest frame of the button's entry of the name's height (frames come four to a size: up, down, two grayed)
+    let (mut best, mut fb, mut fwid) = (i32::MAX, -1i32, 0i32);
+    let mut f = 0usize;
+    while f < g.pic_ent.frames {
+        if let Some((fw, fh, _, _)) = g.pic_ent.frame(&g.pic_gaf, f) {
+            if fh == h && fw >= TEAM_W && fw < best {
+                best = fw;
+                fb = f as i32;
+                fwid = fw;
+            }
+        }
+        f += 4;
+    }
+    if fb < 0 {
+        return h;
+    }
+    // (the names are built again for each call: they live in a ring of buffers that the font's draws go round)
+    let name = || gui::pic_name(g.pic_src, &l.stem[..gui::stem_len(l)], &g.pic_gaf, &g.pic_ent, fb as usize, g.zero_off != 0);
+    let tgt = || cs(text!("NETTEAM"));
+    let (pw, ph) = (TEAM_W + 2, h + 2);
+    // the ten pictures side by side on one target; they are taken from it in the next frame (`team_take`), once these draws are done
+    display::TargetCreate(tgt(), pw * 10, ph);
+    display::Target(tgt());
+    display::Clip(0, 0, pw * 10, ph);
+    display::Clear(0);
+    let font = gui::font(false);
+    let half = TEAM_W / 2;
+    for k in 0..10 {
+        let (team, grayed) = (k / 2, k % 2 == 1);
+        let x = k * pw + 1;
+        display::Clip(x, 1, x + half, 1 + h);
+        display::Sprite(name().ptr(), x, 1);
+        display::Clip(x + half, 1, x + TEAM_W, 1 + h);
+        display::Sprite(name().ptr(), x + TEAM_W - fwid, 1);
+        display::Clip(0, 0, pw * 10, ph);
+        if let Some(ft) = &font {
+            let word = team_word(team);
+            let wd = ft.width(word);
+            ft.draw(x + (TEAM_W - wd) / 2 + 1, 1 + (h - ft.lh()) / 2, word, None, 0);
+        }
+        if grayed {
+            display::Gray(x, 1, x + TEAM_W, 1 + h);
+            display::Fade(x, 1, x + TEAM_W, 1 + h, -20);
+        }
+    }
+    display::Clip(0, 0, crate::screen::w(), crate::screen::h());
+    st().team_pend = ph;
+    h
+}
+
+/// The box under a message that closed takes the keys again: its text input has the focus, the caret at its end.
+#[inline(never)]
+unsafe fn refocus() {
+    let s = st();
+    if s.refocus == 0 {
+        return;
+    }
+    let Some(l) = gui::top() else { return };
+    if !l.is(text!("TCP.GUI")) {
+        return;
+    }
+    s.refocus = 0;
+    if let Some(i) = gui::find_exact(l, text!("ADDRESS")) {
+        let g = gad(l, i);
+        g.caret = g.tlen;
+        gui::w().focus = i as i32;
+        l.cur = i as i32;
+        crate::ui::keys_clear();
+        gui::redraw(l, false, false);
+        gui::w().changed = 1;
+    }
+}
+
+/// The team buttons' pictures drawn in an earlier frame are taken from their target, which is freed; the room shows them.
+#[inline(never)]
+unsafe fn team_take() {
+    let s = st();
+    let ph = s.team_pend;
+    if ph <= 0 {
+        return;
+    }
+    s.team_pend = 0;
+    s.team_h = ph;
+    let pw = TEAM_W + 2;
+    for k in 0..10 {
+        display::PictureFromTarget(team_pic(k / 2, k % 2 == 1).ptr(), cs(text!("NETTEAM")), k * pw, 0, k * pw + pw - 1, ph - 1);
+    }
+    display::TargetFree(cs(text!("NETTEAM")));
+    s.team_ready = 1;
+    s.shown_rev = 0;
+}
 
 /// The templates of a seat's gadgets that the room copies for each seat: the name, the side, the colour and the team. The team is a
-/// button as the name's, with a number ("-" for none), in the place of the game's team icon under the room's "Team".
+/// hot spot as the colour's, showing a button with a number ("-" for none) that this file draws (`team_pictures`), in the place of
+/// the game's team icon under the room's "Team".
 unsafe fn template(k: usize) -> &'static [u8] {
     match k {
-        0 | 3 => text!("PLAYERx"),
+        0 => text!("PLAYERx"),
         1 => text!("SIDEx"),
         _ => text!("LOGOx"),
     }
@@ -852,6 +1119,9 @@ unsafe fn room_open() {
         Some(g) => (g.x, g.w),
         None => (248, 38),
     };
+    // the team's pictures, of the name's button; the name's line
+    let th = team_pictures(l, ti[0]);
+    let ny = if ti[0] != 0 { gad(l, ti[0]).y } else { 79 };
     s.base = l.ngad;
     let sz = core::mem::size_of::<Gadget>();
     for p in 0..10 {
@@ -863,23 +1133,16 @@ unsafe fn room_open() {
             let tn = g.name();
             if k == 3 {
                 nm.s(text!("TEAM")).i(p);
-                g.x = tx;
-                // the button's picture of the common archive's that is nearest the icon's size, as the layout chooses one
-                if g.zero_off != 0 {
-                    let (mut best, mut f) = (i32::MAX, 0usize);
-                    while f < g.pic_ent.frames {
-                        if let Some((fw, fh, _, _)) = g.pic_ent.frame(&g.pic_gaf, f) {
-                            // a button of the name's height (not one of the small round ones), as wide as the icon or near it
-                            let d = (tw - fw).abs();
-                            if fh == g.h && d < best {
-                                best = d;
-                                g.frame_base = f as i32;
-                                g.w = fw;
-                            }
-                        }
-                        f += 4;
-                    }
-                }
+                // a hot spot showing one of the pictures `team_pictures` made, in the middle of the icon's place, on the line of the
+                // seat's name and side
+                g.hotspot_pic = 2;
+                g.nframes = TEAM_W + 2;
+                g.itemh = th + 2;
+                g.w = TEAM_W + TEAM_QW;
+                g.h = th + TEAM_QW;
+                g.x = tx + (tw - TEAM_W) / 2;
+                g.y = ny;
+                g.attribs &= !1;
             } else {
                 nm.s(&tn[..tn.len().saturating_sub(1)]).i(p);
             }
@@ -900,7 +1163,7 @@ unsafe fn room_open() {
     if let Some(i) = gui::find_exact(l, text!("MESSAGE")) {
         let g = gad(l, i);
         g.maxchars = 127;
-        // as wide as the message lines above it: a reply code is 43 characters
+        // as wide as the message lines above it: a reply code is 28 characters
         g.w = 414;
         g.caret = g.tlen;
         gui::w().focus = i as i32;
@@ -1003,10 +1266,14 @@ unsafe fn room_refresh(l: &mut Layer) {
         }
         {
             // the team: a click gives the next of none, 1, 2, 3, 4; the same team is allies
-            gui::set_text(l, base + p * PER_SEAT + 3, team_word(x.team), false);
             let g = seat_gad(l, p, 3);
-            g.active = filled as i32;
-            g.grayed = (!mine) as i32;
+            g.active = (filled && s.team_ready != 0) as i32;
+            strcopy(&mut g.pic_path, team_pic(x.team, !mine).bytes());
+            if mine {
+                g.attribs |= 1;
+            } else {
+                g.attribs &= !1;
+            }
         }
     }
     // the options: the host's to change
@@ -1145,9 +1412,12 @@ pub unsafe fn stage(st_: i32) -> bool {
         }
         S_ROOM => room_open(),
         S_RUN => {
+            team_take();
+            refocus();
             follow();
             let f = fe();
             if f.mode == MODE_MENUS && f.stage == S_RUN {
+                sel_follow();
                 body();
                 selector_check();
             }
@@ -1258,6 +1528,7 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     }
     if n == text!("PREVMENU") {
         play(text!("PREVIOUS"));
+        act(ACT_DISCOVER, 0, 0, &[]);
         fe().pend = P_OPEN_MAIN;
         return false;
     }
@@ -1295,6 +1566,11 @@ unsafe fn code_selected(l: &mut Layer, gi: usize) -> bool {
             return stay();
         }
         if !act(ACT_NAME, 0, 0, t) {
+            // a name refused (a code pasted here) is taken out of the box, for the name to be typed
+            if let Some(i) = gui::find_exact(l, text!("ADDRESS")) {
+                gui::set_text(l, i, &[], false);
+                gad(l, i).caret = 0;
+            }
             failed_now();
             return stay();
         }
@@ -1309,6 +1585,19 @@ unsafe fn code_selected(l: &mut Layer, gi: usize) -> bool {
     if t.is_empty() {
         ask(D_INFO, text!("Paste the invite code with Ctrl+V, or type it."));
         return stay();
+    }
+    if s.flags & F_HAS_NAME == 0 {
+        // the first time: the code is checked here and kept, and the name box follows; the join goes on after it
+        if !act(ACT_CHECK_CODE, 0, 0, t) {
+            failed_now();
+            return stay();
+        }
+        s.code_text = [0; 64];
+        strcopy(&mut s.code_text, &t[..t.len().min(63)]);
+        s.dlg = D_NONE;
+        s.pending = D_NAME;
+        fe().pend = A_DLG;
+        return false;
     }
     if !act(ACT_JOIN, 0, 0, t) {
         failed_now();
@@ -1354,7 +1643,11 @@ unsafe fn box_selected(l: &mut Layer, gi: usize) -> bool {
             act(ACT_ACK, 0, 0, &[]);
         }
         // a message over another dialog: that one is on top again
-        D_INFO => s.dlg = s.under,
+        D_INFO => {
+            s.dlg = s.under;
+            // the name box or the code box under it takes the keys again
+            s.refocus = (s.dlg == D_NAME || s.dlg == D_CODE) as i32;
+        }
         _ => {}
     }
     false

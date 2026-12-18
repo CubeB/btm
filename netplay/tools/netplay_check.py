@@ -54,7 +54,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCEN = os.path.join(HERE, "..", "scenarios")
-SECRET = "00112233445566778899"
+SECRET = "0011223344"
 LOOP = "127.0.0.1"
 
 
@@ -504,7 +504,7 @@ def run_case(a, case):
         hd = os.path.join(d, "match")
         host, hout = peer(a, hd, "combat", None, ["--host", "--players", "2", "--port", str(port), "--code"] + how, tag="host")
         code = wait_for(os.path.join(hout, "invite.txt"))
-        res.append(("the host prints a code", bool(code) and code.startswith("BTM-") and len(code) == 43, "a code of %d characters" % len(code or "")))
+        res.append(("the host prints a code", bool(code) and code.startswith("BTM-") and len(code) == 28, "a code of %d characters" % len(code or "")))
         guest, gout = peer(a, hd, None, None, ["--join", code or "none", "--code"], tag="guest")
         ch, cg = host.wait(timeout=600), guest.wait(timeout=600)
         want = "lockstep: reached tick %d;" % ticks_of("combat")
@@ -630,7 +630,7 @@ def run_case(a, case):
         c1 = g1.wait(timeout=120)
         res.append(("a guest given another match is refused", c1 == 4 and "the host was given another match" in last_line(o1), "exit %s, %s" % (c1, last_line(o1))))
         # another secret: no answer at all, so the guest gives up after its 20 seconds
-        g2, o2 = peer(a, os.path.join(d, "other-secret"), "combat", 1, ["--secret", "ffeeddccbbaa99887766", "--join", "%s:%d" % (LOOP, port)])
+        g2, o2 = peer(a, os.path.join(d, "other-secret"), "combat", 1, ["--secret", "ffeeddccbb", "--join", "%s:%d" % (LOOP, port)])
         c2 = g2.wait(timeout=120)
         res.append(("a guest with another secret gets no answer", c2 == 4 and "no answer from the host's address" in last_line(o2), "exit %s, %s" % (c2, last_line(o2))))
         # another build, and other game data (a test knob makes this peer's digest another)
@@ -642,6 +642,9 @@ def run_case(a, case):
         res.append(("a guest with other game data is refused", c4 == 4 and "game data differs" in last_line(o4), "exit %s, %s" % (c4, last_line(o4))))
         res.append(("the host still waits", host.poll() is None, ""))
         host.kill()
+        host.wait()
+        # the guest of another secret sent a hello every 250 ms: after 20 the host stopped hearing that source for a minute
+        res.append(("a source that keeps sending a wrong secret is shut out", "hellos with a wrong secret within 10 s" in open(os.path.join(hout, "log.txt"), errors="replace").read(), ""))
         # a host told to allow a mismatch takes the guest, and the match is played (the two are in truth the same build)
         port2 = free_port()
         h5, ho5 = peer(a, os.path.join(d, "allowed"), "walk", 0, ["--host", "--players", "2", "--port", str(port2), "--advertise", LOOP], env={"BTM_NET_ALLOW_MISMATCH": "1"})

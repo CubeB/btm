@@ -7,11 +7,11 @@
 //! back in a `Panel` both sides share. When the match is fixed the core takes it (`take_match`) and plays it under the hook `connect`
 //! made; when it is over the menus are back where they were.
 //!
-//! The record `State` gives the module (the layout `fe_net.rs` reads; version 2, little endian):
+//! The record `State` gives the module (the layout `fe_net.rs` reads; version 3, little endian):
 //!
 //! | Bytes | What |
 //! | --- | --- |
-//! | 1 | the version, 2 |
+//! | 1 | the version, 3 |
 //! | 1 | the phase: 0 idle, 1 being set up, 2 the battle room, 3 starting, 4 in the match, 5 failed, 6 over (back to the menus) |
 //! | 1 | the role: 0 none, 1 host, 2 guest |
 //! | 1 | this machine's lobby slot (255 none) |
@@ -22,7 +22,9 @@
 //! | strings | the player's name, the invite code, the reply code, the map, the match's notice, the failure, the notice before hosting over the internet: each a length byte and the bytes |
 //! | seats | each: the slot, whose it is (0 open, 1 a person's, 2 a computer player's), the side (0 ARM, 1 CORE), the colour (0 to 9), the team (0 none, 1 to 4), the name as a string |
 //! | lines | each a string: the room's message lines, oldest first |
+//! | 1 | the number of games found on the local network (at most 8), then each: its number (4), the seats taken and in all (1, 1), the host's name and the map as strings |
 use super::*;
+use crate::discover::{Finder, Responder};
 use btm_net::join::Seat;
 use engine_core::play::netlobby::{NetLobby, NetStart};
 use std::sync::atomic::AtomicBool;
@@ -41,6 +43,8 @@ pub struct Panel {
     /// The host's address in the code is a public one: a guest that cannot get through may send a reply code.
     pub public: bool,
     pub symmetric: bool,
+    /// Over the internet: 1 the router forwards the port (the code is all a player needs), 2 it did not; 0 on the local network.
+    pub portmap: u8,
     /// This machine's lobby slot.
     pub me: u8,
     /// A guest is in the host's lobby.
@@ -119,9 +123,15 @@ const ACT_COPY: i32 = 14;
 const ACT_COLOR: i32 = 15;
 const ACT_TEAM: i32 = 16;
 const ACT_COMPUTER: i32 = 17;
+/// Select Connection is open (a 1) or closed (0): games on the local network are looked for while it is.
+const ACT_DISCOVER: i32 = 18;
+/// Join the game of the list numbered `a`.
+const ACT_JOIN_FOUND: i32 = 19;
+/// Is the text an invite code? Nothing is sent; the failure says what is wrong with it.
+const ACT_CHECK_CODE: i32 = 20;
 
 /// The record's version.
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 /// A seat's kind in the record.
 const SEAT_OPEN: u8 = 0;
 const SEAT_PERSON: u8 = 1;
@@ -150,6 +160,10 @@ struct Session {
     told_code: bool,
     told_joined: bool,
     told_reply: String,
+    /// A host on the local network answers the queries of Select Connection (None over the internet, or when it cannot listen).
+    responder: Option<Responder>,
+    /// Why a host on the local network cannot be found by itself (empty when it can, or over the internet).
+    unfound: String,
 }
 
 /// A match the core is playing: what the notices are read from.
@@ -182,6 +196,9 @@ pub struct MenuLobby {
     pub tick_ms: u64,
     /// the maps of the game data, once listed
     maps: Vec<String>,
+    /// Select Connection is open: its list shows the games on the local network.
+    looking: bool,
+    finder: Option<Finder>,
 }
 
 /// The file the player's name is kept in.
@@ -210,6 +227,8 @@ impl MenuLobby {
             score_left: false,
             tick_ms: 33,
             maps: Vec::new(),
+            looking: false,
+            finder: None,
         }
     }
 
@@ -258,7 +277,9 @@ impl MenuLobby {
         self.score_left = false;
         self.role = if host { 1 } else { 2 };
         self.rest = PH_IDLE;
-        self.sess = Some(Session { panel, tx, cancel, thread, connected: None, host, seen: 0, told_code: false, told_joined: false, told_reply: String::new() });
+        self.sess = Some(Session { panel, tx, cancel, thread, connected: None, host, seen: 0, told_code: false, told_joined: false, told_reply: String::new(), responder: None, unfound: String::new() });
+        self.looking = false;
+        self.finder = None;
     }
 
     fn base_args(&self) -> Args {
@@ -319,7 +340,42 @@ impl MenuLobby {
             a.lan = true;
         }
         self.begin(a, true);
+        if !internet {
+            self.listen();
+        }
         true
+    }
+
+    /// A host on the local network answers the queries of the others' Select Connection with its name, the map, the seats and its
+    /// code; when it cannot listen, the room says so.
+    fn listen(&mut self) {
+        let Some(s) = self.sess.as_mut() else { return };
+        // a test (its code holds a loopback address by the knob) listens only where the discovery's own knob says: never on the real
+        // port, where a query from the network would be answered
+        if crate::discover::test_run() && std::env::var_os("BTM_NET_TEST_DISCOVER").is_none() {
+            eprintln!("menu: a test host: no queries of the local network are answered (BTM_NET_TEST_DISCOVER is not set)");
+            return;
+        }
+        let panel = s.panel.clone();
+        let name = self.name.clone();
+        let info = move || -> Option<btm_net::discover::Game> {
+            let pl = panel.lock().unwrap();
+            if pl.code.is_empty() || pl.seats.is_empty() {
+                return None;
+            }
+            let total = pl.seats.len().min(10) as u8;
+            let taken = pl.seats.iter().filter(|x| x.taken || seat_extra(&pl.extra, x.slot).3).count().min(total as usize) as u8;
+            // a match that has begun is told as full: the guests take it off their lists
+            let taken = if pl.fixed { total } else { taken };
+            Some(btm_net::discover::Game { name: name.clone(), map: pl.map.clone(), taken, total, code: pl.code.clone() })
+        };
+        match Responder::listen(Box::new(info)) {
+            Ok(r) => s.responder = Some(r),
+            Err(e) => {
+                eprintln!("menu: this game cannot be found on the local network: {e}");
+                s.unfound = e;
+            }
+        }
     }
 
     fn join(&mut self, code: &str) -> bool {
@@ -337,6 +393,21 @@ impl MenuLobby {
         a.join = Some(code.to_string());
         self.begin(a, false);
         true
+    }
+
+    /// Games on the local network are looked for while Select Connection is open and no session is.
+    fn look(&mut self) {
+        let want = self.looking && self.sess.is_none() && self.playing.is_none();
+        if want && self.finder.is_none() {
+            self.finder = Some(Finder::start());
+        } else if !want && self.finder.is_some() {
+            self.finder = None;
+        }
+    }
+
+    /// The games of Select Connection's list.
+    fn found(&self) -> Vec<crate::discover::Found> {
+        self.finder.as_ref().map(|f| f.games()).unwrap_or_default()
     }
 
     /// A lobby command of the host, as its terminal would type it.
@@ -367,12 +438,12 @@ impl MenuLobby {
                 None => {}
             }
         }
-        let (rev, code, reply, public, symmetric, joined, seats, extra_lines) = {
+        let (rev, code, reply, public, symmetric, portmap, joined, seats, extra_lines) = {
             let mut pl = s.panel.lock().unwrap();
             if pl.rev == s.seen {
                 return;
             }
-            (pl.rev, pl.code.clone(), pl.reply.clone(), pl.public, pl.symmetric, pl.joined, pl.seats.clone(), std::mem::take(&mut pl.lines))
+            (pl.rev, pl.code.clone(), pl.reply.clone(), pl.public, pl.symmetric, pl.portmap, pl.joined, pl.seats.clone(), std::mem::take(&mut pl.lines))
         };
         s.seen = rev;
         let host = s.host;
@@ -386,10 +457,26 @@ impl MenuLobby {
                 said.push("Invite code (no clipboard: give it as shown):".to_string());
             }
             said.push(code.clone());
-            said.push("Give it only to the people you invite:".to_string());
-            said.push("it holds your address.".to_string());
-            if public {
-                said.push("A player who cannot get through sends a reply code.".to_string());
+            // six lines in all, the number the message area shows at once
+            let lan = s.responder.is_some() || !s.unfound.is_empty();
+            if s.responder.is_some() {
+                said.push("People on this network see this game in their list and can join it.".to_string());
+            } else if !s.unfound.is_empty() {
+                said.push(format!("Others here cannot see this game in their list (port {} busy): give them the code.", btm_net::discover::PORT));
+            } else {
+                said.push("Give it only to the people you invite: it holds your address.".to_string());
+            }
+            if lan {
+                // on one network no router is in the way: only this machine's firewall
+                said.push("Player cannot get in? Allow btm-playtest in this machine's firewall.".to_string());
+            } else if portmap == 1 {
+                said.push("Your router opened the port: the code is all a player needs.".to_string());
+            } else if portmap == 2 {
+                said.push("Your router did not open the port. A player who cannot join gets a reply code: paste it below.".to_string());
+            } else if public {
+                said.push("Player cannot get in? Allow btm-playtest in the firewall, or paste their reply code below.".to_string());
+            } else {
+                said.push("Player cannot get in? Allow btm-playtest in this machine's firewall.".to_string());
             }
             if symmetric {
                 // the servers saw this machine at two addresses (section 5.3)
@@ -552,9 +639,8 @@ impl MenuLobby {
         if host && taken >= 2 && !fixed && self.sess.as_ref().is_some_and(|s| s.connected.is_none()) {
             flags |= 1;
         }
-        if host && public && !fixed {
-            flags |= 2;
-        }
+        // (flag 2, the hint of a reply code under the messages, is no longer set: the room's lines say what to do)
+        let _ = public;
         if !self.name.is_empty() {
             flags |= 4;
         }
@@ -585,6 +671,15 @@ impl MenuLobby {
         }
         for l in self.lines.iter().take(LINES) {
             text(&mut w, l);
+        }
+        // the games found on the local network, while Select Connection is open
+        let found = self.found();
+        w.push(found.len() as u8);
+        for f in &found {
+            w.extend_from_slice(&f.id.to_le_bytes());
+            w.extend([f.game.taken, f.game.total]);
+            text(&mut w, &f.game.name);
+            text(&mut w, &f.game.map);
         }
         // the revision changes whenever the rest does
         let same = self.last.len() == w.len() && self.last[..4] == w[..4] && self.last[8..] == w[8..];
@@ -620,9 +715,45 @@ pub fn seats_of_kind(rec: &[u8], computer: bool) -> usize {
     count
 }
 
+/// The number of games found on the local network in a record `State` gave (for a test's script to wait on).
+pub fn found_games(rec: &[u8]) -> usize {
+    if rec.len() < 16 || rec[0] != VERSION {
+        return 0;
+    }
+    let (ns, nl) = (rec[13] as usize, rec[14] as usize);
+    let mut p = 16;
+    let skip = |p: &mut usize| -> Option<()> {
+        *p += 1 + *rec.get(*p)? as usize;
+        Some(())
+    };
+    for _ in 0..7 {
+        if skip(&mut p).is_none() {
+            return 0;
+        }
+    }
+    for _ in 0..ns {
+        p += 5;
+        if skip(&mut p).is_none() {
+            return 0;
+        }
+    }
+    for _ in 0..nl {
+        if skip(&mut p).is_none() {
+            return 0;
+        }
+    }
+    rec.get(p).copied().unwrap_or(0) as usize
+}
+
 /// The number of seats people have in a record `State` gave (for a test's script to wait on).
 pub fn taken_seats(rec: &[u8]) -> usize {
     seats_of_kind(rec, false)
+}
+
+/// Whether a text typed as a name is an invite or reply code, or begins as one does ("BTM-", or "BTM" and code characters).
+pub fn looks_like_code(t: &str) -> bool {
+    let u = t.trim().to_uppercase();
+    u.starts_with("BTM-") || u.starts_with("BTM ") || Invite::decode(&u).is_ok() || (u.starts_with("BTM") && u.len() >= 7 && u[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
 }
 
 /// A name as the room shows it.
@@ -683,6 +814,7 @@ pub fn friendly(why: &str) -> String {
 impl NetLobby for MenuLobby {
     fn state(&mut self) -> Vec<u8> {
         self.update();
+        self.look();
         self.record()
     }
 
@@ -693,11 +825,43 @@ impl NetLobby for MenuLobby {
             ACT_HOST_LAN => self.host(false),
             ACT_HOST_NET => self.host(true),
             ACT_JOIN => self.join(&t),
+            ACT_CHECK_CODE => match Invite::decode(&t) {
+                Ok(_) => true,
+                Err(e) => {
+                    self.fail = sentence(&e.text());
+                    eprintln!("menu: the code is refused: {}", self.fail);
+                    false
+                }
+            },
+            ACT_DISCOVER => {
+                self.looking = a != 0;
+                self.look();
+                true
+            }
+            ACT_JOIN_FOUND => {
+                let code = self.found().into_iter().find(|f| f.id as i64 == a as i64).map(|f| f.game.code);
+                match code {
+                    Some(c) => {
+                        eprintln!("menu: joining a game of the list");
+                        self.join(&c)
+                    }
+                    None => {
+                        self.fail = "That game is no longer on the network.".to_string();
+                        eprintln!("menu: the game of the list is gone: {}", self.fail);
+                        false
+                    }
+                }
+            }
             ACT_NAME => {
                 let n = join::clean_name(&t);
                 let n = n.trim();
                 if n.is_empty() {
                     self.fail = "Type a name first.".to_string();
+                    return false;
+                }
+                if looks_like_code(n) {
+                    self.fail = "This box is for your name, as the other players will see it. The invite code goes in the box that asks for the code.".to_string();
+                    eprintln!("menu: a code in the name box is refused");
                     return false;
                 }
                 self.name = n.to_string();
@@ -757,7 +921,9 @@ impl NetLobby for MenuLobby {
             ACT_COPY => {
                 let code = self.sess.as_ref().map(|s| s.panel.lock().unwrap().code.clone()).unwrap_or_default();
                 if !code.is_empty() && self.clip.set(&code) {
-                    self.line("The invite code was copied to the clipboard again.");
+                    // the code again at the foot of the lines, where it is seen whatever came after it
+                    self.line("The invite code is on the clipboard again:");
+                    self.line(&code);
                 }
                 true
             }
@@ -807,5 +973,20 @@ impl NetLobby for MenuLobby {
 
     fn left_score(&mut self) -> bool {
         self.score_left
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_is_not_a_name() {
+        for t in ["BTM-8ZR0-000G-0281-081G-81EM", "btm-8zr0", "BTM-21FC-AR0V-E3PX-T", "BTM 8ZR0", "BTM8ZR0000G", "8ZR0-000G-0281-081G-81EM"] {
+            assert!(looks_like_code(t), "{t}");
+        }
+        for t in ["Bob", "Btm", "BTMfan", "Alice (you)", "BT-M"] {
+            assert!(!looks_like_code(t), "{t}");
+        }
     }
 }
