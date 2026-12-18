@@ -1,0 +1,91 @@
+name: pi
+
+# The performance build for 64-bit ARM Linux (a Raspberry Pi Zero 2 W with a 64-bit system): the play-test with the modules
+# compiled (docs/performance.md). Built on GitHub's own ARM runner, as the board has too little memory to compile wasmtime.
+
+on:
+  push:
+    branches: [pi-perf]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown
+      - name: Cache wasm-tools
+        id: wasm-tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/bin/wasm-tools
+          key: wasm-tools-1.262.0
+      - name: Install wasm-tools
+        if: steps.wasm-tools.outputs.cache-hit != 'true'
+        run: cargo install wasm-tools --version 1.262.0 --locked
+      - name: Use the toolchain's wasm-ld
+        run: sudo ln -sf "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" /usr/local/bin/wasm-ld
+      - name: Build the modules
+        run: KIT="$GITHUB_WORKSPACE" sh playtest/build-modules.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: modules
+          path: core/modules/*.wasm
+          if-no-files-found: error
+
+  build:
+    needs: modules
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: "1.99.1"
+      - name: Install the alsa headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: modules
+          path: core/modules
+      - name: Test the core under both runtimes
+        run: |
+          set -eu
+          cargo test --release --locked --manifest-path core/Cargo.toml --lib
+          cargo test --release --locked --manifest-path core/Cargo.toml --lib --features jit
+      - name: Build btm-playtest
+        working-directory: playtest
+        # Cortex-A53: the Pi Zero 2 W's cores, and those of the Pi 3
+        env:
+          RUSTFLAGS: -C target-cpu=cortex-a53
+        run: cargo build --release --locked --features jit
+      - name: Package
+        run: |
+          set -eu
+          out=dist/btm-playtest-pi-$(git rev-parse --short=7 HEAD)
+          mkdir -p "$out"
+          cp LICENSE files/LICENSE-nanolathe docs/performance.md playtest/target/release/btm-playtest "$out/"
+          # The game's data stays off public runners: this checks only that the program starts.
+          said=$("$out/btm-playtest" --game no-such-directory 2>&1) && exit 1
+          grep -F "no game directory no-such-directory" <<< "$said"
+          tar -C dist -czf "$out.tar.gz" "$(basename "$out")"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: btm-playtest-pi
+          path: dist/*.tar.gz
+          if-no-files-found: error
