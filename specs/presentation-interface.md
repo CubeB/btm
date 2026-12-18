@@ -1817,7 +1817,7 @@ The keys (stated with the input) act at once:
 | --- | --- | --- |
 | `.` | closed: open 1, page 1; open on page L: open 0; otherwise page + 1. Panel refresh pending | `nextbuildmenu`, also without one |
 | `,` | closed: open 1, page L; open on page 1: open 0; otherwise page - 1. Panel refresh pending | `nextbuildmenu`, also without one |
-| digit `d`, 1 to 9, when it does not recall a group | with `n` = d - 1 below the page count: open 1 when `n` > 0, else 0; page `n` when `n` > 0; panel refresh pending | `nextbuildmenu` only then |
+| digit `d`, 1 to 9, when it does not recall a group (no Alt held, with the swapped digits option off; with it on the case is Alt held, Unrecorded: section 4.7) | with `n` = d - 1 below the page count: open 1 when `n` > 0, else 0; page `n` when `n` > 0; panel refresh pending | `nextbuildmenu` only then |
 
 `ui-score-panel`, on the commander's pages: `.` at tick 200 opens `ARMCOM2.GUI` (frame 204) and at 210 `ARMCOM3.GUI`
 (214), `,` at 220 `ARMCOM2.GUI` (224); the release on `ARMNEXT` (frame 235) opens `ARMCOM3.GUI` (frame 236), the one on
@@ -2926,7 +2926,7 @@ none.
   neither Ctrl nor Alt held a digit, letter or punctuation key press makes nothing and only the character event makes a
   code; with Ctrl or Alt held both would make one each. The stored scenarios send digits and letters as key presses only
   with Ctrl or Alt held (for example `ui-keys`, `ui-groups`, `ui-scroll-groups`) and as character events only with
-  neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`), never both for one key.
+  neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`, and the plain `1` of `ui-groups-switchalt`), never both for one key.
 - The pending keys hold at most 29 codes; a code made while 29 wait is dropped.
 
 **The codes in one table.** These are the codes that section 4.1 and "The game keys" use, from the rules above. A number in
@@ -2960,7 +2960,7 @@ pending and does nothing here.
 | --- | --- |
 | 27 | When the order mode is not 1, back to default. Else clear the selection, then close layers from the top until the top layer is the main layout (section 4.3.4, "Popping to the main layout"), whether or not a dialog is open, and the focus unit becomes none (Unrecorded). With the options menu open this row is not reached: its layer takes Escape (section 4.8.2, "Keys while the options flag is on"). |
 | 197 to 205 | **Make group** n = code − 196, then `Play` `CREATESQUAD`, whatever the selection holds (`ai-squads`: `18 play CREATESQUAD` with three units selected and `28 play CREATESQUAD` with one). |
-| `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`, whichever units the group holds; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
+| `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`, whichever units the group holds; without, the build menu page n − 1 (section 4.4); with the option **swapped digits** on, the two are swapped: no Alt gives the recall, and Alt held does not recall (the option's own rule below; that Alt held then gives the build menu page is Unrecorded); the option is off in every other stored scenario (no other has a `switchalt` line). |
 | 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
@@ -2986,6 +2986,8 @@ pending and does nothing here.
 | `-` `_`, `+` `=` | The game speed's keys, the battle spec's (section 4.7, "The game speed"): its call, its line and the cases that ask nothing (debug mode, Qi5, watch mode, the bounds). |
 
 In debug mode every code also does its **debug key** after the effect above (Qi5).
+
+**The swapped digits option.** A chat line `+switchalt` turns on, from the frame after the one that lists the Enter that sends it, an option that is off at `Load` and swaps what a plain digit and an Alt+digit do: the line is given to `Console` and added to the message log like any other `+` line ("The chat line and `Console`" above), and it makes no sound and no `Send`. The module recognises the word itself, as it does `+dither` (the battle spec's console commands): `Console` is given the line and the core has no word `switchalt`, so it changes nothing there (the stored commands of the run hold only the two `AI_SET_SQUAD` of tick 23), and no cheat code, game type or watch-mode condition is involved (the run has no `+now`; Unrecorded whether another gate applies). The option is on from the frame after the one that lists the Enter that sends the line (the Enter of tick 62 is listed in frame 65, and the line first shows in frame 66, as the `+dither` of `display-chat-dither` shows in the frame after its Enter's): the recording leaves 8 ticks between that Enter and the digit of tick 70, and a digit listed in the frame of the Enter itself is Unrecorded. Recorded by `ui-groups-switchalt` (`console 1 +iface 1`, two `ARMPW` selected by a box and made group 1 with Ctrl+1 at tick 21, then the selection emptied by a click at tick 32): a plain `1`, the character event, at tick 40 with the option off does nothing (its `input` line is the only record after tick 33's `select -`: no `groupsel`, `select` or `group`, and no sound; there is no live focus unit, so section 4.4's digit row, whose column is "with a live focus unit", does nothing either); `+switchalt` is typed at ticks 52 to 61 and sent by Enter at tick 62 (the sounds: `SMALLBUTTON` for the Enter that opens the line, tick 51, and none for the one that sends it); then a plain `1` at tick 70 recalls group 1: `71 groupsel 1 2,3`, `72 select 2,3` and `71 play SELECTSQUAD`, the same effects as the recall by Alt in `ui-groups` (the recall rules below apply unchanged: the group is whole, the selection was empty). The frame of tick 71 (frame 74) holds 58 interface items and 87 battle items (frames 74 to 84 hold 87 and frame 85 holds 88; 79 in the frames from frame 66, tick 63, to the one before it, and 61 in frames 36 to 65: the 18 more are the message log's items for the line `<name> +switchalt` that the Enter of tick 62 sent, the battle spec's 4.A.7), the next frame 38 interface items, and the frames around them 6; the sound scope has the one request. After the click at tick 82 empties the selection (`83 select -`), Alt+1, with Alt down at tick 90 and the `1` key at tick 91 (`input key down 18`, `key down 49`), does nothing: no `groupsel`, no `select` and no sound, and the frames from tick 90 keep their 79 battle and 6 interface items. What each digit does with the option on and a unit selected, an Alt+digit that opens a build menu page (it needs a live focus unit, which no selection of the recording gives), a second `+switchalt` (whether it turns the option off), whether Ctrl+digit (make group) and Shift+digit change with the option on, the case of the word, whether a line with other text after the word counts, and whether the setting outlives the match are Unrecorded and the module's choice.
 
 `ui-scroll-groups` shows Ctrl+F5 at 171 (`172 play SELECTSQUAD`), F5 at 200, `n` at 210, `t` at 220, Ctrl+C at 281,
 Ctrl+Z at 291 (no change), Ctrl+A at 301 (`303 select 1,2`), Ctrl+S at 311 (no change), Ctrl+V at 321 (`323 select -`).
@@ -4353,7 +4355,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v233` and `reference-traces-v113`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
