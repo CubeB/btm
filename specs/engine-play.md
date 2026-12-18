@@ -826,7 +826,7 @@ contract between the core, the module and the host; the clock and the player's i
 
 **The loop.** Each iteration of the host loop:
 
-1. pumps the host's events; a close or quit request ends the loop (below);
+1. pumps the host's events; a close or quit request ends the loop, except the window's close request while a battle is on, which is the module's (below);
 2. when the window has no focus and the game is not a network game, makes **no pass**: it waits for the next host event and
    goes round, so no tick runs and no frame is drawn;
 3. runs a pass: decides the ticks, runs them as 4.4 says, with the commands the module sent in the last frame delivered at
@@ -875,7 +875,7 @@ as a key-up. The module reads the key and the character events and tracks the sh
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
 input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`docs/commands.md`, section 1). At any other time the close button ends the
-session at once.
+session at once. A battle is on from the load of a match until the match ends or is left; whether it still is between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
