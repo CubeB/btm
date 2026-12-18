@@ -671,7 +671,8 @@ unsafe fn open_dlg() {
     match k {
         D_NAME | D_CODE => code_box(k),
         D_KICK => kick_box(),
-        D_WAIT | D_NOTICE | D_FAIL | D_INFO => text_box(k),
+        D_WAIT => wait_box(),
+        D_NOTICE | D_FAIL | D_INFO => text_box(k),
         _ => {}
     }
 }

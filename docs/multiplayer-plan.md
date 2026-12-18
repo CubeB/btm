@@ -1559,6 +1559,10 @@ gateway lookup on Linux, macOS (no gateway lookup: UPnP only).
 - **Shorter codes.** `BTM-` and 20 characters (above, 5.2): the secret is 40 bits and is stretched into the keys
   (section 6 says what that costs); the check is a CRC-8 that refuses every one-character slip; the join protocol is 4.
   The room's code line is 28 characters. `--secret` is 10 hex digits.
+- **The wait box after the code box** opened with no text when the name was already set: the code box asked for it directly, and
+  only `wait_box` writes its text. The box held only Cancel and sat against Select Connection's list, as if under it. On loopback the room
+  opened a frame later; over the internet the box stays for seconds. The notice's OK (hosting over the internet) had the same fault.
+  `screens_check.py` gained `named`, which joins with the name set first and checks the box's text in its shot (no Pillow needed).
 
 **Still a second step:** a host behind two routers (the outer one is not asked), behind a router with neither NAT-PMP nor UPnP (or
 with them turned off), or behind a router that maps per destination: the guest's reply code remains the fallback there.

@@ -17,6 +17,8 @@ Cases and checks:
     the main menu; a second match is hosted and joined in the same two processes and is decided too. The records of each match are
     equal on both machines, hold an order of each slot, and the host's replays headless as the other player.
   * code: a mistyped code is refused on the spot with the reason; nothing is sent.
+  * named: a guest whose name is already set (no name box after the code) is shown "Joining the game..." while the host does not
+    answer: the wait box has its text, not an empty box tucked under Select Connection's list.
   * nohost: a code whose host has gone: the guest says the host does not answer.
   * kick: the host removes the guest from its room; the guest is told.
   * build: a guest of another build joins, and the host warns that it runs another build.
@@ -69,6 +71,7 @@ CODE = re.compile(r"BTM-[0-9A-Z]{4}(-[0-9A-Z]{4}){4}")
 MULTI = (185, 438)
 ROWS = [(200, 106), (200, 121), (200, 136), (200, 151)]
 SELECT = (533, 293)
+YOUR_NAME = (533, 372)
 START = (570, 452)
 SEAT1 = (57, 99)
 YES = (239, 183)
@@ -333,6 +336,74 @@ def nohost_case(a):
     reply = CODE.search(open(c.clip).read())
     return [("a guest with no answer shows a reply code, copied to the clipboard", st.asked >= 1 and reply is not None and reply.group(0) != code and "the reply code, for the host to paste" in gl, "asked %d times" % st.asked),
             ("and is told at last that the host does not answer", code is not None and codes["guest"] == 0 and "menu: failed: The host does not answer." in gl, "exit %s" % codes["guest"])]
+
+
+def png_rgb(path):
+    """The rows of an 8-bit RGB PNG without interlacing, as the play-test writes its shots (no Pillow needed)."""
+    import struct
+    import zlib
+    d = open(path, "rb").read()
+    w, h, depth, kind, _, _, lace = struct.unpack(">IIBBBBB", d[16:29])
+    if (depth, kind, lace) != (8, 2, 0):
+        raise OSError("not an 8-bit RGB PNG without interlacing")
+    idat, p = b"", 8
+    while p < len(d):
+        n, t = struct.unpack(">I4s", d[p:p + 8])
+        if t == b"IDAT":
+            idat += d[p + 8:p + 8 + n]
+        p += 12 + n
+    raw, stride, rows, prev = zlib.decompress(idat), w * 3, [], bytearray(w * 3)
+    for y in range(h):
+        f, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - 3] if i >= 3 else 0
+            b = prev[i]
+            c = prev[i - 3] if i >= 3 else 0
+            if f == 1:
+                row[i] = (row[i] + a) & 255
+            elif f == 2:
+                row[i] = (row[i] + b) & 255
+            elif f == 3:
+                row[i] = (row[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(row)
+        prev = row
+    return w, h, rows
+
+
+def box_text_lit(path):
+    """Whether a screenshot has text in the middle of the screen, where a message box's lines are: bright pixels between Select
+    Connection's list and the bottom, left of a message box's buttons."""
+    try:
+        _, _, rows = png_rgb(path)
+    except OSError as e:
+        return False, str(e)
+    lit = sum(1 for y in range(150, 330) for x in range(140, 410) if min(rows[y][x * 3:x * 3 + 3]) > 180)
+    return lit >= 40, "%d bright pixels" % lit
+
+
+def named_case(a):
+    """The name set first by Your Name, then the code: the wait box opens straight from the code box. The host is gone, so the box
+    stays (the reply code comes after 5 seconds); its shot is a second after Enter."""
+    c = Case(a, "named")
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP}
+    c.start("host", host_session(60, "Alice") + "2000 shot\n", 2100, env)
+    code = c.wait_code()
+    c.procs["host"].kill()
+    c.procs["host"].wait()
+    del c.procs["host"]
+    st = FakeStun()
+    st.start()
+    g = click(60, MULTI) + click(100, YOUR_NAME) + typed(120, "Bob") + enter(130)
+    g += click(150, ROWS[2]) + click(160, SELECT) + paste(180) + enter(190) + "220 shot\n"
+    c.start("guest", g, 240, dict(env, BTM_NET_STUN="%s:%d" % (LOOP, st.port)))
+    codes = c.finish()
+    st.stop = True
+    ok, detail = box_text_lit(os.path.join(c.dir, "guest", "shots", "frame-00220.png"))
+    return [("a guest with a name joins straight from the code box", code is not None and codes["guest"] == 0, "exit %s" % codes["guest"]),
+            ("and its wait box has its text", ok, detail)]
 
 
 def kick_case(a):
@@ -897,7 +968,7 @@ def two_case(a):
     return [("two hosts are both listed", "menu: found Alice's game" in gl and "menu: found Carol's game" in gl and "wait: gave up" not in gl, "exit %s" % codes)]
 
 
-CASES = {"main": main_case, "room": room_case, "code": code_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case,
+CASES = {"main": main_case, "room": room_case, "code": code_case, "named": named_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case,
          "hostleave": hostleave_case, "guestleave": guestleave_case, "computer": computer_case, "seats": seats_case,
          "found": found_case, "unfound": unfound_case, "gone": gone_case, "full": full_case, "two": two_case, "size": size_case,
          "portmap": portmap_natpmp_case, "upnp": portmap_upnp_case, "portmap-refused": portmap_refused_case, "portmap-gone": portmap_gone_case}
