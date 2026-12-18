@@ -2168,7 +2168,7 @@ the `events` of the first frame drawn after they are raised, each with the tick 
 1 or 2 it is the frame after the ended one; in game type 3 it can be a later one **[S]**. The module takes the whole of the removal from these events (after a leave it asks for the removal's sounds itself and takes none from them: the frontend spec's 4.F.1, "The sounds, by frame"; the sounds of a leave in another match are Unrecorded there):
 it makes no announcement, no emptying of the speech queue and no other effect of its own from the ended frame's view. Which
 events come depends on the game type and the commander-death setting (the same section), and the module has no rule of its own
-for that.
+for that (a leave is the one case the module sounds without events: the frontend spec's 4.F.1).
 
 The removal's events are events of step 0 (their tick is `frame.tick - steps`), and what step 0 says holds for them, in the
 order of `events`:
@@ -2202,7 +2202,7 @@ A run without `after_end` ends at the tick that ends the match and draws neither
 gets neither that tick's events nor the removal's. 3.1c removes the units in the same
 way when a match is left from the exit menu, restarted or replaced by a loaded game; the exit menu's main-menu
 `Yes` asks for the leave with the interface call `LeaveMatch` (since 1.16; the interface spec's 4.8.4), and a restart or a loaded game
-has no call; the battle part does nothing of its own there: it acts on the events its frames hold.
+has no call; the battle part does nothing of its own there: it acts on the events its frames hold (a leave's frames hold none; the sounds the module plays itself there are the frontend spec's 4.F.1, "The sounds, by frame", and in another match than the recorded one they are the module's choice, Unrecorded).
 
 ### 4.D.2 The view random stream
 
