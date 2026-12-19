@@ -526,7 +526,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v237` and `reference-traces-v116`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v239` and `reference-traces-v116`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
 of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against
