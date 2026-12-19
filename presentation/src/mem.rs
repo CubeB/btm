@@ -44,6 +44,8 @@ pub struct G {
     pub match_event: i32,
     pub input: usize,
     pub at_menus: i32,
+    /// 1 in the menus' state after a leave (frontend spec 4.F.1): the frames' view, match event and events are ignored.
+    pub left: i32,
     pub from_save: i32,
     pub camera_x: i32,
     pub camera_z: i32,

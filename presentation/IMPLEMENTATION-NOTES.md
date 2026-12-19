@@ -1896,3 +1896,59 @@ Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
 1. **req1** (the module of the code commit aa7248b, source unchanged since): `differs` only in the five scenarios that differ on `main` and are not the goal (`mission-cc-skeeters`, `mission-core-tanks`, `frontend-cc-mission`, `ui-exit-to-menu`, `ui-unit-info-picture`; first frames, ticks and items as in the first session's req1). Every goal scenario (`screen-hover-1600`, `screen-options-1024`, `screen-options-1600`, `screen-panels-1024`, `screen-chat-1024`, `ui-groups-switchalt`, `ui-chat-right-click`, and all those equal on `main`) is `equal` in every scope.
 
 `build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717760); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-screen` succeeds. No scenario is newly left out of the goal.
+
+## Third session: leaving a match, nested unit information dialogs (main d03c32b)
+
+### What changed
+
+- **Imports**: `LeaveMatch` and `GraphicsRuntimeTooOld` join the `interface` group (`lib.rs`, `manifest.json`: the kit's entry lists both and ABI 9.1 wants equal sets). `core/manifest.json` and the combined manifest are not touched (`tools/manifest.py check` was already out of step with the kit's signatures; that is the core's file and the kit's change).
+- **The leave** (4.8.4, frontend 4.F.1 "Leaving a match early"): `CHOICE1` with the main-menu intent plays `EXIT` (as before), sets `leave_req` and lets the kit close the question. `ui::leave_check` runs after the pass that took the click (and, for a click an end-of-frame pass took, right after the replay of that pass's output at the next frame's start): it closes every layer from the top (the options menu's close draws the panel's redraw, the panel's own close puts its background back), forgets the pause request without calling `Pause`, then `fe::leave` asks for `xplomed2`, `MessageArrived`, `MessageArrived`, counts a game type 1 mission as lost, calls `LeaveMatch`, drops the battle's particle state, sets `G.left` and the frontend to the menus' state (`ST_MM_BLANK`, colour table kept). `draw_stage` gives the frame the blank instead of the battle's draw, as for the desktop intent. While `G.left` is set `Frame` reads the view, match event and steps as 0 and `frame::event_count`, `radar_count` and `pose_count` are 0; `StartMatch` clears it.
+- **The opening after a leave**: frames 39 to 41 are the main menu's opening frames (stages `ST_MM_BLANK`, `ST_MM_FULL`, `ST_MM_PIC`). The first opening after a leave in a run that started in a match calls `GraphicsRuntimeTooOld` (`fe_main::check_graphics`) and, on 1, asks for the DirectX box (wrap 200, shown, fit). A box asked for in `mm_pic` opens before that frame's update (`menus_frame`), so the frame holds the box's update and no second redraw of the menu.
+- **Unit information dialogs** (4.8.8): F1 no longer does nothing while a dialog is open. The picture target's name is kept per layer (`D.uinfo_pic[layer]`, 64 bytes each), freed at its layer's close; a dialog over another dialog names its own layer target `UNITINFOx.GUI#n` itself (`gui::nest_name`), because the host takes a name ending in `#n` as given and reads a plain name as the newest live surface (`docs/presentation-gate.md`, "The names of surfaces"), so the final blit of the lower dialog and its own draws would otherwise reach the upper one.
+- `tools/harness2.js` has the two new imports (the host answers 1 to `GraphicsRuntimeTooOld`). Over all 170 recordings the local host's output is unchanged against `main`'s module but for `ui-exit-to-menu`.
+
+### Verdicts, in order (all `all` requests)
+
+1. **req1** (commit 3d57aab): `differs`: the three scenarios that are not the goal, and `ui-exit-to-menu` in `sound` (frame 38, `count`: `xplomed2` is not a logical name of the sound table, the leave asked for it by logical name and it was never played) and `ui-unit-info-picture` in `display` and `interface` (frame 54, `ordered`: the lower dialog's final blit reached the newest `UNITINFOx.GUI`). The battle and frontend scopes of both goals were equal.
+2. **req2** (commit of the two fixes: `xplomed2` by the table's file name, the nested layer names): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `ui-exit-to-menu`, `ui-unit-info-picture` and every scenario that was equal on `main` are `equal` in every scope.
+3. **req3** (the module of the last commit's source, after the review's fixes): the same verdict as req2.
+
+### Answers to `/code-review high`
+
+1. The leave inside the captured end-of-frame pass: fixed. It no longer runs there; `leave_check` runs after the replay of the output of that pass at the next frame's start, so the closing items come after the question's. That case is Unrecorded (no recording takes the click at a frame with steps).
+2. Stale `nev`, `steps` and `view` after a leave in `frame_begin`: fixed. `frame::run` zeroes the events and steps after `frame_begin` when `left` is set and skips `steps_stage` in the leave's frame.
+3. 40 bytes for a picture's name: 64 now (the old 160 held one name; there are up to eight layers).
+4. The leave's `pause_req := 0` without `Pause(0)`: kept, as the spec says the leave sends no `Pause`; in NONCONFORMANT.md. The host's pause state after the match is the core's.
+5. A shared picture target name for one type twice: kept (Unrecorded, in NONCONFORMANT.md); layers close from the top, so each `TargetFree` of the name frees the newest.
+6. Two boxes in one opening (DirectX and version): the later is on top; Unrecorded, in NONCONFORMANT.md.
+7. The harness's `GraphicsRuntimeTooOld` always answers 1: as the gate's host does; the 0 path draws no box.
+
+### Left-out scenarios
+
+None: both goal scenarios are `equal`. The three scenarios that differ on `main` stay as they were.
+
+### Build
+
+`presentation/build.sh` with `FUEL_PASS=/data/tools/wasm_fuel.py`: exit status 0, last line `worst stack depth 1344` (`__stack_pointer` 714128); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-ui` succeeds.
+
+### Where the spec or the kit was unclear
+
+- Frontend 4.A.3.1 / 4.F.1 say a run that starts in a match asks `GraphicsRuntimeTooOld` at its first main-menu opening however the match ended, but `frontend-endgame` frame 424 has no box (SPEC-QUESTIONS.md, "Which run asks for the graphics runtime").
+- The kit's notes say a module never spells a log suffix, yet the lower of two same-named layers can only be addressed by a `#n` name the host takes as given (the gate doc's last sentences of "The names of surfaces"). The module spells the suffix for the unit information dialog only.
+- The sound table: `xplomed2` is a file name and has no logical name, which the leave's text does not say.
+
+## Answers to the review of the leave
+
+Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (after either `leave_check`), and `Frame` calls neither `new_build_orders` nor `save_prev_units` in that frame (`left` is set); (2) `leave_req` and `leave_frame` are cleared in `ui::match_start` and in `fe::start_match` (before `StartMatch`), and `leave_check` drops a request when the module holds no view; (7) the dead `a::match_end()` call in `fe::leave` is removed.
+
+3. Two F1 dialogs of one type share the picture target's plain name. The order is the host's: a `TargetFree` of a name frees the newest surface of that name (gate doc, "The names of surfaces"). Layers only close from the top (`gui::close_top`, which calls `ui::on_close` and so `uinfo::on_close`, freeing that layer's own picture) or at `gui::match_start`, which calls `uinfo::on_close` for every `LK_UINFO` layer before the stack is emptied, from the lowest up. In the first path the top layer is the newest, so the order holds. In the second the lowest is freed first, which frees the newest surface of the name, but every one is freed and the names are equal, so the set of surfaces left is the same (none). No path drops a layer without `uinfo::on_close`. Left as it is (Unrecorded, NONCONFORMANT.md).
+4. The leave drops `pause_req` without `Pause(0)` because 4.F.1 says the leave sends no `Pause`; the next `StartMatch` is the core's to reset. No change.
+5. `check_graphics` sets its once-per-run flag at the reopening after an end by the rules without asking (the spec lists that reopening as Unrecorded), so in such a run a later leave never asks `GraphicsRuntimeTooOld`. Consequence accepted: `frontend-endgame` frame 424 has no box (SPEC-QUESTIONS.md).
+6. `fe_msg::flush()` runs on every `ST_MM_PIC`, so the version warning opens before the frame's update, like the DirectX box; the order of the two checks within the frame is open in 4.F.1 and I kept the DirectX box first (the later is on top).
+8. `tools/harness2.js` answers `GraphicsRuntimeTooOld` with 1 always, so the answer 0 (no box) has no local test; I did not add a switch (the task asks for nothing more, and the gate's host answers 1).
+
+### Verdict and build of the second session
+
+4. **req1** (second session, the module of the commit that holds the review's fixes): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `ui-exit-to-menu`, `ui-unit-info-picture` and every scenario that was equal on `main` are `equal` in every scope.
+
+`presentation/build.sh` with `FUEL_PASS=/data/tools/wasm_fuel.py`: exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
