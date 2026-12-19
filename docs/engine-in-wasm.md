@@ -27,15 +27,13 @@ path that only verifies a match (section 4). Nothing else it does can make two r
 For each piece of native code, ask: *if two hosts did this differently, could the same record play out differently?*
 If yes, it moves into WebAssembly. If no, it stays native.
 
-Two exceptions keep a duty native even though it decides the outcome:
+One exception keeps a duty native even though it decides the outcome: **I/O behind a versioned interface with its own
+conformance check**, such as the files service, which the files gate judges. The host has to get it right, and a
+record names its major (section 7).
 
-- **I/O behind a versioned interface with its own conformance check**, such as the files service, which the files gate
-  judges.
-- **Hot paths**, where a crossing into WebAssembly or interpreted code would cost too much (section 11). Each one has to
-  sit behind a versioned interface. Any change to what it computes bumps the major, and a record names the majors it
-  was played with (section 7).
-
-The host has to get these duties right, but a replay can name their versions.
+Performance makes no exception. Where the cost of a path is the crossing between module and host, WebAssembly is
+faster (section 3.3). Where the cost is the work itself, a path stays native only if it doesn't decide the outcome.
+The hash walk is the one such path (section 3.8).
 
 ## 3. What the native core decides today
 
@@ -44,13 +42,13 @@ stays native.
 
 ### 3.1 The engine-kept slots of the modules
 
-`wasm/modules.json` gives each module an `engine` key: slots of the module's own interface that the engine implements
-natively (`engine_slots.rs`, `eslots_*.rs`, about 3,800 lines). About half are save, load, free, dump or menu queries,
-which no match reaches. The ones that change a match:
+`core/manifest.json` gives each module an `engine` key: slots of the module's own interface that the engine implements
+natively (`engine_slots.rs`, `eslots_*.rs`, about 3,800 lines). There are 101 of them. About three quarters are save,
+load, free, dump or menu queries, which no match reaches. The 27 that change a match:
 
 | Module | Slots | Where |
 | --- | --- | --- |
-| mission | `SetMissionType`, `LoadCampaign`, `LoadMissionByName`, `SelectMission`, `AdvanceMission`, `SelectSchema`, `RefreshMapList`, `SetMissionUnitPosition` | `eslots_mission.rs`; the manifest marks the module `blocked` |
+| mission | `SetMissionType`, `LoadCampaign`, `LoadMissionByName`, `SelectMission`, `AdvanceMission`, `SelectSchema`, `RefreshMapList`, `SetMissionUnitPosition` | `eslots_mission.rs` |
 | players | `SetupPlayerSlot`, `InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`, `LoadDefaultAIScript` | `eslots_players.rs`, `eslots_mission.rs` |
 | ai | `LoadProfiles`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` | `eslots_ai.rs` |
 | units | `UnitTypeSetAddTypeOrCategory`, `FindMissionUnit`, `ReloadUnitType`, `KillUnitsOfType`, `KillAllUnits` | `eslots_ai.rs`, `eslots_misc.rs` |
@@ -68,14 +66,14 @@ which no match reaches. The ones that change a match:
 - `TdfFile_*`, `TdfRecord_*`, `BuildDataPath`: the parser of the game's text data. Its output is what every unit,
   weapon and feature definition becomes.
 - `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame`: the frame tables the logic reads.
-- `GetSlotDpid`, `FindSlotByDpid`.
+- `GetSlotDpid`, `FindSlotByDpid`: reads of the game record's player slots.
 
 ### 3.3 The world views
 
 `worlds.rs`, about 1,300 lines: `econworld` (15 imports) and `pathworld` (18 imports). These are native reads of the
 state block. They decide what economy and pathfinding see: which units are in play, which are moving, the pass maps,
-the line of sight. The unit walk (`FirstUnit`, `LastUnit`, `NextUnit`) is the hottest crossing in a tick: about 2,600
-calls a tick for pathfinding alone. It already runs module to module. `fastimports.rs` builds a small module that
+the line of sight. The unit walk (`FirstUnit`, `LastUnit`, `NextUnit`) is the hottest crossing in a tick: about 2,660
+calls a tick in `bench/duel.txt`, and about 3,300 in the match ozgb/btm#236 measured. It already runs module to module. `fastimports.rs` builds a small module that
 answers it, and that was 3–4% faster than the host functions under the interpreter and about 2% faster compiled
 (ozgb/btm#236). A call between modules costs less than a call out to the host, so the world views move into the
 engine module with the rest (section 5.2).
@@ -109,31 +107,47 @@ module.
 
 ### 3.7 Preparing a module
 
-`nan.rs` rewrites each module at load time so that every float result that can be a NaN comes out canonical
+`core/src/nan.rs` rewrites each module at load time so that every float result that can be a NaN comes out canonical
 (`core/src/wasm.rs` turns off Cranelift's own canonicalization for that reason). So the bytes that run are not the
 bytes that were hashed, and the rewrite's version is part of the match. Fuel is already compiled into each module
 (`__fuel_set`), so it is not a problem.
 
 ### 3.8 The hash walk
 
-`statehash.rs` doesn't change a match, but the sync hashes in a record come from it. **It stays native**: one hash
-costs more than a whole tick of logic (section 11). The walk gets a version number of its own, and a record names it. A
-replay whose version doesn't match the host's plays unverified instead of reading every hash as a desync.
+`statehash.rs` and `lockstep.rs` don't change a match, but the sync hashes in a record come from them. An `h` line
+holds the sync hash, which is not the trace's `tick` row. It is the judged walk with split classes
+(`set_split_classes(true)`), taken with the viewer's fields masked: `Game.localPlayer`, `Game.playerIndex`, each
+player's `displayTimer`, and bits 8 to 10 of every unit's flags. The mask writes those fields in place and restores them
+afterwards (`docs/multiplayer-implementation.md` 8.4).
+
+**It stays native.** One hash costs 1.5 to 4.6 times a whole tick of logic (section 11). The walk and the mask share
+one version number, and a record names it. A replay whose version doesn't match the host's plays unverified instead of
+reading every hash as a desync.
+
+### 3.9 The network group
+
+The `network` group has 22 imports (`SendUnitDamage`, `BroadcastPlayerEconomy` and the rest). `worlds::network_stub`
+answers every one of them with 0, because btm's multiplayer runs lockstep and doesn't replicate events. The modules see
+those answers, so the stub moves into the engine module, unchanged.
 
 ## 4. What stays native
 
 | Duty | Why it can stay |
 | --- | --- |
-| Loader, linker, memory, table, fuel budget checks | Specified by the ABI and the manifest, and named by the manifest's digest |
-| Files service (`files` group): archive bytes, listing order, case folding | Versioned (`files` major 3) and judged by the files gate. The data is named by its digest |
-| The hash walk | Hot path, and it only verifies a match. Versioned and named in a record |
+| Loader, linker, memory, table, fuel budgets | Specified by the ABI and the manifest, and named by the manifest's digest. The host sets each budget before each slot call (section 5.2) |
+| Files service (`files` group): archive bytes, listing order, case folding | Versioned (`files` major 3) and judged by the files gate. The data is named by a digest (section 7.1) |
+| The hash walk and its mask | The cost is the work, and it only verifies a match. Versioned and named in a record |
 | Clock and pacer | Decide only how many ticks run per frame, never what a tick does. In lockstep, the turns decide |
-| Window, display, sound, input, the presentation's host groups | Presentation isn't judged state. Its groups are versioned by their majors |
+| Window, display, sound, input: the `display`, `sound` and `interface` groups | Only presentation imports them, and presentation isn't judged state (section 7.2) |
+| The `commands` group | Presentation hands the host a command as bytes. The host carries them to lockstep and the record. The engine module decodes them (section 3.5) |
 | Network transport, turn sequencing, the record writer | Move commands around. They don't interpret them |
 | Diagnostics, profiling, the gate harness | Outside a match |
 
-The scenario parser can stay native **only** if its output is a fixed binary layout that the engine module reads.
-Otherwise it moves too. Moving it is simpler.
+The other majors of the manifest (`host`, `quirks`, `ref`, `rand_stream`, `sim_events`, `state_writer`, `view`) aren't
+import groups. They version layouts and constants that the modules and the engine module share, so a record names them
+through the manifest's digest.
+
+The scenario parser moves into the engine module with the setup (section 10, step 6).
 
 ## 5. The shape after the move
 
@@ -145,42 +159,63 @@ map. Then the manifest's `engine` keys list only slots that no match reaches, an
 
 ### 5.2 A new `engine` module
 
-Everything that belongs to no subsystem goes into one new module, `engine`. It owns setup, the load sequence, the tick
-schedule, routes and inboxes, the random words, the allocators, the sim event queue and radar arena, the text and
-frame parsers, command decoding and validation, the viewer, the end test and removal.
+Everything that belongs to no subsystem goes into one new module, `engine`. It owns setup and the scenario parser, the
+load sequence, the tick schedule, routes and inboxes, the random words, the allocators, the sim event queue and radar
+arena, the text and frame parsers, command decoding and validation, the viewer, the network stub, the end test and
+removal.
 
-It **exports** the `services`, `econworld` and `pathworld` groups as interface groups. The ABI already resolves one
-module's import to another module's slot (`docs/module-abi.md` 9.2), so to the other modules nothing changes but who
-implements them. The unit walk that `fastimports.rs` generates today becomes part of this module.
+It **exports** the `services`, `econworld`, `pathworld` and `network` groups as interface groups. The ABI already
+resolves one module's import to another module's slot (`docs/module-abi.md` 9.2), so to the other modules nothing
+changes but who implements them. The unit walk that `fastimports.rs` generates today becomes part of this module.
 
-It **imports** from the host only `files` and a log line. It gets no clock, no random source and no network.
+It **imports** from the host only these, and gets no clock, no random source and no network:
 
-What the host calls is small:
+| Import | What the host does |
+| --- | --- |
+| `files` | the files service, major 3 |
+| `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`), a module's `FatalError`. So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
+| `Log(msg, len)` | a diagnostic line |
+
+Traps (a module's `unreachable`, fuel run out) stay the host's to report, naming the module and the tick, because the
+host makes every slot call (section 5.3).
+
+What the host calls:
 
 | Slot | What it does |
 | --- | --- |
-| `Setup(scenario, len) -> int` | the setup and the load (`engine-play.md` 4.2, 4.3); 0 on success |
-| `Tick(commands, len) -> int` | delivers one tick's commands in their wire form and starts the tick (section 5.3) |
-| `Remove()` | the removal of 4.8 |
+| `Setup(scenario, len, seat) -> int` | parses the scenario and starts the setup and the load (`engine-play.md` 4.2, 4.3); 0 if the scenario is accepted |
+| `Tick(commands, len) -> int` | gives one tick's commands in their wire form and starts the tick |
+| `Next(out, cap) -> int` | the next batch of slot calls of the setup, load or tick under way (section 5.3); 0 when it is done |
 | `Events(out, cap) -> int` | the sim events of the last tick, for the event digest |
+| `Remove()` | starts the removal of 4.8 |
+
+**Fuel.** The host makes each slot call, so it still gives each instance its budget before the call, from the
+manifest's `fuel_budget`, the engine module's own entry included. In play today every budget is `i64::MAX / 4`, so
+nothing traps on fuel. A judged run uses the manifest's budgets, and since a record names the manifest, a trap happens
+at the same call everywhere. The host keeps refuelling presentation as it does now.
+
+**The seat** is an input of `Setup`, not of the display alone. The setup writes it to `Game.localPlayer` and
+`Game.playerIndex`, the viewer reads it during the tick (the radar snapshots are made in the seat's turn,
+`docs/multiplayer-implementation.md` 8.2), and its fields sit in hashed state. Peers on different seats still agree on
+the sync hash because the mask covers those fields (section 3.8). A replay can be watched from another seat for the
+same reason, but its radar snapshots then differ from the recorder's.
 
 The host computes the sync hash itself, over the memory (section 3.8).
 
-The presentation module keeps reading the view. In multiplayer, the host tells the engine which seat to put back for
-the display after each tick. This is the only seat-dependent input, and it never reaches judged state.
-
 ### 5.3 The engine plans the tick, the host runs it
 
-WebAssembly can't start threads, so if `engine` called every module slot itself, a concurrent scheduler would be
-impossible. Instead the engine module decides *what* runs and the host decides *how*. `Tick` and a `Next(out, cap)`
-slot hand the host the next batch of slot calls and say which of them may run together. The host runs the batch and
-asks for the next one until the tick is done. Today every batch is one call and the host runs it on one thread. A
-concurrent scheduler later changes only the host.
+WebAssembly can't start threads, so the engine module doesn't call the other modules itself. It decides *what* runs and
+the host decides *how*: `Next` hands the host a batch of slot calls and says which of them may run together. The host
+runs the batch and asks for the next one until the setup, the load or the tick is done. Today every batch is one call,
+run on one thread.
 
-Running slots in parallel needs two more things, and neither depends on this move:
+This leaves room for a concurrent scheduler in the host's executor, but it doesn't make one free:
 
-- **Shared memory.** Every module shares one linear memory, so parallel slots need WebAssembly shared memory (the
-  threads proposal). wasmtime has it and wasmi doesn't, so the interpreter stays serial and gives the same results.
+- **It needs a module set built for it.** Every module shares one linear memory, so running modules on several threads
+  needs WebAssembly shared memory (the threads proposal). A module that imports a shared memory has to declare it
+  shared, so its bytes and digest change, and section 6 has the loader refuse threads. wasmi can't load such a module
+  at all. Each instance's fuel counter and stack pointer are its own globals, so instances on different threads need
+  their own. A parallel host plays a parallel set, and a record of a serial set plays serially.
 - **The shared services.** The order of random draws, allocations, outbox entries and sim events is judged. A batch can
   only hold slots that don't touch them, or the slots have to write into buffers that get merged in a fixed order. In
   `bench/duel.txt` these calls are rare inside a tick: about 10 a tick, and almost no random draws (the load makes
@@ -192,9 +227,13 @@ WebAssembly is deterministic only within these limits, and the loader should enf
 
 - **Canonical NaNs** are done at build time, not load time (section 3.7). The loader checks for them, or refuses a
   module whose float operations aren't wrapped. The bytes it runs are then exactly the bytes whose digest a replay names.
+  The kit's modules, which the core runs beside its own (`specs/engine-core-transition.md`), aren't built that way.
+  Either the kit rebuilds them with the wrapping, or the load-time rewrite stays for them alone. Either way, step 1 of
+  section 10 changes the kit.
 - **No non-deterministic features**: no threads, no relaxed SIMD, no memory growth (the memory never grows already).
   The loader refuses a module that uses them.
-- **Fuel** traps at the same call on every host, because it is counted in the module.
+- **Fuel** traps at the same call on every host, because it is counted in the module and the budgets come from the
+  manifest (section 5.2).
 - **Stack exhaustion is not deterministic today.** wasmi keeps its frames on the heap with no bound, while wasmtime
   stops at `max_wasm_stack` (256 MiB), so a deep recursion can trap on one and not the other. The ABI needs a call
   depth limit that every runtime counts the same way, or a rule that a module must not get near one. Open question.
@@ -205,23 +244,60 @@ Once section 5 is done, a record (`btmrec 2`) names its code and data and carrie
 
 ```text
 btmrec 2
-modules <digest>        the module set: ordered (name, blake3) pairs, the same digest the mod store resolves
-manifest <digest>       the memory layout, table, majors and budgets
-host <majors>           the host groups the logic imports (files 3)
-hash <version>          the hash walk the h lines were computed with
-spec <digest>           the host spec (section 8)
-data <digest>           the game data
+modules <digest>          the logic's module set: ordered (name, blake3) pairs, without presentation (section 7.2)
+manifest <digest>         core/manifest.json: memory layout, table, majors, signatures. Each module's entry is embedded in the module
+host <majors>             the host groups the logic imports (files 3)
+hash <version>            the sync hash the h lines hold (section 3.8)
+spec <digest>             the host spec (section 8)
+data <digest>             the game files the match read (section 7.1)
+presentation <digest>     optional: the presentation it was played with (section 7.2)
+slot <n>                  the recorder's seat
+delay <n>                 the input delay, in ticks
+hash_every <n>            the interval of the h lines
 scenario <hex>
 c <tick> <slot> <hex>
 h <tick> <hex>
+s <tick> <section> <hex>  optional: one section's hash (section 8.4)
 end <tick>
 ```
 
-A replay client resolves `modules` through the mod store. If it lacks the set, it fetches it, and the base set is one
-it already has. Any host that speaks those majors and loads that manifest plays the record. It checks the `h` lines
-only if its hash walk has the record's version. Viewing needs the
-presentation groups as well, which the client's own presentation module provides, so a replay can be viewed with a newer
-presentation than it was played with.
+A reader skips a line whose first word it doesn't know, so a later record can add a line without a new version. A
+change to what an existing line means needs a new version. `btmrec 1`'s reader refuses unknown lines, and version 2
+changes that.
+
+Any host that speaks the record's majors and loads its manifest plays the record. It checks the `h` lines only if its
+sync hash has the record's version.
+
+### 7.1 The game data
+
+Today's data digest hashes the sorted names and sizes of the archives, not their contents
+(`docs/multiplayer-implementation.md` 7). That's a courtesy check at join, not a name for the data.
+
+In a record, `data` is the digest of every file the logic read, the load and the match together: each file's name as
+the logic asked for it and the blake3 of its bytes, in the order of first read. The files service computes it while it
+serves the reads. That costs one more pass over bytes it reads anyway, not a hash of a multi-gigabyte install. A replay
+client computes its own during its load and compares it before tick 1, and a mismatch can say which file differs. At
+join, the name-and-size digest stays the quick check, and the sync hash of tick 0 stays the proof.
+
+### 7.2 Presentation
+
+The presentation module isn't in `modules`. The build digest includes `presentation` and `presentation_mp` today
+(`machine.rs`, `builtin_modules`), because peers had to show the same screens. A record doesn't need that. It may name
+the presentation it was played with, so the match can be watched as it looked, and a client may use another.
+
+Two things have to hold for that:
+
+- **Presentation imports only display-side groups**: `display`, `sound`, `interface`, `commands`, `files` (and
+  `netlobby` in the multiplayer build). That's true today.
+- **It can't write judged state.** Today it shares the one linear memory, with its own region at
+  `presentation_memory` and its own table base, so only convention stops a write into the state block. It needs a
+  memory of its own, with the view copied in as now. That changes the manifest.
+
+### 7.3 Who fetches
+
+btm doesn't fetch. Under the lobby direction (ozgb/btm#237), the lobby program sets matches up and hands btm its input,
+and fetching by digest belongs there too. The lobby resolves a record's digests before it starts btm on it. btm only
+checks that it has everything the record names, and refuses with the reason if it doesn't.
 
 ## 8. The host spec
 
@@ -237,8 +313,8 @@ can still play every record.
 
 | Tier | What a host must do | Documents |
 | --- | --- | --- |
-| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`; read the record and give the engine module each tick's commands | `docs/module-abi.md` (minus the services of 9.3, which the engine module implements), `interfaces/files.h` and `docs/files-gate.md`, the record format of section 7 (section 8.3) |
-| Verify | compute the sync hash, to compare it with the `h` lines | `docs/trace-format.md` and `data/trace_schema.json`, at the hash version the record names |
+| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`, `Fail` and `Log`; run the engine module's batches; read the record and give the engine module the seat and each tick's commands | `docs/module-abi.md` (minus the services of 9.3, which the engine module implements), `interfaces/files.h` and `docs/files-gate.md`, the engine module's host interface (sections 5.2, 5.3), the record format of section 7 |
+| Verify | compute the sync hash, to compare it with the `h` lines | `docs/trace-format.md` and its schema, and the sync mask with split classes (section 3.8), at the hash version the record names |
 | Watch | answer the presentation module's groups: `display`, `sound`, `interface`, `commands` | `specs/host-display.md`, `specs/host-window.md` and the groups' headers. None of it has to be bit-exact |
 
 The bundle leaves out what a host gets elsewhere: the game data, which the user supplies and the record names by
@@ -263,9 +339,17 @@ file, leaving out only the game data.
 A bundle is only useful if it needs nothing outside itself. Every path a document in it cites has to be in the bundle
 too, and a check that lists the citations and fails on a missing one runs whenever a bundle is built.
 
-One part isn't written down well enough for that yet: **the record format**. It is the doc comment in
-`lockstep_hook.rs` and `docs/multiplayer-implementation.md`, 4.8. `btmrec 2` needs a document of its own that the
-bundle can hold.
+Three parts aren't written down well enough for that yet:
+
+- **The record format.** It is the doc comment in `lockstep_hook.rs` and `docs/multiplayer-implementation.md`, 4.8.
+- **The engine module's host interface**: the slots and imports of section 5.2 and the batches of 5.3, once they're
+  built.
+- **The sync mask.** It is stated only in `docs/multiplayer-implementation.md` 8.4 and `lockstep.rs`.
+
+**Where the documents live.** The specs cite `docs/module-abi.md`, `docs/files-gate.md`, `docs/trace-format.md`,
+`interfaces/*.h`, `wasm/modules.json` and `layout.json`, which aren't in this repository. Some have in-repo copies:
+the schema at `core/src/statehash/trace_schema.json` and the manifest at `core/manifest.json`. Where the bundle is built,
+and from which copies, is still open (section 11).
 
 ### 8.4 Checking a rebuilt host
 
@@ -289,29 +373,33 @@ event digest). Moving the core's logic into a module keeps the outputs and depar
 spec states it. **This is a non-conformant decision, and the PRs that make it should say so.**
 
 - `wasm/modules.json` changes: a new `engine` entry, the moved slots taken out of the `engine` keys, and the
-  `services`, `econworld` and `pathworld` groups resolved to a module. Every such PR carries
+  `services`, `econworld`, `pathworld` and `network` groups resolved to a module. Step 1 changes the kit's modules or
+  its loader rule (section 6), and section 7.2 gives presentation a memory of its own. Every such PR carries
   `oracle-kit-change-requested`.
-- Every step must leave the stored scenarios' traces, event digests and display files byte for byte the same. The gate
-  groups `rand`, `events`, `commands` and `console` must still pass, which means the gate's static binary embeds the
-  engine module and answers those groups through it. Every step carries `oracle-kit-check-requested`.
+- Every step must leave the stored scenarios' traces, event digests and display files byte for byte the same. Every
+  group of the core gate must still pass: `hash`, `rand`, `events`, `commands`, `console`, `runtime`, `loader`,
+  `fuel`, `host` and `files` (`specs/engine-core.md` 2 and 4.9). The `host` group judges the services' refusals,
+  which the engine module then makes through `Fail` (section 5.2). The gate's static binary embeds the engine module and
+  answers the moved groups through it. Every step carries `oracle-kit-check-requested`.
 
 ## 10. Order of work
 
 Each step leaves traces identical, so each one is a PR on its own.
 
 1. **Canonical NaNs at build time**, with the loader checking. Module digests become digests of the bytes that run.
+   Changes the kit (section 6).
 2. **The `engine` module, with the services that are pure functions of the state**: random words, allocators, sim
-   event queue, `Emit`, `SchedPassDeliver`. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`).
+   event queue, `Emit`, `SchedPassDeliver`, `Fail`, and the network stub. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`).
 3. **The world views**, into the engine module, taking over the unit walk of `fastimports.rs`. Measure again.
 4. **The text and frame parsers** (`TdfFile_*`, `TdfRecord_*`, GAF). Measure the load time under the interpreter.
 5. **The module-owned slots** of section 3.1, into their modules.
-6. **Setup and the load sequence.**
+6. **Setup, the scenario parser and the load sequence**, with the seat as an input of `Setup`.
 7. **The tick**: the plan of section 5.3, routes, inboxes, `before_step`, the end test, removal.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
-9. **A version number for the hash walk**, and a rule that any change to what the walk computes bumps it.
-10. **The host spec**: the record format document of section 8.3, the bundle, its citation check and its vectors.
-11. **`btmrec 2`** with the digests and versions of section 7. Records of version 1 stay playable only on a build that
+9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
+10. **The host spec**: the three documents of section 8.3, the bundle, its citation check and its vectors.
+11. **`btmrec 2`** with the lines of section 7, the data digest of 7.1 and presentation in a memory of its own (7.2). Records of version 1 stay playable only on a build that
     matches them.
 
 ## 11. Open questions and risks
@@ -331,8 +419,11 @@ Each step leaves traces identical, so each one is a PR on its own.
   functions: 3–4% faster under the interpreter, about 2% compiled. When the cost is the crossing and not the work, wasm
   wins, so moving the rest should cost nothing and may gain a little. Steps 2 and 3 of section 10 measure it.
 
-  The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash, 2.5
-  times all the tick logic. Native code does that work best, so it stays native.
+  The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash.
+  Against the tick figures of `docs/performance.md`, that is 1.5 times a tick of logic interpreted (0.83 ms) and 4.6
+  times compiled (0.27 ms). Native code does that work best, so it stays native.
+- **Where the host spec bundle is built** (section 8.3), from documents that aren't all in this repository.
+- **Presentation's own memory** (section 7.2): the view has to be copied across each frame. Measure what that costs.
 - **The state block layout.** `layout_gen.rs` (about 5,700 lines) is generated from `layout.json` for native
   Rust. The engine module needs the same generator with a wasm32 target.
 - **Stack depth** (section 6).
