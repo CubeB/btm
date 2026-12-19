@@ -18,18 +18,18 @@ match loads, orders also builds the order type table itself.
 
 ## 2. Interface
 
-### Slots (`interfaces/orders.h`, version 6.2)
+### Slots (`kit:interfaces/orders.h`, version 6.2)
 
 | Slot | When the engine calls it |
 | --- | --- |
-| `Apply` | for each event delivered to orders, in the order it was published: from the inbox, or at once on a synchronous route and for an effect published outside the tick (`docs/schedule.md`, "Routes") |
+| `Apply` | for each event delivered to orders, in the order it was published: from the inbox, or at once on a synchronous route and for an effect published outside the tick (`kit:docs/schedule.md`, "Routes") |
 | `RunOrders` | once a tick for each unit of an active player of type 1 or 2, in the unit's update, before movement's `UpdateMotion` |
 | `RunSecondaryOrders` | right after `RunOrders`, for the same unit |
 | `GetOrderFlags` | when another module asks for the flags of a unit's first order (a query) |
 | `GetOrderType` | when the engine asks which order a unit gets against a target unit or a position for a relation mode (a query) |
 | `MissionTypeFromName` | when an order kind is looked up by its name (a query) |
 | `ExpandGroupCommand` | for each GROUP_COMMAND and GROUP_BUILD the engine publishes, instead of `Apply` |
-| `RegisterAllOrderTypes` | once, when the process starts, before any match loads and before the first tick: a load slot (`docs/module-abi.md`, section 18.1) that builds the order type table |
+| `RegisterAllOrderTypes` | once, when the process starts, before any match loads and before the first tick: a load slot (`kit:docs/module-abi.md`, section 18.1) that builds the order type table |
 | `ClearOrderTypeTable`, `LoadOrders`, `SaveOrders`, `WriteState` | engine slots (below) |
 
 The four engine slots are the entry's `engine` slots: the module does not export them, and the host calls the
@@ -37,13 +37,13 @@ engine's native slot, which reads and writes the module's records in the block a
 section 6, "Engine slots", and section 9.3, "What stays in the engine"). `ClearOrderTypeTable` empties the order
 type table; `LoadOrders` and `SaveOrders` read and
 write a unit's two lists for a saved game; `WriteState` writes the lists for the dump. These slots read and write
-the module's `Order` records in the `layout.json` layout of section 3, linked as section 3 says. Of the order type
+the module's `Order` records in the `kit:layout.json` layout of section 3, linked as section 3 says. Of the order type
 table the module writes only the entries of `RegisterAllOrderTypes` (section 4); every other slot reads it and
 never writes it.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `orders`, and the module must match it exactly (ABI 4.2
+The kit's manifest (`kit:wasm/modules.json`) has the entry `orders`, and the module must match it exactly (ABI 4.2
 and 9.1):
 
 - `name` and `interface`: `orders`.
@@ -69,7 +69,7 @@ and 9.1):
   targeting's SET_UNIT, SET_POS and CLEAR, players' GIVE_UNIT, weapons' DAMAGE, RELEASE, CLAIM and ADD_STOCKPILE,
   orders' own COMMAND (from `ExpandGroupCommand`), orders' fourteen effects (304 to 317), and movement's
   SET_TARGET, DESTROY_TARGET, SET_FLIGHT_MODE, SET_ALTITUDE, SET_APPROACH_RADIUS and SET_HEADING. The route table
-  (`data/routes.csv`) carries each from orders' outbox, and says which are delivered at once (`synchronous`: the
+  (`kit:data/routes.csv`) carries each from orders' outbox, and says which are delivered at once (`synchronous`: the
   subscriber's writes follow the publish in the recording) and which are queued.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
 - Slot kinds:
@@ -86,10 +86,10 @@ and 9.1):
 
 A unit, an order, a target and a reference are block offsets (0 for none) where an event or an effect payload
 carries them, and where a block field holds them (`Unit.list`, `Order.next`, `Order.target`, `Order.attached`)
-(`interfaces/orders.h`, `OrdersEventHeader`). Every pointer argument of a slot or an import, and every pointer an import
+(`kit:interfaces/orders.h`, `OrdersEventHeader`). Every pointer argument of a slot or an import, and every pointer an import
 returns (the `block` and `linear` kinds), is a linear address (`g_blockBase` + the offset; 0 is null); the `int`-kind
 order arguments and answers of the `movement.New*` imports, the `int` answer of `movement.UnitTarget` and the unit
-argument of `economy.RequestGranted` (an `EconUnit`, `interfaces/economy.h`) are offsets. The `mode` of `GetOrderType` is the `int` kind
+argument of `economy.RequestGranted` (an `EconUnit`, `kit:interfaces/economy.h`) are offsets. The `mode` of `GetOrderType` is the `int` kind
 and only its low byte is used.
 
 - Imports, every one listed and nothing else (ABI 9.1: every listed import is imported, even one no exported slot
@@ -167,7 +167,7 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
 `mission-kill-of-type.txt`, tick 128 (radius 15728640, answer 1: energy at (46661632, 13107200) with amount
 `f32:0x41c80000`, metal at (46661632, 9961472) with amount `f32:0x42480000`). The module makes no draw for the pick (section 4, "The reclaim pick"). The host runs the engine's native orders for a `blocked` entry (ABI 4.2).
 
-- Hooks: `interfaces/orders.h` names AllowBuild, AircraftSeekRepair, GuardResponse and IdleBuilderAction on
+- Hooks: `kit:interfaces/orders.h` names AllowBuild, AircraftSeekRepair, GuardResponse and IdleBuilderAction on
   `RunOrders`, and AllowCommand on `GetOrderType` and on the event kind COMMAND; every other slot says "Hooks:
   none". The lines only fix where each hook runs (ABI section 6, "Hook points"); in this kit version the module
   calls none and behaves as section 4 states.
@@ -176,7 +176,7 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
 
 All in the caller's memory (`linear`), little-endian, read in place:
 
-- **The event of `Apply`**: an `OrdersEventHeader` (`kind`, `unit`, 8 bytes) and its kind's payload (`interfaces/orders.h`),
+- **The event of `Apply`**: an `OrdersEventHeader` (`kind`, `unit`, 8 bytes) and its kind's payload (`kit:interfaces/orders.h`),
   `size` bytes in all. The payloads and their sizes: ADD and COMMAND `OrdersAdd` (44), QUEUE_BUILD `OrdersQueueBuild`
   (44), STOP `OrdersStop` (12), BE_CARRIED the header alone (8), STATUS_FLAGS `OrdersStatusFlags` (16), ATTACKED
   `OrdersAttacked` (12), PARALYZE `OrdersParalyze` (12), CANCEL `OrdersCancel` (12). The recordings write the fields
@@ -201,29 +201,29 @@ All in the caller's memory (`linear`), little-endian, read in place:
   `Resurrect` type names) for `scripts.FindScript`, `scripts.QueryScript`, `network.SendScriptCallByName` and
   `units.FindUnitTypeId`; a buffer of 256 unsigned 16-bit unit ids for `map.UnitsInRange`; a buffer of 64 unit block
   offsets (or the larger buffer of section 4, "List sizes") for `units.GetFactoriesInRadius` and
-  `los_radar.GetVisibleEnemiesInRadius`; a `MissionParams` (`interfaces/mission.h`) for `mission.GetMissionParams`;
+  `los_radar.GetVisibleEnemiesInRadius`; a `MissionParams` (`kit:interfaces/mission.h`) for `mission.GetMissionParams`;
   the unit reference imports (`units.UnitRefInit`, `UnitRefSetValue`, `UnitRefSetUnit`, `UnitRefGet`) take the
   address of the order's own `Order.link` in the block (the order's address + 18); every effect payload of `services.Emit`; the argument array of `services.RecordSimEvent`.
-- **Effect payloads**: each publish is the `interfaces/*.h` payload of its kind, every byte written (a field section 4
+- **Effect payloads**: each publish is the `kit:interfaces/*.h` payload of its kind, every byte written (a field section 4
   does not name is 0); a `name` of START_SCRIPT is the text, at most 31 bytes, zero-padded to 32 bytes.
 
 A recorded line shows the arguments the recording keeps: a cell or size passed by address is written by value
 (`(x,y)`), a position by address as its three words (`(x,y,z)`), and a buffer the import writes as `?`
-(`docs/replay-format.md`). Two names of the recordings stand for addresses of a new order:
+(`kit:docs/replay-format.md`). Two names of the recordings stand for addresses of a new order:
 
-- `alloc#n` is the address `services.SimAlloc` answered (`docs/replay-format.md`, "Services", the `alloc` result:
+- `alloc#n` is the address `services.SimAlloc` answered (`kit:docs/replay-format.md`, "Services", the `alloc` result:
   `= alloc#1`; `alloc#?` names a block no earlier allocation of the file returned, as in `i services.SimFree alloc#?`
   for an order the file did not see made). Once a later line names the block as an order, it is `Order#n`.
 - `PathOrderAttach#n` is the address of the new order's `Order.link` (the order + 18), an embedded `PathOrderAttach`
   record, named on its own while the recording has not yet named the order (`i units.UnitRefInit PathOrderAttach#1
   Unit#1 null`, then `i units.UnitRefSetValue PathOrderAttach#1 Order#5`). Once the order is named, its link is
-  `Order#n.link` (`docs/replay-format.md`, "An embedded polymorphic object").
+  `Order#n.link` (`kit:docs/replay-format.md`, "An embedded polymorphic object").
 
 ### Effects of other modules that reach `Apply`
 
-`data/routes.csv` delivers to orders, besides orders' own event kinds, six effect kinds of other modules, all
+`kit:data/routes.csv` delivers to orders, besides orders' own event kinds, six effect kinds of other modules, all
 synchronous. The delivery hands `Apply` not the effect but the event the row builds: its `subscriber_kind`, its fields set
-by the row's `mapping` (`docs/schedule.md`, "Routes"), so `Apply` only ever sees
+by the row's `mapping` (`kit:docs/schedule.md`, "Routes"), so `Apply` only ever sees
 kinds 288 to 296 (and `ExpandGroupCommand` 297 and 298). The rows, as `Apply` receives them:
 
 | Effect (publisher, kind) | Event `Apply` receives | Fields |
@@ -241,7 +241,7 @@ import runs (section 4, "Imports that change the order").
 
 ### Events
 
-The slots record these kinds of sim event (`docs/sim-events.md` gives each kind's arguments, flags and phases; every
+The slots record these kinds of sim event (`kit:docs/sim-events.md` gives each kind's arguments, flags and phases; every
 record here has flags 0):
 
 - `SIM_EVENT_UNIT_SPEECH`: "speech (k, t)" and "announce (t)", when a run of an order speaks (`RunOrders`, and
@@ -259,12 +259,12 @@ reaches record.
 
 ## 3. State
 
-The terms of `docs/sim-events.md`, Terms (the call flags, the order flags, the unit flags, the states, the damage and
+The terms of `kit:docs/sim-events.md`, Terms (the call flags, the order flags, the unit flags, the states, the damage and
 game types) are used here and in section 4 as that page defines them.
 
 ### Owned
 
-**The `Order` record** (`layout.json` `Order`, 86 bytes). An order is an 86-byte allocation of the block
+**The `Order` record** (`kit:layout.json` `Order`, 86 bytes). An order is an 86-byte allocation of the block
 (`services.SimAlloc(86)`, zeroed), freed by `services.SimFree`. The orders of a unit form two singly linked lists
 through `Order.next`: the *first list* starts at `Unit.list`, the *second list* at `Unit.list2`. An order is in the
 second list exactly when its `flags_42` has `ORDER_FLAG_SECOND_LIST` (0x40000); "its list" always means the list that
@@ -291,7 +291,7 @@ bit names. The unit's *first order* is the order at `Unit.list` (0 when the list
 | 78 | 4 | `subFlags` | the pending flags: conditions that have happened and that the order has not yet been run for. |
 | 82 | 4 | `attached` | the movement target the order has given its unit (a block offset that movement's `New*` imports answer), or 0. |
 
-**The class word table** (ABI 2.1 and 7.1, `class_words` of `layout.json`) is the read-only table of 32-bit words the
+**The class word table** (ABI 2.1 and 7.1, `class_words` of `kit:layout.json`) is the read-only table of 32-bit words the
 host writes at the base of the `load_data` region (0x10100000) before the first slot runs: entry *i* is the word at
 0x10100000 + 4 × *i*. The `Order` entry is index 19, offset 0, so an order's class word is the word at 0x1010004C. The
 module copies that word into each order it makes and compares an order's word with it; it never computes with the word
@@ -302,7 +302,7 @@ Section 4 calls `Order.target` *the target* of the order. A kind that gives a un
 
 **`Order.flags` and `Order.subFlags`.** A condition is *pending* when it is in `flags` and in `subFlags` or in the
 unit's `Unit.netDirtyFlags` (16 bits, zero-extended to 32). The conditions are bits of one 32-bit space; the code a run
-is given is the set of pending bits, and the kinds test its bits (the call flags of `docs/sim-events.md`, Terms):
+is given is the set of pending bits, and the kinds test its bits (the call flags of `kit:docs/sim-events.md`, Terms):
 
 | Bit | Meaning to `RunOrders` |
 |---|---|
@@ -339,7 +339,7 @@ pending bits from `subFlags` and sets `flags` to 0; the run then sets `flags` to
 | 0x1000000 | (table) the engine slots number the saved kinds without it. |
 
 **The order type table** (`SimGlobals.g_missionOrderTableVec`): a block vector of `OrderTableEntry` records
-(`layout.json` `OrderTableEntry`, 25 bytes, packed: no padding, so `flags` and `name` are not aligned): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
+(`kit:layout.json` `OrderTableEntry`, 25 bytes, packed: no padding, so `flags` and `name` are not aligned): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
 word), `draw` (8, a drawing routine of presentation: the module never writes or reads it), `drawMask` (12),
 `markerAnim` (16, 1 byte), `flags` (17, the kind's table flags), `name` (21, the kind's name). `RegisterAllOrderTypes`
 (section 4) fills it, once, when the process starts; the engine empties it (`ClearOrderTypeTable`) at shutdown, and
@@ -348,15 +348,15 @@ every other slot of the module only reads it. It holds 68 entries, sorted by `na
 SimGlobals.g_missionOrderTableVec [68/68]` and a line per field; 70 entries in `mission-passes-z-renumbered.txt`); the load recording (`orders-reclaim-feature.txt`)
 carries it as the `w` lines of its first call, `RegisterAllOrderTypes`, and has no `r` line of a field of the entries (the one `r` line of the vector shows it empty, `[0/0]`).
 
-The vector is the 16-byte `BlockVector` of `docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
+The vector is the 16-byte `BlockVector` of `kit:docs/replay-format.md` ("Vectors", "A vector in the sim globals"): after
 its padding, three words, *first* (the block offset of entry 0), *last* (the block offset one past the last entry)
 and *end* (the block offset one past the storage), each a `Ref` stored as a block offset (ABI 7.1). Entry K is at
 *first* + 25 × K; the entry count is (*last* − *first*) / 25.
 
 `value` and `name` are text: the `name` and `value` columns of the table below, as the recordings carry them (`r` or
-`w SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). `name` is a `char *` (`layout.json`), so the word
+`w SimGlobals.g_missionOrderTableVec[K].name "..."`, a text line). `name` is a `char *` (`kit:layout.json`), so the word
 holds the linear address of the kind's zero-terminated name, not a block offset, and so does `value`: an address of
-the load data region (`docs/replay-format.md`, the field of kind `cstring`). `RegisterAllOrderTypes` makes each text
+the load data region (`kit:docs/replay-format.md`, the field of kind `cstring`). `RegisterAllOrderTypes` makes each text
 with `services.LoadAlloc` (ABI 18.4) and writes its address; the region never frees it, so it stays unchanged for the
 rest of the process. In a tick recording the replayer places the recorded text itself. Every other slot reads the bytes
 of `name` for the comparison of `MissionTypeFromName` only, and never keeps the address or changes the bytes. No slot
@@ -366,7 +366,7 @@ of orders reads `value`.
 recorded game but one has the table below (the exception, `mission-passes-z-renumbered.txt`, has two more entries, see
 the end of this paragraph), so the behaviour of an order of kind K is the
 `orderNotify` index j that the table below gives for K (the recordings write the field as that index, `r
-SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `data/replay_schema.json`
+SimGlobals.g_missionOrderTableVec[K].notify orderNotify[j]`); `kit:data/replay_schema.json`
 (`annotations.code_tables.orderNotify.entries`) names entry j by the order type it stands for. Section 4, "Order
 kinds", gives the behaviour each index j runs, under the kind whose entry names it: `orderNotify[64]` is the behaviour
 of both `QMove` and `QPatrol`, and `orderNotify[54]` of both `SelfDestruct` and `SelfDestructFG`. The run is given (the
@@ -378,7 +378,7 @@ runs as `Ready` (result 5, no import and no write).
 
 **The word `RegisterAllOrderTypes` writes in `notify`.** A module has no address of a function of the game, so a field of
 kind `code` of a module's memory holds the number of the entry in the code table plus 1, and 0 for none
-(`docs/replay-format.md`, "Code pointers", "A code field a module writes"). For the entry of kind K whose table row gives
+(`kit:docs/replay-format.md`, "Code pointers", "A code field a module writes"). For the entry of kind K whose table row gives
 `orderNotify` index j, the word is j + 1 (an entry of `orderNotify[0]` has the word 1, and `orderNotify[65]`, the last
 index the table gives, has 66). The word 0 means none, and no entry of the table has none. The recording writes the
 field as `orderNotify[j]`, and the replayer, against a WASM module, reads the module's word n as `orderNotify[n-1]`.
@@ -458,7 +458,7 @@ The table as the recordings hold it (flags in hex; `notify` as the `orderNotify`
 
 **`Unit` fields.** The module writes two `Unit` fields directly: `Unit.list` and `Unit.list2`, as orders are put in,
 moved and taken out. Every other change to a unit, a player, a feature or a weapon is an effect it publishes, or an
-import's own write. `data/replay_schema.json`'s `objectWrites` for `RunOrders`, `Apply`, `ExpandGroupCommand` and
+import's own write. `kit:data/replay_schema.json`'s `objectWrites` for `RunOrders`, `Apply`, `ExpandGroupCommand` and
 `GetOrderType` lists a superset (`Unit.flags`, `Debris.*`, `PieceRec.*`: fields that other code reached in the same
 calls can write); the module's own writes are those section 4 states, and it writes no `Unit.flags`.
 
@@ -485,7 +485,7 @@ never compared.
 
 Each order's 86 bytes, the two lists and the table are block state; the module keeps nothing else but the texts of
 the table, which are in the load region (above). The engine slots read and write the module's records in the block, so
-they must be laid out exactly as `layout.json` says:
+they must be laid out exactly as `kit:layout.json` says:
 
 - `RegisterAllOrderTypes` (the module's) writes `SimGlobals.g_missionOrderTableVec`, the 68 entries above;
   `ClearOrderTypeTable` empties it.
@@ -507,10 +507,10 @@ Three rules of the replay bound that comparison:
 - **The random streams.** The module writes no stream word. Each `services.RandomInt` advances `rng.seed` (the
   replayer advances it as the game does), so the `w rng.seed` line at the end of a call that draws is the import's
   doing; an `o rng.seed` line after another import is a draw made inside that import, which the replayer sets
-  (`docs/replay-format.md`, "A random draw inside an import").
+  (`kit:docs/replay-format.md`, "A random draw inside an import").
 
 - **An order freed in the call.** An object that `services.SimFree` frees is not walked again until
-  `services.SimAlloc` hands its address out again (`docs/replay-format.md`, "An object field that an import
+  `services.SimAlloc` hands its address out again (`kit:docs/replay-format.md`, "An object field that an import
   changes"), and the end-of-call walk reaches only the objects that the call's arguments and their pointer fields lead
   to ("Objects"). So the writes a run makes
   to an order that is then deleted in the same call (its `state`, `flags`, `wakeFrame`, ...) have no `w` lines and are
@@ -519,14 +519,14 @@ Three rules of the replay bound that comparison:
 - **Imports that change the order.** An import can change the order's own fields before it returns. Movement's `New*`
   imports deliver movement's ORDER_FLAGS at once, which reaches `Apply` as STATUS_FLAGS (section 2) and ORs its `flags`
   into `Order.subFlags`; the recording shows it as an `o` line after the import (`i movement.NewApproachRadius Order#4
-  45878325 19689825 16 = ApproachRadius#1`, then `o Order#4.subFlags 128`; `docs/replay-format.md`, "An object field
+  45878325 19689825 16 = ApproachRadius#1`, then `o Order#4.subFlags 128`; `kit:docs/replay-format.md`, "An object field
   that an import changes"). A read of such a field after the import gives the value the import left, its bits
   included; the end-of-call `w` line is the value the block holds at the end, and the next pass of `RunOrders` reads
   that value.
 
 Every publish is `services.Emit(payload, size)`, recorded as `services.Emit (<kind>,<fields>) <size>`, and named here KIND
 (size) with its payload. Whether a publish is delivered at once (its subscriber's writes follow it in the recording) or
-queued is the route's (`data/routes.csv`). A unit, an order or a target in a payload is its block offset (0 for none).
+queued is the route's (`kit:data/routes.csv`). A unit, an order or a target in a payload is its block offset (0 for none).
 *U* is the unit whose order runs (the order's `Order.unit`), *O* the order, *c* the code it is given, *D* `U`'s
 `UnitDef`, *T* the order's target (`Order.target`) unless a row says otherwise, and "the tick" is `Game.ticks`. A
 condition "*c* has *m*" means *c* AND *m* is not 0.
@@ -538,13 +538,13 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
 #### Offsets, arithmetic and names
 
 - **Following a block offset.** A unit, an order or a target named in a payload or held in a block field is a block
-  offset (`docs/module-abi.md` 7.1): 0 is none, any other value the record at the block base plus the offset. A
+  offset (`kit:docs/module-abi.md` 7.1): 0 is none, any other value the record at the block base plus the offset. A
   `block` answer of an import (and `services.SimAlloc`'s answer) is a linear address: it is turned into an offset (its
   address minus the block base) before it is stored in a block field, and offsets are turned into addresses (plus the
   block base) before they are passed as `block` or `linear` arguments.
 - **The unit array.** The unit records sit one after another, 280 bytes apart, from `Game.units` to `Game.unitsEnd`
   (the last record). Unit *i* is the record at `Game.units` + 280 × *i*; "the unit *i* records after *u*" is the
-  record at *u*'s offset + 280 × *i*. The recordings name unit *i* `Unit#i` (`docs/replay-format.md`, "Objects":
+  record at *u*'s offset + 280 × *i*. The recordings name unit *i* `Unit#i` (`kit:docs/replay-format.md`, "Objects":
   `Unit#17` is slot 17 of the unit pool, the index zero-based), so `Unit#0` is the record at `Game.units`. Every unit
   record's `Unit.id` holds its own index *i*, from the first record to the last, so the speech, dirty mark and build
   menu update arguments `[U.id]` are U's index in the unit array.
@@ -560,7 +560,7 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
 - **A kind byte** is a 32-bit payload field truncated to its low 8 bits, as an index in the order type table.
 - **whole(v)**: the high 16 bits of a 32-bit word, as a signed 16-bit value (`Unit.xWhole` is whole(`Unit.posX`),
   `Unit.zWhole` whole(`Unit.posZ`)).
-- **S(a, s), C(a, s)**: the scaled sine and cosine of the kit's runtime (`runtime/vectors/README.md`, "Scaled sine and
+- **S(a, s), C(a, s)**: the scaled sine and cosine of the kit's runtime (`kit:runtime/vectors/README.md`, "Scaled sine and
   cosine") of the low 16 bits of an angle *a* and a signed 32-bit scale *s*.
 - **Step(a, s)** = (−S(a, s), 0, −C(a, s)), each negation wrapping. P + Step(a, s) and P − Step(a, s) add or subtract
   the three words (signed 32-bit, wrapping), so the y word stays P's.
@@ -715,7 +715,7 @@ Each term is defined once; section 4 uses it by its name, in quotes where the na
 
 - **Speech (k, t)**: when `U.flags` has unit flag 0x10000000 (`alive`) and lacks unit flag 0x4000,
   `services.RecordSimEvent(1, 0, [U.id, k, t], 3)`: `SIM_EVENT_UNIT_SPEECH`, voice slot *k*, speech text number *t*
-  (`interfaces/sim_events.h`; 0 is the kind's text), flags 0. Otherwise no import.
+  (`kit:interfaces/sim_events.h`; 0 is the kind's text), flags 0. Otherwise no import.
 - **Announce (t)**: when `flags_42` has `ORDER_FLAG_ANNOUNCE` (0x2000): the bit is cleared and speech (5, t).
   Otherwise nothing.
 - **The orders dirty mark**: `services.RecordSimEvent(15, 0, [U.id], 1)`, `SIM_EVENT_SELECTION_ORDERS_DIRTY`.
@@ -794,10 +794,10 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 - **List sizes**: no list of this section has a cap. The units in range, the repairable list, the ground allies, the
   enemy list and the pads each hold every unit their calls answer, and every count, index and `services.RandomInt`
   bound taken from one is the whole list's. The most units a list holds is the unit cap, `VIEW_MAX_UNITS` − 1 (5000,
-  `interfaces/view.h`), so a second call's capacity *n* is at most 5000. A list that does not fit the 4096-byte stack
+  `kit:interfaces/view.h`), so a second call's capacity *n* is at most 5000. A list that does not fit the 4096-byte stack
   (ABI section 2.2) is held in the module's statics, never in the block, whose bytes are game state; the module
   restores those bytes before the slot returns, because the host hashes the statics after each tick (ABI section 12).
-  The kit states the bound (`VIEW_MAX_UNITS`, `interfaces/view.h`) and the statics rule (ABI section 12).
+  The kit states the bound (`VIEW_MAX_UNITS`, `kit:interfaces/view.h`) and the statics rule (ABI section 12).
 - **The pad diversion**: when *U* is damaged: the pad query; when it gives at least one pad: release the target;
   `services.RandomInt(count)` = *k*; a new order (`VTOL_LANDING` (`VTOL_Landing`, 53), target pad *k*, no position, 0,
   0, 0) at the front; `flags` becomes 0; the diversion *happens*. When *U* is not damaged nothing is called; when there
@@ -829,7 +829,7 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
   | not 0.0 | a wake delay of 1; `flags` gains 0xa | 2 |
   | 0.0 (either sign) | none | *d* |
 - **The site cell and size**: `features.FindFeatureAtPos(O.pos, cell, size)`, two `Point16` outputs; its answer is a
-  feature number (0xffff for none, `docs/sim-events.md`, Terms, "feature number 0xfffb"). F is then the `Feature`
+  feature number (0xffff for none, `kit:docs/sim-events.md`, Terms, "feature number 0xfffb"). F is then the `Feature`
   record of that number in `Game.features`.
 - **The site point**: x = (size.x + 2 × cell.x) << 19, z = (size.y + 2 × cell.y) << 19 (signed 32-bit); then
   `services.RandomInt(F.height)` = *g*, then `map.GetGroundHeight` of that point (its y word not set) = *h*, and y =
@@ -841,7 +841,7 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
   before the call, the linear addresses of two `Vec3` records of the module; eAmount and mAmount two floats. For a kind
   the pick found, map writes the chosen point's `x` and `z` into the record the word points at (its `y` is never set,
   so it is not compared), writes the amount into the float, and leaves the word as it is; for a kind it found nothing
-  of, it writes 0 (null) into the word and 0 into the float (`docs/replay-format.md`, the `outptr` and `scalar` out
+  of, it writes 0 (null) into the word and 0 into the float (`kit:docs/replay-format.md`, the `outptr` and `scalar` out
   argument forms, which give map's recorded slot). The answer is 1 when either kind
   was found, else 0. The choice and its draws are map's, not the module's: the module makes no draw for it. The module
   reads back the answer and, when it is 1, E and M (each either 0, none, or the address of the record holding the
@@ -854,9 +854,9 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 
 ### `RegisterAllOrderTypes()`
 
-A load slot (`docs/module-abi.md`, section 18): the engine calls it once per process, when the process starts, before any
+A load slot (`kit:docs/module-abi.md`, section 18): the engine calls it once per process, when the process starts, before any
 match loads and before the first tick, inside a load bracket of its own; a match load does not call it again (a
-recording marks a call of the load by its tick, 0 or `-`: `docs/replay-format.md`, "Load slots", and the recording of
+recording marks a call of the load by its tick, 0 or `-`: `kit:docs/replay-format.md`, "Load slots", and the recording of
 this slot has the tick 0). It takes no argument and returns nothing. It reads no field of `Game` and no other field than
 `SimGlobals.g_missionOrderTableVec` (no recording compares what it reads, so the module may read the vector's words or
 leave them), and it publishes nothing, draws from no stream, records no sim event and makes no call of another
@@ -864,9 +864,9 @@ subsystem; its only imports are `services.SimAlloc`, `services.SimFree` and `ser
 imports every function its manifest entry lists, section 2; these three are the only ones this slot calls). It starts
 with the order type table empty (the recording reads it as `[0/0]`) and is called once; what it would do to a table
 that already holds entries is not specified. The gate replays this recording with the game directory
-(`docs/replay-format.md`, "A module's own load"), though this slot reads no file and the recording holds no file line.
+(`kit:docs/replay-format.md`, "A module's own load"), though this slot reads no file and the recording holds no file line.
 
-**Where the table is.** The vector is the field `g_missionOrderTableVec` of `SimGlobals` (`layout.json`, offset 652 of that
+**Where the table is.** The vector is the field `g_missionOrderTableVec` of `SimGlobals` (`kit:layout.json`, offset 652 of that
 record), the 16-byte `BlockVector` of section 3; the module reaches `SimGlobals` by its data word `g_simGlobals` and turns a
 linear address into a block offset by subtracting `g_blockBase` (ABI 7.1, 8.2).
 
@@ -879,7 +879,7 @@ one zero byte, and never null); `notify` is the word of section 3, "The word `Re
 The recording shows the vector only as `[68/68]` (the count and the capacity that the three words give), so no line of
 a recording judges a word on its own or the vector's padding (the module leaves the padding as it is). The gate compares
 the values the `w` lines carry (the vector line `[68/68]`, and for each entry `value`, `name`, `drawMask`, `flags`,
-`markerAnim` and `notify`), as the fields stand when the call ends (`docs/replay-format.md`: at exit the write-set
+`markerAnim` and `notify`), as the fields stand when the call ends (`kit:docs/replay-format.md`: at exit the write-set
 fields are the `w` lines), not the order they were written in nor whether an entry was written as a whole; two
 entries with the same text may share one copy or have a copy each.
 
@@ -899,7 +899,7 @@ The sizes are the storage of 1, 23, 45 and 68 entries of 25 bytes. The calls and
 table: the slot makes the allocations and frees them as listed, whatever it keeps in them (no recording shows their
 contents). *a4* is never freed
 by the slot. The calls of `services.LoadAlloc` have no line in a recording (their number, their order and their
-results are not judged: `docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
+results are not judged: `kit:docs/replay-format.md`, "Load slots"), so they may fall anywhere among the imports above.
 Every `SimAlloc` answer is a non-null linear address; a failure of an allocation ends the game (ABI section 13) and is not
 this slot's to handle.
 
@@ -1018,13 +1018,13 @@ the unit, `type` the kind, `queue` the command's `queue`, `target` as stated, `h
 there is one, `hasPos` 0 and `pos` (0, 0, 0) when there is none, `params` the command's `params[0]`, `params[1]`. The
 result is the count of COMMANDs published.
 
-**Where each COMMAND goes.** `data/routes.csv` routes orders' COMMAND (295) back to orders, queued. The engine calls
+**Where each COMMAND goes.** `kit:data/routes.csv` routes orders' COMMAND (295) back to orders, queued. The engine calls
 `ExpandGroupCommand` for a command published outside the tick, and a queued effect published outside the tick is
-delivered at once (`docs/schedule.md`, "Routes"), so each COMMAND reaches `Apply` (the COMMAND row of section 4,
+delivered at once (`kit:docs/schedule.md`, "Routes"), so each COMMAND reaches `Apply` (the COMMAND row of section 4,
 `Apply`) before its `services.Emit` returns, member by member. In a WASM game the host calls the module's own `Apply`
 inside the `Emit` import, on top of the suspended `ExpandGroupCommand` call, with the memory and globals that call has
 (ABI 9.3, "A module's publish to its own subsystem"); what `Apply` writes is there when `Emit` returns. A slot called inside a slot of the same subsystem has
-no line of its own in a recording (`docs/replay-format.md`, "Lines"): that `Apply`, its `services.SimAlloc` and its
+no line of its own in a recording (`kit:docs/replay-format.md`, "Lines"): that `Apply`, its `services.SimAlloc` and its
 other imports are inside the `i services.Emit (295,<fields>) 44` line, and its writes show in the `r` lines of the next
 call (`orders-move-attack.txt`, tick 100: the next `RunOrders` reads `Unit#1.list Order#3`).
 
@@ -1064,7 +1064,7 @@ with *D* its `UnitDef`:
 | `D.flags1` has 0x40 (`canbuild`), lacks 0x800 | COMMAND: type `MOBILEBUILD` (25), target 0, the position |
 | `D.flags1` has 0x40 (`canbuild`) and 0x800 | COMMAND: type `VTOL_MOBILEBUILD` (`VTOL_MobileBuild`, 54), target 0, the position |
 
-(`flying` in `layout.json` is the bit 0x800 of `flags1`.)
+(`flying` in `kit:layout.json` is the bit 0x800 of `flags1`.)
 
 ### `GetOrderType`
 
@@ -1162,7 +1162,7 @@ write.
 ### `MissionTypeFromName(name)`
 
 `name` is a zero-terminated string. Let the table be the *N* entries of `SimGlobals.g_missionOrderTableVec`, compared
-by their `name` strings with the kit's case-insensitive comparison (`runtime/vectors/README.md`, `strcmpi`: each byte
+by their `name` strings with the kit's case-insensitive comparison (`kit:runtime/vectors/README.md`, `strcmpi`: each byte
 `A` to `Z` compared as its lower case letter, every other byte as itself, unsigned, the shorter string's 0 sorting
 first).
 
@@ -1240,7 +1240,7 @@ share a subsection (`QMove` and `QPatrol`, `SelfDestruct` and `SelfDestructFG`).
 bits that matter) and what the order's words mean for the kind; the fields its run reads beyond section 3's "Read"
 table; then its outcomes, a table whose rows are tested from the top (the first that holds is the outcome) unless it
 says otherwise. A test that asks an import makes it when its row is tested, whether or not the row holds, so the
-outcomes of later rows come after that import. "Result r" is the run's result. "Recorded" names the calls of `tests/replay/orders/` in which an order of the
+outcomes of later rows come after that import. "Result r" is the run's result. "Recorded" names the calls of `kit:tests/replay/orders/` in which an order of the
 kind is the first order run, or says "unrecorded". The runs of `RunOrders` start with `flags` 0 (the frame clears it),
 so "`flags` becomes X" and "`flags` gains X" differ only after an earlier write of the same run.
 
@@ -1682,7 +1682,7 @@ with 0x8000); `orders-build-patrol.txt` ticks 148 to 162 (`Unit#2` with `Order#2
 
 #### `Ground_Pickup` (kind 20)
 
-Table entry: flags 0x200. T (here: the unit to load), `Order.ticks` (here: the pickup attempts). `docs/sim-events.md`,
+Table entry: flags 0x200. T (here: the unit to load), `Order.ticks` (here: the pickup attempts). `kit:docs/sim-events.md`,
 Terms, "state 2 of the pickup order", describes the states.
 
 Only the low byte of *c* is read (Q26). Before the table: when T is 0 or *c* has 8: speech (7, 35), result 8.
@@ -2708,14 +2708,14 @@ between, unless the text says a value is rounded to a float.
   NaN, so ftol 0 for both and a charge of 0.
 - `Ground_Unload`'s radius ftol(`height180` × 1.5), `height180` signed 16-bit.
 
-**Tables and functions.** S, C, A, hyp and ftol are the kit runtime's (`runtime/vectors/README.md`, "Rules"), with
-vectors under `runtime/vectors/`. The order type table is the block's (section 3). `MissionTypeFromName` uses the
+**Tables and functions.** S, C, A, hyp and ftol are the kit runtime's (`kit:runtime/vectors/README.md`, "Rules"), with
+vectors under `kit:runtime/vectors/`. The order type table is the block's (section 3). `MissionTypeFromName` uses the
 runtime's `strcmpi`. The `SelfDestruct` voice slot L(*k*) is 22 − *k* for *k* from 0 to 5.
 
 ## 6. Quirks
 
 - **Q1**: PARALYZE puts its new paralysis order at the front of the unit's orders (it becomes the first order), though
-  `interfaces/orders.h` says it is added after them.
+  `kit:interfaces/orders.h` says it is added after them.
 - **Q2**: COMMAND with `queue` 1 and no target removes the first order of that kind whatever its target.
 - **Q3**: COMMAND looks for a match only in the first list, even for a kind of the second list.
 - **Q4**: raising a build count looks only at the last order of the kind's list, but adds a new order elsewhere: a
@@ -2793,7 +2793,7 @@ runtime's `strcmpi`. The `SelfDestruct` voice slot L(*k*) is 22 − *k* for *k* 
 
 From the kit's recordings. Each was recomputed from this spec's definitions, and every recorded value it states was checked.
 
-- **`Apply`, STATUS_FLAGS**: `tests/replay/orders/orders-move-attack.txt`, call at tick 100 of `Apply`, `Order#3`, `flags`
+- **`Apply`, STATUS_FLAGS**: `kit:tests/replay/orders/orders-move-attack.txt`, call at tick 100 of `Apply`, `Order#3`, `flags`
   256: `Order#3.subFlags` 0 becomes 256, outcome 1. `orders-build-patrol.txt`, tick 150, two calls on `Order#7` with 32
   and 128: `subFlags` 160.
 - **`RegisterAllOrderTypes`**: `orders-reclaim-feature.txt`, call 0 (the first call of the recording, at tick 0).
@@ -2934,31 +2934,31 @@ runs of `Ready`, `Activate`, `AirToAir`, `AirToGround`, `AirToGroundHover`,
 
 No recording calls 6 of the entry's 55 imports: `movement.NewPathOrderToUnitAt`, `movement.NewAirManeuverOrder`,
 `units.GetFactoriesInRadius`, `scripts.GetPieceOffset`, `network.SendFeatureReclaimed` and
-`network.SendScriptCallByName`. The kit gives the reason for each (`data/replay_schema.json`,
-`annotations.subsystems.orders.unrecorded_imports`; `docs/replay-format.md`). Its list has eight names: the other two,
+`network.SendScriptCallByName`. The kit gives the reason for each (`kit:data/replay_schema.json`,
+`annotations.subsystems.orders.unrecorded_imports`; `kit:docs/replay-format.md`). Its list has eight names: the other two,
 `movement.LoadTarget` and `units.LoadUnit`, are calls of the engine's `LoadOrders` (load class), not imports of the entry. The recordings route can't judge a call of them; only the
 scenarios would, and those are not played while the entry is blocked ("Gaps in the kit").
 
 ### Gaps in the kit
 
-- **The strings of the table.** The kit's `docs/replay-format.md` (the `cstring` of an order type table entry) still says
+- **The strings of the table.** The kit's `kit:docs/replay-format.md` (the `cstring` of an order type table entry) still says
   the strings are the core's, which a module reads and never writes; for this slot the module makes them: in the load
   recording the texts the `w` lines hold are the module's own, and in every other recording the replayer places the
   recorded text itself (section 3).
 - **The `SET_ANGLES` spot.** `orders-tier2-core.txt`, the one recording that has a `SET_ANGLES` publish, has no line for
   the `spot` word of the cell, so that the spot read is entry `c.spot` of `Game.spots` is not shown there by a recorded
   value: that recording's spots have one with a non-zero `rot` (`Spot#1`), and the published words are the ones that
-  spot gives. The cell's `spot` is the 16-bit word at offset 10 of `Cell` (`layout.json`), over the bytes of `offsetY`
+  spot gives. The cell's `spot` is the 16-bit word at offset 10 of `Cell` (`kit:layout.json`), over the bytes of `offsetY`
   (offset 10) and `offsetX` (offset 11): `spot` = `offsetY` + 256 × `offsetX`, so the recorded `offsetY` 1 and `offsetX` 0
   of that cell give 1. A spot index at or past the end of `Game.spots` is shown by no recording, and what the order
   does with one is not specified. `FeatureSpot.rot` is an `Angles16` (its `heading` unsigned), where the `rot` of
-  `Spot` in `layout.json` is a `Rot16` of three signed words: the words of this publish are read as the `Angles16`.
+  `Spot` in `kit:layout.json` is a `Rot16` of three signed words: the words of this publish are read as the `Angles16`.
   The kit has that one recorded `SET_ANGLES`: its `bank` and `pitch` are 0, so their sign extension has no
   recorded value, and its `heading` is above 0x7fff.
 - **`draw`.** The recordings hold no line for `OrderTableEntry.draw`, so no recorded value judges it; the kit's replayer takes a
-  field with no recorded value as equal only when its bytes are zero (`docs/replay-format.md`, "Blocks the call
+  field with no recorded value as equal only when its bytes are zero (`kit:docs/replay-format.md`, "Blocks the call
   allocates"), so the module leaves it 0.
-- **The table's texts in the module ABI.** `docs/module-abi.md`, section 7.1, does not name `OrderTableEntry.name` and
+- **The table's texts in the module ABI.** `kit:docs/module-abi.md`, section 7.1, does not name `OrderTableEntry.name` and
   `OrderTableEntry.value` among the block fields that hold an address of the load region; this slot needs them to.
 - **Payloads.** The recordings carry each publish as `services.Emit (<kind>,<fields>) <size>`, with its fields, so the
   gate compares an effect by its payload and its size, and by what its subscribers write (the `o` lines after it).

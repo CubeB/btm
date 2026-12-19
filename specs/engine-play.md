@@ -12,14 +12,14 @@ draws. It reads a setup, loads the match, runs the ticks of each pass, hands the
 pass, takes the module's requests and commands, ends the match and writes what a gate compares. Four things belong to it
 alone:
 
-- the **match load**: the calls of the load's steps in order (`docs/schedule.md`, "The load"), the engine's own work between
+- the **match load**: the calls of the load's steps in order (`kit:docs/schedule.md`, "The load"), the engine's own work between
   them, and the load slots that no module runs (4.3);
 - the **loop**: how many ticks each pass runs, what runs before and after each tick, and what ends a run (4.4, 4.5);
 - the **frame**: what a presentation module is given after a pass and in what order its calls are taken (4.6);
 - the **frontend**: a session that starts at the menus, the module's `StartMatch` and the end of a match (4.7, 4.8).
 
 The live loop (4.11) is the same loop paced by a clock instead of by a scenario. The game types (1 for a campaign mission, 2 for a
-skirmish, 3 for the multiplayer rules) are those of `docs/sim-events.md`, Terms.
+skirmish, 3 for the multiplayer rules) are those of `kit:docs/sim-events.md`, Terms.
 
 ## 2. Interface
 
@@ -27,10 +27,10 @@ skirmish, 3 for the multiplayer rules) are those of `docs/sim-events.md`, Terms.
 
 | Input | Where the kit states it |
 | --- | --- |
-| The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `reference/scenarios/` (`docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`docs/core-gate.md`, "The scenario mode") |
-| The game data | the files service, `interfaces/files.h`, version 3.0; its behaviour is `docs/files-gate.md` |
-| The presentation module | a module of `interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
-| The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
+| The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `kit:reference/scenarios/` (`kit:docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`kit:docs/core-gate.md`, "The scenario mode") |
+| The game data | the files service, `kit:interfaces/files.h`, version 3.0; its behaviour is `kit:docs/files-gate.md` |
+| The presentation module | a module of `kit:interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`kit:docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
 
@@ -41,40 +41,40 @@ and `setup.txt`. The kit page that states each file's format, and the section of
 
 | File | Format | Made by |
 | --- | --- | --- |
-| `trace.txt` | `docs/trace-format.md`, section 2 | 4.10: a header and one `tick` row for each tick played; every later row is free |
-| `events.txt` | `docs/events-log.md`, "The digest"; the first line is `bt-event-digest 2` and the second `log bt-events 1` | 4.10: one `tick` line for each tick that has records, tick 0 included |
-| `display.txt` | `docs/display-log.md` | the frames (4.6) and the module's display calls, `specs/host-display.md` |
-| `sound.txt` | `docs/sound-log.md` | the module's sound calls, 4.10 |
-| `ui.txt` | `docs/ui-log.md`; the first line is `bt-ui 2` | the delivered input and the module's interface calls, 4.10 |
-| `commands.txt` | `docs/commands.md`, section 2 | the commands of the scenario and of the module, 4.10 |
-| `setup.txt` | `docs/scenario-format.md`, section 3.6; the first line is `# bt-setup 1` | the `StartMatch` record of a session that starts at the menus, 4.7 |
+| `trace.txt` | `kit:docs/trace-format.md`, section 2 | 4.10: a header and one `tick` row for each tick played; every later row is free |
+| `events.txt` | `kit:docs/events-log.md`, "The digest"; the first line is `bt-event-digest 2` and the second `log bt-events 1` | 4.10: one `tick` line for each tick that has records, tick 0 included |
+| `display.txt` | `kit:docs/display-log.md` | the frames (4.6) and the module's display calls, `specs/host-display.md` |
+| `sound.txt` | `kit:docs/sound-log.md` | the module's sound calls, 4.10 |
+| `ui.txt` | `kit:docs/ui-log.md`; the first line is `bt-ui 2` | the delivered input and the module's interface calls, 4.10 |
+| `commands.txt` | `kit:docs/commands.md`, section 2 | the commands of the scenario and of the module, 4.10 |
+| `setup.txt` | `kit:docs/scenario-format.md`, section 3.6; the first line is `# bt-setup 1` | the `StartMatch` record of a session that starts at the menus, 4.7 |
 
 The limits are those of the gate: a file larger than 64 MiB or longer than 4 million lines is `failed`, a run is
-limited to 900 seconds, and the gate stops the group after 3 runs have timed out (`docs/core-gate.md`, "The scenario
+limited to 900 seconds, and the gate stops the group after 3 runs have timed out (`kit:docs/core-gate.md`, "The scenario
 mode"). The largest `trace.txt` of the kit is 15.6 MiB and 0.54 million lines. A run that exits with a status other than 0
 is `failed` for its whole scenario and its directory is not read, so a played run that ends as 4.5 says exits 0.
 
 ### The interfaces it names
 
-`interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
-`PresentationEntries` and the four call tables. `interfaces/view.h`, version 3.2: the view the frame carries.
-`interfaces/sim_events.h`, version 1.0. `interfaces/players.h`, version 5.5, `interfaces/features.h`, version 5.2,
-`interfaces/mission.h`, version 2.0 and `interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `interfaces/host.h`,
+`kit:interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`PresentationEntries` and the four call tables. `kit:interfaces/view.h`, version 3.2: the view the frame carries.
+`kit:interfaces/sim_events.h`, version 1.0. `kit:interfaces/players.h`, version 5.5, `kit:interfaces/features.h`, version 5.2,
+`kit:interfaces/mission.h`, version 2.0 and `kit:interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `kit:interfaces/host.h`,
 version 3.2: the clocks of 4.11.
 
 ### Events
 
 None. The core records no sim event kind of its own. The load's records and the removal's (4.8) are the logic's, and
-their kinds, arguments and order are `docs/sim-events.md`.
+their kinds, arguments and order are `kit:docs/sim-events.md`.
 
 ### How it is judged
 
-- **The scenario mode:** `docs/core-gate.md`, "The scenario mode". `trace` against the `state` column of
-  `reference/traces/`, `events` against `reference/events/`, and, when the core writes them, `display`, `sound`, `ui`,
+- **The scenario mode:** `kit:docs/core-gate.md`, "The scenario mode". `trace` against the `state` column of
+  `kit:reference/traces/`, `events` against `kit:reference/events/`, and, when the core writes them, `display`, `sound`, `ui`,
   `commands` and `setup` against the stored files. A kind a core does not write is `not_judged`. The scenarios played are
-  those `docs/commands.md`, section 7, marks `judged`; a core with the presentation module is also played on the ones
+  those `kit:docs/commands.md`, section 7, marks `judged`; a core with the presentation module is also played on the ones
   left out only for their `input` lines.
-- **A load** is judged by tick 1 and every later row (`docs/core-gate.md`, "What judges a load").
+- **A load** is judged by tick 1 and every later row (`kit:docs/core-gate.md`, "What judges a load").
 - **The live loop** is judged by nothing stored. Where this spec states a rule for it, the rule is a contract between the
   core and the module, and a stored scenario is its evidence only where it says so.
 
@@ -91,7 +91,7 @@ keeps, between two calls of the module:
 - **The game speed and the effective game speed** (the view's `gameSpeed` and `effectiveGameSpeed`, 1 to 20), the
   **owed-tick remainder** (a 32-bit float, 0 at each load) and the **pass streak** (a signed 16-bit count, 0 at each load).
 - **The pacing clock:** the last clock reading a live pass used, in units of 1/30 second.
-- **The previous view**, which the next frame's view is a delta of (`docs/presentation-recordings.md`, "The view"), and
+- **The previous view**, which the next frame's view is a delta of (`kit:docs/presentation-recordings.md`, "The view"), and
   the per-unit baseline of the poses (4.6, "The poses").
 - **The frame clock:** the milliseconds the module's own timers read, 33 for each frame drawn (4.6).
 - **The queue of scripted inputs** and of the events raised between two frames, in order.
@@ -113,7 +113,7 @@ place of the scenario's lines:
 
 1. The scenario is read; a scenario that the format refuses is an error (4.13). The main stream is seeded with
    `crt_seed` (`specs/engine-core.md`, 4.1). The game data is mounted by the files service's sequence
-   (`docs/files-gate.md`, "The mount sequence").
+   (`kit:docs/files-gate.md`, "The mount sequence").
 2. A scenario that starts in a match (no `frontend 1`) has its setup decided (4.2). The module's `Load` is called once,
    with a `PresentationLoad` whose `map`, `difficulty` and `side` the setup decides (4.6, "The load record"). A `frontend 1`
    scenario calls `Load` with `map` empty, `difficulty` 0 and `side` 0 (4.7). A core with no module goes to step 4.
@@ -132,7 +132,7 @@ A run plays one match. The match a scenario starts is loaded once and a tick tha
 ### 4.2 The setup of a match
 
 A scenario's setup becomes the game's options and player records before the load. This is the whole of it; a key not named
-keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
+keeps the default of `kit:docs/scenario-format.md`, sections 3.1 and 3.2.
 
 1. **Slots.** The player count is `player_slots`, or the highest slot the scenario names plus one. For each slot below the
    count: its controller is human (1) or computer (2) when the scenario names the slot, else open (0); its side is the
@@ -142,7 +142,7 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
 2. **Counts.** `playerCount` is the player count; `numPlayers` is the number of slots whose controller is not open.
 3. **The map.** The mission type is the game type. The map or mission named by `map` is loaded as the mission loads
    (`specs/mission.md`): for game type 1 the campaign named by `campaign` first, after the data archives are mounted a
-   second time (the files service's mount sequence of `docs/files-gate.md` runs again just before the campaign is read; the first
+   second time (the files service's mount sequence of `kit:docs/files-gate.md` runs again just before the campaign is read; the first
    run is the start-up one of 4.1). A file name the game builds from a map's, a mission's or a campaign's name (the `.OTA` and `.TNT` names of the `map` of a
    game type 2 or 3 scenario, a mission's `missionfile`, a campaign's `.TDF`) has its last extension, from the last `.` to the
    end, cut off before the fixed extension is added, so a `missionfile` that already ends in `.ota` (any case) names the same
@@ -171,10 +171,10 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    - a slot of a human controller makes `playerIndex` and `localPlayer` that slot, and the last one wins until the next
      item.
 6. **The local player** is the scenario's `local_player`, or else the lowest-numbered human slot that is not remote, or
-   else 0; `playerIndex` is the same. A slot the scenario marks remote has `type` 3 (`docs/scenario-format.md`, 3.3).
+   else 0; `playerIndex` is the same. A slot the scenario marks remote has `type` 3 (`kit:docs/scenario-format.md`, 3.3).
 7. **Game type 3** also takes the host's and each slot's settings from the options, as the network lobby would have; the
    slot table names the slots `i + 1` for the named and -1 for the others, and the host slot is the local player's
-   (`docs/scenario-format.md`, 3.3). After the named slots are set up, `alliedBy[k]` of slot *i* is set to `allied[i]` of slot
+   (`kit:docs/scenario-format.md`, 3.3). After the named slots are set up, `alliedBy[k]` of slot *i* is set to `allied[i]` of slot
    *k* for every pair, so that the two arrays mirror each other (a 1 is set, never cleared). In game type 3 `name` and `fullName` of every
    slot keep `Player <i> First` and `Player <i> Second`, and `lobbyDataSynced` and `rejectReason` are 0. A slot the scenario
    marks remote gets `type` 3 after the set-up, and the load makes no commander for it. The host record of each named slot (the
@@ -194,28 +194,28 @@ keeps the default of `docs/scenario-format.md`, sections 3.1 and 3.2.
    types 1 and 2: `Player` for slot 0, `Arm` or `Core` for slot 1). The local player is the scenario's `local_player`, or the
    lowest named human slot, or 0, as item 6 says (slot 0 in every stored mission). A slot of 2 or above is not set up: type 0,
    inactive, `index` 10, `id` -1, so a mission unit of player 3 or above ends the load with `Player number <n> invalid for
-   unit <name>` (`docs/scenario-format.md`, 3.3, has a scenario name a slot for every owner its mission uses; no stored scenario
+   unit <name>` (`kit:docs/scenario-format.md`, 3.3, has a scenario name a slot for every owner its mission uses; no stored scenario
    names slot 2 or above). The mission's own file gives every unit and start value.
 9. **The mission status** of a campaign is the 25 bytes 0x55 and a terminating 0, whatever the game type.
 
 The setup of a session that starts at the menus is the one the module's `StartMatch` record makes (4.7); its result equals a
-scenario's, which `docs/presentation-gate.md`, "The match the menus start", checks through the setup log.
+scenario's, which `kit:docs/presentation-gate.md`, "The match the menus start", checks through the setup log.
 
 ### 4.3 The match load
 
 The load runs outside any tick: the tick counter is 0, every event it publishes is delivered at once
-(`docs/schedule.md`, "The load"), and the sim events it records carry tick 0. The sequence is this. The module slots of the
-steps are `docs/schedule.md`, "The load", steps 1 to 27, called in that order; the core's own work between them is in
+(`kit:docs/schedule.md`, "The load"), and the sim events it records carry tick 0. The sequence is this. The module slots of the
+steps are `kit:docs/schedule.md`, "The load", steps 1 to 27, called in that order; the core's own work between them is in
 the table's rows marked *engine*.
 
 | # | What runs | Notes |
 | --- | --- | --- |
 | 1 | The generator of `RandomInt` is seeded with `game_seed`, the load stream with `crt_seed` (`specs/engine-core.md`, 4.1); the tick counter is 0 | in a live session 4.11 |
 | 2 | *engine:* the game type's settings are applied: for type 1, the mission's option flags; for types 2 and 3, `maxUnits` from the options and the options' mission flags (commander death, mapping, line of sight, line-of-sight type); for type 1, the mission's list of the unit types it allows removes the others from the unit definitions (`units.LoadUnitTypes` then keeps only the allowed ones); for type 3, the host slot is found and the host's map and settings used | the flags are `mapFlags` bits 0 to 2 and `commanderDeath` |
-| 3 | *engine:* the sizes of the block and of the search are applied | `docs/module-abi.md`, section 18 |
+| 3 | *engine:* the sizes of the block and of the search are applied | `kit:docs/module-abi.md`, section 18 |
 | 4 | The sim event queue and the radar arena are cleared; the load region opens at its mark | |
 | 5 | Steps 1 to 5 of the schedule: `features.LoadFeatureFileList`, `units.InitUnitCategories`, `features.NopAfterFeatureEnum`, `weapons.AllocWeaponArray`, `weapons.LoadWeaponTypes` | |
-| 6 | Step 6, `los_radar.LoadTntMap`, makes in its own order: the mission's parameters, the map file, the wind limits (`WIND_METEORS_LIMITS`), the cells, **`features.InitFeatureAnimPool`**, the feature types of the map's list, the features of the map, **`features.PlaceMissionFeatures`** (a map file of the newer version only), the tiles, the line-of-sight tables, the derived layers, **`features.StampFeatureMetal`** | the three bold slots are slots of features' own entry (`interfaces/features.h` 5.2), which `LoadTntMap`'s calls reach (below) |
+| 6 | Step 6, `los_radar.LoadTntMap`, makes in its own order: the mission's parameters, the map file, the wind limits (`WIND_METEORS_LIMITS`), the cells, **`features.InitFeatureAnimPool`**, the feature types of the map's list, the features of the map, **`features.PlaceMissionFeatures`** (a map file of the newer version only), the tiles, the line-of-sight tables, the derived layers, **`features.StampFeatureMetal`** | the three bold slots are slots of features' own entry (`kit:interfaces/features.h` 5.2), which `LoadTntMap`'s calls reach (below) |
 | 7 | Steps 7 to 13: `units.LoadUnitTypes`, `units.LoadDownloadMenus`, `units.AllocateUnitMemory`, `features.ResolveFeatureLinks`, `features.FreeFeatureFileList`, `units.GetMovementLimits`, `map.BuildAllPassMaps` | |
 | 8 | *engine:* `WIND_METEORS_RESET` is published; step 14, `wind_meteors.UpdateWind`, runs on the load stream | |
 | 9 | *engine:* the tick counter is 0, the owed-tick remainder 0 and, for type 3, both game speeds 10 | |
@@ -226,8 +226,8 @@ the table's rows marked *engine*.
 | 14 | *engine:* the start units (below) | |
 | 15 | *engine:* `los_radar` recalculates visibility for the engine's publisher | |
 | 16 | game type 1: the mission's units are created; the camera is centred on the start position | |
-| 17 | `players.UpdatePlayersOnStream` on the load stream: the players phase once | `docs/schedule.md`, "The load" |
-| 18 | the load region is sealed | `docs/module-abi.md`, section 18.4 |
+| 17 | `players.UpdatePlayersOnStream` on the load stream: the players phase once | `kit:docs/schedule.md`, "The load" |
+| 18 | the load region is sealed | `kit:docs/module-abi.md`, section 18.4 |
 | 19 | **`players.InitPlayerResources`**, the second call | below |
 | 20 | `players.RebuildAIFeatureCells`: for each slot 0 to 9 whose `ai` is not 0, in slot order, `ai.RebuildFeatureCells` with the slot | |
 | 21 | the sim events the load recorded are handed over | the line of tick 0 of `events.txt` |
@@ -269,11 +269,11 @@ the table's rows marked *engine*.
 
 **Initial missions** (row 16). One pair of numbers, the *carry*, starts at 0 and 0 for the whole pass. For a unit's text the
 numbers *cx* and *cz* start at the carry, or at 0 and 0 when the quirk flag `units.initial-order-missing-field-zero`
-(`interfaces/quirks.h`) is on. The text is read item by item: blanks are skipped, an item runs to the next comma, and a comma
+(`kit:interfaces/quirks.h`) is on. The text is read item by item: blanks are skipped, an item runs to the next comma, and a comma
 after it is skipped. The first letter of an item, case ignored, picks what it does; numbers are read as C's `scanf` reads
 them (`%d` an integer, `%f` a float), and a number the item lacks keeps its default. A position is *cx* x 65536 for x, 0 for y
 and *cz* x 65536 for z, each product truncated to an integer. Every order an item makes is `ORDERS_ADD`
-(`interfaces/orders.h`) for the unit, with `queue` 1, published from the units subsystem, and its `type`, `target`, position
+(`kit:interfaces/orders.h`) for the unit, with `queue` 1, published from the units subsystem, and its `type`, `target`, position
 and two `params` as the item says; the order types named below are `orders.MissionTypeFromName` of the name, and those
 given by a number are `orders.GetOrderType` of that number as mode, the unit, the target and the position:
 
@@ -297,7 +297,7 @@ The second letter of `Bw` and of `Wa` is case-blind and follows the first direct
 their values. When any item was processed, bit 5 of the unit's flags is cleared, and, unless an item was selectable, an order
 `MAKESELECTABLE` (`params` 0, 0) is published last.
 
-**The load slots no module runs.** The slots of the `engine load` class of `docs/replay-format.md` are the engine's, and the
+**The load slots no module runs.** The slots of the `engine load` class of `kit:docs/replay-format.md` are the engine's, and the
 core runs these inside the match load where the table puts them; the class's other slots (`players.SetupPlayerSlot`,
 `players.NewConditions`, `players.RegisterConditions` and the `mission` loaders) run before the load, in the setup of 4.2 and the
 mission's own loading, `players.LoadDefaultAIScript` is never called in a match (the AI profiles load inside `players.InitPlayers`), `units.UnitTypeSetAddTypeOrCategory` is
@@ -325,7 +325,7 @@ the module's when features has one. What those three do, and `players.InitPlayer
 **Data the load reads that no step names.**
 
 - **The sight masks.** `Game.losTable` is the address of the frame table of the entry `vismask` of the animation file
-  `anims\vismasks.gaf`, found through the files service like any data file (a frame table is load data, `docs/module-abi.md`,
+  `anims\vismasks.gaf`, found through the files service like any data file (a frame table is load data, `kit:docs/module-abi.md`,
   section 7.1). The core sets it before the steps of the load, as it loads the game's other animation files at program start; los_radar's
   `GetGafFrame` calls read the masks from it. A file the core cannot find ends the run with a fatal error. An entry the file lacks is not
   an error of its own: the address stays 0 (`GetGafFrame` of a null table answers 0).
@@ -368,7 +368,7 @@ whatever the game type, after the header's own keys and before the schema's). It
 `players.NewConditions` made (`specs/players.md`, section 3). Keys are matched ignoring case. An integer key is read as C's
 `atoi` does (an absent key gives the default); a text key is **present** when the header has the key at all, even with an
 empty value, and is then read into 256 bytes. Each condition is a new zeroed allocation of its class's size in sim memory
-(`layout.json`), appended to its list in the order of the table: the victory keys in the table's order, then the defeat keys.
+(`kit:layout.json`), appended to its list in the order of the table: the victory keys in the table's order, then the defeat keys.
 
 | Key (type) | Class | Made when | Its fields |
 | --- | --- | --- | --- |
@@ -407,7 +407,7 @@ that pair too.
 
 - `numPlayers` and `localPlayer` and `playerIndex` of 4.2; `netGameFlags` of 0x000C (bits 2 and 3) for game types 1 and 2, whether the match is made by a scenario or started by the
   module's menus (the five `frontend-*` scenarios, of game types 1 and 2), and of 0x0004 (bit 2) for a game type 3 made by a
-  scenario (`docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
+  scenario (`kit:docs/scenario-format.md`, "What the menus leave in `Game.netGameFlags`"). Bit 3 marks a game that is not a network game: a scenario's setup sets it for types 1 and 2 only, and the menus'
   Single Player choice sets it for the matches they start. Bit 2 is the game in progress: a scenario's setup puts the front end
   into the state of a skirmish being loaded, and that state sets bit 2 exactly as the Start click of the menus does, before the
   load runs.
@@ -417,8 +417,8 @@ that pair too.
   or not set, and no judged state reads the record behind it;
 - the trace's record of a **movement class** *c* is made of two tables: its first 16 bytes are the entry *c* of the movement
   class table (`units.md`; the name stays a pointer, hashed as one) and its last 16 are the width, height, cells and last-tick words
-  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (`docs/trace-format.md`, "The class record" and "The
-  class reference": a core that keeps the two tables apart as `layout.json` has them builds the record from the two entries of one index and uses
+  of the pass map *c* (`map.md`); the pass map's limit bytes and its `defined` word are not in it (`kit:docs/trace-format.md`, "The class record" and "The
+  class reference": a core that keeps the two tables apart as `kit:layout.json` has them builds the record from the two entries of one index and uses
   the stride of 16). A unit definition's
   `movementclass` is the block offset of the first table's entry that its `movementclass` text names, 0 when there is none, so
   the class index a trace resolves is that entry's distance from the table's start divided by 16;
@@ -449,12 +449,12 @@ counter as it stands. Then for each tick of the pass:
    says: all `spawn` lines, then all `order` lines, then all `console` lines, then the `input` lines with no frame part,
    each in file order, each delivered to the end of its effects before the tick's logic;
 3. the logic of the tick (`specs/engine-core.md`, 4.2, step 4; the phases, their order and the deliveries between them are
-   `docs/schedule.md`, "The tick" and "Routes"). The sim events are handed to the presentation's handlers at the places
+   `kit:docs/schedule.md`, "The tick" and "Routes"). The sim events are handed to the presentation's handlers at the places
    the schedule gives. The inboxes are delivered as the schedule states, one order stated once: every phase ends with a
    delivery of every inbox (phase 0, when it runs, after the packets it applies); before the pass of phases 2 and 3 the
    inbox of weapons alone is delivered, and before that of phases 6 and 7 the inbox of wind_meteors alone; no other inbox
    is delivered there. A delivery hands the subscriber the event its route's row builds (`subscriber_kind` and `mapping` of
-   `data/routes.csv`, with the rules `docs/schedule.md`, "Routes", names), or the effect itself on a row that says
+   `kit:data/routes.csv`, with the rules `kit:docs/schedule.md`, "Routes", names), or the effect itself on a row that says
    `as published`; an effect with two rows to one subscriber is delivered twice, each time as its row's event;
 4. **the engine's write.** In the tail, after the particles and the players' blink step and before the delivery of the
    los_radar inbox that precedes `los_radar.ExpireEyeballs`, whether or not a presentation module is present, the core adds 30 to the `displayTimer` of the viewed player's record (`playerIndex`) when that field, as a signed 32-bit
@@ -463,10 +463,10 @@ counter as it stands. Then for each tick of the pass:
    queued packets, and no inbox holds an effect when it returns (the reference stops with an error if one does). The tail's delivery of the
    economy inbox, `economy.UpdateResourceSharing`, the delivery of every inbox that follows it and the sending of the packets run
    only when the game exchanges packets (network play) or in a test-mode run of a scenario with a remote slot
-   (`docs/scenario-format.md`, 3.4); an effect `economy.UpdateResourceSharing` publishes to players is delivered before the packets go.
+   (`kit:docs/scenario-format.md`, 3.4); an effect `economy.UpdateResourceSharing` publishes to players is delivered before the packets go.
    Then the sim events of the tick are drained;
 6. **after the step:** the tick's `tick` row is written and, when the core fills the view, the `view` row; the roundtrip, the
-   hidden-state checks and the seal check of `docs/module-abi.md`, sections 12 and 18.5, run; the UI log's records of the
+   hidden-state checks and the seal check of `kit:docs/module-abi.md`, sections 12 and 18.5, run; the UI log's records of the
    tick are written (4.10); then the end test of 4.5.
 
 After the last tick of the pass one oldest chat message of the heads-up display may expire; it is presentation state and
@@ -481,7 +481,7 @@ the engine's own reading of its records: `human` is 1 exactly when the slot's `i
 is 1 exactly when bits 2 and 3 of its `flags` (its move rate, `specs/movement.md`) are not both 0, which is the state the last
 move-rate step left, not a speed read at that moment.
 
-The `net` phase is never run in test mode (`docs/trace-format.md`, section 2), and no network packet is made.
+The `net` phase is never run in test mode (`kit:docs/trace-format.md`, section 2), and no network packet is made.
 
 ### 4.5 The end of a run
 
@@ -559,7 +559,7 @@ frame in which the load is started:
 
 Frames after *F* + 3 carry the ticks of one pass each: `tick` is the counter after the pass, `steps` the ticks the pass ran
 (at most 5 live), the view a delta or the same, and `matchEvent` NONE. The load runs between frame *F* and frame *F* + 1, and
-completes before frame *F* + 1 (`docs/ui-log.md`, "The view stream"). A frame **between** passes (a pass that ran no tick:
+completes before frame *F* + 1 (`kit:docs/ui-log.md`, "The view stream"). A frame **between** passes (a pass that ran no tick:
 paused, or a menu) has `steps` 0, the previous frame's view (mode "same") and no events: the events raised outside a tick come with the first
 frame drawn after the next tick, ahead of that tick's events, except the load's frame and the first frame after the match's
 end.
@@ -574,8 +574,8 @@ display, sound and UI records are closed; scripted inputs queued for the frame a
 ends the run after that frame; no further frame is drawn and no tick runs.
 
 - **`frame`** counts from 1. **`tick`** is the tick counter after the pass. **`steps`** is the ticks of the pass.
-- **`view`** is the view of the end of the pass's last tick (`docs/view.md`), whole on the first view frame, then as
-  `docs/presentation-recordings.md`, "The view", says. The view is also filled at the end of each earlier tick of the
+- **`view`** is the view of the end of the pass's last tick (`kit:docs/view.md`), whole on the first view frame, then as
+  `kit:docs/presentation-recordings.md`, "The view", says. The view is also filled at the end of each earlier tick of the
   pass, for the `view` row of the trace; only the last is the frame's. Its `gameSpeed` and `effectiveGameSpeed` are the
   game's two speeds at that moment, and the messages in it are those of the pass's last tick: the events raised outside a tick since the previous tick's end
   come first when the pass is one tick, and are in the first tick's view, not the frame's, when it is more.
@@ -600,7 +600,7 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   table except for kind 1, which reaches the module when its unit's owner is the viewed player, whether or not the unit is
   alive. An event of more than six arguments is two records, the second with bit 15 of `flags`.
 - **`radar`.** The snapshots of the radar events, in the order of those events. A mapped snapshot (kind 35) is 12 bytes and one
-  byte for each cell of half the map's width by half its height (`docs/sim-events.md`, `SIM_EVENT_RADAR_MAPPED`). It is made
+  byte for each cell of half the map's width by half its height (`kit:docs/sim-events.md`, `SIM_EVENT_RADAR_MAPPED`). It is made
   at the load, and again, while the map-changed flag is set, in the viewed player's update of the players phase (every 30
   ticks) and after each sight recalculation.
 - **`poses`.** At the end of each tick every unit slot whose type is not 0 and that has a pose state is compared with the
@@ -608,10 +608,10 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   differs, or the unit's kept picture is no longer kept; a unit that had no baseline, or whose unit id changed, compares
   with 0, 0, 0 and not kept; a slot with no pose state clears its baseline. The list is in tick order, then slot order.
   The baseline moves also when a frame is drawn, because drawing a model poses it at the unit's turn when the two differ by 8
-  or more about an axis (`docs/presentation-recordings.md`, "The poses"): after the frame, every unit is scanned once more
+  or more about an axis (`kit:docs/presentation-recordings.md`, "The poses"): after the frame, every unit is scanned once more
   with the result not listed, so the baseline is the pose the last tick **or the last draw** left.
 - **`inputs`.** The events queued since the last frame, in queue order: those that a `input <tick>.<frame>` line queued at
-  the end of the numbered frame; the two host events (kinds 9 and 10, `docs/presentation-interface.md`, "Frame"), which reach the
+  the end of the numbered frame; the two host events (kinds 9 and 10, `kit:docs/presentation-interface.md`, "Frame"), which reach the
   module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; and,
   in a live session, the player's. A scripted `input <tick>` line (no
   frame part) is queued at the start of its tick, after that tick's `console` lines, and reaches the module in the frame
@@ -619,19 +619,19 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   tick *tick* (frame 1 is the first frame drawn after that tick's pass, or, for tick 0, the first of the run), and the event is
   queued at the end of that frame, after its flip, so the module sees it in the next frame. For the menus' frames, `input
   0.<frame>` addresses the frame of that number counted from the start of the run. Several lines of one frame are queued in file
-  order. At most 256 inputs, and the whole frame record at most 327680 bytes (`docs/presentation-interface.md`).
+  order. At most 256 inputs, and the whole frame record at most 327680 bytes (`kit:docs/presentation-interface.md`).
 - **`matchEvent`:** NONE, LOADED on the first frame with a view, ENDED on the frame whose tick ended the match (a run with
   `after_end` only).
 
 **The frame clock.** The module's timers read 33 milliseconds for each frame drawn since the module started, so at frame
-*f* they read 33 x (*f* - 1) ms (`docs/display-log.md`, "Three timers"); the module has no other clock, and the frame number
+*f* they read 33 x (*f* - 1) ms (`kit:docs/display-log.md`, "Three timers"); the module has no other clock, and the frame number
 and `frameTime` (4.11, "Scrolling") are the only time the frame call gives it. The timers that count thirtieths of a second read `floor(33 x (*f* - 1) x 30 / 1000)`
 in unsigned 32-bit arithmetic, in a match and in the menus, and after the match is over; the frame-rate counter is the module's,
 from the same frame number. The pointer starts
 at 320 240 and the host's own pointer events never reach the module.
 
-A `frames` line of the scenario names ticks at which the frame is also dumped (`docs/frame-dump.md`; `displaylist.txt` of
-`docs/display-log.md` is not read by the core gate, and a core need not write it); a tick that is
+A `frames` line of the scenario names ticks at which the frame is also dumped (`kit:docs/frame-dump.md`; `displaylist.txt` of
+`kit:docs/display-log.md` is not read by the core gate, and a core need not write it); a tick that is
 not the last of a pass is an error. A core that does not draw leaves the dump out.
 
 ### 4.7 The frontend: a session that starts at the menus
@@ -641,14 +641,14 @@ A scenario with `frontend 1` builds no match from its keys; the module's menus s
 - The core calls `Load` with `map` empty and `difficulty`, `side`, `fromSave` and `pageBitCount` 0, then draws frames, each
   with `tick` 0, `steps` 0, no view, no events and no match event, with `inputs` as 4.6 says, until the module calls
   `StartMatch`. The core skips the intro movie, the DirectX warning, the missing-sound-driver box and the CD player box
-  (`docs/scenario-format.md`, 3.5). The skirmish menu starts from the settings the module keeps and from the registry-like
+  (`kit:docs/scenario-format.md`, 3.5). The skirmish menu starts from the settings the module keeps and from the registry-like
   defaults of `specs/presentation-frontend.md`; none belongs to the core.
 - Frame 1 to 3 hold nothing of a match. A scripted `input 0.<frame>` line the run never delivers is an error (`names a
   frame that the game did not draw, the run ended first`), and a line still undelivered when tick 1 starts is an error
   (`names a frame after a tick that the game did not reach, the game ran tick 1 first`).
 - **`StartMatch(match)`** returns 0 when the core accepts the match and 1 when it refuses it; a refusal changes nothing.
   The core refuses while a match is loaded or a start is pending, and for: a null `map`; a `map` or a `campaign` that
-  has a byte below 0x20 or equal to 0x7f; a `playerSlots` outside 0 to 10 (`limit` is 10 for game type 1; `interfaces/presentation.h` says 2 to 10, the scenario key's
+  has a byte below 0x20 or equal to 0x7f; a `playerSlots` outside 0 to 10 (`limit` is 10 for game type 1; `kit:interfaces/presentation.h` says 2 to 10, the scenario key's
   range: a count of 0 or 1 is accepted by this check but never equals a scenario's setup); a non-open
   slot whose `side` has such a byte or is not a side of the game (compared with case ignored; a null `side` means the
   default); a map or a mission (and, for game type 1, a campaign) the data lacks; and, for a game type other than 1, a map
@@ -656,7 +656,7 @@ A scenario with `frontend 1` builds no match from its keys; the module's menus s
   ends the run. The gate's host also compares the setup log it writes with the scenario's and answers 0 only when they are
   equal, so a stored `frontend 1` scenario is accepted by exactly the call it stores.
 - **The setup log.** When the load starts, the core writes `setup.txt` from the record, before any load work, one line a key,
-  in the order of `docs/scenario-format.md`, 3.6:
+  in the order of `kit:docs/scenario-format.md`, 3.6:
   - the first line `# bt-setup 1`, then `game_type` when it is not 2, `campaign <name>` for game type 1 with a campaign name,
     and `map <name>` always (for game type 1 the settings' map name, not the mission's); `difficulty` when it is not 1;
   - for a game type other than 1: `commander_death`, `mapping`, `line_of_sight` and `los_type` when each is not 1, and
@@ -700,7 +700,7 @@ When the end test finds the match over (4.5) and the core has the module (`after
    `SIM_EVENT_FORCES_DESTROYED` with the player's index, in game type 3 `SIM_EVENT_PLAYER_LEFT` with the player's id, and none in
    game type 1; and, when the unit is its side's commander, `commander_death` is not 0 and its player is active and of type 1 or
    2, `SIM_EVENT_POP_TO_GAME_LAYOUT` with argument 1 and then the damage a commander's removal does to its player's other
-   units (`docs/sim-events.md`); then **the sim events are drained once**; then the match is
+   units (`kit:docs/sim-events.md`); then **the sim events are drained once**; then the match is
    dropped. Nothing after the drain is traced or hashed.
 3. The removal's events have the tick of the ending tick and the phase `outside`: in the digest of `events.txt` they are in
    the ending tick's `tick` line, so a run with `after_end` has a longer line for that tick than one without (the stored
@@ -713,7 +713,7 @@ When the end test finds the match over (4.5) and the core has the module (`after
 5. The trace has no row after the ending tick, and nothing is hashed after it.
 
 A live session returns to the menus and may start another match: `StartMatch` is accepted again, and the next load drops the
-state block and reopens the load region at its mark (`docs/module-abi.md`, 18.4), reseeds the generator of `RandomInt` and
+state block and reopens the load region at its mark (`kit:docs/module-abi.md`, 18.4), reseeds the generator of `RandomInt` and
 the load stream (4.11) and sets the tick counter, the pass streak and the owed-tick remainder to 0. The main stream is never
 reseeded. The end-of-mission screens of a campaign read the next mission's file for their text and the module owns the
 campaign's progress; the core publishes nothing for them in a run.
@@ -736,14 +736,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `gameSpeed` and `effectiveGameSpeed` hold it from the next frame that runs a tick. In a test-mode run it does not change
   the ticks of a pass.
 - **`RestoreSpeed(speed)`** sets both game speeds to `speed`: no record, no chat line, nothing told to another machine.
-- **`Console(line)`** runs a chat line that starts with `+` as a console line (`docs/commands.md`, section 3): at most 79
+- **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
   characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
   events it makes are the interface's and are logged as `commands.md`, section 2, says.
 - **`Send(event, size)`** publishes the event of a `PresentationCommandKind` whose payload is `size` bytes, at once, to the
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
-  `created`, and it comes before any scripted line of the next tick (`docs/commands.md`, section 1). A kind or a size
-  the kit does not allow is refused (`docs/module-abi.md`, section 17).
+  `created`, and it comes before any scripted line of the next tick (`kit:docs/commands.md`, section 1). A kind or a size
+  the kit does not allow is refused (`kit:docs/module-abi.md`, section 17).
 - **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it removes every unit of the
   match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
   While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
@@ -762,14 +762,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `game_seed`, `crt_seed`, `view_seed` and `fpu_control_word 0x<5 hex digits>`; the gate reads only that the first line
   starts with `bt-trace ` (a trace with another version number is read), and ignores every other header line. Each row is
   `<tick> <phase> <16 lowercase hex digits>`; a `quirks` line and a `pathfinder` line may follow the header
-  (`docs/trace-format.md`, section 2) and are ignored too. A core writes a `tick` row for each tick, with the hash of
+  (`kit:docs/trace-format.md`, section 2) and are ignored too. A core writes a `tick` row for each tick, with the hash of
   `specs/engine-core.md`, section 3; it may write nothing else. The reader: lines are split at LF; after the first row
   every non-empty line must be a row (three words separated by single spaces, the first 1 to 18 decimal digits, the
   third 16 lowercase hex digits), and a row whose second word is `tick` is collected. For each stored tick, in order, the
   core's *i*th `tick` row must exist with the same tick number and digits; a core with more `tick` rows than the stored
   digest differs at the first extra one. So the ticks played must equal the stored count: a game-over tick one too early or one
   too late fails.
-- **`events.txt`.** The digest of `docs/events-log.md`: line 1 `bt-event-digest 2`, line 2 `log bt-events 1`, then the
+- **`events.txt`.** The digest of `kit:docs/events-log.md`: line 1 `bt-event-digest 2`, line 2 `log bt-events 1`, then the
   `tick` lines; the gate compares the two header lines and every line whose second word is `tick`, byte by byte. A core may
   leave out the runs lines, and none may have `tick` as its second word. No line is made for a tick with no records. A
   record has the tick counter at the moment it is recorded, so a command's events have the new tick, the events of the tail
@@ -777,15 +777,15 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`display.txt`.** One frame line for each frame, numbered as 4.6 numbers them, with the items the module's display
   calls make (`specs/host-display.md`). The core compares by frame number, tick, item count and the `set` form.
   A `Pixels` call makes a `pixels` item on its target whose picture is `@<target>:<W>x<H>:<hash>`: the target's name written as
-  `docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
+  `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
-  `docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+  `kit:docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame,
   are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
   pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
-  (`docs/core-gate.md`, "The sound log"):
+  (`kit:docs/core-gate.md`, "The sound log"):
   - a stamp may differ from the stored one on a line that is otherwise equal when both are the tick of a frame or the tick
     before it, or when the core's is the tick of the first frame at or after the stored stamp, or of the first frame strictly
     after it (a request stored at tick 13 with frames at ticks 12 and 15 is stamped 15 by a core); any other stamp differs, and
@@ -809,14 +809,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   multi-step pass is Unrecorded (7). A unit list is ascending, comma separated,
   with no spaces, `-` when empty. The records before tick 1 of a session that starts at the menus are the input ones, with tick 0.
   `Pause`, `Console` and `RestoreSpeed` write none.
-- **`commands.txt`.** The gate decodes the file (`docs/commands.md`, 2.1) and judges the decoded interface records against the
+- **`commands.txt`.** The gate decodes the file (`kit:docs/commands.md`, 2.1) and judges the decoded interface records against the
   stored ones; a file that does not decode is `failed`. Line 1 is `bt-commands 3`; line 2 is `units 3315584 280` for a core with the presentation module; the
   last line is `end <n>`, *n* the last tick played (the gate fails a file without it). Scripted lines may be left out: the
   gate skips every line whose second word is not `interface`. An `interface` line has six words: the tick (4.9), `interface`, `-`, `1`,
   the kind's name without its `PRESENTATION_COMMAND_` prefix, and the payload as lowercase hex, little endian, from the kind
-  field. A unit field of a payload is 0 for none, else 3315584 + 280 x the unit's `id` in the view (`docs/commands.md`,
+  field. A unit field of a payload is 0 for none, else 3315584 + 280 x the unit's `id` in the view (`kit:docs/commands.md`,
   "A unit ref written by a presentation module"). After the match is over nothing is recorded: the mission loads behind the end-of-mission screens publish no record here, and the
-  stored `commands/frontend-endmission.txt` holds the header line only (`docs/commands.md`, section 2).
+  stored `commands/frontend-endmission.txt` holds the header line only (`kit:docs/commands.md`, section 2).
 - **`setup.txt`.** As 4.7 says; a scenario with no `frontend 1` writes none.
 
 ### 4.11 The live loop
@@ -874,7 +874,7 @@ scenario's `input` lines allow one of each per frame, so the queues never fill. 
 as a key-up. The module reads the key and the character events and tracks the shift, control and alt state itself; the host
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
 input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
-and returns 1, which ends the run after that frame (`docs/commands.md`, section 1). At any other time the close button ends the
+and returns 1, which ends the run after that frame (`kit:docs/commands.md`, section 1). At any other time the close button ends the
 session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
@@ -912,11 +912,11 @@ capture. Nothing in the logic reads their state.
 
 ### 4.12 The path to the host
 
-In a live session the core calls the slots of `interfaces/host.h` (the host is linked with it, `specs/host-window.md`, section
+In a live session the core calls the slots of `kit:interfaces/host.h` (the host is linked with it, `specs/host-window.md`, section
 2.1) and hands the host what the module drew and asked for. The module's calls inside `Frame` are taken as these, in the order
 the module made them, and handed over before the frame is presented:
 
-- **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `docs/display-log.md`. At the end of
+- **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
   locks the back frame (`host_frame_lock` with `HOST_FRAME_BACK`), writes the target's pixels to it, unlocks it, and calls
@@ -926,8 +926,8 @@ the module made them, and handed over before the frame is presented:
   requests) reaches the host as the log-level request of `specs/host-display.md`, section 4.8, "The requests": its kind, its
   name, its volume and, for a placed one, a position. The stream request reaches it with the path as the mission data gives
   it. The host plays them as that section says; the core reads no sound file.
-- **The music.** The module has no music call (`docs/presentation-interface.md`, section 5). A live core makes no
-  `host_music_*` or `host_mixer_*` call of its own and raises no music category: no music plays (the music is out of scope of the presentation interface, `docs/presentation-interface.md`, section 5).
+- **The music.** The module has no music call (`kit:docs/presentation-interface.md`, section 5). A live core makes no
+  `host_music_*` or `host_mixer_*` call of its own and raises no music category: no music plays (the music is out of scope of the presentation interface, `kit:docs/presentation-interface.md`, section 5).
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
   `inputs`; it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
@@ -938,7 +938,7 @@ list a live frame draws, and `sound.txt` the requests a live host receives.
 
 A run that fails writes its message to the error stream and exits with status 2. The messages are
 `testmode: scenario line <n>: <key> <what><detail>` for a key or value, or `testmode: <text>`; the texts of the format are the reader's own and are not
-judged (`docs/scenario-format.md`, section 1), and the others are: `quirk flags changed at tick <n>`, `a tick ran after the match ended at tick <n>`,
+judged (`kit:docs/scenario-format.md`, section 1), and the others are: `quirk flags changed at tick <n>`, `a tick ran after the match ended at tick <n>`,
 `no tick ran for 300 frames after tick <t>`, `no frame was drawn at tick <n>` (a `frames` tick the run did not reach),
 the input-line errors, each with the prefix `scenario line <n>: input` and the line's text (`has a tick after the last tick`, `names a
 frame after the last tick, the run ends when that tick has run`, `names a frame before tick 1, which needs frontend 1`, `is a
@@ -948,17 +948,17 @@ per frame`, found when the scenario is read; and, during the run, `names a frame
 game ran tick <t> first` (any undelivered line of a tick below the one that is starting; a line of tick 0 fires when tick 1
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
-format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
+format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
 ## 5. Exactness
 
 - **Random draws.** The load draws: the shuffle of 4.3 (*n* - 1 `shuffle` draws on the load stream when *n* is above 2; for *n* of 2 or less one draw first, and the *n* - 1
-  `shuffle` draws only when its test passes, 4.3), the load stream's draws of `weapons.InitExplosions` (`docs/schedule.md`, "Draws from the load stream"), and for
+  `shuffle` draws only when its test passes, 4.3), the load stream's draws of `weapons.InitExplosions` (`kit:docs/schedule.md`, "Draws from the load stream"), and for
   game type 3 two `RandomInt` draws for each active slot of type 1 or 2 before the watching test. `shuffle` is the shuffle draw of `specs/engine-core.md`,
   section 5, one draw whatever the range; for a range of 1 it still draws and gives 0. A `RandomInt` of a range below 2 gives 0 and draws nothing. The wind phase and the meteors phase of a tick draw from
-  the main stream, as `docs/schedule.md` says.
+  the main stream, as `kit:docs/schedule.md` says.
 - **The view stream** is `state = state * 214013 + 2531011` and the result `(state >> 16) & 0x7fff`, seeded with
   `view_seed`. It is the module's, in no row of the trace, and counted in the `view` records of `ui.txt`.
 - **Integer arithmetic.** `displayTimer` is a signed 32-bit field compared signed with the tick counter. The clock unit is a
@@ -979,7 +979,7 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 - **Q2. `InitPlayerResources` runs twice in a game type 2 load**, after the commanders and after the seal, and once in
   the other game types. The second call overwrites what the players phase of the load did to the two resources.
 - **Q3. An open slot below the player count gets resources.** Its `metal` and `energy` are those of its `player<N>` keys (1000
-  by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `docs/scenario-format.md`, 3.2,
+  by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `kit:docs/scenario-format.md`, 3.2,
   says the same.
 - **Q4. Name tails.** A player record's name fields keep, past the end of their text, the bytes of `Player <i> First`
   and `Player <i> Second`; they are hashed.
@@ -995,7 +995,7 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 
 ## 7. Examples
 
-1. **The frames of a skirmish the menus start.** `reference/display/frontend-skirmish.txt`: the click on Start is frame 273
+1. **The frames of a skirmish the menus start.** `kit:reference/display/frontend-skirmish.txt`: the click on Start is frame 273
    (206 items, tick 0). Frame 274 has 7 items and tick 0 (the load's events), frame 275 has 4 items and tick 0, frame 276 has
    tick 1, 82 items (the first view, `LOADED`) and frame 277 has tick 2. The `StartMatch` call is in frame 273; *F* = 273.
 2. **The frames of a campaign mission.** `frontend-endmission`: the release of Start is frame 159 (52 items), the call is in frame

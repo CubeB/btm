@@ -14,7 +14,7 @@ section 4 with those titles). A title in this spec is matched as in that file.
 `host-display.md` defines a host that makes frames from display lists for the core gate and takes scripted input. This
 host is the one a player uses: it opens a window, shows each finished 640 by 480, 8-bit frame in it, plays the mixed sound
 and the music, and turns the keyboard, the mouse and the window's own events into the events and the polled state of
-`interfaces/host.h` (`docs/ui-log.md`, "Scripted input", is the same events in a script).
+`kit:interfaces/host.h` (`kit:docs/ui-log.md`, "Scripted input", is the same events in a script).
 
 The frame's pixels are the ones `host-display.md` judges. The window changes none of them: it shows each pixel as exactly
 the palette entry of its index, so a frame on the screen is the judged frame, made larger by a whole factor. What is on the
@@ -27,18 +27,18 @@ as far as this spec says (section 2.5).
 
 | Direction | What | Where the kit and the other specs state it |
 | --- | --- | --- |
-| In | A finished frame: the 640 by 480 pixels of the target `screen`, one palette index each, with the 256-entry palette of the frame, once at the end of each frame, and the frame's `cursor` line | `host-display.md`, sections "The presenting path" and "The frame model and the targets"; `docs/display-log.md`, "Frames" |
-| In | The display slots of `interfaces/host.h`: `host_display_*`, `host_frame_*`, `host_palette_*` | `host-display.md`, "The presenting path" |
+| In | A finished frame: the 640 by 480 pixels of the target `screen`, one palette index each, with the 256-entry palette of the frame, once at the end of each frame, and the frame's `cursor` line | `host-display.md`, sections "The presenting path" and "The frame model and the targets"; `kit:docs/display-log.md`, "Frames" |
+| In | The display slots of `kit:interfaces/host.h`: `host_display_*`, `host_frame_*`, `host_palette_*` | `host-display.md`, "The presenting path" |
 | In | The sound requests, the stream request, and the `host_sound_*`, `host_music_*` and `host_mixer_*` slots | `host-display.md`, section Audio |
-| In | The game directory, to read the sound files and the music files through the files layer | `interfaces/files.h`, `docs/files-gate.md` |
-| Out | The events and the polled state of the window, input and focus slots | `interfaces/host.h` ("Event type", `host_event_next`, `host_key_state`, `host_cursor_get`), `host-display.md`, section Input |
+| In | The game directory, to read the sound files and the music files through the files layer | `kit:interfaces/files.h`, `kit:docs/files-gate.md` |
+| Out | The events and the polled state of the window, input and focus slots | `kit:interfaces/host.h` ("Event type", `host_event_next`, `host_key_state`, `host_cursor_get`), `host-display.md`, section Input |
 | Out | The frame on the screen, the cursor over it, and the sound | section 4 below |
 
 How the display list, the sound requests and the stream request reach the host is the interface that `host-display.md`
 leaves open (its section 2.1, "How the other requests reach the host"); this spec takes a finished frame and the requests as
 given.
 
-The host provides these slots of `interfaces/host.h`, as section 4 says for each: `host_window_open`, `host_window_close`,
+The host provides these slots of `kit:interfaces/host.h`, as section 4 says for each: `host_window_open`, `host_window_close`,
 `host_window_has_focus`, `host_window_place`, `host_window_resize`, `host_window_raise`, `host_window_set_topmost`,
 `host_window_post`, `host_window_client_origin`, `host_pump_events`, `host_post_quit`, `host_event_next`,
 `host_key_state`, `host_cursor_get`, `host_cursor_set`, `host_display_mode_set`, `host_display_close`,
@@ -47,7 +47,7 @@ The host provides these slots of `interfaces/host.h`, as section 4 says for each
 `host_frame_restore`, `host_frame_fill`, `host_frame_pixel_format`, `host_frame_read`, `host_palette_create`,
 `host_palette_set`, `host_palette_get`, `host_palette_system`, `host_palette_apply`, the `host_sound_*` slots, the
 `host_mixer_*` slots and the `host_music_*` slots. `host_inject_event` does nothing (it is for a headless host).
-Every other slot of `interfaces/host.h` is provided as its comment there says, with these answers where the comment names a Windows thing:
+Every other slot of `kit:interfaces/host.h` is provided as its comment there says, with these answers where the comment names a Windows thing:
 
 | Slot | Answer |
 | --- | --- |
@@ -395,7 +395,7 @@ the rule holds for the gain only.
 **Playing.** The host plays the mixed stream through the system's default audio output device (through `cpal`), as 16-bit or 32-bit float,
 as the device takes it, with two channels (the first two of a device with more, both of them equal for a device with one). A
 request takes effect within 100 ms of the host's clock after the call that made it. The mixer's work runs apart from the game's
-thread: no slot of `interfaces/host.h` waits for the audio.
+thread: no slot of `kit:interfaces/host.h` waits for the audio.
 
 **The music device.** The tracks are the files `music/0.mp3`, `music/1.mp3`, ... of the game directory, up to the first number with no
 file or up to `music/98.mp3`: track `k` (counted from 1) is `music/<k-1>.mp3`. The files are read through the files layer and decoded as MPEG audio layer III
@@ -499,15 +499,15 @@ the window through the same slots as the game does (`host_window_open`, `host_di
 `host_event_next`), takes the frames from the gate host's rasteriser code, and reads the frame texture and the scaling pass back through
 hooks of its own that the window crate keeps for the check.
 
-**A. The frames.** For each of these lists of the kit, `reference/core/raster-made/<name>.txt`, with the made game directory
+**A. The frames.** For each of these lists of the kit, `kit:reference/core/raster-made/<name>.txt`, with the made game directory
 that `tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `dither-wide`, `polygon-side-turns-back`,
-`shard-flat`, `model-noz-unit`; and, when a retail game directory is given, the lists of `reference/displaylists/` of the scenarios
-`ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line (their expected frames are the stored ones, `reference/frames/<scenario>/<tick>.bin`, the frame files of `docs/frame-dump.md`). The window host draws every frame line of
+`shard-flat`, `model-noz-unit`; and, when a retail game directory is given, the lists of `kit:reference/displaylists/` of the scenarios
+`ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line (their expected frames are the stored ones, `kit:reference/frames/<scenario>/<tick>.bin`, the frame files of `kit:docs/frame-dump.md`). The window host draws every frame line of
 the list in order from blank targets (a target keeps what it holds from one frame to the next, as the gate host's does), presents each frame, and reads back the 640 by 480 texture that it made from the frame, before the cursor and before
 scaling, as 4 bytes a pixel. For each tick that `frame-dump` is asked for, the texture of the first frame of the list with that tick (later frames of the same tick are redraws) must equal, byte for byte, the frame that the
-gate host's `frame-dump` call makes for the same list and tick (`docs/frame-dump.md`), converted to red, green, blue and 255 through the
-palette of that frame dump. For the five made lists that frame is stored in the kit, `reference/rastermade/frames/<name>/20.bin.xz` (the
-frame file of `docs/frame-dump.md`, tick 20), so the check needs no gate host to judge them.
+gate host's `frame-dump` call makes for the same list and tick (`kit:docs/frame-dump.md`), converted to red, green, blue and 255 through the
+palette of that frame dump. For the five made lists that frame is stored in the kit, `kit:reference/rastermade/frames/<name>/20.bin.xz` (the
+frame file of `kit:docs/frame-dump.md`, tick 20), so the check needs no gate host to judge them.
 
 **B. The conversion and the scaling.** The same texture is drawn through the host's scaling pass into an off-screen target at the
 factors 1 and 3 (inner sizes 640 by 480 and 1920 by 1440) and read back: every pixel of a block of `f` by `f` equals the
@@ -522,7 +522,7 @@ colour-space change; and every pixel of the border that is outside the picture i
 **C. The input.** The check starts the window host under `Xvfb` with a screen of at least 2000 by 1500 (for example `-screen 0 2000x1500x24`), moves the window to
 the screen's origin and sets its inner size to 1500 by 1000 after it opens (`xdotool windowmove` and `windowsize`; so `f` is 2, `ox` is 110 and
 `oy` is 20), gives it the focus (`xdotool windowfocus`, or a window manager), and sends the `input` lines of the scenario files of
-`ui-debug-keys`, `ui-scroll-groups` and `load-input` (`reference/scenarios/`) as X events by `xdotool` (each `mouse` position `x y`
+`ui-debug-keys`, `ui-scroll-groups` and `load-input` (`kit:reference/scenarios/`) as X events by `xdotool` (each `mouse` position `x y`
 of a line is sent as the window position `(110 + 2x + 1, 20 + 2y + 1)`; `key down` and `key up` of a key name as a key press and
 release of the key that makes its virtual-key code; `char c` as the key press that makes the character `c` with the Shift key
 as the character needs). The host writes the events that `host_event_next` gave, one line each (type, `a`, `b`, `x`, `y`, `buttons`).
@@ -647,4 +647,4 @@ They are for the player's play-test (#1678) and the review.
 
 ## 8. Kit version
 
-The kit this spec was written against is the pair `interfaces-v197` with `reference-traces-v101`, `interfaces/host.h` version 3.2.
+The kit this spec was written against is the pair `interfaces-v197` with `reference-traces-v101`, `kit:interfaces/host.h` version 3.2.

@@ -13,7 +13,7 @@ inside the tick, and nothing in the tick writes it.
 
 ## 2. Interface
 
-### Slots (`interfaces/mission.h`, version 2.0)
+### Slots (`kit:interfaces/mission.h`, version 2.0)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -33,11 +33,11 @@ inside the tick, and nothing in the tick writes it.
 | `CountMissionUnits`, `GetMissionUnit`, `SetMissionUnitPosition` | at the load of a match, to create the mission's units; units' lookup of a mission unit |
 | `CountMissionFeatures`, `GetMissionFeature` | at the load of a match, to place the mission's features |
 
-`docs/schedule.md` (kit) gives the order of the load of a match; the mission is loaded before it starts.
+`kit:docs/schedule.md` (kit) gives the order of the load of a match; the mission is loaded before it starts.
 
 ### The engine's slots
 
-The kit's manifest entry for mission (`wasm/modules.json`, `modules`, the entry named `mission`) lists 22 slots
+The kit's manifest entry for mission (`kit:wasm/modules.json`, `modules`, the entry named `mission`) lists 22 slots
 under `engine`. By ABI section 6, "Engine slots", each stays in the engine: the host calls the engine's native slot,
 the module does not export it, and the module reads what it builds in the block. They are the 9 the entry gives as
 "load class", `SetMissionType`, `FreeOtaEnumCacheAndMission`, `AdvanceMission`, `LoadCampaign`,
@@ -64,7 +64,7 @@ The kit's entry for mission is the module's entry, and this spec follows it:
   `g_blockBase` only.
 - `data_base` 655360 and `table_base` 496: the module's window is the `window` bytes (32768, the manifest's top-level
   `window`) from 655360, and its table range the 32 entries (`table_slots`) from 496 (ABI 2).
-- `imports`: none (`{}`): no function imports. No slot of the module calls the engine. The table import every module has (`env.__indirect_function_table`, `docs/module-abi.md`) is not an entry of `imports`.
+- `imports`: none (`{}`): no function imports. No slot of the module calls the engine. The table import every module has (`env.__indirect_function_table`, `kit:docs/module-abi.md`) is not an entry of `imports`.
 - Slot kinds (the entry's `slots`, also `signatures.mission`):
 
 | Slot | Kinds |
@@ -81,15 +81,15 @@ field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
 
 - `blocked`: `true` in the kit's entry, and it has no `fuel_budget` or `size_budget` (ABI 4.2). The gate judges a
   module of it on the recordings route, without budgets (ABI section 15, "A blocked entry is judged without
-  budgets"): every recording of `tests/replay/mission/`, with `budgets: not_judged`. A module built from this spec
+  budgets"): every recording of `kit:tests/replay/mission/`, with `budgets: not_judged`. A module built from this spec
   still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`; its fuel and
   size are judged once the entry has budgets.
-- Hooks: every slot of `interfaces/mission.h` says "Hooks: none", so the module raises none.
+- Hooks: every slot of `kit:interfaces/mission.h` says "Hooks: none", so the module raises none.
 
 ### What the engine's slots need
 
 The engine's slots reach these engine calls. All but items 1 and 2 are calls that no import of the kit's
-`interfaces/services.h` (version 4.3) or of an interface offers. The list is for ozgb/btm#43, which moves the slots
+`kit:interfaces/services.h` (version 4.3) or of an interface offers. The list is for ozgb/btm#43, which moves the slots
 into the module: the module of this spec exports none of them and has no function imports.
 
 1. **Allocation in the block:** the record itself, the units and their strings, the start position rules, the
@@ -97,7 +97,7 @@ into the module: the module of this spec exports none of them and has no functio
    The block's allocations are zeroed. `services.SimAlloc`, `services.SimAllocTagged` and `services.SimFree`
    offer these.
 2. **Files by name:** a file's length (0 for a missing file), whether it opens for reading, and reading its
-   bytes at an offset. `interfaces/files.h` offers these (`LengthByName`, `OpenRead`, `Read`, `Seek`, `ReadAt`).
+   bytes at an offset. `kit:interfaces/files.h` offers these (`LengthByName`, `OpenRead`, `Read`, `Seek`, `ReadAt`).
 3. **The parser's records beyond the imports:** unloading a file, resetting its current record to none,
    counting and indexing the sub-records of a record, finding a sub-record by name, setting the current record
    to a record found earlier, the checksum the parser keeps for a record's text, and a parsed file kept between
@@ -108,20 +108,20 @@ into the module: the module of this spec exports none of them and has no functio
 5. **A message box** with the caption `Error`, shown on top of the game window.
 6. **The front end's list of maps** (built for skirmish or for multiplayer) and the release of its map cache.
 7. **Publishing to wind_meteors from the engine's outbox:** `WIND_METEORS_ENABLE`, `WIND_METEORS_DISABLE` and
-   `WIND_METEORS_PARAMS`. `interfaces/mission.h` has no effects, and its entry no `publishes`.
-8. **The skirmish options:** `Game.options` points at a table the kit's `layout.json` doesn't describe; the load
+   `WIND_METEORS_PARAMS`. `kit:interfaces/mission.h` has no effects, and its entry no `publishes`.
+8. **The skirmish options:** `Game.options` points at a table the kit's `kit:layout.json` doesn't describe; the load
    reads each player slot's controller from it (section 4, `SelectSchema`).
 
 ### Arguments outside the block
 
-- **`MissionParams`** (`GetMissionParams`): the struct of `interfaces/mission.h`, 124 bytes: eleven 32-bit fields
+- **`MissionParams`** (`GetMissionParams`): the struct of `kit:interfaces/mission.h`, 124 bytes: eleven 32-bit fields
   (`surfaceMetal`, `minWindSpeed`, `maxWindSpeed`, `gravity` as int, `tidalStrength` as float, `lavaWorld`,
   `noSeaLevelTrigger`, `waterDoesDamage`, `waterDamage` as int, `killMul`, `timeMul` as float), then
   `startMetal[10]` and `startEnergy[10]` (floats). The caller owns it.
-- **`MissionUnitInfo`** (`GetMissionUnit`): 36 bytes, the same layout as the record `MissionUnit` of `layout.json`,
+- **`MissionUnitInfo`** (`GetMissionUnit`): 36 bytes, the same layout as the record `MissionUnit` of `kit:layout.json`,
   but `name`, `ident` and `initialMission` are linear addresses (0 for none), not block offsets.
 - **`MissionFeatureInfo`** (`GetMissionFeature`): 12 bytes: `name` (a linear address), `x`, `y` (int).
-- **`Vec3`** (`GetStartPosition`, `SetMissionUnitPosition`): `layout.json` record `Vec3`, three ints.
+- **`Vec3`** (`GetStartPosition`, `SetMissionUnitPosition`): `kit:layout.json` record `Vec3`, three ints.
 - **Texts** given to a slot (`LoadCampaign`, `LoadMissionByName`) are NUL-terminated strings in shared memory.
 - **The parsed file of `SelectSchema`** is the caller's `TdfFile` (ABI 8.1). The slot moves its current record. Its
   `schema` argument is a buffer the slot writes the chosen schema's record name to, or 0; the header's "by name
@@ -129,7 +129,7 @@ into the module: the module of this spec exports none of them and has no functio
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`).
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`).
 
 ## 3. State
 
@@ -139,7 +139,7 @@ None. No slot of this module records a sim event (kinds are listed in `docs/sim-
   after `FreeOtaEnumCacheAndMission`. The engine makes a record before it calls any of the module's slots, and
   calls them only while there is one, so the module's slots never see a null `Game.net`. "The record" below is the
   `Mission` it points at.
-- **`Mission`** (`layout.json`, 3780 bytes). Its fields, with what the slots of section 4 make of them:
+- **`Mission`** (`kit:layout.json`, 3780 bytes). Its fields, with what the slots of section 4 make of them:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ None. No slot of this module records a sim event (kinds are listed in `docs/sim-
 
 The file name slots: 0 the campaign file, 1 the terrain file, 2 the briefing, 3 the narration, 4 the mission
 hint, 5 the glamour picture, 6 the use-only unit list, 7 the AI profile, 8 the glamour sound. The comment of
-`GetNameSlot` in `interfaces/mission.h` names slots 0 to 2 only; `GetNameSlot` serves all nine.
+`GetNameSlot` in `kit:interfaces/mission.h` names slots 0 to 2 only; `GetNameSlot` serves all nine.
 
 - **`MissionRule`** (12 bytes): `type` (1 a start position, 0 anything else), `id` (the player the start position
   is for, from 0), `x`, `z` (short, in world units, as the map file gives them).
@@ -190,8 +190,8 @@ hint, 5 the glamour picture, 6 the use-only unit list, 7 the AI profile, 8 the g
 ### Between ticks
 
 Nothing outside the record, the tables and texts it points at, and the `Game` fields above. The trace hashes the
-record at tick 1 (`docs/trace-format.md`, section 8.20, and the tables `MissionData` and `MissionStartRest` of
-`data/trace_schema.json`), so these must hold what section 4 says a load leaves:
+record at tick 1 (`kit:docs/trace-format.md`, section 8.20, and the tables `MissionData` and `MissionStartRest` of
+`kit:data/trace_schema.json`), so these must hold what section 4 says a load leaves:
 
 - `type`, `multi`, `surfaceMetal`, `gravity`, `tidalStrength`, `lavaWorld`, `noSeaLevelTrigger`,
   `waterDoesDamage`, `waterDamage`, `killMul` and `timeMul`;
@@ -211,7 +211,7 @@ The subsections below on the engine's slots (listed in section 2, "The engine's 
 
 Every query below reads the record `Game.net` points at; the engine calls them only while there is one. "The
 address of a field" is the record's address (`g_blockBase` plus `Game.net`) plus the field's offset in
-`layout.json`. A `Ref` given out as an address is `g_blockBase` plus its value, and 0 when it is null.
+`kit:layout.json`. A `Ref` given out as an address is `g_blockBase` plus its value, and 0 when it is null.
 
 ### The queries
 
@@ -434,7 +434,7 @@ record the choice leaves current ("the schema"):
 
 `startMetal` and `startEnergy` 2 to 9 aren't written (Q4).
 
-**The meteor shower.** A `MeteorShowerParams` (`interfaces/wind_meteors.h`) of the load's own: `weapon` = the
+**The meteor shower.** A `MeteorShowerParams` (`kit:interfaces/wind_meteors.h`) of the load's own: `weapon` = the
 schema's `MeteorWeapon` read into 32 bytes, default empty.
 
 | `weapon` | Then |
@@ -564,7 +564,7 @@ shorter than its header says, a *w* × *h* × 4 outside 0 to 2^31 − 1, or an *
 
 ## 7. Examples
 
-From `tests/replay/mission/` of the kit. The recordings name element *i* of `names`, `startMetal` and `startEnergy`
+From `kit:tests/replay/mission/` of the kit. The recordings name element *i* of `names`, `startMetal` and `startEnergy`
 as `names<i>`, `startMetal<i>` and `startEnergy<i>`, and record a text result (a `block` address) as the text it
 points at, which is what the gate compares.
 
@@ -581,7 +581,7 @@ recording writes the backslash doubled), so the result is its address, recorded 
 text is `ai\default.txt`.
 
 **The figures**, `console-ilose.txt`, the first `GetMissionParams` at tick 0. The recording writes the out struct as
-one value, `o result (...)`, its two arrays as `x:` bytes (`docs/replay-format.md`): `surfaceMetal` 3, `minWindSpeed` 100,
+one value, `o result (...)`, its two arrays as `x:` bytes (`kit:docs/replay-format.md`): `surfaceMetal` 3, `minWindSpeed` 100,
 `maxWindSpeed` 3000, `gravity` 112, `tidalStrength` f32:0x00000000, `killMul` f32:0x42480000 (50.0), `timeMul` 0,
 `startMetal` and `startEnergy` f32:0x447a0000 (1000.0) for players 0 and 1 and 0 for 2 to 9.
 

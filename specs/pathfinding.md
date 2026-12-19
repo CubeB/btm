@@ -13,7 +13,7 @@ the engine allocates at match load.
 
 ## 2. Interface
 
-### Slots (`interfaces/pathfinding.h`, version 4.1)
+### Slots (`kit:interfaces/pathfinding.h`, version 4.1)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -36,7 +36,7 @@ the one they read and write.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `pathfinding`, and the signatures
+The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and the signatures
 `signatures.pathfinding` and `signatures.pathworld`. The module must have that entry, which is:
 
 - `name` and `interface`: `pathfinding`.
@@ -96,8 +96,8 @@ hands back, never follows, and never an ABI handle (section 8.1).
   `__fuel_get`.
 - Hooks: every slot of the header says "Hooks: none".
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
-  the module on every recording of `tests/replay/pathfinding/` through the generated glue
-  (`docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
+  the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
+  (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
   there. Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
@@ -128,23 +128,23 @@ All of these are in the caller's memory (`linear`), read or written in place, li
   visibility grid (`o width 112`, `o height 51`).
 - **`Poll`'s `out`** is a buffer of `size` bytes, which the caller has zeroed; `points` is a buffer of
   `capacity` `PathPoint`s (4 bytes each). The recordings compare the bytes of `out` that the call writes
-  (`o out x:...`), and never `points` (`docs/replay-format.md`, the `scratch` form).
+  (`o out x:...`), and never `points` (`kit:docs/replay-format.md`, the `scratch` form).
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`). The events
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`). The events
 of this spec are the module's own path events (`PathEventKind`), polled through `Poll`.
 
 ## 3. State
 
 ### Owned
 
-- **`Game.pathfinder`** (`layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
+- **`Game.pathfinder`** (`kit:layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
   to 0. The module reaches the region through the data word `g_region` (its address, ABI section 8.2); the
   engine slots reach it through `Game.pathfinder`. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
   do nothing and `Poll` returns 0.
 - **The region**, every byte of it, compared byte for byte at the end of every recorded call (the pseudo-field
-  `region` of `docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
+  `region` of `kit:docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
   Its parts, for a map of *w* × *h* cells with *s* unit slots:
 
 | Part | Offset in the region | Size in bytes |
@@ -265,7 +265,7 @@ Everything in the region carries over. The events are dropped at the start of ea
 the region and `Game.pathfinder` is kept.
 
 **A window that starts later.** Every recording starts with `RegionSize` and `Init` at tick 0, then jumps to
-its window (`docs/replay-format.md`, "A module's region and world view"): the first call of the window
+its window (`kit:docs/replay-format.md`, "A module's region and world view"): the first call of the window
 carries `r region` runs that restore the region as the game had it at that tick. The module takes the
 region as it finds it at every call, whatever state of this section it is in (a search may be running,
 requests pending, the open list in any state the slots of section 4 can leave), and keeps no copy of
@@ -615,7 +615,7 @@ none of them, and the engine's native slot runs on the module's region through `
 from the block, so a module writes nothing for it). What each does to the region, for the module's state to
 be the one it reads:
 
-- **`WriteState(writer)`** reads the region and writes the lines of the kit's `docs/trace-format.md`, section
+- **`WriteState(writer)`** reads the region and writes the lines of the kit's `kit:docs/trace-format.md`, section
   8.7 (sections 16 and 17), which no trace row hashes (the paragraph "The rows hash state, and events are only
   dumped"). It writes nothing to the region.
 - **`SetSearchScale(scale)`**: `baseScale` becomes `scale` (nothing when `Game.pathfinder` is 0). It changes
@@ -677,7 +677,7 @@ passed to this slot. The module has no inbox and takes no effect.
 
 ## 7. Examples
 
-From `tests/replay/pathfinding/` of the kit. Every file's map is (224, 102, 2501, 15).
+From `kit:tests/replay/pathfinding/` of the kit. Every file's map is (224, 102, 2501, 15).
 
 **The region.** `RegionSize` of (224, 102, 2501, 15): *C* = 22848, *N* = 22849, *P* = 2517, *B* = 4096.
 The pool is at 408, the items at 408 + 456980 = 457388, the cells at 548784, the dirty words at 640176

@@ -4,7 +4,7 @@ This is the part of the `presentation` module that runs the in-game interface: t
 are drawn and driven by, the side panel and the build menu, the top bar and the bottom panel, the score panel, the
 minimap, selection, the cursor, the keys, the chat line, the dialogs drawn over the battle (the tab menu, pause, the
 options panel, the exit menu and the share dialog), and the commands the interface sends. It is one of the
-specs that fill in the one `presentation` module by section (`docs/presentation-interface.md`, section 1): the battle
+specs that fill in the one `presentation` module by section (`kit:docs/presentation-interface.md`, section 1): the battle
 view's items, its particles, its camera follow and shake and its draws from the view stream are in
 `specs/presentation-battle.md`; the frontend's screens, and the dialogs of frames with no view, are in `specs/presentation-frontend.md`;
 what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the sound spec" it means
@@ -27,22 +27,22 @@ or for a call that the host does not take a tick for, as the maintainer decided 
 ## 1. Role
 
 In a match the interface turns the player's raw input into the game's commands and draws what the player uses to give
-them. For each frame it reads the view, the sim events and the input of the frame (`docs/presentation-interface.md`,
+them. For each frame it reads the view, the sim events and the input of the frame (`kit:docs/presentation-interface.md`,
 section 2), keeps its own state (the selection, the control groups' last recall, the order mode, the open panels and
 dialogs, the camera's scroll as input moves it, the minimap's pictures, the panels' last drawn values), and gives:
 
 - the display items of the panels, the minimap, the menus drawn over the battle and the cursor, which the gate
-  judges in its `interface` scope (`docs/presentation-gate.md`, "The four scopes");
+  judges in its `interface` scope (`kit:docs/presentation-gate.md`, "The four scopes");
 - the records of the UI log that are the interface's (`select`, `group`, `groupsel`, and `scroll` as input moves the
   camera), through the `interface` calls;
-- the commands of `docs/commands.md`, section 8, through `Send`, and a `+` chat line through `Console`;
+- the commands of `kit:docs/commands.md`, section 8, through `Send`, and a `+` chat line through `Console`;
 - the sounds its buttons and orders ask for, through the `sound` calls.
 
 It never writes the state block and calls no slot of another subsystem.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.17)
+### Slots (`kit:interfaces/presentation.h`, version 1.17)
 
 | Slot | When the core calls it | This spec's part |
 | --- | --- | --- |
@@ -51,13 +51,13 @@ It never writes the state block and calls no slot of another subsystem.
 | `Shutdown` | once, after the last frame | nothing observable |
 
 `Frame` returns 0 in every frame this spec describes but one: the frame that handles the `Yes` of the exit question
-with the intent "to the desktop" ends the game and returns 1, the module being done (`interfaces/presentation.h`;
+with the intent "to the desktop" ends the game and returns 1, the module being done (`kit:interfaces/presentation.h`;
 section 4.8.4). The frontend spec says when else it returns 1.
 
 ### The manifest entry
 
-The kit's entry (`wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
-exactly; `docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
+The kit's entry (`kit:wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
+exactly; `kit:docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
 the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
@@ -68,7 +68,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
 - `exports`, in this order: `Load` (`[linear] -> int`), `Frame` (`[linear] -> int`), `Shutdown` (`[] -> void`).
 - `imports`: `env.memory`, `env.__indirect_function_table`, and the five groups of section 17, each call as a
   function, and nothing else (the host refuses any other import before the module's code runs,
-  `docs/presentation-interface.md`, section 4). That is 75 calls (41, 8, 12, 1 and 13), as the manifest's entry lists
+  `kit:docs/presentation-interface.md`, section 4). That is 75 calls (41, 8, 12, 1 and 13), as the manifest's entry lists
   them:
   - `display`: all 41 calls of `DisplayCalls`, by the names and kinds of the entry. This part makes `FrameBegin`,
     `FrameEnd`, `Palette`, `TargetCreate`, `TargetFree`, `Target`, `Clip`, `Picture`, `PictureFromTarget`, `Cursor`,
@@ -85,28 +85,28 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   - `files`: the 13 read calls of section 17. This part opens the `.GUI` files, the GAF files whose frames it measures,
     the units' 3DO models,
     the side data, the unit, weapon and feature definitions, the palettes and the map's file (section 4.2, "Files").
-- Memory, from the manifest's top level (`docs/module-abi.md`, section 2.1): the window of 32768 bytes from `data_base`;
+- Memory, from the manifest's top level (`kit:docs/module-abi.md`, section 2.1): the window of 32768 bytes from `data_base`;
   `scratch` `[720896, 327680]`, where the host puts the load record and each frame's input with its arrays; the `view`
   region, where it puts the frame's view; and `presentation_memory` `[354025472, 67108864]`, the module's own.
-- The fuel counter is set before each `Frame` to the host's value, 2147483647 (`docs/presentation-gate.md`, "Running a
+- The fuel counter is set before each `Frame` to the host's value, 2147483647 (`kit:docs/presentation-gate.md`, "Running a
   module").
 
 ### What a call carries
 
-- **Items.** Each display call carries the fields of its kind's row in `docs/display-log.md`, "Kinds", in that order;
-  the host writes the item's area from the call and the clip (`docs/presentation-interface.md`, section 3). This
+- **Items.** Each display call carries the fields of its kind's row in `kit:docs/display-log.md`, "Kinds", in that order;
+  the host writes the item's area from the call and the clip (`kit:docs/presentation-interface.md`, section 3). This
   spec writes each item as the display log shows it, `kind target x0 y0 x1 y1 fields`, with the area included so
   that a rule can be checked against a stored list; the module makes the call, and the area follows. A name passed to
-  a display call is spelled as `docs/display-log.md`, "Names", spells it (a space as `%20`).
+  a display call is spelled as `kit:docs/display-log.md`, "Names", spells it (a space as `%20`).
 - **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` (`128 32 W H-32` at another size, section 4.11) is judged
-  in `battle`, every other item of a frame with a view in `interface` (`docs/presentation-recordings.md`, "The
+  in `battle`, every other item of a frame with a view in `interface` (`kit:docs/presentation-recordings.md`, "The
   rule"). Every item below therefore names the clip it is drawn with: "the whole screen" is `0 0 640 480`, "the
   battle view" is `128 32 640 448` (`0 0 W H` and `128 32 W H-32` at another size, section 4.11). In a frame with a view the frame line and the cursor line are not items: `ic`
   does not count them, but `io` and `is` hash them (the frame line first, the cursor line last; same doc, "scopes.txt"),
   so a frame with a view and no interface item has `ic` 0 and `io` = `is` = HB of those two lines, not
   `cbf29ce484222325` (`view-overlays`, frames 214 to 218). The module makes both lines: the frame line with
   `FrameBegin` and the palette it last gave with `Palette` (section 4.1, "The order of one frame"), the cursor line with
-  `Cursor` (step 7); the host writes them from those calls (`docs/presentation-interface.md`, section 3, the table of
+  `Cursor` (step 7); the host writes them from those calls (`kit:docs/presentation-interface.md`, section 3, the table of
   `display` calls).
 - **Commands.** `Send(event, size)` takes the payload struct of the kind, with `size` its `sizeof`: `AiSetSquad` 12
   bytes, `LosRadarShareMap` 12, `OrdersCancel` 12, `OrdersQueueBuild` 44, `OrdersGroupCommand` 112 (for
@@ -119,14 +119,14 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   is given; a field this spec does not name is 0. `PlayersSetWatching` is the header (the unit 0) and `player`, `watching`: the control dialog's
   Watching button sends it (the frontend spec's 4.G.4.2); the player's flag is stored, and its record sent to the other machines, before the next tick.
 - **A unit in a payload** (`h.unit`, `target`, a `PlayersOwnershipRecord`'s unit) is a ref: "the ref of unit `i`"
-  is `3315584 + 280 * i`, with `i` the unit's `ViewUnit.id`, and "no unit" is 0 (`docs/commands.md`, section 2, "A
-  unit ref written by a presentation module"). It encodes the unit's index and is not an address; the host writes the line `units 3315584 280` in every run that plays a module, whether or not the menus started the match. A decoded record of `reference/commands` shows the unit's index
+  is `3315584 + 280 * i`, with `i` the unit's `ViewUnit.id`, and "no unit" is 0 (`kit:docs/commands.md`, section 2, "A
+  unit ref written by a presentation module"). It encodes the unit's index and is not an address; the host writes the line `units 3315584 280` in every run that plays a module, whether or not the menus started the match. A decoded record of `kit:reference/commands` shows the unit's index
   (section 7, example 7.5, has one).
 - **The UI records.** `Select(count, units)`, `Group(n, count, units)` and `Groupsel(n, count, units)` take unit
   indices; the host writes them in ascending order and stamps them with the frame's tick. `Speed(speed)` asks the
   driver for a game speed; the host writes the `speed` record from it, stamped with the frame's tick
-  (`docs/ui-log.md`). `RestoreSpeed(speed)` gives the driver back a speed the options menu held; the host writes no
-  record for it and no line follows it (`docs/presentation-interface.md`, "`Speed`"). The `input` record is the host's.
+  (`kit:docs/ui-log.md`). `RestoreSpeed(speed)` gives the driver back a speed the options menu held; the host writes no
+  record for it and no line follows it (`kit:docs/presentation-interface.md`, "`Speed`"). The `input` record is the host's.
 
 ### What the interface reads
 
@@ -134,11 +134,11 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   (whether debug keys are allowed at the start: section 4.7, "The debug keys"), `side`
   (the viewed player's side, for the panels' layer and the light bars of section 4.5), `fromSave` and the page bits
   (`pageBitCount`, `pageBits`) of a loaded saved game (section 4.4.1).
-- **The frame input** (`PresentationFrameInput`): `frame`, `tick`, `steps`, the input events (`docs/ui-log.md`,
+- **The frame input** (`PresentationFrameInput`): `frame`, `tick`, `steps`, the input events (`kit:docs/ui-log.md`,
   "Scripted input"; each a `PresentationInputEvent`, `PRESENTATION_INPUT_INTERFACE_TYPE`, `PRESENTATION_INPUT_DEBUG_KEYS` and `PRESENTATION_INPUT_CLOSE` included), the sim events
   (`PresentationEvent`), `view`, `matchEvent`, and the radar snapshots (`radarCount`, `radar`), which the battle
   spec's minimap draws (its 4.E.9 "The minimap: events, snapshots, geometry and targets") and whose hot spots this part reads (section 4.6).
-- **The view** (`docs/view.md`): `viewer`, `controller`, `gameType`, `sightOptions`, `endFlags`, `maxUnits`,
+- **The view** (`kit:docs/view.md`): `viewer`, `controller`, `gameType`, `sightOptions`, `endFlags`, `maxUnits`,
   `mapWidth`, `mapHeight`, `gridWidth`, `gridHeight`, `seaLevel`, `playWidth`, `playHeight`, `gameSpeed`,
   `players` (`active`, `type`, `side`, `color`, `allied`, `controllerAllied`, `rank`, `kills`, `losses`, `commanderKills`,
   `commanderLosses`, `unitsCreated`, `unitCount`, `firstUnit`, `unitSlots`, the metal and energy capacities of
@@ -152,8 +152,8 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   `SIM_EVENT_PLAYER_TOOK_LEAD` and `SIM_EVENT_PLAYER_LEFT` (the message log), `SIM_EVENT_SCORE_FLASH` (the score
   panel), the kinds section 4.4 names for the side panel (`SIM_EVENT_POP_TO_GAME_LAYOUT` among them),
   `SIM_EVENT_DESELECT_IF_INELIGIBLE` and `SIM_EVENT_FOCUS_COMMANDER` (section 4.7, "What deselects") and
-  `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE` (section 4.8.7). The arguments are `docs/sim-events.md`'s.
-- **Watch mode** is a player's info flag 0x40 (`docs/sim-events.md`), which the view does not hold
+  `SIM_EVENT_WATCH_PROMPT` and `SIM_EVENT_WATCH_MODE_NOTICE` (section 4.8.7). The arguments are `kit:docs/sim-events.md`'s.
+- **Watch mode** is a player's info flag 0x40 (`kit:docs/sim-events.md`), which the view does not hold
   (`ViewPlayer.watching` is another flag, the lobby's watch setting, which the control dialog's Watching button sets through `PLAYERS_SET_WATCHING` (above) and which no other rule of this part reads: with the local slot's option on, the share dialog opens, lists the players and sends as with it off, recorded by `ui-share-flag`, kit v187, section 4.8.6). It is never set
   in a match of game type 1 or 2; in game type 3 the module takes it as clear in every rule of this part (a gap, the battle spec's A-U19), except the speed page's, which the frontend spec's 4.D.4 decides with the flag its watch-mode events set (recorded by `ui-watch-speed`). A rule
   of this part that names watch mode is therefore stated as the reference's and is (Unrecorded).
@@ -162,7 +162,7 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
 ### Events
 
 None. The module records no sim event; the kinds it reads are listed above, with their arguments in the kit's
-`docs/sim-events.md`.
+`kit:docs/sim-events.md`.
 
 ### Kit gaps
 
@@ -179,7 +179,7 @@ step 1 in the frame that ends a run of frames with `steps` 0 are stamped later t
 passes"). The maintainer decided (ozgb/byte-tactics-moddable#1633, closed) that the host stays as it is: the difference is
 the module's choice, and no stored run sends a command or asks for a speed there (Unrecorded). The gate accepts a sound
 line stamped with the frame's tick or the tick before it, or with the tick of the first frame at or after its stored stamp,
-or with the tick of the first frame strictly after it (`docs/presentation-gate.md`, "Known gaps of the recording", "Sound
+or with the tick of the first frame strictly after it (`kit:docs/presentation-gate.md`, "Known gaps of the recording", "Sound
 stamps"); the last is what takes the five `view-steps-pieces` speech lines (section 4.1, "The sound column and stamp of an
 input").
 
@@ -191,13 +191,13 @@ no stored scenario reaches.
 The gate's `interface` scope judges, besides this part's items, the `view` and `scroll` records (whose values the
 battle spec's view stream, camera follow and shake decide), the minimap's items (the battle spec's 4.E "Chapter E: the camera and the minimap") and the
 layers of every item, which count the battle items an interface item overlaps or copies
-(`docs/presentation-recordings.md`, "scopes.txt"). A module is `equal` in `interface` only with the battle spec's part
+(`kit:docs/presentation-recordings.md`, "scopes.txt"). A module is `equal` in `interface` only with the battle spec's part
 in place too. In turn the battle spec reads this part's state for some of its items (the selection, the drag box, the
 placement box, the hovered unit, the order mode): section 4.9 gives each value it reads.
 
 ## 3. State
 
-The module keeps its state in its own memory (`docs/presentation-interface.md`, section 1); nothing of it is in the
+The module keeps its state in its own memory (`kit:docs/presentation-interface.md`, section 1); nothing of it is in the
 state block, and no trace row hashes it. What this part keeps between frames, by section:
 
 | State | Section |
@@ -223,7 +223,7 @@ parts that section 4 says a match load resets; the others keep their values from
 (No stored run holds two matches: what a second match keeps (Unrecorded).)
 
 **What the view does not hold.** The selection is the module's: the view clears bit 0x10 and the selection state
-bits of `ViewUnit.flags` (`docs/view.md`, "What is not sim"). So are the build menu's page bits (section 4.4.1: set
+bits of `ViewUnit.flags` (`kit:docs/view.md`, "What is not sim"). So are the build menu's page bits (section 4.4.1: set
 when the module first sees a unit, and from `PresentationLoad.pageBits` in a loaded saved game), the hover unit, the
 order mode and the interface type.
 
@@ -233,9 +233,9 @@ Within one `Frame` call, only the order of the calls is observable: the display 
 order they are made, the sound calls the sound log, the interface calls the UI log, and `Send` the command log. The
 gate judges the order of every item, not only of the items that depend on each other: each scope's `ordered` digest
 (`io` for the `interface` items, the frame line first and the cursor line last) hashes its items in the order they are
-drawn and is compared as it is (`docs/presentation-recordings.md`, "scopes.txt"; `docs/presentation-gate.md`, "The four
-scopes"), and the `display` digest does the same for the whole frame (`docs/display-log.md`, "The digest"). "Which
-orders count" (`docs/display-log.md`) gives only the layers of the `set` digests.
+drawn and is compared as it is (`kit:docs/presentation-recordings.md`, "scopes.txt"; `kit:docs/presentation-gate.md`, "The four
+scopes"), and the `display` digest does the same for the whole frame (`kit:docs/display-log.md`, "The digest"). "Which
+orders count" (`kit:docs/display-log.md`) gives only the layers of the `set` digests.
 
 ### 4.1 The frame
 
@@ -247,7 +247,7 @@ Words used in this part and in section 4.7:
 
 - **The frame's tick** t is `PresentationFrameInput.tick`; **its view** is `view` (the end of tick t).
 - **This frame's events** are `inputs`. The recording gives the events of an `input t` line to the frame whose tick is
-  t (`docs/presentation-recordings.md`, "The input events"): `ui-click-select` frame 14 (tick 11) holds the left press
+  t (`kit:docs/presentation-recordings.md`, "The input events"): `ui-click-select` frame 14 (tick 11) holds the left press
   of `input 11`, frame 15 (tick 12) its release. A frame's events are in the order the recording gives them. A host event
   (`PRESENTATION_INPUT_INTERFACE_TYPE`, `PRESENTATION_INPUT_DEBUG_KEYS`) has no `input` line: it comes from a scenario's
   `console` line, in the frame that follows the line's tick, and sets the state of section 4.7, "Words used", which no key
@@ -397,7 +397,7 @@ pending code more; and it takes a page request (section 4.4.6) apart from those 
 The items the pass of step 6 draws come first in the next frame's display list, before the items of that frame's step 1
 (`ui-click-select` frame 17: the 17 `ARMCOM1.GUI` items of the update's redraw, section 4.3.13, then the minimap
 composition), and the sounds it asks for are in the next frame's sound column (`sc sh`,
-`docs/presentation-recordings.md`).
+`kit:docs/presentation-recordings.md`).
 
 A pass before step 1 reads the view and the tick of the frame before (the same as this frame's when this frame ran no
 tick) and the scroll as that frame left it. In the frame that ends a run of frames with `steps` 0 it is the same: the
@@ -416,10 +416,10 @@ frame with `steps` 0 those are the reference's stamps. In the frame that ends a 
 reference stamps them with the tick of the frame before, and its events with that tick plus 1: the module's stamps are
 later, and a command sent there is applied after the tick the reference applies it in (decided in
 ozgb/byte-tactics-moddable#1633) (no stored run sends a command or asks for a speed there: Unrecorded). A stored sound
-line there holds the earlier tick, which the gate accepts (`docs/presentation-gate.md`, "Sound stamps").
+line there holds the earlier tick, which the gate accepts (`kit:docs/presentation-gate.md`, "Sound stamps").
 
 In scripted input an event of an `input t.f` line comes in the record of the frame after frame f
-(`docs/presentation-recordings.md`, "The input events"). When that frame or frame f has `steps` 0, a pass before step 1
+(`kit:docs/presentation-recordings.md`, "The input events"). When that frame or frame f has `steps` 0, a pass before step 1
 takes it. When both have `steps` above 0, as for a `t.1` line in a running game, the reference handles it before that
 frame's tick, in the pass that is step 6 of frame f; the record does not tell it from an event of an `input t` line, and
 the module handles it in step 6 of its own frame, the module's choice, not the reference's behaviour (Unrecorded). In a
@@ -465,7 +465,7 @@ Checked against the stored logs:
 | `ui-click-select`, press at tick 11 | 6 of frame 14 starts a box and sets the normal cursor | frame 14 `cursorselect 384 240`, frame 15 `cursornormal 384 240` |
 
 **The sound column and stamp of an input.** The sound an input asks for has the stamp and the sound column below in the stored
-logs (the column is the frame whose `sc` of `scopes.txt` counts the line, `docs/presentation-recordings.md`). F is the frame whose
+logs (the column is the frame whose `sc` of `scopes.txt` counts the line, `kit:docs/presentation-recordings.md`). F is the frame whose
 record lists the input, t its `tick`.
 
 | Input | Where it is handled | Stored stamp | Column | Stored |
@@ -477,7 +477,7 @@ record lists the input, t its `tick`.
 | the select speech a click or a box queued (section 4.7) | queued in step 6 of F, played by the speech step of F + 2 | t + 1 (that frame's `tick` minus `steps`) | F + 2 | `ui-click-select`, release of frame 36 (tick 33): `34 play_file servtny2.WAV` in frame 38 |
 
 No sound call carries a tick: the host stamps the module's call, and the gate accepts a line stamped with the frame's tick or the
-tick before it (`docs/presentation-gate.md`, "Sound stamps"), so a stamp of a row that is one below the host's is no difference.
+tick before it (`kit:docs/presentation-gate.md`, "Sound stamps"), so a stamp of a row that is one below the host's is no difference.
 Every stored interface sound of the scenarios of this part has the stamp and the column of its row.
 
 Within one frame's column the order is the sound spec's 4.1: the speech step's line, then the request that a row counts a frame after
@@ -487,7 +487,7 @@ counts its `35 play SelectMultipleUnits` after that frame's speech line, `35 pla
 
 In a frame of several steps the speech step's stamp, `tick` minus `steps` (the sound spec's 4.6 "Unit speech"), is the tick of
 the frame before, `steps` below the host's stamp. With `steps` 1 that is the tick before the frame's, which the gate accepts.
-With `steps` 3 it is three below, which the gate accepts as the tick of the first frame strictly after the stored stamp (`docs/presentation-gate.md`, "Sound stamps"): `view-steps-pieces` holds five
+With `steps` 3 it is three below, which the gate accepts as the tick of the first frame strictly after the stored stamp (`kit:docs/presentation-gate.md`, "Sound stamps"): `view-steps-pieces` holds five
 lines, `36 play_file count2.WAV` (frame 16, tick 39), `66 ... count3.WAV` (frame 26, tick 69), `96 ... count4.WAV` (frame 36, tick
 99), `126 ... count5.WAV` (frame 46, tick 129) and `156 ... count6.WAV` (frame 56, tick 159), each in the sound column of the
 frame named and stamped with the tick of the frame before it. The module plays each in that frame, as the sound spec's 4.6
@@ -506,7 +506,7 @@ the frame's own, and is accepted.
   `ui-click-select`); step 2 calls `Select` with no units, which the host stamps with the frame's tick (`1 select -` in `ui-click-select`,
   `901 select -` in `load-midgame`). In `view-steps` and `view-steps-pieces` the frame's tick is 3 and the stored record is
   `1 select -`, a tick with no frame: the gate compares the stored list with the stamp of the first frame at or after its
-  own, `3 select -` (`docs/presentation-gate.md`, "Known gaps of the recording", "The stamp of a unit list"), so the call
+  own, `3 select -` (`kit:docs/presentation-gate.md`, "Known gaps of the recording", "The stamp of a unit list"), so the call
   needs nothing different there. In all 137 stored scenarios the first `select` record is `select -`, and with that rule its
   stamp is the tick of the first frame with a view (frame 4, or frame 276 in the two frontend scenarios). Its cursor
   line is still the hourglass, and its step 6 sets the cursor mode to normal.
@@ -568,14 +568,14 @@ frame 17; `ui-scroll-groups`, frame 30; `display-chat-dither`, frame 29; `displa
 ### 4.2 Files, colours and words
 
 **Files.** Every name is looked up through the `files` imports, case-insensitively, as the files service finds it
-(`docs/files-gate.md`), loose files over the archives. A path is given to the files service with `\` between its directory names
+(`kit:docs/files-gate.md`), loose files over the archives. A path is given to the files service with `\` between its directory names
 (`guis\talk.gui`, `gamedata\sidedata.tdf`): that spelling is found on the disk and in an archive alike, while `/` is
 found on the disk only, an archive's names being separated by `\` only and a `/` being an ordinary character there
-(`docs/module-abi.md`, section 17, "What a search reads"; the `lookup` vectors of `reference/files`, `separators` and
+(`kit:docs/module-abi.md`, section 17, "What a search reads"; the `lookup` vectors of `kit:reference/files`, `separators` and
 `by_name`: `units\core.fbi`, held by an archive, is found and `units/core.fbi` is not, while `units/arm.fbi` and
 `units\arm.fbi`, a loose file, are both found). Every path of this spec is written with `/`, as the tables below write
 them, and the module gives it to the service with `\`. The names of pictures in the display list keep `/`
-(`anims/armint.gaf:PANELTOP:0`, `cursor anims/cursors.gaf:cursornormal 320 240`; `docs/display-log.md`, "Names").
+(`anims/armint.gaf:PANELTOP:0`, `cursor anims/cursors.gaf:cursornormal 320 240`; `kit:docs/display-log.md`, "Names").
 This part reads:
 
 | File | Read for | Section |
@@ -591,26 +591,26 @@ This part reads:
 | `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 "The visible list and the unit rows" reads them) of the build site test and of the visible list's bottom | 4.4.7, 4.7 |
 | `gamedata/moveinfo.tdf` | the movement class values of the build site test | 4.4.7 |
 | `palettes/PALETTE.PAL`, `palettes/guipal.pal` | the palette and the colour table | 4.3.2 |
-| `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`docs/view.md`, "Loaded data"), the FBI's `Category` included (section 4.7, "Select a category") | 4.4, 4.5, 4.7 |
+| `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`kit:docs/view.md`, "Loaded data"), the FBI's `Category` included (section 4.7, "Select a category") | 4.4, 4.5, 4.7 |
 | `objects3d/<objectname>.3do` | a unit type's model (the FBI's `objectname`, its `UnitName` when the key is absent): the root piece's box for the screen hull, and the model height `H` for the pick size and the visible list, read as the battle spec reads them (its 4.A.5 "Selection boxes, the drag box and the placement box" and 4.C.3 "The fields of a model item", its paragraph
 "The model height `H`") | 4.7 |
 
 The byte layouts of these formats are not this spec's; each is given where it is first read: the archives and the
-files service in `docs/files-gate.md` ("Running a loader"); the TDF files (the `.gui` files, the FBI files and every
-`.tdf` above) in `docs/files-gate.md`, "Running a loader", its paragraph "The TDF reading"; GAF and 3DO in
-`docs/files-gate.md`, "COB, GAF and 3DO"; FNT in the frontend spec's 4.A.5.4 "The FNT files"; the `.tnt` cell heights
+files service in `kit:docs/files-gate.md` ("Running a loader"); the TDF files (the `.gui` files, the FBI files and every
+`.tdf` above) in `kit:docs/files-gate.md`, "Running a loader", its paragraph "The TDF reading"; GAF and 3DO in
+`kit:docs/files-gate.md`, "COB, GAF and 3DO"; FNT in the frontend spec's 4.A.5.4 "The FNT files"; the `.tnt` cell heights
 in the battle spec's 4.B.9 "The map's height grid"; `palettes/PALETTE.PAL` and `palettes/guipal.pal` in the frontend
 spec's 4.A.1.5 "The frame line" (its paragraph "The colour table C"). A picture is named in an item by its GAF file, entry and frame
-(`docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
+(`kit:docs/display-log.md`, "Names"), and its rectangle is the frame's size placed by the frame's own offsets, so the
 module reads each frame's width, height and offsets from the GAF file.
 
 **The game data.** The kit holds none of these files. The glyph widths, the pictures' sizes and offsets, the palettes
 and so the colour table, and every `.GUI` layout are read by the module at run time from the game directory the host
-gives it (`docs/presentation-gate.md`: a presentation is given the recording and the game's data files). The figures
+gives it (`kit:docs/presentation-gate.md`: a presentation is given the recording and the game's data files). The figures
 this spec writes from them (a picture's width, a gadget's position, a `C[n]`) are the stock data's, as examples; a
 replay of the stored lists needs that game directory. A build is checked by running it under the gate, whose host
-answers the module's `files` calls from the game directory the gate is given (`--game-dir`, `docs/presentation-gate.md`;
-`docs/module-abi.md`, section 17, "The `files` calls"), so no part of this spec is checked without the game's files.
+answers the module's `files` calls from the game directory the gate is given (`--game-dir`, `kit:docs/presentation-gate.md`;
+`kit:docs/module-abi.md`, section 17, "The `files` calls"), so no part of this spec is checked without the game's files.
 
 **What each stored scenario reads.** The files that this part's items need in each stored scenario. They come from the
 stored lists (the `.GUI` targets and the pictures drawn on them and by this part), and they leave out the battle spec's
@@ -663,7 +663,7 @@ language).
 and the string; the back and key colours of every `text` item of this part are 254 (the text key colour). The area is
 the string's box, which the host computes from the font: from (x, y) to (x + w, y + h), the right and bottom edges
 excluded as in every area, where w is the string's width (below) and h the font's line height, byte 0 of its `.fnt`
-file. A string whose box is not inside the clip is not drawn and is no item (`docs/display-log.md`, "Kinds"); inside
+file. A string whose box is not inside the clip is not drawn and is no item (`kit:docs/display-log.md`, "Kinds"); inside
 means that x + w and y + h are themselves columns and rows of the clip, so on the whole 640 by 480 screen a box whose
 x + w is 640 is not drawn (W at W by H, the same rule on that screen's columns). The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
 widths of its characters' glyphs in the `.fnt` file up to the string's end or its first line feed, a character below
@@ -674,7 +674,7 @@ height 14; the line feed ends the width).
 
 **Glyphs outside the clip.** A string of a GAF font (section 4.3.2, "Drawing a string") is one `sprite` or
 `sprite_lit` call for each glyph it draws, whatever the clip. A glyph whose picture lies wholly outside the clip changes
-no pixel and is no item (`docs/display-log.md`, "Draws that change no pixel"): the module may make that call or leave
+no pixel and is no item (`kit:docs/display-log.md`, "Draws that change no pixel"): the module may make that call or leave
 it out, and the list is the same. A glyph the clip cuts in part is an item with its area cut to the clip. `view-speed`,
 frame 18 (the score panel at L 609, section 4.5): `Kills` ends with the glyph `634 35 640 45`, and `Losses`, wholly
 past x 640, has no item.
@@ -772,7 +772,7 @@ x offsets are kept. The display list therefore names glyphs with those offsets
 (`anims/hattfont12.gaf:Haettenschweiler%20(120):82:0,-1`, `...:101:0,-3`; `ui-dialogs`, frame 29). The large font
 is the **current font**, except while a label, a progress bar or a button with `attribs` 0x8000 is drawn or
 measured: then the small font. LH = height of frame 73 of the current font + 2 (14 for the large font: `ui-dialogs`,
-frame 29, example 7.1). A glyph's **width** is the `width` field of its frame in the GAF file (`docs/files-gate.md`,
+frame 29, example 7.1). A glyph's **width** is the `width` field of its frame in the GAF file (`kit:docs/files-gate.md`,
 "COB, GAF and 3DO"), and its height and offsets are the frame's `height`, `x` and `y` (the y offset lowered as above).
 The width is also the glyph's advance: drawing moves on by it (below), so an unclipped glyph item is exactly as wide as
 its advance. The width of a string is the sum of its bytes' glyph widths, every byte counted, those below 32 included
@@ -929,7 +929,7 @@ Each layer has a target with its name and the panel's size, blitted to `screen` 
 unless it has the no-save-under mode, a target `SAVE UNDER` of the same size. A target's name in the display list is the name above, unless the name is **taken**: it is taken
 while a target that has it has not been freed, and, until the end of the frame, by a target that has it and was freed
 earlier in the frame after an item of the frame drew on it or read it. A target made while its name is taken is
-`<name>#<n>`, with the least n from 2 whose name is not taken (`docs/display-log.md`, "Names"). A target keeps its name
+`<name>#<n>`, with the least n from 2 whose name is not taken (`kit:docs/display-log.md`, "Names"). A target keeps its name
 until it is freed. A target made in the place of one freed earlier in the frame is a new target, whatever its name. Targets
 are made by a full draw (steps 3 and 4 below: the layer's target, then its save-under) and freed by closing a layer
 (section 4.3.4: the save-under, then the layer's target) or by a layer losing its targets (section 4.8.3, "The speed
@@ -1081,7 +1081,7 @@ button (none before the first). The pass that takes the press steps its slider b
 clock: so the pass after it counts even at the same menu clock, unless an earlier hold last counted at that clock. The
 first 15 counting passes after the press step nothing, and each counting pass after them steps the slider once; a pass
 that does not count does nothing. The release steps nothing. The menu clock is the one of section 4.3.13, step 1, which in
-a test-mode run is the frame clock (`docs/display-log.md`, "Three timers of the interface"), so the frames of the steps
+a test-mode run is the frame clock (`kit:docs/display-log.md`, "Three timers of the interface"), so the frames of the steps
 are the same in every run. `ui-held-timers`, the share dialog's `METAL` slider (section 4.8.6): the press at tick 221, taken
 in the pass of frame 224, steps the knob from 0 to 1; the 40 passes of frames 225 to 264 count (their menu clocks, 222 to
 261, differ from one another), the first 15 step nothing and the other 25 step once, so the knob is 26 when the release
@@ -1197,7 +1197,7 @@ the list (its y past the bottom of the hit rectangle), the list scrolls down by 
 (section 4.3.8, "The list to the bar") and the clock is above the mark, the mark becoming the clock plus 2, and the selection
 becomes the last shown row (the new first row + shown rows - 1); a pass that does not scroll changes nothing. After a scroll in either direction, when the row now selected is one whose string begins with `&G`, the selection goes back to what it was when the pass began (Unrecorded; for a selection below 0 it is row 0's string that decides). Each scroll
 redraws the list and moves the linked bar's knob, which redraws the bar only when the knob changes. The mark is set by the list's layout, in a full draw (section 4.3.5), to
-the clock of that draw. The menu clock is the frame clock of a test-mode run (`docs/display-log.md`, "Three timers of the
+the clock of that draw. The menu clock is the frame clock of a test-mode run (`kit:docs/display-log.md`, "Three timers of the
 interface"): 33 × (f − 1) × 30 ÷ 1000 for the draw of frame f and 33 × F × 30 ÷ 1000 for the pass of step 6 of frame F (section
 4.3.13, step 1). `ui-held-timers`, the share dialog (section 4.8.6): its draw in frame 179 sets the mark to 176; the press at
 tick 181 is on row 0; the pointer is below the list from the pass of frame 185 (clock 183): the list scrolls in that pass
@@ -1414,7 +1414,7 @@ Words used in this section:
 - A **live unit** is a `ViewUnit` whose `unitDefIndex` is not 0. Its **type** is the unit definition that
   `unitDefIndex` names, read through the files service (its FBI file).
 - A **unit definition number** is a position in the **unit type table**, the numbering of `ViewUnit.unitDefIndex`
-  (the battle spec's 4.C.3 "The fields of a model item", its paragraph "From `unitDefIndex` to the definition"; `docs/view.md`, "Loaded data"): the definitions
+  (the battle spec's 4.C.3 "The fields of a model item", its paragraph "From `unitDefIndex` to the definition"; `kit:docs/view.md`, "Loaded data"): the definitions
   sorted by `UnitName`, counted from 1, 0 being none. A name **names a unit type** when a definition of the table has
   that `UnitName`, compared without regard to case, and its number is that definition's position. In game type 1 the
   table holds only the types the mission allows (the battle spec's 4.B.2 "The feature table: from `featureIndex` to a definition", step 3, and its quirk B-Q10), so every number here is
@@ -1427,7 +1427,7 @@ Words used in this section:
 - The **hover unit** is the unit the cursor last picked over the battle view or the minimap (stated with the input);
   it keeps its value while the cursor is elsewhere, the side panel included.
 - The **order mode** is the module's mode of the next battle click: 1 (the default), or one of the modes of
-  `docs/commands.md`, section 6.1 (2 move, 3 attack, 4 d-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12
+  `kit:docs/commands.md`, section 6.1 (2 move, 3 attack, 4 d-gun, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 12
   reclaim, 13 capture, 14 build). With mode 14 the module also keeps the **build type**, a unit definition number.
 - The **focus unit** is the module's own unit number for the unit the side panel was last opened for, or none.
 - A **panel refresh** is asked for by the events of section 4.4.2 ("What sets panel refresh pending") and runs at the
@@ -1656,10 +1656,10 @@ input), whatever mode they set. In every case the hot gadget is then cleared, so
 
 **The standing orders and `STOP`** send an `ORDERS_GROUP_COMMAND` payload (`OrdersGroupCommand`): `h.kind`
 ORDERS_GROUP_COMMAND; `h.unit` the ref of unit F, the first slot of the controller's range (section 4.7, `PlayerView.players[controller].firstUnit`); `mode` 0; `type`
-`MissionTypeFromName` of the order name (`docs/commands.md`, section 6.2); `queue` 1 when Shift is held at the release,
+`MissionTypeFromName` of the order name (`kit:docs/commands.md`, section 6.2); `queue` 1 when Shift is held at the release,
 else 0; `target` the ref of the hover unit, or 0 when there is none (QS4); `hasPos` 0; `pos` 0, 0, 0; `params[0]` the new
 move or fire for a standing order, else 0; `params[1]` 0; `units` bit i set for each selected unit i slots after the
-first unit slot (as `docs/commands.md`, section 6.2). `ui-keys` selects the order buttons by their quick keys (section 4.4.3, "The order
+first unit slot (as `kit:docs/commands.md`, section 6.2). `ui-keys` selects the order buttons by their quick keys (section 4.4.3, "The order
 keys"): `51 ORDERS_GROUP_COMMAND ... type 45` is its `STOP`; `ui-left-click-orders` likewise.
 
 **A queue build**: with `n` 5 when Shift is held at the release, else 1, and `-n` when the gadget was selected with a
@@ -1750,7 +1750,7 @@ The **queued count** of a type `v` (a unit definition index; the stockpile build
 `ViewOrder.count` over U's orders of both lists (the rows `firstOrder` to `firstOrder + orderCount − 1` of `orders`,
 and the rows `ViewUnitMore.firstOrder2` to `firstOrder2 + orderCount2 − 1`) whose `orderFlags` entry has bit 0x100 and
 whose `ViewOrder.buildDefIndex` is `v`, in the view the write reads (below). The interface keeps no queue of its own: an
-order that a script, a loaded game or another machine made counts as one the player queued (`docs/view.md`, "Orders").
+order that a script, a loaded game or another machine made counts as one the player queued (`kit:docs/view.md`, "Orders").
 The texts are the buttons' texts of section 4.3.7.
 
 In every stored view an order with bit 0x100 is of kind 12, 13, 25 or 54, and its `buildDefIndex` is:
@@ -1898,10 +1898,10 @@ box from these (its 4.A.5 "Selection boxes, the drag box and the placement box")
   bit of each of its integer keys `blocking`, `indestructible` and `geothermal` (0 when absent).
 - `sea` is `PlayerView.seaLevel`.
 - **A cut view** (`PlayerView.truncated`; Unrecorded). The reference's test reads every cell of the map, its whole
-  sight grid and every feature. A view holds at most `VIEW_MAX_CELLS` cells, row by row (`docs/view.md`,
+  sight grid and every feature. A view holds at most `VIEW_MAX_CELLS` cells, row by row (`kit:docs/view.md`,
   "Occupancy"): for a footprint cell whose index `mapWidth × (cz + r) + cx + c` is `cellCount` or more, the module's
   choice is an entry of 0, no unit and the flag clear, where the reference reads that cell's own. Likewise by the
-  module's choice, a sight cell past a cut `sight` is hidden, as `docs/view.md` has a draw read it, so the site is
+  module's choice, a sight cell past a cut `sight` is hidden, as `kit:docs/view.md` has a draw read it, so the site is
   not valid, and a feature that a cut `features` leaves out is on none of its cells.
 
 The steps:
@@ -1913,7 +1913,7 @@ The steps:
    Then **S** is 1 when mask 0x2 of `sightOptions` (line of sight) is clear, else 1 when the controller has an eye on that
    cell and 0 when it has not. While the controller is the viewer the controller has an eye on the cell when its
    `ViewSight` is `VIEW_SIGHT_IN_SIGHT` (0 when it is only mapped); while the controller is not the viewer, when the
-   cell's byte has `VIEW_SIGHT_CONTROLLER_EYE` set, whatever the viewer knows of it (`docs/view.md`, "Occupancy").
+   cell's byte has `VIEW_SIGHT_CONTROLLER_EYE` set, whatever the viewer knows of it (`kit:docs/view.md`, "Occupancy").
 3. **Cells**: for each cell of the footprint, (cx + c, cz + r) with yard byte m (byte r × fx + c): not valid when m
    is solid (0x01), the cell's flag is set and S is 1; when m is open or closed yard (a bit of 0x06), the cell's unit is
    not 0 and S is 1 (a cell in sight only: S 0 lets both pass); when m is clear (0x20) and the cell is blocking (a number
@@ -2010,7 +2010,7 @@ items: no order button is pressed there, so none is released, drawn or flagged (
 (frame 84: `outline screen 352 208 433 289 352 208 432 288 213`), and frame 95 has none.
 
 `ui-build-place` has a stored display list for frames 1 to 98 (to tick 95); its later frames are judged by the counts
-and digests of its `scopes.txt` (202 frames), with its UI log, sounds and commands (`docs/presentation-gate.md`, "The
+and digests of its `scopes.txt` (202 frames), with its UI log, sounds and commands (`kit:docs/presentation-gate.md`, "The
 four scopes"). Its interface counts follow the rules above: 21 in frame 4, the first frame with a view (the top bar's
 14 items, the minimap's four, the side layer's `blit`, and the bottom panel's tile and `Metal`, the hover feature at
 the module's start); 19 in frame 5 (the bottom panel's bare tile, the hover feature being none); 18 in frames 6 to 13
@@ -2065,7 +2065,7 @@ frame 187 the new record equals the shown one, and frames 187 to 202 have 7.
 | `SIM_EVENT_BUILD_MENU_UPDATE` | when the unit is the focus unit: the count texts are written for it |
 | `SIM_EVENT_GUI_CHANGED_IF_SCREEN` | screen 0 is `BUILDER.GUI`: when the top layer is named so, the changed flag is set (QS8) |
 | `SIM_EVENT_BUILD_QUEUE_SOUND` | when argument 0 is the viewer: interface sound `addbuild` when argument 1 is above 0, else `subbuild` |
-| `SIM_EVENT_POP_TO_GAME_LAYOUT` | its argument 0, the force flag, is always 1 (`docs/sim-events.md`): layers close from the top until the top layer is the main layout (section 4.3.4, "Popping to the main layout"), whether or not a dialog is open, and the focus unit becomes none (with a force flag of 0 an open dialog would refuse it as back to the main layout, section 4.4.2, does). `ui-score-panel`, frame 153 (tick 150): the event comes with nothing open above the main layout; closing a layer by it is (Unrecorded) |
+| `SIM_EVENT_POP_TO_GAME_LAYOUT` | its argument 0, the force flag, is always 1 (`kit:docs/sim-events.md`): layers close from the top until the top layer is the main layout (section 4.3.4, "Popping to the main layout"), whether or not a dialog is open, and the focus unit becomes none (with a force flag of 0 an open dialog would refuse it as back to the main layout, section 4.4.2, does). `ui-score-panel`, frame 153 (tick 150): the event comes with nothing open above the main layout; closing a layer by it is (Unrecorded) |
 
 ### 4.5 The top bar, the bottom panel and the score panel
 
@@ -2076,11 +2076,11 @@ the whole screen as the clip and are judged in the `interface` scope. The light 
 
 Words used in this part:
 
-- Game types are those of `docs/sim-events.md`, Terms.
+- Game types are those of `kit:docs/sim-events.md`, Terms.
 - **W** and **H**: the screen's width and height (`PresentationLoad.width` and `height`), 640 and 480 in every stored scenario but four, which are 1024 by 768 or 1600 by 1200 (section 4.11).
 - **Colour n** (n from 0 to 15): as section 4.2 defines it. In the stored palette colour 0 is 0, 4 is 213, 10 is
   233, 12 is 211, 14 is 194 and 15 is 255.
-- **The frame clock**: 33 milliseconds for each frame drawn since the module started, as `docs/display-log.md`
+- **The frame clock**: 33 milliseconds for each frame drawn since the module started, as `kit:docs/display-log.md`
   counts it for the menus' cursor (frame number f gives 33 × (f − 1) at the time frame f is drawn).
 - **Truncate**: a value made whole by dropping its fraction, toward zero.
 - **Debug mode**: the module's state that the F11 key turns on (`display-debug-overlay`, input at tick 10;
@@ -2091,7 +2091,7 @@ Words used in this part:
   254 in every text of this part.
 - A rectangle written (l, t, r, b), or "from (l, t) to (r, b)", includes both corners. A rectangle "filled from (l, t)
   to (r, b)" is the item `fill screen l t r+1 b+1 <colour>`, and a `fade` of (l, t, r, b) at level v is the item
-  `fade screen l t r+1 b+1 v`, each area then cut to the clip (`docs/display-log.md`, "The area": the log's right and
+  `fade screen l t r+1 b+1 v`, each area then cut to the clip (`kit:docs/display-log.md`, "The area": the log's right and
   bottom edges are excluded). `view-speed`, frame 18: the score panel's (609, 32, 734, 126) is `fade screen 609 32 640
   127 -24`, and the controller's row (613, 46, 730, 85) is `fade screen 613 46 640 86 31`. A rectangle written as an
   item's own fields (section 4.3: `fade <target> 0 0 w h -24`) is already in the log's form.
@@ -2194,9 +2194,9 @@ module makes a new record N:
 
 `ui-build-menu`, frames 4, 5 and 6: the shown energy is 125, 234 and 329 (energy 1000). `ui-dialogs`, frames 14 to 16:
 767, 796 and 821, the last two with 0 steps while the game is paused. The stored display list of `ui-build-menu` holds frames 1 to 73 of the recording's 202 (up to the last frame of its last
-`frames` tick, tick 70: `docs/display-log.md`, "Files"). In it, frames 4 to 73 have a view, and the bar is drawn in each
+`frames` tick, tick 70: `kit:docs/display-log.md`, "Files"). In it, frames 4 to 73 have a view, and the bar is drawn in each
 of them but frames 58 to 62, where N equals the shown record (step 6). Frames 74 to 202 are compared only by their
-`scopes.txt` counts and digests and their display digests (`reference/display`). The `PANELTOP` of frame 3, which has no view, is the loading frame's ("The light bars").
+`scopes.txt` counts and digests and their display digests (`kit:reference/display`). The `PANELTOP` of frame 3, which has no view, is the loading frame's ("The light bars").
 
 **Items**, in this order, with S the viewer's side and N the shown record:
 
@@ -2282,7 +2282,7 @@ and `Medium Infantry Kbot` at 132 465; frame 36, the page closed and opened agai
 unit's (the lab); frame 37, the update having set the hover again: `Warrior  M:196 E:2236` once more; frame 44 (pointer on
 `ARMFLEA` since tick 40): `Flea  M:44 E:712` and `Fast Light Scout Kbot`.
 
-**A hover unit that is dead**, that is, not in `units` (`docs/view.md`, "Units": a living unit has its row whether the viewer sees it
+**A hover unit that is dead**, that is, not in `units` (`kit:docs/view.md`, "Units": a living unit has its row whether the viewer sees it
 or not): nothing more, so the panel is its tile alone. The draw (section 4.1, step 5) comes before the frame's input pass (step 6), so the
 hover unit is still the dead unit in the draw of the first frame whose view lacks it; the pass of that frame then sets the hover unit
 to none, the pointer being on the battle view and the unit not in the visible list (section 4.7, "The hover unit"). A hover unit
@@ -2387,7 +2387,7 @@ whether or not the panel draws (the battle spec's 4.A.2 "The order of the items 
 **State**: the **slide** s, from 0 to 125, 0 at a match load; a **kill flash** and a **loss flash** for each player,
 0 at a match load; the **flash mark**, 0 when the module starts; and each player's **panel rank** (below). A
 `SIM_EVENT_SCORE_FLASH`
-(`docs/sim-events.md`) that comes while the score option (section 4.7, code 229) is on sets the killer's kill flash
+(`kit:docs/sim-events.md`) that comes while the score option (section 4.7, code 229) is on sets the killer's kill flash
 and the loser's loss flash to 30; while the option is off it changes nothing.
 
 A player's **panel rank** is `players[].rank` of the view in each frame with `steps` above 0 (the first frame with a
@@ -2403,7 +2403,7 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    match of the session (Unrecorded)), before the panel is drawn and whether or not the panel is wanted: when the flash mark is below
    the flash clock, the flash mark becomes the flash clock plus 1, and every flash above 0 drops by 2 (not below 0). It
    runs whatever the frame's steps, so the flashes also fade while the game is paused (QP9). The flash clock is the frame
-   clock of a test-mode run (`docs/display-log.md`, "Three timers of the interface"): 33 × (f − 1) × 30 ÷ 1000 for frame f,
+   clock of a test-mode run (`kit:docs/display-log.md`, "Three timers of the interface"): 33 × (f − 1) × 30 ÷ 1000 for frame f,
    rounding down, so a flash's value in a given frame is the same in every run. The mark is compared to that clock, not to a
    count of steps: from the mark 0 of the module's start the first decay step is in frame 4 (clock 2: the mark becomes 3),
    then the clock rises by 0.99 a frame, so the steps are in frames 4, 6, 8, ..., 100, then, the clock being f - 2 up to frame
@@ -2427,7 +2427,7 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    1), and at 125 or more it becomes 125 and `Options` is asked.
 3. This step runs when s is above 0 after step 2, and in the frame whose step 2 brought s to 0, where nothing of it
    shows but the places move and the command is sent as in any frame (Unrecorded: no gap is open in such a frame). That
-   frame is the one case where `PLAYERS_COMPACT_RANKS` is sent though the panel draws nothing: `docs/commands.md`,
+   frame is the one case where `PLAYERS_COMPACT_RANKS` is sent though the panel draws nothing: `kit:docs/commands.md`,
    section 8, words its sender as the score panel "on a frame it draws", and for this frame this step is the rule.
    With L = W − s (W the screen's width, 640 in every stored scenario but four, section 4.11: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated player and one in watch mode
@@ -2445,11 +2445,11 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    When no counted player holds place i (a defeated player's place, for one), every counted player above i moves
    down one place at once, and the places go on from i + 1: the player moved down into place i is not drawn in this
    frame, and the panel's height stays 40 × n + 46. When step 3 of a frame moved at least one counted player down
-   a place, the module sends `PLAYERS_COMPACT_RANKS` after the panel (`docs/view.md`, "Players, economy and score"); a
+   a place, the module sends `PLAYERS_COMPACT_RANKS` after the panel (`kit:docs/view.md`, "Players, economy and score"); a
    place that nobody holds with no counted player above it moves nobody and sends nothing. `ui-score-panel`: frame 153
    (tick 150, player 1 defeated at place 1) draws only player 0's row, from frame 154 player 2 is drawn at place 1, and
    the command is sent once, in frame 153, and its stored command log has `151 PLAYERS_COMPACT_RANKS unit -`, the only
-   command of the run (the stamp is that of the tick after the frame's, as for every command: `docs/commands.md`, section 8,
+   command of the run (the stamp is that of the tick after the frame's, as for every command: `kit:docs/commands.md`, section 8,
    "The score panel"). Every text of the panel
    (the headings, the names and the numbers) is drawn as section 4.3.2, "Drawing a string", in the current GAF font
    with the width limit 119 (the panel's 125 minus 6), so a longer name is cut; the light row is the kill flash for
@@ -2543,7 +2543,7 @@ composition.
 
 ### 4.7 Selection, the cursor and the keys
 
-Words used in this part (with those of section 4.1). The game types are those of `docs/sim-events.md`, Terms.
+Words used in this part (with those of section 4.1). The game types are those of `kit:docs/sim-events.md`, Terms.
 
 - **The battle view** is the screen rectangle from (128, 32) to (639, 447), both corners included; it is 512 pixels
   wide (**VW**) and 416 high (**VH**) at 640 by 480, and from (128, 32) to (W - 1, H - 33), `W - 128` by `H - 64`, at another size (section 4.11).
@@ -2551,9 +2551,9 @@ Words used in this part (with those of section 4.1). The game types are those of
   gives it.
 - **A unit** is an entry of the view's `units`; "unit i" is the unit whose `id` is i. Its position (x, y, z) is 16.16;
   its whole position (ux, uy, uz) is each shifted right by 16 with the sign kept. **Its type** is the unit definition
-  its `unitDefIndex` names (`docs/view.md`, "Loaded data"), read from its FBI file.
+  its `unitDefIndex` names (`kit:docs/view.md`, "Loaded data"), read from its FBI file.
 - **An own selectable unit** is a unit with `VIEW_RELATION_CONTROLLED` and `VIEW_RELATION_SELECTABLE` set.
-- **An unseen unit** is a unit whose `relation` has `VIEW_RELATION_UNSEEN` (`docs/view.md`, "The controller's units"): while
+- **An unseen unit** is a unit whose `relation` has `VIEW_RELATION_UNSEEN` (`kit:docs/view.md`, "The controller's units"): while
   the controller is not the viewer, a live unit of the controller's that the viewer does not see. It has a row in `units`
   and no pieces. It is an own selectable unit like any other of the controller's, so the box selection, the category keys,
   the control groups and the orders reach it, and so does the side panel and the build menu of a selected one. It is not
@@ -2572,7 +2572,7 @@ Words used in this part (with those of section 4.1). The game types are those of
 - **Debug keys allowed** is 0 or 1: `PresentationLoad.debugKeys` at the start (1 in `ui-debug-keys` alone, whose scenario
   sets `debug_keys 1`); each `PRESENTATION_INPUT_DEBUG_KEYS` input event sets it to its `a`, 1 set and 0 clear. The event is a
   host event, not key or mouse input: a scenario's `console` line changed bit 0x2 of `uiOptionFlags`, as the cheat code of
-  `docs/commands.md`, section 3 ("The cheat code"), does, and it reaches the module in the frame that follows the line's
+  `kit:docs/commands.md`, section 3 ("The cheat code"), does, and it reaches the module in the frame that follows the line's
   tick. The 38 stored events all have `a` 1 and lie in frame 4, the first frame with a view (tick 1; tick 3 in `view-steps`
   and `view-steps-pieces`), but for the one of `frontend-endgame`, in frame 276: `display-debug-overlay`, `view-overlays`
   and 35 more. In eight recordings (`ai-react`, `ai-squads`, `los-radar-cloak`, `ui-held-timers`, `ui-score-panel`,
@@ -2632,7 +2632,7 @@ on the battle view. **The map's ground height** at (x, z) is the battle spec's `
 below), or none when no feature is under P. It is made right after P, in every input pass, wherever the mouse
 is and in every order mode, 14 included (unlike the hover unit). When the module starts it is the feature definition of
 index 0, and a match load does not change it. Nothing else changes it: no `console` line of a scenario does (a console command runs with a cursor point, a cell and a
-feature of its own, and the hover state is put back when it returns: `docs/commands.md`, section 3, "The cursor"). So the
+feature of its own, and the hover state is put back when it returns: `kit:docs/commands.md`, section 3, "The cursor"). So the
 first frame with a view (frame 4), whose draw comes before its
 step 6, shows that definition, in every stored list with a view, `console` line or none (but for `ui-held-timers`, on Lava Run, whose frame 4
 draws no text there): `combat-deaths`, frame 4, `Metal` at
@@ -2898,7 +2898,7 @@ On a right press:
 
 #### Key codes
 
-A key event carries the key's Windows virtual-key number (`interfaces/presentation.h`; the UI log's `input key` lines
+A key event carries the key's Windows virtual-key number (`kit:interfaces/presentation.h`; the UI log's `input key` lines
 print it in decimal, whatever hex or key name the scenario wrote: `ui-dialogs`' `key down 0x13` and `key down f2` are
 `10 input key down 19` and `20 input key down 113`): Shift 16, Ctrl 17, Alt 18, Space 32, Enter 13, Esc 27, Pause 19, Page Up 33, Page Down 34, End 35, Home 36,
 the arrows 37 left, 38 up, 39 right and 40 down, Insert 45, Delete 46, the digits `0` to `9` 48 to 57, the letters `A`
@@ -3009,9 +3009,9 @@ the next frame). The selection does not change. `ui-groups`: `22 group 1 2,3`, `
 
 - the recall is **partial** when the group's units hold one in the category `CTRL_F` and one that is **armed** (the
   two may be one unit); otherwise it is **whole**. A unit is armed when bit 0x80000000 of its `ViewUnit.flags` is set
-  (`Unit.armed` of `layout.json`; the view gives it for every unit of the controller's range, as it clears only the
+  (`Unit.armed` of `kit:layout.json`; the view gives it for every unit of the controller's range, as it clears only the
   selection, the visit mark and the page bits of the others): the unit was made armed when one of the keys `Weapon1`,
-  `Weapon2` and `Weapon3` of its FBI file names a weapon other than the default `NOWEAPON` (`docs/replay-format.md`,
+  `Weapon2` and `Weapon3` of its FBI file names a weapon other than the default `NOWEAPON` (`kit:docs/replay-format.md`,
   "Not recorded", the armed bit). The stored units: in `view-bars-builds` frame 20 `ARMCOM` (`flags` 0x90200321), `ARMPW` (0x90240221), `ARMBULL`
   (0x94240221) and `ARMFLASH` (0x98240221) are armed, and `ARMCK` (0x10240225) and `ARMCA` (0x10240226), whose `Category` has
   `NOWEAPON`, are not; `ARMLAB`, with `NOWEAPON` too, is not in `ui-scroll-groups` (0x30240221 in frame 5, 0x3c240321 from frame 89);
@@ -3125,7 +3125,7 @@ and the Enter on an empty line are Unrecorded (the battle spec's A-U26).
 `display-chat-dither`: `+dither` typed from tick 12 and Enter at 26; the line closes in frame 30, the dither of the
 battle spec starts there, `<Player> +dither` is the log's line at (138, 52), and the sound log has no `MessageArrived`.
 The module sends no command for a chat line; a `+` line publishes what its console command publishes
-(`docs/commands.md`, section 3).
+(`kit:docs/commands.md`, section 3).
 
 #### The messages
 
@@ -3174,7 +3174,7 @@ defeat. Each is a layer of the
 widget kit (section 4.3), whose words this section uses (layer, open modes, handler, selected, key commands, keyboard
 mode, changed flag, auto-close). Each gadget's position and size are those its layer's `.GUI` file gives (section 4.3.1),
 its pictures as section 4.3.2 says; a position this section or section 7 writes is that file's in the stock data. "Plays S" means an interface sound (section 4.4) of the name S: `BigButton` is passed as
-`BIGBUTTON`, `Options` as `OPTIONS` (`docs/sound-log.md`). The chat line is section 4.7. Which frame handles an input event is section 4.1; this
+`BIGBUTTON`, `Options` as `OPTIONS` (`kit:docs/sound-log.md`). The chat line is section 4.7. Which frame handles an input event is section 4.1; this
 section says "in the frame that handles the event".
 
 Words used here:
@@ -3182,13 +3182,13 @@ Words used here:
 - The **pause request** is the module's own flag, asked of the driver with `Pause(1)` and `Pause(0)` each time it
   changes. Whether ticks run is the driver's; in every stored scenario the driver runs no tick while the request is
   on, so the frames drawn then have `steps` 0 and repeat the tick (`ui-dialogs`: frames 15 to 19 at tick 11, 30 to
-  52 at tick 21, 93 to 123 at tick 61; `view-shadow-again`: frames 25 to 51 at tick 21; `docs/presentation-interface.md`,
+  52 at tick 21, 93 to 123 at tick 61; `view-shadow-again`: frames 25 to 51 at tick 21; `kit:docs/presentation-interface.md`,
   "Pause").
 - The **options flag** is a flag of the module: the F2 opening of the options menu, the tab menu's `OPTIONS` and each
   opening of `PREFS.GUI` (the options panel and every page opening, `UNDO` and `RESTORE` included) turn it on; the
   options menu's close (Escape included, section 4.8.2), F2 again and a page's close turn it off. While it is on, a
   dialog is open (section 4.4.2, "Back to the main layout" and "The refresh").
-- `gameType` is `PlayerView.gameType` (`docs/sim-events.md`, Terms: 1 campaign, 2 skirmish, 3 multiplayer).
+- `gameType` is `PlayerView.gameType` (`kit:docs/sim-events.md`, Terms: 1 campaign, 2 skirmish, 3 multiplayer).
 - The **main layout** is the side panel's layer `<prefix>MAIN2.GUI` (section 4.4); "back to the main layout" closes
   layers from the top until the top layer is the main layout.
 - The **option values** are module state that other sections read: the **interface type** (0 left-click, 1
@@ -3210,12 +3210,12 @@ handles code 248, whatever the game type or the order mode, the pause request fl
 calls `Pause` with its new value: 1 when it turns on, 0 when it turns off. While the options flag is on no frame
 handles the code: the open layer takes it and it does nothing (section 4.8.2, "Keys while the options flag is on";
 Unrecorded). Whether ticks stop is the driver's
-(`docs/commands.md`, section 8). The code plays no sound, sends no command and writes no UI
+(`kit:docs/commands.md`, section 8). The code plays no sound, sends no command and writes no UI
 record: for the presses in `ui-dialogs` (ticks 10 to 12) and `view-pause-pieces` (ticks 165 to 167) the UI logs hold
 only the `input` lines and, in `view-pause-pieces`, the ticks' `view` records (section 4.1, step 1), and the sound and
 command logs hold nothing. The request flips with each press (`ui-dialogs`:
 the key at tick 10
-turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `docs/ui-log.md`), turns it off in step 4 of frame 19, whose record holds it (section 4.1, "Pending keys"), so frame 19 has no title and tick
+turns it on, the frames of tick 11 from frame 14 show the game paused; the second press, at `11.5` (a frame between ticks 11 and 12, `kit:docs/ui-log.md`), turns it off in step 4 of frame 19, whose record holds it (section 4.1, "Pending keys"), so frame 19 has no title and tick
 12 follows frame 19). While the request is on, each frame that draws a battle frame has the title, made once: it is the battle
 spec's pause picture, the first item of stage 24 of its battle frame (its 4.A.8 "Hit point bars, group digits and the
 other stage items", "The pause picture", which gives the picture and its place), after the messages and the debug text
@@ -3314,11 +3314,11 @@ F2's release, which makes none.)
 1. A target `FLIPSURFACE` the size of the options menu's panel (128 by 352) is made and given that layer's pixels as
    they stand at this moment: `PictureFromTarget` makes the picture `FLIPSURFACE` from the rectangle 0 0 to 127 351,
    both corners included, of the options menu layer's target (`ARMOPT.GUI`) as every item drawn on it so far, this
-   frame's included, has left it (offsets 0 0, transparent index 0; `docs/presentation-interface.md`,
+   frame's included, has left it (offsets 0 0, transparent index 0; `kit:docs/presentation-interface.md`,
    "`PictureFromTarget`"), then `Pixels` of that picture at 0 0 on `FLIPSURFACE`:
    `pixels FLIPSURFACE 0 0 128 352 @FLIPSURFACE:128x352:c634ef960d7b13d5` (`ui-dialogs`, frame 33; `view-shadow-again`,
    frame 28; `view-picture-again`, `view-shadows-off`, `view-shading-off` and `view-anti-alias-off`, frame 28; `ui-message-keys`, frame 128; `ui-score-panel`, frame 278: the same hash). Each of these lists gives all
-   45,056 bytes in the `picture` line before the item (`docs/display-log.md`, "The display list"). The `quad` items of
+   45,056 bytes in the `picture` line before the item (`kit:docs/display-log.md`, "The display list"). The `quad` items of
    the light bar name `target:FLIPSURFACE`. These eight are the stored scenarios that open the options panel.
 2. A target `BKUPSURFACE` of 300 by 480 takes the screen: `blit BKUPSURFACE 0 0 300 480 screen 0 0`.
 3. The **light bar** starts: position X = 0, limit L = the options menu's panel width - 1 (127), base Y = that panel's
@@ -3472,7 +3472,7 @@ a knob (53 of range 88 for 12). The opening runs no change rule. Its effects:
   35, `stagebuttn1:0` in frame 36, `ANTI` and `BSHADOWS` staying at `stagebuttn1:1`), in `view-anti-alias-off` on `ANTI`
   (at (141, 109)) and in `view-shadows-off` and `view-picture-again` on `BSHADOWS` (at (141, 153)), and in each of the four
   every `model` item of frame 36 has `cache` `n` and returns to `k` in frame 37. The value set stays: the draw letters that
-  an option decides are the kit's (`docs/display-log.md`, "The display list", the `draw` field; `interfaces/presentation.h`,
+  an option decides are the kit's (`kit:docs/display-log.md`, "The display list", the `draw` field; `kit:interfaces/presentation.h`,
   `DISPLAY_MODEL_DRAW_NEW_PICTURE`, `_NO_SHADING` and `_NO_ANTI_ALIAS`: `p`, `l` and `a`), and from frame 36 to the end of `view-shading-off` the
   items of the structures (`armrad`, `armsolar`) read `l` after `smtzu` (`smtzul`) and those of `view-anti-alias-off` `a`
   (`smtzua`), with the shadows-off `n` after `tzu` for every item of `view-shadows-off`. The pass of a release only sets the
@@ -3563,7 +3563,7 @@ box on `MAINMENU`, the first button).
 | `CANCEL` | `OPTIONS` | the menu closes (auto-close) |
 | any other | `OPTIONS` | stays |
 
-**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; recorded in `gameType` 1 by `ui-restart-dialog`, kit v187, apart from what `Difficulty` and `RESTART` do, which no stored run selects: Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `docs/presentation-interface.md` lists none; `LeaveMatch` ends a match and does not restart one), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
+**The restart dialog** (`RESTART.GUI`, opened by the exit menu's `RESTART`; recorded in `gameType` 1 by `ui-restart-dialog`, kit v187, apart from what `Difficulty` and `RESTART` do, which no stored run selects: Unrecorded): a layer with its own handling, not the exit question's: it has no intent and no `CHOICE1`. Its buttons are `Difficulty` (a stage button, `Easy|Medium|Hard`, section 4.3.7), `CANCEL` and `RESTART`; the file's Enter and Escape buttons are `CANCEL` and its default focus is `Difficulty`; its keyboard mode is on. A button hit plays `OPTIONS`. `CANCEL` closes it (auto-close). `Difficulty` plays `OPTIONS` once more (so twice in all) and the hot gadget is cleared, so the dialog stays. `RESTART` closes the dialog (auto-close): in `gameType` 1 and 2 the reference also sets the difficulty from `Difficulty`'s stage and restarts the mission, in any other `gameType` it only plays the sound and closes. The interface has no call that restarts a match (section 4 of `kit:docs/presentation-interface.md` lists none; `LeaveMatch` ends a match and does not restart one), so the module asks for nothing: `RESTART` plays `OPTIONS` and closes the dialog, never leaving the game and never sending `PLAYERS_LEAVE_GAME`: the module's choice, not the reference's behaviour. Any other gadget: the hot gadget is cleared and the dialog stays.
 
 `ui-restart-dialog` (kit v187; `gameType` 1, difficulty 0, the mission `Com Pattern Five`): the release on `RESTART` is handled in frame 32, which holds the exit menu's last redraw, its close (`blit screen 309 162 459 317 SAVE%20UNDER#3 309 162`), the redraw of `ARMOPT.GUI` (78 items), `blit RESTART.GUI 0 0 252 221 screen -258 -129` (no `fade`: there is no dim mode), `blit SAVE%20UNDER#4 0 0 252 221 RESTART.GUI 0 0`, the full draw (the panel at (258, 129), 252 by 221; the selection box around the whole panel, key commands being on), `blit RESTART.GUI 0 0 252 221 bitmaps\drestart.PCX 0 0`, the redraw with the box on `Difficulty` (the file's default focus: `outline_lit RESTART.GUI 66 126 188 148 66 126 187 147 31` to `61 121 193 153 61 121 192 152 6`) and the layers' last `blit` (`blit screen 258 129 510 350 RESTART.GUI 258 129`). `Difficulty` is drawn as `stagebuttn3:0` with `Easy`, the stage of the difficulty 0, at (67, 127); `CANCEL` and `RESTART` are `BUTTONS0:20` at (43, 178) and (134, 178) with their quick-key underlines; the labels and the mission's name are the frontend spec's 4.D.10. The opening sets the cursor mode to 19: the cursor line is `cursormove` in frame 32 and `cursornormal` in frames 33 to 36. The click on `CANCEL` is pressed in frame 35 (`BUTTONS0:21`) and the layer closes in frame 36 (`blit screen 258 129 510 350 SAVE%20UNDER#4 258 129`, then `blit screen 0 128 128 480 ARMOPT.GUI 0 128`); the exit menu is not reopened and frame 37 redraws `ARMOPT.GUI` (78 items) as the redraws after the exit menu's close do (section 4.3.4). The sound log holds `OPTIONS` four times at tick 21 (`EXIT`, `RESTART`, `CANCEL` and the menu's `OK`) and the commands list is empty.
 
@@ -3598,7 +3598,7 @@ the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), the question closes (its saved background is put back), the module closes the layers beneath it as the frontend spec's 4.F.1 says, and it calls `LeaveMatch` (`docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16; the order of the call and the closings is not recorded) and sends nothing else: no `Send`, no `Console`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
+| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`kit:docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), the question closes (its saved background is put back), the module closes the layers beneath it as the frontend spec's 4.F.1 says, and it calls `LeaveMatch` (`kit:docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16; the order of the call and the closings is not recorded) and sends nothing else: no `Send`, no `Console`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -3703,7 +3703,7 @@ is not a whole number.
 | Gadget | Plays | Effect |
 | --- | --- | --- |
 | `SHARUNIT`, `MAPINFO` (stage buttons `Chosen Units`, `Map Info`) | `OPTIONS` | the stage flips; changed; stays (`ui-share-chat`: frames 40 and 41, `stagebuttn1:3` then `stagebuttn1:1`; frames 45, 46) |
-| `OK` | `OPTIONS` | `OPTIONS` is asked first, whether or not a row is selected (Unrecorded with none: the stored runs select a row first); then, with a selected row r (r >= 0), for the player P of that row: if P is still `active`, of `type` 1, 2 or 3, not in watch mode and not defeated: `Send` `PLAYERS_TRANSFER` from the controller to P with `resource` 1 and `amount` the `METAL` value, `announce` 1; then the same with `resource` 0 and the `ENERGY` value; then, when `SHARUNIT`'s stage is not 0, `PLAYERS_GIVE_UNIT` with P for each selected unit that is not a commander (its type's category names `COMMANDER`), not being built, not carried and carrying no unit, in the selection's order; then, when `MAPINFO`'s stage is not 0, `LOS_RADAR_SHARE_MAP` from the controller to P (payloads: `docs/commands.md`, section 8). The dialog closes (auto-close) |
+| `OK` | `OPTIONS` | `OPTIONS` is asked first, whether or not a row is selected (Unrecorded with none: the stored runs select a row first); then, with a selected row r (r >= 0), for the player P of that row: if P is still `active`, of `type` 1, 2 or 3, not in watch mode and not defeated: `Send` `PLAYERS_TRANSFER` from the controller to P with `resource` 1 and `amount` the `METAL` value, `announce` 1; then the same with `resource` 0 and the `ENERGY` value; then, when `SHARUNIT`'s stage is not 0, `PLAYERS_GIVE_UNIT` with P for each selected unit that is not a commander (its type's category names `COMMANDER`), not being built, not carried and carrying no unit, in the selection's order; then, when `MAPINFO`'s stage is not 0, `LOS_RADAR_SHARE_MAP` from the controller to P (payloads: `kit:docs/commands.md`, section 8). The dialog closes (auto-close) |
 | `CANCEL` | `Previous` | the dialog closes |
 | any other | none | stays |
 
@@ -3721,7 +3721,7 @@ close at frame 51 redraws the uncovered `ARMGEN.GUI`.
 
 #### 4.8.7 The question after a defeat
 
-A `SIM_EVENT_WATCH_PROMPT` (`docs/sim-events.md`) whose argument 0 is the controller opens `YESORNO.GUI` with the
+A `SIM_EVENT_WATCH_PROMPT` (`kit:docs/sim-events.md`) whose argument 0 is the controller opens `YESORNO.GUI` with the
 centred and dim modes (at (120, 190) for 400 by 100), in step 1 of section 4.1 at the event's place among its tick's
 events. Its keyboard mode turns on; `CHOICE1` is its Enter gadget and `CHOICE2` its Escape gadget;
 `CHOICE1` := `Yes`, `CHOICE2` := `No`, `TITLE` := `You're out!  Continue Watching?` (two spaces), all translated; the
@@ -3778,7 +3778,7 @@ Nothing is drawn after the full draw in that frame: the redraw is the update's (
 
 **The close** is section 4.3.4's: the picture is freed, the layer's hot gadget, focus and hover are cleared, `blit screen 221 145 546 335 SAVE%20UNDER#2 221 145` is made, and the layer below becomes the top layer and is dirty. `ui-unit-info`, frame 41: the 4 items of the released `DONE` and the close's `blit` start the list, before the minimap composition; then, with no hover unit, the bottom panel's tile alone (`sprite PANELBOT`, section 4.5); and `blit screen 0 128 128 480 ARMLAB1.GUI 0 128` before the cursor line. It has no picture's blit and no final blit of the dialog. Frame 87 is the same.
 
-**The mouse and the bottom panel while it is open.** A button event inside the dialog's rectangle ((221, 145) to (545, 334)) is taken by the dialog's update (section 4.3.13, step 2), whatever lies under it. For a press the battle view then handles the current mouse event, which is a move, so no box starts; the release is handled as itself and does nothing, since no box is held (section 4.7, "The left button"). So a click on `DONE` makes no `outline`, no command and no change of the selection (`reference/commands/ui-unit-info.txt` holds only its header). While the dialog is the top layer (with the chat open, frames 75 to 77, the cursor is the battle's mode), each pass of the update with the pointer inside the rectangle sets `cursornormal` (section 4.3.13, step 6); only a pass that takes in a move input leaves the battle's mode instead (the battle view's handling of the move comes after the update), and a pass that takes a press, a release or nothing leaves `cursornormal`: `ui-unit-info`, the move into the rectangle at tick 35 (frame 38; the draw of a frame comes before its pass) shows `cursornormal` in frame 38, `cursormove` in frame 39 and `cursornormal` in frames 40 and 41 (the layer closes in frame 40's pass, and frame 42 shows `cursormove` again); the move at tick 80 (frame 83) gives `cursormove` in frame 84, `cursornormal` in frames 85 to 87 and `cursormove` again from frame 88. The hovered gadget is the active gadget of the layer under the pointer (step 7, labels and `HOTR` included). The bottom panel names a unit only for a gadget whose name is a unit type, so over `DONE` it draws its tile alone (frame 39), and with the pointer on no gadget it shows the hover unit again (frame 29: `Kbot Lab`). Opening the dialog clears the hovered button that the side panel had (frame 29's bottom panel is the hover unit's, `Kbot Lab`, and holds no `Peewee` text).
+**The mouse and the bottom panel while it is open.** A button event inside the dialog's rectangle ((221, 145) to (545, 334)) is taken by the dialog's update (section 4.3.13, step 2), whatever lies under it. For a press the battle view then handles the current mouse event, which is a move, so no box starts; the release is handled as itself and does nothing, since no box is held (section 4.7, "The left button"). So a click on `DONE` makes no `outline`, no command and no change of the selection (`kit:reference/commands/ui-unit-info.txt` holds only its header). While the dialog is the top layer (with the chat open, frames 75 to 77, the cursor is the battle's mode), each pass of the update with the pointer inside the rectangle sets `cursornormal` (section 4.3.13, step 6); only a pass that takes in a move input leaves the battle's mode instead (the battle view's handling of the move comes after the update), and a pass that takes a press, a release or nothing leaves `cursornormal`: `ui-unit-info`, the move into the rectangle at tick 35 (frame 38; the draw of a frame comes before its pass) shows `cursornormal` in frame 38, `cursormove` in frame 39 and `cursornormal` in frames 40 and 41 (the layer closes in frame 40's pass, and frame 42 shows `cursormove` again); the move at tick 80 (frame 83) gives `cursormove` in frame 84, `cursornormal` in frames 85 to 87 and `cursormove` again from frame 88. The hovered gadget is the active gadget of the layer under the pointer (step 7, labels and `HOTR` included). The bottom panel names a unit only for a gadget whose name is a unit type, so over `DONE` it draws its tile alone (frame 39), and with the pointer on no gadget it shows the hover unit again (frame 29: `Kbot Lab`). Opening the dialog clears the hovered button that the side panel had (frame 29's bottom panel is the hover unit's, `Kbot Lab`, and holds no `Peewee` text).
 
 **Keys while it is open.** The layer's keyboard mode is off, so the keys are the game keys of section 4.7. Enter opens the chat over the dialog (`SMALLBUTTON`, stamped 71; the Enter stamped 91 comes after the dialog's close and opens the chat over the page below, frame 94): frame 74 of `ui-unit-info` holds `fade UNITINFOx.GUI 0 0 325 190 -24`, `blit TALK.GUI 0 0 512 33 screen -128 -447` and `blit SAVE%20UNDER#3 0 0 512 33 TALK.GUI 0 0` (`#2` is the dialog's). The typed `h` and `i` go to the chat, its Enter sends the line and the chat closes in frame 77: `blit screen 128 447 640 480 SAVE%20UNDER#3 128 447`, then the dialog's redraw (115 items: the 18 tiles, `DONE`'s 4, the `fill`, `NAME`'s 7 and 85 lit glyphs, no picture), then the battle items and the final blit of the dialog. Unrecorded: a click outside the dialog's rectangle while it is open, Space and the other game keys, the quick key of `DONE`, the forms with Ctrl, a missing picture file, and a hover unit the viewer does not see.
 
@@ -3846,7 +3846,7 @@ This section completes the battle spec's 4.E.4 "The per-tick step of the camera"
 E-U3 "The camera follows a projectile" for a followed shot. E-U3 has the module look for the shot's row in
 `PlayerView.projectiles` (its Gap), keep a pinned count set from the weapon's hold time, and says that no stored scenario
 follows a shot of a weapon with a hold (stale since `reference-traces-v95`); `view-follow-held-shot` does, and the shot leaves `projectiles` while it is still followed.
-Version 3.2 of the view gives the module the point the camera follows (`docs/view.md`, "The world"), so that **the module needs no search for a row, no weapon definition and no pinned count of its own**:
+Version 3.2 of the view gives the module the point the camera follows (`kit:docs/view.md`, "The world"), so that **the module needs no search for a row, no weapon definition and no pinned count of its own**:
 the rule below replaces E-U3's way of finding the point and of counting the hold, and every other part of 4.E.4 stands as
 the battle spec states it: from the point `P` the target, the approach, the shake and the clamp (its steps 2 to 5), and
 the followed unit when there is no `P` (its step 1, second case). The unit the camera follows is still the battle spec's
@@ -3856,7 +3856,7 @@ the shot and which weapon it is no longer matter to the module: the view says wh
 **The fields.** `followShot`, `followHold`, `followX`, `followY` and `followZ` of the `PlayerView` of a tick are the state
 the camera's step of that tick **left**: the step of a tick runs before the view of that tick is filled. `followHold` is the
 ticks of the hold still to be taken after that step. `followX`, `followY` and `followZ` are 16.16 values, as the position of
-a unit and of a shot are. Exactly one of three cases holds in each view (`docs/view.md`): `followHold` not 0 (the point is
+a unit and of a shot are. Exactly one of three cases holds in each view (`kit:docs/view.md`): `followHold` not 0 (the point is
 the place the shot ended at; `followShot` is 0); else `followShot` 1 (the point is the shot's position at this tick); else
 all five are 0.
 
@@ -3924,7 +3924,7 @@ too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
 ### 4.11 Screen sizes other than 640 by 480
 
 Four stored scenarios of the kit `interfaces-v235` / `reference-traces-v114` run the match at another size, set by the scenario's
-`screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
+`screen` line (`kit:docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
 menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
 the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
 resting on an own unit, an enemy unit and an own plant just begun, with nothing built). W and H of this chapter are `PresentationLoad.width` and
@@ -3935,7 +3935,7 @@ does not offer (2100 by 900, say) nothing is recorded and the module's choice is
 
 **The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
 are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
-screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`: the other digests of The Pass (11 of its 102 scenarios) come from the settings of those matches, as at 640 by 480 (the frontend spec's 4.A.6 and the battle spec's 4.E.14 give the six items). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`kit:reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`: the other digests of The Pass (11 of its 102 scenarios) come from the settings of those matches, as at 640 by 480 (the frontend spec's 4.A.6 and the battle spec's 4.E.14 give the six items). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
 `cursor anims/cursors.gaf:cursorhourglass 320 240`: the cursor is drawn at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move (the input pointer is at (0, 0) until then, section 3). At 1600 by
@@ -3959,7 +3959,7 @@ the own plant just begun (frame 74; its health is 0 and its build left 1 in ever
 logo `32xlogos:0` at the same quad, the four figures, `Under%20construction` at `332 1169` and the builder's row, `Construction%20KBot` at `505 1172` with its bar `510 1183 601 1186`.
 In frame 4, before any pointer move, the hover feature is the one the match starts with (section 4.7, "The hover feature"; `Metal` on The Pass): frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`, at 132 740 at 1024 by 768. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
 panel plus 288: `Kbot%20Lab` at `220 740`, the logo quad `132 743 153 764`, the figures at `350 746`, `400 746`, `350 756`, `400 756` and `Ready` at `368 737`.
-**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items. `screen-hover-1600` frame 33 (tick 30, no input event at tick 30 and no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24, and frames 25 to 32 and 34 draw nothing of it: it is the change test of 4.5, whose snapshot holds the hover unit's four rates (`metalMake`, `metalUse`, `energyMake`, `energyUse`, which the view gives in `ViewUnit` for every unit, compared by their bits). The panel is not drawn on a timer, and not because the pointer rests on the unit: it is drawn when the snapshot differs from the one of the last drawing, here frame 24 (tick 21, the first frame after the mouse moved onto the unit at tick 20). The views of the recording (`reference/presentation/screen-hover-1600`) decide which rate it is: the `Peewee`'s `energyMake` is 0 in frames 5 to 32 and 0.300000012 from frame 33 (tick 30), and its other three rates, its health, its kill count and its order do not change in any frame, so the shown figures `+0.0 +0 -0.0 -0` are equal and the panel is drawn in full. Frame 63 (tick 60) draws none, the rates being the same at the stored ticks 30, 50 and 80, and the other hovers of the recording draw once, in the frame after the pointer moves onto the unit (frames 44 and 74, ticks 41 and 71). Frame 33 of `view-bars-builds` and of `ui-unit-info-picture` also draws the panel again at tick 30, with figures that change, so the list explains those by a changed item; the rates of the units change in the view at multiples of 30 ticks. A module that keeps the snapshot of 4.5 and draws the panel when it differs reproduces these frames; a module that draws the panel in every frame does not (the pixels are the same, the list is not). `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the lab's first order has been kind 12, `Nanolathing`, since tick 23 (frame 26, which draws the hovered button's text), and at frame 35 the dialog opened by F1 in frame 34 is the top layer, no button of the panel is hovered, so the snapshot's hovered button differs and the unit panel is drawn with the order's name (4.5, "The change test").
+**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items. `screen-hover-1600` frame 33 (tick 30, no input event at tick 30 and no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24, and frames 25 to 32 and 34 draw nothing of it: it is the change test of 4.5, whose snapshot holds the hover unit's four rates (`metalMake`, `metalUse`, `energyMake`, `energyUse`, which the view gives in `ViewUnit` for every unit, compared by their bits). The panel is not drawn on a timer, and not because the pointer rests on the unit: it is drawn when the snapshot differs from the one of the last drawing, here frame 24 (tick 21, the first frame after the mouse moved onto the unit at tick 20). The views of the recording (`kit:reference/presentation/screen-hover-1600`) decide which rate it is: the `Peewee`'s `energyMake` is 0 in frames 5 to 32 and 0.300000012 from frame 33 (tick 30), and its other three rates, its health, its kill count and its order do not change in any frame, so the shown figures `+0.0 +0 -0.0 -0` are equal and the panel is drawn in full. Frame 63 (tick 60) draws none, the rates being the same at the stored ticks 30, 50 and 80, and the other hovers of the recording draw once, in the frame after the pointer moves onto the unit (frames 44 and 74, ticks 41 and 71). Frame 33 of `view-bars-builds` and of `ui-unit-info-picture` also draws the panel again at tick 30, with figures that change, so the list explains those by a changed item; the rates of the units change in the view at multiples of 30 ticks. A module that keeps the snapshot of 4.5 and draws the panel when it differs reproduces these frames; a module that draws the panel in every frame does not (the pixels are the same, the list is not). `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the lab's first order has been kind 12, `Nanolathing`, since tick 23 (frame 26, which draws the hovered button's text), and at frame 35 the dialog opened by F1 in frame 34 is the top layer, no button of the panel is hovered, so the snapshot's hovered button differs and the unit panel is drawn with the order's name (4.5, "The change test").
 Frame 4 has the same display digest in the two 1600 by 1200 scenarios (`242f007ead27806f`) and in the two 1024 by 768 ones (`27a0d028b9f8259d`).
 **The frames of the options and dialog scenarios.** `screen-options-1024` and `screen-options-1600` draw the same layer items at every frame (the panel layers are at the same place at both sizes, and the bottom panel's bare tile is drawn in the same frames at both). Each input pass handles one event (section 4.1), and the recording lists them one to a frame: the key release in frame 8, then six clicks of tick 5 in frames 10 to 32, each a move, a press and a release in three consecutive frames, followed (but for the last) by a frame that lists no event. A frame with no listed event still runs its pass for the event before it. The clicks are on the options button (frames 10 to 12, 61 248), SOUND (14 to 16, 61 165), MUSIC (18 to 20, 61 207), VISUALS (22 to 24, 61 291), PREV (26 to 28, 61 392) and OK (30 to 32, 62 434). "As `<scenario>` frame N" below means the same layer items in the same order, with the same `SAVE%20UNDER` numbers and the same presence of the bottom panel's bare tile.
 
@@ -4135,7 +4135,7 @@ command would differ for some input. The module may compute each one in any way 
   redraw the panel.
 - **QP9** the score panel's flashes decay on a clock in thirtieths of a second (section 4.5, "The score panel"),
   not on the game tick: they fade while the game is paused, at a rate that does not follow the game speed. The
-  clock is the frame clock of a test-mode run (`docs/display-log.md`, "Three timers of the interface"). `ui-held-timers`
+  clock is the frame clock of a test-mode run (`kit:docs/display-log.md`, "Three timers of the interface"). `ui-held-timers`
   shows the decay (section 4.5, step 1); the panels of `view-speed`, `view-overlays` and `ui-score-panel` show no flash
   above 0; the slide steps once a frame and does not use this clock (section 4.5).
 - **Qi2** the sight cell of the reclaimable-feature test is the row of the screen point (z − y / 2), not of z.
@@ -4216,7 +4216,7 @@ with `count` 6 and 32 with `count` 1, and frame 47 draws `+1` on `ARMCK` and `+6
 
 `ui-build-place`, the button-down of frame 35's record (tick 32). A frame of tick t stamps the `Send` events of its step 6
 t + 1 (section 4.1, "The order of one frame", step 6), so the three button-downs that place a site, at ticks 32, 35 and
-61 in the UI log, give the commands stamped 33, 36 and 62 (`reference/commands/ui-build-place.txt`). The scroll is 304,
+61 in the UI log, give the commands stamped 33, 36 and 62 (`kit:reference/commands/ui-build-place.txt`). The scroll is 304,
 32 (UI log); the cursor at screen 464, 300
 over ground of height 1 has the world position X = 640, Z = 300 (whole units). `ARMSOLAR`: `fx` = `fz` = 5.
 
@@ -4424,9 +4424,9 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 ## 8. Kit version
 
 The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
-`interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
-version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
-`interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It
+`kit:interfaces/presentation.h`, version 1.17; `kit:interfaces/view.h`, version 3.2; `kit:interfaces/files.h`,
+version 3.0; and the payload structs of `kit:interfaces/orders.h`, version 6.2, `kit:interfaces/players.h`, version 5.5,
+`kit:interfaces/ai.h`, version 6.1, `kit:interfaces/los_radar.h`, version 5.1, and `kit:interfaces/units.h`, version 7.2. It
 cites `specs/presentation-sound.md` (ozgb/btm main) for the sound table, its gates and the speech queue,
 `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the camera, the
 minimap and the battle view's items, and `specs/presentation-frontend.md` (ozgb/btm main) for the

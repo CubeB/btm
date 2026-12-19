@@ -2,7 +2,7 @@
 
 ## 1. Role
 
-Presentation is one module (`interfaces/presentation.h`): it draws the battle view, runs the in-game
+Presentation is one module (`kit:interfaces/presentation.h`): it draws the battle view, runs the in-game
 interface and the frontend, and plays the sound and the music. This spec is its sound part: which
 sound requests the module makes on each frame, in what order and with what volume and position, from
 the frame's input alone (the sim events, the raw input, the view and the game's files). A request is
@@ -26,7 +26,7 @@ fact is not restated.
 
 ## 2. Interface
 
-### Slots (`interfaces/presentation.h`, version 1.4)
+### Slots (`kit:interfaces/presentation.h`, version 1.4)
 
 | Slot | When the engine calls it | What the sound part does |
 | --- | --- | --- |
@@ -36,8 +36,8 @@ fact is not restated.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`, the entry named `presentation`) is the one entry of the whole
-module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, section 17). In full:
+The kit's manifest (`kit:wasm/modules.json`, the entry named `presentation`) is the one entry of the whole
+module, and the module must match it exactly (ABI 9.1; `kit:docs/module-abi.md`, section 17). In full:
 
 - `name` and `interface`: `presentation`.
 - `exports`, in this order: `Load`, `Frame`, `Shutdown`. `data`: none.
@@ -59,26 +59,26 @@ module, and the module must match it exactly (ABI 9.1; `docs/module-abi.md`, sec
 | `sound.WavFile` | `[linear] -> void` | not made (section 4.8) |
 | `sound.StopAll` | `[] -> void` | the stop at the start of a match, and the stops of section 4.8 |
 | `sound.StopStream` | `[] -> void` | not made by the sound part (section 4.9); the module's other parts make it, as their specs say (the frontend spec, `presentation-frontend`: the campaign briefing's narration and the end-of-mission screen's glamour sound) |
-| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made at the start of the frame before its ticks run, counts into the record of the frame's first tick, or of the next tick when the frame runs none (`docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
+| `interface.View` | `[int, int] -> void` | the tick and the count of draws of the view stream so far, made for each tick of the frame at which the count differs from the last call (`kit:docs/ui-log.md`, "The view stream"); a draw of an event belongs to the event's tick, and the speech step's draw, made at the start of the frame before its ticks run, counts into the record of the frame's first tick, or of the next tick when the frame runs none (`kit:docs/ui-log.md`: "a draw made between two steps counts into the next tick") |
 | `files.OpenRead`, `files.Close`, `files.Seek`, `files.Tell`, `files.Read`, `files.Length`, `files.LengthByName`, `files.ReadAt`, `files.MatchWildcard`, `files.FindFirst`, `files.FindNext`, `files.FindClose`, `files.CountDirectoryEntries` | as the manifest | reading the sound tables of section 4.3 and the unit definitions of section 4.6 |
 
 ### Events
 
-None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
+None. The sound part records no sim event; it reads them (`kit:docs/sim-events.md`).
 
 ### Arguments
 
-- **`PresentationFrameInput`** (`interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
+- **`PresentationFrameInput`** (`kit:interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
   a `PresentationEvent`: the `tick` that raised it and a `ViewMessage`), `inputs`, `view` and
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480 unless the scenario's `screen` line says another), and `map`, the map's name, which is
-  empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
-  `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` and `frontend-endgame` have it
+  empty exactly when the session starts at the menus (`kit:docs/presentation-interface.md`, section 2;
+  `kit:docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` and `frontend-endgame` have it
   empty, and the other 135 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
-  host stamps it (the gate accepts the frame's tick or the tick before, `docs/presentation-gate.md`, "Known gaps of the
+  host stamps it (the gate accepts the frame's tick or the tick before, `kit:docs/presentation-gate.md`, "Known gaps of the
   recording"; in the stored logs a request of a sim event is stamped with the frame's `tick` and a request of the speech step with the counter of 4.6, `tick` minus `steps`; every stored frame has `steps` 0 or 1 but those of `view-steps` and `view-steps-pieces`, which have three; a request of an input is stamped with the frame's tick or the tick before it, both occurring). A request with no position makes the call with `hasPos` 0 and `x`, `y` and `z` 0.
-  In a frame of three steps the speech step's counter, `tick` minus `steps`, is three below the frame's tick. `view-steps-pieces` holds five speech lines, `36 play_file count2.WAV` in frame 16 (tick 39), then `66`, `96`, `126` and `156` (`count3.WAV` to `count6.WAV`) in frames 26, 36, 46 and 56 (ticks 69, 99, 129 and 159), each stamped with the tick of the frame before its frame. The module plays each in that frame as 4.6 says and the host stamps the call with that frame's tick, which the gate accepts as the stored stamp (`docs/presentation-gate.md`, "Sound stamps"; `specs/presentation-interface.md` 4.1, "The sound column and stamp of an input"), so the module does nothing more. Every other stored sound line of the two scenarios of three steps a frame (the 99 lines of `view-steps` that are in frames, and the `stop_all` and four explosions of `view-steps-pieces`) is stamped with the frame's tick, the tick before it, or a tick after the frame before's and before the frame's own, and is accepted.
+  In a frame of three steps the speech step's counter, `tick` minus `steps`, is three below the frame's tick. `view-steps-pieces` holds five speech lines, `36 play_file count2.WAV` in frame 16 (tick 39), then `66`, `96`, `126` and `156` (`count3.WAV` to `count6.WAV`) in frames 26, 36, 46 and 56 (ticks 69, 99, 129 and 159), each stamped with the tick of the frame before its frame. The module plays each in that frame as 4.6 says and the host stamps the call with that frame's tick, which the gate accepts as the stored stamp (`kit:docs/presentation-gate.md`, "Sound stamps"; `specs/presentation-interface.md` 4.1, "The sound column and stamp of an input"), so the module does nothing more. Every other stored sound line of the two scenarios of three steps a frame (the 99 lines of `view-steps` that are in frames, and the `stop_all` and four explosions of `view-steps-pieces`) is stamped with the frame's tick, the tick before it, or a tick after the frame before's and before the frame's own, and is accepted.
 
 ## 3. State
 
@@ -106,10 +106,10 @@ and the queue's entries are removed as section 4.6 says.
 ### Read
 
 - `PlayerView.viewer` (the local player), `PlayerView.tick` and the unit table of `PlayerView.units`
-  (`ViewUnit.owner`, `ViewUnit.unitDefIndex` and its alive state), `docs/view.md`.
+  (`ViewUnit.owner`, `ViewUnit.unitDefIndex` and its alive state), `kit:docs/view.md`.
 - The camera scroll in pixels of the map (x, then z): owned by the battle view's spec, and recorded as
-  the `scroll` record of the UI log (`docs/ui-log.md`). The size of the battle view, 512 by 416 pixels
-  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes"); at another screen size `W - 128` by `H - 64` (the battle spec's 4.A.10).
+  the `scroll` record of the UI log (`kit:docs/ui-log.md`). The size of the battle view, 512 by 416 pixels
+  (the rectangle `128 32 640 448` of `kit:docs/presentation-gate.md`, "The four scopes"); at another screen size `W - 128` by `H - 64` (the battle spec's 4.A.10).
 - Whether a unit is drawn on the screen in the frame being made: the battle view's spec owns it.
 - The game's files, through the `files` imports: section 4.3 and 4.6 name them.
 
@@ -148,7 +148,7 @@ In one `Frame` the requests are made in this order:
    an input's request that 4.7 counts in its own frame comes before or after a sim event's is unrecorded.
 
 A sound's stamp is the host's (see section 2). The order of the sounds within a frame is what the sound
-scope judges (`docs/presentation-gate.md`, "The four scopes"). A match load (4.8) makes its stop in the frame 4.8
+scope judges (`kit:docs/presentation-gate.md`, "The four scopes"). A match load (4.8) makes its stop in the frame 4.8
 says.
 
 ### 4.2 The gates of a request from the sound table
@@ -168,7 +168,7 @@ The logged name of a table entry is its logical name exactly as the data file sp
 The sound table numbers the sounds from 0. Step 1 is done once, at `Load`; step 2 is done when a match loads, before the match's first frame, and finds the entries of an earlier
 match already in the table (the lookup of step 2 returns them), so a rebuilt table is the same:
 
-1. **The named sounds.** The records of the data file `gamedata/allsound.tdf` (a TDF file, `docs/files-gate.md`), in file
+1. **The named sounds.** The records of the data file `gamedata/allsound.tdf` (a TDF file, `kit:docs/files-gate.md`), in file
    order. A record with no `sound` field is skipped. For each other record the logical name is the
    record's name cut to 32 characters, and the file name is the `sound` field cut to 32 characters. The
    record becomes an entry unless an entry with the same logical name (compared without regard to case, over
@@ -200,12 +200,12 @@ are those of 4.4 and 4.7.
 
 ### 4.4 Requests of the sim events
 
-Each event of the frame is handled by its `kind` (`interfaces/sim_events.h`; the arguments, flags and
-phases are in `docs/sim-events.md`, and are not restated).
+Each event of the frame is handled by its `kind` (`kit:interfaces/sim_events.h`; the arguments, flags and
+phases are in `kit:docs/sim-events.md`, and are not restated).
 
 | Kind | What the sound part does |
 | --- | --- |
-| `SIM_EVENT_SOUND` | looks up (4.3) the name of number `args[0]` in the table "Sound names" of `docs/sim-events.md` (0 is "Victory Condition"); an `args[0]` past the table's two entries does nothing. A found entry is asked for by `Play` with volume -585 and no position under the gates of 4.2. `args[1]`, the play flag, is 0 in every use and has no effect on the requests. |
+| `SIM_EVENT_SOUND` | looks up (4.3) the name of number `args[0]` in the table "Sound names" of `kit:docs/sim-events.md` (0 is "Victory Condition"); an `args[0]` past the table's two entries does nothing. A found entry is asked for by `Play` with volume -585 and no position under the gates of 4.2. `args[1]`, the play flag, is 0 in every use and has no effect on the requests. |
 | `SIM_EVENT_SOUND_AT` | `args[0]` is a sound table index (4.3); `args[1]` to `args[3]` is the position; `args[4]` is the set of players who hear it. See 4.5. |
 | `SIM_EVENT_SOUND_AT_NAME` | `args[0]` is a number of the "Sound names" table (1 is "treeburn"); the sound is looked up by name (4.3), and the rest is as `SIM_EVENT_SOUND_AT`. A number past the table's entries does nothing. |
 | `SIM_EVENT_BUILD_QUEUE_SOUND` | when `args[0]` is `PlayerView.viewer`: looks up the name "addbuild" when `args[1]` is above 0, and "subbuild" otherwise, and asks for it by `Play` with volume -585 and no position under the gates of 4.2. Another player's event does nothing. |
@@ -244,9 +244,9 @@ one line a frame.
 
 **Queueing a line** for the unit `u` of kind `k` (1 to 23) and text `t`: the sim events of 4.4 queue a
 line for the unit `args[0]` with kind `args[1]` and the text of number `args[2]` of the table "Speech
-texts" of `docs/sim-events.md` (0 is the text of the kind); an `args[2]` past that table does nothing. The
+texts" of `kit:docs/sim-events.md` (0 is the text of the kind); an `args[2]` past that table does nothing. The
 interface queues the lines of 4.7 with text 0. A line is queued only when `u` is a unit of
-`PlayerView.viewer` that is alive (and, for a line the interface queues, not dying); and, for an event whose flag bit 0 is set (`docs/sim-events.md`), only
+`PlayerView.viewer` that is alive (and, for a line the interface queues, not dying); and, for an event whose flag bit 0 is set (`kit:docs/sim-events.md`), only
 when the unit is not drawn on the screen in the frame being made. Then, in this order:
 
 1. When the tick counter is below the kind's cooldown tick (set by "Playing a line" below), nothing happens. The tick counter is the tick the event was raised at; for a line the interface queues, and in the per-frame step, the frame's `tick` minus its `steps`.
@@ -331,7 +331,7 @@ A message the message log takes with a last-player value other than "console lin
 or a chat line from another player) asks for "MessageArrived"; a line from a console command or the
 game's own text asks for nothing. The message log takes no line while its length setting is 0 or the line's text is empty.
 
-**Scripted build-queue orders.** Every `qbuild` order of a scenario (`docs/scenario-format.md`) asks for "addbuild"
+**Scripted build-queue orders.** Every `qbuild` order of a scenario (`kit:docs/scenario-format.md`) asks for "addbuild"
 (a count above 0) or "subbuild" when it is applied, whoever owns the unit, as a click on a build menu does, and no
 sim event or input of the module announces it. The stored scenarios that have such orders show one "ADDBUILD" line for
 each `qbuild` line: `ai-antinuke-intercept` 2, `ai-antinuke-pair` 6, `orders-weapon-build` 1, `ui-antinuke-range` 1,
@@ -407,7 +407,7 @@ At version 1.4 the module has no call that starts or changes a track, and the on
 `StopStream`, which the sound part does not make and the stored scenarios never show. The music's mood (the "building" or "battle" set of
 tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises, in a network game only, and
 the network flags it reads are not in the view; so the mood is unobservable and not judged
-(`docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
+(`kit:docs/presentation-gate.md`, "sound"). A request to change the music needs a call added at a minor
 version of the interface. The track rules are unrecorded and unjudged; in outline: `SIM_EVENT_CD_ACTIVITY` adds its amount to an activity meter for a
 viewer who owns a side (a hit adds 1, recorded when the viewer owns the attacker or the target and an attacker
 exists; a kill adds 5, recorded when the viewer owns the killer); in a network game, about once a second of real
@@ -424,7 +424,7 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   (2), `console-iwin` (1), `edges-targeting-lead` (1), `load-targets` (1), `mission-defeat-passes-x` (1),
   `orders-guard-attacked` (3), `save-targets` (1), `ten-lava-run` (1), `view-mars-burn` (2) and `view-steps` (3). They are the requests of the events of the
   run's last tick or ticks, which no frame carries: the last frame of `conditions-dark-side` is tick 3199 and its
-  sound is stamped 3200. The gate compares the tail (`docs/presentation-gate.md`, "The four
+  sound is stamped 3200. The gate compares the tail (`kit:docs/presentation-gate.md`, "The four
   scopes"), and the frame input has nothing from which a module asks for them; no stored data says how a module
   is told. The module asks for nothing after its last frame. (`ui-dialogs` has three more sounds, at tick 61, that the tail row does not count; the gate leaves them out.)
 - **The unit definition of an index.** `ViewUnit.unitDefIndex` names a definition of the game's `units/*.fbi` files:
@@ -432,7 +432,7 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   of their `UnitName` field, compared after lower-casing both names. Which definitions are kept (a check of the
   file's `Version` field against the game's version, of its origin, and of its copyright line), the game's
   version, and the order of two equal names are unrecorded: no stored datum decides them.
-- **The TDF files.** Every TDF file of this spec is read as `docs/files-gate.md`, "The TDF reading", says: sections
+- **The TDF files.** Every TDF file of this spec is read as `kit:docs/files-gate.md`, "The TDF reading", says: sections
   in file order, fields kept sorted by name without regard to case, a lookup by name without regard to case. A sound file named by `sound.tdf` or
   `allsound.tdf` gets the extension `.WAV` (an extension the name already has is replaced; whether any stored
   name has one is unrecorded), and the stored logs show `kbarmmov.WAV`. A category's list of a kind is its `<name>` field when it has one, then `<name>1`, `<name>2`, ...
@@ -446,7 +446,7 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
   battle view's spec. The stored `scroll` records say where the camera is (the first one at tick 1, for example:
   `mission-build-unit` 3648 352, `mission-defeat-passes-x` 4144 3552, `mission-passes-z` 1616 608 and
   `mission-radius` 1632 384, in mission scenarios; no stored datum says how the camera's place at the start of a mission is chosen). A unit's screen position
-  is `(x - sx + 128, z - sz - y / 2 + 32)` (`docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
+  is `(x - sx + 128, z - sz - y / 2 + 32)` (`kit:docs/ui-log.md`); whether a unit on the edge of the view counts as drawn
   is unrecorded.
 - **A return to the menus.** `frontend-endgame` goes back to the menus after a match, and its menus make another `Loop` of "BGM" at -585 with no position when they open again:
   the release on Main Menu is in frame 421 (`BIGBUTTON`, stamped 30) and the `Loop` is counted in frame 424 (stamped 30), the frame that draws the main menu anew, after the
@@ -463,7 +463,7 @@ here). The meter's mood and the track set elsewhere can differ, so a pick may be
 **The view stream.** The state is a 32-bit unsigned value, set to `viewSeed` at `Load`. A draw is: the
 state becomes `state * 214013 + 2531011` (32-bit wrap-around), and the draw is `(state >> 16) & 0x7fff`.
 The stream is shared with the rest of the module, and the draws are counted from the start of the
-run: `interface.View` reports the count (`docs/ui-log.md`, "The view stream"). The sound part's draws:
+run: `interface.View` reports the count (`kit:docs/ui-log.md`, "The view stream"). The sound part's draws:
 
 - one draw each time a speech line is played (4.6), including a line played with sound 0 and one
   played to make room, and including a line whose unit's category has no files;
@@ -500,7 +500,7 @@ name of each kind:
 | 22 | count0 | 10 | 0 |
 | 23 | canceldestruct | 10 | 0 |
 
-The text of each kind is the one `docs/sim-events.md`, "Speech line kinds", gives.
+The text of each kind is the one `kit:docs/sim-events.md`, "Speech line kinds", gives.
 
 **Integer arithmetic.** The product of 4.6 is 64-bit; `px`, `py` and `pz` are signed 16-bit values
 taken from the high half of a 32-bit argument; the comparisons of 4.5 are signed; `>> 1` of `py` is
@@ -525,12 +525,12 @@ level is -585 and the level of a sound off the screen is -1585.
 
 ## 7. Examples
 
-Each is recomputed from this spec's definitions against the stored recording `reference/presentation/<scenario>` and the sound log `reference/sounds/<scenario>.txt`.
+Each is recomputed from this spec's definitions against the stored recording `kit:reference/presentation/<scenario>` and the sound log `kit:reference/sounds/<scenario>.txt`.
 
 1. **Off screen, `orders-guard-attacked`, tick 598.** A `SIM_EVENT_SOUND_AT` (`args` 54, 220651768, 1231586,
    92004546, 3) for the viewer (the set 3 holds the viewer's bit when the viewer is player 0 or 1): `px` =
    220651768 >> 16 = 3366 and `pz` = 92004546 >> 16 = 1403. The camera scroll at that tick is (304, 32) (the
-   last `scroll` record at or before it in `reference/ui/orders-guard-attacked.txt`): `sx + 512` = 816 < 3366, so
+   last `scroll` record at or before it in `kit:reference/ui/orders-guard-attacked.txt`): `sx + 512` = 816 < 3366, so
    the sound is off screen. Index 54 is `lasrhit1`: the log has `598 play lasrhit1 -1585 - - -`.
 2. **On screen, `combat-deaths`, tick 964.** A `SIM_EVENT_SOUND_AT` (`args` 79, 46137344, 65536, 19922944, 1):
    `px` = 704, `py` = 1 and `pz` = 304. The scroll at tick 964 is (304, 32); 304 <= 704, 32 <= 304,
@@ -571,6 +571,6 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`).
+The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `kit:interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`).
 
-The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
+The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `kit:reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
