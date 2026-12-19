@@ -117,7 +117,8 @@ function resetTargets() { targets = []; cur = mkTarget('screen', DISPLAY_W, DISP
 resetTargets();
 
 function emitLine(s) { put(O.display, s); }
-function inBattle(c) { return c[0] >= 128 && c[1] >= 32 && c[2] <= 640 && c[3] <= 448; }
+function scrSize() { const t = targets.find((x) => x.raw === 'screen'); return t ? [t.w, t.h] : [640, 480]; }
+function inBattle(c) { const [W, H] = scrSize(); return c[0] >= 128 && c[1] >= 32 && c[2] <= W && c[3] <= H - 32; }
 function needFrame(what) { if (!inFrame) throw new Error(`${what} outside a frame (frame ${curFrame})`); }
 
 // an item: kind, area [x0,y0,x1,y1] already cut (or null for unknown), fields text
@@ -452,7 +453,7 @@ function runReplay(file) {
     if (k === 'cursor') { display.Cursor(p[1] === '-' ? 0 : str(unesc(p[1]).replace(/^(.*:)(-?\d+),(-?\d+)$/, '$1$2,$3')), p[2] === '-' ? 0 : +p[2], p[3] === '-' ? 0 : +p[3]); continue; }
     const a = p.slice(2, 6).map(toI);
     const t = select(p[1], ['clear', 'blit', 'fade', 'gray'].includes(k) ? [a[2], a[3]] : null);
-    if (t.raw === 'screen' && a[0] >= 128 && a[1] >= 32 && a[2] <= 640 && a[3] <= 448) t.clip = [128, 32, 640, 448];
+    if (t.raw === 'screen' && inBattle(a)) t.clip = [128, 32, t.w, t.h - 32];
     const f = p.slice(6);
     const pic = (x) => str(unescPic(x));
     const unescPic = (x) => { const m = /^(.*:)(-?\d+,-?\d+)$/.exec(x); return m ? unesc(m[1]) + m[2] : unesc(x); };

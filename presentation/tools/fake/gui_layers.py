@@ -43,7 +43,7 @@ def order_buttons(prefix, names):
 def build_page(prefix, file, units, bg):
     """A build page: PREV, NEXT, the six slots (a unit type's name, or `igpatch` for an empty one), the order buttons.
     `units` is a list of 6 (name, w, kind) with kind 'build' (commonattribs 4), 'stock' (8) or None (empty slot)."""
-    g = [panel(file, 128, 352, 0, -352, bg=bg),
+    g = [panel(file, 128, 352, 0, 128, bg=bg),
          button(prefix + 'PREV', 8, 222, 45, 17, assoc=G_PREV), button(prefix + 'NEXT', 72, 222, 45, 17, assoc=G_NEXT)]
     for (x, y), (name, w, kind) in zip(SLOTS, units):
         if kind is None:   # an empty slot is the file's grayed `igpatch` button (4.4.5); the build mark lets a download entry fill it
@@ -73,7 +73,7 @@ PAGES = {
 
 
 def gen_page(prefix, file):
-    return [panel(file, 128, 352, 0, -352, bg=prefix + 'PAN')] + order_buttons(prefix, GEN_ORDER)
+    return [panel(file, 128, 352, 0, 128, bg=prefix + 'PAN')] + order_buttons(prefix, GEN_ORDER)
 
 
 def dlg_button(name, x, y, w, h, text, **kw):
@@ -206,13 +206,13 @@ def talk():
 
 def layers():
     L = {}
-    L['ARMMAIN2'] = [panel('ARMMAIN2', 128, 352, 0, -352, bg='ARMPAN2')]
-    L['CORMAIN2'] = [panel('CORMAIN2', 128, 352, 0, -352, bg='CORPAN2')]
+    L['ARMMAIN2'] = [panel('ARMMAIN2', 128, 352, 0, 128, bg='ARMPAN2')]
+    L['CORMAIN2'] = [panel('CORMAIN2', 128, 352, 0, 128, bg='CORPAN2')]
     L['ARMGEN'] = gen_page('ARM', 'ARMGEN')
     for f, (prefix, bg, slots) in PAGES.items():
         L[f] = build_page(prefix, f, slots, bg)
     L['ARMOPT'] = [
-        panel('ARMOPT', 128, 352, 0, -352, escdefault='OK', defaultfocus='OK'),   # choice: defaultfocus (4.3.3 step 6, see notes)
+        panel('ARMOPT', 128, 352, 0, 128, escdefault='OK', defaultfocus='OK'),   # choice: defaultfocus (4.3.3 step 6, see notes)
         picture('OPTBG', 0, 0, 128, 352),
         dlg_button('OK', 14, 291, 96, 31, 'Resume', assoc=1),
         dlg_button('SAVEGAME', 13, 64, 96, 31, 'Save Game', assoc=2),
@@ -222,7 +222,7 @@ def layers():
         dlg_button('LOADGAME', 13, 22, 96, 31, 'Load Game', assoc=6),
         dlg_button('HELP', 13, 189, 96, 31, 'Help', assoc=7),
     ]
-    L['PREFS'] = [panel('PREFS', 128, 354, 0, -354, defaultfocus='PREV'), picture('IGOPT', 0, 2, 128, 352)] + prefs_buttons()
+    L['PREFS'] = [panel('PREFS', 128, 354, 0, 126, defaultfocus='PREV'), picture('IGOPT', 0, 2, 128, 352)] + prefs_buttons()
     L['SPEEDSRT'] = speedsrt()
     L['VISUALRT'] = visualrt()
     L['SOUNDSRT'] = soundsrt()

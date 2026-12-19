@@ -319,7 +319,7 @@ unsafe fn open_panel() {
     display::Target(cs(b"FLIPSURFACE"));
     display::Pixels(0, 0, cs(b"FLIPSURFACE"));
     // 2. BKUPSURFACE takes the screen
-    display::TargetCreate(cs(b"BKUPSURFACE"), 300, crate::screen::h());
+    display::TargetCreate(cs(b"BKUPSURFACE"), 300, 480);
     display::Target(cs(b"BKUPSURFACE"));
     display::Blit(cs(b"screen"), 0, 0);
     // 3. the light bar starts
@@ -390,7 +390,7 @@ pub unsafe fn light_bar() {
     }
     display::Target(cs(b"screen"));
     let (x, l, y, a) = (t.lb_x, t.lb_l, t.lb_y, t.lb_a);
-    let yb = crate::screen::h() - 1;
+    let yb = 479;
     let corners: [i32; 8] = if x <= l {
         [x, y - a, 127, y, 127, yb, x, yb]
     } else {
@@ -1078,7 +1078,16 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             // the page closes, then the panel acts on that button
             gui::close_top();
             let stays = match gui::top() {
-                Some(p) if p.is(b"PREFS.GUI") => panel_button(name),
+                Some(p) if p.is(b"PREFS.GUI") => {
+                    // a page's own button for another page: the menu's radio button takes the press, which releases (and draws) the
+                    // one of the page that closed (interface 4.11, `screen-options-1024` frames 19 and 23)
+                    if matches!(name, b"SPEEDS" | b"VISUALS" | b"SOUND" | b"MUSIC") {
+                        if let Some(i) = gui::find_exact(p, name) {
+                            crate::gui_in::set_status_release(p, i, 1);
+                        }
+                    }
+                    panel_button(name)
+                }
                 _ => true,
             };
             if !stays {

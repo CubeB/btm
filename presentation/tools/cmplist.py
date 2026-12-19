@@ -64,7 +64,9 @@ def inside_battle(area):
         x0, y0, x1, y1 = map(int, area)
     except ValueError:
         return None
-    return x0 >= 128 and y0 >= 32 and x1 <= 640 and y1 <= 448
+    import os
+    W = int(os.environ.get('SW', 640)); H = int(os.environ.get('SH', 480))
+    return x0 >= 128 and y0 >= 32 and x1 <= W and y1 <= H - 32
 
 
 def stored_scope(p):

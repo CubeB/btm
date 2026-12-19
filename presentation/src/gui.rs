@@ -729,7 +729,8 @@ unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
         y = (sh - ph) / 2;
     }
     if y < 0 {
-        y += sh;
+        // a negative `ypos` counts from the bottom of a 480-high screen at every size (Unrecorded at another size: 4.3.3, "Position")
+        y += crate::screen::MENU_H;
     }
     l.x = x;
     l.y = y;

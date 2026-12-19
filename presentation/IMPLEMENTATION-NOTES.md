@@ -1813,7 +1813,7 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
   1920x1080 the rule as written leaves it inside the view, where hidden ground showed. The far edge copy is put on the tile that stands
   over the map's edge when the view is not whole tiles or is larger than the map.
 - A view larger than the map does not scroll, and is black past the map.
-- The side panel's picture repeats on a screen higher than 480.
+- (Superseded by the section "Screen sizes: the amended rules" below: the side panel's picture is drawn once.)
 - The owner's logo in the unit panel (4.5) moves down by yOffset like the panel's other items; the spec gives its area only for yOffset 0.
 
 ## The build site in a live run
@@ -1822,3 +1822,37 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
 which is the one after the draw of the frame before, so the box is a frame behind the pointer. In a live run `ui::placement` makes the
 site values again for the pointer as it is, right before the box is drawn. A run is live once a frame of it has had a frame time
 (`frame::live`); a test-mode run's is always 0, so its frames are as the spec says.
+
+## Screen sizes: the amended rules (interface 4.11, battle 4.A.10, 4.B.6, sound 4.5; swapped digits, interface 4.7)
+
+Work of this change, on the published `main` (23fa657). The module already took W and H from `PresentationLoad` (section above); the
+amended specs fix what the four size recordings show, and these are the places where the module differed:
+
+| Change | Where | Spec |
+| --- | --- | --- |
+| The side panel's picture (`PANELSIDE`) is drawn once, at (0, 0), in frame 3 at every size (it was repeated every 480 rows) | `fe.rs` `light_bars` | interface 4.11, "The first frames" |
+| The options panel's light bar has its bottom corners at row 479 at every size (they were at H - 1), and `BKUPSURFACE` is 300 by 480 (it was 300 by H): the panel drew over the whole height on a tall window (2100 by 900) | `dlg.rs` `light_bar`, `open_panel` | interface 4.8.3, 4.11 "The side panel" |
+| A layer's negative `ypos` counts from the bottom of a 480-high screen at every size. Unrecorded at another size ("Whether a layer with a negative `ypos` adds the screen's height or 480 ... is Unrecorded"): the module's choice, so that a layer whose file has a negative `ypos` keeps its 640 by 480 place whatever the size | `gui.rs` `place_panel` | interface 4.3.3 "Position" |
+| A page's own button for another page (`SPEEDS`, `VISUALS`, `SOUND`, `MUSIC` pressed on an open page) sets the menu's radio button, which releases and draws the menu's button of the page that closed, before the new page opens (`screen-options-*` frames 19 and 23) | `dlg.rs` `prefs_button` (uses `gui_in::set_status_release`) | interface 4.11, "The frames of the options and dialog scenarios" |
+| The minimap's view rectangle uses `VW` and `VH` as they are (they were cut to whole cells; the same at the sizes of the recordings) | `radar.rs` `panel_items` | battle 4.E.13, 4.A.10 |
+| The positional sound's half view is `VW / 16 / 2 * 16` and `VH / 16 / 2 * 16` (it was the plain half; the camera keeps the plain half) | `lib.rs` `sound_at` | sound 4.5, battle 4.A.10 "The sounds" (Unrecorded: no stored sound is positional) |
+| The unit panel's target is the target of the first order, `ViewOrder.target` of the row at `firstOrder` (an id plus one), for every order kind, in the snapshot and in the panel item 6 (it was `ViewUnit.orderTarget`): the plant of `screen-hover-1600` frame 74 draws its builder's row | `panels.rs` `first_order_target` | interface 4.5, "The change test" and item 6 |
+| The swapped digits option: `+switchalt` in a chat line turns it on (it is off at `Load`; a second line leaves it on, it does not toggle); with it on a plain digit 1 to 9 recalls the group and Alt+digit does what the plain digit did (the build menu page, which needs a focus unit). Ctrl+digit and Shift+digit are not changed | `a.rs` `console_line`, `ui_keys.rs` `handle_code`, `lib.rs` `SWITCHALT` | interface 4.7 "The swapped digits option" |
+
+Rules that the module already followed and were checked against the amended text, unchanged: `HR = VH / 16 + 32` and `WS = VW / 16 + 12`
+(`a.rs` `unit_rows`, `row_slots`); the fog's `NX` and `NY` (`b.rs` `tiles_over`: `ceil(V / 32) + 2` is `V / 32 + 2` for a multiple of 32 and
+`V / 32 + 3` otherwise, the spec's rule for every size, so 800 by 600 gives 23 by 19); the pointer's bounds `W - 1` and `H - 33`; the unit list's
+limits; the start camera with the plain half view; the scroll limits `MapW - VW`; the top and bottom tiles to W; yOffset = H - baseheight;
+the unit information dialog centred with W and H; the pause picture at `((W + 128) / 2, H / 2)`.
+
+Unrecorded points where the module does what the spec says and nothing more (or has its own choice): the score panel's place and every dialog
+but the unit information one at another size (they use W and H as 4.3.3 centres them); the chat line and `TALK.GUI` (a layer at the 480-high
+bottom, see above); `Weapon` at a nonzero yOffset (placed at the table's y plus yOffset, as the other texts); the overlay's bound (the screen's
+height); the lag hourglass (the 640 place); the keys and the camera at 800 by 600 and 1280 by 1024; the edges of the window's scroll.
+A view larger than the map: as in the section above.
+
+Local checks: `tools/run_scenario.sh` with the fake game directory (`SW` and `SH` name the size for `cmplist.py`): the four scenarios give the
+items of the stored lists in frames 3 and 4 and the unit panel, but for what the fake files can't give (feature heights, texts' widths, the unit
+information dialog); `ui-groups-switchalt` and `ui-chat-right-click` agree in sound, UI and commands. The new module's outputs equal the old
+one's on 640 by 480 scenarios (`tools/oldnew.sh`). The harness and the fake panels' widths (513, as the spec's second tile at 642) were
+changed to follow the screen's size.
