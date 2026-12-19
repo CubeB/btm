@@ -1,0 +1,176 @@
+diff --git a/core/src/play/host.rs b/core/src/play/host.rs
+index 57a60fb..2c44b12 100644
+--- a/core/src/play/host.rs
++++ b/core/src/play/host.rs
+@@ -195,6 +195,10 @@ impl Host {
+             a
+         };
+         self.alloc_live.insert(addr, want);
++        {
++            let who = self.stack.last().map(|(m, s)| format!("{}.{}", m.name(), s)).unwrap_or_else(|| "engine".to_string());
++            ATTR.lock().unwrap().1.insert(addr, (who, want));
++        }
+         self.mem.fill(addr, want as usize, 0);
+         Ok(addr)
+     }
+@@ -203,6 +207,7 @@ impl Host {
+     pub fn sim_free(&mut self, addr: u32) -> bool {
+         match self.alloc_live.remove(&addr) {
+             Some(n) => {
++                ATTR.lock().unwrap().1.remove(&addr);
+                 self.alloc_free.entry(n).or_default().push(addr);
+                 true
+             }
+@@ -222,6 +227,10 @@ impl Host {
+             return Err("load_data: the region is full".to_string());
+         }
+         self.load_top = a + want;
++        {
++            let who = self.stack.last().map(|(m, s)| format!("{}.{}", m.name(), s)).unwrap_or_else(|| "engine".to_string());
++            *ATTR.lock().unwrap().0.entry(who).or_default() += want as u64;
++        }
+         self.mem.fill(a, want as usize, 0);
+         Ok(a)
+     }
+@@ -366,3 +375,5 @@ mod tests {
+         assert!((HOST_PAGES as u64) * 65536 >= LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64);
+     }
+ }
++
++pub static ATTR: std::sync::Mutex<(std::collections::BTreeMap<String, u64>, std::collections::BTreeMap<u32, (String, u32)>)> = std::sync::Mutex::new((std::collections::BTreeMap::new(), std::collections::BTreeMap::new()));
+diff --git a/core/src/play/run.rs b/core/src/play/run.rs
+index 3e733a4..62763a2 100644
+--- a/core/src/play/run.rs
++++ b/core/src/play/run.rs
+@@ -465,6 +465,7 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
+ /// `CORE_TIMES=1`: the time of the run on stderr, without the per-call clock of `CORE_PROFILE` (which costs more than a short
+ /// engine call does): the whole session from the match setup, the ticks' logic, and the state hash rows of the trace.
+ fn print_times(store: &mut Store<Host>, start: std::time::Instant, ticks: u32) {
++    memscan(store);
+     if std::env::var_os("CORE_TIMES").is_none() {
+         return;
+     }
+@@ -906,3 +907,77 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
+ fn vd_empty_and_no_ref() -> bool {
+     super::view::VIEW_DIAG.with(|d| d.borrow().is_empty()) && super::present::display::REF_FRAME.with(|c| c.get()).is_none()
+ }
++
++fn memscan(store: &mut Store<Host>) {
++    if std::env::var_os("CORE_MEMSCAN").is_none() {
++        return;
++    }
++    use super::host::*;
++    let h = host(store);
++    let all = h.mem.all();
++    let regions: [(&str, u64, u64); 8] = [
++        ("low (below module windows)", 0, 196608),
++        ("module windows", 196608, 720896 - 196608),
++        ("scratch", SCRATCH_BASE as u64, SCRATCH_SIZE as u64),
++        ("block", BLOCK_BASE as u64, BLOCK_MAX as u64),
++        ("load", LOAD_BASE as u64, LOAD_SIZE as u64),
++        ("view", VIEW_BASE as u64, VIEW_SIZE as u64),
++        ("presentation", PRES_BASE as u64, PRES_SIZE as u64),
++        ("load_more", LOAD_MORE_BASE as u64, LOAD_MORE_SIZE as u64),
++    ];
++    eprintln!("MEMSCAN memory {} bytes", all.len());
++    for (name, base, size) in regions {
++        let (b, e) = (base as usize, ((base + size) as usize).min(all.len()));
++        let mut pages = 0u64;
++        let mut hi = 0usize;
++        let mut nz = 0u64;
++        let mut p = b;
++        while p < e {
++            let q = (p + 4096).min(e);
++            let sl = &all[p..q];
++            let c = sl.iter().filter(|x| **x != 0).count() as u64;
++            if c != 0 {
++                pages += 1;
++                nz += c;
++                hi = p + sl.iter().rposition(|x| *x != 0).unwrap_or(0) + 1;
++            }
++            p = q;
++        }
++        eprintln!("MEMSCAN {name:<28} size {:>10} KiB  nonzero 4K pages {:>7} = {:>8} KiB  nonzero bytes {:>10}  high water +{} KiB", size / 1024, pages, pages * 4, nz, hi.saturating_sub(b) / 1024);
++    }
++    // module windows one by one (32 KiB each from 196608)
++    let mut s = String::new();
++    for i in 0..16usize {
++        let b = 196608 + i * 32768;
++        let c = all[b..b + 32768].iter().rposition(|x| *x != 0).map(|x| x + 1).unwrap_or(0);
++        s += &format!(" {c}");
++    }
++    eprintln!("MEMSCAN window high water (bytes, in manifest order):{s}");
++    let live: u64 = h.alloc_live.values().map(|v| *v as u64).sum();
++    eprintln!("MEMSCAN block: alloc_top +{} KiB, live allocations {} = {} KiB; load_top +{} KiB; ticks {}", (h.alloc_top - BLOCK_BASE) / 1024, h.alloc_live.len(), live / 1024, (h.load_top - LOAD_BASE) / 1024, h.tick);
++    let mut sizes: Vec<u32> = h.alloc_live.values().copied().collect();
++    sizes.sort_unstable_by(|a, b| b.cmp(a));
++    eprintln!("MEMSCAN largest live allocations (bytes): {:?}", &sizes[..sizes.len().min(30)]);
++    {
++        let a = ATTR.lock().unwrap();
++        let mut v: Vec<(&String, &u64)> = a.0.iter().collect();
++        v.sort_by(|x, y| y.1.cmp(x.1));
++        for (k, n) in v.iter().take(14) {
++            eprintln!("MEMSCAN load by caller: {k:<40} {:>8} KiB", **n / 1024);
++        }
++        let mut by: std::collections::BTreeMap<&str, (u64, u32)> = Default::default();
++        for (who, n) in a.1.values() {
++            let e = by.entry(who.as_str()).or_default();
++            e.0 += *n as u64;
++            e.1 += 1;
++        }
++        let mut v: Vec<(&str, (u64, u32))> = by.into_iter().collect();
++        v.sort_by(|x, y| y.1 .0.cmp(&x.1 .0));
++        for (k, (n, c)) in v.iter().take(22) {
++            eprintln!("MEMSCAN live block by caller: {k:<40} {:>8} KiB in {c} allocations", n / 1024);
++        }
++    }
++    use files::vfs::hpi as H;
++    use std::sync::atomic::Ordering::Relaxed;
++    eprintln!("MEMSCAN archives: {} bytes read from disk in {} reads; {} bytes decoded in {} record reads", H::DISK_BYTES.load(Relaxed), H::DISK_READS.load(Relaxed), H::DECODED_BYTES.load(Relaxed), H::DECODED_CALLS.load(Relaxed));
++}
+diff --git a/files/src/vfs.rs b/files/src/vfs.rs
+index 6e50d50..843c4f2 100644
+--- a/files/src/vfs.rs
++++ b/files/src/vfs.rs
+@@ -34,7 +34,7 @@ use std::path::PathBuf;
+ 
+ mod game;
+ mod host;
+-mod hpi;
++pub mod hpi;
+ mod layout;
+ mod loose;
+ mod manifest;
+diff --git a/files/src/vfs/hpi.rs b/files/src/vfs/hpi.rs
+index f9d3a0d..bf1226e 100644
+--- a/files/src/vfs/hpi.rs
++++ b/files/src/vfs/hpi.rs
+@@ -99,6 +99,10 @@ impl<T: ReadAt + ?Sized> ReadAt for &T {
+ 
+ /// A host file read at offsets. The handle is shared, so each read seeks under a
+ /// lock; Go's `os.File.ReadAt` used `pread`, which this matches in result.
++pub static DISK_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static DISK_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static DECODED_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static DECODED_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ struct HostFile(Mutex<std::fs::File>);
+ 
+ impl ReadAt for HostFile {
+@@ -107,6 +111,8 @@ impl ReadAt for HostFile {
+             .0
+             .lock()
+             .map_err(|_| io::Error::other("archive file lock poisoned"))?;
++        DISK_BYTES.fetch_add(buf.len() as u64, std::sync::atomic::Ordering::Relaxed);
++        DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         file.seek(SeekFrom::Start(offset))?;
+         file.read_exact(buf)
+     }
+@@ -453,6 +459,8 @@ impl Archive {
+         offset: u64,
+         length: Option<usize>,
+     ) -> Result<Vec<u8>, Error> {
++        DECODED_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        DECODED_BYTES.fetch_add(length.map(|l| l as u64).unwrap_or(record.size.saturating_sub(offset)).min(record.size), std::sync::atomic::Ordering::Relaxed);
+         if record.size > limit(self.options.max_file_bytes) || usize::try_from(record.size).is_err()
+         {
+             return Err(Error::MalformedArchive(
