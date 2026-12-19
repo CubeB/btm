@@ -141,7 +141,8 @@ looks for extractor sites up to 110 cells away (4 won early); up to eight factor
 one by a wave of six (12 against 15 for eight); counting a building on its way only until it stands (it is counted twice
 for up to a minute, which makes the opening one extractor and one energy building before the factory, not the two and
 two written: 11 counted right, 14 counted right with an opening of one and one). A difference of two or three
-matches between two builds is within what one arena run varies by.
+matches between two builds is within what one arena run varies by. On 36 matches: more factories from a store a third
+full, not 60% (26 won early and 905 of `ai`'s units killed, against 28 and 983).
 
 ## Plan
 
