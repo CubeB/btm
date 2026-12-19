@@ -414,3 +414,30 @@ core after the review fixes): the same status on all 1488 vectors as req2.
 7. scripts/build.sh usage comment names NAN_PASS. 8. A shared script for the 16 copies: not done; the task asks each build.sh to carry the steps.
 9. `wrapped` does not compare local types: documented in its comment (validation runs first in the loader; in the play machine the
    wasmi compile validates the module).
+
+## Canonical NaNs at build time: second review (`/srv/inbox/review.md`) and the merge of main
+
+`main` was merged into `impl/engine-nan` first (core's `src/play/manifest.json` and the presentation crate changed; no conflict).
+
+**The version step checks the wasm-tools that runs (review 1).** Every build.sh now starts with `WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS`
+and checks `"$WASM_TOOLS" --version`; the pass, the fuel pass, `meter.py`, the check and the scripts' own `wasm-tools print`/`strip` all use
+that program (`playtest/build-modules.sh` runs the same files through sed and passes `WASM_TOOLS` on in the environment).
+**The check of that rule**: `core/tests/version_step.rs`, run by `cargo test --release --test version_step` in `core/`. It puts a fake program
+(prints `wasm-tools 1.100.0`, `wasm-tools 1.262.01`, `wasm-tools 1.262` or `not wasm-tools`) in `WASM_TOOLS` while the real 1.262.0 stays on PATH,
+runs each of the 16 `build.sh` and `playtest/build-modules.sh` (`KIT=/data`), and requires a non-zero exit and `wasm-tools 1.262.0 is required` on
+the error stream; a second test sets `WASM_TOOLS=` (empty) with a fake 1.100.0 first on PATH and requires the same. Printed: `test result: ok.
+2 passed; 0 failed` (about 0.2 s: the step is before any compile). Not covered: `--wasm-tools`, which no script passes.
+
+**Other review items.** 2 fixed: `nan::scan` streams a body through a window of seven operators (O(1) memory). 3 fixed: the play machine validates
+(wasmparser, all features) before it scans. 4: `.github/` is outside this change (the task forbids editing it); `module.yml` still needs the NaN pass
+and `--check` (`NAN_PASS=tools/wasm_nan.py`) and `WASM_TOOLS` there must be 1.262.0. 5: kept and listed in NONCONFORMANT.md: a module with a vector
+float operation that wasmi cannot compile must still be `nan_unwrapped`, and telling that case from other wasmi limits would need a second scan
+for what the spec does not ask. 6: the name of the operation is printed outside the gate by the play machine (the only caller outside the gate);
+`Loader` is reached only by the gate's `load`, so it stays under `CORE_DEBUG`. 7 fixed: `python3 -I` in scripts/build.sh.
+
+**CI.** A job that runs a build.sh needs wasm-tools 1.262.0 on PATH (or `WASM_TOOLS` naming it) and `NAN_PASS`.
+
+**Checks.** Local gate: `loader` 164, `fuel` 12, `host` 64 equal. `cargo clippy --release` in core/: no warnings (no other crate's source changed, so none
+linted). Static: `readelf -d` no dynamic section, no INTERP. Every `sh build.sh` exits 0 (last lines: `wrapped ...` for wind_meteors, `metered target/nan.wasm: A -> B bytes`
+for the kit-fuel crates, `worst stack depth 1344` for presentation; the check prints nothing on success); `core/build_modules.sh` and
+`KIT=/data sh playtest/build-modules.sh` exit 0.

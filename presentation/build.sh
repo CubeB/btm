@@ -4,7 +4,9 @@
 set -e
 cd "$(dirname "$0")"
 # The kit's passes read the text of wasm-tools 1.262.0 (tools.wasm-tools of wasm/modules.json): stop on any other version.
-wasm-tools --version | grep -qE '^wasm-tools 1\.262\.0( |$)' || { echo "build: wasm-tools 1.262.0 is required" >&2; exit 1; }
+# The one WASM_TOOLS names (else the one on PATH) is checked and exported, so it is the one the passes run.
+WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS
+"$WASM_TOOLS" --version | grep -qE '^wasm-tools 1\.262\.0( |$)' || { echo "build: wasm-tools 1.262.0 is required" >&2; exit 1; }
 FUEL_PASS=${FUEL_PASS:-/data/tools/wasm_fuel.py}
 cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory \
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=688128 -C link-arg=--table-base=528 \
@@ -13,7 +15,7 @@ cp target/wasm32-unknown-unknown/release/presentation.wasm raw.wasm
 python3 -I "${NAN_PASS:-/data/tools/wasm_nan.py}" raw.wasm -o target/nan.wasm
 python3 -I "$FUEL_PASS" target/nan.wasm -o module.wasm
 # ABI 3.1: check the result. __stack_pointer must lie inside the window 688128..720896.
-sp=$(wasm-tools print module.wasm | grep -m1 'global $__stack_pointer' | grep -o 'i32.const [0-9]*' | cut -d' ' -f2)
+sp=$("$WASM_TOOLS" print module.wasm | grep -m1 'global $__stack_pointer' | grep -o 'i32.const [0-9]*' | cut -d' ' -f2)
 echo "__stack_pointer $sp"
 [ "$sp" -gt 688128 ] && [ "$sp" -le 720896 ] || { echo "stack leaves the window" >&2; exit 1; }
 python3 -I tools/stack_depth.py --selftest >/dev/null || { echo "stack_depth.py selftest failed" >&2; exit 1; }

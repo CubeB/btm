@@ -1,6 +1,10 @@
 //! The canonical-NaN refusal (specs/engine-core.md, section 4.9; docs/module-abi.md, section 3.3): the loader reads every
 //! function body of a module as the file holds it and refuses a module whose float operations are not wrapped.
+use std::collections::VecDeque;
 use wasmparser::{BinaryReaderError, Operator as O, Parser, Payload, TypeRef};
+
+/// The operations a wrap takes after the operation it wraps.
+const WRAP: usize = 6;
 
 /// The float operation of the list that `op` is, with the width of its result, and its name.
 fn listed(op: &O) -> Option<(bool, &'static str)> {
@@ -107,13 +111,23 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
                 }
             }
             Payload::CodeSectionEntry(body) => {
-                let ops = body.get_operators_reader()?.into_iter().collect::<Result<Vec<_>, _>>()?;
-                for (i, op) in ops.iter().enumerate() {
-                    if let Some((wide, name)) = listed(op) {
-                        if !wrapped(&ops[i + 1..], wide) {
+                // a window of the operation and the six after it, so a body is never held whole
+                let mut ops = body.get_operators_reader()?.into_iter();
+                let mut window = VecDeque::with_capacity(WRAP + 1);
+                loop {
+                    while window.len() <= WRAP {
+                        match ops.next() {
+                            Some(op) => window.push_back(op?),
+                            None => break,
+                        }
+                    }
+                    let Some(op) = window.pop_front() else { break };
+                    window.make_contiguous();
+                    if let Some((wide, name)) = listed(&op) {
+                        if !wrapped(window.as_slices().0, wide) {
                             return Ok(Some(format!("function {index}: {name} is not wrapped")));
                         }
-                    } else if let Some(name) = vector_float(op) {
+                    } else if let Some(name) = vector_float(&op) {
                         return Ok(Some(format!("function {index}: {name} is a vector float operation")));
                     }
                 }
