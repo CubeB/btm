@@ -1,0 +1,24 @@
+name: specs
+
+on:
+  pull_request:
+    paths:
+      - "specs/**"
+      - "tools/spec_citations*"
+      - ".github/workflows/specs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  citations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check that specs/ cites nothing new outside itself
+        run: python3 -I tools/spec_citations.py
+      - name: Test the tool
+        run: python3 tools/spec_citations_test.py
+        working-directory: tools
