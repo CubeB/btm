@@ -777,6 +777,8 @@ pub unsafe fn frame_begin() {
     intake();
     resolve_deferred();
     cap::replay();
+    // a Yes that an end-of-frame pass took (its closing of the question has just been replayed): the leave follows it in this frame
+    leave_check();
     u().lb_start = crate::dlg::d().lb_on;
     if gg.view == 0 || gg.tables == 0 {
         return;
@@ -923,7 +925,6 @@ pub unsafe fn after_draw() {
         cap::begin();
         s.defer_ctrl = 1;
         pass(events, gg.frame, gg.tick);
-        leave_check();
         s.defer_ctrl = 0;
         cap::end();
         sync_battle_state();

@@ -69,7 +69,7 @@ pub struct D {
     pub share_rows: [u8; 320],
     pub init: i32,
     /// The picture target of the unit information dialog at each stack index (NUL ended, empty for none).
-    pub uinfo_pic: [[u8; 40]; gui::MAX_LAYERS],
+    pub uinfo_pic: [[u8; 64]; gui::MAX_LAYERS],
 }
 
 #[inline(always)]

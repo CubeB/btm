@@ -153,10 +153,10 @@ unsafe fn dispatch(ev: usize, tick: i32) {
 pub unsafe fn run() {
     let gg = g();
     let view = gg.view;
-    let steps = gg.steps;
+    let mut steps = gg.steps;
     let tick = gg.tick;
     let base = gg.base;
-    let nev = event_count();
+    let mut nev = event_count();
     if frame_time() != 0 {
         LIVE = true;
     }
@@ -165,12 +165,20 @@ pub unsafe fn run() {
 
     // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
     crate::ui::frame_begin();
+    // a leave in this frame's pass: the match is gone, the frame's events and ticks are not acted on (4.F.1)
+    let left = gg.left != 0;
+    if left {
+        nev = 0;
+        steps = 0;
+    }
 
     let i = events_before(nev, base);
     inputs_stage(view);
     let i = ticks_stage(i, nev, base, tick, steps);
     events_left(i, nev);
-    steps_stage();
+    if !(left && view != 0) {
+        steps_stage();
+    }
     draw_stage(view);
     end_stage(view);
 }
