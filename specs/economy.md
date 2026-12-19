@@ -114,9 +114,9 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
   window metered apart under the same budget (ABI section 11.3).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
-  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
-  "Canonical NaNs").
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
+  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
+  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
 - Hooks: `kit:interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module

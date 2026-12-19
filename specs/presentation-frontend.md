@@ -222,8 +222,8 @@ Fuel is counted by the rule of the manifest's `fuel.version` 1 (`kit:docs/module
 **NaNs.** The presentation module keeps the canonical-NaN rule, version 1 (`kit:docs/module-abi.md`, section 3.3, in
 the kit from `interfaces-v237`). Its build runs the kit's canonical-NaN pass, or one written from the rule, on the
 linked module, before or after the fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The
-engine rewrites no module when it loads it, and its loader refuses one that breaks the rule
-(`specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+engine's loader refuses a module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+(`specs/engine-core.md`, section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
 
 ### Events
 

@@ -45,9 +45,9 @@ module, and the module must match it exactly (ABI 9.1; `kit:docs/module-abi.md`,
 - `data_base` 688128, `table_base` 528. The entry is `blocked`: it has no fuel or size budget yet.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
-  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
-  "Canonical NaNs").
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
+  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
+  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
 - Slot kinds: `Load` `[linear] -> int`, `Frame` `[linear] -> int`, `Shutdown` `[] -> void`.
 - Imports, as the manifest lists them by group. The sound part uses the groups below. The other
   imports of the entry are the imports of the other parts of the module (the `display` group, the

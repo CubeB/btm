@@ -70,9 +70,9 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   (ABI 11); the calls of `LoadScript` before tick 1 burn from the load window (ABI 18.3).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
-  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
-  "Canonical NaNs").
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
+  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
+  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
 - `publishes`: `{"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}`, the five effect kinds of
   section 4 (`kit:docs/schedule.md`, "Routes"; `kit:data/routes.csv`).
 - Slot kinds:
