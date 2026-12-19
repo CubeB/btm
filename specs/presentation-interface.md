@@ -2083,7 +2083,7 @@ the whole screen as the clip and are judged in the `interface` scope. The light 
 Words used in this part:
 
 - Game types are those of `kit:docs/sim-events.md`, Terms.
-- **W** and **H**: the screen's width and height (`PresentationLoad.width` and `height`), 640 and 480 in every stored scenario but four, which are 1024 by 768 or 1600 by 1200 (section 4.11).
+- **W** and **H**: the screen's width and height (`PresentationLoad.width` and `height`), 640 and 480 in every stored scenario but five, which are 1024 by 768 or 1600 by 1200 (section 4.11).
 - **Colour n** (n from 0 to 15): as section 4.2 defines it. In the stored palette colour 0 is 0, 4 is 213, 10 is
   233, 12 is 211, 14 is 194 and 15 is 255.
 - **The frame clock**: 33 milliseconds for each frame drawn since the module started, as `kit:docs/display-log.md`
@@ -2435,7 +2435,7 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    shows but the places move and the command is sent as in any frame (Unrecorded: no gap is open in such a frame). That
    frame is the one case where `PLAYERS_COMPACT_RANKS` is sent though the panel draws nothing: `kit:docs/commands.md`,
    section 8, words its sender as the score panel "on a frame it draws", and for this frame this step is the rule.
-   With L = W − s (W the screen's width, 640 in every stored scenario but four, section 4.11: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
+   With L = W − s (W the screen's width, 640 in every stored scenario but five, section 4.11: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated player and one in watch mode
    count, an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
    `view-speed` and `view-overlays`: rows 0 and 1, n = 2. The headings are the translation lookups (section 4.2) of
