@@ -64,3 +64,30 @@ The Pi Zero 2 W's stops at OpenGL ES 2.0. `host-window/src/soft.rs` converts and
 and hands the window system plain pixels. It is chosen by itself where no adapter can run the first path, or where the
 only one is a software renderer; `btm-playtest --software` or `BTM_PRESENT=software` asks for it, and
 `BTM_PRESENT=gpu` refuses it. A scale that is not whole is nearest-neighbour on this path, not sharp-bilinear.
+
+## Status (2026-12-19)
+
+Work on this branch is paused. Everything below that is generally useful went upstream as pull requests; this branch
+carries them all, plus the Pi-only pieces (the software presenter, the Pi CI build in `.github/workflows/pi.yml`, the
+opt-in `BTM_UNMETER`).
+
+Upstream pull requests (ozgb/btm), merged unless marked open: #233 compiled modules; #234 no display log live (open);
+#235 cheaper sprite imports (open); #236 unit walk in wasm; #238 disk listings kept; #239 frames drawn a row at a
+time; #241 presentation frame; #242 pathworld.Seen (a fix); #245 pathfinding's stack (a fix); #248 releases built
+compiled (open); #254 scripts trig; #257 units align; #258 modules built for speed (open); #260 pose angles once a
+piece (open); #261 call log setting read once (open).
+
+An 80-tank battle (40 ARMSTUMP against 40 CORRAID, Painted Desert, 1800 ticks; the scenario is in the description of
+#248), per tick with the presentation module, desktop:
+
+| | interpreter | compiled |
+| --- | ---: | ---: |
+| upstream before this work | 18.4 ms | 3.34 ms |
+| this branch | about 12 ms | about 2.3 ms |
+
+Where a battle's module time goes now (sampled wasm stacks, `guest-profile` on the local branch `prof/guest`): the
+scripts module's pose (`pose_model`) about 40%, which is now the per-vertex x87-exact arithmetic the spec asks for;
+movement's x87 `hypot` and double-double arctangent about 9%; units' `height` about 12%; pathfinding about 4%.
+
+Not yet measured on a Pi: everything. The next step is a run of the `btm-playtest-pi` artifact on the board with
+`--software`, `CORE_PROFILE=1` and the F9 counter.
