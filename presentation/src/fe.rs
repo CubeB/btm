@@ -866,6 +866,9 @@ unsafe fn main_layer_pixels(l: &mut gui::Layer) {
 #[inline(never)]
 unsafe fn light_bars() {
     pics_free_all();
+    // the first frame that holds the size of the match (interface spec 4.11, "The first frames")
+    let (w, h) = crate::fe_opt::display_size();
+    crate::screen::set(w, h);
     blank();
     let m = tmp_mark();
     let side = g().side.max(0);
@@ -880,8 +883,8 @@ unsafe fn light_bars() {
             if let Some(gf) = Gaf::open(p.bytes()) {
                 let h = crate::screen::h();
                 let bars: [(&[u8], i32, i32); 2] = [(b"PANELTOP", 129, 0), (b"PANELBOT", 129, h - 32)];
-                // a screen higher than the side panel's picture repeats it
-                let sides = (0..h).step_by(480).map(|y| (&b"PANELSIDE"[..], 0, y));
+                // the side panel's picture is drawn once, at every size (interface 4.11, "The first frames")
+                let sides = core::iter::once((&b"PANELSIDE"[..], 0, 0));
                 for (nm, x, y) in bars.into_iter().chain(sides) {
                     if let Some(en) = gf.entry(nm) {
                         if let Some(fr) = en.frame(&gf, 0) {

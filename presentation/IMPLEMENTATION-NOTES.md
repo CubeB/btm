@@ -1813,7 +1813,7 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
   1920x1080 the rule as written leaves it inside the view, where hidden ground showed. The far edge copy is put on the tile that stands
   over the map's edge when the view is not whole tiles or is larger than the map.
 - A view larger than the map does not scroll, and is black past the map.
-- The side panel's picture repeats on a screen higher than 480.
+- (Superseded by the section "Screen sizes: the amended rules" below: the side panel's picture is drawn once.)
 - The owner's logo in the unit panel (4.5) moves down by yOffset like the panel's other items; the spec gives its area only for yOffset 0.
 
 ## The build site in a live run
@@ -1822,3 +1822,77 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
 which is the one after the draw of the frame before, so the box is a frame behind the pointer. In a live run `ui::placement` makes the
 site values again for the pointer as it is, right before the box is drawn. A run is live once a frame of it has had a frame time
 (`frame::live`); a test-mode run's is always 0, so its frames are as the spec says.
+
+## Screen sizes: the amended rules (interface 4.11, battle 4.A.10, 4.B.6, sound 4.5; swapped digits, interface 4.7)
+
+Work of this change, on the published `main` (23fa657). The module already took W and H from `PresentationLoad` (section above); the
+amended specs fix what the four size recordings show, and these are the places where the module differed:
+
+| Change | Where | Spec |
+| --- | --- | --- |
+| The side panel's picture (`PANELSIDE`) is drawn once, at (0, 0), in frame 3 at every size (it was repeated every 480 rows) | `fe.rs` `light_bars` | interface 4.11, "The first frames" |
+| The options panel's light bar has its bottom corners at row 479 at every size (they were at H - 1), and `BKUPSURFACE` is 300 by 480 (it was 300 by H): the panel drew over the whole height on a tall window (2100 by 900) | `dlg.rs` `light_bar`, `open_panel` | interface 4.8.3, 4.11 "The side panel" |
+| A layer's negative `ypos` adds the real height of the screen when the layer opens, at every size (second session; was 480 at every size). Rule: interface 4.3.3 "Position"; `TALK.GUI` at 735 on 768 high | `gui.rs` `place_panel` | interface 4.3.3 "Position" |
+| A page's own button for another page (`SPEEDS`, `VISUALS`, `SOUND`, `MUSIC` pressed on an open page) sets the menu's radio button, which releases and draws the menu's button of the page that closed, before the new page opens (`screen-options-*` frames 19 and 23) | `dlg.rs` `prefs_button` (uses `gui_in::set_status_release`) | interface 4.11, "The frames of the options and dialog scenarios" |
+| The loading screens are 640 by 480 at every size. `Load` of a session that starts in a match at another size makes the host's `screen` 640 by 480 (`TargetCreate` of `screen`, outside a frame; no call at 640 by 480) and keeps the module's own screen size at 640 by 480 (`fe_opt::load`; the match's size is `fe_opt::display_size`); frame 2's state takes the match's size without a host call (`screen::set_logical`); frame 3 (`light_bars`) makes the host's `screen` the match's size before its clear (`screen::set`); the clip of a screen item is the size the host's `screen` has been given (`screen::host_size`). Before, the match's size was the module's from `Load` on and the host was never told, so the first frames cleared a screen of the match's size, not 640 by 480 (the host's `screen` starts at the recording's size and `TargetCreate` only grows it, `docs/presentation-gate.md`, \"The names of surfaces\"; the call at `Load` is what made frame 1 equal: req2 and req3, with the call in frame 1 and a 640 clip, did not) | `lib.rs` `Load`, `fe_opt.rs` `load`, `fe.rs` `light_bars`, `screen.rs`, `gui.rs` `target_screen` | interface 4.11 \"The first frames\" |
+| The minimap's view rectangle uses `VW` and `VH` as they are (they were cut to whole cells; the same at the sizes of the recordings) | `radar.rs` `panel_items` | battle 4.E.13, 4.A.10 |
+| The positional sound's half view is `VW / 16 / 2 * 16` and `VH / 16 / 2 * 16` (it was the plain half; the camera keeps the plain half) | `lib.rs` `sound_at` | sound 4.5, battle 4.A.10 "The sounds" (Unrecorded: no stored sound is positional) |
+| The unit panel's target is the target of the first order, `ViewOrder.target` of the row at `firstOrder` (an id plus one), for every order kind, in the snapshot and in the panel item 6 (it was `ViewUnit.orderTarget`): the plant of `screen-hover-1600` frame 74 draws its builder's row | `panels.rs` `first_order_target` | interface 4.5, "The change test" and item 6 |
+| The swapped digits option: `+switchalt` in a chat line turns it on (it is off at `Load`; a second line leaves it on, it does not toggle); with it on a plain digit 1 to 9 recalls the group and Alt+digit does what the plain digit did (the build menu page, which needs a focus unit). Ctrl+digit and Shift+digit are not changed | `a.rs` `console_line`, `ui_keys.rs` `handle_code`, `lib.rs` `SWITCHALT` | interface 4.7 "The swapped digits option" |
+
+Rules that the module already followed and were checked against the amended text, unchanged: `HR = VH / 16 + 32` and `WS = VW / 16 + 12`
+(`a.rs` `unit_rows`, `row_slots`); the fog's `NX` and `NY` (`b.rs` `tiles_over`: `ceil(V / 32) + 2` is `V / 32 + 2` for a multiple of 32 and
+`V / 32 + 3` otherwise, the spec's rule for every size, so 800 by 600 gives 23 by 19); the pointer's bounds `W - 1` and `H - 33`; the unit list's
+limits; the start camera with the plain half view; the scroll limits `MapW - VW`; the top and bottom tiles to W; yOffset = H - baseheight;
+the unit information dialog centred with W and H; the pause picture at `((W + 128) / 2, H / 2)`.
+
+Unrecorded points where the module does what the spec says and nothing more (or has its own choice): the score panel's place and every dialog
+but the unit information one at another size (they use W and H as 4.3.3 centres them); the chat line and `TALK.GUI` (at `H - 33` by the 4.3.3 rule); `Weapon` at a nonzero yOffset (placed at the table's y plus yOffset, as the other texts); the overlay's bound (the screen's
+height); the lag hourglass (the 640 place); the keys and the camera at 800 by 600 and 1280 by 1024; the edges of the window's scroll.
+A view larger than the map: as in the section above.
+
+Local checks: `tools/run_scenario.sh` with the fake game directory (`SW` and `SH` name the size for `cmplist.py`): the four scenarios give the
+items of the stored lists in frames 3 and 4 and the unit panel, but for what the fake files can't give (feature heights, texts' widths, the unit
+information dialog); `ui-groups-switchalt` and `ui-chat-right-click` agree in sound, UI and commands. The new module's outputs equal the old
+one's on 640 by 480 scenarios (`tools/oldnew.sh`). The harness and the fake panels' widths (513, as the spec's second tile at 642) were
+changed to follow the screen's size.
+
+### Verdicts of this change, in order (all `all` requests)
+
+1. **req1** (the unmodified `main`, to see what differs): differs. Goal scenarios: `screen-hover-1600`, `screen-options-1024`, `screen-panels-1024` differ in display and frontend at frame 1 (`digest line 3`, `ordered`), `screen-hover-1600` in interface at frame 74 (count), `screen-options-1024` in interface at frame 12 (ordered); `screen-options-1600` could not run (`the game exited with code 3`); `ui-groups-switchalt` differs in battle, interface, sound and display at frame 74 (tick 71). `ui-chat-right-click` was equal. Other scenarios that differ on `main`, not in the goal and not touched: `mission-cc-skeeters` (battle, interface, display, frontend, sound: frame 4 / frame 2 / tick 70), `mission-core-tanks` (frame 4 / frame 2 / tick 95), `ui-exit-to-menu` (frame 38, tick 11: battle, interface, sound, display), `ui-unit-info-picture` (frame 54, tick 51: battle `set`, interface, display) and `frontend-cc-mission` (frame 96: display, frontend).
+2. **req2** (the first set of changes above, with a `TargetCreate` of `screen` at 640 by 480 in frame 1): the four size scenarios are equal in battle, interface and sound, `screen-options-1600` runs; display and frontend still differ at frame 1; `ui-groups-switchalt` and `ui-chat-right-click` equal; the other differences are those of req1.
+3. **req3** (no call in frame 1, the clip of the loading frames 640 by 480): the same as req2.
+4. **req4** (the call at `Load`, the module of the last commit): `equal` in every scope for the four size scenarios, `ui-groups-switchalt` and `ui-chat-right-click`, and for every scenario that was equal; the remaining differences are the five scenarios named in req1 (unchanged: first frame, tick and item as in req1).
+
+Left out of the goal, not mine: `mission-cc-skeeters`, `mission-core-tanks`, `ui-exit-to-menu`, `ui-unit-info-picture`, `frontend-cc-mission`, with the first difference as in req1 (scope, frame, tick, item): they differ on the published `main` and are not among the scenarios of this change; the reasons were not looked into (the leave and the missions' loading are other parts' work).
+
+`build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717728), `wasm-tools validate` passes; `git merge-base --is-ancestor 23fa657 impl/presentation-screen` succeeds.
+
+### Where the spec or the kit was unclear (this change)
+
+See `SPEC-QUESTIONS.md`, "Screen sizes and swapped digits": S-Q1 (the host's `screen` before the module asks: answered by req4: the module has to make it 640 by 480 at `Load`), S-Q2 (which button the page switch releases), S-Q3 (the side panel's `ypos`). Also: a second `+switchalt` (the module turns the option on and leaves it on), Alt+digit with the option on (the build menu page, as the plain digit did; it needs a focus unit), whether the option outlives the match (the module resets it at `Load` only), (the chat line's place at another size is now stated by 4.3.3 and followed).
+
+## Second session (specs of `main` b90d583)
+
+Merged `main` (`git merge main`, the specs of main kept). Spec diff read (`git diff 23fa657 main -- specs/`): the pathfinding `Seen` text (not this module), 4.3.3's negative `ypos` rule and the page's top (126), 4.11's "The screen of a module at another size" (`TargetCreate` of `screen` in `Load`, only grows), the first frames' cursor lines and the page-switch release (frame 19 closes `SOUND`, frame 23 `MUSIC`, not `PREV`; `VISUALS`, `SPEEDS`, `CANCEL` Unrecorded). S-Q1 to S-Q3 are marked answered in SPEC-QUESTIONS.md.
+
+Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
+1. risk, negative `ypos`: fixed. `place_panel` adds `screen::h()` (the match's height, the real height of the screen when the layer opens). 640 by 480 is unchanged (447, 51).
+2. risk, `Load` and the host's size: answered by 4.11 (no `screen` exists at `Load`; a `TargetCreate` there gives it that size; it only grows). The code says so at `screen::loading_size`. `screen::apply` now follows the "only grows" rule (calls the host only when a request is bigger on an axis, and `scr_w`, `scr_h` take the larger of each axis), so they agree with the host's `screen`; before, `state5` reset them to 640 by 480 though the host's surface stayed grown.
+3. nit: `dlg.rs` 480 and 479 use `screen::MENU_H`. Fixed.
+4. nit: `first_order_target` bounds `firstOrder` against `V_ORDER_COUNT`; `U_ORDER_TARGET` removed. Fixed.
+5. nit: the `TRACECALLS` hook is removed from `tools/harness2.js`; `tools/cmplist.py` needs `SW` and `SH` (no default). Fixed.
+
+### `/code-review high` of this session's changes (10 findings, none changed; the module is the one of the verdict)
+
+- `light_bars` is the only place that grows the host's `screen` (fe.rs; `set_logical`/`fe_opt::load`; `scr_w`/`scr_h` initial values): this is the order 4.11 records (640 by 480 in `Load`, the match's size before frame 3's `clear`); a view before frame 3 does not occur in the stored sessions. Kept.
+- `set_logical` has no equality guard: the cursor clamp is idempotent for a cursor inside the screen, and the recorded scenarios (cursor at (320, 240)) are unaffected. Kept.
+- `target_screen` clips to the host's size and some menu clips use the logical size: after a match the menus are drawn 640 by 480 on a grown surface, and the spec says `clear` takes the surface's real size and the clip is not the surface's. Not recorded at a size other than 640 by 480 (Unrecorded); kept.
+- The page-switch release for `VISUALS` and `SPEEDS` and the one-way `+switchalt`: Unrecorded choices, listed in NONCONFORMANT.md.
+- The `cmplist.py` KeyError is intended (no silent default, review nit 5); the `harness2.js` `TargetCreate` null check and the minimap rectangle at sizes that are not a multiple of 16 (battle 4.E.13 gives `VW` and `VH` as they are) concern tools and an Unrecorded size.
+
+### Verdicts of the second session (all `all` requests)
+
+1. **req1** (the module of the code commit aa7248b, source unchanged since): `differs` only in the five scenarios that differ on `main` and are not the goal (`mission-cc-skeeters`, `mission-core-tanks`, `frontend-cc-mission`, `ui-exit-to-menu`, `ui-unit-info-picture`; first frames, ticks and items as in the first session's req1). Every goal scenario (`screen-hover-1600`, `screen-options-1024`, `screen-options-1600`, `screen-panels-1024`, `screen-chat-1024`, `ui-groups-switchalt`, `ui-chat-right-click`, and all those equal on `main`) is `equal` in every scope.
+
+`build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717760); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-screen` succeeds. No scenario is newly left out of the goal.

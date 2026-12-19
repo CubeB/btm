@@ -559,8 +559,8 @@ pub unsafe fn panel_items() {
     let (mw, mh) = crate::e::map_size();
     let r0 = s.rw * crate::e::scroll_x() / mw + s.pos_x;
     let r1 = s.rh * crate::e::scroll_y() / mh + s.pos_y;
-    let r2 = s.rw * (crate::screen::vw() / 16 * 16).min(mw) / mw + r0 - 1;
-    let r3 = s.rh * (crate::screen::vh() / 16 * 16).min(mh) / mh + r1 - 1;
+    let r2 = s.rw * crate::screen::vw().min(mw) / mw + r0 - 1;
+    let r3 = s.rh * crate::screen::vh().min(mh) / mh + r1 - 1;
     display::Outline(r0, r1, r2, r3, UI[14] as i32);
 }
 
