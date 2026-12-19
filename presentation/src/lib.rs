@@ -1500,7 +1500,7 @@ unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
     let (w, h) = fe_opt::display_size();
-    screen::set(w, h);
+    screen::set_logical(w, h);
     gg.tables = 0;
     gg.in_match = 0;
     mem::perm_reset(mem::R_ARENA);
@@ -1625,6 +1625,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
+    if frame == 1 && !AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H) {
+        screen::loading_size();
+    }
 
     if match_event == 1 && mem::g().tables != 0 {
         LOADED = false;

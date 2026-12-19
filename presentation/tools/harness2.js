@@ -113,7 +113,7 @@ function findTarget(raw, what) {
   for (let i = targets.length - 1; i >= 0; i--) if (targets[i].raw === raw) return targets[i];
   throw new Error(`${what}: no surface called "${raw}" (frame ${curFrame})`);
 }
-function resetTargets() { targets = []; cur = mkTarget('screen', DISPLAY_W, DISPLAY_H); }
+function resetTargets() { targets = []; cur = mkTarget('screen', 640, 480); } // the host's screen starts at 640 by 480 and only grows (presentation-gate.md, "The names of surfaces")
 resetTargets();
 
 function emitLine(s) { put(O.display, s); }
@@ -211,7 +211,7 @@ const display = {
   },
   FrameEnd: () => { needFrame('FrameEnd'); inFrame = false; sawEnd = true; },
   Palette: (p) => { lastPalette = Buffer.from(M8.subarray(p, p + 1024)); },
-  TargetCreate: (n, w, h) => { mkTarget(cstr(n), w, h); },
+  TargetCreate: (n, w, h) => { const nm = cstr(n); if (nm === 'screen') { const t = targets.find((x) => x.raw === 'screen'); t.w = Math.max(t.w, w); t.h = Math.max(t.h, h); return; } mkTarget(nm, w, h); },
   TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); if (t.used) freedNames.add(t.disp); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
   Target: (n) => { cur = findTarget(cstr(n), 'Target'); },
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },

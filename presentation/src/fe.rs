@@ -866,6 +866,9 @@ unsafe fn main_layer_pixels(l: &mut gui::Layer) {
 #[inline(never)]
 unsafe fn light_bars() {
     pics_free_all();
+    // the first frame that holds the size of the match (interface spec 4.11, "The first frames")
+    let (w, h) = crate::fe_opt::display_size();
+    crate::screen::set(w, h);
     blank();
     let m = tmp_mark();
     let side = g().side.max(0);

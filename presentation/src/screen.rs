@@ -37,16 +37,41 @@ pub fn limit(w: i32, h: i32) -> (i32, i32) {
     (w.max(MENU_W).min(MAX_W), h.max(MENU_H).min(MAX_H))
 }
 
-/// The screen takes this size. The host is told by a `TargetCreate` of `screen`, only when the size is another.
+/// The match's size is taken without a call to the host: the arrays and rules of the battle view use it from here on, while the
+/// host's `screen` is still the loading screens' (interface spec 4.11, "The first frames").
 #[inline(never)]
-pub unsafe fn set(w: i32, h: i32) {
+pub unsafe fn set_logical(w: i32, h: i32) {
     let gg = g();
-    if (gg.width, gg.height) == (w, h) {
-        return;
-    }
     gg.width = w;
     gg.height = h;
-    crate::display::TargetCreate(cs(b"screen"), w, h);
     let (x, y) = e::cursor_pos();
     e::put_cursor(x.min(w - 1), y.min(h - 1));
+}
+
+/// The host's `screen` takes the size of the match. The host is told by a `TargetCreate` of `screen`, only when it is another.
+#[inline(never)]
+pub unsafe fn apply() {
+    let gg = g();
+    let (w, h) = (gg.width, gg.height);
+    if (gg.scr_w, gg.scr_h) != (w, h) {
+        gg.scr_w = w;
+        gg.scr_h = h;
+        crate::display::TargetCreate(cs(b"screen"), w, h);
+    }
+}
+
+/// The screen takes this size, for the host too.
+pub unsafe fn set(w: i32, h: i32) {
+    set_logical(w, h);
+    apply();
+}
+
+/// Frame 1 of a session that starts in a match: the loading screens are 640 by 480 at every size, so the host's `screen` is
+/// made that size when the match's is another (a call that changes nothing when the host starts there).
+#[inline(never)]
+pub unsafe fn loading_size() {
+    let gg = g();
+    gg.scr_w = MENU_W;
+    gg.scr_h = MENU_H;
+    crate::display::TargetCreate(cs(b"screen"), MENU_W, MENU_H);
 }
