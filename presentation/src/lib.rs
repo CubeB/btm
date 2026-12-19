@@ -1597,6 +1597,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     e::load();
     build_named();
     fe::load();
+    if !AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H) {
+        screen::loading_size();
+    }
     0
 }
 

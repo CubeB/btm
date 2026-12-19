@@ -553,7 +553,7 @@ Note (second stack session): the refusal is the unmodified module's and has its 
   frontend, `ordered`) while it never called `TargetCreate` of `screen` and drew the cursor at (320, 240) as the stored list has it. So the
   `clear` of frame 1 was not 640 by 480 in the host. The module now calls `TargetCreate` of `screen` at 640 by 480 in frame 1 when the match's
   size is another (a no-op if the host starts there), and at the match's size in frame 3. If the host starts at the recording's size and cannot
-  shrink, no module could draw frame 1 as the stored list holds it; the spec should say which size the host starts at. Answered by the verdict of req2 (see the notes).
+  shrink, no module could draw frame 1 as the stored list holds it; the spec should say which size the host starts at. Answered by req4: the host's `screen` is the recording's size at `Load` and `TargetCreate` in a frame did not make frame 1 equal (req2, req3); a `TargetCreate` of `screen` at 640 by 480 made by `Load` did. The gate's document and the interface spec should say that the host's `screen` starts at the display size of the recording and that a module makes it 640 by 480 in `Load`.
 - **S-Q2. Which radio button does a page's switch release in the menu?** 4.11 says frame 19 (the press on `MUSIC` on the sound page) "draws the
   menu's items" between the page's items and the new menu's blits, and the stored list has one: the menu's `SOUND` button drawn released
   (`BUTTONS0:24` at 13 24 and its underline). The spec does not say why. The module sets the menu's pressed button of the new page, which

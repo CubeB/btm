@@ -73,3 +73,12 @@ pub unsafe fn host_size() -> (i32, i32) {
     let gg = g();
     (gg.scr_w, gg.scr_h)
 }
+
+/// `Load` of a session that starts in a match at another size: the host's `screen` is made 640 by 480, the loading screens' size.
+#[inline(never)]
+pub unsafe fn loading_size() {
+    let gg = g();
+    gg.scr_w = MENU_W;
+    gg.scr_h = MENU_H;
+    crate::display::TargetCreate(cs(b"screen"), MENU_W, MENU_H);
+}
