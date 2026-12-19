@@ -452,3 +452,10 @@ scope (core, build scripts and what they need), so it is left for whoever owns t
 before the scan so that `compile` comes first; the modules are embedded and the cost is one parse each; kept. 6: fixed, `make_contiguous` only
 when an operation of the list is met. 7 (one helper for the 16 scripts): not done, the task asks each build.sh to carry the steps (the scripts
 already differ). 8: the second check on the presentation file is the one the task asks for (the manifest is embedded after build.sh's own).
+
+**The merge broke play (req1 of this session).** req1 of the first submission: every group but `play` and the three failed ones was equal (`loader` 164, `fuel` 12, ...);
+`play` was `not_judged` ("the core wrote no trace.txt or events.txt"): `main`'s presentation module imports `interface.LeaveMatch` and
+`interface.GraphicsRuntimeTooOld`, which the core did not provide (`presentation: nothing provides interface.GraphicsRuntimeTooOld`). Fixed in the core: both
+signatures are in `manifest.json` (combined into `src/play/manifest.json` with `tools/manifest.py combine`), `GraphicsRuntimeTooOld` answers 1 and `LeaveMatch` is a
+no-op (the gate's host does not end the match, engine-play.md 4.9). `tools/manifest.py compare /data/wasm/modules.json` still reports one difference, the kit's
+`nan` entry, which the core ignores. No game directory is in this machine, so play itself could not be run locally past the link.
