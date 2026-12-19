@@ -1,39 +1,49 @@
-"""Citations in specs/ that leave the folder: all of btm must be buildable from specs/ alone.
+"""Citations in specs/ that leave the folder: btm is built from specs/ and the oracle kit each spec pins.
 
-usage: spec_citations.py            fails on a citation that is not in the baseline, and on a baseline entry that is gone
-       spec_citations.py --update   rewrites the baseline from the specs as they are
+usage: spec_citations.py            fails on a citation that is not in the baseline, on a baseline entry that is gone, and
+                                    on a kit citation that its spec's kit doesn't have
+       spec_citations.py --update   drops the baseline entries that are gone
        spec_citations.py --report   counts the citations by target and by spec, pins and issues included
 
-A citation is a path under one of ROOTS, a .md file that is not in specs/, a .h or .json file, or a URL. A URL that
-matches a pattern of the allow-list (a well-established standard) passes. The baseline holds the citations that were
-there when the check started, as gaps to close: --update only drops the ones that are gone, so a new gap gets in only by
-an edit of the baseline a reviewer sees.
+An implementer builds from a spec and the kit (mounted read-only at /data), so a spec cites the kit rather than copying it,
+in one form: kit:<path> in backticks. The kit isn't in btm, but each kit's MANIFEST.json is, unchanged, as
+kit/manifests/<interfaces-vNN>.json. A kit citation passes when its path is in the manifest of the spec's own pin, the
+"Kit `interfaces-vNN`" line that opens section 8; a spec with no such line checks against the newest manifest. A
+path ending in / names a directory of the kit, and <...> or * in a path stands for one path component. A pin with no
+manifest fails.
 
-Three kinds are reported and never fail, because they say how a result is checked or where a spec came from, not what to
-build: test material (recordings, vectors and frames under TEST_ROOTS, but not a .md file there, which states rules),
-version pins (interfaces-v64) and issue references (ozgb/btm#25).
+Any other citation is a path under one of ROOTS, a .md file that is not in specs/, a .h or .json file, or a URL. A URL that
+matches a pattern of the allow-list (a well-established standard) passes. The rest are gaps: either a kit file missing its
+prefix or something outside both inputs. The baseline holds the gaps that were there when the check started; --update only
+drops the ones that are gone, so a new gap gets in only by an edit of the baseline a reviewer sees.
+
+Version pins (interfaces-v64) and issue references (ozgb/btm#25) are reported and never fail.
 """
 import collections
+import json
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPECS = os.path.join(ROOT, "specs")
+MANIFESTS = os.path.join(ROOT, "kit", "manifests")
 BASELINE = os.path.join(ROOT, "tools", "spec_citations_baseline.txt")
 ALLOW = os.path.join(ROOT, "tools", "spec_citations_allow.txt")
 
 ROOTS = ("docs", "interfaces", "data", "wasm", "runtime", "reference", "tests", "tools", "scenarios")
 # gamedata/units.fbi and the like are files of the game, not documents: the lookbehind keeps a root from matching
-# inside a longer word
-PATH = re.compile(r"(?<![\w/.\\-])/?(?:%s)/[^\s`)\]'\",;]*" % "|".join(ROOTS))
+# inside a longer word, and the colon keeps kit:docs/x.md from also reading as a bare path
+PATH = re.compile(r"(?<![\w/.\\:-])/?(?:%s)/[^\s`)\]'\",;]*" % "|".join(ROOTS))
 TICKED = re.compile(r"`([^`\s]+)`")
+KIT = "kit:"
 URL = re.compile(r"https?://[^\s)`>\]]+")
 PIN = re.compile(r"\b(?:interfaces|reference-traces)-v\d+\b")
+OWN_PIN = re.compile(r"^Kit `(interfaces-v\d+)`", re.M)
+SECTION_8 = re.compile(r"^## 8\.[^\n]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 ISSUE = re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b")
-TEST_ROOTS = ("reference/", "tests/", "runtime/vectors/")
 FAILING = ("path", "doc", "url")
-REPORTED = ("test", "pin", "issue")
+REPORTED = ("kit", "pin", "issue")
 
 
 def clean(target):
@@ -41,7 +51,8 @@ def clean(target):
 
 
 def citations(text, own_specs):
-    """(line, kind, target) of every citation in a spec's text; own_specs is the set of .md names in specs/."""
+    """(line, kind, target) of every citation in a spec's text; own_specs is the set of .md names in specs/. A kit
+    citation's target is its path, without the prefix."""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         seen = set()
@@ -56,11 +67,12 @@ def citations(text, own_specs):
             add("url", m.group(0))
         bare = URL.sub(" ", line)
         for m in PATH.finditer(bare):
-            t = clean(m.group(0)).lstrip("/")
-            test = t.startswith(TEST_ROOTS) and not t.endswith(".md")
-            add("test" if test else "path", m.group(0))
+            add("path", m.group(0))
         for m in TICKED.finditer(bare):
             t = clean(m.group(1))
+            if t.startswith(KIT):
+                add("kit", t[len(KIT):])
+                continue
             if PATH.fullmatch(t) or "://" in t:
                 continue
             name = t[len("specs/"):] if t.startswith("specs/") else t
@@ -75,6 +87,61 @@ def citations(text, own_specs):
     return out
 
 
+def own_pin(text):
+    """The interfaces pin a spec is judged at, from the Kit line that opens its section 8, or None."""
+    s = SECTION_8.search(text)
+    m = s and OWN_PIN.search(s.group(1))
+    return m.group(1) if m else None
+
+
+def manifest_paths(manifest):
+    """The file paths a kit's MANIFEST.json lists."""
+    files = manifest.get("files", manifest) if isinstance(manifest, dict) else manifest
+    if isinstance(files, dict):
+        return set(files)
+    return {f["path"] if isinstance(f, dict) else f for f in files}
+
+
+def manifests(where=None):
+    """{pin: set of paths} of every manifest in kit/manifests/."""
+    where = where or MANIFESTS
+    out = {}
+    if os.path.isdir(where):
+        for f in os.listdir(where):
+            if re.fullmatch(r"interfaces-v\d+\.json", f):
+                with open(os.path.join(where, f), encoding="utf-8") as h:
+                    out[f[:-len(".json")]] = manifest_paths(json.load(h))
+    return out
+
+
+def newest(kits):
+    return max(kits, key=lambda p: int(p.rsplit("v", 1)[1])) if kits else None
+
+
+def in_kit(target, paths):
+    """Whether the kit has the file, or the directory, a kit citation names."""
+    parts = re.split(r"(<[^>]*>|\*)", target.rstrip("/"))
+    pattern = re.compile("".join("[^/]+" if p.startswith(("<", "*")) else re.escape(p) for p in parts) + "(/.*)?")
+    return any(pattern.fullmatch(p) for p in paths)
+
+
+def scan(specs=None, allow=None):
+    """Every citation of specs/: a list of (spec, line, kind, target), allowed URLs left out, and {spec: own pin}."""
+    specs = specs or SPECS
+    allow = [re.compile(p) for p in (read_lines(ALLOW) if allow is None else allow)]
+    names = sorted(f for f in os.listdir(specs) if f.endswith(".md"))
+    out, pins = [], {}
+    for name in names:
+        with open(os.path.join(specs, name), encoding="utf-8") as f:
+            text = f.read()
+        pins["specs/" + name] = own_pin(text)
+        for line, kind, target in citations(text, set(names)):
+            if kind == "url" and any(p.match(target) for p in allow):
+                continue
+            out.append(("specs/" + name, line, kind, target))
+    return out, pins
+
+
 def read_lines(path):
     if not os.path.exists(path):
         return []
@@ -82,33 +149,27 @@ def read_lines(path):
         return [l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")]
 
 
-def scan(specs=None, allow=None):
-    """Every citation of specs/: a list of (spec, line, kind, target), allowed URLs left out."""
-    specs = specs or SPECS
-    allow = [re.compile(p) for p in (read_lines(ALLOW) if allow is None else allow)]
-    names = sorted(f for f in os.listdir(specs) if f.endswith(".md"))
-    out = []
-    for name in names:
-        with open(os.path.join(specs, name), encoding="utf-8") as f:
-            text = f.read()
-        for line, kind, target in citations(text, set(names)):
-            if kind == "url" and any(p.match(target) for p in allow):
-                continue
-            out.append(("specs/" + name, line, kind, target))
-    return out
-
-
 def pairs(found):
     return sorted({f"{spec}\t{target}" for spec, _, kind, target in found if kind in FAILING})
 
 
-def check(found, baseline):
+def check(found, pins, baseline, kits):
     """The messages of a failed check, or none."""
     have, known = set(pairs(found)), set(baseline)
+    where = os.path.relpath(MANIFESTS, ROOT)
     msgs = []
+    for spec, pin in sorted(pins.items()):
+        if pin and pin not in kits:
+            msgs.append(f"{spec}: its kit {pin} has no manifest: add that kit's MANIFEST.json as {where}/{pin}.json")
     for spec, line, kind, target in found:
-        if kind in FAILING and f"{spec}\t{target}" not in known:
-            msgs.append(f"{spec}:{line}: {target} is outside specs/: state what it says in specs/, or allow a well-established standard in {os.path.relpath(ALLOW, ROOT)}")
+        if kind == "kit":
+            pin = pins.get(spec) or newest(kits)
+            if pin is None:
+                msgs.append(f"{spec}:{line}: kit:{target} has no kit to check against: {where}/ holds no manifest")
+            elif pin in kits and not in_kit(target, kits[pin]):
+                msgs.append(f"{spec}:{line}: kit:{target} is not in the kit {pin} ({where}/{pin}.json)")
+        elif kind in FAILING and f"{spec}\t{target}" not in known:
+            msgs.append(f"{spec}:{line}: {target} is outside specs/: cite a kit file as kit:<path>, state what it says in specs/, or allow a well-established standard in {os.path.relpath(ALLOW, ROOT)}")
     for gone in sorted(known - have):
         spec, target = gone.split("\t")
         msgs.append(f"{spec}: no longer cites {target}: run tools/spec_citations.py --update to shrink the baseline")
@@ -118,7 +179,7 @@ def check(found, baseline):
 def report(found):
     by_target = collections.Counter((kind, target) for _, _, kind, target in found)
     by_spec = collections.Counter(spec for spec, _, kind, _ in found if kind in FAILING)
-    lines = [f"{len(pairs(found))} (spec, target) pairs that leave specs/, {len({t for k, t in by_target if k in FAILING})} distinct targets"]
+    lines = [f"{len(pairs(found))} (spec, target) pairs that leave specs/ and the kit, {len({t for k, t in by_target if k in FAILING})} distinct targets"]
     for kind in FAILING + REPORTED:
         rows = sorted(((n, t) for (k, t), n in by_target.items() if k == kind), reverse=True)
         lines.append(f"\n{kind}: {len(rows)} distinct")
@@ -129,13 +190,13 @@ def report(found):
 
 
 def main(argv):
-    found = scan()
+    found, pins = scan()
     if argv == ["--update"]:
         have = pairs(found)
         old = read_lines(BASELINE)
         new = sorted(set(old) & set(have)) if os.path.exists(BASELINE) else have
         with open(BASELINE, "w", encoding="utf-8") as f:
-            f.write("# Citations in specs/ that leave the folder, as (spec, target): gaps to close. Written by tools/spec_citations.py --update.\n")
+            f.write("# Citations in specs/ that leave the folder and the kit, as (spec, target): gaps to close. Written by tools/spec_citations.py --update.\n")
             f.writelines(p + "\n" for p in new)
         added = len(set(have) - set(new))
         print(f"baseline: {len(old)} -> {len(new)} pairs" + (f"; {added} new citations left out, see the check" if added else ""))
@@ -146,11 +207,12 @@ def main(argv):
     if argv:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    msgs = check(found, read_lines(BASELINE))
+    msgs = check(found, pins, read_lines(BASELINE), manifests())
     for m in msgs:
         print(m)
     if not msgs:
-        print(f"spec citations: no new citation outside specs/ ({len(read_lines(BASELINE))} known gaps)")
+        kits = sum(kind == "kit" for _, _, kind, _ in found)
+        print(f"spec citations: no new citation outside specs/ and the kit ({kits} kit citations checked, {len(read_lines(BASELINE))} known gaps)")
     return 1 if msgs else 0
 
 
