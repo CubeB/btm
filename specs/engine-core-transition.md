@@ -175,7 +175,7 @@ lines (`kit:docs/core-gate.md`, "host").
 
 - **The module** is the `replay` call's second argument, a path like every file a call names: `module.wasm`, the
   core's wind_meteors module, for the recordings of `kit:tests/replay/wind_meteors/`, and a fixture module beside the
-  recording, `kit:reference/core/host/wind_meteors_<vector>.wasm`, for each refusal vector (`kit:docs/core-gate.md`, "The refusal
+  recording, `host/wind_meteors_<vector>.wasm` (`kit:reference/core/host/wind_meteors_<vector>.wasm`), for each refusal vector (`kit:docs/core-gate.md`, "The refusal
   vectors"). A fixture is loaded as the wind_meteors module of the game manifest, the kit's `kit:wasm/modules.json`
   (its entry gives the data and table bases, `publishes`, the majors and the fuel budget). No call names that
   manifest, so the core carries it in itself. One instance of the module serves every `call` of a recording, so a static

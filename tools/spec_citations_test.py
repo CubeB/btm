@@ -44,14 +44,28 @@ class Citations(unittest.TestCase):
         self.assertEqual(self.kinds("see ./docs/a.md and ../docs/b.md"), [("path", "./docs/a.md"), ("path", "../docs/b.md")])
 
     def test_kit_outside_backticks(self):
-        self.assertEqual(self.kinds("see kit:docs/a.md, not `kit:docs/b.md`"), [("unticked", "kit:docs/a.md"), ("kit", "docs/b.md")])
+        self.assertEqual(self.kinds("see kit:docs/a.md, not `kit:docs/b.md`"), [("kit", "docs/b.md"), ("unticked", "kit:docs/a.md")])
+
+    def test_kit_in_any_code(self):
+        self.assertEqual(self.kinds("a `see kit:docs/a.md here` b"), [("kit", "docs/a.md")])
+        self.assertEqual(self.kinds("```\nkit:docs/a.md\n```\nkit:docs/b.md"), [("kit", "docs/a.md"), ("unticked", "kit:docs/b.md")])
+
+    def test_a_code_span_across_lines(self):
+        self.assertEqual(self.kinds("a `x\ny` (`kit:docs/a.md`, 3.3"), [("kit", "docs/a.md")])
+
+    def test_a_quote_mark_in_code_opens_no_quotation(self):
+        self.assertEqual(self.kinds('a "x" b `"` c docs/y.md "d" e'), [("path", "docs/y.md")])
+
+    def test_the_mount_point_in_a_quotation(self):
+        self.assertEqual(self.kinds('"see /data/docs/a.md"'), [("kit", "docs/a.md")])
 
     def test_a_path_in_a_quotation_is_the_kits(self):
         self.assertEqual(self.kinds('the reason ("load: no step\nof docs/schedule.md is its own") and docs/x.md'),
                          [("kit", "docs/schedule.md"), ("path", "docs/x.md")])
 
     def test_ticked_names_with_a_folder(self):
-        self.assertEqual(self.kinds("`fuel/metered.wat` and `sounds/`"), [("name", "fuel/metered.wat")])
+        self.assertEqual(self.kinds("`fuel/metered.wat` and `sounds/` and `./a/b.txt` and `<a>/<b>.txt`"),
+                         [("name", "fuel/metered.wat"), ("name", "a/b.txt")])
 
     def test_one_citation_a_line(self):
         self.assertEqual(self.kinds("`docs/view.md` then docs/view.md"), [("path", "docs/view.md")])
@@ -141,6 +155,16 @@ class Check(unittest.TestCase):
         self.spec("a.md", "`fuel/metered.wat` `units/` `gamedata/x.tdf`\n\n## 8. Kit version\n\nKit `interfaces-v2`.\n")
         self.assertEqual(self.check(), ["specs/a.md:1: fuel/metered.wat names a file of the kit interfaces-v2 without its folder: "
                                         "cite it as kit:reference/core/fuel/metered.wat"])
+
+    def test_a_name_beside_its_kit_citation_passes(self):
+        self.kit("interfaces-v2", ["reference/core/fuel/metered.wat"])
+        self.spec("a.md", "`fuel/metered.wat` (`kit:reference/core/fuel/metered.wat`)\n\n## 8. Kit version\n\nKit `interfaces-v2`.\n")
+        self.assertEqual(self.check(), [])
+
+    def test_a_name_in_a_spec_without_a_pin_checks_against_the_newest_kit(self):
+        self.kit("interfaces-v2", ["reference/core/fuel/metered.wat"])
+        self.spec("a.md", "`fuel/metered.wat`\n")
+        self.assertEqual(len(self.check()), 1)
 
     def test_a_pin_with_no_manifest_fails(self):
         self.spec("a.md", "## 8. Kit version\n\nKit `interfaces-v3` and `reference-traces-v1`.\n")

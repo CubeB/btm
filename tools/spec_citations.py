@@ -12,7 +12,8 @@ kit/manifests/<interfaces-vNN>.json. A kit citation passes when its path is in t
 TEMPLATE.md, which checks against the newest manifest. A path names a file of the kit or a directory with files below it
 (with or without a trailing /), and <...> or * stands for a run of characters within one path component, as in
 <name>.txt. A pin with no manifest fails. Two slips fail too: kit:<path> outside backticks, and a ticked path that is
-the tail of a kit file (fuel/metered.wat for reference/core/fuel/metered.wat), which names the file without its folder.
+the tail of a kit file (fuel/metered.wat for reference/core/fuel/metered.wat), which names the file without its folder,
+unless the same line cites the file with its folder.
 A path inside a quotation ("...") is the kit's own words, quoted exactly, so it is checked as a kit citation.
 
 Any other citation is a path under one of ROOTS, a .md file that is not in specs/, a .h or .json file, or a URL. A URL that
@@ -22,6 +23,7 @@ drops the ones that are gone, so a new gap gets in only by an edit of the baseli
 
 Version pins (interfaces-v64) and issue references (ozgb/btm#25) are reported and never fail.
 """
+import bisect
 import collections
 import json
 import os
@@ -41,7 +43,12 @@ PATH = re.compile(r"(?<![\w/.\\:-])(?:\.{1,2}/)*/?(?:%s)/[^\s`)\]'\",;]*" % "|".
 TICKED = re.compile(r"`([^`\s]+)`")
 KIT = "kit:"
 UNTICKED = re.compile(r"(?<![\w`])kit:[^\s`)\]'\",;]+")
-# a quotation stops at a blank line, so one stray quote mark can't reach past its paragraph
+KIT_IN = re.compile(r"(?<!\w)kit:([^\s`)\]'\",;]+)")
+# a code span may break across lines, but not across a blank line
+CODE = re.compile(r"`(?:[^`\n]|\n(?![ \t]*\n))+`")
+FENCE = re.compile(r"^\s*(```|~~~)")
+MOUNT = "/data/"
+# a quotation stops at a blank line, so a stray quote mark can't reach past its paragraph
 QUOTE = re.compile(r'"(?:[^"\n]|\n(?![ \t]*\n))*"')
 TEMPLATE = "specs/TEMPLATE.md"
 URL = re.compile(r"https?://[^\s)`>\]]+")
@@ -58,15 +65,47 @@ def clean(target):
     return target.rstrip(".,:;")
 
 
+def kit_path(path):
+    """A path quoted from the kit, as the kit names it: /data is where the kit is mounted."""
+    path = re.sub(r"^(\.{1,2}/)+", "", path)
+    return path[len(MOUNT):] if path.startswith(MOUNT) else path.lstrip("/")
+
+
+def spans(text):
+    """Where the text has code (spans, which may break across lines, and fenced blocks) and where it has quotations."""
+    blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    text = URL.sub(blank, text)
+    fences, start, opened = [], 0, None
+    for line in text.split("\n"):
+        if FENCE.match(line):
+            if opened is None:
+                opened = start
+            else:
+                fences.append((opened, start + len(line)))
+                opened = None
+        start += len(line) + 1
+    for a, b in fences:
+        text = text[:a] + re.sub(r"[^\n]", " ", text[a:b]) + text[b:]
+    code = fences + [m.span() for m in CODE.finditer(text)]
+    prose = CODE.sub(blank, text)
+    return code, [m.span() for m in QUOTE.finditer(prose)], prose
+
+
 def citations(text, own_specs):
     """(line, kind, target) of every citation in a spec's text; own_specs is the set of .md names in specs/. A kit
     citation's target is its path, without the prefix."""
+    starts = [0] + [m.end() for m in re.finditer("\n", text)]
+    line_of = lambda at: bisect.bisect_right(starts, at)
+    code, quoted, prose = spans(text)
+    early = collections.defaultdict(list)
+    for a, b in code:
+        for m in KIT_IN.finditer(text, a, b):
+            early[line_of(m.start())].append(("kit", m.group(1)))
+    for m in UNTICKED.finditer(prose):
+        early[line_of(m.start())].append(("unticked", m.group(0)))
     out = []
-    quoted = [m.span() for m in QUOTE.finditer(text)]
-    start = 0
     for n, line in enumerate(text.split("\n"), 1):
         seen = set()
-        at, start = start, start + len(line) + 1
 
         def add(kind, target):
             target = clean(target)
@@ -78,16 +117,13 @@ def citations(text, own_specs):
             add("url", m.group(0))
         bare = URL.sub(lambda m: " " * len(m.group(0)), line)
         for m in PATH.finditer(bare):
-            inside = any(a <= at + m.start() < b for a, b in quoted)
-            add("kit", re.sub(r"^(\.{1,2}/)*/?", "", m.group(0))) if inside else add("path", m.group(0))
-        for m in UNTICKED.finditer(TICKED.sub(lambda m: " " * len(m.group(0)), bare)):
-            add("unticked", m.group(0))
+            inside = any(a <= starts[n - 1] + m.start() < b for a, b in quoted)
+            add("kit", kit_path(m.group(0))) if inside else add("path", m.group(0))
+        for kind, target in early[n]:
+            add(kind, target)
         for m in TICKED.finditer(bare):
             t = clean(m.group(1))
-            if t.startswith(KIT):
-                add("kit", t[len(KIT):])
-                continue
-            if PATH.fullmatch(t) or "://" in t:
+            if t.startswith(KIT) or PATH.fullmatch(t) or "://" in t:
                 continue
             name = t[len("specs/"):] if t.startswith("specs/") else t
             if t.endswith(".md"):
@@ -95,8 +131,10 @@ def citations(text, own_specs):
                     add("doc", t)
             elif t.endswith((".h", ".json")):
                 add("doc", t)
-            elif "/" in t.strip("/") and not t.endswith("/"):
-                add(NAME, t)
+            else:
+                t = re.sub(r"^(\.{1,2}/)+", "", t)
+                if "/" in t.strip("/") and not t.endswith("/") and not t.startswith(("<", "*")):
+                    add(NAME, t)
         for m in PIN.finditer(bare):
             add("pin", m.group(0))
         for m in ISSUE.finditer(bare):
@@ -190,13 +228,15 @@ def check(found, pins, baseline, kits):
             msgs.append(f"{spec}: its kit {pin} has no manifest: add that kit's MANIFEST.json as {where}/{pin}.json")
     for spec in sorted({spec for spec, _, kind, _ in found if kind == "kit" and not pins.get(spec) and spec != TEMPLATE}):
         msgs.append(f"{spec}: cites the kit but no Kit line opens its section 8: add \"Kit `interfaces-vNN`\" there")
+    cited = {(spec, line, target) for spec, line, kind, target in found if kind == "kit"}
     for spec, line, kind, target in found:
         pin = pins.get(spec) or (newest(kits) if spec == TEMPLATE else None)
         if kind == "unticked":
             msgs.append(f"{spec}:{line}: {target} is outside backticks: write it as `{target}`")
         elif kind == NAME:
+            pin = pin or newest(kits)
             folder = pin in kits and not in_kit(target, kits[pin]) and kit_folder(target, kits[pin])
-            if folder:
+            if folder and (spec, line, folder + target) not in cited:
                 msgs.append(f"{spec}:{line}: {target} names a file of the kit {pin} without its folder: cite it as kit:{folder}{target}")
         elif kind == "kit" and not pins.get(spec) and spec != TEMPLATE:
             continue
