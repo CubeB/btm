@@ -32,7 +32,9 @@ for crate; do
   case "$crate" in
     files) lint --target wasm32-unknown-unknown --no-default-features ;;
     presentation) lint $args --features mp ;;
-    core | playtest) lint $args --features jit ;;
+    # --target keeps core's static linking off the procedural macros, which cannot be built with it.
+    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
+    playtest) lint $args --features jit ;;
     host) lint $args --features testhooks ;;
   esac
 done
