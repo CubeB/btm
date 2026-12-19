@@ -67,8 +67,8 @@ either side and added units work.
   fewest of for its worth.
 - **Metal makers** go off when the energy store falls below a quarter and on above 70%. What they take is not counted
   as a need for more energy.
-- **The commander** builds, but looks for extractor sites near it only, and goes home when it is hurt (below 60% health)
-  or an enemy fighting unit is near it.
+- **The commander** builds, but looks for extractor sites near it only, and goes home when it is hurt (below 60% health),
+  an enemy fighting unit is near the base, or the enemy commander is near it.
 - **Army** (`src/army.rs`). Fighting units gather in front of the base, leave together as a wave of six (three after two
   minutes) for the nearest enemy building, and are followed by later units in batches of three. A unit is ordered to
   attack the target itself, which takes it there and ends when the target is dead; a unit that cannot attack it goes
@@ -111,6 +111,23 @@ What the arena decided (matches ended early out of 18, each change on top of the
 | a unit is given an order only when it has none, and is ordered to attack the target itself from any distance | 11 |
 | room between buildings, and open ground in front of a factory's yard | 14 |
 | a wave of eight, not twelve, goes for the enemy commander | 15 |
+
+On 36 matches (the three land maps, seeds 1 to 6, both seats), from 2026-12-19:
+
+| Build | Won early | Lost | Units lost: mod | Units lost: `ai` | Units left: `ai` |
+| --- | --- | --- | --- | --- | --- |
+| as it was | 27 | 1 | 362 | 980 | 277 |
+| no gun towers | 25 | 1 | 378 | 888 | 381 |
+| no metal makers | 24 | 2 | 427 | 1055 | 330 |
+| no strike on the enemy commander | 20 | 1 | 389 | 1087 | 226 |
+| the commander looks for extractor sites near the base only | 20 | 0 | 365 | 754 | 572 |
+| **the commander also goes home from the enemy commander (kept)** | **28** | **0** | **340** | **983** | **277** |
+
+The match lost was a draw counted as a loss (the arena counts a match that ends with no units on either side as lost):
+the commander, building one extractor after the next, walked into the enemy commander on Red Hot Lava and the two
+killed each other. Sending it home from the enemy commander fixes that and costs nothing. Keeping it near the base
+instead costs seven matches: its walk across the map is worth its extractors and the pressure it puts on the enemy.
+The towers, the metal makers and the strike each pay for themselves.
 
 The test for a unit with nothing to do was wrong until the eleventh row: it knew only an order to build, so every
 unit that was moving or attacking was ordered again each second. Put right alone, with the orders as they were, it won
