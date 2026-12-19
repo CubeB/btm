@@ -54,6 +54,23 @@ struct B {
     /// The viewer each watching point was made for, and the viewer of the last frame that drew the fog.
     watch_for: [u8; 20],
     prev_viewer: u32,
+    /// The largest footprint (x, z) of the table's definitions, not below 0, and the count of definitions it was found for
+    /// (`footprint_max`); the count is 0 before it is found.
+    fp_max: (i32, i32),
+    fp_count: u32,
+    /// What `rows_scan` found, and the frame, tick, view and row count it scanned (`rows_view` 0 before a scan): whether the rows
+    /// are in map order, and the count of rows with `model` and `drawn` 1 (`ROWS_MODEL`; above `ROWS_MODEL_CAP` when they did not fit).
+    rows_frame: i32,
+    rows_tick: i32,
+    rows_view: u32,
+    rows_n: u32,
+    rows_sorted: u32,
+    rows_models: u32,
+    /// The scanned rows are those kept by `rows_keep` (`rows_same`), and what was kept: the rows' count (their places are at
+    /// `R_ROWS`; `u32::MAX` for none) and the map's size given.
+    rows_same: u32,
+    kept_n: u32,
+    kept_map: (u32, u32),
 }
 
 #[inline(always)]
@@ -298,6 +315,7 @@ pub unsafe fn match_start() {
     // the options are the player's settings: a match start does not turn them back (4.B.4, 4.B.6)
     let (keep_dither, keep_shadows) = (s.dither, s.shadows_off);
     zero(R_B, core::mem::size_of::<B>());
+    zero(PREFIX, PREFIX_N * PREFIX_SIZE);
     s.dither = keep_dither;
     s.shadows_off = keep_shadows;
     s.table = alloc(CAP * core::mem::size_of::<Feat>()) as u32;
@@ -401,6 +419,22 @@ pub unsafe fn footprint(feature_index: u32) -> (i32, i32) {
     } else {
         (0, 0)
     }
+}
+
+/// The largest `footprint` of any feature index, in x and in z (0 at least, as `footprint` is outside the table).
+#[inline(never)]
+pub unsafe fn footprint_max() -> (i32, i32) {
+    let s = st();
+    if s.fp_count != s.count || s.count == 0 {
+        let mut m = (0, 0);
+        for i in 0..s.count as usize {
+            let f = feat(i);
+            m = (m.0.max(f.fx as i32), m.1.max(f.fz as i32));
+        }
+        s.fp_max = m;
+        s.fp_count = s.count;
+    }
+    s.fp_max
 }
 
 /// An integer key of the feature definition `i` (0 when absent or the definition has no record).
@@ -552,16 +586,47 @@ unsafe fn resolve(f: &mut Feat) {
     }
 }
 
+/// The names' starts `anims/<file>.gaf:<entry>:` that `draw_pic` has made, by entry record: a direct-mapped cache of `PREFIX_N`
+/// entries in the chapter's region, each the record, the file name's address and length (the key; a record 0 is an empty entry),
+/// the start's length (with `PREFIX_PLAIN` when no byte of it needs spelling) and its bytes. A match's start empties it
+/// (`match_start`): records and names live in the arena.
+const PREFIX: usize = ROWS_MODEL + ROWS_MODEL_CAP * 2;
+const PREFIX_N: usize = 256;
+const PREFIX_SIZE: usize = 80;
+const PREFIX_MAX: usize = PREFIX_SIZE - 16;
+const PREFIX_PLAIN: u32 = 1 << 31;
+const _: () = assert!(PREFIX + PREFIX_N * PREFIX_SIZE <= R_DEFS);
+
 /// The picture `anims/<file>.gaf:<entry>:<frame>`, drawn by `call` at (x, y).
 #[inline(never)]
 unsafe fn draw_pic(f: &Feat, rec: u32, frame: usize, x: i32, y: i32, blend: bool) {
-    let en = GafEntry { rec: rec as usize, frames: r16(rec as usize) as usize, kind: 0 };
     let mut b = Sb::new();
-    b.s(b"anims/").lower(f.fname()).s(b".gaf:").s(en.name()).c(b':').i(frame as i32);
-    if blend {
-        display::SpriteBlend(b.ptr(), x, y);
+    let e = PREFIX + (((rec >> 2) ^ (rec >> 11)) as usize & (PREFIX_N - 1)) * PREFIX_SIZE;
+    let mut plain = false;
+    if r32(e) == rec && r32(e + 4) == f.fname && r32(e + 8) == f.fname_len {
+        let w = r32(e + 12);
+        b.s(bytes(e + 16, (w & !PREFIX_PLAIN) as usize));
+        plain = w & PREFIX_PLAIN != 0;
     } else {
-        display::Sprite(b.ptr(), x, y);
+        let en = GafEntry { rec: rec as usize, frames: r16(rec as usize) as usize, kind: 0 };
+        b.s(b"anims/").lower(f.fname()).s(b".gaf:").s(en.name()).c(b':');
+        let n = b.bytes().len();
+        if rec != 0 && n <= PREFIX_MAX {
+            let ok = b.bytes().iter().all(|&c| c >= 0x21 && c <= 0x7e && c != b'%');
+            copy(e + 16, b.ptr() as usize, n);
+            w32(e, rec);
+            w32(e + 4, f.fname);
+            w32(e + 8, f.fname_len);
+            w32(e + 12, n as u32 | if ok { PREFIX_PLAIN } else { 0 });
+        }
+    }
+    // the frame's digits need no spelling either
+    b.i(frame as i32);
+    match (blend, plain) {
+        (true, true) => display::SpriteBlend_plain(b.ptr(), x, y),
+        (true, false) => display::SpriteBlend(b.ptr(), x, y),
+        (false, true) => display::Sprite_plain(b.ptr(), x, y),
+        (false, false) => display::Sprite(b.ptr(), x, y),
     }
 }
 
@@ -656,6 +721,147 @@ unsafe fn stage(pass2: bool, row: i32) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The view's feature rows, scanned once a frame. The view has them in map order, `cellZ` rising and inside a map row `cellX` rising
+// (4.B.3, B.F1), so that the rows of a cell, or the first row of a map row, can be found by halving. The module does not take that on
+// trust: the scan notes whether this frame's rows are in that order, and a search is made only when they are; otherwise the rows are
+// scanned as before. The scan also lists the rows with `model` and `drawn` 1 (`c::sync_feature_spots`), in the order of the rows.
+
+/// The places of the rows `rows_keep` kept: u32 each, as `row_key` gives them.
+const KEPT_CAP: usize = (R_C + 0x10_0000 - R_ROWS) / 4;
+
+/// The rows with `model` and `drawn` 1 (u16 places in the view's table), after the lists of stage `B.F1`.
+const ROWS_MODEL: usize = TALL_RAW + TALL_CAP * 4;
+const ROWS_MODEL_CAP: usize = 8192;
+const _: () = assert!(ROWS_MODEL + ROWS_MODEL_CAP * 2 <= R_DEFS && F_DRAWN == F_MODEL + 1);
+
+/// A row's place in map order: `cellZ` in the high 16 bits, `cellX` in the low (the two little-endian words, `cellZ` after `cellX`).
+#[inline(always)]
+pub unsafe fn row_key(f: usize) -> u32 {
+    const _: () = assert!(F_CELL_Z == F_CELL_X + 2);
+    r32(f + F_CELL_X)
+}
+
+/// The scan of this frame's rows, made by the first that needs it.
+#[inline(never)]
+unsafe fn rows_scan() {
+    let s = st();
+    let v = g().view;
+    let n = if v != 0 { r32(v + V_FEATURE_COUNT) } else { 0 };
+    if s.rows_view == v as u32 && s.rows_frame == g().frame && s.rows_tick == g().tick && s.rows_n == n {
+        return;
+    }
+    // the order and the sameness are gathered without branches (a row out of order, a place unlike the kept one): the scan runs
+    // over every row of every frame
+    let kept = s.kept_n == n;
+    let (mut unsorted, mut diff) = (0u32, 0u32);
+    let mut last = 0;
+    let mut m = 0usize;
+    let mut f = v + V_FEATURES;
+    let mut k = R_ROWS;
+    for i in 0..n as usize {
+        let key = row_key(f);
+        unsorted |= (key < last) as u32;
+        last = key;
+        if kept {
+            diff |= r32(k) ^ key;
+        }
+        // `model` and `drawn` (adjacent bytes) both 1
+        if r16(f + F_MODEL) == 0x0101 {
+            if m < ROWS_MODEL_CAP {
+                w16(ROWS_MODEL + m * 2, i as u32);
+            }
+            m += 1;
+        }
+        f += F_SIZE;
+        k += 4;
+    }
+    let (sorted, same) = (unsorted == 0, kept && diff == 0);
+    s.rows_frame = g().frame;
+    s.rows_tick = g().tick;
+    s.rows_view = v as u32;
+    s.rows_n = n;
+    s.rows_sorted = sorted as u32;
+    s.rows_models = m.min(ROWS_MODEL_CAP + 1) as u32;
+    s.rows_same = same as u32;
+}
+
+/// This frame's rows, all of them in place and order, are those `rows_keep` kept with the map's size `map`.
+pub unsafe fn rows_kept(map: (u32, u32)) -> bool {
+    if g().view == 0 {
+        return false;
+    }
+    rows_scan();
+    let s = st();
+    s.rows_same != 0 && s.kept_map == map
+}
+
+/// Keeps the places of this frame's rows, with the map's size `map` (`a::note_anchors`: the rows whose anchors it noted).
+#[inline(never)]
+pub unsafe fn rows_keep(map: (u32, u32)) {
+    let v = g().view;
+    if v == 0 {
+        return;
+    }
+    rows_scan();
+    let s = st();
+    let n = r32(v + V_FEATURE_COUNT) as usize;
+    if n > KEPT_CAP {
+        s.kept_n = u32::MAX;
+        s.rows_same = 0;
+        return;
+    }
+    for i in 0..n {
+        w32(R_ROWS + i * 4, row_key(v + V_FEATURES + i * F_SIZE));
+    }
+    s.kept_n = n as u32;
+    s.kept_map = map;
+    s.rows_same = 1;
+}
+
+/// Nothing is kept (the anchor memory is new).
+pub unsafe fn rows_forget() {
+    st().kept_n = u32::MAX;
+}
+
+/// This frame has a view, and its rows are in map order.
+pub unsafe fn rows_sorted() -> bool {
+    if g().view == 0 {
+        return false;
+    }
+    rows_scan();
+    st().rows_sorted != 0
+}
+
+/// This frame's rows with `model` and `drawn` 1: the address of their places (u16 each) and their count; None when they are too
+/// many to list.
+pub unsafe fn model_rows() -> Option<(usize, usize)> {
+    if g().view == 0 {
+        return None;
+    }
+    rows_scan();
+    let m = st().rows_models as usize;
+    if m <= ROWS_MODEL_CAP {
+        Some((ROWS_MODEL, m))
+    } else {
+        None
+    }
+}
+
+/// The first of the `n` rows (in map order) whose `row_key` is not below `key`; `n` when there is none.
+pub unsafe fn first_row(v: usize, n: usize, key: u32) -> usize {
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if row_key(v + V_FEATURES + mid * F_SIZE) < key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
 /// The features of pass 2 in the window, gathered by stage `B.F1`'s scan of the table so that stage `B.F2` need not scan the whole
 /// table again for each row. They are kept by row, in the table's order within a row: the order in which `stage(true, row)` finds
 /// them. The lists live in the chapter's region past its state: `TALL_ROWS + 1` row starts (u32), then the features' places in
@@ -684,12 +890,21 @@ pub unsafe fn stage_f1() -> Tall {
         return Tall(None);
     }
     let count = st().count as usize;
-    let mut a = v + V_FEATURES;
     let mut k = 0usize;
-    for i in 0..n {
-        let cz = r16(a + F_CELL_Z) as i32;
-        let cx = r16(a + F_CELL_X) as i32;
-        if r8(a + F_DRAWN) == 1 && cx >= x0 && cx < x0 + w && cz >= y0 && cz < y0 + h {
+    // no row is in a window without width or height; rows in map order outside the window's map rows are passed over
+    let (from, n) = if w <= 0 || h <= 0 {
+        (0, 0)
+    } else if rows_sorted() {
+        (first_row(v, n, (y0 as u32) << 16), first_row(v, n, ((y0 + h) as u32) << 16))
+    } else {
+        (0, n)
+    };
+    let mut a = v + V_FEATURES + from * F_SIZE;
+    for i in from..n {
+        let xz = r32(a + F_CELL_X);
+        let (cx, cz) = ((xz & 0xffff) as i32, (xz >> 16) as i32);
+        // x0 <= cx < x0 + w and y0 <= cz < y0 + h
+        if (cx.wrapping_sub(x0) as u32) < w as u32 && (cz.wrapping_sub(y0) as u32) < h as u32 && r8(a + F_DRAWN) == 1 {
             let idx = r16(a + F_FEATURE_INDEX) as usize;
             if idx < count {
                 if feat(idx).height >= 10 {
@@ -805,12 +1020,13 @@ fn edges(a: &mut Masks, gx0: i32, gy0: i32, mw: i32, mh: i32) {
 unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, parity: i32, erase: bool) {
     let mut b = Sb::new();
     b.s(b"anims/fog.gaf:").s(name).i(v + 1).c(b':').i(mask as i32 - 1);
+    // the name is letters, digits and signs: it needs no spelling
     if sprite {
-        display::Sprite(b.ptr(), x, y);
+        display::Sprite_plain(b.ptr(), x, y);
     } else if erase {
-        display::SpriteErase(b.ptr(), x, y, parity);
+        display::SpriteErase_plain(b.ptr(), x, y, parity);
     } else {
-        display::SpriteGray(b.ptr(), x, y);
+        display::SpriteGray_plain(b.ptr(), x, y);
     }
 }
 
