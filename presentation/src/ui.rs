@@ -165,6 +165,8 @@ pub unsafe fn match_start() {
     s.sq_n = 0;
     s.options_flag = 0;
     s.pause_req = 0;
+    s.leave_req = 0;
+    s.leave_frame = -1;
     s.chat_open = 0;
     s.tab_open = 0;
     cap::match_start();
@@ -779,6 +781,10 @@ pub unsafe fn frame_begin() {
     cap::replay();
     // a Yes that an end-of-frame pass took (its closing of the question has just been replayed): the leave follows it in this frame
     leave_check();
+    if gg.left != 0 && u().leave_frame == gg.frame {
+        // the frame of the leave is the menus' state's: the battle goes on no further (4.F.1)
+        return;
+    }
     u().lb_start = crate::dlg::d().lb_on;
     if gg.view == 0 || gg.tables == 0 {
         return;
@@ -803,6 +809,9 @@ pub unsafe fn frame_begin() {
     if before {
         pass(true, gg.frame - 1, gg.tick - gg.steps);
         leave_check();
+        if gg.left != 0 && s.leave_frame == gg.frame {
+            return;
+        }
         sync_battle_state();
     }
     if s.quit != 0 {
@@ -821,6 +830,10 @@ pub unsafe fn leave_check() {
         return;
     }
     s.leave_req = 0;
+    if g().view == 0 {
+        // a request left over from a match that is gone: nothing to leave
+        return;
+    }
     s.leave_frame = g().frame;
     // the leave sends no `Pause` and no `Speed` call: the pause the options menu took is not given back
     s.pause_req = 0;
@@ -830,6 +843,13 @@ pub unsafe fn leave_check() {
     gui::w().key_commands = 0;
     fe_clear_input();
     crate::fe::leave();
+}
+
+/// A leave request that no frame consumed is dropped (a match starts).
+pub unsafe fn clear_leave() {
+    let s = u();
+    s.leave_req = 0;
+    s.leave_frame = -1;
 }
 
 /// True in the frame of the leave (4.F.1): the frame has no draw of its own and ends with the blank.

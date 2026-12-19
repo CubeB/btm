@@ -606,7 +606,6 @@ pub unsafe fn leave() {
     f.gfx_pending = (f.gfx_done == 0) as i32;
     interface::LeaveMatch();
     crate::d::match_end();
-    crate::a::match_end();
     g().left = 1;
     f.mode = MODE_MENUS;
     f.stage = ST_MM_BLANK;
@@ -942,6 +941,7 @@ unsafe fn light_bars() {
 /// Calls `StartMatch` with the record at `rec`; the result is not examined (4.A.6.1).
 pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
+    crate::ui::clear_leave();
     interface::StartMatch(rec as i32);
     // the menus' state of a leave ends at this call (4.F.1)
     g().left = 0;

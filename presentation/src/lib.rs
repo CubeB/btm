@@ -1656,7 +1656,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     if match_event == 1 {
         fe::first_view_draws();
     }
-    if view != 0 {
+    if view != 0 && mem::g().left == 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
     }
