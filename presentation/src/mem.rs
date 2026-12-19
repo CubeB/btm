@@ -12,6 +12,8 @@ pub const R_A: usize = PM + 0x2_0000; // chapter 4.A: frame, overlays, message l
 pub const R_B: usize = PM + 0xA_0000; // chapter 4.B: feature table, fog; 512 KiB
 pub const R_DEFS: usize = PM + 0x12_0000; // the definitions (defs.rs); 512 KiB
 pub const R_C: usize = PM + 0x1A_0000; // chapter 4.C: unit memories; 1 MiB
+/// The feature rows' places noted with the anchors (b.rs, `rows_keep`): the last 256 KiB of chapter 4.C's region.
+pub const R_ROWS: usize = R_C + 0xC_0000;
 pub const R_E: usize = PM + 0x2A_0000; // chapter 4.E: camera, input, minimap state; 1 MiB
 pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; to 0x100_0000
 /// The selection and the control groups (lib.rs): 10 KiB, then 10 groups of 10 KiB; inside the tail of chapter 4.D's region
@@ -149,6 +151,30 @@ pub unsafe fn zero(a: usize, n: usize) {
 
 pub unsafe fn copy(dst: usize, src: usize, n: usize) {
     core::ptr::copy(src as *const u8, dst as *mut u8, n);
+}
+
+/// Copies `n` bytes between ranges that do not overlap. A string of up to 16 bytes is copied by two loads and stores that may
+/// overlap each other, not by `memory.copy`, which a compiling runtime makes a call to the host.
+#[inline(always)]
+pub unsafe fn copy_apart(dst: usize, src: usize, n: usize) {
+    use core::ptr::{read_unaligned as rd, write_unaligned as wr};
+    if n > 16 {
+        core::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, n);
+    } else if n >= 8 {
+        let (a, b) = (rd(src as *const u64), rd((src + n - 8) as *const u64));
+        wr(dst as *mut u64, a);
+        wr((dst + n - 8) as *mut u64, b);
+    } else if n >= 4 {
+        let (a, b) = (rd(src as *const u32), rd((src + n - 4) as *const u32));
+        wr(dst as *mut u32, a);
+        wr((dst + n - 4) as *mut u32, b);
+    } else if n > 0 {
+        let (a, b) = (*(src as *const u8), *((src + n - 1) as *const u8));
+        let m = *((src + n / 2) as *const u8);
+        *(dst as *mut u8) = a;
+        *((dst + n / 2) as *mut u8) = m;
+        *((dst + n - 1) as *mut u8) = b;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -394,7 +420,7 @@ impl Sb {
             return self;
         }
         if k > 0 {
-            core::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, k);
+            copy_apart(dst, src, k);
             self.n += k;
             *((self.p + self.n) as *mut u8) = 0;
         }
@@ -402,8 +428,21 @@ impl Sb {
     }
     /// The bytes of `s` lower-cased.
     pub unsafe fn lower(&mut self, s: &[u8]) -> &mut Sb {
-        for &c in s {
-            self.c(lc(c));
+        // as `s`, without the copy (a byte written when it is read)
+        let k = s.len().min(NAME_SLOT - 1 - self.n);
+        let (src, dst) = (s.as_ptr() as usize, self.p + self.n);
+        if src < dst + k + 1 && dst < src + s.len() {
+            for &c in s {
+                self.c(lc(c));
+            }
+            return self;
+        }
+        if k > 0 {
+            for j in 0..k {
+                *((dst + j) as *mut u8) = lc(*((src + j) as *const u8));
+            }
+            self.n += k;
+            *((self.p + self.n) as *mut u8) = 0;
         }
         self
     }

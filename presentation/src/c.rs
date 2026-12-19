@@ -19,6 +19,7 @@ const HDR: usize = R_C;
 pub const UREC: usize = R_C + 0x100;
 const FREC: usize = UREC + UCAP * REC;
 const SCRATCH: usize = FREC + FCAP * REC;
+const _: () = assert!(SCRATCH + REC <= R_ROWS);
 
 // the header
 const H_STAMP: usize = 0;
@@ -160,7 +161,6 @@ pub unsafe fn remove_unit(id: u32) {
 /// anew), or when no model row has the number and no row with `drawn` 0 stands on the memory's cell with its `featureIndex`.
 #[inline(never)]
 unsafe fn sync_feature_spots() {
-    const _: () = assert!(F_DRAWN == F_MODEL + 1);
     let stamp = r32(HDR + H_STAMP).wrapping_add(1);
     w32(HDR + H_STAMP, stamp);
     let st = stamp & 0xffff;
@@ -169,10 +169,15 @@ unsafe fn sync_feature_spots() {
         return;
     }
     let n = r32(v + V_FEATURE_COUNT) as usize;
-    for k in 0..n {
+    // the rows with `model` and `drawn` 1, as the frame's scan of the rows listed them (or all the rows, tested here)
+    let models = crate::b::model_rows();
+    for i in 0..models.map_or(n, |m| m.1) {
+        let k = match models {
+            Some((at, _)) => r16(at + i * 2) as usize,
+            None => i,
+        };
         let f = v + V_FEATURES + k * F_SIZE;
-        // `model` and `drawn` (adjacent bytes) both 1
-        if r16(f + F_MODEL) != 0x0101 {
+        if r8(f + F_MODEL) != 1 || r8(f + F_DRAWN) != 1 {
             continue;
         }
         let spot = r16(f + F_SPOT);
@@ -190,20 +195,23 @@ unsafe fn sync_feature_spots() {
         w16(rec + R_CELL + 2, cz);
         w16(rec + R_AUX, st);
     }
+    let sorted = crate::b::rows_sorted();
     for k in 0..FCAP {
         let rec = FREC + k * REC;
         if r16(rec + R_FIDX) == 0 || r16(rec + R_AUX) == st {
             continue;
         }
-        // out of the viewer's sight: a row with `drawn` 0 on the memory's cell with its `featureIndex` keeps it
+        // out of the viewer's sight: a row with `drawn` 0 on the memory's cell with its `featureIndex` keeps it. Rows in map
+        // order have the cell's rows together, found by halving
+        let (cx, cz, fi) = (r16(rec + R_CELL), r16(rec + R_CELL + 2), r16(rec + R_FIDX));
+        let (from, to) = if sorted { (crate::b::first_row(v, n, cz << 16 | cx), n) } else { (0, n) };
         let mut keep = false;
-        for j in 0..n {
+        for j in from..to {
             let f = v + V_FEATURES + j * F_SIZE;
-            if r8(f + F_DRAWN) == 0
-                && r16(f + F_CELL_X) == r16(rec + R_CELL)
-                && r16(f + F_CELL_Z) == r16(rec + R_CELL + 2)
-                && r16(f + F_FEATURE_INDEX) + 1 == r16(rec + R_FIDX)
-            {
+            if sorted && crate::b::row_key(f) != cz << 16 | cx {
+                break;
+            }
+            if r8(f + F_DRAWN) == 0 && r16(f + F_CELL_X) == cx && r16(f + F_CELL_Z) == cz && r16(f + F_FEATURE_INDEX) + 1 == fi {
                 keep = true;
                 break;
             }
