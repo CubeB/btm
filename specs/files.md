@@ -125,11 +125,11 @@ what the vectors of `kit:reference/files/` and `kit:docs/files-gate.md` say, gro
 | `malformed` | the archives that are refused, those read anyway, and broken chunks |
 | `formats`, `cob`, `gaf`, `3do` | the readings of section 2, "The parsers" |
 
-The gate runner, `tools/filesgate.py`, belongs to the repository and is not in the kit (`kit:docs/core-gate.md` says the same of the
+The gate runner is not in the kit (`kit:docs/core-gate.md` says the same of the
 core gate's programs): a loader is judged by the verdict it returns.
 
 When the crate and a vector disagree the vector is right. When the spec or the kit leaves a vector unclear, that is a
-`spec-question` (`CONTRIBUTING.md`, "Spec questions").
+`spec-question`.
 
 ## 5. Exactness
 

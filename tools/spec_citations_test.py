@@ -55,6 +55,8 @@ class Kit(unittest.TestCase):
         self.assertTrue(sc.in_kit("tests/replay", KIT))
         self.assertTrue(sc.in_kit("tests/replay/<subsystem>/<file>", KIT))
         self.assertTrue(sc.in_kit("interfaces/<subsystem>.h", KIT))
+        self.assertTrue(sc.in_kit("tests/replay/map/<name>.txt", KIT))
+        self.assertFalse(sc.in_kit("tests/replay/<name>.txt", KIT))
         self.assertFalse(sc.in_kit("docs/module-ab", KIT))
         self.assertFalse(sc.in_kit("docs/schedule.md", KIT))
         self.assertFalse(sc.in_kit("interfaces/<subsystem>.c", KIT))

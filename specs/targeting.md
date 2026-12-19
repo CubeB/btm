@@ -39,7 +39,7 @@ in its `Apply`.
 
 ### The manifest entry
 
-The kit's manifest (`kit:wasm/modules.json`) has an entry for targeting, which `tools/wasm_glue.py` writes from the
+The kit's manifest (`kit:wasm/modules.json`) has an entry for targeting, which the oracle's build writes from the
 interface header, the replay schema and the recordings (ABI section 4.2), and its `signatures` give the kinds
 of every slot and import below (ABI section 10.1). The entry is `blocked` (`true` in the kit: the default does
 not build to WASM yet), so it has no `fuel_budget` or `size_budget`, and the gate judges a module of it on its

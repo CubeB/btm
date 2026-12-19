@@ -27,7 +27,7 @@ skirmish, 3 for the multiplayer rules) are those of `kit:docs/sim-events.md`, Te
 
 | Input | Where the kit states it |
 | --- | --- |
-| The scenario | `CORE play --game DIR scenarios/NAME.txt --out DIR`: the scenario is one of `kit:reference/scenarios/` (`kit:docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`kit:docs/core-gate.md`, "The scenario mode") |
+| The scenario | `CORE play --game DIR SCENARIO --out DIR`: `SCENARIO` is one of the kit's scenarios, `kit:reference/scenarios/<name>.txt` (`kit:docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`kit:docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `kit:interfaces/files.h`, version 3.0; its behaviour is `kit:docs/files-gate.md` |
 | The presentation module | a module of `kit:interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`kit:docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |

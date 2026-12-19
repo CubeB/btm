@@ -9,8 +9,8 @@ An implementer builds from a spec and the kit (mounted read-only at /data), so a
 in one form: kit:<path> in backticks. The kit isn't in btm, but each kit's MANIFEST.json is, unchanged, as
 kit/manifests/<interfaces-vNN>.json. A kit citation passes when its path is in the manifest of the spec's own pin, the
 "Kit `interfaces-vNN`" line that opens section 8; a spec with no such line checks against the newest manifest. A
-path ending in / names a directory of the kit, and <...> or * in a path stands for one path component. A pin with no
-manifest fails.
+path names a file of the kit or a directory with files below it (with or without a trailing /), and <...> or * stands
+for a run of characters within one path component, as in <name>.txt. A pin with no manifest fails.
 
 Any other citation is a path under one of ROOTS, a .md file that is not in specs/, a .h or .json file, or a URL. A URL that
 matches a pattern of the allow-list (a well-established standard) passes. The rest are gaps: either a kit file missing its

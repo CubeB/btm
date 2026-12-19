@@ -1,6 +1,1 @@
 # Citations in specs/ that leave the folder and the kit, as (spec, target): gaps to close. Written by tools/spec_citations.py --update.
-specs/engine-play.md	scenarios/NAME.txt
-specs/files.md	CONTRIBUTING.md
-specs/files.md	tools/filesgate.py
-specs/targeting.md	tools/wasm_glue.py
-specs/units.md	docs/schedule.md

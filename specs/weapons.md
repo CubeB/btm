@@ -367,7 +367,7 @@ The rules below are shared by several slots. They are stated once, as behaviour,
 where it uses them. `u` is a unit, `w` a weapon index (0, 1 or 2), "the slot" is `u`'s weapon slot
 `w`.
 
-The rules use these words for the kit's own maths (`kit:runtime/vectors`, "Rules"):
+The rules use these words for the kit's own maths (`kit:runtime/vectors/README.md`, "Rules"):
 
 - `heading(x, z)`: the angle of the vector (*x*, *z*), an int of which the low 16 bits are the angle
   stored in a field ("Angle of a vector").
@@ -1059,7 +1059,7 @@ above.
 ### `FindWeaponByName(name)`
 
 A null or empty name gives null. Otherwise the first of `Game.weapons`' 256 entries, from 0, whose `name`
-matches the text without regard to case (the kit's `strcmpi` rule, `kit:runtime/vectors`, "Rules") is the result: the
+matches the text without regard to case (the kit's `strcmpi` rule, `kit:runtime/vectors/README.md`, "Rules") is the result: the
 address of the definition (the recordings show `weapondef#N`); with none, null. No writes.
 
 ### `GetWeaponRange(u, w)`
@@ -1430,7 +1430,7 @@ state after all of them (`kit:docs/replay-format.md`, "Load slots").
   rounded square roots; the byte of a pixel depends only on its draw and its place, and the draws are consumed
   one for each pixel, row by row, frame by frame, list by list.
 - **`truncate` and the square root:** the kit's `kit:runtime/ftol.c` and `kit:runtime/sqrt.c` with
-  `kit:runtime/vectors`, "Rules": a double truncated toward zero to a 64-bit integer's low 32 bits, 0 for a
+  `kit:runtime/vectors/README.md`, "Rules": a double truncated toward zero to a 64-bit integer's low 32 bits, 0 for a
   NaN, an infinity or a magnitude of 2^63 or more; a correctly rounded square root.
 - **`length3`:** `x`, `y` and `z` are converted to double, `x × x`, then `y × y`, then their sum, then
   `z × z`, then the second sum are each a double operation rounded to nearest double, and the result
@@ -1439,7 +1439,7 @@ state after all of them (`kit:docs/replay-format.md`, "Load slots").
   Every three-component length the sections above name uses `length3`: the unit's box in the area damage,
   the feature's distance (both of its forms) and the cruise projectile's length. Every two-component length
   (`distance` of the *x* and *z* differences) keeps the kit's `hypot` rule.
-- **`sine`, `cosine`, `heading` and `distance`:** the kit's `kit:runtime/vectors`, "Rules", "Scaled sine
+- **`sine`, `cosine`, `heading` and `distance`:** the kit's `kit:runtime/vectors/README.md`, "Rules", "Scaled sine
   and cosine", "Angle of a vector" and "hypot". Their arguments are 32-bit ints; the angle's low 16
   bits are used by the sine and cosine, and `heading`'s result is a 32-bit int of which the callers
   keep the low 16 bits.
@@ -1469,7 +1469,7 @@ state after all of them (`kit:docs/replay-format.md`, "Load slots").
   1.5259021893143654e-05 and rounds to single. A comparison of `Player.energy` or `metal` against a
   weapon's cost is a single comparison.
 - **The launch angle rule's doubles:** every operation is a double, `sqrt` is correctly rounded, `acos` is the
-  kit's rule (`kit:runtime/vectors`, "Rules", "acos", and `kit:runtime/dd.c`, the arctangent it
+  kit's rule (`kit:runtime/vectors/README.md`, "Rules", "acos", and `kit:runtime/dd.c`, the arctangent it
   rounds), which is not the correctly rounded arccosine: the kit's `acos` vectors leave out the 7 cases where
   the recorded result differs from the rule, and the rule is what a module follows; an argument outside
   [−1, 1] gives a NaN and a NaN argument is returned. π is the
