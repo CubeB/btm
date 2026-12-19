@@ -595,7 +595,7 @@ pub unsafe fn after_update() {
 #[inline(never)]
 pub unsafe fn leave() {
     let f = fe();
-    play(b"xplomed2");
+    crate::request_file_named(b"xplomed2", -585);
     play(b"MessageArrived");
     play(b"MessageArrived");
     let view = g().view;

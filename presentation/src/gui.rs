@@ -711,6 +711,27 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
     }
 }
 
+/// A unit information dialog opened over another one of the same name names its target `<name>#<n>` itself (the host takes a name that
+/// ends in `#n` as given: a plain name means the newest live surface of it, and each dialog's own draws and final blit need their own).
+#[inline(never)]
+unsafe fn nest_name(idx: usize) {
+    let ww = w();
+    let n = ww.layers[idx].nlen as usize;
+    let mut live = 0;
+    for i in 0..idx {
+        let o = &ww.layers[i];
+        if o.owner == LK_UINFO && o.name().len() >= n && o.name()[..n] == ww.layers[idx].name()[..n] {
+            live += 1;
+        }
+    }
+    if live > 0 && n + 2 < ww.layers[idx].name.len() {
+        let l = &mut ww.layers[idx];
+        l.name[n] = b'#';
+        l.name[n + 1] = b'1' + live as u8;
+        l.nlen += 2;
+    }
+}
+
 /// The panel's position (4.3.3, "Position").
 #[inline(never)]
 unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
@@ -779,6 +800,9 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     l.kbmode = 0;
     l.dirty = 1;
     set_names(l, file);
+    if owner == LK_UINFO {
+        nest_name(idx);
+    }
     ww.n += 1;
     ww.focus = -1;
     let n = read_file(l, file, 0).unwrap_or(0);

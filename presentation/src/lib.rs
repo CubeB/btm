@@ -888,6 +888,14 @@ pub(crate) unsafe fn request_named(name: &[u8], vol: i32) {
     }
 }
 
+/// A sound asked for by its name as the table holds it: a logical name, else a file's (the weapons' and the explosions' sounds have no
+/// logical name in the sound spec's table).
+pub(crate) unsafe fn request_file_named(name: &[u8], vol: i32) {
+    if let Some(i) = find_logical(name).or_else(|| find_file(name)) {
+        request(i, vol, 0, 0, 0, 0);
+    }
+}
+
 unsafe fn sound_at(idx: u32, args: u32) {
     let viewer = rd8(VIEW + VIEW_VIEWER);
     if idx == NO_SOUND || idx as usize >= N_ENT || !gates() {
