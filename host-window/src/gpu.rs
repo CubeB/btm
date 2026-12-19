@@ -44,6 +44,19 @@ fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
+// A pixel of the picture shown: the frame's, or the cursor's where the cursor has one. The cursor is laid over the frame here,
+// before the scaling, so that it is made larger as the frame is (filtered too, at a scale that is not whole).
+fn shown_texel(i: vec2<i32>) -> vec4<f32> {
+    var c = textureLoad(frame_tex, i, 0);
+    if (params.cursor != 0) {
+        let k = textureLoad(cursor_tex, i, 0);
+        if (k.a > 0.5) {
+            c = vec4<f32>(k.rgb, 1.0);
+        }
+    }
+    return c;
+}
+
 // A scale that is not whole: each frame pixel is a block of k by k (k the whole part of the scale, at least 1), and only the
 // edges between blocks are blended, linearly, so the picture is as sharp as a whole scale allows and its pixels come out even.
 fn sharp_bilinear(p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
@@ -57,10 +70,10 @@ fn sharp_bilinear(p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
     let i0 = vec2<i32>(floor(at));
     let t = at - floor(at);
     let top = dims - 1;
-    let a = textureLoad(frame_tex, clamp(i0, vec2<i32>(0), top), 0);
-    let b = textureLoad(frame_tex, clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top), 0);
-    let e = textureLoad(frame_tex, clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top), 0);
-    let g = textureLoad(frame_tex, clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top), 0);
+    let a = shown_texel(clamp(i0, vec2<i32>(0), top));
+    let b = shown_texel(clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top));
+    let e = shown_texel(clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top));
+    let g = shown_texel(clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top));
     return vec4<f32>(mix(mix(a, b, t.x), mix(e, g, t.x), t.y).rgb, 1.0);
 }
 
@@ -71,18 +84,10 @@ fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         return params.border;
     }
     let dims = vec2<i32>(textureDimensions(frame_tex));
-    let q = p * dims / params.shown;
-    var c = textureLoad(frame_tex, q, 0);
     if (params.filtered != 0) {
-        c = sharp_bilinear(p, dims);
+        return sharp_bilinear(p, dims);
     }
-    if (params.cursor != 0) {
-        let k = textureLoad(cursor_tex, q, 0);
-        if (k.a > 0.5) {
-            c = vec4<f32>(k.rgb, 1.0);
-        }
-    }
-    return c;
+    return shown_texel(p * dims / params.shown);
 }
 "#;
 
