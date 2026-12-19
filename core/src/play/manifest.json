@@ -942,6 +942,14 @@
      "int"
     ],
     "void"
+   ],
+   "LeaveMatch": [
+    [],
+    "void"
+   ],
+   "GraphicsRuntimeTooOld": [
+    [],
+    "int"
    ]
   },
   "los_radar": {
