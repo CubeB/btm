@@ -2,8 +2,12 @@
 //! `git rev-parse HEAD`, with `-dirty` when tracked files had changes, or `unknown` when git cannot say. Only the commit and the flag
 //! are recorded, nothing of the changes.
 //!
-//! Cargo runs this again when HEAD moves (a commit, a checkout). An edit of a file alone does not run it: the flag stays as it was at
-//! the last run, until the next commit or a clean build.
+//! Also records the version `--version` shows (section 5.1), as `BTM_VERSION`: the variable `BTM_VERSION` when it is set (the
+//! release workflow sets it from the tag), else the release tag (`v1.2.3`) at HEAD, else the latest release tag before HEAD with
+//! `-dev`, else the crate's version with `-dev`. A leading `v` is dropped.
+//!
+//! Cargo runs this again when HEAD moves (a commit, a checkout), when a tag is made or removed, and when `BTM_VERSION` changes. An
+//! edit of a file alone does not run it: the flag stays as it was at the last run, until the next commit or a clean build.
 use std::path::Path;
 use std::process::Command;
 
@@ -27,9 +31,25 @@ fn main() {
         None => "unknown".to_string(),
     };
     println!("cargo:rustc-env=BTM_BUILD_COMMIT={commit}");
+    println!("cargo:rerun-if-env-changed=BTM_VERSION");
+    // the workflow sets it empty on builds that are not of a tag
+    let version = match std::env::var("BTM_VERSION").ok().filter(|v| !v.trim().is_empty()) {
+        Some(v) => v.trim().trim_start_matches('v').to_string(),
+        None => {
+            let tag = |args: &[&str]| git(args).filter(|t| !t.is_empty()).map(|t| t.trim_start_matches('v').to_string());
+            if let Some(t) = tag(&["describe", "--tags", "--exact-match", "--match", "v[0-9]*", "HEAD"]) {
+                t
+            } else if let Some(t) = tag(&["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"]) {
+                format!("{t}-dev")
+            } else {
+                format!("{}-dev", env!("CARGO_PKG_VERSION"))
+            }
+        }
+    };
+    println!("cargo:rustc-env=BTM_VERSION={version}");
     // the files whose change means another commit. `--git-path` finds them in a worktree too, where `.git` is a file that points
     // elsewhere; a path that is not there is not named, so that cargo does not run this every time
-    let mut watch = vec!["HEAD".to_string(), "packed-refs".to_string()];
+    let mut watch = vec!["HEAD".to_string(), "packed-refs".to_string(), "refs/tags".to_string()];
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch.push(r);
     }

@@ -1,6 +1,6 @@
 [package]
 name = "players"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -12,3 +12,11 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 debug = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+collapsible_match = "allow"
+if_same_then_else = "allow"
+manual_range_contains = "allow"
+missing_safety_doc = "allow"
+needless_range_loop = "allow"

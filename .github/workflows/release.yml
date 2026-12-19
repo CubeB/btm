@@ -49,7 +49,7 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         with:
-          toolchain: "1.99.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
       - name: Cache wasm-tools
         id: wasm-tools
@@ -96,13 +96,17 @@ jobs:
       RUSTFLAGS: ${{ matrix.rustflags }}
       # release-notes.md names it.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # --version shows it (netplay/build.rs); empty on other builds, which find the latest tag themselves.
+      BTM_VERSION: ${{ github.event_name == 'push' && github.ref_name || '' }}
     steps: &build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # the whole history and its tags, so that a build that is not of a tag finds the latest release tag before it
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         with:
-          toolchain: "1.99.1"
+          toolchain: "1.100.1"
           targets: ${{ matrix.targets }}
       - name: Install the alsa headers
         if: runner.os == 'Linux'
@@ -133,6 +137,9 @@ jobs:
           # The game's data stays off public runners: this checks only that the program starts.
           said=$("$out/btm-playtest" --game no-such-directory 2>&1) && exit 1
           grep -F "no game directory no-such-directory" <<< "$said"
+          version=$("$out/btm-playtest" --version)
+          echo "$version"
+          [[ $version == "btm-playtest "* && $version != *$'\n'* ]]
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$NAME.zip" "$NAME"; else tar -czf "$NAME.tar.gz" "$NAME"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

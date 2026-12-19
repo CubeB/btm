@@ -1,6 +1,6 @@
 [package]
 name = "btm-netplay"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 publish = false
 description = "A headless peer of a multiplayer match of btm: the core under a lockstep hook that speaks btm-net over UDP (docs/multiplayer-implementation.md)"
@@ -16,3 +16,12 @@ getrandom = "0.2"
 [profile.release]
 opt-level = 3
 panic = "unwind"
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+large_enum_variant = "allow"
+manual_is_multiple_of = "allow"
+map_identity = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+unnecessary_map_or = "allow"
