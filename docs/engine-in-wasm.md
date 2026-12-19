@@ -303,8 +303,10 @@ checks that it has everything the record names, and refuses with the reason if i
 
 The host is the one part of a replay that can't be fetched by digest and run. A replay names it by its majors, but
 majors only help someone who already has a host that speaks them. The host spec closes that gap. It is **btm's
-`specs/` folder**. It says everything a host must do for a record to play, so that a person or an agent can build a host
-from scratch, using only that folder, and check it against the record.
+`specs/` folder, with the oracle kit each spec pins**. That's the same two inputs every btm module is built from:
+an implementer works from a spec and the kit, and a spec cites the kit (`kit:docs/module-abi.md`) instead of copying
+it. Together they say everything a host must do for a record to play, so that a person or an agent can build a host
+from scratch, using only those, and check it against the record.
 
 ### 8.1 What it holds
 
@@ -313,8 +315,8 @@ tier can still play every record.
 
 | Tier | What a host must do | Where `specs/` states it |
 | --- | --- | --- |
-| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`, `Fail` and `Log`; run the engine module's batches; read the record and give the engine module the seat and each tick's commands | `engine-core-transition.md` and `files.md` today, both of which lean on documents outside the folder (section 8.3); new specs for the engine module's host interface (sections 5.2, 5.3) and the record format (section 7) |
-| Verify | compute the sync hash, to compare it with the `h` lines | `engine-core.md` today, which leans on `docs/trace-format.md`; a new spec for the sync hash with its mask and split classes (section 3.8), under the hash version the record names |
+| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`, `Fail` and `Log`; run the engine module's batches; read the record and give the engine module the seat and each tick's commands | `engine-core-transition.md` and `files.md` today, with the kit documents they cite (`kit:docs/module-abi.md`, `kit:docs/files-gate.md`, `kit:interfaces/files.h`); new specs for the engine module's host interface (sections 5.2, 5.3) and the record format (section 7) |
+| Verify | compute the sync hash, to compare it with the `h` lines | `engine-core.md` today, with `kit:docs/trace-format.md`; a new spec for the sync hash with its mask and split classes (section 3.8), under the hash version the record names |
 | Watch | answer the presentation module's groups: `display`, `sound`, `interface`, `commands` | `host-display.md` and `host-window.md`. None of it has to be bit-exact |
 
 The spec leaves out what a host gets elsewhere: the game data, which the user supplies and the record names by
@@ -325,47 +327,43 @@ is free to do its own way, such as the clock, the pacer, menus and the network.
 
 A record names the spec with a `spec <digest>` line (section 7): the git tree hash of `specs/` at the commit the build
 came from. That hash is already content-addressed, so the store can serve the tree by it, and most records name the
-same one.
+same one. The tree names the kit too: each spec opens its section 8 with the kit pin it's judged at, and the same
+commit holds each pin's `MANIFEST.json` in `kit/manifests/`, giving every kit file's path, sha256 and size. So the
+spec digest fixes the exact kit files a host is built from, without the record naming them.
 
 What decides compatibility is still the majors and the hash version. The digest only says where to read them. A
 change to what a spec requires bumps the major of the interface it describes, and with it the digest. An editorial
 change gives a new digest too, but either tree describes a host that plays the record.
 
-To archive a match independently of any store, an export can pack the record, its modules and the `specs/` tree into
-one file, leaving out only the game data.
+To archive a match independently of any store, an export can pack the record, its modules, the `specs/` tree and the
+manifests of the pins it names, leaving out the game data and the kit files. Such an archive is complete for anyone
+who has the kit at those pins, and the manifests let them check that they do.
 
-### 8.3 Standing alone
+### 8.3 Standing on specs/ and the kit
 
-The rule: a host must be buildable from `specs/` alone. A reference to a document outside the folder is a gap, unless
-it names a well-established external standard (the WebAssembly core specification, BLAKE3, an RFC).
-`tools/spec_citations.py` (ozgb/btm#244) keeps it that way: it fails on a new citation outside the folder, against a
-baseline of today's gaps that can only shrink.
+The rule: a host must be buildable from `specs/` and the kit its specs pin. A spec cites a kit file as `kit:<path>`.
+Any other reference to a document outside the folder is a gap, unless it names a well-established external standard
+(the WebAssembly core specification, BLAKE3, an RFC). `tools/spec_citations.py` (ozgb/btm#244) keeps it that way:
+it checks each `kit:` citation against the manifest of its spec's pin, and fails on a new gap, against a baseline of
+today's gaps that can only shrink.
 
-By its count on 2026-12-19, the six specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`,
-`files`, `host-display`, `host-window`) cite **61 documents outside `specs/`**, none of them in this repository, plus
-76 pieces of test material. The whole folder cites 82 documents in 372 (spec, document) pairs. They come in three
-kinds:
+By its count on 2026-12-19, `specs/` holds 1,565 kit citations and 24 gaps. 19 of the gaps are in the six specs a
+host draws on (`engine-core`, `engine-core-transition`, `engine-play`, `files`, `host-display`, `host-window`):
 
-- **Contract a host needs.** `docs/module-abi.md` (cited 36 times), `docs/files-gate.md` (39),
-  `docs/trace-format.md` (18) with `data/trace_schema.json`, `interfaces/files.h`, `interfaces/host.h`,
-  `interfaces/presentation.h`, and the log formats the windowed host writes (`docs/display-log.md`, `ui-log.md`,
-  `sound-log.md`, `frame-dump.md`). `docs/core-gate.md` (38) mixes how a core is judged with rules the loader must
-  follow, such as which error it reports first. All of this has to be stated in `specs/`.
-- **The engine module's contract.** `docs/scenario-format.md`, `commands.md`, `sim-events.md`, `schedule.md`,
-  `view.md`, `replay-format.md`, `layout.json` and `data/routes.csv`. After the move a host doesn't need them, but
-  the engine module is built from the same folder, so the same rule applies to them.
-- **Test material and pins.** `reference/*` (traces, frames, display lists, sounds, core vectors), `tests/replay/`,
-  `runtime/vectors/`, and version pins such as `interfaces-v64` and `reference-traces-v54`. They say how a result is
-  checked, not what to build, so they can stay outside as data (section 8.4), and the check reports them without
-  failing. Any rule stated only inside them moves into `specs/`: `runtime/vectors/README.md` and the scripts under
-  `tools/` count as documents.
+- **Bare names that are probably kit files**, which take a `kit:` path once the manifests confirm it: `presentation.h`,
+  `commands.md`, the vectors' `README.md`, and vector files such as `rand.json`, `events.json`, `loader.json` and
+  `fuel/base.json`.
+- **Documents in neither input**: the gate tools `tools/filesgate.py`, `tools/rastermade.py` and
+  `tools/tracerehash.py`, and `CONTRIBUTING.md`. Whatever a host needs from them has to be stated in `specs/`.
 
-Three things no document states as a spec at all:
+Three things no document stated as a spec:
 
-- **The record format.** It is the doc comment in `lockstep_hook.rs` and `docs/multiplayer-implementation.md` 4.8.
+- **The record format.** `btmrec 1` is now in `specs/multiplayer.md` 4.9 (ozgb/btm#250). `btmrec 2` (section 7) goes
+  there when it's built.
+- **The sync mask.** It's now in `specs/multiplayer.md` 4.5 and 3.2 (ozgb/btm#250). The split classes and the hash
+  version of section 3.8 join it.
 - **The engine module's host interface**: the slots and imports of section 5.2 and the batches of 5.3, once they're
-  built.
-- **The sync mask.** It is stated only in `docs/multiplayer-implementation.md` 8.4 and `lockstep.rs`.
+  built. It needs a spec of its own.
 
 ### 8.4 Checking a rebuilt host
 
@@ -414,8 +412,8 @@ Each step leaves traces identical, so each one is a PR on its own.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
 9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
-10. **The host spec**: state in `specs/` the host's contract that section 8.3 finds outside it, write the three missing
-    specs, and add the citation check and the vectors.
+10. **The host spec**: close the gaps section 8.3 finds, write the spec of the engine module's host interface, and add
+    the vectors.
 11. **`btmrec 2`** with the lines of section 7, the data digest of 7.1 and presentation in a memory of its own (7.2). Records of version 1 stay playable only on a build that
     matches them.
 
@@ -439,8 +437,11 @@ Each step leaves traces identical, so each one is a PR on its own.
   The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash.
   Against the tick figures of `docs/performance.md`, that is 1.5 times a tick of logic interpreted (0.83 ms) and 4.6
   times compiled (0.27 ms). Native code does that work best, so it stays native.
-- **Bringing the host's contract into `specs/`** (section 8.3) is the largest piece of the host spec: the ABI, the
-  files service's behaviour, the trace format and the loader's rules from the gate document.
+- **The host spec needs the kit.** Anyone can fetch a record's modules by digest, but rebuilding a host from its spec
+  also needs the kit at the pins the spec names (section 8.2), and the kit isn't public. Until it is, or until what a
+  host needs from it is published on its own, only kit holders can rebuild a host from a record.
+- **Closing the host's gaps** (section 8.3): the four documents in neither input, and the engine module's host
+  interface.
 - **Presentation's own memory** (section 7.2): the view has to be copied across each frame. Measure what that costs.
 - **The state block layout.** `layout_gen.rs` (about 5,700 lines) is generated from `layout.json` for native
   Rust. The engine module needs the same generator with a wasm32 target.
