@@ -14,7 +14,7 @@ the metal and player feature plot maps of the cells, and frees what it allocated
 
 ## 2. Interface
 
-### Slots (`interfaces/map.h`, version 9.2)
+### Slots (`kit:interfaces/map.h`, version 9.2)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -35,13 +35,13 @@ the metal and player feature plot maps of the cells, and frees what it allocated
 | `PassMapGet`, `PassMapInBounds` | queries, from pathfinding during a search |
 | `RefreshMovedUnits` | synchronous, at the start of a path search for a unit; map's inbox is delivered first |
 | `RefreshUnitIfStale` | synchronous, at the end of a path search for a unit; map's inbox is delivered first |
-| `WriteState` | from the harness, after each phase, to dump map's own state (record 45, `mapState`, dumped and never hashed: `docs/trace-format.md`, section 8.28) |
+| `WriteState` | from the harness, after each phase, to dump map's own state (record 45, `mapState`, dumped and never hashed: `kit:docs/trace-format.md`, section 8.28) |
 | `PathLockStamp` | a query, when a saved game is written, outside the tick |
 
-**The engine's slots.** The manifest's entry for map (`wasm/modules.json`, `engine`) keeps nine slots in the engine:
+**The engine's slots.** The manifest's entry for map (`kit:wasm/modules.json`, `engine`) keeps nine slots in the engine:
 `FreePassMaps`, `AllocateBuckets` and `FreeBuckets` (load class), the four plot map slots `LoadMetalPlotmap`,
 `LoadPlayerFeaturesPlotmap`, `SaveMetalPlotmap` and `SavePlayerFeaturesPlotmap` (save class: their buffers are the
-engine's, `docs/module-abi.md` section 13, "What stays in the engine"), `WriteState` (a dump query, called from the
+engine's, `kit:docs/module-abi.md` section 13, "What stays in the engine"), `WriteState` (a dump query, called from the
 harness only; the engine writes map's state from the block, the same section) and `PathLockStamp` (a query of a saved
 game). The module doesn't export them, and the host calls the engine's native slot instead, with the module's state
 in the block (ABI section 6, "Engine slots"). Moving the load-class ones into the module is ozgb/btm#43. Their
@@ -51,7 +51,7 @@ stamps.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has map's entry. The module must match it exactly (ABI 9.1):
+The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must match it exactly (ABI 9.1):
 
 - `name` and `interface`: `map`.
 - `exports`, in this order: `Apply`, `UnitsInRange`, `GetCellMeanHeight`, `CanBuildAt`, `CanPlaceUnitFootprint`,
@@ -72,7 +72,7 @@ The kit's manifest (`wasm/modules.json`) has map's entry. The module must match 
   gate judges a module of a blocked entry without budgets (ABI section 15, "A blocked entry is judged without
   budgets"): its size is not judged, and it runs with the largest fuel budget of ABI 11.3.
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays the module
-  on every recording of `tests/replay/map/`, and its result has `scope` `recordings`, `scenarios` `not_judged` and
+  on every recording of `kit:tests/replay/map/`, and its result has `scope` `recordings`, `scenarios` `not_judged` and
   `budgets` `not_judged`.
 - Slot kinds, as the entry gives them:
 
@@ -106,7 +106,7 @@ The `short` argument `type` of `CanBuildAt` arrives sign-extended, and the `unsi
 | `services.SimFree` | `[linear] -> void` | the old pass map words, the scratch block, the reclaim lists |
 | `services.Emit` | `[linear, int] -> void` | publishing CELLS_CHANGED and CELL_HEIGHTS |
 
-- Hooks: every slot of `interfaces/map.h` says "Hooks: none", and the module raises none.
+- Hooks: every slot of `kit:interfaces/map.h` says "Hooks: none", and the module raises none.
 
 ### Kit gaps
 
@@ -118,12 +118,12 @@ At `interfaces-v69` these are gaps in the kit, not in the module:
   publisher, map, and the payload size; the payload's fields aren't recorded), which is `services.Emit` (ABI 9.3,
   "Routes in the recordings"). The replay compares only the size of each publish (20 for CELL_HEIGHTS, 32 for
   CELLS_CHANGED) and its order among the imports. The rectangle, classes and cause of a CELLS_CHANGED appear as the
-  arguments of pathfinding's `CellsChanged` calls in `tests/replay/pathfinding/` (`orders-factory.txt`,
+  arguments of pathfinding's `CellsChanged` calls in `kit:tests/replay/pathfinding/` (`orders-factory.txt`,
   `orders-move-attack.txt`, `skirmish2.txt`); those of a CELL_HEIGHTS are checked by no recording, and the gate judges no scenario of a blocked entry.
 
 ### Arguments outside the block
 
-- **An event** given to `Apply` is a payload of `interfaces/map.h` in the caller's memory (`linear`), `size` bytes,
+- **An event** given to `Apply` is a payload of `kit:interfaces/map.h` in the caller's memory (`linear`), `size` bytes,
   starting with `MapEventHeader`. Its `unit` is a block offset (0 for none).
 - **A position** (`pos` of `UnitsInRange`, `GetCellMeanHeight`, `GetGroundHeight`, `SnapWorldPosToFootprint`,
   `CanPlaceFootprintAt` and the reclaim pick) is the address of a `Vec3`: three 32-bit signed fixed-point numbers,
@@ -132,7 +132,7 @@ At `interfaces-v69` these are gaps in the kit, not in the module:
 - **A cell** given to `CanBuildAt` and `CanPlaceUnitFootprint` is the address of a `Point16` (`x`, then `y`, each a
   signed 16-bit integer), read only.
 - **`MapMoveLimits`** (`BuildAllPassMaps`): `count` records of 16 bytes in the engine's memory, as
-  `interfaces/map.h` lays them out: `index` (int), `footprintX`, `footprintZ`, `maxWaterDepth`, `minWaterDepth`
+  `kit:interfaces/map.h` lays them out: `index` (int), `footprintX`, `footprintZ`, `maxWaterDepth`, `minWaterDepth`
   (short), `maxSlope`, `badSlope`, `maxWaterSlope`, `badWaterSlope` (unsigned char).
 - **The out arguments of the reclaim pick** (`energy`, `metal`: the address of a `Vec3` pointer each;
   `energyAmount`, `metalAmount`: the address of a 32-bit float each) and the `ids` buffer of `UnitsInRange` are the
@@ -140,12 +140,12 @@ At `interfaces-v69` these are gaps in the kit, not in the module:
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`).
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`).
 
 ## 3. State
 
-Every `Ref` field is a block offset (`docs/module-abi.md` section 7.1): the address is `g_blockBase` plus the offset,
-and 0 is null (X2). The unit flags this section names are those of `docs/sim-events.md`, Terms.
+Every `Ref` field is a block offset (`kit:docs/module-abi.md` section 7.1): the address is `g_blockBase` plus the offset,
+and 0 is null (X2). The unit flags this section names are those of `kit:docs/sim-events.md`, Terms.
 
 ### Owned
 
@@ -171,11 +171,11 @@ and 0 is null (X2). The unit flags this section names are those of `docs/sim-eve
 **`UnitMotion.pathLockStamp`** (int): a unit's stamp. Written by `Apply`; `RefreshMovedUnits` changes it only during
 the call (Q27).
 
-**The buckets.** Every bucket, in the grid and the off-map one, is a 10-byte record that `layout.json` lays out twice
+**The buckets.** Every bucket, in the grid and the off-map one, is a 10-byte record that `kit:layout.json` lays out twice
 over the same bytes: as `SpatialBucket` (`bytes`, bytes 0 to 5, then `head`) and as `Rec` (`a`, `b`, `flags`, then an
 int). This spec calls the three first fields of a bucket its *a*, *b* and *flags*, and its last its `head`:
 
-| Bytes | Name here (`layout.json`) | Type | Meaning |
+| Bytes | Name here (`kit:layout.json`) | Type | Meaning |
 | --- | --- | --- | --- |
 | 0 | *a* (`Rec.a`) | unsigned char | the highest `Cell.high` of the bucket's cells, at least `Game.seaLevel` |
 | 1 | *b* (`Rec.b`) | unsigned char | the highest *a* of the bucket and its neighbours |
@@ -184,12 +184,12 @@ int). This spec calls the three first fields of a bucket its *a*, *b* and *flags
 
 The recordings show bytes 0 to 5 as `SpatialBucket#N.bytes`.
 
-**The grid record**, `Game.spatialGrid_1429f`, a `Grid2` (24 bytes) that `layout.json` also lists field by field
+**The grid record**, `Game.spatialGrid_1429f`, a `Grid2` (24 bytes) that `kit:layout.json` also lists field by field
 under other names in `Game`. The two namings are the same bytes:
 
 | `Grid2` field | The same bytes in `Game` | Type | Meaning |
 | --- | --- | --- | --- |
-| `cells` | `Game.cells_1429f` | `Ref<struct FogCell>` in `layout.json` (`Ref<SpatialBucket>` in `Game`) | the first bucket of the grid; 0 when there is none |
+| `cells` | `Game.cells_1429f` | `Ref<struct FogCell>` in `kit:layout.json` (`Ref<SpatialBucket>` in `Game`) | the first bucket of the grid; 0 when there is none |
 | `width` | `Game.width_142a3` | unsigned int | buckets in a row, *GW* below |
 | `height` | `Game.height_142a7` | unsigned int | rows of buckets, *GH* below |
 | `count` | `Game.pad_142ab` (`char[4]` in `Game`, the same 4 bytes read as an int) | int | the number of buckets allocated, *N* below |
@@ -212,7 +212,7 @@ movement class index 0 to 31. "PassMap k" is entry k, and k is "the class".
 | `cells` | `Ref<unsigned int>` | the pass map words (section 4, Definitions) |
 | `lastTick` | unsigned int | the class's window |
 
-The eight limit fields are copied from a `MapMoveLimits` (`interfaces/map.h`), field for field.
+The eight limit fields are copied from a `MapMoveLimits` (`kit:interfaces/map.h`), field for field.
 
 **The placement record** (`SimGlobals`):
 
@@ -246,14 +246,14 @@ written by `Apply`; `progress_38d73` (unsigned char), written by `BuildAllPassMa
 - `Player`: `active` (int), `type` (unsigned byte, offset 115), `explored` (`Ref<unsigned char>`), `exploredWidth`,
   `exploredHeight` (int).
 - `Feature`: `flags16` (the bits below), `energy`, `metal` (32-bit floats).
-- `SimGlobals.g_quirks.skipEmptyYardmap` (`interfaces/quirks.h`). Every recording runs with it 0, the default, and no
+- `SimGlobals.g_quirks.skipEmptyYardmap` (`kit:interfaces/quirks.h`). Every recording runs with it 0, the default, and no
   `r` line shows it.
 
 ### Flag bits
 
 **`Unit.flags`**, the 32-bit word at offset 272:
 
-| Bits | Name here (`layout.json`) | Meaning |
+| Bits | Name here (`kit:layout.json`) | Meaning |
 | --- | --- | --- |
 | 0x20000000 (bit 29) | structure (`Unit.immobile`) | unit flag 0x20000000: the unit's cells follow its yard map |
 | 0x10000000 (bit 28) | alive (`Unit.alive`) | unit flag 0x10000000 |
@@ -274,12 +274,12 @@ written by `Apply`; `progress_38d73` (unsigned char), written by `BuildAllPassMa
 | 0x40 | refused for building on a cell whose feature is indestructible |
 | 0x80 | the footprint needs a geothermal feature on one of these cells |
 
-**The feature bits**, of `Feature.flags16` (bytes 254 and 255 of a `Feature`; `layout.json` also gives byte 254 as
+**The feature bits**, of `Feature.flags16` (bytes 254 and 255 of a `Feature`; `kit:layout.json` also gives byte 254 as
 `Feature.flags` and byte 255 as `Feature.flagsHigh`): 0x20 `geothermal`, 0x40 `blocking`, 0x80 `reclaimable`, 0x100
 `autoreclaimable`, 0x200 `indestructible`.
 
 **Other bits:** `UnitDef.flags1` bit 11 (0x800) and bit 21 (0x200000), read by `CanPlaceFootprintAt`, have no name in
-the kit. The edge bits of a bucket's *flags*, not in `layout.json`: 1 the top row of buckets, 2 the bottom row, 4 the
+the kit. The edge bits of a bucket's *flags*, not in `kit:layout.json`: 1 the top row of buckets, 2 the bottom row, 4 the
 left column, 8 the right column.
 
 ### Between ticks
@@ -468,7 +468,7 @@ is written and nothing is imported. Each footprint value reads only the cells, s
 matter.
 
 **A report of class k over (cell, size) with cause c.** A publish (`Emit`; `SchedPublish 7 32` in the recordings) of
-a 32-byte CELLS_CHANGED effect, the `MapCellsChanged` payload of `interfaces/map.h`, with *cx*, *cy*, *sx*, *sy*, *fx*,
+a 32-byte CELLS_CHANGED effect, the `MapCellsChanged` payload of `kit:interfaces/map.h`, with *cx*, *cy*, *sx*, *sy*, *fx*,
 *fz*, *W*, *H* as in the rebuild:
 
 | Field | Value |
@@ -480,7 +480,7 @@ a 32-byte CELLS_CHANGED effect, the `MapCellsChanged` payload of `interfaces/map
 | `rect[2]`, right | *cx* + *sx*, or *W* − 1 when *cx* + *sx* ≥ *W* (signed, *W* as an int) |
 | `rect[3]`, bottom | *cy* + *sy*, or *H* − 1 when *cy* + *sy* ≥ *H* (signed) |
 | `classes` | 1 << k |
-| `cause` | c, a `PathChange` of `interfaces/pathfinding.h`: 1 `PATH_CHANGE_TERRAIN`, 2 `PATH_CHANGE_UNITS` |
+| `cause` | c, a `PathChange` of `kit:interfaces/pathfinding.h`: 1 `PATH_CHANGE_TERRAIN`, 2 `PATH_CHANGE_UNITS` |
 
 right and bottom are included in the rectangle. A report is published even when the rebuild's rectangle was empty or
 no value changed (Q5, X21).
@@ -497,7 +497,7 @@ per defined class. With no defined class, nothing is written and nothing is publ
 | not null | let *s* be the unit's stamp before the event. The stamp becomes `Game.ticks`. Then, for each class index k from 0 to 31 in increasing order whose window is greater than *s* (unsigned): a rebuild of class k over (`Unit.cell`, `Unit.footprint`) and then a report of class k over the same, cause 2. This test doesn't read `PassMap.defined` (Q6). A class whose window isn't greater than *s* is neither rebuilt nor reported. |
 
 **A CELL_HEIGHTS publish over (cx, cy) and (sw, sh).** One publish (`Emit`; `SchedPublish 7 20` in the recordings) of
-a 20-byte `LosRadarCellHeights` (`interfaces/los_radar.h`): `h.kind` = `LOS_RADAR_CELL_HEIGHTS` (132), `cell[0]` =
+a 20-byte `LosRadarCellHeights` (`kit:interfaces/los_radar.h`): `h.kind` = `LOS_RADAR_CELL_HEIGHTS` (132), `cell[0]` =
 cx, `cell[1]` = cy, `size[0]` = sw, `size[1]` = sh (X15). For a unit at (x, y) with footprint (w, h)
 it is over (x − 1, y − 1) and (w + 2, h + 2).
 
@@ -568,7 +568,7 @@ any of these holds:
 | the kind is one of `MAP_ADD_UNIT`, `MAP_REMOVE_UNIT`, `MAP_CLEAR_UNIT`, `MAP_RECLAIM_FOOTPRINT`, `MAP_SET_YARD`, `MAP_BUCKET_UNLINK`, `MAP_BUCKET_PREPEND`, `MAP_LOAD_PATH_LOCK_STAMP` | that kind's effects, below, for the unit at block offset `h.unit` |
 | any other kind (167, 176, any value outside `MapEventKind`) | 0 |
 
-The kinds are the `MapEventKind` values of `interfaces/map.h`. Bytes of the event beyond its payload aren't read
+The kinds are the `MapEventKind` values of `kit:interfaces/map.h`. Bytes of the event beyond its payload aren't read
 (X4). "The unit" below is the unit `h.unit` names, *u* its id (`Unit.id`), (x, y) its `Unit.cell` and (w, h)
 its `Unit.footprint`.
 
@@ -667,7 +667,7 @@ Imports: the `los_radar.GetMapCell` imports of the re-claim in its order, then t
 Imports: the one `los_radar.GetMapCell` of the claim, then the reports.
 
 With `skipEmptyYardmap` 0 (3.1c) and a null yard map, an outcome whose bounds test passes reads the yard map through a
-null offset. That case isn't defined by this spec (`docs/scenario-format.md`, `quirks_reach`,
+null offset. That case isn't defined by this spec (`kit:docs/scenario-format.md`, `quirks_reach`,
 `units.skip-empty-yardmap`). The bounds test failing still gives outcome 0.
 
 #### `MAP_BUCKET_UNLINK` (165)
@@ -1080,7 +1080,7 @@ Writes:
   computes for a cell that holds the unit takes `Game.ticks` as the unit's stamp, and a synchronous subscriber of the reports reads `Game.ticks` in `UnitMotion.pathLockStamp` (Q27).
 
 The rebuilds and reports, in this order, each report right after its own rebuild and before the next rebuild (the route
-to pathfinding is synchronous, `docs/schedule.md`):
+to pathfinding is synchronous, `kit:docs/schedule.md`):
 
 1. When *p* < *o* (unsigned): a rebuild of class k over (`Unit.cell`, `Unit.footprint`) of the unit, then a report of
    class k over the same with cause 2.
@@ -1104,7 +1104,7 @@ Nothing else is written; the stamp and the window keep their values. The import 
 
 The engine's slot (section 2): the module doesn't export it. This subsection states what the engine's slot does with the block.
 
-Writes section 45 through the `StateWriter` the engine gives (`interfaces/state_writer.h`). It reads only, and makes
+Writes section 45 through the `StateWriter` the engine gives (`kit:interfaces/state_writer.h`). It reads only, and makes
 no import. The calls through the writer are in this order, and their order is what a dump shows.
 
 Let *count* be `Grid2.count` read as an unsigned 32-bit value, taken as 0 when `Game.cells_1429f` is 0 or *count* is
@@ -1124,7 +1124,7 @@ above 2^20 (1048576).
 | `Int` | `"overflow.flags"` | 0 | 4 | *flags* of the off-map bucket |
 | `Handle` | `"overflow.first"` | 0 | `STATE_HANDLE_UNIT` (2) | `head` of the off-map bucket |
 
-*b* isn't written (it is in trace section 14, `docs/trace-format.md`, section 8.5). No `Run` and no `Bytes`
+*b* isn't written (it is in trace section 14, `kit:docs/trace-format.md`, section 8.5). No `Run` and no `Bytes`
 call is made.
 
 ### `PathLockStamp(unit)`
@@ -1250,7 +1250,7 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
   calls. The draws are three for the energy list, then three for the metal list, each list's only when it isn't empty:
   0, 3 or 6 in all. `RandomInt` advances its own generator (`rng.seed` in the recordings), not a game logic stream:
   the pick makes no draw from `rng.main` or any other stream. `rng.seed` is the Park-Miller state that the trace's
-  phase row calls `rng` (`docs/trace-format.md`) and `docs/schedule.md` calls the Park-Miller generator.
+  phase row calls `rng` (`kit:docs/trace-format.md`) and `kit:docs/schedule.md` calls the Park-Miller generator.
 - **X38, the floats.** The amounts are copied as 32-bit floats, bit for bit. The "not 0.0" tests and the
   pick's "greater" comparisons are IEEE 754 single-precision comparisons. The empty-list amount is +0.0 (0x00000000).
 - **X39, the grid size.** `Game.baseX` × 65536 and `Game.baseY` × 65536 wrap at 32 bits. *GW* and *GH* are those
@@ -1320,7 +1320,7 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
   unit's player bit.
 - **Q21.** The *y* of a reclaim scan point, which `los_radar.GetMapCellAtPosition` is given and the picked
   position's `Vec3` receives, isn't specified: no recording calls the pick, and the trace leaves a reclaim order's
-  `pos.y` out (`docs/view.md`, "Orders"). An implementation may use any value.
+  `pos.y` out (`kit:docs/view.md`, "Orders"). An implementation may use any value.
 - **Q22.** The reclaim lists hold ⌊*w*² / 256⌋ entries, which is 0 when `range` is below 16 × 65536 (an allocation of
   0 bytes, which `services.SimAlloc` gives as a new, non-null, smallest allocation, ABI 9.3; the kit doesn't give that
   allocation's size). A scan with
@@ -1339,11 +1339,11 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
 
 ## 7. Examples
 
-From the kit's `tests/replay/`. Each example is recomputed from this spec's definitions.
+From the kit's `kit:tests/replay/`. Each example is recomputed from this spec's definitions.
 
 ### `Apply`
 
-**`MAP_ADD_UNIT` of a structure**, `tests/replay/map/ui-build-place.txt`, call at tick 138 of `Apply`, kind 160,
+**`MAP_ADD_UNIT` of a structure**, `kit:tests/replay/map/ui-build-place.txt`, call at tick 138 of `Apply`, kind 160,
 `Unit#2`, size 8. `Unit#2`: cell (38, 22), footprint (4, 4), flags 0x30280221 (structure bit set), `cobStateFlags` 0
 (`bit2` 0, so the yard bit is 0x04), motion null, `spatialBucket` null, carrier null, `pos.x` 41943040, `pos.z`
 25165824, type `UnitDef#135` with a yard map of 16 bytes of 0x2f. `Game.width` 224, *GW* 28; the 16 cells have
@@ -1356,7 +1356,7 @@ From the kit's `tests/replay/`. Each example is recomputed from this spec's defi
 - Imports: `SchedPublish 7 20` (CELL_HEIGHTS over (37, 21) and (6, 6)), then 15 × `SchedPublish 7 32` (reports of
   classes 0 to 14, cause 2). Outcome 1.
 
-**`MAP_REMOVE_UNIT` of a unit with motion, then `MAP_ADD_UNIT`**, `tests/replay/map/orders-air.txt`, calls at tick
+**`MAP_REMOVE_UNIT` of a unit with motion, then `MAP_ADD_UNIT`**, `kit:tests/replay/map/orders-air.txt`, calls at tick
 1045 of `Apply`, kind 161 then kind 160, `Unit#1`. `Unit#1`: cell (36, 19), footprint (2, 2), flags 0x90e10325
 (structure bit clear, layer 1, claim pending and overlapped bits clear), motion `UnitMotion#1` with stamp 944, in a
 bucket of the grid. The windows: class 2 is 1000, every other class 0.
@@ -1375,7 +1375,7 @@ after the unit leaves its cells. Class 2: footprint 2 × 2, `maxWaterDepth` 100,
   This is the recorded `w PassMap#2.cells 258:ffff...`.
 - The report: rect (34, 17, 38, 21), `classes` 4, `cause` 2, recorded as a `SchedPublish 7 32` import line.
 
-**`MAP_CLEAR_UNIT` of a structure**, `tests/replay/map/orders-air-repair.txt`, call at tick 382 of `Apply`, kind 162,
+**`MAP_CLEAR_UNIT` of a structure**, `kit:tests/replay/map/orders-air-repair.txt`, call at tick 382 of `Apply`, kind 162,
 `Unit#3`. `Unit#3`: cell (38, 24), footprint (2, 2), flags 0xb0084121 (structure bit set, claim pending and overlapped
 clear), motion null, carrier null, `spatialBucket` `SpatialBucket#88`, `cargoNext` null, a yard map of 4 bytes of
 0x2f. The chain of `SpatialBucket#88` is `Unit#252`, then `Unit#3`. The off-map bucket is `OverflowBucket#1`.
@@ -1385,7 +1385,7 @@ clear), motion null, carrier null, `spatialBucket` `SpatialBucket#88`, `cargoNex
 - The chain: the head is `Unit#252`, not `Unit#3`, so `Unit#252.cargoNext` becomes `Unit#3.cargoNext`, null.
   `Unit#3.cargoNext` stays null. `Unit#3.spatialBucket` becomes null. Outcome 1.
 
-**`MAP_SET_YARD`, the claim, and Q2**, `tests/replay/map/orders-air.txt`, call at tick 1024 of `Apply`, kind 164,
+**`MAP_SET_YARD`, the claim, and Q2**, `kit:tests/replay/map/orders-air.txt`, call at tick 1024 of `Apply`, kind 164,
 `Unit#2`, `open` 1, size 12. `Unit#2`: cell (40, 16), footprint (7, 6), flags 0x30e42321 (structure), `cobStateFlags`
 0, player `Player#0` (active 1, type 1), a yard map of 42 bytes (7 per row): rows 0 and 1 of 0x2f × 7, rows 2 to 5 of
 0x2f, 0x2d × 5, 0x2f. Every footprint cell holds 2.
@@ -1399,7 +1399,7 @@ clear), motion null, carrier null, `spatialBucket` `SpatialBucket#88`, `cargoNex
 - Imports: `los_radar.GetMapCell 40 16`, then 15 × `SchedPublish 7 32`.
 
 **`MAP_ADD_UNIT` of a mobile unit at the front of a chain, then `MAP_BUCKET_UNLINK`**,
-`tests/replay/map/orders-air.txt`, calls at tick 1025 of `Apply`, kinds 160 and 165, `Unit#3`: cell (42, 19),
+`kit:tests/replay/map/orders-air.txt`, calls at tick 1025 of `Apply`, kinds 160 and 165, `Unit#3`: cell (42, 19),
 footprint (3, 3), flags 0x10240221 (layer 1), motion `UnitMotion#3` (stamp 0), `pos.x` 45681211, `pos.z` 21015042,
 `spatialBucket` null. The head of `SpatialBucket#61` is `Unit#2`.
 - ADD: the stamp becomes 1025. Element (45681211 asr 23) + (21015042 asr 23) × 28 = 5 + 2 × 28 = 61:
@@ -1408,12 +1408,12 @@ footprint (3, 3), flags 0x10240221 (layer 1), motion `UnitMotion#3` (stamp 0), `
 - BUCKET_UNLINK: `Unit#3` is the head, so the head becomes `Unit#2` and `Unit#3.cargoNext` becomes null;
   `Unit#3.spatialBucket` stays `SpatialBucket#61`. Outcome 1.
 
-**`MAP_SET_SEA_LEVEL` and `MAP_SET_EDGE`**, `tests/replay/map/console-features.txt`, tick 160, kind 170, level 20,
-size 12: `Game.seaLevel` 0 becomes 20. `tests/replay/map/console-units.txt`, tick 110, kind 171, x 10, z 10, size 16,
+**`MAP_SET_SEA_LEVEL` and `MAP_SET_EDGE`**, `kit:tests/replay/map/console-features.txt`, tick 160, kind 170, level 20,
+size 12: `Game.seaLevel` 0 becomes 20. `kit:tests/replay/map/console-units.txt`, tick 110, kind 171, x 10, z 10, size 16,
 with `Game.baseX` 3584 and `Game.baseY` 1632: `Game.mapWidth` 3552 becomes 3574 and `Game.mapHeight` 1504 becomes
 1622.
 
-**`MAP_PASS_MAPS` with no defined class**, `tests/replay/map/ui-build-place.txt`, the first call at tick 0, kind 168,
+**`MAP_PASS_MAPS` with no defined class**, `kit:tests/replay/map/ui-build-place.txt`, the first call at tick 0, kind 168,
 cell (50, 1), size (1, 1), size 24: every `PassMap.defined` is 0, so nothing is written and nothing is published;
 outcome 1.
 
@@ -1423,28 +1423,28 @@ included.
 
 ### `UnitsInRange`
 
-**One unit**, `tests/replay/los_radar/console-units.txt`, the import at tick 0 of `UpdateSensorRadarAndCloak`:
+**One unit**, `kit:tests/replay/los_radar/console-units.txt`, the import at tick 0 of `UpdateSensorRadarAndCloak`:
 `map.UnitsInRange (36700160,65536,15728640) 26214400 0 ? 256 = 1`, `o ids x:0100`. The only unit is unit 1, at the
 query's position, in bucket 1 × 28 + 4 = 32. *z₁* = (15728640 − 26214400) asr 23 = −2, clamped to 0. The rectangle is
 x 1 to 7, z 0 to 5, with *R* = 160000. D = 0, so the ids are [1], result 1.
 
-**The walk's order**, `tests/replay/orders/orders-air-repair.txt`, the import at tick 852 of `RunOrders`:
+**The walk's order**, `kit:tests/replay/orders/orders-air-repair.txt`, the import at tick 852 of `RunOrders`:
 `map.UnitsInRange (30408704,1376256,22020096) 18350080 0 ? 256 = 2`, `o ids x:01000200`. The rectangle is x 1 to 5,
 z 0 to 4, with *R* = 78400. Unit 1 is at (36700160, 15728640) in bucket 32, with D = 9216 + 9216 = 18432. Unit 2 is at
 the query's position, in bucket 59. Row 1 comes before row 2, so the ids are [1, 2], result 2. The positions and
-buckets are those the same recording and `tests/replay/map/orders-air-repair.txt` read; that no other unit's chain
+buckets are those the same recording and `kit:tests/replay/map/orders-air-repair.txt` read; that no other unit's chain
 reaches the rectangle at tick 852 isn't shown by any line, and the recorded result implies it. Not from a recording:
 worked from the definitions, with `skip` 1 the ids would be [2], and with `capacity` 1, [1].
 
 ### `GetCellMeanHeight`
 
-**Mean height**, `tests/replay/map/orders-air-repair.txt`, call at tick 382 of `GetCellMeanHeight`, pos (40627783, ·,
+**Mean height**, `kit:tests/replay/map/orders-air-repair.txt`, call at tick 382 of `GetCellMeanHeight`, pos (40627783, ·,
 25302316). whole gives (619, 386), and trunc(619 / 16) = 38, trunc(386 / 16) = 24. The cell (38, 24) has `low` 1 and
 `high` 1, so the result is ⌊2 / 2⌋ = 1.
 
 ### `CanBuildAt`
 
-**A site that fits**, `tests/replay/map/orders-air.txt`, call at tick 1350 of `CanBuildAt` (`UnitDef#208`, cell (188,
+**A site that fits**, `kit:tests/replay/map/orders-air.txt`, call at tick 1350 of `CanBuildAt` (`UnitDef#208`, cell (188,
 29), type 0, player null). The footprint is 3 × 3 and `Game.width` 224, so the cells are `Cell#6684` to 6686, 6908 to
 6910 and 7132 to 7134. Every yard byte is 0x2f, and every cell has `low` 1, `high` 1, `metal` 223, `unit` 0 and `flags`
 0x50 (bit 1 clear). `Cell#6684` has feature 0, and the others 0xfffe with origin `Cell#6684`, so each has feature
@@ -1453,14 +1453,14 @@ record 0, whose `flags16` is 777 (0x0309: `blocking` 0, `geothermal` 0, `indestr
 `minwaterdepth` −10000, no site test fails (*H* − *L* = 0 ≤ 10, *K* = 0 ≤ 1, *L* = 1 isn't below 0, max(1, 0) = 1 ≤
 10000), so the result is 1, `g_lastPlaceHeight` 1 and `g_lastPlaceMetalSum` 9 × 223 = 2007.
 
-**A site that fails at its first cell**, `tests/replay/map/orders-air.txt`, call at tick 1170 of `CanBuildAt`
+**A site that fails at its first cell**, `kit:tests/replay/map/orders-air.txt`, call at tick 1170 of `CanBuildAt`
 (`UnitDef#268`, cell (185, 78), type 0, player null). `Cell#17657`, the first cell, has yard byte 0x2f, `flags` 0x52
 and `metal` 223. Its metal is added, and then cell test 1 fails (0x01, `flags` bit 1, *S* 1). The result is 0,
 `g_lastPlaceMetalSum` 223 (one cell of nine) and `g_lastPlaceHeight` 0.
 
 ### `CanPlaceUnitFootprint`
 
-**A site test fails, with the ground level from the draft**, `tests/replay/map/ui-build-place.txt`, call at tick 180
+**A site test fails, with the ground level from the draft**, `kit:tests/replay/map/ui-build-place.txt`, call at tick 180
 of `CanPlaceUnitFootprint` (`UnitDef#186`, `mobile` 0, footprint 3 × 3, cell (216, 74), flags 1), so the build test
 with type id 0 and no player. Every yard byte is 0x37 (bits 0x01, 0x02, 0x04, 0x10, 0x20: no 0x08). The nine cells
 (`Cell#16792` to 16794, 17016 to 17018, 17240 to 17242) have `low` = `high` = 1, `metal` 3, `unit` 0, `flags` 0x50 and
@@ -1472,16 +1472,16 @@ feature 0xffff, so no cell test fails and the metal sum is 27. No cell is a grou
 has feature 1, below `Game.featureCount` 399, and element 1 of `Game.features` has `flags16` 473 (0x01d9, `blocking`
 set): cell test 3 fails. The result is 0 and `g_lastPlaceMetalSum` is 8 × 3 = 24.
 
-**A type that doesn't move**, `tests/replay/map/ui-build-place.txt`, call at tick 138 (`UnitDef#135`, `mobile` 0, cell
+**A type that doesn't move**, `kit:tests/replay/map/ui-build-place.txt`, call at tick 138 (`UnitDef#135`, `mobile` 0, cell
 (38, 22), flags 1). The result is 1 and the record becomes height 1, metal sum 48, the build test's answer.
 
-**A moving type that doesn't fit**, `tests/replay/map/orders-air.txt`, call at tick 1501 of `CanPlaceUnitFootprint`
+**A moving type that doesn't fit**, `kit:tests/replay/map/orders-air.txt`, call at tick 1501 of `CanPlaceUnitFootprint`
 (`UnitDef#29`, `mobile` 1, footprint 2 × 2, otherTypeId 0, cell (43, 19), flags 1). `Cell#4299` has `unit` 3, which is
 neither 0 nor `otherTypeId`, so move test 2 fails and the result is 0. The record isn't written.
 
 ### `BuildAllPassMaps`
 
-**The full build**, `tests/replay/map/ui-build-place.txt`, call at tick 0 of `BuildAllPassMaps`, `count` 15 (classes 0
+**The full build**, `kit:tests/replay/map/ui-build-place.txt`, call at tick 0 of `BuildAllPassMaps`, `count` 15 (classes 0
 to 14). `Game.width` 224, `Game.height` 102, `Game.seaLevel` 0, `Game.featureCount` 399, every unit's motion null.
 - *n* = ⌊117 / 16⌋ × 224 = 7 × 224 = 1568 words: `SimAlloc 6272` for each class. The scratch for a 2 × 2 class is
   max(224 + 2, 2 + 102) + 3 = 229, for a 3 × 3 class 230, for 6 × 6 233. The import lines are, per class, `SimAlloc
@@ -1496,7 +1496,7 @@ to 14). `Game.width` 224, `Game.height` 102, `Game.seaLevel` 0, `Game.featureCou
 
 ### `SnapWorldPosToFootprint`
 
-**Snap**, `tests/replay/map/ui-build-place.txt`, call at tick 138 of `SnapWorldPosToFootprint` (`UnitDef#135`,
+**Snap**, `kit:tests/replay/map/ui-build-place.txt`, call at tick 138 of `SnapWorldPosToFootprint` (`UnitDef#135`,
 `mobile` 0, footprint 4 × 4), pos (41943040, 65536, 25165824). *cx* = (41943040 − 2097152 + 524288) asr 20 = 40370176
 asr 20 = 38, and *cz* = (25165824 − 2097152 + 524288) asr 20 = 23592960 asr 20 = 22. `pos.x` becomes (4 + 76) × 2^19
 = 41943040 and `pos.z` (4 + 44) × 2^19 = 25165824. The 16 cells have yard byte 0x2f and `low` = `high` = 1, so *F* = 1
@@ -1504,7 +1504,7 @@ and `pos.y` becomes 65536: the position was already on the grid.
 
 ### `CanPlaceFootprintAt`
 
-**A fitting position on a seen site**, `tests/replay/map/orders-air.txt`, the fourth call at tick 1582 of
+**A fitting position on a seen site**, `kit:tests/replay/map/orders-air.txt`, the fourth call at tick 1582 of
 `CanPlaceFootprintAt` (`Unit#3`, footprint 3 × 3, `id` 3, `playerIndex` 0), pos (51904512, 5373952, 25690112). *a* =
 (51904512 − 1572864 + 524288) asr 20 = 48 and *c* = 23. *j* = (11 + 0) × 112 + 24 + 0 = 1256, and that word is 1,
 which has bit 1 << 0, so the cells are tested. All nine have `unit` 0, `unit2` 0, `flags` 0x50, `low` = `high` = 1 and
@@ -1513,7 +1513,7 @@ whose first cell has `flags` 0x52, so the result is 0.
 
 ### `IsPadSlotFree`
 
-**A free pad slot**, `tests/replay/map/orders-air-repair.txt`, call at tick 382 of `IsPadSlotFree` (`Unit#2`, id 1).
+**A free pad slot**, `kit:tests/replay/map/orders-air-repair.txt`, call at tick 382 of `IsPadSlotFree` (`Unit#2`, id 1).
 `carrier` and `cargo` are null, so the result is 1.
 
 ### `PickRandomReclaimableResourcesInRadius`
@@ -1527,7 +1527,7 @@ picks index 2 (the first 9.0), amount 9.0. A list with values −1.0, −2.0, 4.
 ### `AllocateBuckets`
 
 **The bucket grid of a recorded map.** Not from a recording of the call: worked from the definitions, and checked
-against recorded bucket bytes. The map of `tests/replay/map/orders-air-repair.txt` has `Game.baseX` 3584, `Game.baseY`
+against recorded bucket bytes. The map of `kit:tests/replay/map/orders-air-repair.txt` has `Game.baseX` 3584, `Game.baseY`
 1632, `Game.width` 224, `Game.height` 102 and `Game.seaLevel` 0, and the call at tick 382 reads every `Cell.high`.
 - `widthFixed` = 3584 × 65536 = 234881024, so *GW* = (234881024 + 0x7fffff) asr 23 = 28. `heightFixed` = 106954752,
   so *GH* = 115343359 asr 23 = 13. Both match the recorded `Game.width_142a3` 28 and `Game.height_142a7` 13.
@@ -1537,7 +1537,7 @@ against recorded bucket bytes. The map of `tests/replay/map/orders-air-repair.tx
   z 3): *a* 231, *b* 231.
 - The movement recordings of the same map read 25 bucket lines (18 distinct buckets) as
   `SpatialBucket#N.bytes` (bytes 0 to 5: *a*, *b*, *flags*). All 25 lines match: for example
-  `tests/replay/movement/orders-air.txt`, `SpatialBucket#63.bytes x:d3e700000000` (*a* 0xd3 = 211, *b* 0xe7 = 231, *flags* 0), and `SpatialBucket#61.bytes x:012a00000000`.
+  `kit:tests/replay/movement/orders-air.txt`, `SpatialBucket#63.bytes x:d3e700000000` (*a* 0xd3 = 211, *b* 0xe7 = 231, *flags* 0), and `SpatialBucket#61.bytes x:012a00000000`.
 
 **A 3 × 2 grid.** Not from a recording: worked from the definitions. `Game.baseX` 320 and `Game.baseY` 200 give *GW* =
 3, *GH* = 2, *N* = 8. With `Game.seaLevel` 3 and cell heights whose bucket maxima are 49, 49, 200 / 48, 49, 49, the *a*
@@ -1549,20 +1549,20 @@ reach bucket 2. The *flags* are 5 1 9 / 6 2 10, then 0 0.
 
 ### `GetGroundHeight`
 
-**Ground height with two fractions**, `tests/replay/map/orders-air.txt`, call at tick 1030 of `GetGroundHeight`, pos
+**Ground height with two fractions**, `kit:tests/replay/map/orders-air.txt`, call at tick 1030 of `GetGroundHeight`, pos
 (39194597, ·, 20558683). whole gives (598, 313), so the cell is (37, 19) with fractions *u* = 6, *v* = 9. The four
 heights are 1, so *north* = *south* = 1 and the result is 1.
 
 ### `PassMapGet`
 
-`tests/replay/map/orders-air.txt`, call at tick 1030 of `PassMapGet(2, 38, 19)`. `width` 224: word 224 × 1 + 38 =
+`kit:tests/replay/map/orders-air.txt`, call at tick 1030 of `PassMapGet(2, 38, 19)`. `width` 224: word 224 × 1 + 38 =
 262, which is 0xffffd555; shift 2 × 3 = 6; (0xffffd555 shifted right by 6) mod 4 = 1. The result is 1. And at tick
 1351, `PassMapGet(2, 189, 88)`: word 224 × 5 + 189 = 1309, 0x00007fff, shift 16: 0. All 457 calls of the file and the
 24 of `ui-build-place.txt` reproduce.
 
 ### `PassMapInBounds`
 
-`tests/replay/map/orders-air.txt`, call at tick 1030 of `PassMapInBounds(2, 36, 19)`: 36 < 224 and 19 < 102, so 1. All
+`kit:tests/replay/map/orders-air.txt`, call at tick 1030 of `PassMapInBounds(2, 36, 19)`: 36 < 224 and 19 < 102, so 1. All
 608 calls of the file and the 24 of `ui-build-place.txt` reproduce (every one gives 1).
 
 ### Not in any recording
@@ -1571,7 +1571,7 @@ No recording checks these, and the gate judges no scenario of a blocked entry (s
 at this kit.
 
 - **Slots never called:** of the module's, `PickRandomReclaimableResourcesInRadius` (its draws, Q22, Q23, Q21),
-  `RefreshMovedUnits` and `RefreshUnitIfStale` (the refreshes aren't recorded yet, `docs/replay-format.md`). Of the
+  `RefreshMovedUnits` and `RefreshUnitIfStale` (the refreshes aren't recorded yet, `kit:docs/replay-format.md`). Of the
   engine's (section 2), every one: `FreePassMaps`, `AllocateBuckets` and `FreeBuckets` (only their results in the
   state, Q25, Q24, Q26), the four plot map slots (every outcome of the load tables, Q18, Q17), `WriteState` and
   `PathLockStamp`.

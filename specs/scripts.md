@@ -14,7 +14,7 @@ keeps what the script slots read of it.
 
 ## 2. Interface
 
-### Slots (`interfaces/scripts.h`, version 4.0)
+### Slots (`kit:interfaces/scripts.h`, version 4.0)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -46,9 +46,9 @@ The engine slots, which the module does not export and the engine's own code ans
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) carries this module's entry with a `blocked` reason, so the host runs the
+The kit's manifest (`kit:wasm/modules.json`) carries this module's entry with a `blocked` reason, so the host runs the
 native default for every slot of it. The gate judges a module of the entry on its recordings alone, with no
-scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15). The module is still built to the entry as this section gives it:
+scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and 15). The module is still built to the entry as this section gives it:
 
 - `name` and `interface`: `scripts`.
 - `exports`, in this order: `Apply`, `StartScriptWithArgsByIndex`, `QueryScript`, `FindScript`,
@@ -69,7 +69,7 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
   4.2, 11.3 and 15). The module still meters itself by rule version 1 and exports `__fuel_set` and `__fuel_get`
   (ABI 11); the calls of `LoadScript` before tick 1 burn from the load window (ABI 18.3).
 - `publishes`: `{"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}`, the five effect kinds of
-  section 4 (`docs/schedule.md`, "Routes"; `data/routes.csv`).
+  section 4 (`kit:docs/schedule.md`, "Routes"; `kit:data/routes.csv`).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -113,7 +113,7 @@ scenario, fuel budget or size budget (`docs/module-abi.md`, sections 4.2 and 15)
 - Hooks: none. The header annotates every slot "Hooks: none".
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
-`map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
+`map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
 
 ### Arguments outside the block
 
@@ -132,10 +132,10 @@ A recording carries the scheduler's own name for one of these calls: `services.S
   module reads it, no recording shows its bytes and the region's bytes are not judged (ABI 18.4 and 18.7). A
   module reads it and never writes it once `LoadScript` has returned (ABI 18.5). A tick recording has no call of
   `LoadScript`: it starts after the load, and the replayer runs the module's `LoadScript` once for each file its
-  `load cob` lines hold, before the first call, reading the files from the game directory (`docs/replay-format.md`,
+  `load cob` lines hold, before the first call, reading the files from the game directory (`kit:docs/replay-format.md`,
   "A module's own load"), so a module with its own layout is judged on every recording. The slots of section 4 read these
   parts of the compiled script file, each as the file gives it (the layout of the file is in the kit's
-  `docs/files-gate.md`, "COB, GAF and 3DO": the eleven-word header, the tables and the names): the script count, the piece
+  `kit:docs/files-gate.md`, "COB, GAF and 3DO": the eleven-word header, the tables and the names): the script count, the piece
   count and the static variable count (`count`, `pieceCount` and `staticCount` in this spec); for each script its name
   and the index in the code of its first word; for each piece its name; the code words; and the file's checksum
   (section 5). The pairs of the file are not kept, and no slot reads them. A name is the bytes of the file up to its
@@ -150,7 +150,7 @@ A recording carries the scheduler's own name for one of these calls: `services.S
 - **`out`** (`GetPieceOffset`, `GetPiecePosition`, `GetNanoPiecePosition`, `GetAimFromPosition`,
   `GetSweetSpot`) is a `Vec3` of three 32-bit integers in the caller's memory, written whole.
   `GetPieceAngles` writes an `Angles16`: three 16-bit values, bank, heading and pitch in that order, bank and
-  pitch signed and heading unsigned (`layout.json`; a recording prints heading 0x8000 as 32768).
+  pitch signed and heading unsigned (`kit:layout.json`; a recording prints heading 0x8000 as 32768).
 - **The unit type** (`SetCob`, `CreatePlayerObjectState`, `LoadScript`) is the `block` address of a `UnitDef`; the
   slots read its `data` field (`LoadScript` also writes it) and nothing else of it.
 - **Text** given to the slots (`QueryScript` and `FindScript`'s name, the names inside the script data)
@@ -162,24 +162,24 @@ A recording carries the scheduler's own name for one of these calls: `services.S
 The module records five sim event kinds, each when a script's EMIT_SFX operation emits the effect
 number that kind names, at the piece's position, and only when the unit is visible to the player the
 machine views (`los_radar.IsUnitVisibleToPlayer`); a unit that is not visible records nothing. The
-arguments, flags and phases are as `docs/sim-events.md` gives them:
+arguments, flags and phases are as `kit:docs/sim-events.md` gives them:
 
 - `SIM_EVENT_THRUST_PARTICLES`: the effect that streams a jet plume, with lifetime 6 or 7;
 - `SIM_EVENT_WAKE_PARTICLES`: the effect that trails a wake, with period 16 or 8; two of its numbers
   swap the two positions;
 - `SIM_EVENT_BUBBLES`, `SIM_EVENT_WHITE_SMOKE`, `SIM_EVENT_BLACK_SMOKE`: the effects that raise
   bubbles, puff white smoke and puff black smoke. The numbers each kind answers to, and its arguments,
-  are as `docs/sim-events.md`, Terms, gives them.
+  are as `kit:docs/sim-events.md`, Terms, gives them.
 
 The module records each through `services.RecordSimEvent` with flags 0, the arguments in the order
-`docs/sim-events.md` gives them, and their count: nine for THRUST_PARTICLES, eight for WAKE_PARTICLES and
+`kit:docs/sim-events.md` gives them, and their count: nine for THRUST_PARTICLES, eight for WAKE_PARTICLES and
 BUBBLES, and four for WHITE_SMOKE and BLACK_SMOKE.
 
 `Apply` takes only the four kinds of 416 to 419. The routed effects of other interfaces that carry
-scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `data/routes.csv`) are delivered as the events their
+scripts' intent (kinds 17, 48, 49, 112, 278, 279, 311 and 347, `kit:data/routes.csv`) are delivered as the events their
 rows build: SCRIPTS_START (416) for the effects 17, 112, 278, 311 and 347, SCRIPTS_DETACH_PIECE (417) for 279,
 SCRIPTS_FREE_STATE (418) for 48 and SCRIPTS_INIT_STATE (419) for 49, each filled as the row's `mapping` says
-(`docs/schedule.md`, "Routes"). `Apply` reads only the event, never the effect.
+(`kit:docs/schedule.md`, "Routes"). `Apply` reads only the event, never the effect.
 
 ### Effects
 
@@ -227,7 +227,7 @@ All of it is in the block, allocated with `SimAlloc` or `SimAllocTagged` and rea
 
 **`UnitScript`** (1348 bytes): `CobScript`, then `state` at 1344, `Ref<ModelState>`: the unit's model
 state. The unit that owns a script is the `owner` of this state, and "the unit" in section 4 means it.
-In `layout.json` the unit's own `state` field and this one are typed with the names `SpotState` and
+In `kit:layout.json` the unit's own `state` field and this one are typed with the names `SpotState` and
 `ObjectState`; the record behind each is the `ModelState` below (a recording names it `ModelState#N`),
 which a `SpotState` extends with fields these slots do not touch.
 
@@ -277,7 +277,7 @@ the module only reads it after that.
 
 **List and copy rules.** A null `Ref` stores the value 0; any other stores `address - g_blockBase`.
 A record the slot allocates is not initialised beyond what section 4 says, so its bytes are what
-the allocation gives them, which are zero (`interfaces/services.h`). A copy of a record copies
+the allocation gives them, which are zero (`kit:interfaces/services.h`). A copy of a record copies
 its bytes; a `Ref` inside it is copied as the offset it is.
 
 ### Read
@@ -401,7 +401,7 @@ halves bank = `q.short_14`, heading = `q.short_12` and pitch = `q.short_10`, the
 `q.object.box_z + q.rot_z`) is added to it. The offset is then (x, y, −z) of the running point.
 
 The nodes are read as the game holds a model once loaded, which mirrors it: the x and z of each node's box
-and of each of its vertices are the negation of the file's (`docs/module-abi.md`, section 7.1, for the
+and of each of its vertices are the negation of the file's (`kit:docs/module-abi.md`, section 7.1, for the
 vertices). A recording's `x` lines give the file's bytes, so a box read from them has the opposite x and z
 of what a module reads from its copy.
 
@@ -514,7 +514,7 @@ A `UnitScript` of 1348 bytes is allocated with `SimAlloc` and stored in the unit
 fields are written as a new script is: `scale` 30, `table` 0, `statics` 0, `pieces` 0, `activeCount` 0,
 and each of the eight channels' `state` 0. Offset 0 holds the `CobScript` class word: the entry named
 `CobScript` (index 5, offset 0) in the class word table that starts the `load_data` region (ABI 7.1; `class_words` of
-`layout.json`), copied as it is. Its other bytes are zero, as the allocation gives them.
+`kit:layout.json`), copied as it is. Its other bytes are zero, as the allocation gives them.
 
 ### `SetCob(script, type)`
 
@@ -557,7 +557,7 @@ file has size 0 and `-`), the write `w UnitDef#N.data` and the result.
 - A file with bytes gives script data of section 2 kept in the region, allocated with `services.LoadAlloc` (never freed),
   with the checksum of the whole file (section 5): `type.data` becomes the address of that data, which is not 0 and is
   inside the region, and the result is 1. The file is read whole: `files.LengthByName(name)` gives its size, and one
-  `files.ReadAt(name, buffer, 0, size)` reads it from its start into `buffer`, which it returns (0 when it fails, `interfaces/files.h`).
+  `files.ReadAt(name, buffer, 0, size)` reads it from its start into `buffer`, which it returns (0 when it fails, `kit:interfaces/files.h`).
   A file can be larger than the window (the largest of `console-iwin` has 36615 bytes, the window 32768), so the buffer
   is not the window's.
 - The call reads `type.data` first (the recording's `r UnitDef#N.data`). A type that already had data (`type.data` not 0) loses it in either case: the region keeps its bytes (ABI 18.4),
@@ -574,7 +574,7 @@ none. The bytes of the data are never judged.
 
 The engine calls it once for each unit type, in the order of the type table, and for a type that has no file of its
 name the call gives 0 (no recording of the game directory shows one). A file whose tables lie outside the file, or whose counts are
-negative, is outside the contract (`docs/files-gate.md`, "Malformed COB, GAF and 3DO files": the game checks
+negative, is outside the contract (`kit:docs/files-gate.md`, "Malformed COB, GAF and 3DO files": the game checks
 nothing in these files).
 
 ### `SetObjectState(script, state)`
@@ -806,7 +806,7 @@ module does not export it.
 
 - **The random draw** (`RANDOM`, unit value none): the module makes it with the import `services.RandomInt(range)`,
   *range* = *a* − *b* + 1 computed in 32 bits, and pushes the result plus *b*; the call is made whatever the range,
-  and the replayer advances `rng.seed` for it (`docs/replay-format.md`, "A random draw inside an import"). What the call
+  and the replayer advances `rng.seed` for it (`kit:docs/replay-format.md`, "A random draw inside an import"). What the call
   gives is this: when *range* < 2 the result is 0 and the stream is not touched. Otherwise, with
   *seed* = `rng.seed` as an unsigned 32-bit word, *q* = *seed* / 127773 (unsigned), *correction* =
   (*q* << 31) − *q* (unsigned 32-bit, the shift keeping only *q*'s lowest bit), *seed* = *seed* ×
@@ -816,11 +816,11 @@ module does not export it.
   not one of the two block-head streams.
 - **A null free**: a `SimFree` of 0 changes nothing and does not trap (ABI section 9.3).
 - **Rotating a point** (used by the piece offsets, the pose and the piece getters):
-  the rule is `runtime/vectors/README.md`, "Rotating a point", which the kit's `rotate_point` vectors
+  the rule is `kit:runtime/vectors/README.md`, "Rotating a point", which the kit's `rotate_point` vectors
   hold to. An angle of 0 leaves the point as it is. Otherwise *t* is the angle as a signed 16-bit
   number, the angle in radians is *t* × the double nearest 9.587379924285e-05 rounded to nearest, S
   and C are the sine and cosine of that angle rounded to nearest with a 64-bit mantissa (the 80-bit
-  table of `runtime/bitexact_tables.py`), each of *x* × C, *z* × C, *x* × S and *z* × S is the exact
+  table of `kit:runtime/bitexact_tables.py`), each of *x* × C, *z* × C, *x* × S and *z* × S is the exact
   product rounded to the nearest double, the results are *rx* = *x* × C − *z* × S and *rz* = *z* × C +
   *x* × S each a double, and each is rounded to the nearest int, ties to even, and then, when the rounded
   value lies outside the int range (2147483648 included), it is −2147483648.
@@ -828,11 +828,11 @@ module does not export it.
   rotate(p, q, a) the point rotation of p and q by angle a (section 5), the steps are
   (x, y) = rotate(x, y, bank); (y, z) = rotate(y, z, pitch); and (x, z) = rotate(x, z, heading), each
   step on the values the one before it left, in that order.
-- **The angle of a vector** (*x*, *z*): the rule is `runtime/vectors/README.md`, "Angle of a
+- **The angle of a vector** (*x*, *z*): the rule is `kit:runtime/vectors/README.md`, "Angle of a
   vector": (0, 0) gives 0; otherwise atan2(|x|, z) in [0, π], rounded to nearest with a 64-bit
   mantissa and then to a double, multiplied by the double nearest 10430.37835047, rounded to the
   nearest int ties to even, and negated when x is negative.
-- **hypot and the conversion to int**: `hypot(x, y)` follows `runtime/vectors/README.md`, "hypot"
+- **hypot and the conversion to int**: `hypot(x, y)` follows `kit:runtime/vectors/README.md`, "hypot"
   (each step rounded to a 64-bit mantissa and then to a double, except the squares). `bx_ftol(x)`:
   the result is 0 when |x| < 1; otherwise the integer part of |x| truncated, its low 32 bits, negated
   when x is negative; a value whose exponent reaches 1023 + 63 gives 0.
@@ -972,11 +972,11 @@ whose name matches no script and the one whose thread cannot start, the effects 
 Kit `interfaces-v205` and `reference-traces-v106`, the versions the gate judges against. Interface `scripts` 4.0:
 4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, adds the load slot `LoadScript` and leaves
 `services.GetCobChecksum` out of the contract. The recordings of `scripts` are those of 4.0, and its load recording is
-`console-iwin` (`tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
+`console-iwin` (`kit:tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
 `files` 3.
 
 The kit's manifest entry is `blocked`, so the host runs the native default for every slot of it. The gate judges a
-module of the entry on its recordings, with no fuel or size budget (`docs/module-abi.md`, sections 4.2 and 15). The
+module of the entry on its recordings, with no fuel or size budget (`kit:docs/module-abi.md`, sections 4.2 and 15). The
 gaps left in the kit, which the spec works around (section 2):
 
 - the pose calls of the recordings hold no read of `parent` of a piece (the calls of the piece-position slots do);

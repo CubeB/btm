@@ -449,6 +449,19 @@ impl Tnt {
         self.data.get(at).copied().unwrap_or(0)
     }
 
+    /// `out.len()` pixels of a tile's row `r` from column `c`, each as `tile_pixel` gives it.
+    pub fn tile_row(&self, tile: i32, r: usize, c: usize, out: &mut [u8]) {
+        let at = self.tileset.wrapping_add(1024usize.wrapping_mul(tile.max(0) as usize)).wrapping_add(r * 32).wrapping_add(c);
+        match at.checked_add(out.len()).and_then(|end| self.data.get(at..end)) {
+            Some(s) => out.copy_from_slice(s),
+            None => {
+                for (i, o) in out.iter_mut().enumerate() {
+                    *o = self.data.get(at.wrapping_add(i)).copied().unwrap_or(0);
+                }
+            }
+        }
+    }
+
     /// Height byte of a cell of the attribute table.
     pub fn cell_height(&self, cx: i32, cz: i32) -> i32 {
         let rec = if self.version == 0x1020 { 8 } else { 4 };

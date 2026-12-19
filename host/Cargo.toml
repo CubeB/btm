@@ -1,6 +1,6 @@
 [package]
 name = "core"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -24,3 +24,17 @@ overflow-checks = false
 
 [profile.dev]
 overflow-checks = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+get_first = "allow"
+implicit_saturating_sub = "allow"
+manual_div_ceil = "allow"
+manual_pattern_char_comparison = "allow"
+manual_range_contains = "allow"
+manual_rotate = "allow"
+needless_borrow = "allow"
+needless_range_loop = "allow"
+too_many_arguments = "allow"

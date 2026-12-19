@@ -1,9 +1,14 @@
 [package]
 name = "mathtest"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [workspace]
 
 [profile.release]
 opt-level = 2
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+manual_range_contains = "allow"
+possible_missing_else = "allow"

@@ -533,7 +533,7 @@ fn frame_parts_hold_events_radar_index_poses_and_the_first_tick_messages() {
     let mut host = Host::new(m);
     host.game = w.game;
     host.sim = w.sim;
-    let mut store = wasmi::Store::new(&wasmi::Engine::default(), host);
+    let mut store = crate::wasm::Store::new(&crate::wasm::Engine::default(), host);
     let mut ctl = ViewCtl::new();
     let radar = |off: u32, kind: u16| vec![kind as u8, off as u8];
     let r = |kind: u16, flags: u16, tick: u32, a: [u32; 6]| Rec { kind, flags, tick, args: a };
@@ -817,7 +817,7 @@ fn the_messages_of_a_recorded_view_are_the_message_kind_events_of_its_last_tick(
 }
 
 #[test]
-fn moved_weapon_build_order_target_and_resources_of_the_viewers_units() {
+#[allow(clippy::erasing_op)] fn moved_weapon_build_order_target_and_resources_of_the_viewers_units() {
     let mut w = World::basic(10);
     let m = w.m();
     let vis = BLOCK_BASE + m.r32(w.game + G::Game::visibilityMask);

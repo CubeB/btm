@@ -10,7 +10,7 @@ use super::setup::Setup;
 use super::view::{Outside, ViewCtl};
 use super::{cmds, iface_cmds, load, removal, setup, tick};
 use std::cell::Cell;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 fn vk(name: &str) -> Option<i32> {
     let n = name.to_ascii_lowercase();
@@ -81,7 +81,8 @@ struct Sess<'a> {
     /// The local player's selection as the module last reported it, and the unit the camera follows (the `t` and `T` keys, 4.E.6).
     selected: Vec<i32>,
     followed: Option<i32>,
-    keys_in_frame: Vec<i32>,
+    keys_in_frame: Vec<i32>,    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
+    pub net: Option<Vec<super::lockstep_hook::Cmd>>,
 }
 
 
@@ -174,7 +175,7 @@ fn take_collected<C: AsContextMut<Data = Host>>(c: &mut C) -> (Vec<crate::events
     (recs, radar)
 }
 
-fn err<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
+fn err<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
@@ -213,7 +214,7 @@ impl Sess<'_> {
         }
         // the input lines of this frame, queued after it
         let f = self.since_tick;
-        let last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
+        let _last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
         for l in self.sc.inputs.iter().filter(|l| l.frame == Some(f) && l.tick == tick) {
             if let Some(ev) = parse_input(&l.text) {
                 self.pending_inputs.push((ev, l.tick as i32));
@@ -257,6 +258,21 @@ impl Sess<'_> {
             }
         }
         self.follow_keys(c);
+        if let Some(net) = self.net.as_mut() {
+            // a match between people: a command is delivered when every machine delivers it. A console line is not carried at all
+            use super::lockstep_hook::Cmd;
+            for r in &out.requests {
+                match r {
+                    Request::Pause(_) => net.push(Cmd::Pause),
+                    Request::Speed(s) | Request::RestoreSpeed(s) => net.push(Cmd::Speed((*s).clamp(1, 20) as u8)),
+                    // it names nobody and ends the match of the machine that applies it: the player leaves instead
+                    Request::Send { kind, .. } if *kind == super::routes::kind::PLAYERS_LEAVE_GAME => net.push(Cmd::Leave),
+                    Request::Send { payload, .. } => net.push(Cmd::Send(payload.clone())),
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
         for r in &out.requests {
             match r {
                 Request::Pause(p) => {
@@ -308,6 +324,7 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         selected: Vec::new(),
         followed: None,
         keys_in_frame: Vec::new(),
+        net: None,
     }
 }
 
@@ -473,6 +490,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             tick::drain(c, digest, "sharing");
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
+            super::syncdiag::after_tick(c, n);
             if n == 1 {
                 if let Ok(p) = std::env::var("CORE_MEMDUMP") {
                     let h = host(c);
@@ -502,15 +520,15 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
                 super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));
                 if sc.path.contains("mission-") || sc.path.contains("ui-restart") {
-                    let uo = super::run::USEONLY.with(|d| d.borrow().clone());
+                    let _uo = super::run::USEONLY.with(|d| d.borrow().clone());
                     let defs = host(c).g32(L::Game::unitDefCount);
                     let h = host(c);
                     let m = h.blk(h.g32(L::Game::net));
                     let (units, n) = (h.blk(h.mem.r32(m + L::Mission::units)), h.mem.r32(m + L::Mission::unitCount));
                     let im = (0..n).filter(|k| h.mem.r32(units + 36 * k + 8) != 0).count();
-                    let ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
-                    let feats = h.mem.r32(m + L::Mission::featureCount);
-                    let rules = h.mem.r32(m + L::Mission::ruleCount);
+                    let _ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
+                    let _feats = h.mem.r32(m + L::Mission::featureCount);
+                    let _rules = h.mem.r32(m + L::Mission::ruleCount);
                     let dying = {
                         let h = host(c);
                         let ub = h.blk(h.g32(L::Game::units));

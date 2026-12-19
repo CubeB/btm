@@ -4,28 +4,35 @@
 
 use crate::mem::*;
 
-/// The integer square root of a u128 (the floor).
+/// The integer square root (the floor) of an `n` below 2^120 (`sqrt`'s are below 2^115): a double's estimate, made exact with
+/// integers.
 fn isqrt128(n: u128) -> u128 {
     if n == 0 {
         return 0;
     }
-    let mut x = n;
-    let mut res: u128 = 0;
-    let mut bit: u128 = 1u128 << ((127 - n.leading_zeros()) & !1);
-    while bit != 0 {
-        if x >= res + bit {
-            x -= res + bit;
-            res = (res >> 1) + bit;
-        } else {
-            res >>= 1;
-        }
-        bit >>= 2;
+    let to_f = |v: u128| ((v >> 64) as u64 as f64) * 18446744073709551616.0 + (v as u64 as f64);
+    let sq = |r: u64| (r as u128) * (r as u128);
+    // Newton's steps from half the exponent: then y is within a few units of the root
+    let nf = to_f(n);
+    let mut y = f64::from_bits((nf.to_bits() >> 1) + (1023u64 << 51));
+    for _ in 0..6 {
+        y = 0.5 * (y + nf / y);
     }
-    res
+    let mut r = y as u64;
+    // a step by the remainder, then exact: r * r <= n < (r + 1) * (r + 1)
+    let d = if sq(r) <= n { (to_f(n - sq(r)) / (2.0 * y)) as u64 } else { 0 };
+    r += d;
+    while sq(r) > n {
+        r -= 1;
+    }
+    while sq(r + 1) <= n {
+        r += 1;
+    }
+    r as u128
 }
 
 /// The square root of a double, correctly rounded (to nearest, ties to even) as IEEE 754 asks; NaN for a negative one.
-pub fn sqrt(x: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn sqrt(x: f64) -> f64 {
     let bits = x.to_bits();
     if x != x || x < 0.0 {
         return f64::from_bits(0x7ff8_0000_0000_0000);
@@ -83,8 +90,8 @@ pub fn sqrt(x: f64) -> f64 {
     f64::from_bits(((be as u64) << 52) | (q & 0x000f_ffff_ffff_ffff))
 }
 
-const PI: f64 = 3.141592653589793;
-const PIO2_HI: f64 = 1.5707963267948966;
+#[allow(clippy::approx_constant)] const PI: f64 = 3.141592653589793;
+#[allow(clippy::approx_constant)] const PIO2_HI: f64 = 1.5707963267948966;
 const PIO2_LO: f64 = 6.123233995736766e-17;
 
 /// `rint`: to the nearest integer, ties to even.
@@ -187,12 +194,33 @@ pub fn turn2(a: i32, x: i32, y: i32) -> (i32, i32) {
     if a == 0 {
         return (x, y);
     }
-    let th = (a as f64) * 9.587379924285e-05;
-    let (s, c) = sincos(th);
+    let (s, c) = turn_sincos(a);
     let (xf, yf) = (x as f64, y as f64);
     let nx = xf * c - yf * s;
     let ny = yf * c + xf * s;
     (rint(nx) as i32, rint(ny) as i32)
+}
+
+/// The sines and cosines `turn_sincos` has found, by angle: a direct-mapped cache of `TRIG_N` entries in the globals' region, each the
+/// angle (a word, then 4 bytes unused) and the bits of the sine and of the cosine. The angle 0 never comes here, so a zero word marks
+/// an empty entry. A model's pieces turn every vertex by the same few angles, and `sincos` is costly.
+const TRIG: usize = R_G + 0x4000;
+const TRIG_N: usize = 1024;
+const _: () = assert!(TRIG >= TSIN + 1024 && TRIG + TRIG_N * 24 <= R_G + 0xc000);
+
+/// `sincos` of the angle `a` (a signed 16-bit angle, not 0) of `Turn2`.
+fn turn_sincos(a: i32) -> (f64, f64) {
+    let e = TRIG + (a as usize & (TRIG_N - 1)) * 24;
+    unsafe {
+        if ri32(e) == a {
+            return (f64::from_bits(*((e + 8) as *const u64)), f64::from_bits(*((e + 16) as *const u64)));
+        }
+        let (s, c) = sincos((a as f64) * 9.587379924285e-05);
+        wi32(e, a);
+        *((e + 8) as *mut u64) = s.to_bits();
+        *((e + 16) as *mut u64) = c.to_bits();
+        (s, c)
+    }
 }
 
 /// `Turn3(p, (bank, heading, pitch))`.

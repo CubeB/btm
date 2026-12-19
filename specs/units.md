@@ -21,13 +21,13 @@ each movement class allows. These are the five load slots of section 4, "The loa
 
 ## 2. Interface
 
-### Slots (`interfaces/units.h`, version 7.2)
+### Slots (`kit:interfaces/units.h`, version 7.2)
 
 | Slot | When the engine calls it |
 | --- | --- |
-| `Apply` | for each event of units' inbox, in the order it was published (`docs/schedule.md`, "Routes") |
-| `UpdateAllUnits` | the units phase (`docs/schedule.md`, the passes `units.players` and `units`) |
-| `UpdateUnitHead`, `UpdateUnitBody`, `UpdateUnitTail` | once a tick for each unit of the units pass, in that order with the other subsystems' steps between them (`docs/schedule.md`, the pass `units`) |
+| `Apply` | for each event of units' inbox, in the order it was published (`kit:docs/schedule.md`, "Routes") |
+| `UpdateAllUnits` | the units phase (`kit:docs/schedule.md`, the passes `units.players` and `units`) |
+| `UpdateUnitHead`, `UpdateUnitBody`, `UpdateUnitTail` | once a tick for each unit of the units pass, in that order with the other subsystems' steps between them (`kit:docs/schedule.md`, the pass `units`) |
 | `KillUnit` | when the engine shuts a match down (each unit) |
 | `CreateUnit` | when another subsystem makes a unit (a factory's or a builder's order, players' respawn) |
 | `FindUnitType`, `FindUnitTypeId` | when another subsystem looks a unit type up by name |
@@ -37,7 +37,7 @@ each movement class allows. These are the five load slots of section 4, "The loa
 | `CreateFactoryIndex`, `FreeFactoryIndex` | when a player's factory index is made or freed, outside the tick |
 | `RefreshFactoryIndex` | once a tick for each player that has an index |
 | `GetFactoriesInRadius` | when an aircraft looks for a repair pad |
-| `InitUnitCategories` (load) | match load, step 2 of `docs/schedule.md`, "The load": the table of category names starts empty |
+| `InitUnitCategories` (load) | match load, step 2 of `kit:docs/schedule.md`, "The load": the table of category names starts empty |
 | `LoadUnitTypes` (load) | match load, step 7: the unit types, the movement classes, the models and the lists of what builders build |
 | `LoadDownloadMenus` (load) | match load, step 8: the build menus of the download files |
 | `AllocateUnitMemory` (load) | match load, step 9: the unit table of the match and each player's slice of it |
@@ -47,15 +47,15 @@ each movement class allows. These are the five load slots of section 4, "The loa
 The entry's `engine` slots stay in the engine (ABI section 6, "Engine slots", and section 9.3, "What stays in
 the engine"): the module does not export them, and the host calls the engine's native slot, which reads and
 writes the module's records in the block as section 3 lays them out. So the module's records must be exactly the
-`layout.json` records of section 3, at the offsets it gives. The five load slots above are the module's
-(`docs/module-abi.md`, section 18); the entry keeps in the engine the slots that free what the load made
+`kit:layout.json` records of section 3, at the offsets it gives. The five load slots above are the module's
+(`kit:docs/module-abi.md`, section 18); the entry keeps in the engine the slots that free what the load made
 (`FreeUnitMemory`, `FreeUnitInfo`, `FreeUnitTypes`, `FreeDownloadMenus`, `FreeMovementClasses`,
 `FreeUnitCategories`), the slots that read the unit files again or read a saved game (`RefreshUnitInfo`,
 `ReloadUnitType`, `LoadUnits`, `LoadUnit`) and the others of the manifest list below.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `units`, and the module must match it exactly (ABI 4.2
+The kit's manifest (`kit:wasm/modules.json`) has the entry `units`, and the module must match it exactly (ABI 4.2
 and 9.1):
 
 - `name` and `interface`: `units`.
@@ -88,7 +88,7 @@ and 9.1):
   8, "131": 28, "137": 8, "138": 16, "160": 8, "161": 8, "162": 8, "163": 8, "164": 12, "165": 8, "166": 8,
   "169": 12, "193": 12, "194": 8, "195": 8, "226": 12, "256": 24, "258": 12, "259": 12, "261": 8, "262": 8,
   "267": 20, "288": 44, "290": 12, "291": 8, "292": 16, "320": 8, "321": 8, "322": 48, "323": 12, "324": 12,
-  "416": 76}`. The route table (`data/routes.csv`, the rows with publisher `units`) carries each from units'
+  "416": 76}`. The route table (`kit:data/routes.csv`, the rows with publisher `units`) carries each from units'
   outbox. The exported slots publish the kinds of "Effects" below; ECONOMY_LOAD (1), TARGETING_LOAD (100),
   LOS_RADAR_SIGHT_LOAD (138), MAP_RECLAIM_FOOTPRINT (163), MAP_SET_YARD (164), MAP_LOAD_PATH_LOCK_STAMP (169),
   ORDERS_ADD (288), MOVEMENT_LOAD (322) and MOVEMENT_SET_SPEED (324) are published only by engine slots.
@@ -172,7 +172,7 @@ are taken as their low 16 bits, unsigned.
 | `services.Emit` | `[linear, int] -> void` | every effect of "Effects" |
 
 The recordings carry `Emit` as `services.Emit (<kind>,<field>,...) <size>`, the effect's kind and every field of its
-payload in order, then its size (`docs/replay-format.md`; for example `services.Emit (2,0,Unit#1,3,f32:0x4042f2ea,
+payload in order, then its size (`kit:docs/replay-format.md`; for example `services.Emit (2,0,Unit#1,3,f32:0x4042f2ea,
 f32:0x3f14c6db) 24` is an ECON_REQUEST), and a replay compares them all. `economy.RequestGranted`
 as `services.ScheduleEconomyRequestGranted Unit#N <resources>` and `economy.UpdateMetalExtraction` as
 `services.ScheduleMetalExtraction Unit#N` (ABI 9.3, "Routes in the recordings"); each passes the unit's block
@@ -193,8 +193,8 @@ module keeps each of these as its own call or event, and raises none.
 
 ### Events
 
-The module records these kinds through `services.RecordSimEvent` (`docs/sim-events.md` has their arguments,
-flags and phases; its Terms section, `docs/sim-events.md`, Terms, defines the unit flags, activation bits, kill
+The module records these kinds through `services.RecordSimEvent` (`kit:docs/sim-events.md` has their arguments,
+flags and phases; its Terms section, `kit:docs/sim-events.md`, Terms, defines the unit flags, activation bits, kill
 types, damage kinds, player types and game types this spec uses):
 
 - `SIM_EVENT_UNIT_SPEECH`: a unit that is alive and not dying says a line: when it is switched on (slot 3) or off
@@ -220,7 +220,7 @@ The names in parentheses are the definitions of section 4.
 All in the caller's memory (`linear`), little-endian, read in place:
 
 - **The event of `Apply`**: a `UnitsEventHeader` (`kind`, then `unit`, a block offset) and its kind's payload,
-  `size` bytes. The payloads (`interfaces/units.h`) and their sizes: SET_STATE_BITS, SET_FLAGS, SET_NET_DIRTY,
+  `size` bytes. The payloads (`kit:interfaces/units.h`) and their sizes: SET_STATE_BITS, SET_FLAGS, SET_NET_DIRTY,
   REPAIR, SET_BUILD_STATE, SCRIPT_VALUE, DAMAGE_RECORD and SET_HEALTH 16; SET_WORK_TIME, FINISH_CONSTRUCTION,
   BUILD_DECAY, UNLINK, TURN, SET_MOVED, NOTIFY_REFS, KILL, SEND and RELOAD_TYPE 12; SET_POSITION 24; CREATE
   28; ATTACH_TO_PIECE 20; MOVE 20; SET_STANCE and SET_ANGLES 24; CHANGE_CELL 32; CAPTURE 48; SFX_OCCUPY,
@@ -230,7 +230,7 @@ All in the caller's memory (`linear`), little-endian, read in place:
 - **`out`** of `GetFactoriesInRadius`: an array of `capacity` 32-bit words, each written as a unit's block
   offset (a `Ref<Unit>`).
 - **`name`** of `FindUnitType` and `FindUnitTypeId`: a NUL-terminated string.
-- **What the module passes to imports**, in its own memory: a `MissionParams` (`interfaces/mission.h`, 124
+- **What the module passes to imports**, in its own memory: a `MissionParams` (`kit:interfaces/mission.h`, 124
   bytes) that `mission.GetMissionParams` fills, of which the module reads `waterDoesDamage` and `waterDamage`;
   the name `"Killed"` (NUL-terminated) and two 32-bit words for `scripts.QueryScript`, its `arg0` and `arg1`, the
   last two pointers 0; the argument array of `RecordSimEvent`; every effect payload of `Emit`.
@@ -238,7 +238,7 @@ All in the caller's memory (`linear`), little-endian, read in place:
 
 ### Effects
 
-Each effect is a payload of `interfaces/<module>.h`, every byte written: a field not named is 0, a unit is its
+Each effect is a payload of `kit:interfaces/<module>.h`, every byte written: a field not named is 0, a unit is its
 block offset (0 for none), and a name is NUL-padded. Section 4 names them as below.
 
 | Name in section 4 | Kind (value) | Payload, size | Fields |
@@ -268,16 +268,16 @@ block offset (0 for none), and a name is NUL-padded. Section 4 names them as bel
 | START_ARG(u, n, up, a) | SCRIPTS_START (416) | `ScriptsStart`, 76 | `unit` *u*, `form` 1 (`SCRIPTS_START_BY_NAME_WITH_ARGS`), `name` *n*, `update` *up*, `count` 1, `args[0]` *a* |
 
 Writes the module makes before an `Emit` are in the block when the effect is delivered: a synchronous route
-(`data/routes.csv`, `delivery`) delivers the effect before `Emit` returns, and its subscriber's writes are in the
+(`kit:data/routes.csv`, `delivery`) delivers the effect before `Emit` returns, and its subscriber's writes are in the
 block when the module reads it again. The recordings carry a subscriber's writes that the module then reads as
-`m` lines after the `Emit` (for example `m Unit#251.motion null` after MOVE_DESTROY; `docs/replay-format.md`).
+`m` lines after the `Emit` (for example `m Unit#251.motion null` after MOVE_DESTROY; `kit:docs/replay-format.md`).
 
 ### Kit gaps
 
 What this spec needs and the kit doesn't give; the maintainer routes them:
 
-- **K6, the vector's words.** `layout.json` gives `FactoryIndexEntry.factories` as 16 bytes of type
-  `BlockVector<struct Ref<struct Unit> >` with no fields, and `docs/replay-format.md`, "Vectors", names the
+- **K6, the vector's words.** `kit:layout.json` gives `FactoryIndexEntry.factories` as 16 bytes of type
+  `BlockVector<struct Ref<struct Unit> >` with no fields, and `kit:docs/replay-format.md`, "Vectors", names the
   first, last and end words without their offsets. Section 3 states the layout the engine slots read.
 - **K8, the reload of a type.** RELOAD_TYPE reloads the type's definition through the load-class engine slot
   `ReloadUnitType`, which no import reaches; the module does the kills and not the reload. The case is
@@ -307,7 +307,7 @@ Settled at `interfaces-v212` (once K14 and K15): the entry lists `orders.Mission
 
 ## 3. State
 
-Field names are `layout.json`'s; a name in `code` with no record is a field of the unit *u*, and *d* is
+Field names are `kit:layout.json`'s; a name in `code` with no record is a field of the unit *u*, and *d* is
 `u.def`, the unit's `UnitDef`. The recordings use some other names for the same bytes: `posX`, `posY`, `posZ`
 are `pos.x`, `pos.y`, `pos.z`; `bank`, `heading` and `pitch` are the angles; `sfxOccupy` is the 32-bit word at
 `unknown_10a` (bytes 266 to 269); `weapon0Stockpile` to `weapon2Stockpile` are `weapons[i].stockpile`;
@@ -315,7 +315,7 @@ are `pos.x`, `pos.y`, `pos.z`; `bank`, `heading` and `pitch` are the angles; `sf
 `Game.types[N]`; `UnitDef.corpse` and `buildangle` are the same bytes as `corpseUnsigned` and
 `buildangleUnsigned`; `PlayerInfo.flags` holds `bit6` as its bit 6; `Order#N.link` is a `PathOrderAttach`
 inside an order, a reference like any other; `Cell#a+n.height` is a run of the `height` of *n* cells from *a*
-(`docs/replay-format.md`, "A table recorded as changed elements").
+(`kit:docs/replay-format.md`, "A table recorded as changed elements").
 
 ### Owned
 
@@ -331,13 +331,13 @@ The fields of a unit the module writes: `pos`, `angles`, `cell`, `footprint`, `c
 `transportPiece`, `recentlyDamagedTimer`, `postTransferHoldoff`, `unfinishedInitZero`, `buildLeft`, `health`,
 the `sfxOccupy` word, `activateFlags`, `cobStateFlags`, `flags` and `zBufferFlag`. The bits of the words:
 
-| Word | Bit (value) | `layout.json` name | Meaning |
+| Word | Bit (value) | `kit:layout.json` name | Meaning |
 | --- | --- | --- | --- |
 | `flags` | 0 and 1 (3) | `mode` | the movement mode: 1 on the ground, 2 in the air |
 | | 2 and 3 | `unknown_110_2` | cleared at creation |
 | | 4 (0x10) | `selected` | the unit is selected |
 | | 5 (0x20) | `selectable` | the unit can be selected |
-| | 8 (0x100), 9 (0x200) | `unknown_110_8`, `ownerIsLocal` | unit flags 0x300 of `docs/sim-events.md`, Terms |
+| | 8 (0x100), 9 (0x200) | `unknown_110_8`, `ownerIsLocal` | unit flags 0x300 of `kit:docs/sim-events.md`, Terms |
 | | 10 (0x400) | `unknown_110_10` | cleared at creation |
 | | 11 (0x800) | `cloakOn` | the cloak order |
 | | 13 (0x2000) | `buildLeftChanged` | the build progress changed |
@@ -364,7 +364,7 @@ match loads, and the tick slots read them:
 - **The unit types**: `Game.defs`, `Game.unitDefCount` and `Game.unitDefCountBits` (the number of bits of
   `unitDefCount`), the records of `UnitDef` (585 bytes) of which the load writes every field the load slots below
   name, `Game.unitDefEnumDirty` (1 at the end) and `Game.loadPctUnits` (100 at the end).
-- **The movement classes**: `SimGlobals.g_movementClasses`, 32 `MovementClass` records of 16 bytes (`layout.json`,
+- **The movement classes**: `SimGlobals.g_movementClasses`, 32 `MovementClass` records of 16 bytes (`kit:layout.json`,
   `MovementClassTable`); a class with `name` 0 is undefined. `name` is a linear address of a NUL-ended copy in the
   load region (ABI 7.1 and 18.4), the other fields are numbers.
 - **The model table**: `Game.types`, a block offset to `unitDefCount` 32-bit words; word *k* is the linear address
@@ -403,7 +403,7 @@ Its storage is a `services.SimAlloc` allocation of 4 bytes per element of room. 
 **References** (`PathOrderAttach`, 16 bytes, in memory the caller owns): `owner` (the unit it points at, or 0),
 `next` (the next reference of that unit's list, or 0) and `value` (the order that listens, or 0). A unit's `head`
 starts its list: `head`, then each reference's `next`, until 0. Bytes 0 to 3 are the class word, the entry `PathOrderAttach` of the class word table
-(`layout.json`, `class_words`; `docs/module-abi.md`, section 7.1), which `UnitRefInit` writes.
+(`kit:layout.json`, `class_words`; `kit:docs/module-abi.md`, section 7.1), which `UnitRefInit` writes.
 
 **A unit's model state** (`ModelState`, made by scripts' imports): the module writes its `owner` (a unit
 without a script) and its `bitmap` (made 0), and stores the state in `u.state`.
@@ -506,7 +506,7 @@ when `u.motion` is not 0 and `flags & 3` is 1:
 | neither | Align(u) (no import) |
 
 **Align(u)**, putting a unit on the ground from its model: *M* is `Game.types[u.unitDefIndex]`, the address of
-the unit type's model as the engine loaded and relocated it (load data outside the block: `docs/replay-format.md`,
+the unit type's model as the engine loaded and relocated it (load data outside the block: `kit:docs/replay-format.md`,
 "Load inputs"), whose `vertices`, `faces` and `indices` are addresses in the module memory; when
 *M*.`firstFace` < 0, nothing. Otherwise *F* is the face `M.faces[M.firstFace]` (32-byte `PieceFrame` records),
 and for each corner *k* = 0 to 3, *v* is the `Vec3` `M.vertices[F.indices[k]]` (`indices` 16-bit unsigned):
@@ -603,7 +603,7 @@ order; in each, the writes are made before its imports, so a synchronous subscri
 of its stage and of the stages before it. A bit of `flags` not named keeps its value.
 
 1. `unitDefIndex` *ty*, `def` `Game.defs[ty]`, `footprint` *f*, `pos` *pos*, `cell` Cell(*pos*, *f*);
-   `buildLeft` 0.0 and `health` *d*.`hp` (the low 16 bits of `maxHealth`, which `layout.json` gives at the same
+   `buildLeft` 0.0 and `health` *d*.`hp` (the low 16 bits of `maxHealth`, which `kit:layout.json` gives at the same
    offset) when *fin* ≠ 0, else `buildLeft` 1.0, `health` 0 and
    `unfinishedInitZero` 0; `healthPercent`, `prevHealthPercent`, `activateFlags`, `workTime` and `pitch` 0;
    `cobStateFlags` bits 0 to 3 cleared; `zBufferFlag` bit 0 *d*.`flags1` bit 7; `flags`: bits 0 and 1 become 1,
@@ -696,7 +696,7 @@ and pitch sign-extended, heading zero-extended):
 | > `seaLevel` | PLACE(*Q*) | when *smoke* |
 
 `features.Place` is a synchronous call into features: the module writes *Q* (a `FeaturesPlace`, 48 bytes) into its own
-memory and passes its address; the answer is 1 when the feature took a spot of the pool, else 0 (`interfaces/features.h`).
+memory and passes its address; the answer is 1 when the feature took a spot of the pool, else 0 (`kit:interfaces/features.h`).
 The smoke is Event(`SIM_EVENT_SMOKE`, [`pos.x`, `pos.y`, `pos.z`, 15, 900, 9]), after the placement.
 
 **Kill(u, k)**, the death of *u* with kill type *k*: nothing unless *u* is alive. *C* = Commander(u); when *C*,
@@ -723,7 +723,7 @@ Uq(*a*, *b*) is the unsigned 32-bit quotient of *a* and *b*, read back as a sign
 The result is 0, with nothing written and no import, when *size* < 8; when `kind` is none of 352 to 367 and 384
 to 398; when *size* is smaller than the kind's payload (section 2); for UNLINK, when `ref` is 0; for every kind
 but UNLINK, CREATE, KILL_ALL and RELOAD_TYPE, when `unit` is 0; for SEND and CAPTURE, when `player` is 10 or more
-(read unsigned). The limits of ozgb/btm#25 (the contract of `docs/module-abi.md`, 9.3: a malformed argument
+(read unsigned). The limits of ozgb/btm#25 (the contract of `kit:docs/module-abi.md`, 9.3: a malformed argument
 changes nothing and does not trap): the reference
 has no defined result for the cases below, and the module's answer to each is outcome 0 with nothing written and
 no import:
@@ -792,8 +792,8 @@ The writes come before those imports. Then Bits(n, *a*, 1) and Bits(n, ~*a*, 0),
 
 ### `UpdateAllUnits()`
 
-The units pass (`docs/schedule.md`, the passes `units.players` and `units`). It is a phase driver: the recordings
-hold it whole, as one call, with the other subsystems' steps as imports (`docs/replay-format.md`, "The phase driver").
+The units pass (`kit:docs/schedule.md`, the passes `units.players` and `units`). It is a phase driver: the recordings
+hold it whole, as one call, with the other subsystems' steps as imports (`kit:docs/replay-format.md`, "The phase driver").
 
 `Game.f14353` becomes 0. Then for each player index *i* from 0 to 9 in order, *Pl* = `Game.players[i]`, unless
 *Pl*.`active` is 0, *Pl*.`type` is not 1, 2 or 3, or *Pl*.`index` is 10 (these are read as the pass reaches the
@@ -814,10 +814,10 @@ player):
    `Game.ticks`, then `network.SendUnitStates(Pl)`.
 
 `RunScripts` takes the unit's `script` (a block offset) and 1. Each `SchedPassDeliver(m)` runs the events queued for the scheduler module
-*m* (the ids of `docs/module-abi.md`, the table of the imports: units 2, orders 3, weapons 6, scripts 13, movement
+*m* (the ids of `kit:docs/module-abi.md`, the table of the imports: units 2, orders 3, weapons 6, scripts 13, movement
 14), and returns when its inbox is empty. For `SchedPassDeliver(2)` that is units' own inbox: each queued event goes
 through this module's `Apply` (section 4, `Apply`) before the call returns, in the order they were published, as
-`docs/module-abi.md` (the nesting rule of a phase driver's delivery to its own inbox) says. The recording
+`kit:docs/module-abi.md` (the nesting rule of a phase driver's delivery to its own inbox) says. The recording
 carries each delivery as `i services.SchedPassDeliver <m>`, followed for `m` = 2 by one `c units.Apply
 (<event>) <size> = <result>` line for each event it ran, and the other imports of this slot as `i
 weapons.UpdateUnitWeapons Unit#N`, `i scripts.RunScripts CobScript#N 1`, `i orders.RunOrders Unit#N`, `i
@@ -927,20 +927,20 @@ has no defined result in the reference; the module does nothing, and `GetFactori
 ### The load slots
 
 `InitUnitCategories`, `LoadUnitTypes`, `LoadDownloadMenus`, `AllocateUnitMemory` and `GetMovementLimits` are load
-slots (`docs/module-abi.md`, section 18): the engine calls each once while a match loads, at steps 2, 7, 8, 9 and
-12 of `docs/schedule.md`, "The load", in that order of steps, and never in a tick. None of them takes an argument
+slots (`kit:docs/module-abi.md`, section 18): the engine calls each once while a match loads, at steps 2, 7, 8, 9 and
+12 of `kit:docs/schedule.md`, "The load", in that order of steps, and never in a tick. None of them takes an argument
 but `GetMovementLimits`, and none returns anything but that one. They record no sim event, publish nothing with
 `Emit`, draw nothing from the load stream and make no call of another subsystem but the imports named below. They
 start from the block as the engine's earlier steps left it (the inputs of section 3, "Read") and write only the
 fields section 3 names. Every address they store in a field that holds a pointer to load data is a linear address of
-the load region (`docs/module-abi.md`, section 7.1), made with `services.LoadAlloc` and never freed; every other
+the load region (`kit:docs/module-abi.md`, section 7.1), made with `services.LoadAlloc` and never freed; every other
 pointer they store is a block offset.
 
-The load recording `orders-guard-reclaim` (`tests/replay/loads.json`) opens with the five calls, and the gate
-judges the block writes, the imports in order and the result of each (`docs/replay-format.md`, "Load slots"). The
+The load recording `orders-guard-reclaim` (`kit:tests/replay/loads.json`) opens with the five calls, and the gate
+judges the block writes, the imports in order and the result of each (`kit:docs/replay-format.md`, "Load slots"). The
 module reads files through the files service with the imports of section 2 and no other way. A file it reads is not
 a line the gate compares: the gate answers a read of a name that one of the recording's `load` lines holds from that
-line's bytes, and a read of any other name from the game directory (`docs/replay-format.md`, "A module's own load"
+line's bytes, and a read of any other name from the game directory (`kit:docs/replay-format.md`, "A module's own load"
 and "The imports of a load"). The recording's `f` lines name each file the 3.1c code touched, including files it
 looked for in a language directory and did not find: the module reads the plain directory only (section 6, Q9). The
 files are those of the game directory the gate is given (`--game-dir`): the gate needs it for a load recording, and a kit read
@@ -955,7 +955,7 @@ A file that is read whole is read with one `files.LengthByName(path)` and one `f
 into a buffer of `LoadAlloc` memory that is never freed (a size of 0 or a read that returns 0 is a file that is not
 there); the module keeps no other copy.
 
-**The TDF text.** The FBI, TDF files and `gamedata` files are read with the TDF reading (`docs/files-gate.md`, "The
+**The TDF text.** The FBI, TDF files and `gamedata` files are read with the TDF reading (`kit:docs/files-gate.md`, "The
 TDF reading"). What the load needs of it: comments (`//` up to the end of the line and `/*` up to the
 next `*/`) are read as blanks wherever they stand; a blank is a space, a tab, a carriage return or a line feed. A
 section is `[`, its name, `]`, then `{`, its fields and sections, and `}`; a section's name is the text between `[` and
@@ -968,19 +968,19 @@ in the game and outside the contract. In this section:
 - *text*(*k*, *n*) is the value of the field *k* copied to at most *n* − 1 bytes (a longer value is cut), and "found"
   when the field exists; when it does not, the result is the default text and "not found". A field with an empty
   value is found.
-- *int*(*k*, *d*) is the C `atoi` reading (`runtime/vectors/README.md`, "Bytes above 127") of the value of *k* (*d* when the field is absent), *dbl*(*k*, *d*) its
-  `atof` reading (`runtime/vectors/README.md`, "Text to a number"), and *fixed*(*k*, *d*) its 16.16 reading (the `atof` value times
+- *int*(*k*, *d*) is the C `atoi` reading (`kit:runtime/vectors/README.md`, "Bytes above 127") of the value of *k* (*d* when the field is absent), *dbl*(*k*, *d*) its
+  `atof` reading (`kit:runtime/vectors/README.md`, "Text to a number"), and *fixed*(*k*, *d*) its 16.16 reading (the `atof` value times
   65536, converted as the kit runtime's `ftol`, the low 32 bits of the 64-bit truncation toward zero; *d* when
   absent). A narrow target keeps the low bits of the integer (a signed 8-bit field is the low 8 bits as signed, and
   so on: section 5).
 - *float*(*x*) rounds a double or an integer to the nearest 32-bit float, ties to even.
 
 **Imports and their order.** The only calls of other subsystems are those each slot's text below names. They keep the order in which that text
-makes them, and the recording carries each as the slot's text writes it, except the calls of `files` (`LengthByName`, `ReadAt`, `FindFirst`, `FindNext`, `FindClose`), which leave no line in a load (`docs/replay-format.md`, "The imports of a load").
+makes them, and the recording carries each as the slot's text writes it, except the calls of `files` (`LengthByName`, `ReadAt`, `FindFirst`, `FindNext`, `FindClose`), which leave no line in a load (`kit:docs/replay-format.md`, "The imports of a load").
 
 ### `InitUnitCategories()`
 
-**The table of category names** (below, "The category names") is the module's own, and this slot empties it (`interfaces/units.h` says the slot builds the table and the schedule says the engine's slot does nothing). It writes nothing in the block and makes no import. In the recording it is a call with no line.
+**The table of category names** (below, "The category names") is the module's own, and this slot empties it (`kit:interfaces/units.h` says the slot builds the table and the schedule says the engine's slot does nothing). It writes nothing in the block and makes no import. In the recording it is a call with no line.
 
 ### `LoadUnitTypes()`
 
@@ -1238,7 +1238,7 @@ which fields share one and by the bits each holds at the end of the call (a mask
 `category` words, or `ALL`, name it). The table itself is the module's (section 8, K10): it holds at least 64 texts of at most 99 bytes each (the unit files name 57; a module may hold more), in
 the module's statics (written during the load alone, ABI 12).
 
-**Making a model.** The file read whole is the model's data, a tree of nodes (`docs/files-gate.md`, "COB, GAF and 3DO", gives
+**Making a model.** The file read whole is the model's data, a tree of nodes (`kit:docs/files-gate.md`, "COB, GAF and 3DO", gives
 the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*, the node at offset 0 is the model (a node's `vertexCount` is its word at byte 4, `faceCount` at byte 8 and `firstFace` at byte 12), and:
 
 1. **Relocation**, for each node, its siblings and its children, each node's work done in this order: the word at byte 28 (`name`)
@@ -1268,7 +1268,7 @@ files service (section 8, K11).
 
 Reads the download menus, one file each. Imports in order: `files.FindFirst` of the pattern `download\*.TDF` (state −1,
 recursive 1, with a 280-byte find record in the module's memory at the second argument; the name starts at byte 20 of the
-record, `docs/module-abi.md`, section 17), `files.FindNext` until it returns −1, `files.FindClose` (when `FindFirst` returns −1 the directory has no entry, and there is no `FindNext` and no `FindClose`); the entries named `.` and `..` are left
+record, `kit:docs/module-abi.md`, section 17), `files.FindNext` until it returns −1, `files.FindClose` (when `FindFirst` returns −1 the directory has no entry, and there is no `FindNext` and no `FindClose`); the entries named `.` and `..` are left
 out, a directory is an entry like any other, and the entries are in the order the files service gives them (the module
 does not sort them), which is the order of the lists below. Then `services.SimAllocTagged("DOWNLOADMENU", 189 × n)`, *n* the number of entries, gives
 `Game.buildLists` and `Game.buildListCount` becomes *n* (the allocation is made after the listing and before any file
@@ -1323,7 +1323,7 @@ Copies the limits of the defined movement classes into the buffer `out` (the mod
 index *i* from 0 to 31 in order, while fewer than `capacity` have been written, the class whose `name` is 0 is passed over, and
 another writes the 16 bytes at `out` + 16 × *count*: `index` *i* (32-bit), then `footprintX`, `footprintZ`, `maxWaterDepth`,
 `minWaterDepth` (16 bits each, signed), then `maxSlope`, `badSlope`, `maxWaterSlope`, `badWaterSlope` (bytes), the layout of
-`MapMoveLimits` (`interfaces/map.h`). The result is the number of entries written (15 for the recording's 32 classes).
+`MapMoveLimits` (`kit:interfaces/map.h`). The result is the number of entries written (15 for the recording's 32 classes).
 The call writes no field of the block and makes no import.
 
 ## 5. Exactness
@@ -1351,7 +1351,7 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
   is sign-extended before × 100 and × −100.
 - **The reclaimed metal** *Rm* of Death: f32(f64((1 − `buildLeft`) × *d*.`metalCost`)), the difference being
   exact.
-- **Rot(a, x, z)**: the kit runtime's `rotate_point` (`runtime/vectors/README.md`, "Rotating a point") of the
+- **Rot(a, x, z)**: the kit runtime's `rotate_point` (`kit:runtime/vectors/README.md`, "Rotating a point") of the
   angle *a* (16 bits) and the point.
 - **A(x, z)**: the kit runtime's `angle_of_vector` ("Angle of a vector"), kept to its low 16 bits.
 - **SC(a, s)**: the kit runtime's `scaled_cosine` ("Scaled sine and cosine") of the 16-bit angle *a* and the scale
@@ -1376,8 +1376,8 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
   made even when the old storage is 0, the first growth); *first*,
   *last* and *end* then point into the new storage.
 - **Cell(p, f)**, Place and Wreck's indices: as section 4 states them.
-- **The load's readings.** *int* is the C `atoi` (MSVC 5's, which wraps on overflow), *dbl* the C runtime's `atof` (`runtime/vectors/README.md`, "Text to a number", the `double_text` vectors; the value to match is that
-  scanner's, whatever the digits' correct rounding; `docs/files-gate.md`, "The TDF reading" has fixture values),
+- **The load's readings.** *int* is the C `atoi` (MSVC 5's, which wraps on overflow), *dbl* the C runtime's `atof` (`kit:runtime/vectors/README.md`, "Text to a number", the `double_text` vectors; the value to match is that
+  scanner's, whatever the digits' correct rounding; `kit:docs/files-gate.md`, "The TDF reading" has fixture values),
   and *fixed* the `atof` double times 65536.0 converted by the kit runtime's `ftol`. *float* of an integer or of a double rounds to nearest, ties to even.
   A narrow field keeps the low bits of the value (section 4, "The load slots"); the 8-bit and 16-bit fields `draft`,
   `capacity`, `makesMetal`, `mobile` take the value's low byte or word, the signed ones (`transportcapacity`, `turnrate`,
@@ -1432,7 +1432,7 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
 Each is a call of the kit's recordings; the inputs are the values the recording gives at the call (its `r`
 lines, or the last value an earlier line gave).
 
-1. **Build progress.** `tests/replay/units/orders-build-patrol.txt`, tick 148, `AddBuildProgress(Unit#1,
+1. **Build progress.** `kit:tests/replay/units/orders-build-patrol.txt`, tick 148, `AddBuildProgress(Unit#1,
    Unit#2, 10.0)`. `Unit#2` is a `UnitDef#112` (`buildtime` *T* 2495, `maxHealth` *D* 326, `energyCost` 760.0,
    `metalCost` 145.0) with `buildLeft` *L* 0x3f2ff7e6 (0.68737638) and `health` 102. *x* / *T* = 0.0040080160...;
    *N* = f32(0.68336836...) = 0x3f2ef13b; *S* = f32(*L* − *N*) = 0x3b835580 (0.0040079951); *E* = 0x4042f2ea
@@ -1440,12 +1440,12 @@ lines, or the last value an earlier line gave).
    `ScheduleEconomyRequestGranted Unit#1 3 = 1`, then `Emit (2,0,Unit#1,3,f32:0x4042f2ea,f32:0x3f14c6db) 24` (ECON_REQUEST:
    player 0, builder, resources 3, *E*, *Mc*). Writes:
    `netDirtyFlags` −32768 (0x8000), `health` 104, `buildLeft` 0x3f2ef13b; result 1.
-2. **Repair.** `tests/replay/units/orders-air-repair.txt`, tick 848, `AddRepairProgress(Unit#2, Unit#4, 6.0)`.
+2. **Repair.** `kit:tests/replay/units/orders-air-repair.txt`, tick 848, `AddRepairProgress(Unit#2, Unit#4, 6.0)`.
    `Unit#4` is a `UnitDef#29` (`maxHealth` 280, `buildtime` 8844, `energyCost` 4320.0) with `health` 276. *n1* =
    Tr((1680 − 1) / 8844 + 1) = Tr(1.18985...) = 1; *n2* = Tr((25920 − 1) / 8844 + 1) = Tr(3.93068...) = 3, made 1.
    Imports: `ScheduleEconomyRequestGranted Unit#2 1 = 1`, `Emit (2,0,Unit#2,1,f32:0x3f800000,f32:0x00000000) 24` (ECON_REQUEST with energy 1.0),
    `Emit (256,Unit#4,Unit#2,1,10,0) 24` (DAMAGE of 1, kind 10, from the builder), after which the recording gives `m Unit#4.health 277`; result 1.
-3. **Creation.** `tests/replay/units/orders-factory.txt`, tick 19, `CreateUnit(0, 68, (41943040, 65536,
+3. **Creation.** `kit:tests/replay/units/orders-factory.txt`, tick 19, `CreateUnit(0, 68, (41943040, 65536,
    16777216), 0, 1, 0)`. `UnitDef#68` has `origin` (6, 6), `buildangle` 4096, `mobile` 0, `flags1` 0x008000c9 and a
    script. The first free record of `Player#0`'s slice is `Unit#2`. Cell: (41943040 − 3145728 + 524288) >> 20 = 37
    and (16777216 − 3145728 + 524288) >> 20 = 13. `RandomInt 4096 = 3957` gives the heading 3957 + 32768 − 2048 = 34677;
@@ -1458,7 +1458,7 @@ lines, or the last value an earlier line gave).
    `SendNewUnit`, `Emit (130,Unit#2) 8` (LOS_REVEAL), `Emit (194,Unit#2) 8` (CREATED); no MOVE_NEW (`mobile` 0) and
    no Height import (`motion` 0). `flags` becomes 0x30e40221: mode 1, bits 5, 9, 18, 21, 22, 23, 28 and 29 (bit 16
    was set and Height cleared it); `buildLeft` 1.0; `Player#0.unitCount` and `unitsCreated` become 2.
-4. **A death.** `tests/replay/units/console-units.txt`, tick 150, `UpdateUnitTail(Unit#251, 1)`. `Unit#251` is
+4. **A death.** `kit:tests/replay/units/console-units.txt`, tick 150, `UpdateUnitTail(Unit#251, 1)`. `Unit#251` is
    `Player#1`'s commander (`CORCOM`, `UnitDef#167`, `maxHealth` 3000) after a self-destruct: `flags` 0x90e44021
    (dying), `health` −27000, `lastDamageType` 3, `lastAttackerSlot` 1, `attacker` itself, `prevHealthPercent` 100.
    Height does nothing: `flags` lacks 0x10000 and the type's `flags1` lacks 0x1000. Kill(u, 3): *v* = clamp((Uq(2700000, 3000) + 100) / 2, 1, 100) =
@@ -1471,25 +1471,25 @@ lines, or the last value an earlier line gave).
    (*w* 0). `DeleteScript`, `FreeObjectState`, MOVE_DESTROY (8, then `m Unit#251.motion null`). `unitCount` 2 → 1.
    The commander rule (`commanderDeath` 1): POP_TO_GAME_LAYOUT `[1]`, KILL_UNITS (12). Writes: `script`, `state`
    null, `unitDefIndex` 0, `def` `UnitDef#0`, `flags` 0x80e44001, `Player#1.flags` 0.
-5. **Repair query.** `tests/replay/units/orders-air-repair.txt`, tick 852, `CanRepair(Unit#4, Unit#1)` is 0:
+5. **Repair query.** `kit:tests/replay/units/orders-air-repair.txt`, tick 852, `CanRepair(Unit#4, Unit#1)` is 0:
    `Unit#1`'s `health` 3000 is its `maxHealth`. `CanRepair(Unit#4, null)` is 0.
 
-6. **Reclaim and load queries.** `tests/replay/units/orders-guard-reclaim.txt`, tick 250, `CanReclaim(Unit#1,
+6. **Reclaim and load queries.** `kit:tests/replay/units/orders-guard-reclaim.txt`, tick 250, `CanReclaim(Unit#1,
    Unit#2)` is 1: `UnitDef#34.flags2` 0x0056f6fb has 0x400, `Unit#2.flags` 0x30282321 has mode 1, and
-   `UnitDef#112.flags2` 0x00500004 lacks 0x1000. `tests/replay/units/units-transport.txt`, tick 4100,
+   `UnitDef#112.flags2` 0x00500004 lacks 0x1000. `kit:tests/replay/units/units-transport.txt`, tick 4100,
    `CanLoad(Unit#3, Unit#1)` is 1: the target's `UnitDef#34.flags2` lacks 0x80000; the transport's
    `UnitDef#122.flags2` 0x005001e8 has 0x100; `Unit#3.cargo` is null, so 0 units against `transportcapacity` 5;
    `Unit#1.motion` is set; `footprintx` 2 ≤ `capacity` 3; `Unit#1`'s mode is 1; `UnitDef#122.flags1` 0x008090a9
    lacks 0x800 but the target's `UnitDef#34.minwaterdepth` is −10000; `posY` 65536 plus the model height is above 0 (`seaLevel` 0);
    `buildLeft` 0.0.
-7. **A detach.** `tests/replay/units/orders-air-repair.txt`, tick 852, `Apply` of ATTACH_TO_PIECE (size 20) with
+7. **A detach.** `kit:tests/replay/units/orders-air-repair.txt`, tick 852, `Apply` of ATTACH_TO_PIECE (size 20) with
    `unit` `Unit#4`, `target` 0, `piece` −1, `mode` 2. `Unit#4` (`flags` 0x10e40020: alive, not a structure, no
    cargo) is carried by `Unit#2`, whose `cargo` is `Unit#4`. Imports: `network.SendAttach Unit#4 null -1 2`; the
    unit leaves its carrier's list (`Unit#2.cargo` takes `Unit#4.cargoNext`, null); `transportPiece` 255, `carrier`
    and `cargoNext` 0, then PREPEND_BUCKET (8), after which the recording gives `m Unit#4.cargoNext Unit#2` (map's
    write, which stands); MOVE_MODE (12) with mode 2; no BE_CARRIED (no target); DESELECT_IF_INELIGIBLE `[4]`.
    Writes: `Unit#4.transportPiece` 255, `Unit#4.carrier` null, `Unit#2.cargo` null; outcome 1.
-8. **The units pass.** `tests/replay/units/orders-air-fights.txt`, tick 8, `UpdateAllUnits()`: `Player#0` and `Player#1`
+8. **The units pass.** `kit:tests/replay/units/orders-air-fights.txt`, tick 8, `UpdateAllUnits()`: `Player#0` and `Player#1`
    are active, of type 1, with index 0 and 1; each holds one unit (`Unit#1` and `Unit#251`, both with a script and a
    `motion`, both of players of type 1); the other players are inactive. `Game.f14353` becomes 0, and each head adds 1
    (2 at the end, the value it read). For `Unit#1`, in order: `SchedPassDeliver 2`, `SchedPassDeliver 6`,
@@ -1500,7 +1500,7 @@ lines, or the last value an earlier line gave).
    (SFX_OCCUPY). `Unit#251` runs the same sequence and the same delivery (`c units.Apply (385,Unit#251) 8 = 1`).
    The network step is made only in a network game, which no recording holds.
 
-9. **A type's load.** `tests/replay/units/orders-guard-reclaim.txt`, `LoadUnitTypes`, `UnitDef#1` (`ARMAAP`, after the
+9. **A type's load.** `kit:tests/replay/units/orders-guard-reclaim.txt`, `LoadUnitTypes`, `UnitDef#1` (`ARMAAP`, after the
    sort), from `units\ARMAAP.FBI` (the name keeps its case, section 4, "Paths"): `SoundCategory=AIRPLANT`, `ExplodeAs=LARGE_BUILDINGEX`, `Category=ARM PLANT CTRL_F LEVEL2
    NOWEAPON NOTAIR NOTSUB ` (the blank before the `;` is not part of the text read: no extra word, *k* is 7 and `NOTSUB` has 6 bytes), `YardMap=ooooooo ooooooo occccco occccco occccco occccco;`,
    `Corpse=armaap_dead`, `BMcode` 0 (so `mobile` 0), `FootprintX` 7 and `FootprintZ` 6. The type's imports: `orders.MissionTypeFromName
@@ -1549,6 +1549,8 @@ Create's `heading`, `bank` and `pitch`, `UnitRefInit`'s `value`, and a death's r
 example `Order#N.link.owner`).
 
 ## 8. Kit version
+
+Kit `interfaces-v212` and `reference-traces-v108`.
 
 The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2), and the imports are against
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a

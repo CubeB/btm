@@ -1,0 +1,35 @@
+# Performance
+
+What makes the game run faster than the default build, and how to measure it. Nothing here changes what the game
+computes: a run of either build writes the same trace, events and display files.
+
+## Compiled modules (`jit`)
+
+By default the core interprets the modules (wasmi). With the feature `jit` a play session compiles them to machine code
+(wasmtime, Cranelift) and keeps the interpreter only for the gate groups (`host`, `loader`, `runtime`):
+
+    cargo build --release --manifest-path core/Cargo.toml --features jit
+    cd playtest && cargo build --release --features jit
+
+`core/src/wasm.rs` names the runtime in use and holds the calls in which the two differ. The compiled code of each module is
+kept in a cache directory (`core/src/wasm/cache.rs`: `BTM_CACHE`, else the user's cache directory), so only the first start
+of a build compiles.
+
+The compiled runtime has no 32-bit ARM back end: a 32-bit system keeps the interpreter.
+
+## Measuring
+
+`bench/duel.txt` is two computer players on Painted Desert for 9000 ticks (five minutes of play):
+
+    CORE_TIMES=1 core play --game DIR bench/duel.txt --out OUT               # with the presentation module
+    CORE_NOPRES=1 CORE_TIMES=1 core play --game DIR bench/duel.txt --out OUT  # the simulation alone
+
+`CORE_TIMES` prints the session's time without the per-call clock of `CORE_PROFILE`, which costs more than a short engine
+call does. On the desktop the work was measured on, per tick, without the state hash of the trace:
+
+| | interpreter | compiled |
+| --- | ---: | ---: |
+| simulation alone | 0.83 ms | 0.27 ms |
+| with the presentation module | 2.17 ms | 0.87 ms |
+
+Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt`.

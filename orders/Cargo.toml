@@ -1,6 +1,6 @@
 [package]
 name = "orders"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -12,3 +12,23 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 debug = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+if_same_then_else = "allow"
+let_and_return = "allow"
+manual_c_str_literals = "allow"
+manual_checked_ops = "allow"
+manual_clamp = "allow"
+manual_is_multiple_of = "allow"
+manual_range_contains = "allow"
+manual_swap = "allow"
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+needless_late_init = "allow"
+neg_multiply = "allow"
+type_complexity = "allow"
+unnecessary_cast = "allow"
+unusual_byte_groupings = "allow"

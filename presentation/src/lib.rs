@@ -26,7 +26,7 @@ mod fe_camp;
 mod fe_end;
 mod fe_main;
 mod fe_mp;
-mod fe_msg;
+mod fe_msg; #[cfg(feature = "mp")] mod fe_net;
 mod fe_opt;
 mod fe_save;
 mod fe_skirm;
@@ -206,6 +206,11 @@ pub mod display {
     pub unsafe fn SpriteLit_now(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } SpriteLit_now(a, b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
+    // The same calls for a name the caller knows needs no spelling (`sp` would give it back as it is), without `sp`'s scan of it.
+    pub unsafe fn Sprite_plain(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(a, b, c) }
+    pub unsafe fn SpriteBlend_plain(a: i32, b: i32, c: i32) { r::SpriteBlend(a, b, c) }
+    pub unsafe fn SpriteGray_plain(a: i32, b: i32, c: i32) { r::SpriteGray(a, b, c) }
+    pub unsafe fn SpriteErase_plain(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(a, b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
     pub unsafe fn Quad_now(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) {
@@ -280,7 +285,7 @@ import_group!(files, "files", {
     CountDirectoryEntries(a, b) -> i32;
 });
 
-static mut KEEP: u32 = 0;
+static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it
 static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
 
 unsafe extern "C" fn keep_all() {
@@ -288,7 +293,7 @@ unsafe extern "C" fn keep_all() {
     sound::keep();
     interface::keep();
     commands::keep();
-    files::keep();
+    files::keep(); #[cfg(feature = "mp")] netlobby::keep();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
