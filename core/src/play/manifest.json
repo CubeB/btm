@@ -8000,6 +8000,14 @@
        "int"
       ],
       "void"
+     ],
+     "LeaveMatch": [
+      [],
+      "void"
+     ],
+     "GraphicsRuntimeTooOld": [
+      [],
+      "int"
      ]
     },
     "commands": {

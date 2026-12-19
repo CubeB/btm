@@ -11,10 +11,7 @@ use crate::{defs, display, side, text};
 #[inline(never)]
 pub unsafe fn key() {
     let ww = gui::w();
-    // F1 while the dialog is open is Unrecorded (4.8.8): it does nothing, so that one picture target and one name are open at a time
-    if (0..gui::count()).any(|i| gui::layer(i).owner == LK_UINFO) {
-        return;
-    }
+    // each F1 that finds a unit type opens one more dialog over the layers there are (4.8.8, "A second dialog over the first")
     let def = if ww.hover >= 0 {
         let hb = ui::hover_button();
         match side::find_type(hb) {
@@ -52,7 +49,7 @@ unsafe fn open(def: u32) {
         Some(l) => l,
         None => return,
     };
-    make_picture(ud);
+    make_picture(ud, gui::count() - 1);
     add_labels(l, ud);
     if let Some(i) = gui::find_exact(l, text!("NAME")) {
         gui::set_text(l, i, ud.key(b"name").unwrap_or(b""), false);
@@ -63,9 +60,9 @@ unsafe fn open(def: u32) {
 /// 1. The hot spot's picture: `unitpics/<UnitName>.PCX` decoded without the picture cache and without a `pixels` item, into the target
 /// `unitpics\<UnitName>.PCX`. A missing file makes no picture.
 #[inline(never)]
-unsafe fn make_picture(ud: &defs::UnitDef) {
-    let t = crate::dlg::d();
-    t.uinfo_pic[0] = 0;
+unsafe fn make_picture(ud: &defs::UnitDef, idx: usize) {
+    let pic = &mut crate::dlg::d().uinfo_pic[idx];
+    pic[0] = 0;
     let un = side::type_name(ud);
     let mut p = Sb::new();
     p.s(text!("unitpics/")).s(un).s(text!(".PCX"));
@@ -74,7 +71,7 @@ unsafe fn make_picture(ud: &defs::UnitDef) {
     let mut tn = Sb::new();
     tn.s(text!("unitpics\\")).s(un).s(text!(".PCX"));
     // a name that the dialog cannot keep would be a target that is never freed: no picture then
-    if tn.n >= t.uinfo_pic.len() {
+    if tn.n >= pic.len() {
         tmp_release(m);
         return;
     }
@@ -82,8 +79,8 @@ unsafe fn make_picture(ud: &defs::UnitDef) {
         display::TargetCreate(tn.ptr(), w, h);
         display::Picture(tn.ptr(), w, h, 0, 0, 0, buf as i32);
         let n = tn.n;
-        t.uinfo_pic[..n].copy_from_slice(&tn.bytes()[..n]);
-        t.uinfo_pic[n] = 0;
+        pic[..n].copy_from_slice(&tn.bytes()[..n]);
+        pic[n] = 0;
     }
     tmp_release(m);
 }
@@ -222,13 +219,13 @@ unsafe fn fixed(v: f64, dec: u32, b: &mut Sb) {
 
 /// The picture of the hot spot (4.8.8, "The picture"): once at each update whose top layer is the dialog, unless the pass selected
 /// `DONE` first.
-pub unsafe fn draw_picture(l: &Layer) {
-    let t = crate::dlg::d();
-    if t.uinfo_pic[0] == 0 {
+pub unsafe fn draw_picture(l: &Layer, idx: usize) {
+    let pic = &crate::dlg::d().uinfo_pic[idx];
+    if pic[0] == 0 {
         return;
     }
     ui::target_layer(l);
-    display::Blit(cs(crate::mem::cstr_at(t.uinfo_pic.as_ptr() as usize)), 20, 32);
+    display::Blit(cs(crate::mem::cstr_at(pic.as_ptr() as usize)), 20, 32);
 }
 
 /// A selected gadget: `DONE` plays `smlbutton` and closes the layer; the others do nothing.
@@ -241,11 +238,11 @@ pub unsafe fn selected(name: &[u8]) -> bool {
     true
 }
 
-/// The close (4.3.4): the picture is freed.
-pub unsafe fn on_close() {
-    let t = crate::dlg::d();
-    if t.uinfo_pic[0] != 0 {
-        display::TargetFree(cs(crate::mem::cstr_at(t.uinfo_pic.as_ptr() as usize)));
-        t.uinfo_pic[0] = 0;
+/// The close (4.3.4): the picture of the layer at stack index `idx` is freed.
+pub unsafe fn on_close(idx: usize) {
+    let pic = &mut crate::dlg::d().uinfo_pic[idx];
+    if pic[0] != 0 {
+        display::TargetFree(cs(crate::mem::cstr_at(pic.as_ptr() as usize)));
+        pic[0] = 0;
     }
 }
