@@ -3715,8 +3715,8 @@ counted in frame 272.
 When it closes, its list of names is dropped. `ui-share-chat`: `h` at tick 15 (opens frame 19, whose list holds the two rows
 `Player 1 First`, slot 1 of `type` 3 with no unit created yet, and `Player 2 First`, slot 2); row 0 of the list (player 1) at tick 21; a click on `METAL` right of the knob at tick 26 moves the knob to 1 (frame 31,
 `SLIDERS:13` at 62) and `METAL#` to `1176` (frame 32); the same on `ENERGY` (frames 36, 37); `SHARUNIT` and `MAPINFO`
-on (sounds at ticks 37 and 42); `OK` (sound at 47) sends the four events stamped 48 (`reference/commands/
-ui-share-chat.txt`): `amount 1150484480` is the single 1176.0, and `PLAYERS_GIVE_UNIT unit 2 player 1`. The dialog's
+on (sounds at ticks 37 and 42); `OK` (sound at 47) sends the four events stamped 48
+(`kit:reference/commands/ui-share-chat.txt`): `amount 1150484480` is the single 1176.0, and `PLAYERS_GIVE_UNIT unit 2 player 1`. The dialog's
 close at frame 51 redraws the uncovered `ARMGEN.GUI`.
 
 #### 4.8.7 The question after a defeat
@@ -4422,6 +4422,8 @@ the multiplayer lobby, stored settings other than a test-mode run's, the host ca
 Every rule that turns on a player in watch mode is also unrecorded, except the speed page's (`ui-watch-speed`, the frontend spec's 4.D.4).
 
 ## 8. Kit version
+
+Kit `interfaces-v235` and `reference-traces-v114`.
 
 The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `kit:interfaces/presentation.h`, version 1.17; `kit:interfaces/view.h`, version 3.2; `kit:interfaces/files.h`,

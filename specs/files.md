@@ -232,6 +232,8 @@ search path longer than 255 bytes, a `find` state below -1, the `mode` of `AddAr
 
 ## 8. Kit version
 
+Kit `interfaces-v193` and `reference-traces-v100`.
+
 `interfaces-v193` and `reference-traces-v100`, the pair the files gate judges against, and the files interface at 3.0.
 The files gate is complete from `reference-traces-v36`, with its nine groups `mounting`, `lookup`, `listing`, `reading`,
 `malformed`, `formats`, `cob`, `gaf` and `3do`.

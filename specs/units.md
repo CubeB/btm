@@ -1550,6 +1550,8 @@ example `Order#N.link.owner`).
 
 ## 8. Kit version
 
+Kit `interfaces-v212` and `reference-traces-v108`.
+
 The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2), and the imports are against
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a
 type's script from units' load).

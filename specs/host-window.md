@@ -647,4 +647,6 @@ They are for the player's play-test (#1678) and the review.
 
 ## 8. Kit version
 
+Kit `interfaces-v197` and `reference-traces-v101`.
+
 The kit this spec was written against is the pair `interfaces-v197` with `reference-traces-v101`, `kit:interfaces/host.h` version 3.2.

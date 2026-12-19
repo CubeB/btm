@@ -163,7 +163,7 @@ Nothing in the kit judges any of the following, so a host is free in them and no
 and every sample of it; the resampling; the placement curves and the pan; the exact moment a voice starts or ends; which
 sounds are cut when the count is full (the audible rule of "What is heard" is what must hold: the sound that is cut is the one it names; the voice mechanism that gives it is informative, and the sound log does not record
 the cuts); the moments at which finished sounds stop
-counting; the narration stream (docs/sound-log.md calls it the music stream; its start, its content and its end); every music
+counting; the narration stream (`kit:docs/sound-log.md` calls it the music stream; its start, its content and its end); every music
 request and every mixer value; the plain path; the order of voices within one tick; and the loudness.
 
 #### Input
@@ -1962,7 +1962,7 @@ All pixel claims below are about the stored list and frame, and the rules above 
 ### 7.4 Terrain
 
 All follow from the stored list, the stored frame and the map file `The Pass`,
-by exactly the rule above. A frame's file line is the line of `xzcat reference/displaylists/<scenario>.txt.xz`; the frame
+by exactly the rule above. A frame's file line is the line of `kit:reference/displaylists/<scenario>.txt.xz`, decompressed; the frame
 line is the `frame` line of the first frame that has the tick (the frame the frame dump keeps), and the pixel is one that no later item of
 the frame covers (the later items' areas on `screen`; the `model` and `cargo` items, whose area is the whole clip, are taken as covering
 only the square with `x` from `cx - 90` up to but not including `cx + 90` and `y` from `cy - 90` up to but not including `cy + 90`, `cx cy` being their `x y`).
@@ -2294,6 +2294,8 @@ torpedoes, depth charges and bombs. (Cloaked models are in held-out frames only:
 Where a tick has several frames in the list (a dialog open), the stored frame is the first of them.
 
 ## 8. Kit version
+
+Kit `interfaces-v202` and `reference-traces-v103`.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 

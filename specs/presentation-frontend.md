@@ -5627,6 +5627,8 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 ## 8. Kit version
 
+Kit `interfaces-v235` and `reference-traces-v114`.
+
 The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written and checked against `interfaces-v197` and `reference-traces-v101`, and the amendment changes none of them:
 `kit:interfaces/presentation.h`, version 1.17 (the interface of the module is `presentation` 1); `kit:interfaces/view.h`, version 3.2 (`kit:docs/view.md`), which the manifest asks for as `view` 3;
 `kit:interfaces/files.h`, version 3.0 (`files` 3); `kit:interfaces/host.h`, version 3.2, for the scope name of 4.D.2; and `kit:interfaces/sim_events.h`, version 1.0, for the kinds of sim event named in section 2. The frontend sends one

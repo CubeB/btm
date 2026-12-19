@@ -4367,6 +4367,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 ## 8. Kit version
 
+Kit `interfaces-v180` and `reference-traces-v91`.
+
 The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
 
 The facts of this spec about the runs `frontend-menu-settings` and `frontend-endmission` (the load's and first view's frames, the campaign match's map and mission file) come from the kit of the frontend spec (`interfaces-v197`, `reference-traces-v101`), which holds those runs; the pair of this spec does not.

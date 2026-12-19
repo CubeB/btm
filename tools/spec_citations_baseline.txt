@@ -16,7 +16,6 @@ specs/engine-play.md	presentation.h
 specs/engine-play.md	scenarios/NAME.txt
 specs/files.md	CONTRIBUTING.md
 specs/files.md	tools/filesgate.py
-specs/host-display.md	docs/sound-log.md
 specs/host-display.md	tools/rastermade.py
 specs/host-window.md	tools/rastermade.py
 specs/presentation-battle.md	tools/rastermade.py
