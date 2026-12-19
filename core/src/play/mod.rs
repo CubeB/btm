@@ -1,5 +1,6 @@
 //! `CORE play`: plays a scenario with the modules of the game.
 #![allow(dead_code)]
+pub mod aimod;
 pub mod cmds;
 pub mod scenario;
 pub mod setup;

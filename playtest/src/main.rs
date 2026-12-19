@@ -17,13 +17,15 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--ai FILE [--ai-players N,N]] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
+  --ai FILE        a computer-player mod (a .wasm such as ai_plus's) that plays for the computer players
+  --ai-players N,N the player slots (0 to 9) the mod plays for; without it, every computer player
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
@@ -216,6 +218,8 @@ struct Args {
     script: Option<String>,
     shots: String,
     frames: u32,
+    ai: Option<String>,
+    ai_players: Option<String>,
 }
 
 fn args() -> Result<Args, String> {
@@ -233,6 +237,8 @@ fn args() -> Result<Args, String> {
         script: None,
         shots: ".".into(),
         frames: 600,
+        ai: None,
+        ai_players: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -248,12 +254,17 @@ fn args() -> Result<Args, String> {
             "--realtime" => a.realtime = true,
             "--script" => a.script = Some(v()?),
             "--shots" => a.shots = v()?,
+            "--ai" => a.ai = Some(v()?),
+            "--ai-players" => a.ai_players = Some(v()?),
             "--frames" => a.frames = v()?.parse().map_err(|_| "--frames needs a number")?,
             _ => return Err(format!("unknown argument {k}")),
         }
     }
     if !std::path::Path::new(&a.game).is_dir() {
         return Err(format!("no game directory {}", a.game));
+    }
+    if a.ai_players.is_some() && a.ai.is_none() {
+        return Err("--ai-players needs --ai".into());
     }
     Ok(a)
 }
@@ -441,6 +452,9 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 fn run() -> Result<(), String> {
     let a = args().map_err(|e| format!("{e}\n{USAGE}"))?;
     let script = a.script.as_deref().map(read_script).transpose()?;
+    if let Some(file) = &a.ai {
+        engine_core::play::aimod::choose_file(file, a.ai_players.as_deref())?;
+    }
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,

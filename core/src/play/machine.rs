@@ -148,6 +148,12 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    if m == Module::Ai {
+        // a computer-player mod, when one is loaded, takes some of `ai`'s calls
+        if let Some(r) = super::aimod::around(c, slot, args, |c| invoke_raw(c, m, slot, args, results)) {
+            return r;
+        }
+    }
     let r = invoke_raw(c, m, slot, args, results);
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
@@ -744,6 +750,59 @@ impl Machine {
             v.push(info);
         }
         self.store.data_mut().mods = v;
+        self.load_ai_mod(&mut once)
+    }
+
+    /// Loads the computer-player mod that was chosen for the run, if one was (`aimod`): a module with a window and a table
+    /// of its own, and the imports any module may have.
+    fn load_ai_mod(&mut self, once: &mut HashMap<(Module, String), Arc<OnceLock<Func>>>) -> Result<(), String> {
+        use super::aimod::{AiMod, MOD_BASE, MOD_SIZE, MOD_TABLE};
+        let Some((wasm, players)) = super::aimod::chosen() else { return Ok(()) };
+        self.store.data().mem.fill(MOD_BASE, MOD_SIZE as usize, 0);
+        let table = Table::new(&mut self.store, TableType::new(RefType::Func, MOD_TABLE, Some(MOD_TABLE)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("AI mod: table: {e}"))?;
+        let mut linker = <Linker<Host>>::new(&self.engine);
+        linker.allow_shadowing(true);
+        linker.define("env", "memory", self.memory).map_err(|e| e.to_string())?;
+        linker.define("env", "__indirect_function_table", table).map_err(|e| e.to_string())?;
+        let canon = crate::nan::canonicalize(&wasm).ok_or("AI mod: nan rewrite")?;
+        let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("AI mod: compile: {e}"))?;
+        for imp in wm.imports() {
+            let (group, n) = (imp.module(), imp.name());
+            if group == "env" {
+                continue;
+            }
+            let Some(fty) = imp.ty().func() else { return Err(format!("AI mod: import {group}.{n} is not a function")) };
+            let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
+            let target = resolve_import(&d, once).map_err(|e| format!("AI mod: {e}"))?;
+            let f = import_func(&mut self.store, &d, target);
+            linker.define(group, n, f).map_err(|e| format!("AI mod: {e}"))?;
+        }
+        let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("AI mod: instantiate: {e}"))?;
+        let store = &mut self.store;
+        let (create, update, destroy) = super::aimod::exports(&mut |name| match instance.get_export(&*store, name) {
+            Some(Extern::Func(f)) => Some(f),
+            _ => None,
+        })
+        .map_err(|e| e.to_string())?;
+        let mut data_words = Vec::new();
+        for word in ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"] {
+            if let Some(Extern::Global(g)) = instance.get_export(&self.store, word) {
+                if let Val::I32(a) = g.get(&self.store) {
+                    data_words.push((word.to_string(), a as u32));
+                }
+            }
+        }
+        if let Some(Extern::Func(f)) = instance.get_export(&self.store, "__fuel_set") {
+            f.call(&mut self.store, &[Val::I64(i64::MAX / 4)], &mut []).map_err(|e| format!("AI mod: fuel: {e}"))?;
+        }
+        let debug = match instance.get_export(&self.store, "g_debug") {
+            Some(Extern::Global(g)) => match g.get(&self.store) {
+                Val::I32(a) => Some(a as u32),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.store.data_mut().ai_mod = Some(AiMod { create, update, destroy, data_words, players, debug });
         Ok(())
     }
 }

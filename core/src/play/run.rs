@@ -13,10 +13,16 @@ pub struct Args {
     pub game: String,
     pub scenario: String,
     pub out: String,
+    /// `--ai FILE`: a computer-player mod (`aimod`), and `--ai-players N,N`: the slots it plays for (all, without it).
+    pub ai: Option<String>,
+    pub ai_players: Option<String>,
+    /// `--report N`: a line for each player every N ticks and at the end, on stderr.
+    pub report: Option<u32>,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let (mut game, mut scenario, mut out) = (None, None, None);
+    let (mut ai, mut ai_players, mut report) = (None, None, None);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -28,13 +34,25 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                 out = args.get(i + 1).cloned();
                 i += 2;
             }
+            "--ai" => {
+                ai = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--ai-players" => {
+                ai_players = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--report" => {
+                report = args.get(i + 1).and_then(|v| v.parse().ok());
+                i += 2;
+            }
             s => {
                 scenario = Some(s.to_string());
                 i += 1;
             }
         }
     }
-    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")? })
+    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")?, ai, ai_players, report })
 }
 
 struct Files {
@@ -101,6 +119,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
     let sc = scenario::parse(&a.scenario, &text)?;
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
+    if let Some(file) = &a.ai {
+        super::aimod::choose_file(file, a.ai_players.as_deref())?;
+    }
     let mut m = Machine::new_with(use_pres)?;
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -249,7 +270,13 @@ fn run_inner(args: &[String]) -> Result<(), String> {
                 dump_state(store, n);
             }
         }
-        if tick::match_over(host(store)) {
+        let over = tick::match_over(host(store));
+        if let Some(k) = a.report {
+            if over || n == sc.ticks || (k > 0 && n % k == 0) {
+                eprint!("{}", super::aimod::report(host(store), n));
+            }
+        }
+        if over {
             last_msg = format!("testmode: game over at tick {n}");
             break;
         }
