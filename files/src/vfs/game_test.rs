@@ -151,6 +151,28 @@ fn the_disk_comes_first_then_an_earlier_archive() {
 }
 
 #[test]
+fn a_file_added_or_removed_after_a_lookup_is_seen_by_the_next() {
+    let dir = TempDir::new();
+    write_file(dir.join("units/arm.fbi"), "disk");
+    let files = GameFiles::new(dir.path());
+    assert_eq!(
+        files.load(b"units\\arm.fbi"),
+        LoadOutcome::Data(b"disk".to_vec())
+    );
+    assert_eq!(files.load(b"units\\core.fbi"), LoadOutcome::Nothing);
+    // the listings of the root and of units are kept now; the directory changes
+    write_file(dir.join("units/core.fbi"), "core");
+    assert_eq!(
+        files.load(b"units\\core.fbi"),
+        LoadOutcome::Data(b"core".to_vec())
+    );
+    std::fs::remove_file(dir.join("units/arm.fbi")).unwrap();
+    assert_eq!(files.load(b"units\\arm.fbi"), LoadOutcome::Nothing);
+    write_file(dir.join("maps/a.ota"), "map");
+    assert_eq!(files.length_by_name(b"maps\\a.ota"), 3);
+}
+
+#[test]
 fn a_listing_leaves_out_the_hidden_files_and_keeps_the_directories() {
     let dir = TempDir::new();
     write_file(dir.join("units/arm.fbi"), "disk");

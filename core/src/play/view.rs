@@ -22,7 +22,7 @@ use crate::play::machine::host;
 use crate::play::mem::Mem;
 use crate::play::routes::Module;
 use rd::Rd;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// The camera's follow point (docs/view.md, "The world"): the five fields of the view that the camera's step of a tick leaves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub struct Follow {
     pub z: i32,
 }
 
-/// How an event pushed outside a tick is judged.
+// How an event pushed outside a tick is judged.
 thread_local! {
     /// Diagnostic: the stored view of the scenario to compare with (its tick and bytes), and what the comparison found.
     pub static REF_VIEW: std::cell::Cell<Option<(u32, &'static [u8])>> = std::cell::Cell::new(None);

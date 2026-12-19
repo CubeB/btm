@@ -2,9 +2,9 @@
 use super::host::*;
 use super::machine::*;
 use files::vfs::{LoadOutcome as _L, ReadAtOutcome, ReadOutcome};
-use wasmi::{Caller, Val};
+use crate::wasm::{Caller, Val};
 
-fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, wasmi::Error> {
+fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, crate::wasm::Error> {
     fatal(c, format!("import files.{name}: {cause}"))
 }
 
@@ -32,14 +32,14 @@ pub fn flog(what: &str, name: &[u8], res: i64) {
     }
 }
 
-fn check(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32, n: usize) -> Result<(), wasmi::Error> {
+fn check(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32, n: usize) -> Result<(), crate::wasm::Error> {
     if !host(c).mem.ok(a, n) {
         return refuse(c, name, &format!("pointer argument {arg} is outside the module memory"));
     }
     Ok(())
 }
 
-fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Vec<u8>, wasmi::Error> {
+fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Vec<u8>, crate::wasm::Error> {
     check(c, name, arg, a, 1)?;
     match host(c).mem.cstr(a, 65536) {
         Some(s) => Ok(s),

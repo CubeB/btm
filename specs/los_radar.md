@@ -20,7 +20,7 @@ the loading of the feature types the map names. `InitRadar` marks the radar pict
 
 ## 2. Interface
 
-### Slots (`interfaces/los_radar.h`, version 5.1)
+### Slots (`kit:interfaces/los_radar.h`, version 5.1)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -41,7 +41,7 @@ the loading of the feature types the map names. `InitRadar` marks the radar pict
 | `RegionSize` | at match load, before `Init`, to size the region |
 | `Init` | once per match, before the first tick and before any event, with the region the engine allocated |
 | `Shutdown` | at match end; the engine frees the region it returns |
-| `LoadTntMap` | once, at the match load, as step 6 of the load (`docs/schedule.md`, "The load"), before any tick and before `RegionSize` |
+| `LoadTntMap` | once, at the match load, as step 6 of the load (`kit:docs/schedule.md`, "The load"), before any tick and before `RegionSize` |
 | `InitRadar` | once, at the match load, as step 17, after the map is loaded |
 
 `FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`, `LoadMappingData` and `SaveMappingData` are the
@@ -53,7 +53,7 @@ lists load-slot exports refuses a module without them.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the signatures
+The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the signatures
 `signatures.los_radar`. The module must have that entry, which is:
 
 - `name` and `interface`: `los_radar`.
@@ -68,8 +68,8 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 - `engine`: `FreeRadar`, `FreeMapResources`, `SightCache`, `WriteState`, `LoadMappingData` and
   `SaveMappingData`, each with the entry's reason.
 - `publishes`: kind 32 (`FEATURES_PLACE`, 48 bytes) and kind 68 (`WIND_METEORS_LIMITS`, 12 bytes), published with
-  `services.Emit` from the module's own outbox (section 4, "The events"), with rows of `data/routes.csv` that
-  give them the subscribers and modes of the `engine` rows (`docs/module-abi.md` 18.3, "Publishes"; a recording of the game holds the
+  `services.Emit` from the module's own outbox (section 4, "The events"), with rows of `kit:data/routes.csv` that
+  give them the subscribers and modes of the `engine` rows (`kit:docs/module-abi.md` 18.3, "Publishes"; a recording of the game holds the
   wind limits as the scheduler's publish line and each placing as `services.Emit`, and a module's `Emit` of the same kind and
   bytes is judged equal to either, in a load slot only).
 - `data`: `g_game`, `g_simGlobals`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
@@ -129,18 +129,18 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 | `services.Emit` | `[linear, int] -> void` | publishing the wind limits and the placing of each feature (`LoadTntMap`) |
 
   The entry lists no `TdfFile`, `TdfRecord` or path-building service: they have no line in a load recording and no run in the
-  replayer, so a module's call of one in a load slot is a fault of the replay (`docs/module-abi.md` 18.3, "The services a load
+  replayer, so a module's call of one in a load slot is a fault of the replay (`kit:docs/module-abi.md` 18.3, "The services a load
   cannot call"); the module reads the line of sight file's bytes itself, as the other load slots of the kit do. `files.*` and
   `services.LoadAlloc` leave no line in a load either; the recording names each file the call read in a file line.
   The four calls into other subsystems (`features.InitFeatureAnimPool`, `map.AllocateBuckets`, `features.PlaceMissionFeatures`
-  and `features.StampFeatureMetal`) are `i` lines of the recording and imports of the entry (`docs/module-abi.md` 18.3): the
+  and `features.StampFeatureMetal`) are `i` lines of the recording and imports of the entry (`kit:docs/module-abi.md` 18.3): the
   host answers each by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4
-  states where `LoadTntMap` calls each. The three of features are load slots of features' own entry (`interfaces/features.h` 5.2),
+  states where `LoadTntMap` calls each. The three of features are load slots of features' own entry (`kit:interfaces/features.h` 5.2),
   whose load recording judges what they write; `map.AllocateBuckets` stays in map's `engine`. `features.InitFeatureAnimPool`
   takes one record argument (`linear`) and gives no result, as the kit's entry says.
 - What each import gives, as the kit's headers say: `map.UnitsInRange`, given a position, a range, a skip, `ids` and a capacity,
   writes to `ids` (unsigned 16-bit unit slot numbers) up to `capacity` of the units within `range` of `pos`,
-  after skipping the first `skip`, and returns how many it wrote (`interfaces/map.h`). `map.GetGroundHeight(pos)`
+  after skipping the first `skip`, and returns how many it wrote (`kit:interfaces/map.h`). `map.GetGroundHeight(pos)`
   returns the terrain height under `pos`, in whole world units; the recordings write its argument as
   `pos=(x,z)`, the two fields it reads. `services.SimCaptureAlloc(bytes, &offset)` returns zeroed bytes of
   the radar arena and writes their offset in the arena to `offset`, or returns null (0) when the arena is
@@ -149,23 +149,23 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
   tag text that names the allocation. `services.SimFree(address)` frees one
   such allocation and makes no line of the recording for a null address. `services.GetGafFrame(table, i)` returns
   frame `i` of a frame table, or null outside it. `mission.GetMissionParams(out)` writes the 31 words of
-  `MissionParams` (`interfaces/mission.h`) to `out`. `mission.GetNameSlot(i)` returns the address of the name of
+  `MissionParams` (`kit:interfaces/mission.h`) to `out`. `mission.GetNameSlot(i)` returns the address of the name of
   the mission's file number `i` (0 the campaign file, 1 the terrain file, 2 the briefing), a NUL-terminated text, as an
   address in the module's memory; the text is valid until the slot that called the import returns, so the module reads it in
-  place during the slot and copies what it keeps (`docs/module-abi.md` 9.2, "An import's text result").
-  `features.LoadFeatureType(name)` loads the feature type of the name and returns its number (`interfaces/features.h`).
+  place during the slot and copies what it keeps (`kit:docs/module-abi.md` 9.2, "An import's text result").
+  `features.LoadFeatureType(name)` loads the feature type of the name and returns its number (`kit:interfaces/features.h`).
   `files.LengthByName(name)` returns the size of the named file, or 0, and `files.ReadAt` takes the name, the buffer, *pos* and *size* in that order and reads *size* bytes from byte
-  *pos* of the named file into *buffer* and returns *buffer*, or 0 (`interfaces/files.h`).
+  *pos* of the named file into *buffer* and returns *buffer*, or 0 (`kit:interfaces/files.h`).
   `services.Emit(payload, size)` publishes the event of `size` bytes at `payload`, whose first word is its kind.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
 - Hooks: every slot of the header says "Hooks: none".
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
-  the module on every recording of `tests/replay/los_radar/` through the generated glue
-  (`docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
+  the module on every recording of `kit:tests/replay/los_radar/` through the generated glue
+  (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
   there. Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal. `services.GetGafFrame` is answered as a pure query
-  (`docs/replay-format.md`, the paragraph on `--check` at its start): the module may call it in any order and
+  (`kit:docs/replay-format.md`, the paragraph on `--check` at its start): the module may call it in any order and
   any number of times, with the arguments the recordings have answers for.
 
 ### Arguments outside the block
@@ -173,7 +173,7 @@ The kit's manifest (`wasm/modules.json`) has the entry `los_radar`, and the sign
 All of these are in the caller's memory (`linear`), read or written in place, little-endian.
 
 - **The event** of `Apply`: `size` bytes, a `LosRadarEventHeader` (`kind`, i32) and the payload of its
-  kind, each a record of `interfaces/los_radar.h` with 4-byte fields in the order the header gives them:
+  kind, each a record of `kit:interfaces/los_radar.h` with 4-byte fields in the order the header gives them:
   `LosRadarUnit` (`kind`, `unit`: 8 bytes), `LosRadarAddEyeball` (`kind`, `pos[3]`, `sightDistance`,
   `eyeHeight`, `lifetime`: 28), `LosRadarCellHeights` (`kind`, `cell[2]`, `size[2]`: 20),
   `LosRadarRecalculate` (`kind`, `reset`: 8), `LosRadarSetMode` (`kind`, `clear`, `set`: 12, both unsigned),
@@ -197,7 +197,7 @@ All of these are in the caller's memory (`linear`), read or written in place, li
   bytes as `o snapshot#N x:...`.
 - **A frame** returned by `services.GetGafFrame` (section 3, "The sight masks").
 - **`MissionParams`** (`LoadTntMap`'s `mission.GetMissionParams`), 124 bytes: 31 words in the order of
-  `interfaces/mission.h`: `surfaceMetal`, `minWindSpeed`, `maxWindSpeed`, `gravity` (i32), `tidalStrength` (f32),
+  `kit:interfaces/mission.h`: `surfaceMetal`, `minWindSpeed`, `maxWindSpeed`, `gravity` (i32), `tidalStrength` (f32),
   `lavaWorld`, `noSeaLevelTrigger`, `waterDoesDamage`, `waterDamage` (i32), `killMul`, `timeMul` (f32),
   `startMetal[10]` and `startEnergy[10]` (f32). The recording writes it whole,
   `= (3,100,3000,112,f32:0x00000000,0,0,0,0,f32:0x42480000,...)`. The module reads six: `surfaceMetal`, `minWindSpeed`,
@@ -219,10 +219,10 @@ All of these are in the caller's memory (`linear`), read or written in place, li
 - `SIM_EVENT_RADAR_MAPPED`: by `RecordRadarMapped`, and so at the end of RECALCULATE.
 
 - `FEATURES_PLACE` (32, to features) and `WIND_METEORS_LIMITS` (68, to wind_meteors): published by `LoadTntMap`
-  with `services.Emit`, outside the tick, so each is delivered when `Emit` returns (`docs/schedule.md`, "Routes").
+  with `services.Emit`, outside the tick, so each is delivered when `Emit` returns (`kit:docs/schedule.md`, "Routes").
   They are not sim events of `services.RecordSimEvent`.
 
-The arguments, flags, phases and the snapshot layouts are the kit's `docs/sim-events.md`; section 4 gives the
+The arguments, flags, phases and the snapshot layouts are the kit's `kit:docs/sim-events.md`; section 4 gives the
 values the module puts in them.
 
 ## 3. State
@@ -230,9 +230,9 @@ values the module puts in them.
 ### Owned
 
 - **The region**: 5 bytes for each unit slot, `unitSlots` × 5 bytes, compared byte for byte at the end of
-  every recorded call (the pseudo-field `region` of `docs/replay-format.md`, "A module's region and world
+  every recorded call (the pseudo-field `region` of `kit:docs/replay-format.md`, "A module's region and world
   view"). The bytes of slot *k* are at 5 *k*: the *sight cache* of the unit in slot *k*, a `LosSightCache`
-  of `interfaces/los_radar.h`, packed with no padding:
+  of `kit:interfaces/los_radar.h`, packed with no padding:
 
 | Offset | Field | Type | Meaning |
 | --- | --- | --- | --- |
@@ -240,18 +240,18 @@ values the module puts in them.
 | 2 | *cache y* | i16 | its y (the high 16 bits) |
 | 4 | *frame* | u8 | the frame of that sight (section 4, "Sight") |
 
-  The unit of slot *k* is the `Unit` at `Game.units` + 280 *k* (`layout.json`: `Unit` is 280 bytes). The
+  The unit of slot *k* is the `Unit` at `Game.units` + 280 *k* (`kit:layout.json`: `Unit` is 280 bytes). The
   region is zero when `Init` gets it.
 - **`Game.eyes`**: the table of eyeballs, 20 `Eye` records of 36 bytes, the first `Game.count_14277` of them
-  in use (`docs/replay-format.md` compares only those). `LoadTntMap` allocates the table; the module writes its
+  in use (`kit:docs/replay-format.md` compares only those). `LoadTntMap` allocates the table; the module writes its
   records and `Game.count_14277` (i32, 0 to 20). An `Eye`'s fields: `player` (`Ref` to the `Player` the eye
   belongs to), `screen` (a `Ref` to its own `screenPos`), `x` (i16, the sight distance), `flagA` (u8, the eye
-  height), `flagB` (the eye's *frame*: `char` in `layout.json`, read and written as u8), `flagPtr` (a `Ref` to its own `flagB`), `pos` (`Vec3`), `expires`
+  height), `flagB` (the eye's *frame*: `char` in `kit:layout.json`, read and written as u8), `flagPtr` (a `Ref` to its own `flagB`), `pos` (`Vec3`), `expires`
   (u32, a tick), `screenPos` (two i16: *cache x*, *cache y*). `screen` and `flagPtr` are `self` fields: never
-  compared (`docs/replay-format.md`, "A pointer into the object itself"); the module writes them as the
+  compared (`kit:docs/replay-format.md`, "A pointer into the object itself"); the module writes them as the
   block offsets of the eye's own `screenPos` and `flagB` when it fills an eye.
 - **`Game.visibilityMask`** (`Ref<unsigned short>`): its `Game.width` × `Game.height` / 4 u16 entries
-  (`docs/replay-format.md`, "Arrays", gives the length as (`width` >> 1) × (`height` >> 1), the same for even
+  (`kit:docs/replay-format.md`, "Arrays", gives the length as (`width` >> 1) × (`height` >> 1), the same for even
   sides, which every recorded map has; the slots below count `Game.width` × `Game.height` / 4, and an odd side is not
   covered), one per cell of the half-size grid. Bit *p* of an entry is set when player
   *p* has seen the cell. `LoadTntMap` allocates it.
@@ -267,10 +267,10 @@ values the module puts in them.
 - **`PlayerInfo.flags_97_wide`** bits 0x20 (share mapping) and 0x40 (share radar), by SHARE_MAPPING and
   SHARE_RADAR.
 - **`SimGlobals.g_losUnitIndex`** (`Ref<LosUnitIndex>`): the unit index, null until the first
-  `CreateUnitIndex`, then a block allocation of 440 bytes (`layout.json` `LosUnitIndex`): 10
+  `CreateUnitIndex`, then a block allocation of 440 bytes (`kit:layout.json` `LosUnitIndex`): 10
   `LosUnitIndexEntry` of 44 bytes, one per player: `live` (i32), `lastTick` (u32), `hasSpecial` (i32),
   `visible` and `known` (each a *list*, below).
-- **A list** (`BlockVector<Ref<Unit>>`, 16 bytes; `docs/replay-format.md`, "A vector" names it a field of
+- **A list** (`BlockVector<Ref<Unit>>`, 16 bytes; `kit:docs/replay-format.md`, "A vector" names it a field of
   kind `vector`): byte 0 unused and 0, bytes 1 to 3 padding, then *first* (4), *last* (8) and *end* (12),
   each a block offset (`Ref`) into one block allocation of `Ref<Unit>` elements: the elements in use are
   *first* to *last*, the room *first* to *end*. A list with no storage has all three 0. The recordings write
@@ -278,7 +278,7 @@ values the module puts in them.
 
 ### Written by the load
 
-`LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
+`LoadTntMap` and `InitRadar` write these. A field that is still 0 in storage the call allocates has no `w` line (`kit:docs/replay-format.md`, "Blocks the call allocates"): in the recording the cells whose `high` and `low` are
 0 and the cells of feature number 0 have none. A field has its line when its value differs from the last one the recording knew, and a field with no known value counts as
 different: `Game.tidal`, `Game.count_14277` and a step's `a` are written as 0 and have their lines, while a field whose written value equals the one the call read
 has none (`Game.mapFlags` is read as 7 and written as 7, and `Game.seaLevel` is written from the map file, whose byte is 0 in the recorded map, as
@@ -292,7 +292,7 @@ recording is the entry's read set, not a read by the module). The block starts z
   16 and `height` × 16), `Game.mapWidth`, `Game.mapHeight` (i32: `baseX` − 32 and `baseY` − 128), `Game.seaLevel` (u8),
   `Game.gravity` (i32) and `Game.tidal` (f32).
 - **`Game.cells`** (`Ref<Cell>`): the allocation of `Game.width` × `Game.height` cells of 13 bytes, row by row (cell
-  (*x*, *y*) at index *y* `width` + *x*). The load writes these fields of a cell (`layout.json` `Cell`) and leaves
+  (*x*, *y*) at index *y* `width` + *x*). The load writes these fields of a cell (`kit:layout.json` `Cell`) and leaves
   the others 0 (`unit`, `unit2`, which the units' placing writes, and `spot`, which features' placing writes):
 
 | Offset | Field | Type | The load writes |
@@ -320,9 +320,9 @@ module. A presentation that needs them reads them from the map file itself.
 ### The sight masks
 
 `Game.losTable` is the address of a frame table (load data in the shared memory, ABI section 7.1, not a
-block offset). The module reads `FrameTable.count` (u16, `layout.json`) there: the number of masks, *M*
+block offset). The module reads `FrameTable.count` (u16, `kit:layout.json`) there: the number of masks, *M*
 (10 in every recording). Mask *i*, for 0 ≤ *i* < *M*, is the frame `services.GetGafFrame(Game.losTable, i)`
-returns, a `GafFrame` (`layout.json`) of which the module reads:
+returns, a `GafFrame` (`kit:layout.json`) of which the module reads:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -346,8 +346,8 @@ from is not final (ozgb/btm#41).
   `height` (u32), `count`), `eyes`, `players[0..9]` (`Player`, 331 bytes each).
 - `Grid` `Game.grid1`: the *height grid* of the half-size map, `grid1.width` × `grid1.height` cells of 2 bytes,
   cell (*x*, *y*) at `grid1.cells` + 2 (*y* `grid1.width` + *x*): byte 0 and byte 1 are the two values the fold of the load leaves in the cell (section 4, item (c) of step 7;
-  the line walk of the tick reads them as an upper and a lower height; `layout.json` `FogCell` `level0`, `level1`).
-- `SimGlobals.g_losTables`: the true line of sight tables, a vector (`docs/replay-format.md`, "A vector in the
+  the line walk of the tick reads them as an upper and a lower height; `kit:layout.json` `FogCell` `level0`, `level1`).
+- `SimGlobals.g_losTables`: the true line of sight tables, a vector (`kit:docs/replay-format.md`, "A vector in the
   sim globals") of *tables*; a table is a vector of *lines*, and a line a vector of *steps*, a `LosStep` of
   two u16, `a` and `b` (the step's x and y offsets from the origin, taken as signed 16-bit:
   `steps[0].b 65535` is −1). Each vector is a list as above, of 16-byte tables, 16-byte lines and 4-byte
@@ -378,14 +378,14 @@ the gate sees.
 
 ### Bits of the flags words
 
-- `Game.mapFlags`: bit 0 *mapping* (map flag 1 of `docs/sim-events.md`, Terms), bit 1 *line of sight on*
+- `Game.mapFlags`: bit 0 *mapping* (map flag 1 of `kit:docs/sim-events.md`, Terms), bit 1 *line of sight on*
   (map flag 2), bit 2 *true type* (set: true line of sight; clear: the circle type), bit 3 a request to
   redraw the fog, which the module clears whenever the viewing player's sight changes.
 - `Game.matchFlags` bit 1: match flag 2 (Terms). `matchFlags` is the high byte of the u16
   `Game.uiOptionFlags`, so this is bit 9 of `uiOptionFlags`; the recordings read the u16 (`r Game.uiOptionFlags
   1038`, bit 9 clear).
 - `Game.netGameFlags` bit 0: net game flag 1 (Terms). `netGameFlags` is the low byte of the u16
-  `Game.flags_2a44` (`layout.json`, both at offset 10820); the recordings read the u16 (`r Game.flags_2a44 12`,
+  `Game.flags_2a44` (`kit:layout.json`, both at offset 10820); the recordings read the u16 (`r Game.flags_2a44 12`,
   bit 0 clear).
 - `Unit.flags`: 0x10000000 alive and 0x4000 dying (Terms); 0x100 shown on radar, 0x200 shown on sonar, 0x300
   the pair (Terms, "unit flags 0x300"); 0x400 jammed; 0x1000 near an enemy that decloaks it; 0x8000 a unit the
@@ -549,7 +549,7 @@ true type moves it with the old `screenPos` as its cache and *frame* 0; the circ
 `flagB` from it.
 
 **CELL_HEIGHTS** (no recording holds one, so the field names are those of `LosRadarCellHeights` in
-`interfaces/los_radar.h`; a write to a cell's `low` or `high` names the cell by its index in `Game.cells`, as
+`kit:interfaces/los_radar.h`; a write to a cell's `low` or `high` names the cell by its index in `Game.cells`, as
 `Cell#N.low`): *px*, *py*, *sx*, *sy* = the low 16 bits of `cell[0]`, `cell[1]`, `size[0]`, `size[1]` as
 signed numbers. *xmax* = *px* + *sx*, *ymax* = *py* + *sy*; *px* and *py* become 0 when below 0; *xmax* becomes
 `Game.width` − 1 when it is `Game.width` or above, *ymax* likewise with `Game.height`. When *px* ≥ *xmax* or
@@ -629,7 +629,7 @@ outside the contract.
 
 The slot takes a snapshot whenever it is called and tests nothing about the viewing player (active, type 1 to 3,
 index not 10): the engine's caller calls it for the viewed player in the players phase, as
-`docs/sim-events.md` (SIM_EVENT_RADAR_UNITS) says, and the slot is also called at the end of RECALCULATE.
+`kit:docs/sim-events.md` (SIM_EVENT_RADAR_UNITS) says, and the slot is also called at the end of RECALCULATE.
 
 *enabled* = `Game.mapFlags` bits 0 and 1 both clear, or `Game.matchFlags` bit 1 set. A unit is *shown* when
 its `unitDefIndex` ≠ 0 and at least one of these holds: *enabled*; its `flags` has a bit of 0x300; its
@@ -646,7 +646,7 @@ A projectile *j*, 0 ≤ *j* < `Game.projectileCount`, at (*px*, *py*) = (x̂, �
 
 The imports, in order: `services.SimCaptureAlloc(8 + 48 U + 12 J, &offset)`, with *U* and *J* the shown
 units and projectiles; when it returns null, nothing more. Otherwise the snapshot is written (the layout of
-`docs/sim-events.md`, SIM_EVENT_RADAR_UNITS): *U*, *J*; a record per shown unit, in slot order: slot, `id`,
+`kit:docs/sim-events.md`, SIM_EVENT_RADAR_UNITS): *U*, *J*; a record per shown unit, in slot order: slot, `id`,
 `xWhole`, the screen row `zWhole` − (`yWhole` >> 1), `Game.players`[`playerIndex` of the unit].`info`.`color`, flags
 (1 when `recentlyDamagedTimer` ≠ 0; 2 when `activateFlags` bit 0 is set or `def.flags2Byte` bit 2 is clear; 4
 when `def.flags1` bit 29 is set), the def's `radardistance`, `sonardistance`, `radardistancejam`,
@@ -654,7 +654,7 @@ when `def.flags1` bit 29 is set), the def's `radardistance`, `sonardistance`, `r
 the weapon's `coverage`, interceptor = its `flags` bit 30, stocked = 1 when the slot's `stockpile` ≠ 0; a
 record per shown projectile, in order: *px*, *py*, kind, colour. The reserved bytes and the weapons the record
 leaves out stay 0. The snapshot's byte layout (the reserved bytes, the weapons from byte 24 of a unit record) is
-the one in `docs/sim-events.md`, SIM_EVENT_RADAR_UNITS. Then `services.RecordSimEvent(34, 0, [offset], 1)`. The
+the one in `kit:docs/sim-events.md`, SIM_EVENT_RADAR_UNITS. Then `services.RecordSimEvent(34, 0, [offset], 1)`. The
 offset `SimCaptureAlloc` writes is the u32 the recording gives as the suffix of the arena result
 (`snapshot#1+104`), and the same value is the `RecordSimEvent` argument; the recordings show no `o` line for it.
 
@@ -691,7 +691,7 @@ the unit of slot *n*, taken in order.
 
 Nothing when `Game.flags_142f1` bit 2 is clear. Otherwise the bit becomes 0 (whether or not a snapshot follows:
 Q9), and with *C* = *hw* × *hh*: `services.SimCaptureAlloc(12 + C, &offset)`. Null: nothing more. Otherwise
-the snapshot (`docs/sim-events.md`, SIM_EVENT_RADAR_MAPPED): `Game.width`, `Game.height`, *C*, then for each *i*
+the snapshot (`kit:docs/sim-events.md`, SIM_EVENT_RADAR_MAPPED): `Game.width`, `Game.height`, *C*, then for each *i*
 < *C*: 0 when `Game.visibilityMask`[*i*] has no bit `playerIndex`, else 1 when the viewing player's
 `explored`[*i*] ≠ 0, else 2. Then `services.RecordSimEvent(35, 0, [offset], 1)`.
 
@@ -755,7 +755,7 @@ When `g_losUnitIndex` is 0, the three return 0 and write nothing (no recording r
 
 Loads the map at the match load, outside the tick, once. It takes no argument and gives no result, and draws no number
 (no stream: the `rng.load` word of the call does not change). It never reads `Game.pendingSaveStore`, the handle of a
-saved game that is loading: it takes the branch of no saved game, and a core leaves the field 0 (`docs/schedule.md`,
+saved game that is loading: it takes the branch of no saved game, and a core leaves the field 0 (`kit:docs/schedule.md`,
 "The load"). What `features.PlaceMissionFeatures` and `features.StampFeatureMetal`
 do is features' (the module only calls them), and so is what a delivered `FEATURES_PLACE` does to a cell.
 
@@ -811,7 +811,7 @@ and `spot` are 0.
 
 **5. The feature types.** `features.InitFeatureAnimPool(count)`, with the count record holding *F* (the first
 of the four calls into other subsystems that section 2 lists), then `features.LoadFeatureType(name)` once for each of the *F*
-names, in the file's order, whether or not a name repeats an earlier one (`interfaces/features.h`). Their results are
+names, in the file's order, whether or not a name repeats an earlier one (`kit:interfaces/features.h`). Their results are
 not used (Q13).
 
 **6. The attributes and the placing of features.** Each cell, in order, gets `height` = *height* of its record
@@ -845,7 +845,7 @@ and `low` the lowest. The last column and the last row keep `low` and `high` 0 (
 the `high` of the cells, `Game.width`, `Game.height`, `Game.baseX`, `Game.baseY`, `Game.seaLevel` and the cell table), then `Game.grid1.width` = *W* / 2, `Game.grid1.height` = *H* / 2 (integer divisions),
 `Game.grid1.count` = (the grid's `width` × `height` + 7) rounded down to a multiple of 8 (112 × 51 = 5712 for the recorded map, already a multiple of 8, so there is no padding cell), and `Game.grid1.cells` = the
 allocation `services.SimAlloc(2 count)`. An old `Game.grid1.cells` is null at the load and nothing is freed. Each cell of the grid
-(`layout.json` `FogCell`) is two bytes, and the grid starts as byte 0 = 0 and byte 1 = 0xff in every cell, the padding
+(`kit:layout.json` `FogCell`) is two bytes, and the grid starts as byte 0 = 0 and byte 1 = 0xff in every cell, the padding
 cells beyond `width` × `height` included. Then for each column *x* of the map from 0 to *W* − 1: *a* = (*x* − 1) >> 1 and *b* = *x* >> 1 (arithmetic shifts),
 *acc* = 0, no grid cell is remembered (the two remembered grid cells are *p1* and *p2* below), and for each row *y* from 0 to *H* − 1, with *c* = the `height` of the cell (*x*, *y*),
 *v* = *acc* − (*c* >> 1) and *block* = *v* >> 5 (arithmetic):
@@ -920,7 +920,7 @@ Every allocation is zero, and the module writes every step. The recording's exam
 `SimAlloc(144)` (9 tables) and 9 `SimAlloc(0)` come first, then `SimAlloc(128)`, 8 `SimAlloc(0)` and the `SimFree` of the table's own
 `SimAlloc(0)` (`alloc#3` of the call); then each `line` field with one step gives `SimAlloc(4)` and a `SimFree`.
 
-**The TDF text.** `docs/files-gate.md`, "The TDF reading", says what the reading of a TDF file yields, and
+**The TDF text.** `kit:docs/files-gate.md`, "The TDF reading", says what the reading of a TDF file yields, and
 `specs/files.md` ("The parsers") how the files service reads one; the module reads its own copy of the text, so
 what it needs of the grammar is this. A comment (`//` to the end of the line, and `/*` to the next `*/`) reads as blanks, wherever it stands.
 A blank is a space, a tab, a carriage return or a line feed. A section is `[`, its name, `]`, `{`, its fields, `}` (the name is the text between `[` and `]`
@@ -937,7 +937,7 @@ Marks the radar picture as changed, at the match load, once. `Game.flags_142f1` 
 cleared and bit 2 set; the recording reads 0 and writes 4 (so it shows bit 2 and no other bit; bit 0's clearing is stated here
 and no recording shows it). It makes no import and writes no other field of the
 block that a recording judges. The radar picture and the two surfaces it is drawn on, the rectangle of the map the
-view shows and the radar's blink counter belong to presentation (`docs/view.md`; the interface header describes the slot by them): the module is not given
+view shows and the radar's blink counter belong to presentation (`kit:docs/view.md`; the interface header describes the slot by them): the module is not given
 them, and no line of the recording holds them.
 
 ### The engine slots
@@ -946,7 +946,7 @@ The native slots run on the module's state, through the region and the block:
 
 - **`SightCache(unit, out)`** writes the 5 bytes of the unit's slot of the region to `out`.
 - **`WriteState(writer)`** reads the region (`unitSlots` = `Game.poolCount` slots), the eyes and the unit
-  index, and writes the records of the kit's `docs/trace-format.md`: `losRadarState` (record 44) and a
+  index, and writes the records of the kit's `kit:docs/trace-format.md`: `losRadarState` (record 44) and a
   `losRadarIndex[i]` (record 24) for each live entry. It writes nothing.
 - **`LoadMappingData`** and **`SaveMappingData`** read and write the `Game.width` × `Game.height` × 2 / 4 bytes
   of `Game.visibilityMask` in a saved game.
@@ -991,14 +991,14 @@ The native slots run on the module's state, through the region and the block:
   leaves one of the four calls out differs at the missing import, and a `services.Emit` of kind 32 or 68 from the module is
   judged by its kind and bytes against the recorded line (the wind limits are recorded as the scheduler's publish line
   `0 x:4400000064000000b80b0000 12`, whose first word is the outbox number (0, the engine's), each placing as
-  `services.Emit (32,...) 48`). The record `features.InitFeatureAnimPool` takes has no layout in `layout.json` and no byte
+  `services.Emit (32,...) 48`). The record `features.InitFeatureAnimPool` takes has no layout in `kit:layout.json` and no byte
   offset in the kit (the recording's `TntInfo` shows one field, `featureCount`): this spec states where the host reads it (section 2).
-- **The language directory of the line of sight file is outside the contract** (`docs/module-abi.md` 18.3, "The data language
+- **The language directory of the line of sight file is outside the contract** (`kit:docs/module-abi.md` 18.3, "The data language
   directory"). The reference tries the file in the directory of the player's preferred language first, and no import gives a
   module that language; the module reads `gamedata\los.TDF` only, as section 4 says.
 - **The map file's format is stated here, not in `specs/files.md`**, which has no TNT section (the parsers it lists are the TDF,
   GAF, COB and 3DO); section 4 states the words and records this module reads. The format's other words (the tile map, the
-  tile set, the radar picture) are outside this spec: the map's tile data is not part of this contract (`docs/module-abi.md`
+  tile set, the radar picture) are outside this spec: the map's tile data is not part of this contract (`kit:docs/module-abi.md`
   18.7, "Map tile data is not shared").
 - The kit's los_radar entry is blocked and its budgets are provisional, and the kit has no los_radar `.wasm`; the
   module's fuel and size are judged once the entry is unblocked (section 2).
@@ -1045,7 +1045,7 @@ The native slots run on the module's state, through the region and the block:
   `Game.mapWidth` are still 0, and `features.StampFeatureMetal` asks it again later, when they are written: the answer
   is the same cell at both. A feature that has an object also sets bit 0 of its cell's `flags`, so 0x50 is what the load itself writes (the recorded map's features
   have none: every cell ends with `flags` 0x50).
-  The replay applies these writes itself, from the recording's `w` lines (`docs/replay-format.md`, "A load publish is
+  The replay applies these writes itself, from the recording's `w` lines (`kit:docs/replay-format.md`, "A load publish is
   delivered"): the feature number of a cell, its owner, bit 0 of its `flags` and the 0xfffe of its footprint as each
   `Emit` of kind 32 is entered, when the recording holds the event's number in that cell, and the stamped metal as the call
   of `features.StampFeatureMetal` is entered, when the recording holds one value of `metal` over all the cells of a
@@ -1065,7 +1065,7 @@ The native slots run on the module's state, through the region and the block:
 
 ## 7. Examples
 
-- `tests/replay/los_radar/console-sight.txt`, tick 0, `GetMapCell`: `x` 33, `y` 19, `Game.width` 224,
+- `kit:tests/replay/los_radar/console-sight.txt`, tick 0, `GetMapCell`: `x` 33, `y` 19, `Game.width` 224,
   `height` 102: the cell 19 × 224 + 33 = 4289, `o result Cell#4289`.
 - `console-sight.txt`, tick 0, `RegionSize`: `map (2501)` gives 2501 × 5 = 12505; `Init` gets `size 12505`.
 - `console-units.txt`, tick 1, `ClampWorldPosToTerrain(304, 32)`: `baseX` 3584, `baseY` 1632, `seaLevel` 0, every
@@ -1123,7 +1123,7 @@ The native slots run on the module's state, through the region and the block:
   so 0x100. Pass 3: `Unit#252`'s `sonardistancejam` 650: `UnitsInRange (41943040,65536,19660800) 42598400`, ids 1
   and 252, each loses 0x200 and gains 0x400. Ends: `Unit#1.flags 0x90e00521`, `Unit#252.flags 0x10240521`.
 
-- `tests/replay/los_radar/ui-share-chat.txt`, `LoadTntMap` (the load recording, `tests/replay/loads.json`), the map
+- `kit:tests/replay/los_radar/ui-share-chat.txt`, `LoadTntMap` (the load recording, `kit:tests/replay/loads.json`), the map
   `Maps\\The Pass.TNT` (version 0x2000, size 2597268): *W* 224, *H* 102, *N* 22848, the mission's `surfaceMetal` 3,
   `minWindSpeed` 100, `maxWindSpeed` 3000, `gravity` 112, `tidalStrength` 0.0 and `lavaWorld` 0, and the file's sea level
   byte 0. The writes: `Game.width` 224, `Game.height` 102, `Game.baseX` 3584 (224 × 16), `Game.baseY` 1632,
@@ -1188,11 +1188,11 @@ At this tag the three calls into features are recorded load slots of features' o
 `mission.GetNameSlot` with the recorded text in the module's memory (section 2), and the replay delivers a module's load
 publishes at once, applying the handler's writes from the recording (Q14).
 Interface `los_radar` 5.1; the load recording is `ui-share-chat`
-(`tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
+(`kit:tests/replay/loads.json`), and the module's other recordings start after the load. The map file and the line of sight file are
 the game's own data, not in the kit: the recording names each in a file line with its size and hash, and the replay
-serves them from the game directory (`docs/replay-format.md`, "The load recording"), so a module meets their real bytes
+serves them from the game directory (`kit:docs/replay-format.md`, "The load recording"), so a module meets their real bytes
 only in a replay with `--game-dir`; the examples of section 7 give what they hold, as far as the module reads it.
 
 What this spec leaves for the kit, beyond the gaps of section 5: the TNT format in `specs/files.md`. The module's two file
-buffers are its own `LoadAlloc` allocations (`docs/module-abi.md` 18.4) and no name is copied (a feature name is passed to
+buffers are its own `LoadAlloc` allocations (`kit:docs/module-abi.md` 18.4) and no name is copied (a feature name is passed to
 `features.LoadFeatureType` from the map file's buffer, and the recording shows the text).

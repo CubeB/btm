@@ -124,7 +124,7 @@ fn cosine(a: i32, s: i32) -> i32 {
 }
 
 #[inline(always)]
-fn d2i(x: f64) -> i32 {
+#[allow(clippy::eq_op)] fn d2i(x: f64) -> i32 {
     if x != x || x >= 9223372036854775808.0 || x <= -9223372036854775808.0 {
         0
     } else {

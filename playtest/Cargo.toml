@@ -1,6 +1,6 @@
 [package]
 name = "btm-playtest"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 publish = false
 
@@ -12,5 +12,14 @@ files = { package = "btm-files", path = "../files" }
 btm-netplay = { path = "../netplay" }
 png = "0.17"
 
+[features]
+# the modules compiled to machine code and not interpreted (docs/performance.md)
+jit = ["engine-core/jit"]
+
 [profile.release.package.core]
 overflow-checks = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+items_after_test_module = "allow"

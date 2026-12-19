@@ -1,6 +1,6 @@
 [package]
 name = "presentation"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -21,3 +21,34 @@ debug = false
 [profile.dev]
 panic = "abort"
 
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+doc_lazy_continuation = "allow"
+empty_line_after_doc_comments = "allow"
+excessive_precision = "allow"
+explicit_counter_loop = "allow"
+identity_op = "allow"
+implicit_saturating_sub = "allow"
+int_plus_one = "allow"
+let_and_return = "allow"
+manual_clamp = "allow"
+manual_contains = "allow"
+manual_div_ceil = "allow"
+manual_find = "allow"
+manual_is_multiple_of = "allow"
+manual_memcpy = "allow"
+manual_range_contains = "allow"
+manual_range_patterns = "allow"
+needless_borrow = "allow"
+needless_late_init = "allow"
+needless_range_loop = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+precedence = "allow"
+redundant_pattern_matching = "allow"
+single_match = "allow"
+too_many_arguments = "allow"
+unnecessary_cast = "allow"
+unnecessary_map_or = "allow"
+unnecessary_min_or_max = "allow"

@@ -7,7 +7,7 @@ use super::routes::Module;
 use super::scenario::{self, Scenario};
 use super::{cmds, load, setup, tick};
 use std::io::Write;
-use wasmi::{AsContextMut, Store};
+use crate::wasm::{AsContextMut, Store};
 
 pub struct Args {
     pub game: String,
@@ -187,6 +187,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     // the match setup (4.2)
+    let t_session = std::time::Instant::now();
     let mut st = setup::setup_match(store, &sc, sides)?;
     dbg_phase("setup_game_record");
     setup_game_record(store, &sc, &mut st).map_err(|e| { dbg_phase(&format!("setup_game_record failed: {e}")); e })?;
@@ -202,6 +203,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         super::syncdiag::finish();
         eprintln!("{msg}");
         print_profile(store);
+        print_times(store, t_session, sc.ticks);
         write_out(&a.out, "trace.txt", trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
@@ -252,10 +254,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         tick::drain(store, &mut digest, "sharing");
         let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
-        if host(store).prof.is_some() {
-            host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
-            host(store).prof_hash_ns += t_h.elapsed().as_nanos() as u64;
-        }
+        host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
         super::syncdiag::after_tick(store, n);
         if let Some(k) = dump_every {
@@ -274,6 +273,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     super::syncdiag::finish();
     eprintln!("{last_msg}");
     print_profile(store);
+    print_times(store, t_session, sc.ticks);
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
     write_out(&a.out, "events.txt", digest.text().as_bytes())?;
     Ok(())
@@ -291,7 +291,6 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
     // a hook another program installed (btm-netplay)
     if let Some((mut hook, opts)) = ls::take_installed() {
         let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, hook.as_mut(), &opts)?;
-        use ls::Lockstep;
         let status = hook.status();
         return Ok((if status.is_empty() { msg } else { format!("{msg}; {status}") }, trace));
     }
@@ -462,6 +461,21 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
     }
 }
 
+/// `CORE_TIMES=1`: the time of the run on stderr, without the per-call clock of `CORE_PROFILE` (which costs more than a short
+/// engine call does): the whole session from the match setup, the ticks' logic, and the state hash rows of the trace.
+fn print_times(store: &mut Store<Host>, start: std::time::Instant, ticks: u32) {
+    if std::env::var_os("CORE_TIMES").is_none() {
+        return;
+    }
+    let (h, all) = (host(store), start.elapsed().as_secs_f64() * 1e3);
+    let (logic, hash) = (h.prof_logic_ns as f64 / 1e6, h.prof_hash_ns as f64 / 1e6);
+    eprintln!("TIMES runtime {}", crate::wasm::NAME);
+    eprintln!("TIMES session {all:.1} ms, without the state hash {:.1} ms ({:.3} ms a tick over {ticks} ticks)", all - hash, (all - hash) / ticks.max(1) as f64);
+    if logic > 0.0 {
+        eprintln!("TIMES tick logic {logic:.1} ms ({:.3} ms a tick)", logic / ticks.max(1) as f64);
+    }
+}
+
 /// `CORE_PROFILE=1`: where the time went, by module slot (self time = the module's own code and the engine's services).
 fn print_profile(store: &mut Store<Host>) {
     if let Some(p) = host(store).prof.take() {
@@ -486,8 +500,8 @@ fn print_profile(store: &mut Store<Host>) {
     }
 }
 
-/// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
-/// returns as the first differing line; the batch of units depends on the scenario.
+// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
+// returns as the first differing line; the batch of units depends on the scenario.
 thread_local! {
     /// Diagnostic: the `tick` and `view` rows of tick 1, as a line.
     pub static ROW_DIAG: std::cell::RefCell<String> = Default::default();

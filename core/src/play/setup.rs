@@ -3,7 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::scenario::Scenario;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// One side of the game's side data.
 #[derive(Clone, Debug, Default)]

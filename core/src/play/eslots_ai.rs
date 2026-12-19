@@ -4,9 +4,9 @@
 //! engine slot `UnitTypeSetAddTypeOrCategory`.
 //!
 //! Public API (besides the registered slots):
-//! * `parse_ai_command_line(c, line, harness) -> Result<(), wasmi::Error>`: one command line of class `ai`; does nothing
+//! * `parse_ai_command_line(c, line, harness) -> Result<(), crate::wasm::Error>`: one command line of class `ai`; does nothing
 //!   unless `harness` is true (only the harness enables the class); publishes AI_PLAN / AI_WEIGHT / AI_LIMIT from the engine's outbox.
-//! * `unit_type_set_for_word(c, text) -> Result<([u32; 16], i32), wasmi::Error>`: the set of unit types a word names
+//! * `unit_type_set_for_word(c, text) -> Result<([u32; 16], i32), crate::wasm::Error>`: the set of unit types a word names
 //!   (bit n % 32 of word n / 32) and the lookup's `out` (1 for a unit type's name, 0 for a category or no name).
 //! * `run_profile_text(c, text)`: a text as profile lines (split at `\n`, `#` comments).
 //! * `load_profiles_named(c, name)`: `LoadProfiles` with the name slot 7 already read (None for empty).
@@ -16,7 +16,7 @@ use super::host::Host;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::{kind, Module};
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 engine_slots! {
     (Ai, "LoadProfiles", load_profiles),
@@ -281,12 +281,12 @@ fn build_cats<C: AsContextMut<Data = Host>>(c: &mut C) -> Vec<(Vec<u8>, [u32; 16
 
 /// The set of unit types a word names and the lookup's `out`: a unit type's name (any case) gives that one type and 1;
 /// else a category name (any case) gives its types and 0; else the empty set and 0.
-pub fn unit_type_set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<([u32; 16], i32), wasmi::Error> {
+pub fn unit_type_set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<([u32; 16], i32), crate::wasm::Error> {
     let mut cats = Cats::default();
     set_for_word(c, text, &mut cats)
 }
 
-fn set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<([u32; 16], i32), wasmi::Error> {
+fn set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<([u32; 16], i32), crate::wasm::Error> {
     let mut set = [0u32; 16];
     if let Some(id) = find_type(host(c), text) {
         set_bit(&mut set, id);
@@ -304,7 +304,7 @@ fn set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut
 }
 
 /// `UnitTypeSetAddTypeOrCategory(UnitTypeSet* self, const char* text, int* out)`: the types of the word are added (OR) to the set.
-fn unit_type_set_add<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn unit_type_set_add<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (selfp, text, out) = (au32(a, 0), au32(a, 1), au32(a, 2));
     let t = host(c).mem.cstr(text, 4096).unwrap_or_default();
     let (set, o) = unit_type_set_for_word(c, &t)?;
@@ -322,7 +322,7 @@ fn unit_type_set_add<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mu
 // ---------------------------------------------------------------------------------------------------------------------
 // the commands
 
-fn pub_plan<C: AsContextMut<Data = Host>>(c: &mut C, bits: u32) -> Result<(), wasmi::Error> {
+fn pub_plan<C: AsContextMut<Data = Host>>(c: &mut C, bits: u32) -> Result<(), crate::wasm::Error> {
     let mut b = Vec::with_capacity(12);
     b.extend_from_slice(&kind::AI_PLAN.to_le_bytes());
     b.extend_from_slice(&0u32.to_le_bytes());
@@ -330,7 +330,7 @@ fn pub_plan<C: AsContextMut<Data = Host>>(c: &mut C, bits: u32) -> Result<(), wa
     publish(c, Module::Engine, &b)
 }
 
-fn pub_set<C: AsContextMut<Data = Host>>(c: &mut C, k: u32, word: u32, fix: i32, set: &[u32; 16]) -> Result<(), wasmi::Error> {
+fn pub_set<C: AsContextMut<Data = Host>>(c: &mut C, k: u32, word: u32, fix: i32, set: &[u32; 16]) -> Result<(), crate::wasm::Error> {
     let mut b = Vec::with_capacity(80);
     b.extend_from_slice(&k.to_le_bytes());
     b.extend_from_slice(&0u32.to_le_bytes());
@@ -343,7 +343,7 @@ fn pub_set<C: AsContextMut<Data = Host>>(c: &mut C, k: u32, word: u32, fix: i32,
 }
 
 /// One line as a command: `plan`, `weight` or `limit` (any case); another first word does nothing.
-fn run_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8], cats: &mut Cats) -> Result<(), wasmi::Error> {
+fn run_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8], cats: &mut Cats) -> Result<(), crate::wasm::Error> {
     let tok = tokenize(line);
     let first = match tok.first() {
         Some(t) => t,
@@ -379,7 +379,7 @@ fn run_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8], cats: &mut Cat
 }
 
 /// Runs one command line of class `ai` as the console does. Only the harness enables the class, so with `harness` false nothing happens.
-pub fn parse_ai_command_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8], harness: bool) -> Result<(), wasmi::Error> {
+pub fn parse_ai_command_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8], harness: bool) -> Result<(), crate::wasm::Error> {
     if !harness {
         return Ok(());
     }
@@ -387,7 +387,7 @@ pub fn parse_ai_command_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8
     run_line(c, line, &mut cats)
 }
 
-fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<(), wasmi::Error> {
+fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<(), crate::wasm::Error> {
     for line in text.split(|b| *b == b'\n') {
         run_line(c, line, cats)?;
     }
@@ -395,7 +395,7 @@ fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cat
 }
 
 /// Runs a text as profile lines (split at each `\n`; the last segment is a line too).
-pub fn run_profile_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), wasmi::Error> {
+pub fn run_profile_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
     let mut cats = Cats::default();
     run_text(c, text, &mut cats)
 }
@@ -476,7 +476,7 @@ pub fn reset_unit_tables<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32) {
     }
 }
 
-fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     for slot in 0..10 {
         if is_computer(host(c), slot) {
             reset_unit_tables(c, slot);
@@ -486,7 +486,7 @@ fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut 
 }
 
 /// `LoadProfiles` with the mission's name slot 7 given (None when it is empty): the file, then the weight scripts of the computer players.
-pub fn load_profiles_named<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<Vec<u8>>) -> Result<(), wasmi::Error> {
+pub fn load_profiles_named<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<Vec<u8>>) -> Result<(), crate::wasm::Error> {
     let mut cats = Cats::default();
     let mut text: Option<Vec<u8>> = None;
     for n in [name, Some(b"ai\\default.txt".to_vec())].into_iter().flatten() {
@@ -510,7 +510,7 @@ pub fn load_profiles_named<C: AsContextMut<Data = Host>>(c: &mut C, name: Option
     Ok(())
 }
 
-fn load_profiles<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn load_profiles<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let mut name = None;
     if h.mods.get(Module::Mission as usize).is_some_and(|m| m.funcs.contains_key("GetNameSlot")) {
@@ -523,7 +523,7 @@ fn load_profiles<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [
 }
 
 /// The `aiWeight` text of each downloadable type whose entry of the player's `vec` is not 1, run as profile lines.
-fn scripts<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, vecf: u32, cats: &mut Cats) -> Result<(), wasmi::Error> {
+fn scripts<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, vecf: u32, cats: &mut Cats) -> Result<(), crate::wasm::Error> {
     {
         let h = host(c);
         h.mem.w32(h.sim + L::SimGlobals::g_aiCommandsEnabled, 1);
@@ -555,12 +555,12 @@ fn scripts<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, vecf: u32, cats: 
     Ok(())
 }
 
-fn parse_downloadable<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn parse_downloadable<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let mut cats = Cats::default();
     scripts(c, au32(a, 0), L::PlayerAI::vec_bd, &mut cats)
 }
 
-fn reparse_if_not_sticky<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn reparse_if_not_sticky<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let mut cats = Cats::default();
     scripts(c, au32(a, 0), L::PlayerAI::locked, &mut cats)
 }
@@ -573,7 +573,7 @@ mod tests {
     use crate::play::host::{BLOCK_BASE, ModInfo};
     use crate::play::mem::Mem;
     use std::collections::HashMap;
-    use wasmi::{Engine, Store};
+    use crate::wasm::{Engine, Store};
 
     fn mod_info(m: Module) -> ModInfo {
         ModInfo {

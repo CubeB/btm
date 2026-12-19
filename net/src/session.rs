@@ -25,6 +25,8 @@ pub const MAX_AHEAD: usize = 900;
 /// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
 /// but never acknowledges fills it.
 const MAX_PENDING_HASHES: usize = 4096;
+/// A guest's `ended` when the host said goodbye: the match is over, not the link lost.
+pub const HOST_ENDED: &str = "the host ended the match";
 
 /// What the host tells the program that runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -567,7 +569,7 @@ impl<A: Clone + PartialEq> Guest<A> {
                     self.round_trip = Some(now.saturating_sub(t));
                 }
             }
-            Type::Bye => self.ended = Some("the host ended the match"),
+            Type::Bye => self.ended = Some(HOST_ENDED),
             _ => {}
         }
     }

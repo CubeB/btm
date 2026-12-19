@@ -41,11 +41,15 @@ impl Drawer {
         self.r.tick = p.tick as i32;
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
-        let ops = std::mem::take(&mut p.ops);
-        let lines: Vec<Option<String>> = ops.iter().map(|o| if let LiveOp::Line(l) = o { Some(l.clone()) } else { None }).collect();
-        for (i, op) in ops.into_iter().enumerate() {
-            match op {
-                LiveOp::Line(l) => self.line(&l, p.tick as i32, &lines[i + 1..]),
+        let mut ops = std::mem::take(&mut p.ops);
+        for i in 0..ops.len() {
+            if let LiveOp::Line(l) = &ops[i] {
+                self.line(l, p.tick as i32, &ops[i + 1..]);
+                continue;
+            }
+            // the operation is taken out: a line looks only at the operations after it
+            match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
+                LiveOp::Line(_) => {}
                 LiveOp::Palette(b) => self.palette = b,
                 LiveOp::Screen(w, h) => self.r.resize_screen(w, h),
                 LiveOp::Picture { keys, w, h, xo, yo, transparent, pix } => {
@@ -86,7 +90,7 @@ impl Drawer {
         self.r.targets.insert(target.to_string(), t);
     }
 
-    fn line(&mut self, l: &str, tick: i32, rest: &[Option<String>]) {
+    fn line(&mut self, l: &str, tick: i32, rest: &[LiveOp]) {
         if l.starts_with("blit ") {
             if let Some(source) = l.split(' ').nth(6) {
                 self.backing(source);
@@ -102,7 +106,7 @@ impl Drawer {
             "model" => {
                 let cargos: Vec<Vec<&str>> = rest
                     .iter()
-                    .flatten()
+                    .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
                     .take_while(|l| !l.starts_with("model "))
                     .filter(|l| l.starts_with("cargo "))
                     .map(|l| l.split(' ').collect())

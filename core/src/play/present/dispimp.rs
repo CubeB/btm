@@ -3,16 +3,16 @@ use super::display::*;
 use super::PresentState;
 use crate::play::host::Host;
 use crate::play::machine::*;
-use wasmi::{Caller, Val};
+use crate::wasm::{Caller, Val};
 
-type R = Result<(), wasmi::Error>;
+type R = Result<(), crate::wasm::Error>;
 
-fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, wasmi::Error> {
+fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, crate::wasm::Error> {
     fatal(c, format!("import {name}: {cause}"))
 }
 
 /// A string argument: refused when it lies outside the memory or runs past it or is longer than 65536 bytes.
-pub(super) fn rstr(c: &mut Caller<'_, Host>, imp: &str, arg: usize, a: u32) -> Result<Vec<u8>, wasmi::Error> {
+pub(super) fn rstr(c: &mut Caller<'_, Host>, imp: &str, arg: usize, a: u32) -> Result<Vec<u8>, crate::wasm::Error> {
     if !host(c).mem.ok(a, 1) {
         return refuse(c, imp, &format!("pointer argument {arg} is outside the module memory"));
     }
@@ -22,7 +22,7 @@ pub(super) fn rstr(c: &mut Caller<'_, Host>, imp: &str, arg: usize, a: u32) -> R
     }
 }
 
-fn rstr_opt(c: &mut Caller<'_, Host>, imp: &str, arg: usize, a: u32) -> Result<Option<Vec<u8>>, wasmi::Error> {
+fn rstr_opt(c: &mut Caller<'_, Host>, imp: &str, arg: usize, a: u32) -> Result<Option<Vec<u8>>, crate::wasm::Error> {
     if a == 0 {
         Ok(None)
     } else {

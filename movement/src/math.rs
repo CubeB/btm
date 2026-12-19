@@ -307,7 +307,7 @@ pub fn round_to_int(v: f64) -> i32 {
     t as i32
 }
 
-pub fn hypot(x: f64, y: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
     let ax = fabs(x);
     let ay = fabs(y);
     if ax == f64::INFINITY || ay == f64::INFINITY {

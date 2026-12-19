@@ -12,16 +12,28 @@ pub fn scaled_cosine(a: u32, scale: i32) -> i32 {
 
 const Q: u32 = 120;
 
+/// The 128-bit product of two 64-bit words, from 32-bit halves: a `u128` product is a call to `__multi3` in wasm.
+#[inline(always)]
+fn mul64(a: u64, b: u64) -> u128 {
+    const M: u64 = 0xffff_ffff;
+    let (a0, a1, b0, b1) = (a & M, a >> 32, b & M, b >> 32);
+    let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
+    let mid = (p00 >> 32) + (p01 & M) + (p10 & M);
+    let lo = (p00 & M) | (mid << 32);
+    let hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    ((hi as u128) << 64) | lo as u128
+}
+
 #[inline(always)]
 fn mulfix(a: i128, b: i128) -> i128 {
     let neg = (a < 0) != (b < 0);
     let (x, y) = (a.unsigned_abs(), b.unsigned_abs());
-    let (xh, xl) = (x >> 64, x & 0xffff_ffff_ffff_ffff);
-    let (yh, yl) = (y >> 64, y & 0xffff_ffff_ffff_ffff);
-    let ll = xl * yl;
-    let lh = xl * yh;
-    let hl = xh * yl;
-    let hh = xh * yh;
+    let (xh, xl) = ((x >> 64) as u64, x as u64);
+    let (yh, yl) = ((y >> 64) as u64, y as u64);
+    let ll = mul64(xl, yl);
+    let lh = mul64(xl, yh);
+    let hl = mul64(xh, yl);
+    let hh = mul64(xh, yh);
     // 256-bit product = hh<<128 + (lh+hl)<<64 + ll
     let mid = (ll >> 64) + (lh & 0xffff_ffff_ffff_ffff) + (hl & 0xffff_ffff_ffff_ffff);
     let lo = (ll & 0xffff_ffff_ffff_ffff) | (mid << 64);
@@ -38,14 +50,19 @@ fn mulfix(a: i128, b: i128) -> i128 {
 /// `a / d` truncating toward zero, `d` below 2^32, by 32-bit limbs.
 fn divs(a: i128, d: u32) -> i128 {
     let u = a.unsigned_abs();
-
-    let (mut r, mut q, mut i) = (0u64, 0u128, 4);
-    while i > 0 {
-        i -= 1;
-        let cur = (r << 32) | ((u >> (32 * i)) as u32 as u64);
-        q |= ((cur / d as u64) as u128) << (32 * i);
-        r = cur % d as u64;
-    }
+    // the limbs written out, so that every shift is by a constant (a variable `u128` shift is a call in wasm)
+    const M: u64 = 0xffff_ffff;
+    let d = d as u64;
+    let (hi, lo) = ((u >> 64) as u64, u as u64);
+    let c3 = hi >> 32;
+    let (q3, r) = (c3 / d, c3 % d);
+    let c2 = (r << 32) | (hi & M);
+    let (q2, r) = (c2 / d, c2 % d);
+    let c1 = (r << 32) | (lo >> 32);
+    let (q1, r) = (c1 / d, c1 % d);
+    let c0 = (r << 32) | (lo & M);
+    let q0 = c0 / d;
+    let q = (((q3 << 32) | q2) as u128) << 64 | ((q1 << 32) | q0) as u128;
     if a < 0 {
         -(q as i128)
     } else {
@@ -124,7 +141,7 @@ fn mulround(x: i32, m: u64, e: i32, cneg: bool) -> f64 {
     if x == 0 || m == 0 {
         return 0.0;
     }
-    let p = (m as u128) * (x.unsigned_abs() as u128);
+    let p = mul64(m, x.unsigned_abs() as u64);
     let bl = 128 - p.leading_zeros() as i32;
     let r = if bl <= 53 {
         (p as u64 as f64) * pow2(e)
@@ -171,22 +188,40 @@ fn d2i_round(v: f64) -> i32 {
     }
 }
 
-/// The kit's rotate_point.
-pub fn rotate_point(angle: u32, x: i32, z: i32) -> (i32, i32) {
-    let a = angle & 0xffff;
-    if a == 0 {
-        return (x, z);
+/// The kit's rotate_point, `Turn::new(angle).apply(x, z)`: the sine and cosine of the angle are found once, for
+/// several points turned by it.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    zero: bool,
+    s: (u64, i32, bool),
+    c: (u64, i32, bool),
+}
+
+impl Turn {
+    pub fn new(angle: u32) -> Turn {
+        let a = angle & 0xffff;
+        if a == 0 {
+            return Turn { zero: true, s: (0, 0, false), c: (0, 0, false) };
+        }
+        let t = a as u16 as i16 as f64;
+        let theta = t * 9.587379924285e-05f64;
+        let neg = theta < 0.0;
+        let ((sm, se, sn), c) = sincos(if neg { -theta } else { theta });
+        Turn { zero: false, s: (sm, se, sn != neg), c }
     }
-    let t = a as u16 as i16 as f64;
-    let theta = t * 9.587379924285e-05f64;
-    let neg = theta < 0.0;
-    let ((sm, se, sn), (cm, ce, cn)) = sincos(if neg { -theta } else { theta });
-    let sneg = sn != neg;
-    let xc = mulround(x, cm, ce, cn);
-    let zc = mulround(z, cm, ce, cn);
-    let xs = mulround(x, sm, se, sneg);
-    let zs = mulround(z, sm, se, sneg);
-    (d2i_round(xc - zs), d2i_round(zc + xs))
+
+    /// The kit's `rotate_point(angle, x, z)` for the angle the turn was made for.
+    pub fn apply(&self, x: i32, z: i32) -> (i32, i32) {
+        if self.zero {
+            return (x, z);
+        }
+        let ((sm, se, sneg), (cm, ce, cn)) = (self.s, self.c);
+        let xc = mulround(x, cm, ce, cn);
+        let zc = mulround(z, cm, ce, cn);
+        let xs = mulround(x, sm, se, sneg);
+        let zs = mulround(z, sm, se, sneg);
+        (d2i_round(xc - zs), d2i_round(zc + xs))
+    }
 }
 
 fn atan_small(s: f64) -> f64 {
