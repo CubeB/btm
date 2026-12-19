@@ -1890,3 +1890,9 @@ Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
 - `target_screen` clips to the host's size and some menu clips use the logical size: after a match the menus are drawn 640 by 480 on a grown surface, and the spec says `clear` takes the surface's real size and the clip is not the surface's. Not recorded at a size other than 640 by 480 (Unrecorded); kept.
 - The page-switch release for `VISUALS` and `SPEEDS` and the one-way `+switchalt`: Unrecorded choices, listed in NONCONFORMANT.md.
 - The `cmplist.py` KeyError is intended (no silent default, review nit 5); the `harness2.js` `TargetCreate` null check and the minimap rectangle at sizes that are not a multiple of 16 (battle 4.E.13 gives `VW` and `VH` as they are) concern tools and an Unrecorded size.
+
+### Verdicts of the second session (all `all` requests)
+
+1. **req1** (the module of the code commit aa7248b, source unchanged since): `differs` only in the five scenarios that differ on `main` and are not the goal (`mission-cc-skeeters`, `mission-core-tanks`, `frontend-cc-mission`, `ui-exit-to-menu`, `ui-unit-info-picture`; first frames, ticks and items as in the first session's req1). Every goal scenario (`screen-hover-1600`, `screen-options-1024`, `screen-options-1600`, `screen-panels-1024`, `screen-chat-1024`, `ui-groups-switchalt`, `ui-chat-right-click`, and all those equal on `main`) is `equal` in every scope.
+
+`build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717760); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-screen` succeeds. No scenario is newly left out of the goal.
