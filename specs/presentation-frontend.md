@@ -219,6 +219,12 @@ answers 0 to the one call whose setup, written as the setup log of `kit:docs/sce
 
 Fuel is counted by the rule of the manifest's `fuel.version` 1 (`kit:docs/module-abi.md`, section 11). The entry has no fuel budget and no size budget; the fuel counter is set before each `Frame` to 2147483647 (`kit:docs/presentation-gate.md`, "Running a module": the row's `fuel_budget`, or 2147483647 when the row has none, and this row has none; `kit:docs/module-abi.md`, section 17 and section 11, "a budget for a frame", set when a gate records what a frame burns). A frame is not bounded by a smaller number.
 
+**NaNs.** The presentation module keeps the canonical-NaN rule, version 1 (`kit:docs/module-abi.md`, section 3.3, in
+the kit from `interfaces-v237`). Its build runs the kit's canonical-NaN pass, or one written from the rule, on the
+linked module, before or after the fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The
+engine rewrites no module when it loads it, and its loader refuses one that breaks the rule
+(`specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+
 ### Events
 
 None. The frontend records no sim event.

@@ -90,6 +90,11 @@ the entry:
   `__fuel_get`. The entry, being `blocked`, has no budgets: the gate replays the module with the largest fuel
   budget of ABI section 11.3, 2147483647 a tick, and does not judge its size (ABI section 15, "A blocked entry
   is judged without budgets"). Its stack is the manifest's `stack_size`, 4096 bytes (ABI sections 2.2 and 4.1).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 - Hooks: the header names the hook `FilterTargets` for `FindWeaponTarget` and
   `FindBestTargetIfFireAtWill`, and `VeterancyLevel` for `GetWeaponTargetPos`; every other slot has
   `Hooks: none`. ABI section 6 ("Hook points") says such a line fixes only where a hook runs, and that

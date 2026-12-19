@@ -102,6 +102,11 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   spec meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. Its `.wasm` is
   larger than 15800 bytes when it holds the parsers and the loaders of the load slots below, so `size_budget` is not
   one the module can meet; the budget changes with the module that needs it, when the manifest is settled (section 8).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 - Slot kinds, as the entry gives them:
 
 | Slot | Kinds |

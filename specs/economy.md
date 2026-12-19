@@ -112,6 +112,11 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together, the load
   window metered apart under the same budget (ABI section 11.3).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 - Hooks: `kit:interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
@@ -568,10 +573,11 @@ float field or argument is a 32-bit float unless section 3 says 64.
 - **`RegionSize`:** `unitSlots` × 48 modulo 2^32.
 - **NaN (not recorded):** a NaN reaches a field only from a NaN or an infinity that the world view or an
   event gives, or when a negative income exceeds the stock with no stall owed (*S* = 0, *A* < 0: then
-  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). The kit's ABI (section 3.2)
-  lets the engine canonicalise NaNs, and a module must not let a result depend on a NaN's bit pattern, so
-  this spec fixes no pattern. The rules above that say "or either is a NaN" state what a NaN does in each
-  test; everything else about a NaN is outside the contract.
+  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). The module makes every NaN its
+  float arithmetic returns canonical by the rule of section 2 ("NaNs", ABI section 3.3), and a module must not
+  let a result depend on a NaN's bit pattern (ABI section 3.2), so this spec fixes no pattern beyond that rule.
+  The rules above that say "or either is a NaN" state what a NaN does in each test; everything else about a
+  NaN is outside the contract.
 
 The roundings above state results: an implementation may compute them in any way that gives the same
 bits.

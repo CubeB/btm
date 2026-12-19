@@ -101,6 +101,11 @@ bytes, and carries the scheduler's own names for some of the other calls: `servi
   The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
   gives the load window, and the appendix in section 16). The entry is not `blocked`: the game loads the module,
   so the gate judges it in the game's scenarios as well as on its recordings.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 
 ### Arguments outside the block
 

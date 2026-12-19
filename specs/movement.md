@@ -53,6 +53,11 @@ and 9.1):
   ADD_UNIT and REMOVE_UNIT (a `MapEventHeader` alone), and movement's own twelve effects (section 4, "Effects").
   The route table (`kit:data/routes.csv`) carries each from movement's outbox.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 - Slot kinds:
 
 | Slot | Kinds |

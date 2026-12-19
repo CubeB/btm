@@ -107,6 +107,12 @@ None.
 
 The entry has no `fuel_budget` yet: a budget for a frame is set when a gate records what a frame burns (`kit:docs/module-abi.md`, section 17). The fuel rule is `kit:docs/module-abi.md`, section 11.
 
+**NaNs.** The presentation module keeps the canonical-NaN rule, version 1 (`kit:docs/module-abi.md`, section 3.3, in
+the kit from `interfaces-v237`). Its build runs the kit's canonical-NaN pass, or one written from the rule, on the
+linked module, before or after the fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The
+engine rewrites no module when it loads it, and its loader refuses one that breaks the rule
+(`specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+
 ### Arguments that are not in the block
 
 - `PresentationLoad`, `PresentationFrameInput`, `PresentationEvent`, `PresentationInputEvent`, `PresentationRadar`, `PresentationPose`, `PresentationPageBits`: the layouts of `kit:interfaces/presentation.h`. The `view` of a frame is a `PlayerView` (`kit:interfaces/view.h`, `kit:docs/view.md`) at the base of the manifest's `view` region, valid for the call alone. The load record, and a frame's input with its arrays (at most 327680 bytes), are in the scratch area, valid for the call alone.

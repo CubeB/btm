@@ -90,6 +90,11 @@ the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.1
   region, where it puts the frame's view; and `presentation_memory` `[354025472, 67108864]`, the module's own.
 - The fuel counter is set before each `Frame` to the host's value, 2147483647 (`kit:docs/presentation-gate.md`, "Running a
   module").
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 
 ### What a call carries
 

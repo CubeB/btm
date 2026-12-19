@@ -78,6 +78,11 @@ exactly (ABI 9.1). In full:
   `__fuel_get`. The manifest entry gives `fuel_budget` 3976070 and `size_budget` 87800 (ABI sections
   11.1 and 11.3); the entry is `blocked`, so both are provisional, and the module's `.wasm` stays
   within `size_budget` bytes.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine rewrites no module when
+  it loads it, and its loader refuses one that breaks the rule (`specs/engine-core-transition.md`, section 2,
+  "Canonical NaNs").
 - Slot kinds:
 
   | Slot | Kinds |

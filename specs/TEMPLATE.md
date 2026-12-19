@@ -2,7 +2,7 @@
 
 Every subsystem spec in `specs/` has these sections, in this order. A spec states behaviour: what a
 caller and the state block can see. It never describes how the original was written, gives no build
-advice, and gives no reasons for the behaviour it states.
+advice beyond the ABI's rules of fuel and canonical NaNs, and gives no reasons for the behaviour it states.
 
 The kit is the data kit a spec is written against (`kit:MANIFEST.json`, `kit:layout.json`, `kit:interfaces/`,
 `kit:docs/`, `kit:tests/replay/`, `kit:reference/`). A spec uses the kit's names (slots, services, `kit:layout.json`
@@ -26,6 +26,9 @@ What the subsystem is responsible for in the game, in one paragraph.
   `SIM_EVENT_NAME` with when it is recorded, citing the kit's `kit:docs/sim-events.md` for the arguments,
   flags and phases rather than stating them again. A subsystem that records none says `None.`
 - Fuel: the rule version and the budget the module must meet.
+- NaNs: the canonical-NaN rule version the module keeps (`kit:docs/module-abi.md`, section 3.3): its build runs the
+  canonical-NaN pass (`kit:tools/wasm_nan.py`, or one written from the rule) on the linked module, and
+  `kit:tools/wasm_nan.py` with `--check` reports nothing on the module it ships.
 - Every argument that isn't in the block (a params record, a console command, a saved-game bank,
   a `TdfFile`): its layout, or where the kit gives it, and any field the module reads directly.
 
