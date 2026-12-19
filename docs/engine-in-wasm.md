@@ -337,13 +337,14 @@ one file, leaving out only the game data.
 ### 8.3 Standing alone
 
 The rule: a host must be buildable from `specs/` alone. A reference to a document outside the folder is a gap, unless
-it names a well-established external standard (the WebAssembly core specification, BLAKE3, an RFC). A check that
-lists every citation in `specs/` and fails on one that leaves the folder, outside an allow-list of those standards,
-keeps it that way.
+it names a well-established external standard (the WebAssembly core specification, BLAKE3, an RFC).
+`tools/spec_citations.py` (ozgb/btm#244) keeps it that way: it fails on a new citation outside the folder, against a
+baseline of today's gaps that can only shrink.
 
-An audit of 2026-12-19 found the six specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`,
-`files`, `host-display`, `host-window`) citing **139 targets outside `specs/`**, none of them in this repository.
-(The whole folder cites 314.) They come in three kinds:
+By its count on 2026-12-19, the six specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`,
+`files`, `host-display`, `host-window`) cite **61 documents outside `specs/`**, none of them in this repository, plus
+76 pieces of test material. The whole folder cites 82 documents in 372 (spec, document) pairs. They come in three
+kinds:
 
 - **Contract a host needs.** `docs/module-abi.md` (cited 36 times), `docs/files-gate.md` (39),
   `docs/trace-format.md` (18) with `data/trace_schema.json`, `interfaces/files.h`, `interfaces/host.h`,
@@ -354,9 +355,10 @@ An audit of 2026-12-19 found the six specs a host draws on (`engine-core`, `engi
   `view.md`, `replay-format.md`, `layout.json` and `data/routes.csv`. After the move a host doesn't need them, but
   the engine module is built from the same folder, so the same rule applies to them.
 - **Test material and pins.** `reference/*` (traces, frames, display lists, sounds, core vectors), `tests/replay/`,
-  `runtime/vectors/`, `tools/*.py`, and version pins such as `interfaces-v64` and `reference-traces-v54`. They say how
-  a result is checked, not what to build, so they can stay outside as data (section 8.4). Any rule stated only inside
-  them moves into `specs/`.
+  `runtime/vectors/`, and version pins such as `interfaces-v64` and `reference-traces-v54`. They say how a result is
+  checked, not what to build, so they can stay outside as data (section 8.4), and the check reports them without
+  failing. Any rule stated only inside them moves into `specs/`: `runtime/vectors/README.md` and the scripts under
+  `tools/` count as documents.
 
 Three things no document states as a spec at all:
 
