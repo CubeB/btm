@@ -627,7 +627,8 @@ unsafe fn target_of(l: &Layer) {
 
 pub unsafe fn target_screen() {
     display::Target(cs(b"screen"));
-    display::Clip(0, 0, crate::screen::w(), crate::screen::h());
+    let (w, h) = crate::screen::host_size();
+    display::Clip(0, 0, w, h);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

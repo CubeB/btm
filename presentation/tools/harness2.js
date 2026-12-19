@@ -548,7 +548,7 @@ for (const im of WebAssembly.Module.imports(mod)) {
   imports[im.module] = imports[im.module] || {};
   const f = impl[im.module] && impl[im.module][im.name];
   if (!f) missing.push(im.module + '.' + im.name);
-  imports[im.module][im.name] = f || (() => { throw new Error('unimplemented import ' + im.module + '.' + im.name); });
+  imports[im.module][im.name] = (f && process.env.TRACECALLS && im.module !== 'files' && im.module !== 'sound') ? ((...a) => { if (curFrame <= +process.env.TRACECALLS) console.log('call', im.module + '.' + im.name, a.join(',')); return f(...a); }) : f || (() => { throw new Error('unimplemented import ' + im.module + '.' + im.name); });
 }
 if (missing.length) console.error('warning: no host function for ' + missing.join(' '));
 const inst = new WebAssembly.Instance(mod, imports);

@@ -1625,9 +1625,6 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
-    if frame == 1 && !AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H) {
-        screen::loading_size();
-    }
 
     if match_event == 1 && mem::g().tables != 0 {
         LOADED = false;

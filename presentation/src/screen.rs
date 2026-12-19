@@ -66,12 +66,10 @@ pub unsafe fn set(w: i32, h: i32) {
     apply();
 }
 
-/// Frame 1 of a session that starts in a match: the loading screens are 640 by 480 at every size, so the host's `screen` is
-/// made that size when the match's is another (a call that changes nothing when the host starts there).
-#[inline(never)]
-pub unsafe fn loading_size() {
+/// The size the host's `screen` has as far as this module drew it: the loading screens' 640 by 480 until the match's size is asked for
+/// in frame 3 (interface spec 4.11, "The first frames"), then the match's.
+#[inline]
+pub unsafe fn host_size() -> (i32, i32) {
     let gg = g();
-    gg.scr_w = MENU_W;
-    gg.scr_h = MENU_H;
-    crate::display::TargetCreate(cs(b"screen"), MENU_W, MENU_H);
+    (gg.scr_w, gg.scr_h)
 }
