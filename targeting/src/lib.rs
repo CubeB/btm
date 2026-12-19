@@ -277,7 +277,7 @@ fn trunc_sqrt(s: f64) -> u64 {
 }
 
 #[no_mangle]
-pub extern "C" fn GetWeaponTargetPos(u: u32, pos: u32, w: i32) -> i32 {
+#[allow(unused_assignments)] pub extern "C" fn GetWeaponTargetPos(u: u32, pos: u32, w: i32) -> i32 {
     let s = slot(u, w as u32);
     if !has_target(s) {
         return 0;

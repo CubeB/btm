@@ -367,7 +367,7 @@ pub fn ext64_to_double(m: u64, e: i32) -> f64 {
 }
 
 /// The kit's hypot of two finite doubles.
-pub fn hypot(x: f64, y: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
     let ax = f64::from_bits(x.to_bits() & 0x7FFF_FFFF_FFFF_FFFF);
     let ay = f64::from_bits(y.to_bits() & 0x7FFF_FFFF_FFFF_FFFF);
     if ax == f64::INFINITY || ay == f64::INFINITY {

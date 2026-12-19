@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 KIT=${KIT:-$HOME/source/repos/byte-tactics-moddable}
 export PATH="$HOME/.local/share/btm-playtest-tools/bin:$PATH"
-export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.99.1}
+export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.100.1}
 export FUEL_PASS="$KIT/tools/wasm_fuel.py" WASM_FUEL="$KIT/tools/wasm_fuel.py" FUEL_TOOL="$KIT/tools/wasm_fuel.py"
 [ -f "$FUEL_PASS" ] || { echo "no $FUEL_PASS: set KIT" >&2; exit 1; }
 # Windows (Git Bash or MSYS2): rustc there cannot run a shell script as the linker, so a .cmd beside each ld-wrap.sh runs it.
