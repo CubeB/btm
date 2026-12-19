@@ -19,7 +19,7 @@ use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
 use std::cell::{Cell, RefCell};
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 /// No player: the neutral viewer.
 pub const NOBODY: u8 = 10;
@@ -271,7 +271,7 @@ pub fn post<C: AsContextMut<Data = Host>>(c: &mut C, pre: Pre) {
 
 /// An effect a module publishes, before its routes. A unit that is made has every viewer's bits set as its making sets them for the
 /// viewed player. A unit that dies leaves its own player an eyeball: units publishes one only for the viewed player's unit.
-pub fn published<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), wasmi::Error> {
+pub fn published<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), crate::wasm::Error> {
     use super::routes::kind as K;
     if publisher != Module::Units || effect.len() < 8 {
         return Ok(());

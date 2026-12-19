@@ -8,9 +8,9 @@ use super::routes::{kind, Module};
 use super::scenario::Scenario;
 use super::setup::Setup;
 use super::tick::drain;
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
-fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: wasmi::Error) -> String {
+fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
@@ -607,7 +607,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         step!(c, call_void(c, Module::Mission, "SetMissionUnitPosition", &[i, pp as i32]).or_else(|e| {
             // an engine slot: the engine's native one
             let _ = e;
-            Ok::<(), wasmi::Error>(())
+            Ok::<(), crate::wasm::Error>(())
         }));
         let h = host(c);
         let uaddr = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, pp as i32, 1, 1, 0]));
@@ -835,12 +835,12 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     Ok(())
 }
 
-fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, k: u32) -> Result<(), wasmi::Error> {
+fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, k: u32) -> Result<(), crate::wasm::Error> {
     let b = super::cmds::Ev::new(k).b;
     publish(c, Module::Engine, &b)
 }
 
-fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::Error> {
+fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     let b = super::cmds::Ev::new(kind::LOS_RADAR_RECALCULATE).u("reset", 1).b;
     publish(c, Module::Engine, &b)
 }

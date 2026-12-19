@@ -2,7 +2,7 @@ use super::engine_slots::engine_slots;
 use super::host::Host;
 use super::routes::Module;
 use super::machine::*;
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 use super::layout_gen as L;
 
@@ -104,7 +104,7 @@ fn side_of(h: &Host, i: u32) -> i32 {
     }
 }
 
-fn setup_player_slot<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn setup_player_slot<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     setup_player(c, ai32(a, 0), ai32(a, 1) as i8 as i32);
     Ok(())
 }
@@ -243,7 +243,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     h.gw8(L::Game::playerIndex, lp as u8);
 }
 
-fn init_player_resources_slot<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn init_player_resources_slot<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     init_player_resources(c);
     Ok(())
 }
@@ -301,12 +301,12 @@ pub fn init_player_resources<C: AsContextMut<Data = Host>>(c: &mut C) {
 
 /// `players.UpdateBlink()`: steps the blink of the player markers, which only the display reads. The module's own blink fields are
 /// presentation state outside the judged state, so there is nothing to write (docs/replay-format.md: "UpdateBlink is not recorded").
-fn update_blink<C: AsContextMut<Data = Host>>(_c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn update_blink<C: AsContextMut<Data = Host>>(_c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     Ok(())
 }
 
 /// `players.RebuildAIFeatureCells()`: for each slot 0 to 9 whose `ai` is not 0, in slot order, `ai.RebuildFeatureCells(slot)`.
-fn rebuild_ai_feature_cells<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn rebuild_ai_feature_cells<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     for i in 0..10u32 {
         let h = host(c);
         if h.mem.r32(player_addr(h, i) + L::Player::ai) != 0 {
@@ -322,7 +322,7 @@ mod tests {
     use crate::play::host::{BLOCK_BASE, ModInfo};
     use crate::play::mem::Mem;
     use std::collections::HashMap;
-    use wasmi::{Engine, Store};
+    use crate::wasm::{Engine, Store};
 
     fn mod_info(m: Module) -> ModInfo {
         ModInfo {

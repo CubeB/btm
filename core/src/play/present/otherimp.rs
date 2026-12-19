@@ -2,11 +2,11 @@
 //! setup.txt) and queues the requests the core applies.
 use super::dispimp::rstr;
 use super::*;
-use wasmi::{Caller, Val};
+use crate::wasm::{Caller, Val};
 
-type R = Result<(), wasmi::Error>;
+type R = Result<(), crate::wasm::Error>;
 
-fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, wasmi::Error> {
+fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, crate::wasm::Error> {
     fatal(c, format!("import {name}: {cause}"))
 }
 
@@ -15,7 +15,7 @@ fn st<'a>(c: &mut Caller<'_, Host>) -> &'a mut PresentState {
 }
 
 /// A sound name: at most 255 bytes, each from 0x20 to 0x7e.
-fn sound_name(c: &mut Caller<'_, Host>, imp: &str, a: u32) -> Result<String, wasmi::Error> {
+fn sound_name(c: &mut Caller<'_, Host>, imp: &str, a: u32) -> Result<String, crate::wasm::Error> {
     let s = rstr(c, imp, 0, a)?;
     if s.len() > 255 {
         return refuse(c, imp, "a sound name is longer than 255 bytes");
@@ -52,7 +52,7 @@ fn plain(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str) -> R {
     Ok(())
 }
 
-fn units(c: &mut Caller<'_, Host>, imp: &str, count: i32, a: u32) -> Result<Vec<i32>, wasmi::Error> {
+fn units(c: &mut Caller<'_, Host>, imp: &str, count: i32, a: u32) -> Result<Vec<i32>, crate::wasm::Error> {
     if count < 0 || count > 1_000_000 {
         return refuse(c, imp, "the count is outside 0 to 1000000");
     }
@@ -196,12 +196,12 @@ pub fn setup_text(r: &MatchRecord, sides: &[String]) -> String {
     o
 }
 
-fn read_match(c: &mut Caller<'_, Host>, a: u32) -> Result<MatchRecord, wasmi::Error> {
+fn read_match(c: &mut Caller<'_, Host>, a: u32) -> Result<MatchRecord, crate::wasm::Error> {
     if !host(c).mem.ok(a, 284) {
         return refuse(c, "StartMatch", "pointer argument 0 is outside the module memory");
     }
     let m = host(c).mem;
-    let opt = |c: &mut Caller<'_, Host>, p: u32| -> Result<Option<String>, wasmi::Error> {
+    let opt = |c: &mut Caller<'_, Host>, p: u32| -> Result<Option<String>, crate::wasm::Error> {
         if p == 0 {
             Ok(None)
         } else {

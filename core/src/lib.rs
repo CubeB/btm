@@ -14,6 +14,7 @@ pub mod play;
 pub mod rand;
 pub mod runtime;
 pub mod statehash;
+pub mod wasm;
 
 /// One call of a vector: the name and its tab separated arguments.
 pub struct Call {

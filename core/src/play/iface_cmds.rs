@@ -4,7 +4,7 @@ use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
 use super::unit_refs_gen::UNIT_REF_FIELDS;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// The ref a module writes for a unit: `3315584 + 280 * id` (docs/commands.md, "A unit ref written by a presentation module").
 pub const REF_OFFSET: u32 = 3315584;
@@ -26,7 +26,7 @@ pub fn translate(h: &Host, kind: u32, bytes: &mut [u8]) {
 }
 
 /// Publishes a command of the module at once to the engine's bus (no tick is running).
-pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C, payload: &[u8]) -> Result<(), wasmi::Error> {
+pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C, payload: &[u8]) -> Result<(), crate::wasm::Error> {
     if payload.len() < 4 {
         return Ok(());
     }
