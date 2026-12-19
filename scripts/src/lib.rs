@@ -535,11 +535,13 @@ fn pose_model(state: u32, tc: &mut TrigCache) {
                     ri(v + MP_TRANS + 4).wrapping_add(ri(vo + O_BOX + 4)),
                     ri(v + MP_TRANS + 8).wrapping_add(ri(vo + O_BOX + 8)),
                 ];
+                // the piece's every vertex turns by these three angles: their sines and cosines are looked up once
+                let rot = math::Rot3::new(tc, bank, heading, pitch);
                 let mut k = 0;
                 while k <= vc {
                     let a = if k == vc { m + MP_OFFSET } else { pts + 12 * k };
                     let mut p = [ri(a), ri(a + 4), ri(a + 8)];
-                    p = math::rotate3(tc, p, bank, heading, pitch);
+                    p = rot.apply(p);
                     wi(a, p[0].wrapping_add(d[0]));
                     wi(a + 4, p[1].wrapping_add(d[1]));
                     wi(a + 8, p[2].wrapping_add(d[2]));

@@ -697,7 +697,12 @@ pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32)
     if angle == 0 {
         return (x, z);
     }
-    let t = c.get(angle);
+    turn(&c.get(angle), x, z)
+}
+
+/// `rotate_point` by an angle not 0 whose sine and cosine are `t`.
+#[inline(always)]
+fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
     let m = |v: i32, mant: u64, se: u32| f64::from_bits(mul_ext(v, (mant >> 32) as u32, mant as u32, se));
     let xc = m(x, t.cm, t.ce);
     let zc = m(z, t.cm, t.ce);
@@ -708,10 +713,29 @@ pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32)
 
 /// The three-angle rotation of a point: bank on (x, y), pitch on (y, z), heading on (x, z).
 pub fn rotate3(c: &mut TrigCache, p: [i32; 3], bank: u16, heading: u16, pitch: u16) -> [i32; 3] {
-    let (x, y) = rotate_point(c, bank, p[0], p[1]);
-    let (y, z) = rotate_point(c, pitch, y, p[2]);
-    let (x, z) = rotate_point(c, heading, x, z);
-    [x, y, z]
+    Rot3::new(c, bank, heading, pitch).apply(p)
+}
+
+/// `rotate3` by three angles, their sines and cosines looked up once for the many points a pose turns by them.
+pub struct Rot3 {
+    bank: Option<Trig>,
+    heading: Option<Trig>,
+    pitch: Option<Trig>,
+}
+
+impl Rot3 {
+    pub fn new(c: &mut TrigCache, bank: u16, heading: u16, pitch: u16) -> Rot3 {
+        let mut get = |a: u16| if a == 0 { None } else { Some(c.get(a)) };
+        Rot3 { bank: get(bank), heading: get(heading), pitch: get(pitch) }
+    }
+
+    #[inline(always)]
+    pub fn apply(&self, p: [i32; 3]) -> [i32; 3] {
+        let (x, y) = match &self.bank { Some(t) => turn(t, p[0], p[1]), None => (p[0], p[1]) };
+        let (y, z) = match &self.pitch { Some(t) => turn(t, y, p[2]), None => (y, p[2]) };
+        let (x, z) = match &self.heading { Some(t) => turn(t, x, z), None => (x, z) };
+        [x, y, z]
+    }
 }
 
 pub fn ftol(d: f64) -> i32 {
