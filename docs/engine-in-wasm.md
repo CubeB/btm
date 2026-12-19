@@ -336,8 +336,8 @@ change to what a spec requires bumps the major of the interface it describes, an
 change gives a new digest too, but either tree describes a host that plays the record.
 
 To archive a match independently of any store, an export can pack the record, its modules, the `specs/` tree and the
-manifests of the pins it names, leaving out the game data and the kit files. Such an archive is complete for anyone
-who has the kit at those pins, and the manifests let them check that they do.
+manifests of the pins it names, leaving out the game data. The kit is public, so the archive names its files by pin
+without holding them, and the manifests check each fetched file by its sha256.
 
 ### 8.3 Standing on specs/ and the kit
 
@@ -347,14 +347,10 @@ Any other reference to a document outside the folder is a gap, unless it names a
 it checks each `kit:` citation against the manifest of its spec's pin, and fails on a new gap, against a baseline of
 today's gaps that can only shrink.
 
-By its count on 2026-12-19, `specs/` holds 1,565 kit citations and 24 gaps. 19 of the gaps are in the six specs a
-host draws on (`engine-core`, `engine-core-transition`, `engine-play`, `files`, `host-display`, `host-window`):
-
-- **Bare names that are probably kit files**, which take a `kit:` path once the manifests confirm it: `presentation.h`,
-  `commands.md`, the vectors' `README.md`, and vector files such as `rand.json`, `events.json`, `loader.json` and
-  `fuel/base.json`.
-- **Documents in neither input**: the gate tools `tools/filesgate.py`, `tools/rastermade.py` and
-  `tools/tracerehash.py`, and `CONTRIBUTING.md`. Whatever a host needs from them has to be stated in `specs/`.
+By its count on 2026-12-19, `specs/` cites the kit 1,588 times and has 5 gaps. Three of the gaps are in the six
+specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`, `files`, `host-display`, `host-window`):
+`files.md` cites the files gate's tool `tools/filesgate.py` and btm's `CONTRIBUTING.md`, and `engine-play.md` names a
+placeholder `scenarios/NAME.txt`. Whatever a host needs from the first two has to be stated in `specs/`.
 
 Three things no document stated as a spec:
 
@@ -437,11 +433,8 @@ Each step leaves traces identical, so each one is a PR on its own.
   The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash.
   Against the tick figures of `docs/performance.md`, that is 1.5 times a tick of logic interpreted (0.83 ms) and 4.6
   times compiled (0.27 ms). Native code does that work best, so it stays native.
-- **The host spec needs the kit.** Anyone can fetch a record's modules by digest, but rebuilding a host from its spec
-  also needs the kit at the pins the spec names (section 8.2), and the kit isn't public. Until it is, or until what a
-  host needs from it is published on its own, only kit holders can rebuild a host from a record.
-- **Closing the host's gaps** (section 8.3): the four documents in neither input, and the engine module's host
-  interface.
+- **Closing the host's gaps** (section 8.3): what `files.md` takes from `tools/filesgate.py` and `CONTRIBUTING.md`, and
+  the engine module's host interface.
 - **Presentation's own memory** (section 7.2): the view has to be copied across each frame. Measure what that costs.
 - **The state block layout.** `layout_gen.rs` (about 5,700 lines) is generated from `layout.json` for native
   Rust. The engine module needs the same generator with a wasm32 target.
