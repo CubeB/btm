@@ -32,10 +32,10 @@ The modules are built into the binary: build them again before the crate when on
 
 The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain and Python 3 installed:
 
-    rustup toolchain install 1.99.1 --profile minimal -t wasm32-unknown-unknown
+    rustup toolchain install 1.100.1 --profile minimal -t wasm32-unknown-unknown
     cargo install wasm-tools --version 1.262.0 --locked
     T=~/.local/share/btm-playtest-tools/bin && mkdir -p "$T"
-    cp "$(rustc +1.99.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
+    cp "$(rustc +1.100.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
     printf '#!/bin/sh\nexec python "$@"\n' > "$T/python3"   # only where python3 is the Microsoft Store's stub
     KIT=$PWD sh playtest/build-modules.sh
     cd playtest && cargo build --release
