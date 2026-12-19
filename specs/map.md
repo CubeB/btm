@@ -66,11 +66,18 @@ The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must ma
   a route carries from the calling module's outbox (ABI 9.3).
 - `data_base` 557056 and `table_base` 400: map's window of `window` (32768) bytes from 0x88000, and its 32 table
   entries from 400 (ABI 2.2).
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`, and the kit has no
-  map `.wasm` (ABI 4.2).
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no map `.wasm` (ABI 4.2). At this spec's pin the entry
+  has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647 and `size_budget`
+  44000, which the gate does not judge for a blocked entry.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. The
   gate judges a module of a blocked entry without budgets (ABI section 15, "A blocked entry is judged without
   budgets"): its size is not judged, and it runs with the largest fuel budget of ABI 11.3.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays the module
   on every recording of `kit:tests/replay/map/`, and its result has `scope` `recordings`, `scenarios` `not_judged` and
   `budgets` `not_judged`.
@@ -112,8 +119,8 @@ The `short` argument `type` of `CanBuildAt` arrives sign-extended, and the `unsi
 
 At `interfaces-v69` these are gaps in the kit, not in the module:
 
-- **The budgets.** Map's entry is blocked, so it has no budgets, and the module's fuel and size are judged only once
-  it has them (above).
+- **The budgets.** Map's entry is blocked, so its budgets are not judged, and the module's fuel and size are judged only
+  once it is unblocked (above).
 - **The publish payloads.** The recordings carry a publish as a `services.SchedPublish` line, with 7 and the size (the
   publisher, map, and the payload size; the payload's fields aren't recorded), which is `services.Emit` (ABI 9.3,
   "Routes in the recordings"). The replay compares only the size of each publish (20 for CELL_HEIGHTS, 32 for
@@ -1603,3 +1610,6 @@ at this kit.
 
 Kit `interfaces-v69` and `reference-traces-v56` (both at commit 7311500c1330), the versions the gate
 judges against. Interface `map` 9.2. The imports are against `los_radar` 5.1, `features` 5.1 and `services` 4.3.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

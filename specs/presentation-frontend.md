@@ -219,6 +219,13 @@ answers 0 to the one call whose setup, written as the setup log of `kit:docs/sce
 
 Fuel is counted by the rule of the manifest's `fuel.version` 1 (`kit:docs/module-abi.md`, section 11). The entry has no fuel budget and no size budget; the fuel counter is set before each `Frame` to 2147483647 (`kit:docs/presentation-gate.md`, "Running a module": the row's `fuel_budget`, or 2147483647 when the row has none, and this row has none; `kit:docs/module-abi.md`, section 17 and section 11, "a budget for a frame", set when a gate records what a frame burns). A frame is not bounded by a smaller number.
 
+**NaNs.** The presentation module keeps the canonical-NaN rule, version 1 (`kit:docs/module-abi.md`, section 3.3, in
+the kit from `interfaces-v237`). Its build runs the kit's canonical-NaN pass, or one written from the rule, on the
+linked module, before or after the fuel pass, and last the kit pass's `--check` on the module as it ships, which must
+exit 0 (`specs/TEMPLATE.md`, section 2, "NaNs", gives the tool, its exit status and why the order does not matter).
+The engine's loader refuses a module that breaks the rule, and the module cannot count on the engine to rewrite it at
+load (`specs/engine-core.md`, section 4.9).
+
 ### Events
 
 None. The frontend records no sim event.
@@ -5628,6 +5635,9 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 ## 8. Kit version
 
 Kit `interfaces-v235` and `reference-traces-v114`.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written and checked against `interfaces-v197` and `reference-traces-v101`, and the amendment changes none of them:
 `kit:interfaces/presentation.h`, version 1.17 (the interface of the module is `presentation` 1); `kit:interfaces/view.h`, version 3.2 (`kit:docs/view.md`), which the manifest asks for as `view` 3;

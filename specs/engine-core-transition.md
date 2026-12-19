@@ -26,11 +26,13 @@ core's hosting of one, is checked before a scenario can be played.
 (`kit:wasm/modules.json`, section 4), what the loader does and refuses (section 5), slots and event payloads
 (section 6), argument kinds and the pointer rule (section 7), handles and the loader data words (section 8),
 imports (section 9), interface majors and adapters (section 10), fuel (section 11), no hidden state (section 12),
-errors and traps (section 13) and the loads, the load region and its seal (section 18). The core gate's `loader` and `fuel` groups (`kit:docs/core-gate.md`) judge
-sections 5.2, 11 and 13 on the fixtures of `kit:reference/core/loader/` and `kit:reference/core/fuel/`. When a manifest
+errors and traps (section 13), the loads, the load region and its seal (section 18) and canonical NaNs (section 3.3). The core gate's `loader` and `fuel` groups (`kit:docs/core-gate.md`) judge
+sections 3.3, 5.2, 11 and 13 on the fixtures of `kit:reference/core/loader/` and `kit:reference/core/fuel/`. When a manifest
 holds more than one fault, the loader reports the first in the order of `kit:docs/core-gate.md`, "loader and fuel"
 ("Which error comes first"): `stack_size` after the four required numbers (after `table_slots`) and before their
-ranges, and in each module entry `fuel_budget` and then `size_budget` after `table_base` and before `exports`.
+ranges, and in each module entry `fuel_budget` and then `size_budget` after `table_base` and before `exports`. At
+`load` the order is `not_in_manifest`, `no_memory`, `loaded_twice`, the interface majors (`manifest`), `compile`,
+`nan_unwrapped`, `instantiate` and `export`.
 
 The numbers a manifest takes are `kit:docs/module-abi.md`, section 4.1: a non-negative integer of at most 2147483647,
 and a number with a fraction or an exponent makes the manifest invalid JSON. `stack_size` and a module entry's
@@ -44,10 +46,43 @@ ordered are `kit:docs/core-gate.md`, "loader and fuel".
 In the `loader` and `fuel` groups the `memory` call defines, beside the memory and the table, one import: the
 name `mix` of the import module `fixture`, of kinds `[[int, int, int], int]`, which returns *a* + 10 *b* + 100 *c* of its arguments in i32
 arithmetic that wraps (`kit:docs/core-gate.md`, "loader and fuel"; vector `host_import`). It is the only import the
-host defines there, so an adapted import (below) resolves against it alone. Every NaN a module's arithmetic
-returns or stores is the canonical one, 0x7fc00000 for an f32, and the words 0 and 0x7ff80000 for an f64
-(`kit:docs/module-abi.md`, section 3.2; vector `nan_canonical`, which judges addition, division and the square root); an f32
-that crosses the boundary keeps its 32 bits, and a module must not let a result depend on a NaN's bits.
+host defines there, so an adapted import (below) resolves against it alone.
+
+**Canonical NaNs** are the module's own work, done when it is built (`kit:docs/module-abi.md`, section 3.3, the rule
+`nan` of `kit:wasm/modules.json`, version 1). Each of the 24 float operations of section 3.3's list is followed at once
+by the six instructions of the wrap, which put the canonical NaN, 0x7fc00000 for an f32 and the words 0 and 0x7ff80000
+for an f64, in place of any NaN the operation returns, and a module has no vector float operation (the list is
+`specs/engine-core.md`, section 4.9). The loader refuses a module that breaks the rule, after `compile` and before
+`instantiate` in the order above, so before its imports are linked and its start function runs: class
+`nan_unwrapped`, naming the module (`kit:docs/core-gate.md`, "loader and fuel"). That holds for every module the core
+loads: its own, the kit's and the presentation module. The kit's modules, and the fixture modules of the `loader`,
+`fuel` and `host` groups, are built with the pass. The exceptions are the `loader` group's `nan_raw_*` modules, which
+break the rule on purpose (`kit:docs/core-gate.md`, "loader and fuel" and "host"). This refusal is not scaffolding:
+it is a clause of the core's contract (`specs/engine-core.md`, section 4.9, "The canonical-NaN refusal"), and this
+section gives the vectors that judge it.
+What is scaffolding is rewriting a module at load to make its NaNs canonical. The check reads the module as its file
+holds it, so a rewrite never lets a module that is not wrapped load. A core drops the rewrite once every module it loads
+is built with the pass, and from then on the bytes it runs are the bytes of the module's digest. A module that keeps the
+rule gives the same bits whether the engine it runs on canonicalises NaNs or not. An f32 that crosses the boundary keeps its 32 bits, and a module must
+not let a result depend on a NaN's bits (`kit:docs/module-abi.md`, section 3.2). The `loader` group judges the rule with these vectors
+(`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
+
+- `nan_canonical` and `nan_wrapped`: modules the canonical-NaN pass wrapped, the second with one function for each of
+  the 24 operations, given NaNs with a payload of either sign and values whose result is a NaN. Every NaN result is
+  2143289344 (0x7fc00000), or 0 then 2146959360 (0x7ff80000) for an f64, and an ordinary result is the hardware's.
+- `nan_bitwise` and `nan_needs_no_wrap`: modules with no operation of the list (`neg`, `abs`, `copysign`, conversions
+  from an integer, NaN constants with payloads, loads, stores and a comparison) load as they are, and every NaN keeps
+  its bits.
+- `nan_refused_unwrapped`, `nan_refused_partial`, `nan_refused_negative`, `nan_refused_payload`, `nan_refused_local`,
+  `nan_refused_typed_select`, `nan_refused_split`, `nan_refused_dead` and `nan_refused_vector`: a `load` refused with
+  `{"error": "nan_unwrapped", "modules": ["a"]}`, for an operation with no wrap, one wrap missing beside a wrapped
+  operation, a negative or a signalling NaN as the wrap's constant, two different locals, a `select` with a type, an
+  instruction inside the wrap, an operation with no wrap after a `return`, and a vector float operation.
+- `nan_order_compile` (a module that does not validate and has an operation with no wrap) is `compile`;
+  `nan_order_instantiate` (an import the host does not define), `nan_order_start` (a start function that traps) and
+  `nan_order_export` (an export of its entry missing: it loads under `kit:reference/core/loader/base.json`, whose entry
+  lists exports the module does not have) are `nan_unwrapped`; and `nan_order_twice`, a wrapped module and
+  then one with no wrap loaded under the same name, is `loaded_twice`.
 
 **Adapters** (`kit:docs/module-abi.md`, section 10.2) let a module built against an older major load: the loader
 judges them from the entry's `slots` and `imports` and the manifest's `signatures` alone, so a refusal does not
@@ -240,5 +275,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 
 ## 8. Kit version
 
-Kit `interfaces-v222` and `reference-traces-v109`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v237` and `reference-traces-v116`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.

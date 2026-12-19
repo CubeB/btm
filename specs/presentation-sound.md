@@ -43,6 +43,12 @@ module, and the module must match it exactly (ABI 9.1; `kit:docs/module-abi.md`,
 - `exports`, in this order: `Load`, `Frame`, `Shutdown`. `data`: none.
 - `majors`: `presentation` 1, `display` 1, `sound` 1, `interface` 1, `commands` 1, `files` 3, `view` 2.
 - `data_base` 688128, `table_base` 528. The entry is `blocked`: it has no fuel or size budget yet.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Slot kinds: `Load` `[linear] -> int`, `Frame` `[linear] -> int`, `Shutdown` `[] -> void`.
 - Imports, as the manifest lists them by group. The sound part uses the groups below. The other
   imports of the entry are the imports of the other parts of the module (the `display` group, the
@@ -572,6 +578,9 @@ the music.
 ## 8. Kit version
 
 Kit `interfaces-v148` and `reference-traces-v76`.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `kit:interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`).
 

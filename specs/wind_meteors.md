@@ -34,7 +34,8 @@ The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and the mod
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `wind_meteors` 3, `weapons` 4, `services` 4.
 - `publishes`: `{"80": 36}`, the SPAWN effect (`WindMeteorsSpawn`, 36 bytes).
-- `data_base` 196608, `table_base` 48, `fuel_budget` 250, `size_budget` 13100 (ABI 2, 11.3 and 16).
+- `data_base` 196608, `table_base` 48, `fuel_budget` 920, `size_budget` 27000 (the bases: ABI 2 and 16; the budgets: the entry of `kit:wasm/modules.json`
+  at `interfaces-v237`, whose appendix in ABI section 16 still gives 250 and 13100, the values of this spec's pin).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -67,8 +68,14 @@ The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and the mod
 | `services.Emit` | `[linear, int] -> void` | publishing a meteor (SPAWN) |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The budget is 250 units per tick for all of the module's slot calls together (ABI section
-  11.3, and the appendix in section 16).
+  `__fuel_get`. The budget is 920 units per tick for all of the module's slot calls together (ABI section
+  11.3, and the entry of `kit:wasm/modules.json`).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 
 ### Arguments outside the block
 
@@ -418,3 +425,6 @@ meteor with no weapon stored (`weapon` −1). Only the scenario traces check the
 
 Kit `interfaces-v59` and `reference-traces-v53`, the versions the gate judges against. Interface
 `wind_meteors` 3.1. The imports are against `weapons` 4.0 and `services` 4.0.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

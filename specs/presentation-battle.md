@@ -107,6 +107,13 @@ None.
 
 The entry has no `fuel_budget` yet: a budget for a frame is set when a gate records what a frame burns (`kit:docs/module-abi.md`, section 17). The fuel rule is `kit:docs/module-abi.md`, section 11.
 
+**NaNs.** The presentation module keeps the canonical-NaN rule, version 1 (`kit:docs/module-abi.md`, section 3.3, in
+the kit from `interfaces-v237`). Its build runs the kit's canonical-NaN pass, or one written from the rule, on the
+linked module, before or after the fuel pass, and last the kit pass's `--check` on the module as it ships, which must
+exit 0 (`specs/TEMPLATE.md`, section 2, "NaNs", gives the tool, its exit status and why the order does not matter).
+The engine's loader refuses a module that breaks the rule, and the module cannot count on the engine to rewrite it at
+load (`specs/engine-core.md`, section 4.9).
+
 ### Arguments that are not in the block
 
 - `PresentationLoad`, `PresentationFrameInput`, `PresentationEvent`, `PresentationInputEvent`, `PresentationRadar`, `PresentationPose`, `PresentationPageBits`: the layouts of `kit:interfaces/presentation.h`. The `view` of a frame is a `PlayerView` (`kit:interfaces/view.h`, `kit:docs/view.md`) at the base of the manifest's `view` region, valid for the call alone. The load record, and a frame's input with its arrays (at most 327680 bytes), are in the scratch area, valid for the call alone.
@@ -4368,6 +4375,9 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 Kit `interfaces-v180` and `reference-traces-v91`.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The camera's followed shot (4.E.4, step 1) reads the fields of `PlayerView` that view 3.2 adds (`interfaces-v186`, `reference-traces-v96`), later than the kit pair below: its rules are those of `specs/presentation-interface.md` 4.10, and the pair of this spec is not moved here.
 

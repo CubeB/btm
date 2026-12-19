@@ -131,9 +131,15 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 - `blocked`: true. By ABI 4.2 an entry with `blocked` has no `.wasm` of the repository's own build, and the host
   runs the native default for every slot unless a clean-room module is beside the exe; the gate judges a module of
   it on the recordings of `kit:tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
-  2147483647 and `size_budget` 19600 (ABI 11.3), which are provisional for a blocked entry: the gate does not judge them. A
+  2147483647 and `size_budget` 40000 (ABI 11.3; at `interfaces-v237`), which are provisional for a blocked entry: the gate does not judge them. A
   module built from this spec still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: every slot of `kit:interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
@@ -855,6 +861,9 @@ exports the load slot `InitPlayers`, lists the imports of other subsystems and `
 gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`kit:tests/replay/loads.json`),
 and the other recordings of `kit:tests/replay/players/` start after the load; `commander-respawn` is the recording of the
 respawn (section 7, example 10).
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What `interfaces-v209` settles, which this spec relies on:
 

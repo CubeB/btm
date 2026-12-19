@@ -49,8 +49,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase` and
   `g_region` (the address of the region `Init` was given), and `g_game` for the `Game` fields of section 3.
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`, and the
-  kit has no pathfinding `.wasm` (ABI section 4.2). The gate judges a module of it without budgets (ABI
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no pathfinding `.wasm` (ABI section 4.2). At this
+  spec's pin the entry has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647
+  and `size_budget` 38000, which the gate does not judge for a blocked entry. The gate judges a module of it without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
   largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.pathfinding`):
@@ -94,6 +95,12 @@ hands back, never follows, and never an ABI handle (section 8.1).
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: every slot of the header says "Hooks: none".
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
@@ -772,11 +779,14 @@ records.
   it, and a module need not end the probe any other way.
 
 **Gaps in the kit.**
-- The kit's pathfinding entry is blocked, so it has no budgets, and the kit has no pathfinding `.wasm`. No
-  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry has
-  budgets (section 2).
+- The kit's pathfinding entry is blocked, so its budgets are not judged, and the kit has no pathfinding `.wasm`. No
+  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry is
+  unblocked (section 2).
 
 ## 8. Kit version
 
 Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface
 `pathfinding` 4.1.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
