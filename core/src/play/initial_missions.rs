@@ -100,12 +100,12 @@ fn pos_of(cx: f64, cz: f64) -> [i32; 3] {
     [ftol(cx * 65536.0), 0, ftol(cz * 65536.0)]
 }
 
-#[allow(clippy::too_many_arguments)]
 thread_local! {
     /// Probe: the orders the initial missions published, by type.
     pub static ADDED: std::cell::RefCell<std::collections::BTreeMap<i32, u32>> = Default::default();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_order<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, ty: i32, target: u32, pos: Option<[i32; 3]>, params: [i32; 2]) -> Result<(), crate::wasm::Error> {
     ADDED.with(|a| *a.borrow_mut().entry(ty).or_default() += 1);
     let mut e = Ev::new(kind::ORDERS_ADD).u("unit", unit - BLOCK_BASE).i("type", ty).u("queue", 1).u("target", if target == 0 { 0 } else { target - BLOCK_BASE });
@@ -192,7 +192,7 @@ pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8],
                     _ => 3,
                 };
                 // read cx, cz (and the seconds of a patrol)
-                let mut used = 0;
+                let mut used;
                 let mut got = 0;
                 let mut secs = 0.0;
                 if let Some((v, n)) = scan_float(rest) {

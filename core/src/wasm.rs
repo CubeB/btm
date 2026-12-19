@@ -66,7 +66,7 @@ mod imp {
     }
 
     /// The type of a function's first result.
-    pub fn result_type(f: &Func, ctx: impl AsContext) -> Option<ValType> {
+    #[allow(dead_code)] pub fn result_type(f: &Func, ctx: impl AsContext) -> Option<ValType> {
         f.ty(ctx).results().first().cloned()
     }
 

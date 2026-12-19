@@ -20,7 +20,7 @@ use crate::{display, netlobby, text};
 
 const VERSION: u32 = 3;
 /// No session.
-const PH_IDLE: i32 = 0;
+#[allow(dead_code)] const PH_IDLE: i32 = 0;
 /// The session is being set up: the socket, the servers asked, the host joined.
 const PH_BUSY: i32 = 1;
 /// In the battle room.

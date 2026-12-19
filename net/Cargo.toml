@@ -11,3 +11,10 @@ license = "MIT"
 blake3 = { version = "1", features = ["pure"] }
 # the key exchange of a link (mac::dh_public, mac::dh_shared): pure Rust as well
 x25519-dalek = { version = "2", default-features = false }
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+manual_is_multiple_of = "allow"
+manual_pattern_char_comparison = "allow"
+manual_range_contains = "allow"
+type_complexity = "allow"

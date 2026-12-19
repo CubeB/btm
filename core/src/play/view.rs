@@ -36,7 +36,7 @@ pub struct Follow {
     pub z: i32,
 }
 
-/// How an event pushed outside a tick is judged.
+// How an event pushed outside a tick is judged.
 thread_local! {
     /// Diagnostic: the stored view of the scenario to compare with (its tick and bytes), and what the comparison found.
     pub static REF_VIEW: std::cell::Cell<Option<(u32, &'static [u8])>> = std::cell::Cell::new(None);

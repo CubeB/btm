@@ -648,7 +648,7 @@ fn sq_dist(a: u32, b: u32) -> i32 {
     sq_hi(r32(a).wrapping_sub(r32(b))).wrapping_add(sq_hi(r32(a + 8).wrapping_sub(r32(b + 8))))
 }
 
-const PI: f64 = 3.14159265358979;
+#[allow(clippy::approx_constant)] const PI: f64 = 3.14159265358979;
 
 /// The launch angle rule: an angle in 1/65536 of a turn, or 0x8000 when there is none.
 fn launch_angle(dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
