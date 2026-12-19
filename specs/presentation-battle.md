@@ -1772,7 +1772,7 @@ the match is then shown at (the display size set for matches, already in force w
 of the loading screen): `trunc(W * H * 2 * 1.3)` bytes, times a factor that grows with the machine's physical memory and is
 5 with 80 MB or more, as in every reference run, rounded up to a multiple of 4096. At 640 by 480, the size of every
 recording and of this spec, `trunc(640 * 480 * 2 * 1.3)` = 798,720 and **M = 3,993,600**; logged runs of 3.1c set to 800 by
-600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes.  The four recordings at 1024 by 768 and 1600 by 1200 (4.A.10) are the only ones larger: **[S]** for the items of a match
+600 and to 1024 by 768 made 6,242,304 and 10,223,616 bytes. The four recordings at 1024 by 768 and 1600 by 1200 (4.A.10) are the only ones larger: **[S]** for the items of a match
 shown larger. No item of those four depends on M: the cache letters of every model item there are `n` and `k` only, with at most 5 units in a recording, and no picture is evicted. Only where each picture lies matters to the items.
 
 **What is kept.** The memory is a row of **stretches** that cover its M bytes, each with a length and holding either one
