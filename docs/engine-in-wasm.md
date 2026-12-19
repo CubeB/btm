@@ -248,7 +248,7 @@ modules <digest>          the logic's module set: ordered (name, blake3) pairs, 
 manifest <digest>         core/manifest.json: memory layout, table, majors, signatures. Each module's entry is embedded in the module
 host <majors>             the host groups the logic imports (files 3)
 hash <version>            the sync hash the h lines hold (section 3.8)
-spec <digest>             the host spec (section 8)
+spec <digest>             the tree of specs/, the host spec (section 8)
 data <digest>             the game files the match read (section 7.1)
 presentation <digest>     optional: the presentation it was played with (section 7.2)
 slot <n>                  the recorder's seat
@@ -302,54 +302,68 @@ checks that it has everything the record names, and refuses with the reason if i
 ## 8. The host spec
 
 The host is the one part of a replay that can't be fetched by digest and run. A replay names it by its majors, but
-majors only help someone who already has a host that speaks them. The host spec closes that gap. It is a bundle of
-documents that says everything a host must do for a record to play, so that a person or an agent can build a host
-from scratch and check it against the record.
+majors only help someone who already has a host that speaks them. The host spec closes that gap. It is **btm's
+`specs/` folder**. It says everything a host must do for a record to play, so that a person or an agent can build a host
+from scratch, using only that folder, and check it against the record.
 
 ### 8.1 What it holds
 
-The bundle is split into tiers by what a host wants to do with a record. A host that implements only the first tier
-can still play every record.
+A host can implement the spec in tiers, by what it wants to do with a record. A host that implements only the first
+tier can still play every record.
 
-| Tier | What a host must do | Documents |
+| Tier | What a host must do | Where `specs/` states it |
 | --- | --- | --- |
-| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`, `Fail` and `Log`; run the engine module's batches; read the record and give the engine module the seat and each tick's commands | `docs/module-abi.md` (minus the services of 9.3, which the engine module implements), `interfaces/files.h` and `docs/files-gate.md`, the engine module's host interface (sections 5.2, 5.3), the record format of section 7 |
-| Verify | compute the sync hash, to compare it with the `h` lines | `docs/trace-format.md` and its schema, and the sync mask with split classes (section 3.8), at the hash version the record names |
-| Watch | answer the presentation module's groups: `display`, `sound`, `interface`, `commands` | `specs/host-display.md`, `specs/host-window.md` and the groups' headers. None of it has to be bit-exact |
+| Play | load the manifest and the modules into one memory, with the data words, the table, fuel and the NaN rule; answer `files`, `Fail` and `Log`; run the engine module's batches; read the record and give the engine module the seat and each tick's commands | `engine-core-transition.md` and `files.md` today, both of which lean on documents outside the folder (section 8.3); new specs for the engine module's host interface (sections 5.2, 5.3) and the record format (section 7) |
+| Verify | compute the sync hash, to compare it with the `h` lines | `engine-core.md` today, which leans on `docs/trace-format.md`; a new spec for the sync hash with its mask and split classes (section 3.8), under the hash version the record names |
+| Watch | answer the presentation module's groups: `display`, `sound`, `interface`, `commands` | `host-display.md` and `host-window.md`. None of it has to be bit-exact |
 
-The bundle leaves out what a host gets elsewhere: the game data, which the user supplies and the record names by
+The spec leaves out what a host gets elsewhere: the game data, which the user supplies and the record names by
 digest; the modules, the engine module among them, which come by digest from the mod store; and everything the host
 is free to do its own way, such as the clock, the pacer, menus and the network.
 
 ### 8.2 How a record names it
 
-The bundle is content-addressed and lives in the same store as the modules. A record names it with a `spec <digest>`
-line (section 7). Most records name the same bundle, so no record carries its own.
+A record names the spec with a `spec <digest>` line (section 7): the git tree hash of `specs/` at the commit the build
+came from. That hash is already content-addressed, so the store can serve the tree by it, and most records name the
+same one.
 
 What decides compatibility is still the majors and the hash version. The digest only says where to read them. A
-change to what a document requires bumps the major of the interface it describes, and with it the bundle's digest.
-An editorial change gives a new digest too, but either bundle describes a host that plays the record. Bundles are
-immutable once published, so an old record's bundle can always be fetched.
+change to what a spec requires bumps the major of the interface it describes, and with it the digest. An editorial
+change gives a new digest too, but either tree describes a host that plays the record.
 
-To archive a match independently of any store, an export can pack the record, its modules and its host spec into one
-file, leaving out only the game data.
+To archive a match independently of any store, an export can pack the record, its modules and the `specs/` tree into
+one file, leaving out only the game data.
 
 ### 8.3 Standing alone
 
-A bundle is only useful if it needs nothing outside itself. Every path a document in it cites has to be in the bundle
-too, and a check that lists the citations and fails on a missing one runs whenever a bundle is built.
+The rule: a host must be buildable from `specs/` alone. A reference to a document outside the folder is a gap, unless
+it names a well-established external standard (the WebAssembly core specification, BLAKE3, an RFC). A check that
+lists every citation in `specs/` and fails on one that leaves the folder, outside an allow-list of those standards,
+keeps it that way.
 
-Three parts aren't written down well enough for that yet:
+An audit of 2026-12-19 found the six specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`,
+`files`, `host-display`, `host-window`) citing **139 targets outside `specs/`**, none of them in this repository.
+(The whole folder cites 314.) They come in three kinds:
 
-- **The record format.** It is the doc comment in `lockstep_hook.rs` and `docs/multiplayer-implementation.md`, 4.8.
+- **Contract a host needs.** `docs/module-abi.md` (cited 36 times), `docs/files-gate.md` (39),
+  `docs/trace-format.md` (18) with `data/trace_schema.json`, `interfaces/files.h`, `interfaces/host.h`,
+  `interfaces/presentation.h`, and the log formats the windowed host writes (`docs/display-log.md`, `ui-log.md`,
+  `sound-log.md`, `frame-dump.md`). `docs/core-gate.md` (38) mixes how a core is judged with rules the loader must
+  follow, such as which error it reports first. All of this has to be stated in `specs/`.
+- **The engine module's contract.** `docs/scenario-format.md`, `commands.md`, `sim-events.md`, `schedule.md`,
+  `view.md`, `replay-format.md`, `layout.json` and `data/routes.csv`. After the move a host doesn't need them, but
+  the engine module is built from the same folder, so the same rule applies to them.
+- **Test material and pins.** `reference/*` (traces, frames, display lists, sounds, core vectors), `tests/replay/`,
+  `runtime/vectors/`, `tools/*.py`, and version pins such as `interfaces-v64` and `reference-traces-v54`. They say how
+  a result is checked, not what to build, so they can stay outside as data (section 8.4). Any rule stated only inside
+  them moves into `specs/`.
+
+Three things no document states as a spec at all:
+
+- **The record format.** It is the doc comment in `lockstep_hook.rs` and `docs/multiplayer-implementation.md` 4.8.
 - **The engine module's host interface**: the slots and imports of section 5.2 and the batches of 5.3, once they're
   built.
 - **The sync mask.** It is stated only in `docs/multiplayer-implementation.md` 8.4 and `lockstep.rs`.
-
-**Where the documents live.** The specs cite `docs/module-abi.md`, `docs/files-gate.md`, `docs/trace-format.md`,
-`interfaces/*.h`, `wasm/modules.json` and `layout.json`, which aren't in this repository. Some have in-repo copies:
-the schema at `core/src/statehash/trace_schema.json` and the manifest at `core/manifest.json`. Where the bundle is built,
-and from which copies, is still open (section 11).
 
 ### 8.4 Checking a rebuilt host
 
@@ -361,7 +375,7 @@ also carry the hash of each section of the state at a coarse interval (`syncdiag
 s <tick> <section> <hex>   the hash of one section of the state after <tick>
 ```
 
-The bundle also carries a few small vectors for the Play tier: files service calls with their results, and a manifest
+Beside `specs/`, the store keeps a few small vectors for the Play tier: files service calls with their results, and a manifest
 with modules that exercise the loader's rules. Then a host can be checked one part at a time before it plays a whole
 match.
 
@@ -398,7 +412,8 @@ Each step leaves traces identical, so each one is a PR on its own.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
 9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
-10. **The host spec**: the three documents of section 8.3, the bundle, its citation check and its vectors.
+10. **The host spec**: state in `specs/` the host's contract that section 8.3 finds outside it, write the three missing
+    specs, and add the citation check and the vectors.
 11. **`btmrec 2`** with the lines of section 7, the data digest of 7.1 and presentation in a memory of its own (7.2). Records of version 1 stay playable only on a build that
     matches them.
 
@@ -422,7 +437,8 @@ Each step leaves traces identical, so each one is a PR on its own.
   The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash.
   Against the tick figures of `docs/performance.md`, that is 1.5 times a tick of logic interpreted (0.83 ms) and 4.6
   times compiled (0.27 ms). Native code does that work best, so it stays native.
-- **Where the host spec bundle is built** (section 8.3), from documents that aren't all in this repository.
+- **Bringing the host's contract into `specs/`** (section 8.3) is the largest piece of the host spec: the ABI, the
+  files service's behaviour, the trace format and the loader's rules from the gate document.
 - **Presentation's own memory** (section 7.2): the view has to be copied across each frame. Measure what that costs.
 - **The state block layout.** `layout_gen.rs` (about 5,700 lines) is generated from `layout.json` for native
   Rust. The engine module needs the same generator with a wasm32 target.
