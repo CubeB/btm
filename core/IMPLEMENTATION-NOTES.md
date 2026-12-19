@@ -396,7 +396,11 @@ as the check prints nothing when it passes, wind_meteors `wrapped .../raw.wasm: 
 **Unclear.** The specs do not say whether the shipped-file check must also run in each build.sh for the multiplayer presentation
 (it does here, as the build.sh of the crate) beside the re-embedded one; nothing blocked.
 
-**Verdicts in order.** (filled in below as they arrive)
+**Verdicts in order.** Baseline (req1 of the earlier session), above. req2 (this change): `failed` only through groups that are not equal on main:
+`commands` 9, `console` 19, `events` 19, `fuel` 12, `hash` 9, `host` 64, `loader` 164 (all equal, the new vectors included), `rand` 34,
+`runtime` 41 equal; `play` 862 equal, 81 differ, 14 failed (the same counts and kinds as the baseline: `commands`, `setup` equal; `display`,
+`sound`, `ui` differ; `events`, `trace` failed on 7 scenarios each); `files`, `raster`, `raster-made` failed on every vector as before. req3 (the
+core after the review fixes): the same status on all 1488 vectors as req2.
 
 **Answers to the code review of the change (`/code-review high`).**
 1. `.github/workflows/module.yml` builds wind_meteors with `tools/meter.py` and no NaN pass: not changed, because the task forbids edits under
