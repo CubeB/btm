@@ -479,29 +479,19 @@ pub(crate) fn p_seen_size(h: &Host, pw: u32, ph: u32) {
     h.mem.w32(ph, h.g32(L::Game::height) / 2);
 }
 
-/// `pathworld.Seen(player, x, y)`: whether the player has seen cell (x, y) of the half-size grid: with line of sight on
-/// (`Game.mapFlags` bit 1) its `explored` map entry is not 0, else bit `player` of `Game.visibilityMask`[hw * y + x] is set
-/// (los_radar.md, "The visibility tests"). 0 outside the grid.
+/// `pathworld.Seen(player, x, y)`: whether the player has ever mapped cell (x, y) of the half-size grid: bit `player` of
+/// `Game.visibilityMask`[hw * y + x], whatever the line of sight setting (`Game.mapFlags` bit 1); the `explored` map, the
+/// cells in sight now, is never read (pathfinding.md, the cell state, step 3). 0 outside the grid.
 pub(crate) fn p_seen(h: &Host, p: i32, x: i32, y: i32) -> i32 {
     let (hw, hh) = ((h.g32(L::Game::width) / 2) as i32, (h.g32(L::Game::height) / 2) as i32);
     if !(0..10).contains(&p) || x < 0 || y < 0 || x >= hw || y >= hh {
         return 0;
     }
-    if h.g16(L::Game::mapFlags) & 2 != 0 {
-        let a = h.game + L::Game::players + L::Player::SIZE * p as u32;
-        let (ew, eh) = (h.mem.r32(a + L::Player::exploredWidth) as i32, h.mem.r32(a + L::Player::exploredHeight) as i32);
-        if x >= ew || y >= eh {
-            return 0;
-        }
-        let ex = h.blk(h.mem.r32(a + L::Player::explored));
-        (ex != 0 && h.mem.r8(ex + (ew * y + x) as u32) != 0) as i32
-    } else {
-        let mask = h.blk(h.g32(L::Game::visibilityMask));
-        if mask == 0 {
-            return 0;
-        }
-        ((h.mem.r16(mask + 2 * (hw * y + x) as u32) >> p) & 1) as i32
+    let mask = h.blk(h.g32(L::Game::visibilityMask));
+    if mask == 0 {
+        return 0;
     }
+    ((h.mem.r16(mask + 2 * (hw * y + x) as u32) >> p) & 1) as i32
 }
 
 /// `pathworld.LineOfSight(class, x0, y0, x1, y1)`: every cell of the Bresenham segment is in bounds and not blocked (never
@@ -1276,6 +1266,33 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// `Seen` reads `visibilityMask` whatever the line of sight setting: a mapped cell out of sight is seen, a cell in sight
+    /// that the mask does not have is not (btm#206: units shuttled when cells that left sight counted as open again).
+    #[test]
+    fn seen_is_the_visibility_mask_whatever_the_line_of_sight() {
+        const EXPLORED_OFF: u32 = 6_080_000;
+        let w = World::new();
+        let (hw, hh) = (W / 2, H / 2);
+        let p = 2u32;
+        let a = w.player_addr(p);
+        w.h.mem.w32(a + L::Player::explored, EXPLORED_OFF);
+        w.h.mem.w32(a + L::Player::exploredWidth, hw);
+        w.h.mem.w32(a + L::Player::exploredHeight, hh);
+        let mask_at = |x: u32, y: u32| BLOCK_BASE + VIS_OFF + 2 * (hw * y + x);
+        // (5, 7) mapped and out of sight; (6, 7) in sight and not in the mask; (8, 7) mapped by player 3 only
+        w.h.mem.w16(mask_at(5, 7), 1 << p);
+        w.h.mem.w8(BLOCK_BASE + EXPLORED_OFF + hw * 7 + 6, 1);
+        w.h.mem.w16(mask_at(8, 7), 1 << 3);
+        for flags in [0u16, 2] {
+            w.h.gw16(L::Game::mapFlags, flags);
+            assert_eq!(p_seen(&w.h, p as i32, 5, 7), 1, "mapFlags {flags}: mapped, out of sight");
+            assert_eq!(p_seen(&w.h, p as i32, 6, 7), 0, "mapFlags {flags}: in sight, not mapped");
+            assert_eq!(p_seen(&w.h, p as i32, 8, 7), 0, "mapFlags {flags}: another player's");
+            assert_eq!(p_seen(&w.h, 3, 8, 7), 1, "mapFlags {flags}: player 3's own");
+            assert_eq!(p_seen(&w.h, p as i32, hw as i32, 7), 0, "mapFlags {flags}: outside the grid");
         }
     }
 
