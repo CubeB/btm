@@ -61,9 +61,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `economy`, and the si
 - `publishes`: `{"16": 16, "17": 16, "18": 28}`, the effects CLOAK, EXTRACTOR and SHARE with their
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
-  The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3), the manifest's
-  values. The game gives a module of the entry those budgets when it loads it, and the module is at
-  most 11100 bytes. The gate on the recordings judges it without
+  The entry carries `fuel_budget` 136740 and `size_budget` 23000 (ABI section 11.3), the manifest's
+  values at `interfaces-v237`. The game gives a module of the entry those budgets when it loads it, and the module is at
+  most 23000 bytes. The gate on the recordings judges it without
   them (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged there, and
   it runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.economy`):
@@ -112,6 +112,12 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together, the load
   window metered apart under the same budget (ABI section 11.3).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: `kit:interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
@@ -568,10 +574,12 @@ float field or argument is a 32-bit float unless section 3 says 64.
 - **`RegionSize`:** `unitSlots` × 48 modulo 2^32.
 - **NaN (not recorded):** a NaN reaches a field only from a NaN or an infinity that the world view or an
   event gives, or when a negative income exceeds the stock with no stall owed (*S* = 0, *A* < 0: then
-  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). The kit's ABI (section 3.2)
-  lets the engine canonicalise NaNs, and a module must not let a result depend on a NaN's bit pattern, so
-  this spec fixes no pattern. The rules above that say "or either is a NaN" state what a NaN does in each
-  test; everything else about a NaN is outside the contract.
+  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). A NaN that one of the rule's float
+  operations returns (the arithmetic, and the conversions between f32 and f64) is the canonical one, 0x7fc00000 as
+  an f32, by the rule of section 2 ("NaNs", ABI section 3.3), and so is a field written from such a result. A NaN
+  the module copies from the world view or an event through no such operation keeps the bits it came with. A module must not let a result depend on a NaN's bit pattern (ABI section 3.2). The rules
+  above that say "or either is a NaN" state what a NaN does in each test. Beyond those tests and the bits stated
+  here, nothing about a NaN is part of the contract.
 
 The roundings above state results: an implementation may compute them in any way that gives the same
 bits.
@@ -704,5 +712,9 @@ authority for each:
 
 Kit `interfaces-v124` and `reference-traces-v68`, the versions the gate judges against. Interface
 `economy` 5.0. The imports are against `econworld` 5, `network` 2 and `services` 4.
+
+The NaNs rule and the manifest entry's budgets of section 2, and the NaN paragraph of section 5 that refers to the
+rule, are stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3). The pin above
+holds for the rest of this spec.
 
 The kit's manifest entry is `blocked` and carries the `fuel_budget` and `size_budget` of section 2.

@@ -52,7 +52,7 @@ and 9.1):
 - `data_base` 458752 (0x70000) and `table_base` 304: the module's window of `window` (32768) bytes and its
   `table_slots` table entries (ABI 2.2 and 2.3). Everything the module keeps outside the block (none between
   calls: ABI section 12) and every buffer it passes to an import lies in that window.
-- `blocked`: `true` in the kit's manifest, which also lists a `fuel_budget` (638590) and a `size_budget` (98100). The
+- `blocked`: `true` in the kit's manifest, which also lists a `fuel_budget` (638590) and a `size_budget` (197000 at `interfaces-v237`). The
   gate judges a module of a blocked entry on the recordings route, with `budgets: not_judged` (ABI 4.2, section 15), so
   neither budget is judged and the load slot's fuel use is judged by nothing.
 - `exports`, in this order: `Apply`, `RunOrders`, `RunSecondaryOrders`, `GetOrderFlags`, `GetOrderType`,
@@ -72,6 +72,12 @@ and 9.1):
   (`kit:data/routes.csv`) carries each from orders' outbox, and says which are delivered at once (`synchronous`: the
   subscriber's writes follow the publish in the recording) and which are queued.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -2986,3 +2992,6 @@ Kit `interfaces-v205` and `reference-traces-v106`, the versions this spec is wri
 them. Interface `orders` 6.2. The
 imports are against `movement` 5, `units` 7, `scripts` 4, `weapons` 4, `map` 9, `network` 2, `los_radar` 5,
 `features` 5, `targeting` 4, `mission` 2, `economy` 5 and `services` 4.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

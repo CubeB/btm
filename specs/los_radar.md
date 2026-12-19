@@ -77,7 +77,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
   for the `Game` fields of section 3, `g_simGlobals` for `SimGlobals.g_losTables` and
   `SimGlobals.g_losUnitIndex`, and `g_region`.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no los_radar `.wasm` (ABI section 4.2). The
-  entry gives `fuel_budget` 10123370 and `size_budget` 23800, both provisional. The gate judges a module of it
+  entry gives `fuel_budget` 10123370 and `size_budget` 60000 (at `interfaces-v237`), both provisional. The gate judges a module of it
   without budgets (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged, and it
   runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.los_radar`):
@@ -159,6 +159,12 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
   `services.Emit(payload, size)` publishes the event of `size` bytes at `payload`, whose first word is its kind.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: every slot of the header says "Hooks: none".
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/los_radar/` through the generated glue
@@ -1192,6 +1198,9 @@ Interface `los_radar` 5.1; the load recording is `ui-share-chat`
 the game's own data, not in the kit: the recording names each in a file line with its size and hash, and the replay
 serves them from the game directory (`kit:docs/replay-format.md`, "The load recording"), so a module meets their real bytes
 only in a replay with `--game-dir`; the examples of section 7 give what they hold, as far as the module reads it.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What this spec leaves for the kit, beyond the gaps of section 5: the TNT format in `specs/files.md`. The module's two file
 buffers are its own `LoadAlloc` allocations (`kit:docs/module-abi.md` 18.4) and no name is copied (a feature name is passed to

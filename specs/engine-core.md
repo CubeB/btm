@@ -46,7 +46,7 @@ A core writes the other rows of `trace.txt` (the phase rows and `world`) and the
 the phase rows and `world` included, and judges each of them (section 5, "The hash").
 
 The `view` row of `trace.txt`, right after the `tick` row, is the hash of the player view of
-`kit:interfaces/view.h`, version 2.1, filled at the end of the tick (`kit:docs/trace-format.md`, section 6; `kit:docs/view.md`,
+`kit:interfaces/view.h`, version 3.2, filled at the end of the tick (`kit:docs/trace-format.md`, section 6; `kit:docs/view.md`,
 "The recorded view"). It is what a presentation is given, not part of the `tick` row, and neither this contract
 nor the core gate judges it; a core that fills the view is judged on it as `kit:docs/view.md` says.
 
@@ -56,14 +56,14 @@ The files `kit:interfaces/*.h` are the kit's interface export: C declarations us
 for layouts, kinds and signatures, which a core reads and does not compile.
 
 The random streams and the generator of section 4.4 are reached through `kit:interfaces/rand_stream.h`, version
-1.0, and `kit:interfaces/services.h`, version 4.0 (`GameRand`, `RandomInt`). The sim event kinds and their
+1.0, and `kit:interfaces/services.h`, version 4.8 (`GameRand`, `RandomInt`). The sim event kinds and their
 arguments are `kit:interfaces/sim_events.h`, version 1.0. Module-private state enters the judged state through
 `kit:interfaces/state_writer.h`, version 1.0, as `kit:docs/trace-format.md` says for each section that a module writes;
 how a core gives a module its `StateWriter` is scaffolding (`specs/engine-core-transition.md`, section 3).
 
 The payloads of the events a console line publishes (section 4.3) are laid out by `kit:interfaces/players.h`,
-version 5.4, `kit:interfaces/wind_meteors.h`, version 3.1, `kit:interfaces/map.h`, version 9.2, `kit:interfaces/units.h`,
-version 7.2, and `kit:interfaces/features.h`, version 5.1.
+version 5.5, `kit:interfaces/wind_meteors.h`, version 3.1, `kit:interfaces/map.h`, version 9.2, `kit:interfaces/units.h`,
+version 7.2, and `kit:interfaces/features.h`, version 5.2.
 
 ### Events
 
@@ -305,7 +305,7 @@ The run ends with an error, the same way on every machine, when:
 | a full radar arena | a snapshot of a test-mode run does not fit (`kit:docs/sim-events.md`, "Radar events") | a fatal error that says the arena is full; no core gate group calls the arena, and a core may leave it out until los_radar is a module (`kit:docs/core-gate.md`, "Known limits") |
 | a trap | a module traps, or an import refuses a call (`kit:docs/module-abi.md`, section 13) | a fatal error naming the module and the tick; in the core gate, an error of the classes of `kit:docs/core-gate.md`, "loader and fuel", and in the `host` group an import's refusal or a full handle table as an `import` or `glue` error with section 13's text (`specs/engine-core-transition.md`, section 4.4) |
 | fuel run out | a module burns more than its budget in one tick (`kit:docs/module-abi.md`, section 11) | a fatal error naming the module, the tick and the budget; in the core gate, `out_of_fuel` |
-| a start-up refusal | the loader refuses the manifest or a module (`kit:docs/module-abi.md`, section 5.2) | a fatal error before the match; in the core gate, the refusal's class |
+| a start-up refusal | the loader refuses the manifest or a module (`kit:docs/module-abi.md`, section 5.2), a module among them whose float operations break the canonical-NaN rule (`kit:docs/module-abi.md`, section 3.3) | a fatal error before the match; for a module that breaks the canonical-NaN rule it names the module and the first operation that breaks it (section 4.9, "The canonical-NaN refusal"); in the core gate, the refusal's class (`nan_unwrapped` for that module) |
 
 A fatal error of a test-mode run ends it with exit status 2 and the message on the error stream. The core gate is
 the exception: there the core writes the line of the call that ended the run, with the value the group states,
@@ -316,6 +316,9 @@ event that does not fit instead of ending (section 5), and drops a snapshot that
 
 Which modules an error names, by its class, and the class `table` of a call through an index at or past
 `table_size`, are `kit:docs/core-gate.md`, "loader and fuel".
+
+A module makes the NaNs of its float arithmetic canonical in its own code when it is built, and the loader refuses
+one that breaks the rule before it is instantiated (section 4.9, "The canonical-NaN refusal").
 
 ### 4.9 Not part of the contract
 
@@ -330,12 +333,64 @@ details of how the core and its modules meet.
   sim event queue between phases;
 - **the route table:** which module receives which effect, and which deliveries are synchronous;
 - **inboxes and `Apply`:** how an effect reaches a module;
-- **the details of the module ABI:** the shared memory, the manifest, the loader, the data words, the imports and
-  fuel;
+- **the details of the module ABI:** the shared memory, the manifest, the loader's checks and refusals, the data
+  words, the imports and fuel, all but the canonical-NaN refusal and its place in the order of a module's refusals
+  (below);
 - **the layout of the state block:** `kit:layout.json` and where in memory each record is;
 - **owner-only state:** what a module keeps that no other module reads, beyond what the trace hashes;
 - **the recordings:** `kit:tests/replay/` and replaying them;
 - **saving and loading a game:** the save file, and the reseeding of the streams at a load.
+
+**The canonical-NaN refusal** is part of the contract, and stays when the port is done. The loader refuses a module
+whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit:docs/module-abi.md`, section 3.3:
+
+- one of the 24 float operations of that section's list is not followed at once by its wrap, in any function the
+  module defines, the start function and code that never runs included;
+- or the module has a vector float operation. These are `f32x4` and `f64x2` `add`, `sub`, `mul`, `div`, `sqrt`,
+  `min`, `max`, `ceil`, `floor`, `trunc` and `nearest`, `f32x4.demote_f64x2_zero`, `f64x2.promote_low_f32x4`, and
+  `relaxed_madd`, `relaxed_nmadd`, `relaxed_min` and `relaxed_max` of both shapes. The rule says nothing of any other
+  vector instruction, and the loader refuses none (vector `nan_refused_vector`: its `i32x4.add` is allowed, and only
+  its `f32x4.add` refuses the module).
+
+The reason is `nan_unwrapped`, naming the module: a start-up refusal (section 4.8). Outside the core gate the error
+also names the first operation that breaks the rule: the lowest function index, the module's imported functions
+numbered first, and within that function the first such operation in its body. The kit words it as
+`function <n>: <instruction> is not wrapped` or `function <n>: <instruction> is a vector float operation`, with the
+instruction named as section 3.3 names it (`f32.add`). No vector judges the message: its exact line, and the stream and
+exit status of a run that is not in test mode, are free. Outside the core gate, a test-mode run ends as section 4.8
+says, with exit status 2 and the message on the error stream; in the core gate the run ends as 4.8 says for the gate,
+with the refusal's class as the value of the `load` call.
+
+At `load` the loader refuses a module for the first of these that applies, in this order (`kit:docs/core-gate.md`,
+"loader and fuel", "Which error comes first", step 8):
+
+1. it is not in the manifest (`not_in_manifest`);
+2. there is no memory (`no_memory`);
+3. a module is already loaded under its name (`loaded_twice`);
+4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
+5. it does not compile (`compile`);
+6. it breaks the canonical-NaN rule (`nan_unwrapped`);
+7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
+   import whose limits do not fit, or a trap in its start function;
+8. a name of its entry's `exports` is not a function export, or a function export does not have the type its entry
+   states (vectors `export_type_*`, `kit:docs/core-gate.md`, "Export types"), or a name of its `data` is not an i32
+   global export (`export`).
+
+The canonical-NaN refusal and its place in this order are the contract. The other seven refusals are among the ABI's
+details, which are free once the port is done (the bullet above): a core that keeps one of them keeps it in its place
+relative to `nan_unwrapped`. So the refusal comes before the module's imports are linked and before its start function
+runs. The `nan_order_*` vectors judge the steps beside it (`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
+
+- a module that does not compile is `compile`, even with an operation that is not wrapped;
+- a second module under a loaded name is `loaded_twice`, even when it is not wrapped;
+- a module that is not wrapped is `nan_unwrapped`, even with an import the host does not define, a start function that
+  traps, or an export of its entry missing.
+
+The loader ignores the manifest's `nan` entry: the kit lists the loader among the readers of other fields but not of
+this one (`kit:docs/module-abi.md`, section 4.1). It refuses by rule version 1 whether the entry is there or not, and
+whatever it holds. The fixture manifests of the `loader` group, `kit:reference/core/loader/nan_any.json` and
+`kit:reference/core/loader/base.json`, have none, and no vector gives a `nan` entry of another version or form. Rewriting a module at load to make its NaNs canonical is scaffolding:
+a core drops it once every module it loads is built with the pass.
 
 ## 5. Exactness
 
@@ -471,9 +526,11 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v64` and `reference-traces-v54`. Interfaces `services` 4.2, `rand_stream` 1.0, `state_writer`
-1.0, `sim_events` 1.0, `files` 3.0, `players` 5.4, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
-`features` 5.1 and `view` 2.1.
+Kit `interfaces-v237` and `reference-traces-v116`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
+`features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
+of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against
+`interfaces-v64` and `reference-traces-v54`, and has not been checked again at this pair.
 
 The majors of `services`, `rand_stream`, `state_writer`, `sim_events` and `files`, and what those headers mean (the
 order of sim events and of random draws, what `WriteState` hashes, how `Emit` picks an outbox), are frozen until a
