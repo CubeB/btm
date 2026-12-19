@@ -153,9 +153,9 @@ pub unsafe fn load() {
     let t = s();
     let gg = g();
     (t.disp_w, t.disp_h) = (gg.width, gg.height);
-    if gg.at_menus != 0 {
-        (gg.width, gg.height) = (crate::screen::MENU_W, crate::screen::MENU_H);
-    }
+    // the loading screens and the menus are 640 by 480 whatever the match's size (interface spec 4.11)
+    (gg.width, gg.height) = (crate::screen::MENU_W, crate::screen::MENU_H);
+    (gg.scr_w, gg.scr_h) = (crate::screen::MENU_W, crate::screen::MENU_H);
     // the game speed option: 10 at the start of a menus session (4.D.2)
     a::st().speed_held = 10;
 }

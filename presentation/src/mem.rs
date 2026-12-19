@@ -55,6 +55,9 @@ pub struct G {
     pub side: i32,
     pub width: i32,
     pub height: i32,
+    /// The size the module last gave the host's `screen` surface (640 by 480 at `Load`).
+    pub scr_w: i32,
+    pub scr_h: i32,
     /// The map's name (`PresentationLoad.map`, or the one the menus start), NUL ended.
     pub map: [u8; 256],
     /// The stem of the files `maps/<stem>.tnt` and `maps/<stem>.ota` the match reads: the map's name, but for a campaign match the

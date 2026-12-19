@@ -517,6 +517,8 @@ unsafe fn console_line(line: &[u8]) {
     let s = st();
     if eq_ci(word, b"dither") {
         b::set_dither(!b::dither());
+    } else if eq_ci(word, b"switchalt") {
+        crate::SWITCHALT = true;
     } else if eq_ci(word, b"showranges") {
         s.show_ranges ^= 1;
     } else if eq_ci(word, b"clock") {

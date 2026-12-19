@@ -57,7 +57,7 @@ def build(ctx):
     for gaf, off in (('armint', {'PANELTOP': (1, 0), 'PANELBOT': (0, -33), 'PANELSIDE': (0, 0)}),
                      ('corint', {'PANELTOP': (-31, 39), 'PANELBOT': (0, 0), 'PANELSIDE': (58, 56)})):
         for entry, (xo, yo) in off.items():
-            w, h = {'PANELTOP': (511, 32), 'PANELBOT': (511, 32), 'PANELSIDE': (129, 480)}[entry]
+            w, h = {'PANELTOP': (513, 32), 'PANELBOT': (513, 32), 'PANELSIDE': (129, 480)}[entry]
             ctx.gaf_entry(f'anims/{gaf}.gaf', entry, 1, sizes=[(w, h, xo, yo)])
     ctx.gaf_entry('textures/logos.gaf', '32xlogos', 11, sizes=[(32, 32, 0, 0)] * 11)
 
