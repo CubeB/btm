@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "btm-files"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -317,7 +317,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "engine-core"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "btm-files",
  "serde_json",

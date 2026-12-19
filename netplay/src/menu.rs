@@ -963,7 +963,7 @@ impl NetLobby for MenuLobby {
                 let _ = h.join();
             }
         }
-        let _ = std::fs::write(format!("{}/lockstep.txt", self.out), format!("lockstep: {why}\n"));
+        crate::write_reason(&self.out, &format!("lockstep: {why}"));
         if failed {
             self.fail_now(&friendly(why));
         } else {
