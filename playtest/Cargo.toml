@@ -12,5 +12,9 @@ files = { package = "btm-files", path = "../files" }
 btm-netplay = { path = "../netplay" }
 png = "0.17"
 
+[features]
+# the modules compiled to machine code and not interpreted (docs/performance.md)
+jit = ["engine-core/jit"]
+
 [profile.release.package.core]
 overflow-checks = false

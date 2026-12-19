@@ -5,7 +5,7 @@ use super::routes::{self, Built, Module, Target};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, MemoryType, Module as WModule, Ref, RefType, Store, Table, TableType, Val, ValType};
+use crate::wasm::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, Store, Table, Val, ValType};
 
 const MANIFEST: &str = include_str!("../../manifest.json");
 
@@ -64,7 +64,7 @@ fn plain_module_bytes(name: &str) -> &'static [u8] {
     }
 }
 
-pub type Native = fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> Result<(), wasmi::Error>;
+pub type Native = fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> Result<(), crate::wasm::Error>;
 
 /// A signature of the manifest: the kinds of the arguments and the result.
 #[derive(Clone, Debug)]
@@ -87,12 +87,12 @@ fn parse_sig(v: &Value) -> Sig {
     Sig { args, ret: if r == "void" { None } else { Some(val_type(r)) } }
 }
 
-pub fn err(msg: impl Into<String>) -> wasmi::Error {
-    wasmi::Error::new(msg.into())
+pub fn err(msg: impl Into<String>) -> crate::wasm::Error {
+    crate::wasm::error(msg.into())
 }
 
 /// Records the message as the fatal error of the run (the first wins) and returns the error that unwinds the call.
-pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T, wasmi::Error> {
+pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T, crate::wasm::Error> {
     let h = host(c);
     if h.fatal.is_none() {
         h.fatal = Some(msg.clone());
@@ -152,7 +152,7 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 }
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
-pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     if calllog() && (host(c).tick == 0 || std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all")) {
         eprintln!("CALLLOG {}.{}", m.name(), slot);
     }
@@ -234,7 +234,7 @@ fn pose_inputs_key(h: &Host, unit: u32) -> u64 {
 /// `scripts.GetSweetSpot(unit, out)`: poses the model and runs a query script, which costs far more than every other piece query. The answer
 /// is a function of the unit's record, script, statics and model state, so a call that finds them as the last call (or the last pose) left
 /// them repeats that call's answer and leaves the posed points as they are (`CORE_MEMOCHECK=1` makes the real call too and compares).
-fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (unit, out) = match (args.first(), args.get(1)) {
         (Some(Val::I32(u)), Some(Val::I32(o))) => (*u as u32, *o as u32),
         _ => return real_sweet(c, args, results),
@@ -272,7 +272,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     Ok(())
 }
 
-fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     if pre_deliver(Module::Scripts, "GetSweetSpot") {
         deliver_inbox(c, Module::Scripts)?;
     }
@@ -285,7 +285,7 @@ fn calllog() -> bool {
     *ON.get_or_init(|| std::env::var_os("CORE_CALLLOG").is_some())
 }
 
-pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let func = match h.mods[m as usize].funcs.get(slot).copied() {
         Some(f) => f,
@@ -381,7 +381,7 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     r
 }
 
-pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<i32, crate::wasm::Error> {
     let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     let mut r = [Val::I32(0)];
     invoke(c, m, slot, &a, &mut r)?;
@@ -391,13 +391,13 @@ pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     })
 }
 
-pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<(), wasmi::Error> {
+pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<(), crate::wasm::Error> {
     let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     invoke(c, m, slot, &a, &mut [])
 }
 
 /// Hands the subscriber an event: through its `Apply` (or the engine's own handler for a module with none).
-pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, wasmi::Error> {
+pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     if m == Module::Pathfinding {
         return pathfinding_event(c, ev);
     }
@@ -429,7 +429,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
 }
 
 /// The engine's handler of pathfinding's inbox: PATHFINDING_SET_SEARCH (`steps`, `hasScale`, `scale`).
-fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, wasmi::Error> {
+fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     let kind = ev.get(0..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
     if kind != routes::kind::PATHFINDING_SET_SEARCH {
         return Ok(0);
@@ -443,7 +443,7 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
 }
 
 /// Delivers the inbox of one module in full, in the order it was filled.
-pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Result<(), wasmi::Error> {
+pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Result<(), crate::wasm::Error> {
     loop {
         let ev = host(c).inbox[m as usize].pop_front();
         match ev {
@@ -456,7 +456,7 @@ pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Resu
 }
 
 /// Every inbox is delivered: in the inbox order, each in full, again from the first while any holds an effect.
-pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::Error> {
+pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     loop {
         for m in Module::INBOX_ORDER {
             if m != Module::Engine {
@@ -471,7 +471,7 @@ pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi:
 }
 
 /// Publishes an effect from `publisher`'s outbox: each row of the route table, in order.
-pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), wasmi::Error> {
+pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), crate::wasm::Error> {
     if effect.len() < 4 {
         return fatal(c, "an effect has no kind".to_string());
     }
@@ -519,8 +519,8 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
 
 fn ret_val(t: ValType) -> Val {
     match t {
-        ValType::F32 => Val::F32(0.0f32.into()),
-        ValType::F64 => Val::F64(0.0f64.into()),
+        ValType::F32 => crate::wasm::val_f32(0.0f32),
+        ValType::F64 => crate::wasm::val_f64(0.0f64),
         _ => Val::I32(0),
     }
 }
@@ -533,15 +533,15 @@ enum Target2 {
     Native(Native),
 }
 
-fn sig_type(sig: &crate::linkcheck::Sig) -> FuncType {
+fn sig_type(engine: &Engine, sig: &crate::linkcheck::Sig) -> FuncType {
     let ret = (sig.1 != "void").then(|| val_type(&sig.1));
-    FuncType::new(sig.0.iter().map(|k| val_type(k)), ret)
+    crate::wasm::func_type(engine, sig.0.iter().map(|k| val_type(k)).collect(), ret.into_iter().collect())
 }
 
 fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Func {
     let ty = imp.ty.clone();
     let iname = format!("import {}.{}", imp.group, imp.name);
-    Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
+    crate::wasm::host_func(store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
         match &target {
             Target2::Native(n) => {
                 if host(&mut caller).prof.is_none() {
@@ -600,20 +600,18 @@ impl Machine {
         if mp {
             super::netlobby::declare(&mut manifest);
         }
-        let mut cfg = wasmi::Config::default();
-        cfg.ignore_custom_sections(true);
-        let engine = Engine::new(&cfg);
+        let engine = crate::wasm::engine();
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
         let pages = HOST_PAGES;
-        let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages))).map_err(|e| format!("memory: {e}"))?;
+        let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
         let len = memory.data_size(&store);
         store.data_mut().mem = Mem::new(ptr, len);
         let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
-        let table = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
-        let ptable = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
+        let table = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
+        let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
         m.load_modules(table, ptable, mp)?;
         Ok(m)
@@ -652,7 +650,7 @@ impl Machine {
         // host data: one ModInfo per Module index
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
         let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
-        let mut instances: Vec<(Module, wasmi::Instance, Vec<String>, Vec<String>)> = Vec::new();
+        let mut instances: Vec<(Module, crate::wasm::Instance, Vec<String>, Vec<String>)> = Vec::new();
         for (e, own) in entries.iter().zip(&checked) {
             let name = e["name"].as_str().unwrap_or("").to_string();
             let module = match Module::from_name(&name) {
@@ -672,35 +670,36 @@ impl Machine {
             mem.fill(data_base, window, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);
             linker.allow_shadowing(true);
-            linker.define("env", "memory", self.memory).map_err(|e| e.to_string())?;
+            crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
-            linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
+            crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
             let wasm = module_bytes(&name, mp);
             let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
-            let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
+            let wm = crate::wasm::module(&self.engine, &name, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 if group == "env" {
                     continue;
                 }
-                let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
+                let ety = imp.ty();
+                let Some(fty) = ety.func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
                 let mut d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
                 let target = resolve_import(&d, &mut once)?;
                 let adapted = own.adapted.get(&(d.group.clone(), d.name.clone()));
                 if let Some((_, _, provider)) = adapted {
-                    d.ty = sig_type(provider);
+                    d.ty = sig_type(&self.engine, provider);
                 }
                 let mut f = import_func(&mut self.store, &d, target);
                 if let Some((ad, importer, provider)) = adapted {
-                    f = crate::linkcheck::adapted_import(&mut self.store, ad.clone(), importer, provider, f);
+                    f = crate::linkcheck::adapted_play_import(&mut self.store, ad.clone(), importer, provider, f);
                 }
-                linker.define(group, n, f).map_err(|e| format!("{name}: {e}"))?;
+                crate::wasm::define(&mut linker, &self.store, group, n, f).map_err(|e| format!("{name}: {e}"))?;
             }
-            let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
+            let instance = crate::wasm::instantiate(&linker, &mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
             for ex in &exports {
-                match instance.get_export(&self.store, ex) {
+                match instance.get_export(&mut self.store, ex) {
                     Some(Extern::Func(f)) => {
                         funcs.insert(ex.clone(), f);
                     }
@@ -709,9 +708,9 @@ impl Machine {
             }
             let mut data_words = Vec::new();
             for d in &data {
-                match instance.get_export(&self.store, d) {
+                match instance.get_export(&mut self.store, d) {
                     Some(Extern::Global(g)) => {
-                        if let Val::I32(a) = g.get(&self.store) {
+                        if let Val::I32(a) = g.get(&mut self.store) {
                             data_words.push((d.clone(), a as u32));
                         }
                     }
@@ -724,13 +723,13 @@ impl Machine {
                     break;
                 }
                 let idx = (table_base as u64) + i as u64;
-                if let Some(r) = t.get(&self.store, idx) {
+                if let Some(r) = t.get(&mut self.store, idx) {
                     if r.is_null() {
-                        let _ = t.set(&mut self.store, idx, Ref::Func(wasmi::Nullable::Val(funcs[ex])));
+                        let _ = t.set(&mut self.store, idx, crate::wasm::func_ref(funcs[ex]));
                     }
                 }
             }
-            let fuel_set = match instance.get_export(&self.store, "__fuel_set") {
+            let fuel_set = match instance.get_export(&mut self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
@@ -844,8 +843,8 @@ pub fn au32(p: &[Val], i: usize) -> u32 {
 }
 pub fn af64(p: &[Val], i: usize) -> f64 {
     match p.get(i) {
-        Some(Val::F64(v)) => f64::from(*v),
-        _ => 0.0,
+        Some(v) => crate::wasm::f64_of(v).unwrap_or(0.0),
+        None => 0.0,
     }
 }
 pub fn ret_i32(r: &mut [Val], v: i32) {
@@ -878,7 +877,7 @@ mod tests {
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
         super::super::netlobby::declare(&mut core);
         for slot in core["signatures"]["netlobby"].as_object().unwrap().keys() {
-            let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: FuncType::new([], []) };
+            let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
             assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
     }
@@ -898,7 +897,7 @@ mod tests {
         let core: Value = serde_json::from_str(MANIFEST).unwrap();
         for (group, slots) in core["signatures"].as_object().unwrap() {
             for slot in slots.as_object().unwrap().keys() {
-                let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: FuncType::new([], []) };
+                let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
                 let target = resolve_import(&d, &mut HashMap::new());
                 assert!(matches!(target, Ok(Target2::Native(_))), "{group}.{slot}");
             }

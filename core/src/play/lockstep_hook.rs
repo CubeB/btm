@@ -7,7 +7,7 @@ use super::lockstep::sync_hash;
 use super::machine::*;
 use super::routes::{self, kind as K, Module};
 use super::unit_refs_gen::UNIT_REF_FIELDS;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// What a player does, as it travels: the payload of a `Send` exactly as the presentation module wrote it (unit refs included), or one
 /// of the three things that are not a payload.
@@ -237,7 +237,7 @@ pub fn validate(s: &Seats, slot: u8, p: &[u8]) -> Result<(), &'static str> {
 
 /// Delivers one agreed command, between two ticks. A `Send` that does not pass `validate` is skipped; the result says whether the
 /// command was applied. The issuer is the viewed and the local player while its payload is delivered (viewer.rs).
-pub fn apply<C: AsContextMut<Data = Host>>(c: &mut C, cmd: &Command) -> Result<bool, wasmi::Error> {
+pub fn apply<C: AsContextMut<Data = Host>>(c: &mut C, cmd: &Command) -> Result<bool, crate::wasm::Error> {
     match &cmd.cmd {
         Cmd::Send(p) => {
             if validate(&seats(host(c)), cmd.slot, p).is_err() {
@@ -586,7 +586,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
     let mut msg = String::new();
     let mut last = 0;
     let mut was_out = [false; 10];
-    let fatal = |c: &mut C, e: wasmi::Error| host(c).fatal.clone().unwrap_or_else(|| e.to_string());
+    let fatal = |c: &mut C, e: crate::wasm::Error| host(c).fatal.clone().unwrap_or_else(|| e.to_string());
     // the hash of the loaded match, before anyone has played: peers that loaded different matches learn it here (section 7)
     let loaded = sync_hash(c)?;
     ls.hash(0, loaded);

@@ -4,7 +4,7 @@
 use super::host::*;
 use super::layout_gen as L;
 use super::machine::host;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// Loads a GAF file into the load region with every offset made an address; returns its base address.
 pub fn load_in_place(h: &mut Host, path: &[u8]) -> Result<Option<u32>, String> {
