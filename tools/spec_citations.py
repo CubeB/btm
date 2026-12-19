@@ -1,4 +1,4 @@
-"""Citations in specs/ that leave the folder: a host and every module must be buildable from specs/ alone.
+"""Citations in specs/ that leave the folder: all of btm must be buildable from specs/ alone.
 
 usage: spec_citations.py            fails on a citation that is not in the baseline, and on a baseline entry that is gone
        spec_citations.py --update   rewrites the baseline from the specs as they are
