@@ -1202,7 +1202,7 @@ Four scenarios of `reference-traces-v114` show a match at 1024 by 768 or 1600 by
 - **The view rectangle** is `Clip(128, 32, W, H - 32)`, `VW = W - 128`, `VH = H - 64`: 896 by 704 at 1024 by 768 (`terrain screen 128 32 1024 736 The%20Pass 112 0`) and 1472 by 1136
   at 1600 by 1200 (`terrain screen 128 32 1600 1168 The%20Pass 0 0`). The `Terrain` item's rectangle is that clip; every item of this chapter's `battle` scope is under it. The battle scope of the four recordings is judged
   there.
-- **The start camera** (4.E.3) takes the half view `HX = VW / 2`, `HY = VH / 2` of this view, and the scroll limits are `MapW - VW` and `MapH - VH`: the player's commander starts at (560, 240) (the commander's start position, which 4.E.3 takes from the first view for game type 2, and which is the map's start position here: `304 32` at 640 by 480 is `560 - 256` and `240 - 208`), which gives `560 - 448 = 112` and a negative y that clamps to 0 at
+- **The start camera** (4.E.3) takes the half view `HX = VW / 2`, `HY = VH / 2` of this view (plain halves, 448 and 352 at 1024 by 768, 736 and 568 at 1600 by 1200; Unrecorded there), and the scroll limits are `MapW - VW` and `MapH - VH`: the player's commander starts at (560, 240) (the commander's start position, which 4.E.3 takes from the first view for game type 2, and which is the map's start position here: `304 32` at 640 by 480 is `560 - 256` and `240 - 208`), which gives `560 - 448 = 112` and a negative y that clamps to 0 at
   1024 by 768 (`112 0`), and negative on both axes at 1600 by 1200 (`0 0`). (Unrecorded: the upper limits at these sizes; no recording scrolls there.)
 - **The minimap's view rectangle** (4.E.13) is the same formula with `VW` and `VH` for 512 and 416: on The Pass (`MapW` 3552, `MapH` 1504) at scroll (112, 0) and 1024 by 768,
   `r0 = 126 * 112 / 3552 = 3`, `r1 = 36`, `r2 = 126 * 896 / 3552 + 3 - 1 = 33`, `r3 = 53 * 704 / 1504 + 36 - 1 = 59`, `outline screen 3 36 34 60 3 36 33 59 194`; at scroll (0, 0) and 1600 by 1200 `outline screen 0 36 52 76 0 36 51 75 194`.
@@ -2798,7 +2798,7 @@ Words used below, defined once (the first four are area A's, repeated so that th
 - **`>>`** is an arithmetic shift of a 32-bit signed value, **`/`** truncates toward zero, **`s16(v)`** is the low 16 bits of `v` read as a
   signed number, **`whole(v)`** is `s16(v >> 16)`, the whole part of a 16.16 value (area A's definitions).
 - **View rectangle**: the battle view `128 32 640 448`, `VW = 512` wide and `VH = 416` high. **Half view**: `HX = VW / 2 = 256`,
-  `HY = VH / 2 = 208`. At 1024 by 768 and 1600 by 1200 `VW` and `VH` are `W - 128` and `H - 64`, and `HX` and `HY` their halves (4.A.10; the positional sound's half view is rounded to whole cells, as 4.A.10's sounds bullet says).
+  `HY = VH / 2 = 208`. At 1024 by 768 and 1600 by 1200 `VW` and `VH` are `W - 128` and `H - 64`, and the camera's `HX` and `HY` are their plain halves, `VW / 2` and `VH / 2` (not rounded to cells as the positional sound's are, 4.A.10's sounds bullet): 448 and 352 at 1024 by 768, 736 and 568 at 1600 by 1200 (the camera at another size is Unrecorded: no stored scenario of the four shows a camera that depends on `HY`).
 - **`MW`, `MH`**: `PlayerView.mapWidth` and `mapHeight`, the map in cells of 16 pixels. **`MapW = PlayerView.playWidth`** and
   **`MapH = PlayerView.playHeight`** are the camera's world in pixels, taken from each frame's view: `16 MW - 32` and
   `16 MH - 128` as a match starts (the map less its unplayable edge), until the console's `+edge` command sets them.
@@ -3325,7 +3325,7 @@ is not the viewer selects its own units **[S]**; the record's `flags` and distan
 
 1. when `flags` bit 2 (shows ranges) is set: `Circle(bx, by, r, colour)` with `r = rw * D / MapW` (`/` truncating) for each **non-zero** distance `D` of the record in this order: `radar`, `sonar` with
    `UiColour[10]` (233), then `radarJam`, `sonarJam` with `UiColour[12]` (211);
-2. when `flags` bit 4 (has interceptors) is set, for each weapon record `w` = 0, 1, 2 in order whose `interceptor` is 1: `r = rw * (coverage - 512) / MapW` (the 512 is a constant at every screen size, not the view's width);
+2. when `flags` bit 4 (has interceptors) is set, for each weapon record `w` = 0, 1, 2 in order whose `interceptor` is 1: `r = rw * (coverage - 512) / MapW` (the 512 is a constant at every screen size, not the view's width; no stored run reaches another size, so it is Unrecorded there);
    `CircleDashed(bx, by, r, UiColour[15], 32, blink(t))` when `stocked` is 1, else `Circle(bx, by, r, UiColour[15])`. This part does not depend on bit 2.
 
 The `ui-click-select` commander (`radar` 400, `sonar` 400, bit 2 set) draws two circles of radius 14 at its blip (`126 * 400 / 3552`);

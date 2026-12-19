@@ -234,7 +234,7 @@ sound of that kind gives 65535, and nothing is asked for). Then:
   (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
   on-screen sound with volume -585 and no position.
 - **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1
-  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (256 and 208 are `VW / 2` and `VH / 2`, so they follow the screen size: Unrecorded) (the shift
+  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (256 and 208 are the half view in whole cells of 16 pixels, `(VW / 16 / 2) * 16` and `(VH / 16 / 2) * 16`, so they follow the screen size: 448 and 352 at 1024 by 768 and 736 and 560 at 1600 by 1200, Unrecorded as no stored sound is positional) (the shift
   is arithmetic). No stored scenario uses sound mode 2: the position is unrecorded.
 
 ### 4.6 Unit speech
