@@ -11,6 +11,25 @@ fn text(b: &[u8]) -> String {
     b.iter().map(|c| *c as char).collect()
 }
 
+/// The table's entries: the logical name (none for a weapon's sound) and the file name.
+type Table = Vec<(Option<String>, String)>;
+
+/// A record of `allsound.tdf` with a `sound` field: one entry, unless an entry already has its logical name. Two records
+/// that name the same file are two entries (SPECIALORDERS and IMMEDIATEORDERS both play `button5`).
+fn add_named(table: &mut Table, logical: String, file: String) {
+    if !table.iter().any(|e| e.0.as_deref().is_some_and(|l| same(l, &logical))) {
+        table.push((Some(logical), file));
+    }
+}
+
+/// A weapon's sound: an entry with no logical name, unless an entry (of either source) already plays its file. One that
+/// would be the 256th entry is entry 0, which the presentation names in its request, so the host adds nothing for it.
+fn add_weapon(table: &mut Table, file: String) {
+    if !table.iter().any(|e| same(&e.1, &file)) && table.len() < 255 {
+        table.push((None, file));
+    }
+}
+
 pub fn set_table(game: &str) -> usize {
     let mut f = GameFiles::new(game);
     engine_core::play::session::live::mount_all(&mut f);
@@ -18,14 +37,11 @@ pub fn set_table(game: &str) -> usize {
         LoadOutcome::Data(d) => Document::parse(&d).ok(),
         _ => None,
     };
-    let mut table: Vec<(Option<String>, String)> = Vec::new();
+    let mut table: Table = Vec::new();
     if let Some(d) = load(b"gamedata\\allsound.tdf") {
         for s in d.root().sections() {
             if let Some(v) = s.raw_value("sound") {
-                let v = text(v);
-                if !table.iter().any(|e| same(&e.1, &v)) {
-                    table.push((Some(text(s.original_name())), v));
-                }
+                add_named(&mut table, text(s.original_name()), text(v));
             }
         }
     }
@@ -37,9 +53,7 @@ pub fn set_table(game: &str) -> usize {
         for s in d.root().sections() {
             for k in ["soundstart", "soundhit", "soundwater"] {
                 let Some(v) = s.raw_value(k).map(text).filter(|v| !v.is_empty()) else { continue };
-                if !table.iter().any(|e| same(&e.1, &v)) && table.len() < 255 {
-                    table.push((None, v));
-                }
+                add_weapon(&mut table, v);
             }
         }
     }
@@ -61,4 +75,60 @@ pub fn play(line: &str) {
         _ => None,
     };
     requests::sound_request(w[1], &name, num(n - 4).unwrap_or(0), pos, "");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(t: &Table) -> Vec<(Option<&str>, &str)> {
+        t.iter().map(|(l, f)| (l.as_deref(), f.as_str())).collect()
+    }
+
+    #[test]
+    fn records_that_share_a_file_are_each_an_entry() {
+        let mut t = Table::new();
+        add_named(&mut t, "SPECIALORDERS".into(), "button5".into());
+        add_named(&mut t, "IMMEDIATEORDERS".into(), "button5".into());
+        add_named(&mut t, "ORDERSBUTTON".into(), "butnmbl1".into());
+        add_named(&mut t, "BUILDBUTTON".into(), "butnmbl1".into());
+        assert_eq!(
+            named(&t),
+            [
+                (Some("SPECIALORDERS"), "button5"),
+                (Some("IMMEDIATEORDERS"), "button5"),
+                (Some("ORDERSBUTTON"), "butnmbl1"),
+                (Some("BUILDBUTTON"), "butnmbl1"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_record_whose_logical_name_is_taken_adds_nothing() {
+        let mut t = Table::new();
+        add_named(&mut t, "BigButton".into(), "butmain1".into());
+        add_named(&mut t, "BIGBUTTON".into(), "other".into());
+        assert_eq!(named(&t), [(Some("BigButton"), "butmain1")]);
+    }
+
+    #[test]
+    fn a_weapon_sound_shares_the_entry_of_its_file() {
+        let mut t = Table::new();
+        add_named(&mut t, "SPECIALORDERS".into(), "button5".into());
+        add_weapon(&mut t, "BUTTON5".into());
+        add_weapon(&mut t, "lasrfir3".into());
+        add_weapon(&mut t, "LASRFIR3".into());
+        assert_eq!(named(&t), [(Some("SPECIALORDERS"), "button5"), (None, "lasrfir3")]);
+    }
+
+    #[test]
+    fn a_weapon_sound_past_the_cap_adds_nothing() {
+        let mut t = Table::new();
+        for i in 0..255 {
+            add_weapon(&mut t, format!("w{i}"));
+        }
+        add_weapon(&mut t, "late".into());
+        assert_eq!(t.len(), 255);
+        assert!(!t.iter().any(|e| e.1 == "late"));
+    }
 }
