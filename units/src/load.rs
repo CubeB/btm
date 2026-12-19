@@ -138,7 +138,7 @@ unsafe fn bp(dir: &[u8], name: &[u8], num: u32, ext: &[u8]) -> u32 {
 }
 /// `dir`, `name` (cut at its last `.` when `cut`), the decimal `num` (none when `!0`) and `ext`, in `PATH`.
 #[inline(never)]
-unsafe fn bpx(dir: &[u8], name: &[u8], num: u32, ext: &[u8], cut: bool) -> u32 {
+#[allow(clippy::while_immutable_condition)] unsafe fn bpx(dir: &[u8], name: &[u8], num: u32, ext: &[u8], cut: bool) -> u32 {
     let mut stem = name.len();
     let mut i = 0;
     while cut && i < name.len() {
@@ -913,7 +913,7 @@ pub unsafe extern "C" fn LoadUnitTypes() {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn LoadDownloadMenus() {
+#[allow(clippy::while_immutable_condition)] pub unsafe extern "C" fn LoadDownloadMenus() {
     let g = game();
     let fd = FD.as_ptr() as u32;
     let mut n = 0u32;

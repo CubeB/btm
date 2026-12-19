@@ -32,7 +32,7 @@ fn isqrt128(n: u128) -> u128 {
 }
 
 /// The square root of a double, correctly rounded (to nearest, ties to even) as IEEE 754 asks; NaN for a negative one.
-pub fn sqrt(x: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn sqrt(x: f64) -> f64 {
     let bits = x.to_bits();
     if x != x || x < 0.0 {
         return f64::from_bits(0x7ff8_0000_0000_0000);
@@ -90,8 +90,8 @@ pub fn sqrt(x: f64) -> f64 {
     f64::from_bits(((be as u64) << 52) | (q & 0x000f_ffff_ffff_ffff))
 }
 
-const PI: f64 = 3.141592653589793;
-const PIO2_HI: f64 = 1.5707963267948966;
+#[allow(clippy::approx_constant)] const PI: f64 = 3.141592653589793;
+#[allow(clippy::approx_constant)] const PIO2_HI: f64 = 1.5707963267948966;
 const PIO2_LO: f64 = 6.123233995736766e-17;
 
 /// `rint`: to the nearest integer, ties to even.

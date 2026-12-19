@@ -4,11 +4,11 @@ Every subsystem spec in `specs/` has these sections, in this order. A spec state
 caller and the state block can see. It never describes how the original was written, gives no build
 advice, and gives no reasons for the behaviour it states.
 
-The kit is the data kit a spec is written against (`MANIFEST.json`, `layout.json`, `interfaces/`,
-`docs/`, `tests/replay/`, `reference/`). A spec uses the kit's names (slots, services, `layout.json`
+The kit is the data kit a spec is written against (`kit:MANIFEST.json`, `kit:layout.json`, `kit:interfaces/`,
+`kit:docs/`, `kit:tests/replay/`, `kit:reference/`). A spec uses the kit's names (slots, services, `kit:layout.json`
 records and fields, replay line names) and no others. When the spec needs a word for something the
 kit doesn't name, it defines the word in the spec. A spec that uses one of the internal terms that
-`docs/sim-events.md` defines (an order state, a call flag, a unit flag) cites the page's Terms section
+`kit:docs/sim-events.md` defines (an order state, a call flag, a unit flag) cites the page's Terms section
 instead of defining the term again. Observable data (saved-game keys, messages, file and record names)
 is quoted exactly.
 
@@ -18,12 +18,12 @@ What the subsystem is responsible for in the game, in one paragraph.
 
 ## 2. Interface
 
-- The slots it provides, by their names in `interfaces/<subsystem>.h`, and when the engine calls each.
+- The slots it provides, by their names in `kit:interfaces/<subsystem>.h`, and when the engine calls each.
 - **The manifest entry, in full:** `name` and `interface`, `exports` in order, `data` words, the kinds
   of every slot, and every import by exact group and name with its kinds (no wildcards: the lists are
   exact, ABI 9.1). Add what each import is used for.
 - **Events:** a `### Events` subsection naming every sim event kind the subsystem records, each as
-  `SIM_EVENT_NAME` with when it is recorded, citing the kit's `docs/sim-events.md` for the arguments,
+  `SIM_EVENT_NAME` with when it is recorded, citing the kit's `kit:docs/sim-events.md` for the arguments,
   flags and phases rather than stating them again. A subsystem that records none says `None.`
 - Fuel: the rule version and the budget the module must meet.
 - Every argument that isn't in the block (a params record, a console command, a saved-game bank,
@@ -31,10 +31,10 @@ What the subsystem is responsible for in the game, in one paragraph.
 
 ## 3. State
 
-- The block fields it owns (writes and keeps between ticks), by `layout.json` record and field, with
+- The block fields it owns (writes and keeps between ticks), by `kit:layout.json` record and field, with
   type and meaning.
 - The block fields it reads that other subsystems own.
-- The bits of any flags word it reads, when `layout.json` doesn't list them.
+- The bits of any flags word it reads, when `kit:layout.json` doesn't list them.
 - What has to hold between ticks.
 
 ## 4. Behaviour
@@ -71,7 +71,7 @@ Each behaviour of 3.1c that looks wrong but that conformity requires, stated as 
 
 ## 7. Examples
 
-Calls taken from the kit's recordings: "`tests/replay/<subsystem>/<file>`, call at tick N of `Slot`:
+Calls taken from the kit's recordings: "`kit:tests/replay/<subsystem>/<file>`, call at tick N of `Slot`:
 given these inputs, this happens", with enough numbers that an implementation can check a formula by
 hand. Every example is recomputed from this spec's own definitions before review.
 

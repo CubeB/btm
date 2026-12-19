@@ -48,7 +48,7 @@ pub fn init(stem: &str) {
     let mut st = State::default();
     let mut on = false;
     let mut cur: Option<(String, RCall)> = None;
-    let mut flush = |st: &mut State, cur: &mut Option<(String, RCall)>| {
+    let flush = |st: &mut State, cur: &mut Option<(String, RCall)>| {
         if let Some((m, c)) = cur.take() {
             let w = st.window.entry(m.clone()).or_insert((u32::MAX, 0));
             w.0 = w.0.min(c.tick);
@@ -125,7 +125,7 @@ fn note(st: &mut State, s: String) {
     }
 }
 
-fn check(st: &mut State, h: &Host, m: &str, tick: u32, slot: &str, items: &[Item], what: &str) {
+fn check(st: &mut State, h: &Host, m: &str, tick: u32, _slot: &str, items: &[Item], _what: &str) {
     for it in items {
         let mine = read(h, it);
         st.checked += 1;
