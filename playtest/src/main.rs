@@ -36,7 +36,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --join [CODE] [--port P]   join the host of an invite code; with no code it is asked for, which keeps it out of the
          shell's history
   --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)
-  --version        the program's version, commit, build digest and join protocol
+  --version        the program's version (from the release tag) and short commit, on one line
  exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
  4 desync";
 
@@ -841,7 +841,7 @@ mod tests {
 fn main() {
     // before anything else, so that it needs no game directory
     if std::env::args().skip(1).any(|a| a == "--version") {
-        print!("{}", btm_netplay::version_text("btm-playtest", env!("CARGO_PKG_VERSION")));
+        print!("{}", btm_netplay::version_text("btm-playtest"));
         return;
     }
     btm_netplay::install_crash_report();

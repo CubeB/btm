@@ -288,15 +288,22 @@ pub fn build_commit_short() -> String {
     }
 }
 
-/// What `--version` prints (section 5.1): the program and its version, the commit (`+dirty` when the tree had changes), the build
-/// digest and the join's protocol.
-pub fn version_text(program: &str, version: &str) -> String {
-    let commit = match BUILD_COMMIT.split_once('-') {
-        Some((c, _)) => format!("{}+dirty", &c[..c.len().min(12)]),
-        None => BUILD_COMMIT[..BUILD_COMMIT.len().min(12)].to_string(),
+/// The version, from the release tag, as `build.rs` found it: `1.2.3` built at that tag, `1.2.3-dev` built after it.
+pub const VERSION: &str = env!("BTM_VERSION");
+
+/// What `--version` prints (section 5.1): one line, the program, its version and the commit in 7 hex digits (`+dirty` when the
+/// tree had changes, `unknown` when there was no git).
+pub fn version_text(program: &str) -> String {
+    version_line(program, VERSION, BUILD_COMMIT)
+}
+
+fn version_line(program: &str, version: &str, commit: &str) -> String {
+    let short = match commit.split_once('-') {
+        Some((c, _)) => format!("{}+dirty", &c[..c.len().min(7)]),
+        None if commit == "unknown" => commit.to_string(),
+        None => commit[..commit.len().min(7)].to_string(),
     };
-    let digest: String = build_digest().iter().map(|b| format!("{b:02x}")).collect();
-    format!("{program} {version}\ncommit {commit}\nbuild {digest}\njoin {}\n", join::PROTOCOL)
+    format!("{program} {version} ({short})\n")
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -2484,16 +2491,17 @@ mod tests {
     }
 
     #[test]
-    fn the_version_is_four_lines() {
-        let v = version_text("btm-playtest", "0.1.0");
-        let l: Vec<&str> = v.lines().collect();
-        assert_eq!(l.len(), 4, "{v}");
-        assert_eq!(l[0], "btm-playtest 0.1.0");
-        let c = l[1].strip_prefix("commit ").unwrap();
-        assert!(c == "unknown" || c.trim_end_matches("+dirty").len() == 12, "{c}");
-        let b = l[2].strip_prefix("build ").unwrap();
-        assert!(b.len() == 64 && b.bytes().all(|x| x.is_ascii_hexdigit()));
-        assert_eq!(l[3], format!("join {}", join::PROTOCOL));
+    fn the_version_is_one_line() {
+        let c = "a7e3c43d0f1e2b3c4d5e6f708192a3b4c5d6e7f8";
+        assert_eq!(version_line("btm-playtest", "0.1.3", c), "btm-playtest 0.1.3 (a7e3c43)\n");
+        assert_eq!(version_line("btm-netplay", "0.1.3-dev", &format!("{c}-dirty")), "btm-netplay 0.1.3-dev (a7e3c43+dirty)\n");
+        assert_eq!(version_line("btm-playtest", "0.1.3", "unknown"), "btm-playtest 0.1.3 (unknown)\n");
+        let v = version_text("btm-playtest");
+        let rest = v.strip_prefix(&format!("btm-playtest {VERSION} (")).unwrap();
+        let short = rest.strip_suffix(")\n").unwrap();
+        let hex = short.trim_end_matches("+dirty");
+        assert!(short == "unknown" || (hex.len() == 7 && hex.bytes().all(|x| x.is_ascii_hexdigit())), "{v}");
+        assert!(!VERSION.is_empty() && !VERSION.starts_with('v'), "{VERSION}");
     }
 
     #[test]

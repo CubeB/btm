@@ -380,15 +380,18 @@ a line saying why, to be shown as it is:
 A match has started for a machine once it has played tick 1. A host never reports 3: a guest that goes is a player
 who left (4.6). A guest the host removes during the match ends with 0.
 
-`btm-playtest --version` needs no game directory, prints exactly these four lines and exits 0, so that the lobby can
-compare builds before it launches (the build digest is section 7's):
+`btm-playtest --version` needs no game directory, prints exactly one line with the version and the short commit, and
+exits 0:
 
 ```
-btm-playtest <crate version>
-commit <12 hex digits of the commit>[+dirty]
-build <build digest, 64 hex digits>
-join <the join's protocol number>
+btm-playtest <version> (<7 hex digits of the commit>[+dirty])
 ```
+
+for example `btm-playtest 0.1.3 (a7e3c43)`. The version comes from the release tag (`netplay/build.rs`): the
+variable `BTM_VERSION` at build time when it is set (the release workflow sets it from the pushed tag), else the tag
+`vX.Y.Z` at the commit, else the latest such tag before it followed by `-dev`, else the crate's version followed by
+`-dev`; the leading `v` is dropped. `+dirty` says tracked files had changes, and `(unknown)` stands for a build
+with no git. The build digest (7) is not printed.
 
 `btm-netplay` takes the same flags and `--version` (its first line `btm-netplay ...`). Its exit status is its own,
 for the checks of section 9: 0 the match ended, 2 an error, 3 a desync (or a replay that differs from its record), 4 a

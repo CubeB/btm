@@ -132,8 +132,8 @@ If it says the host "refused", the reason follows: other game data, a match that
 build of the program is let in, and the host's room warns about it: the match may go out of step, and if it does, it
 stops with a desync.
 
-`btm-playtest --version` shows the program's version, the commit it was built from, its build digest and the join's
-protocol number. Two players whose build digests differ run different builds.
+`btm-playtest --version` shows, on one line, the program's version (from the release tag) and the short commit it was
+built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines differ run different builds.
 
 ## In the match
 
