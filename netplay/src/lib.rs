@@ -197,6 +197,17 @@ impl Generated {
         Ok(())
     }
 
+    /// Refuses a host's `--slot` other than slot 0, the host's seat in a match of the flags.
+    pub fn check_host_slot(&self, slot: u8) -> Result<(), String> {
+        if slot == 0 || slot == join::ANY_SLOT {
+            Ok(())
+        } else if self.ai.get(slot as usize).copied().unwrap_or(false) {
+            Err(format!("--slot {slot}: --ai gives that seat to the computer, and with --map the host is slot 0"))
+        } else {
+            Err(format!("--slot {slot}: with --map the host is slot 0"))
+        }
+    }
+
     /// The match's text for the players of the given lobby slots, in this order: the i-th of them is slot i of the match, with the
     /// side, the colour, the team and the controller (a person or the computer) of its lobby slot. A colour is written only where it
     /// is not the slot's default (the slot's number), and a team only where there is one, so that a match of the command line is as
@@ -444,6 +455,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         }
         let mut g = Generated::new(m, a.players, &sides, commander_death, ticks)?;
         g.set_seats(&teams, &colors, &ai)?;
+        g.check_host_slot(a.slot)?;
         a.generate = Some(g);
     } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty()) {
         return Err("--teams, --colors and --ai are for a host with --map".to_string());
@@ -2011,9 +2023,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         // the maps of the game data, for a match of the flags: its map must be one, and `map NAME` chooses another
         let mut maps = Vec::new();
         if let Base::Generated(g) = &mut base {
-            if a.slot != join::ANY_SLOT && a.slot != 0 {
-                return Err("netplay: with --map the host is slot 0".to_string());
-            }
+            g.check_host_slot(a.slot).map_err(|e| format!("netplay: {e}"))?;
             maps = game_maps(&a.game);
             match maps.iter().find(|m| m.eq_ignore_ascii_case(&g.map)) {
                 Some(m) => g.map = m.clone(),
@@ -2446,9 +2456,13 @@ mod tests {
             "--ai 4",
             "--ai 2,2",
             "--ai x",
+            "--slot 2",
+            "--ai 3 --slot 3",
         ] {
             assert!(args(&format!("--game G --out O --host --map M --players 4 --lan {bad}")).is_err(), "{bad}");
         }
+        assert_eq!(args("--game G --out O --host --map M --players 4 --lan --ai 3 --slot 0").unwrap().slot, 0);
+        assert!(args("--game G --out O --host --map M --players 4 --lan --ai 3 --slot 3").err().unwrap_or_default().contains("--ai gives that seat to the computer"));
         assert!(args("--game G --out O --host scenario.txt --lan --teams 1,2").is_err());
         assert!(args("--game G --out O --join --ai 1").is_err());
     }

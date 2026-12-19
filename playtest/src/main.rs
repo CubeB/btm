@@ -410,6 +410,7 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
             let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
+            g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
         }
@@ -823,7 +824,7 @@ mod tests {
         let n = parse("--join --port 4001 --no-stun --slot 2 --name B").unwrap().net.unwrap();
         assert_eq!((n.port, n.no_stun, n.slot, n.join.as_deref()), (4001, true, 2, Some("")));
         assert_eq!(parse("--host --map M --lan --secret 00ff00ff00").unwrap().net.unwrap().secret, Some(vec![0, 255, 0, 255, 0]));
-        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12"] {
+        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12", "--host --map M --players 4 --ai 3 --slot 3", "--host --map M --slot 1"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
