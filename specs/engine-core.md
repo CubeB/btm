@@ -357,8 +357,9 @@ also names the first operation that breaks the rule: the lowest function index, 
 numbered first, and within that function the first such operation in its body. The kit words it as
 `function <n>: <instruction> is not wrapped` or `function <n>: <instruction> is a vector float operation`, with the
 instruction named as section 3.3 names it (`f32.add`). No vector judges the message: its exact line, and the stream and
-exit status of a run that is not in test mode, are free. A test-mode run ends as section 4.8 says, with exit status 2
-and the message on the error stream.
+exit status of a run that is not in test mode, are free. Outside the core gate, a test-mode run ends as section 4.8
+says, with exit status 2 and the message on the error stream; in the core gate the run ends as 4.8 says for the gate,
+with the refusal's class as the value of the `load` call.
 
 At `load` the loader refuses a module for the first of these that applies, in this order (`kit:docs/core-gate.md`,
 "loader and fuel", "Which error comes first", step 8):

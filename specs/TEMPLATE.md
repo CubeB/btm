@@ -42,7 +42,9 @@ What the subsystem is responsible for in the game, in one paragraph.
     matter: the NaN pass adds no function, loop or global, so a call burns the same fuel, and the two give the same
     bytes in either order. The fuel pass adds only integer instructions, so the rule is kept in either order. That
     holds for the kit's pass only. A pass written from the rule may add code, and then the module's fuel and size are
-    its own, judged against the entry's budgets as every module's are (ABI sections 11.3 and 15).
+    its own. The entry's budgets judge them when the entry is not blocked; a blocked entry is judged without budgets
+    (ABI sections 11.3 and 15). `size_budget` is the most bytes of the file that ships, wrapped and metered (ABI
+    section 4.2).
   - **The tool's version.** The kit's passes and its check run `wasm-tools`, found through `--wasm-tools PATH`, the
     `WASM_TOOLS` variable or the path. They read the text it prints, line by line, as version 1.262.0 lays it out: the
     version `tools.wasm-tools` of `kit:wasm/modules.json` pins. The tool does not check the version, and under another
@@ -53,9 +55,10 @@ What the subsystem is responsible for in the game, in one paragraph.
     - When it finds nothing, it prints nothing and exits 0.
     - For each operation that breaks the rule it prints a line `FAIL function <n>: <instruction> is not wrapped` (or
       `FAIL function <n>: <instruction> is a vector float operation`) on standard output, and exits 1.
-    - When it cannot run, it exits non-zero with no `FAIL` line. With `wasm-tools` not found, or failing to print the
-      module, the message is on standard error and the status is 1. A file it cannot open ends with an error of the
-      Python interpreter on standard error, status 1, and wrong arguments with status 2.
+    - When it cannot run, it exits non-zero with no `FAIL` line. With no `wasm-tools` found, or one that fails to print
+      the module, the message is on standard error and the status is 1. A module file it cannot open, or a
+      `--wasm-tools` path or `WASM_TOOLS` value that names no program, ends with an error of the Python interpreter on
+      standard error, status 1. Wrong arguments give status 2.
 
     So exit status 1 means either. The build fails on any status but 0.
 - Every argument that isn't in the block (a params record, a console command, a saved-game bank,
