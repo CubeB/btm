@@ -38,6 +38,7 @@ pub mod lockstep_hook;
 pub mod syncdiag;
 pub mod viewer;
 pub mod netlobby;
+pub mod fastimports;
 
 pub fn run(args: &[String]) -> i32 {
     let child = std::thread::Builder::new().name("match".to_string()).stack_size(1 << 30).spawn({

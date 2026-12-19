@@ -306,9 +306,7 @@ pub unsafe fn page_state_update() {
             }
         }
     }
-    for id in 0..NID {
-        t.live[id] = r8(live_now + id) as u8;
-    }
+    copy(t.live.as_mut_ptr() as usize, live_now, NID);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

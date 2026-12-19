@@ -206,6 +206,11 @@ pub mod display {
     pub unsafe fn SpriteLit_now(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } SpriteLit_now(a, b, c, d) }
     pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
+    // The same calls for a name the caller knows needs no spelling (`sp` would give it back as it is), without `sp`'s scan of it.
+    pub unsafe fn Sprite_plain(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(a, b, c) }
+    pub unsafe fn SpriteBlend_plain(a: i32, b: i32, c: i32) { r::SpriteBlend(a, b, c) }
+    pub unsafe fn SpriteGray_plain(a: i32, b: i32, c: i32) { r::SpriteGray(a, b, c) }
+    pub unsafe fn SpriteErase_plain(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(a, b, c, d) }
     pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
     pub unsafe fn Quad_now(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) {
