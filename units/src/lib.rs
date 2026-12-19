@@ -563,6 +563,8 @@ unsafe fn align(u: u32) {
     let mut hk = [0i32; 4];
     let mut vx = [0i32; 4];
     let mut vz = [0i32; 4];
+    // the four corners turn by one heading: its sine and cosine are found once
+    let turn = math::Turn::new(heading);
     let mut k = 0u32;
     while k < 4 {
         let v = verts.wrapping_add(r16(idx + 2 * k).wrapping_mul(12));
@@ -570,7 +572,7 @@ unsafe fn align(u: u32) {
         let z = r32(v + 8) as i32;
         vx[k as usize] = x;
         vz[k as usize] = z;
-        let (rx, rz) = math::rotate_point(heading, x, z);
+        let (rx, rz) = turn.apply(x, z);
         let wx = (rx.wrapping_add(px) >> 16) as i16 as i32;
         let wz = (pz.wrapping_sub(rz) >> 16) as i16 as i32;
         let gx = (wx >> 4) as u32;
