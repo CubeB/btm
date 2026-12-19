@@ -57,6 +57,9 @@ pub unsafe fn input_u32(off: usize) -> u32 {
 }
 
 pub unsafe fn event_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_EVENT_COUNT) as usize
 }
 /// The address of event `i` (a `PresentationEvent`: tick at 0, then the 28 bytes of a `ViewMessage`).
@@ -94,6 +97,9 @@ pub unsafe fn input_at(i: usize) -> usize {
 }
 
 pub unsafe fn pose_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_POSE_COUNT) as usize
 }
 /// The address of pose `i`: tick (i32), unit (i32), bank, heading, pitch, dropped (i16 each).
@@ -114,6 +120,9 @@ pub unsafe fn live() -> bool {
 }
 
 pub unsafe fn radar_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_RADAR_COUNT) as usize
 }
 /// The address of radar snapshot `i`: tick (i32), kind (i32), size (i32), bytes (address).
@@ -272,11 +281,11 @@ unsafe fn draw_stage(view: usize) {
         crate::fe::frame();
     }
     if view != 0 {
-        if !crate::ui::quitting() {
+        if !crate::ui::quitting() && !crate::ui::leaving() {
             a::draw_frame();
             crate::ui::after_draw();
         } else {
-            // 4.8.4: the yes of the exit question to the desktop blanks the screen; the frame has no draw of its own
+            // 4.8.4: the yes of the exit question blanks the screen (to the desktop; a leave: 4.F.1); the frame has no draw of its own
             crate::gui::target_screen();
             crate::display::Clear(0);
         }

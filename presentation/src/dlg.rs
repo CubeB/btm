@@ -68,8 +68,8 @@ pub struct D {
     /// The names of the share dialog's list: ten rows of 32 bytes, made again at each opening.
     pub share_rows: [u8; 320],
     pub init: i32,
-    /// The unit information dialog's picture target (NUL ended, empty for none).
-    pub uinfo_pic: [u8; 160],
+    /// The picture target of the unit information dialog at each stack index (NUL ended, empty for none).
+    pub uinfo_pic: [[u8; 40]; gui::MAX_LAYERS],
 }
 
 #[inline(always)]
@@ -235,7 +235,7 @@ pub unsafe fn on_close(idx: usize) {
         LK_TALK => {
             u().chat_open = 0;
         }
-        gui::LK_UINFO => crate::uinfo::on_close(),
+        gui::LK_UINFO => crate::uinfo::on_close(idx),
         _ => {}
     }
 }
@@ -1209,8 +1209,12 @@ unsafe fn yesno_button(name: &[u8]) -> bool {
             if d().exit_intent == 1 {
                 send::header(send::PLAYERS_LEAVE_GAME, None);
                 u().quit = 1;
+                true
+            } else {
+                // the main-menu intent: the question closes and the leave follows the pass (`ui::leave_check`)
+                u().leave_req = 1;
+                false
             }
-            true
         }
         b"CHOICE2" => false,
         _ => true,

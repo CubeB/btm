@@ -98,6 +98,9 @@ pub struct U {
     pub yesno_open: i32,
     pub quit: i32,
     pub quit_frame: i32,
+    /// The exit question's Yes with the main-menu intent asked for a leave (4.8.4); `leave_frame` is the frame that made it.
+    pub leave_req: i32,
+    pub leave_frame: i32,
     pub draw_set: i32,
     pub main_open: i32,
     pub lb_start: i32,
@@ -797,12 +800,39 @@ pub unsafe fn frame_begin() {
     };
     if before {
         pass(true, gg.frame - 1, gg.tick - gg.steps);
+        leave_check();
         sync_battle_state();
     }
     if s.quit != 0 {
         // the yes of the exit question (4.8.4): the screen is blanked and the module is done
         s.quit_frame = gg.frame;
     }
+}
+
+/// The exit question's Yes with the main-menu intent (4.8.4; the frontend spec's 4.F.1, "Leaving a match early"), after the pass that
+/// handled it: every layer open above the battle's own screen closes and the in-game panel's own layer too, the removal's sounds are
+/// asked for, the match is left and the module is in the menus' state. The blank is the frame's own draw (`draw_stage`).
+#[inline(never)]
+pub unsafe fn leave_check() {
+    let s = u();
+    if s.leave_req == 0 {
+        return;
+    }
+    s.leave_req = 0;
+    s.leave_frame = g().frame;
+    // the leave sends no `Pause` and no `Speed` call: the pause the options menu took is not given back
+    s.pause_req = 0;
+    while gui::count() > 0 {
+        gui::close_top();
+    }
+    gui::w().key_commands = 0;
+    fe_clear_input();
+    crate::fe::leave();
+}
+
+/// True in the frame of the leave (4.F.1): the frame has no draw of its own and ends with the blank.
+pub fn leaving() -> bool {
+    u().leave_frame == g().frame && g().left != 0
 }
 
 /// Steps 2 to 4, the refresh and the visible list (4.1).
@@ -893,6 +923,7 @@ pub unsafe fn after_draw() {
         cap::begin();
         s.defer_ctrl = 1;
         pass(events, gg.frame, gg.tick);
+        leave_check();
         s.defer_ctrl = 0;
         cap::end();
         sync_battle_state();

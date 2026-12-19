@@ -100,6 +100,11 @@ pub struct Fe {
     pub first_menu: i32,
     /// 1 when the game data's version has been checked.
     pub version_checked: i32,
+    /// 1 when the main menu has opened in this run (4.F.1, "Which run asks": a run that has had the opening never asks).
+    pub gfx_done: i32,
+    /// 1 when the next opening of the main menu asks about the platform's graphics runtime: set by a leave of a run that started in a
+    /// match and has had no opening. The reopening after an end by the rules does not ask (`frontend-endgame` frame 424 has no box).
+    pub gfx_pending: i32,
     /// The last 15 untaken keys of the top layer (upper case, oldest last), NUL ended.
     pub pc_n: i32,
     pub pc: [PicEnt; PIC_N],
@@ -152,6 +157,7 @@ pub unsafe fn load() {
         f.cursor = 20;
     }
     f.stage = ST_MM_BLANK;
+    f.gfx_done = (g().at_menus != 0) as i32;
     crate::fe_skirm::load();
     crate::fe_end::load();
     crate::fe_camp::load();
@@ -460,7 +466,8 @@ pub unsafe fn load_frame_of_menus() -> bool {
 #[inline(never)]
 pub unsafe fn match_frame() {
     let f = fe();
-    if f.mode == MODE_LOADING || f.mode == MODE_MENUS {
+    // the frame of a leave has a view and is the menus' already (4.F.1)
+    if g().left == 0 && (f.mode == MODE_LOADING || f.mode == MODE_MENUS) {
         f.mode = MODE_MATCH;
     }
 }
@@ -503,6 +510,9 @@ unsafe fn menus_frame() {
         ST_MM_PIC => {
             crate::fe_main::mm_pic();
             f.stage = ST_RUN;
+            // a box the opening asked for (4.F.1, "Where the checks sit in the opening") opens before the frame's update: the update is
+            // the box's, and the main menu has no second redraw and no step of its sparks in this frame
+            crate::fe_msg::flush();
             body();
         }
         ST_SINGLE_PIC => {
@@ -577,6 +587,32 @@ pub unsafe fn after_update() {
         }
     }
     crate::fe_msg::flush();
+}
+
+/// The leave of the match (4.F.1, "Leaving a match early"), in the frame of the exit question's Yes after its layers closed: the
+/// removal's sounds, the mission lost in a campaign match, `LeaveMatch`, and the menus' state with the main menu's opening to come
+/// (the frame's blank is `draw_stage`'s; the frames after it are the opening's, 4.A.3.1, with the colour table the battle left).
+#[inline(never)]
+pub unsafe fn leave() {
+    let f = fe();
+    play(b"xplomed2");
+    play(b"MessageArrived");
+    play(b"MessageArrived");
+    let view = g().view;
+    if view != 0 && r8(view + crate::view::V_GAME_TYPE) == 1 {
+        crate::fe_camp::take_mission();
+        crate::fe_camp::mission_result(false);
+    }
+    f.gfx_pending = (f.gfx_done == 0) as i32;
+    interface::LeaveMatch();
+    crate::d::match_end();
+    crate::a::match_end();
+    g().left = 1;
+    f.mode = MODE_MENUS;
+    f.stage = ST_MM_BLANK;
+    f.first_menu = 1;
+    f.opened = 0;
+    f.cursor = 19;
 }
 
 /// The main menu opens again (4.A.3.6): the frame ends with a blank and the layers' opening follows in the next frames.
@@ -907,5 +943,7 @@ unsafe fn light_bars() {
 pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
     interface::StartMatch(rec as i32);
+    // the menus' state of a leave ends at this call (4.F.1)
+    g().left = 0;
 }
 

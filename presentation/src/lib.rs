@@ -263,6 +263,8 @@ import_group!(interface, "interface", {
     StartMatch(a) -> i32;
     Speed(a);
     RestoreSpeed(a);
+    LeaveMatch();
+    GraphicsRuntimeTooOld() -> i32;
 });
 
 import_group!(commands, "commands", {
@@ -1613,9 +1615,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let p = inp as u32;
     let frame = rd32(p);
     let tick = rd32(p + 4);
-    let steps = rd32(p + 8);
-    let view = rd32(p + 28);
-    let match_event = rd32(p + 32);
+    // after a leave the module is in the menus' state: the view, the match event and the events of the frames are ignored (4.F.1)
+    let left = mem::g().left != 0;
+    let steps = if left { 0 } else { rd32(p + 8) };
+    let view = if left { 0 } else { rd32(p + 28) };
+    let match_event = if left { 0 } else { rd32(p + 32) };
     {
         let gg = mem::g();
         gg.frame = frame as i32;

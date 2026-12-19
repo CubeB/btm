@@ -648,8 +648,10 @@ pub unsafe fn load() {
 pub unsafe fn match_start() {
     let ww = w();
     // a unit info dialog open at the change is closed with the stack: its picture is freed (4.3.4)
-    if (0..count()).any(|i| layer(i).owner == LK_UINFO) {
-        crate::uinfo::on_close();
+    for i in 0..count() {
+        if layer(i).owner == LK_UINFO {
+            crate::uinfo::on_close(i);
+        }
     }
     ww.n = 0;
     ww.pool = [0; MAX_LAYERS];

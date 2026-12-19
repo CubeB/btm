@@ -1107,7 +1107,7 @@ pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: Mo
     }
     // the unit information dialog's picture (4.8.8), unless the pass selected `DONE` first
     if l.owner == crate::gui::LK_UINFO && !selected.map_or(false, |s| gad(l, s).name() == crate::text!("DONE")) {
-        crate::uinfo::draw_picture(l);
+        crate::uinfo::draw_picture(l, lidx);
     }
     // 9. a selected gadget
     if let Some(s) = selected {
