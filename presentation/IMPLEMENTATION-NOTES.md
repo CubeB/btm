@@ -1882,3 +1882,11 @@ Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
 3. nit: `dlg.rs` 480 and 479 use `screen::MENU_H`. Fixed.
 4. nit: `first_order_target` bounds `firstOrder` against `V_ORDER_COUNT`; `U_ORDER_TARGET` removed. Fixed.
 5. nit: the `TRACECALLS` hook is removed from `tools/harness2.js`; `tools/cmplist.py` needs `SW` and `SH` (no default). Fixed.
+
+### `/code-review high` of this session's changes (10 findings, none changed; the module is the one of the verdict)
+
+- `light_bars` is the only place that grows the host's `screen` (fe.rs; `set_logical`/`fe_opt::load`; `scr_w`/`scr_h` initial values): this is the order 4.11 records (640 by 480 in `Load`, the match's size before frame 3's `clear`); a view before frame 3 does not occur in the stored sessions. Kept.
+- `set_logical` has no equality guard: the cursor clamp is idempotent for a cursor inside the screen, and the recorded scenarios (cursor at (320, 240)) are unaffected. Kept.
+- `target_screen` clips to the host's size and some menu clips use the logical size: after a match the menus are drawn 640 by 480 on a grown surface, and the spec says `clear` takes the surface's real size and the clip is not the surface's. Not recorded at a size other than 640 by 480 (Unrecorded); kept.
+- The page-switch release for `VISUALS` and `SPEEDS` and the one-way `+switchalt`: Unrecorded choices, listed in NONCONFORMANT.md.
+- The `cmplist.py` KeyError is intended (no silent default, review nit 5); the `harness2.js` `TargetCreate` null check and the minimap rectangle at sizes that are not a multiple of 16 (battle 4.E.13 gives `VW` and `VH` as they are) concern tools and an Unrecorded size.
