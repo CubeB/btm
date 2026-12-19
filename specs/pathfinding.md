@@ -87,7 +87,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 | `pathworld.MoveClass` | `[int] -> int` | never called |
 | `pathworld.InBounds`, `pathworld.Pass` | `[int, int, int] -> int` | the pass state of a cell |
 | `pathworld.SeenSize` | `[linear, linear] -> void` | the size of the visibility grid |
-| `pathworld.Seen` | `[int, int, int] -> int` | whether the searching player has seen a cell |
+| `pathworld.Seen` | `[int, int, int] -> int` | whether the searching player has ever mapped a cell (`Game.visibilityMask`) |
 | `pathworld.LineOfSight` | `[int, int, int, int, int] -> int` | never called |
 | `pathworld.TerrainPass` | `[int, int, int] -> int` | never called |
 | `pathworld.BeginSearch`, `pathworld.EndSearch` | `[int] -> void` | around a search |
@@ -322,7 +322,10 @@ coordinate is taken as its low 16 bits, signed.
    division, signed): when *vx* ≥ *seen width* or *vy* ≥ *seen height* (signed comparisons), *S* = 0
    with no further import.
 3. `pathworld.Seen(player, vx, vy)`; 0 gives *S* = 2 (Q3). `player` is the head's `player`, the player whose
-   turn started the search; `state.player` of `pathworld.UnitState` is never read.
+   turn started the search; `state.player` of `pathworld.UnitState` is never read. `Seen` is 1 when bit
+   `player` of `Game.visibilityMask`[*seen width* × *vy* + *vx*] is set, the cells the player has ever mapped,
+   whatever the line of sight setting (`Game.mapFlags` bit 1); the player's `explored` map, the cells in
+   sight now, is never read.
 4. Otherwise *S* is the result of `pathworld.Pass(owner, x, y)`, taken as unsigned.
 
 *S* = 0 is *blocked*. A cell is *passable* when *S* ≥ 1.
@@ -653,8 +656,9 @@ passed to this slot. The module has no inbox and takes no effect.
 - **Q2. One bank pays for the whole search.** The work of a search, over all its ticks, is charged to the bank
   of the player whose turn it is, which can go far below 0 and keep that player waiting later. The weights
   of a refresh follow the visits, not the searches.
-- **Q3. Unseen cells are open.** A cell in bounds whose visibility cell the player has not seen is passable
-  at no penalty, whatever is there; a visibility cell outside the grid counts as blocked.
+- **Q3. Unseen cells are open.** A cell in bounds whose visibility cell the player has never mapped is
+  passable at no penalty, whatever is there; a visibility cell outside the grid counts as blocked. With line
+  of sight on, a cell that has left the player's sight is still mapped, so it keeps its pass state.
 - **Q4. Near enough is a goal.** In the open list, a newly reached cell whose estimate is at most `probe`
   gets the goal bit, so the search can end at a cell outside the goal area, the first such cell it takes.
 - **Q5. A cancel does not end the search.** `Cancel` drops a running search with no `pathworld.EndSearch`

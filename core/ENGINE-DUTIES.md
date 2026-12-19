@@ -227,7 +227,7 @@ it at match end and the engine frees it. The block grows "by what each region ne
 | `UnitState(u, PathUnitState*24B) -> int` | 0 when slot empty or unit has no movement class; else `player`, `cell` (`Unit.cell`), `heading` (u16), `moveClass`, `footprintX/Y` ("size of the footprint of its movement class, in half cells"; recorded 2,2) | A (A18: class id = index 0..31 vs pointer; half-cell scaling) |
 | `MoveClass(i)`, `LineOfSight`, `TerrainPass` | never called | S |
 | `InBounds(class,x,y)`, `Pass(class,x,y)` | `map.PassMapInBounds` / `map.PassMapGet` (0 blocked, 1 passable at cost, >=2 open) | S (inferred identical) |
-| `SeenSize(int*w,int*h)`, `Seen(player,x,y)` | visibility grid of 2x2 cells = `exploredWidth/Height` (112,51 on The Pass); "whether the player has seen" | A (A19: which array: `explored` vs `visibilityMask`) |
+| `SeenSize(int*w,int*h)`, `Seen(player,x,y)` | visibility grid of 2x2 cells = `exploredWidth/Height` (112,51 on The Pass); bit `player` of `visibilityMask`, whatever `mapFlags` (pathfinding.md, *S* step 3) | S (A19 answered) |
 | `BeginSearch(unit)` / `EndSearch(unit)` | `map.RefreshMovedUnits(classIdx,unit)` / `map.RefreshUnitIfStale(classIdx,unit)` (map delivers its inbox first) | inferred from map.md 36-37, 1067-1101 |
 
 ### 7.4 `network` seam (imports of units, players, orders, features, weapons, los_radar, economy)
@@ -385,7 +385,7 @@ Player field is in the hash (`Player` table, section 6 of the trace). Fields **n
 | A16 | `UnitInfo` in-play / `moving` / `cloakBlocked` | not defined | in play = `unitDefIndex`!=0; `moving` = `flags` bit 16 or `lastMoveTick==ticks`; `cloakBlocked` = `flags` 0x1000 (inferred, weak) |
 | A17 | `PlayerCount` meaning | `playerCount` vs `numPlayers` differ when open slots are below the count or `player_slots` given | recordings 2 (2 named) and 3 (3 named) both agree with both |
 | A18 | `pathworld.UnitState.moveClass`, footprint scale | PathClass "block offset or number"; footprint "in half cells" recorded 2,2 | class index 0..31; footprint = `MovementClass.footprint` x ? (check against recordings) |
-| A19 | `pathworld.Seen` source array | explored (`mapFlags` bit1 set) vs `visibilityMask`; grid 2x2 cells | mirror `SoundHeardMask` rule (los_radar.md 616-621) |
+| A19 | `pathworld.Seen` source array | explored (`mapFlags` bit1 set) vs `visibilityMask`; grid 2x2 cells | answered (btm#206): always `visibilityMask`, not the `SoundHeardMask` rule; with line of sight on, `explored` made cells that left sight open again and units shuttled |
 | A20 | End-of-game statistics | what to store and where is only named in EP 4.8; presentation reads the view | fill `Game.slots_38dd9` from `Player` totals; low risk |
 | A21 | Initial `uiOptionFlags` | only recordings (value 12 = 0xC) | 0x000C at match start; hashed bit 3 = 8 |
 | A22 | Game-type-specific option words | `single*` vs `multi*` words (234009/234025) for types 2/3; mapFlags/commanderDeath are what the sim reads | write mapFlags/commanderDeath directly |
