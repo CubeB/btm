@@ -3993,11 +3993,11 @@ layer's restore is `blit screen 0 126 128 480 PREFS.GUI 0 126`, and no item of t
 **The dialogs.** A dialog that centres itself in the view (the view-centred formula of section 4.3.3, which takes W and H): the unit information dialog (325 by 190) of `screen-panels-1024` is at (413, 289):
 `blit UNITINFOx.GUI 0 0 325 190 screen -413 -289`, the save-under `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, `blit screen 413 289 738 479 UNITINFOx.GUI 413 289`, and its close
 `blit screen 413 289 738 479 SAVE%20UNDER#2 413 289` (frames 34 and 46): `x = (1024 - 128 - 325) / 2 + 128`, `y = (768 - 190) / 2`. Dialogs at 1600 by 1200 and every other dialog
-and menu at another size are Unrecorded. The exit menu's blank after a leave (section 4.8.4) is recorded at 640 by 480 only (`clear screen 0 0 640 480 0`); at another size what it clears is the module's choice (Unrecorded).
+and menu at another size are Unrecorded, except the chat line, the tab menu and the share dialog at 1024 by 768 (section 4.3.3). The exit menu's blank after a leave (section 4.8.4) is recorded at 640 by 480 only (`clear screen 0 0 640 480 0`); at another size what it clears is the module's choice (Unrecorded).
 
 **The minimap's view rectangle** uses the view's size at W by H: the battle spec's 4.A.10.
 
-**Unrecorded at these sizes.** `Weapon` at a nonzero yOffset, every dialog but the unit information dialog, the score panel, the chat line and the share dialog, and the chat line, the tab menu and the share dialog at a size other than 640 by 480 and 1024 by 768 (section 4.3.3).
+**Unrecorded at these sizes.** `Weapon` at a nonzero yOffset, every dialog but the unit information dialog and the score panel, and the chat line, the tab menu and the share dialog at a size other than 640 by 480 and 1024 by 768 (recorded at 1024 by 768 by `screen-chat-1024`, section 4.3.3).
 
 ## 5. Exactness
 
