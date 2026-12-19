@@ -92,9 +92,10 @@ the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.1
   module").
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 
 ### What a call carries
 
@@ -4430,6 +4431,9 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 ## 8. Kit version
 
 Kit `interfaces-v235` and `reference-traces-v114`.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `kit:interfaces/presentation.h`, version 1.17; `kit:interfaces/view.h`, version 3.2; `kit:interfaces/files.h`,

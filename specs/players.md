@@ -136,9 +136,10 @@ The kit's entry for players is the module's entry, and this spec follows it exac
   `__fuel_get`.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: every slot of `kit:interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
@@ -860,6 +861,9 @@ exports the load slot `InitPlayers`, lists the imports of other subsystems and `
 gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`kit:tests/replay/loads.json`),
 and the other recordings of `kit:tests/replay/players/` start after the load; `commander-respawn` is the recording of the
 respawn (section 7, example 10).
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 What `interfaces-v209` settles, which this spec relies on:
 

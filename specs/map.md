@@ -73,9 +73,10 @@ The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must ma
   budgets"): its size is not judged, and it runs with the largest fuel budget of ABI 11.3.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays the module
   on every recording of `kit:tests/replay/map/`, and its result has `scope` `recordings`, `scenarios` `not_judged` and
   `budgets` `not_judged`.
@@ -1608,3 +1609,6 @@ at this kit.
 
 Kit `interfaces-v69` and `reference-traces-v56` (both at commit 7311500c1330), the versions the gate
 judges against. Interface `map` 9.2. The imports are against `los_radar` 5.1, `features` 5.1 and `services` 4.3.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.

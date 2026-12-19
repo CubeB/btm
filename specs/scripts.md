@@ -70,9 +70,10 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   (ABI 11); the calls of `LoadScript` before tick 1 burn from the load window (ABI 18.3).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - `publishes`: `{"164": 12, "263": 16, "264": 16, "357": 20, "386": 16}`, the five effect kinds of
   section 4 (`kit:docs/schedule.md`, "Routes"; `kit:data/routes.csv`).
 - Slot kinds:
@@ -979,6 +980,9 @@ Kit `interfaces-v205` and `reference-traces-v106`, the versions the gate judges 
 `services.GetCobChecksum` out of the contract. The recordings of `scripts` are those of 4.0, and its load recording is
 `console-iwin` (`kit:tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
 `files` 3.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is `blocked`, so the host runs the native default for every slot of it. The gate judges a
 module of the entry on its recordings, with no fuel or size budget (`kit:docs/module-abi.md`, sections 4.2 and 15). The

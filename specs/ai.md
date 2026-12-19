@@ -103,9 +103,10 @@ bytes, and carries the scheduler's own names for some of the other calls: `servi
   so the gate judges it in the game's scenarios as well as on its recordings.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 
 ### Arguments outside the block
 
@@ -1051,6 +1052,9 @@ these.
 Kit `interfaces-v123` and `reference-traces-v68`, the versions the gate judges against. Interface `ai` 6.1. The
 imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
 `services` 4.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is not `blocked`: it has a `fuel_budget` and a `size_budget` (section 2), and the game loads
 the module. `DumpPlayerAI` is an engine slot of the entry, and the module does not export it. One gap is left, and

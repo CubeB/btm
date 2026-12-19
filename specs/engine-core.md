@@ -305,7 +305,7 @@ The run ends with an error, the same way on every machine, when:
 | a full radar arena | a snapshot of a test-mode run does not fit (`kit:docs/sim-events.md`, "Radar events") | a fatal error that says the arena is full; no core gate group calls the arena, and a core may leave it out until los_radar is a module (`kit:docs/core-gate.md`, "Known limits") |
 | a trap | a module traps, or an import refuses a call (`kit:docs/module-abi.md`, section 13) | a fatal error naming the module and the tick; in the core gate, an error of the classes of `kit:docs/core-gate.md`, "loader and fuel", and in the `host` group an import's refusal or a full handle table as an `import` or `glue` error with section 13's text (`specs/engine-core-transition.md`, section 4.4) |
 | fuel run out | a module burns more than its budget in one tick (`kit:docs/module-abi.md`, section 11) | a fatal error naming the module, the tick and the budget; in the core gate, `out_of_fuel` |
-| a start-up refusal | the loader refuses the manifest or a module (`kit:docs/module-abi.md`, section 5.2), a module among them whose float operations break the canonical-NaN rule (`kit:docs/module-abi.md`, section 3.3) | a fatal error before the match; for a module that breaks the canonical-NaN rule it names the module and the first operation that breaks it, in that section's words; in the core gate, the refusal's class (`nan_unwrapped` for that module) |
+| a start-up refusal | the loader refuses the manifest or a module (`kit:docs/module-abi.md`, section 5.2), a module among them whose float operations break the canonical-NaN rule (`kit:docs/module-abi.md`, section 3.3) | a fatal error before the match; for a module that breaks the canonical-NaN rule it names the module and the first operation that breaks it (section 4.9, "The canonical-NaN refusal"); in the core gate, the refusal's class (`nan_unwrapped` for that module) |
 
 A fatal error of a test-mode run ends it with exit status 2 and the message on the error stream. The core gate is
 the exception: there the core writes the line of the call that ended the run, with the value the group states,
@@ -340,21 +340,48 @@ details of how the core and its modules meet.
 - **the recordings:** `kit:tests/replay/` and replaying them;
 - **saving and loading a game:** the save file, and the reseeding of the streams at a load.
 
-**The canonical-NaN refusal** is part of the contract, and stays when the port is done. A core's loader reads every
-function body each module defines, as the module's file holds it, once the module compiles and before its imports are
-linked and it is instantiated, so its start function has not run. Code that never runs and the start function are
-included. The loader refuses the module when one of the float operations of `kit:docs/module-abi.md`, section 3.3, is
-not wrapped as that section states, or when a vector float operation is there. The reason is `nan_unwrapped`, naming
-the module: a start-up refusal (section 4.8). Its place in the loader's order is the one the core gate's `nan_order_*`
-vectors give (`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
+**The canonical-NaN refusal** is part of the contract, and stays when the port is done. The loader refuses a module
+whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit:docs/module-abi.md`, section 3.3:
 
-- a module that does not compile is refused as not compiling, even with an operation that is not wrapped;
-- a module already loaded under the same name is refused as loaded twice, even when the second one is not wrapped;
-- a module that is not wrapped is refused as `nan_unwrapped` before an import the host does not define, a start
-  function that traps or an export of its entry that is missing is found.
+- one of the 24 float operations of that section's list is not followed at once by its wrap, in any function the
+  module defines, the start function and code that never runs included;
+- or the module has a vector float operation. These are `f32x4` and `f64x2` `add`, `sub`, `mul`, `div`, `sqrt`,
+  `min`, `max`, `ceil`, `floor`, `trunc` and `nearest`, `f32x4.demote_f64x2_zero`, `f64x2.promote_low_f32x4`, and
+  `relaxed_madd`, `relaxed_nmadd`, `relaxed_min` and `relaxed_max` of both shapes. The rule says nothing of any other
+  vector instruction, and the loader refuses none (vector `nan_refused_vector`: its `i32x4.add` is allowed, and only
+  its `f32x4.add` refuses the module).
 
-The rule is version 1 of `nan` in the manifest (`kit:wasm/modules.json`). Rewriting a module at load to make its NaNs
-canonical is scaffolding: a core drops it once every module it loads is built with the pass.
+The reason is `nan_unwrapped`, naming the module: a start-up refusal (section 4.8). Outside the core gate the error
+also names the first operation that breaks the rule: the lowest function index, the module's imported functions
+numbered first, and within that function the first such operation in its body. It is written as
+`function <n>: <instruction> is not wrapped` or `function <n>: <instruction> is a vector float operation`, with the
+instruction named as section 3.3 names it (`f32.add`).
+
+At `load` the loader refuses a module for the first of these that applies, in this order (`kit:docs/core-gate.md`,
+"loader and fuel", "Which error comes first", step 8):
+
+1. it is not in the manifest (`not_in_manifest`);
+2. there is no memory (`no_memory`);
+3. a module is already loaded under its name (`loaded_twice`);
+4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
+5. it does not compile (`compile`);
+6. it breaks the canonical-NaN rule (`nan_unwrapped`);
+7. it does not instantiate (`instantiate`);
+8. an export of its entry is missing (`export`).
+
+So the refusal comes before the module's imports are linked and before its start function runs. The `nan_order_*`
+vectors judge the steps beside it (`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
+
+- a module that does not compile is `compile`, even with an operation that is not wrapped;
+- a second module under a loaded name is `loaded_twice`, even when it is not wrapped;
+- a module that is not wrapped is `nan_unwrapped`, even with an import the host does not define, a start function that
+  traps, or an export of its entry missing.
+
+The loader does not read the manifest's `nan` entry: its reader is the manifest checks (`kit:docs/module-abi.md`,
+section 4.1). It refuses by rule version 1 whether the entry is there or not, and the fixture manifests of the
+`loader` group, `kit:reference/core/loader/nan_any.json` and `kit:reference/core/loader/base.json`, have none. No
+vector gives a `nan` entry of another version. Rewriting a module at load to make its NaNs canonical is scaffolding:
+a core drops it once every module it loads is built with the pass.
 
 ## 5. Exactness
 
@@ -492,8 +519,9 @@ a run and capture are judged only by the scenario mode.
 
 Kit `interfaces-v237` and `reference-traces-v116`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
-`features` 5.2 and `view` 3.2. These versions and the loader's canonical-NaN refusal (sections 4.8 and 4.9) are stated at this
-pair; the rest of this spec was written against `interfaces-v64` and `reference-traces-v54`.
+`features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
+of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against
+`interfaces-v64` and `reference-traces-v54`, and has not been checked again at this pair.
 
 The majors of `services`, `rand_stream`, `state_writer`, `sim_events` and `files`, and what those headers mean (the
 order of sim events and of random draws, what `WriteState` hashes, how `Emit` picks an outbox), are frozen until a

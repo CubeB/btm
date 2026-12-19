@@ -104,9 +104,10 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   one the module can meet; the budget changes with the module that needs it, when the manifest is settled (section 8).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Slot kinds, as the entry gives them:
 
 | Slot | Kinds |
@@ -1376,6 +1377,9 @@ its calls of the three slots, but leaves the three to the engine. The gate judge
 `FindOrLoadFeatureType` and `LoadFeatureType` the module exports (the entry lists them). The load recording is
 `mission-build-unit` (`kit:tests/replay/loads.json`), and the module's other recordings of `kit:tests/replay/features/` start
 after the load.
+
+The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
+3.3). The pin above holds for the rest of this spec.
 
 What the kit settles, which this spec relies on:
 

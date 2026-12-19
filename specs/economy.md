@@ -114,9 +114,10 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
   window metered apart under the same budget (ABI section 11.3).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
-  fuel pass, and the kit pass's `--check` reports nothing on the module it ships. The engine's loader refuses a module
-  that breaks the rule, and the module cannot count on the engine to rewrite it at load (`specs/engine-core.md`,
-  section 4.9; `specs/engine-core-transition.md`, section 2, "Canonical NaNs").
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: `kit:interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
@@ -710,5 +711,8 @@ authority for each:
 
 Kit `interfaces-v124` and `reference-traces-v68`, the versions the gate judges against. Interface
 `economy` 5.0. The imports are against `econworld` 5, `network` 2 and `services` 4.
+
+The NaNs rule of section 2, and the NaN paragraph of section 5 that refers to it, are stated at `interfaces-v237`, the
+first kit that has the canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is `blocked` and carries the `fuel_budget` and `size_budget` of section 2.

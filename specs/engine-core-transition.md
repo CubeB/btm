@@ -51,13 +51,15 @@ host defines there, so an adapted import (below) resolves against it alone.
 **Canonical NaNs** are the module's own work, done when it is built (`kit:docs/module-abi.md`, section 3.3, the rule
 `nan` of `kit:wasm/modules.json`, version 1). Each of the 24 float operations of section 3.3's list is followed at once
 by the six instructions of the wrap, which put the canonical NaN, 0x7fc00000 for an f32 and the words 0 and 0x7ff80000
-for an f64, in place of any NaN the operation returns, and a module has no vector float operation. Once a module
-compiles, and before its imports are linked and it is instantiated (so its start function has not run), the loader
-reads every function body the module defines, code that never runs and the start function included, and refuses the
-module when an operation of the list is not wrapped or a vector float operation is there: class `nan_unwrapped`,
-naming the module (`kit:docs/core-gate.md`, "loader and fuel"). That holds for every module the core loads: its own,
-the kit's and the presentation module. This refusal is not scaffolding: it is a clause of the core's contract
-(`specs/engine-core.md`, section 4.9, "The canonical-NaN refusal"), and this section gives the vectors that judge it.
+for an f64, in place of any NaN the operation returns, and a module has no vector float operation (the list is
+`specs/engine-core.md`, section 4.9). The loader refuses a module that breaks the rule, after `compile` and before
+`instantiate` in the order above, so before its imports are linked and its start function runs: class
+`nan_unwrapped`, naming the module (`kit:docs/core-gate.md`, "loader and fuel"). That holds for every module the core
+loads: its own, the kit's and the presentation module. The kit's modules, and the fixture modules of the `loader`,
+`fuel` and `host` groups, are built with the pass. The exceptions are the `loader` group's `nan_raw_*` modules, which
+break the rule on purpose (`kit:docs/core-gate.md`, "loader and fuel" and "host"). This refusal is not scaffolding:
+it is a clause of the core's contract (`specs/engine-core.md`, section 4.9, "The canonical-NaN refusal"), and this
+section gives the vectors that judge it.
 What is scaffolding is rewriting a module at load to make its NaNs canonical. The check reads the module as its file
 holds it, so a rewrite never lets a module that is not wrapped load. A core drops the rewrite once every module it loads
 is built with the pass, and from then on the bytes it runs are the bytes of the module's digest. A module that keeps the
@@ -78,7 +80,8 @@ not let a result depend on a NaN's bits (`kit:docs/module-abi.md`, section 3.2).
   instruction inside the wrap, an operation with no wrap after a `return`, and a vector float operation.
 - `nan_order_compile` (a module that does not validate and has an operation with no wrap) is `compile`;
   `nan_order_instantiate` (an import the host does not define), `nan_order_start` (a start function that traps) and
-  `nan_order_export` (an export of its entry missing) are `nan_unwrapped`; and `nan_order_twice`, a wrapped module and
+  `nan_order_export` (an export of its entry missing: it loads under `kit:reference/core/loader/base.json`, whose entry
+  lists exports the module does not have) are `nan_unwrapped`; and `nan_order_twice`, a wrapped module and
   then one with no wrap loaded under the same name, is `loaded_twice`.
 
 **Adapters** (`kit:docs/module-abi.md`, section 10.2) let a module built against an older major load: the loader

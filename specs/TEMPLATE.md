@@ -26,9 +26,23 @@ What the subsystem is responsible for in the game, in one paragraph.
   `SIM_EVENT_NAME` with when it is recorded, citing the kit's `kit:docs/sim-events.md` for the arguments,
   flags and phases rather than stating them again. A subsystem that records none says `None.`
 - Fuel: the rule version and the budget the module must meet.
-- NaNs: the canonical-NaN rule version the module keeps (`kit:docs/module-abi.md`, section 3.3): its build runs the
-  canonical-NaN pass (`kit:tools/wasm_nan.py`, or one written from the rule) on the linked module, and
-  `kit:tools/wasm_nan.py` with `--check` reports nothing on the module it ships.
+- NaNs: the canonical-NaN rule version the module keeps (`kit:docs/module-abi.md`, section 3.3). Each module spec's
+  NaNs item states the version and points here for the build, which is the same for every module:
+  - **What is judged** is the module as it ships: its code, as its file holds it, keeps the rule. The engine's loader
+    refuses a module that breaks it (`specs/engine-core.md`, section 4.9), and judges the code, never how it was made.
+  - **The pass.** The build runs a canonical-NaN pass on the linked module: the kit's
+    (`python3 wasm_nan.py module.wasm -o wrapped.wasm`, `kit:tools/wasm_nan.py`) or one written from the rule. The
+    pass may run before or after the fuel pass. The kit's pass adds no function, loop or global, so a call burns the
+    same fuel either way, and the fuel pass adds no float operation, so the rule is kept either way. The kit's two
+    passes give the same bytes in either order.
+  - **The check** runs last, on the file that ships, wrapped and metered, whatever pass wrapped it:
+    `python3 wasm_nan.py module.wasm --check`. It prints nothing and exits 0 when the module keeps the rule. For each
+    operation that breaks it, it prints a line `FAIL function <n>: <instruction> is not wrapped` (or
+    `... is a vector float operation`) and exits 1. It exits non-zero with a message when it cannot run (no
+    `wasm-tools`, or a file `wasm-tools` cannot read). The build fails unless the exit status is 0.
+  - **The tool** needs `wasm-tools` at the version `tools.wasm-tools` of `kit:wasm/modules.json` pins, 1.262.0, found
+    through `--wasm-tools`, the `WASM_TOOLS` variable or the path. It reads the text that version prints, and another
+    version's layout can make it misread a module.
 - Every argument that isn't in the block (a params record, a console command, a saved-game bank,
   a `TdfFile`): its layout, or where the kit gives it, and any field the module reads directly.
 
