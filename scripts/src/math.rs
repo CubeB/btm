@@ -693,6 +693,8 @@ impl TrigCache {
     }
 }
 
+/// The kit's `rotate_point`. The module turns points with `Rot3`; `mathtest/` checks this against the kit's vectors.
+#[allow(dead_code)]
 pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32) {
     if angle == 0 {
         return (x, z);
