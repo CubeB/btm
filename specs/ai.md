@@ -57,7 +57,8 @@ In full:
 - `publishes`: `{"96": 16, "97": 24, "98": 12, "240": 44, "241": 16, "243": 12, "245": 16, "246": 16}`, the
   targeting intents SET_UNIT, SET_POS and CLEAR, and the effects ADD_ORDER, QUEUE_BUILD, STOP, ACTIVATE and
   SET_STATES (below, "Effects and intents").
-- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 120000 (ABI 2, 11.3 and 16; the budgets of `interfaces-v237`).
+- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 120000 (the bases: ABI 2 and 16; the budgets: ABI 11.3 and the entry of
+  `kit:wasm/modules.json` at `interfaces-v237`).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -99,7 +100,7 @@ bytes, and carries the scheduler's own names for some of the other calls: `servi
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
   The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
-  gives the load window, and the appendix in section 16). The entry is not `blocked`: the game loads the module,
+  gives the load window, and the entry of `kit:wasm/modules.json`). The entry is not `blocked`: the game loads the module,
   so the gate judges it in the game's scenarios as well as on its recordings.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the

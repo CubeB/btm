@@ -371,8 +371,9 @@ At `load` the loader refuses a module for the first of these that applies, in th
 6. it breaks the canonical-NaN rule (`nan_unwrapped`);
 7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
    import whose limits do not fit, or a trap in its start function;
-8. a name of its entry's `exports` is not a function export, or a name of its `data` is not an i32 global export
-   (`export`).
+8. a name of its entry's `exports` is not a function export, or a function export does not have the type its entry
+   states (vectors `export_type_*`, `kit:docs/core-gate.md`, "Export types"), or a name of its `data` is not an i32
+   global export (`export`).
 
 The canonical-NaN refusal and its place in this order are the contract. The other seven refusals are among the ABI's
 details, which are free once the port is done (the bullet above): a core that keeps one of them keeps it in its place

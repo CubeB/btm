@@ -34,8 +34,8 @@ The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and the mod
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `wind_meteors` 3, `weapons` 4, `services` 4.
 - `publishes`: `{"80": 36}`, the SPAWN effect (`WindMeteorsSpawn`, 36 bytes).
-- `data_base` 196608, `table_base` 48, `fuel_budget` 920, `size_budget` 27000 (ABI 2, 11.3 and 16; the budgets of `interfaces-v237`, which were 250 and
-  13100 at this spec's pin).
+- `data_base` 196608, `table_base` 48, `fuel_budget` 920, `size_budget` 27000 (the bases: ABI 2 and 16; the budgets: the entry of `kit:wasm/modules.json`
+  at `interfaces-v237`, whose appendix in ABI section 16 still gives 250 and 13100, the values of this spec's pin).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -69,7 +69,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and the mod
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`. The budget is 920 units per tick for all of the module's slot calls together (ABI section
-  11.3, and the appendix in section 16).
+  11.3, and the entry of `kit:wasm/modules.json`).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
   fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
