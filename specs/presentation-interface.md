@@ -3948,7 +3948,7 @@ screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear s
 Frame 3 (tick 0, no view) is the first that
 holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
 `PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
-`cursor anims/cursors.gaf:cursorhourglass 320 240`: the cursor is drawn at (320, 240) at every size, and the cursor lines of the frames after it (`cursorhourglass 320 240` in frames 3 and 4 and `cursornormal 320 240` from frame 5, in all four scenarios) keep it there until the first mouse move. At 1600 by
+`cursor anims/cursors.gaf:cursorhourglass 320 240`: the cursor is drawn at (320, 240) at every size, and the cursor lines of the frames after it (`cursorhourglass 320 240` in frames 3 and 4 and `cursornormal 320 240` from frame 5, in all five scenarios) keep it there until the first mouse move. At 1600 by
 1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
 1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
 is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
