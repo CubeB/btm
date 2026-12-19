@@ -7,11 +7,12 @@
 //!
 //! ```text
 //! btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT ...) [--port P] [--lobby]
-//! btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1] [--ticks N] ...
-//! btm-netplay --game DIR --out DIR --join [CODE]
+//! btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
+//!     [--ai SLOTS] [--commander-death 0|1] [--ticks N] ...
+//! btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 //! btm-netplay --game DIR --out DIR --replay FILE [--slot N]
 //!     [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--no-stun]
-//!     test knobs: [--secret HEX] [--poke TICK] [--join 127.0.0.1:PORT --secret HEX [scenario.txt]]
+//!     [--secret HEX | --secret -] test knobs: [--poke TICK] [--join 127.0.0.1:PORT --secret HEX [scenario.txt]]
 //! ```
 //!
 //! The host prints an invite code, which holds its address and the session's secret. `--lan` makes it of this machine's address on
@@ -51,6 +52,8 @@ pub struct Args {
     pub scenario_text: Option<String>,
     pub slot: u8,
     pub secret: Option<Vec<u8>>,
+    /// `--secret -`: the host reads the secret from the first line of stdin, which stays its terminal after
+    pub secret_stdin: bool,
     pub host: bool,
     pub players: usize,
     pub port: u16,
@@ -88,7 +91,7 @@ pub struct Args {
     pub no_portmap: bool,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -148,6 +151,61 @@ impl Generated {
             mapping: 1,
             los: 0,
         })
+    }
+
+    /// The seats of the command line: `teams` and `colors` a value per seat in slot order, `ai` the slots of computer players. An
+    /// empty one leaves the defaults.
+    pub fn set_seats(&mut self, teams: &[u8], colors: &[u8], ai: &[u8]) -> Result<(), String> {
+        let n = self.sides.len();
+        if !teams.is_empty() {
+            if teams.len() != n {
+                return Err(format!("--teams needs a value for each of the {n} seats, in slot order"));
+            }
+            if let Some(t) = teams.iter().find(|t| **t > 4) {
+                return Err(format!("--teams takes 0 (no team) to 4, not {t}"));
+            }
+            self.teams = teams.to_vec();
+        }
+        if !colors.is_empty() {
+            if colors.len() != n {
+                return Err(format!("--colors needs a value for each of the {n} seats, in slot order"));
+            }
+            if let Some(c) = colors.iter().find(|c| **c > 9) {
+                return Err(format!("--colors takes 0 to 9, not {c}"));
+            }
+            if (1..n).any(|i| colors[..i].contains(&colors[i])) {
+                return Err("--colors gives each seat a colour of its own".to_string());
+            }
+            self.colors = colors.to_vec();
+        }
+        for s in ai {
+            let i = *s as usize;
+            if i >= n {
+                return Err(format!("--ai {s}: the match has {n} seats, 0 to {}", n - 1));
+            }
+            if i == 0 {
+                return Err("--ai: slot 0 is the host's".to_string());
+            }
+            if self.ai[i] {
+                return Err(format!("--ai names slot {s} twice"));
+            }
+            self.ai[i] = true;
+        }
+        if self.teams[0] != 0 && self.teams.iter().all(|t| *t == self.teams[0]) {
+            return Err("--teams puts every seat on one team: the match would be over at once".to_string());
+        }
+        Ok(())
+    }
+
+    /// Refuses a host's `--slot` other than slot 0, the host's seat in a match of the flags.
+    pub fn check_host_slot(&self, slot: u8) -> Result<(), String> {
+        if slot == 0 || slot == join::ANY_SLOT {
+            Ok(())
+        } else if self.ai.get(slot as usize).copied().unwrap_or(false) {
+            Err(format!("--slot {slot}: --ai gives that seat to the computer, and with --map the host is slot 0"))
+        } else {
+            Err(format!("--slot {slot}: with --map the host is slot 0"))
+        }
     }
 
     /// The match's text for the players of the given lobby slots, in this order: the i-th of them is slot i of the match, with the
@@ -241,11 +299,47 @@ pub fn build_commit_short() -> String {
     }
 }
 
+/// The version, from the release tag, as `build.rs` found it: `1.2.3` built at that tag, `1.2.3-dev` built after it.
+pub const VERSION: &str = env!("BTM_VERSION");
+
+/// What `--version` prints (section 5.1): one line, the program, its version and the commit in 7 hex digits (`+dirty` when the
+/// tree had changes, `unknown` when there was no git).
+pub fn version_text(program: &str) -> String {
+    version_line(program, VERSION, BUILD_COMMIT)
+}
+
+fn version_line(program: &str, version: &str, commit: &str) -> String {
+    let short = match commit.split_once('-') {
+        Some((c, _)) => format!("{}+dirty", &c[..c.len().min(7)]),
+        None if commit == "unknown" => commit.to_string(),
+        None => commit[..commit.len().min(7)].to_string(),
+    };
+    format!("{program} {version} ({short})\n")
+}
+
 fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.is_ascii() {
         return None;
     }
     (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
+}
+
+/// A session's secret as `--secret` gives it: 10 hex digits.
+pub fn secret_of(s: &str) -> Result<Vec<u8>, String> {
+    unhex(s.trim()).filter(|v| v.len() == invite::SECRET).ok_or_else(|| "--secret is 10 hex digits".to_string())
+}
+
+/// The secret of `--secret -`: the first line of `r`, and nothing after it.
+pub fn read_secret(r: &mut dyn std::io::BufRead) -> Result<Vec<u8>, String> {
+    let mut line = String::new();
+    r.read_line(&mut line).map_err(|e| format!("--secret -: cannot read stdin: {e}"))?;
+    // the line itself is never shown: it is the secret
+    secret_of(&line).map_err(|_| "--secret -: the first line of stdin is not 10 hex digits".to_string())
+}
+
+/// The numbers of `--teams`, `--colors` or `--ai`, separated by commas.
+pub fn seat_numbers(flag: &str, s: &str) -> Result<Vec<u8>, String> {
+    s.split(',').map(|v| v.trim().parse::<u8>().map_err(|_| format!("{flag} takes numbers separated by commas, not {s:?}"))).collect()
 }
 
 impl Args {
@@ -257,6 +351,7 @@ impl Args {
             scenario_text: None,
             slot: join::ANY_SLOT,
             secret: None,
+            secret_stdin: false,
             host: false,
             players: 2,
             port: 0,
@@ -295,6 +390,7 @@ impl Default for Args {
 pub fn parse_args(v: &[String]) -> Result<Args, String> {
     let mut a = Args::new();
     let (mut map, mut sides, mut commander_death, mut ticks): (Option<String>, Vec<String>, u32, Option<u32>) = (None, Vec::new(), 1, None);
+    let (mut teams, mut colors, mut ai): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new(), Vec::new());
     let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
         // `--join` may stand with no value
@@ -311,7 +407,10 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--game" => a.game = val()?,
             "--out" => a.out = val()?,
             "--slot" => a.slot = num(val()?)?.min(200) as u8,
-            "--secret" => a.secret = Some(unhex(&val()?).ok_or("--secret is hex")?),
+            "--secret" => match val()?.as_str() {
+                "-" => a.secret_stdin = true,
+                s => a.secret = Some(secret_of(s)?),
+            },
             "--host" => a.host = true,
             "--players" => a.players = num(val()?)? as usize,
             "--port" => a.port = num(val()?)?.min(65535) as u16,
@@ -333,6 +432,9 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--ai-mod" => a.ai_mod = Some(val()?),
             "--map" => map = Some(val()?),
             "--sides" => sides = val()?.split(',').map(|s| s.trim().to_uppercase()).collect(),
+            "--teams" => teams = seat_numbers(opt, &val()?)?,
+            "--colors" => colors = seat_numbers(opt, &val()?)?,
+            "--ai" => ai = seat_numbers(opt, &val()?)?,
             "--commander-death" => commander_death = num(val()?)?.min(100) as u32,
             "--ticks" => ticks = Some(num(val()?)?.clamp(1, u32::MAX as u64) as u32),
             "--lobby" => a.auto_start = false,
@@ -351,7 +453,12 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         if !a.host || a.scenario.is_some() {
             return Err("--map is for a host, in the place of a scenario file".to_string());
         }
-        a.generate = Some(Generated::new(m, a.players, &sides, commander_death, ticks)?);
+        let mut g = Generated::new(m, a.players, &sides, commander_death, ticks)?;
+        g.set_seats(&teams, &colors, &ai)?;
+        g.check_host_slot(a.slot)?;
+        a.generate = Some(g);
+    } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty()) {
+        return Err("--teams, --colors and --ai are for a host with --map".to_string());
     }
     if a.host == a.join.is_some() || (a.host && a.scenario.is_none() && a.generate.is_none()) {
         return Err(USAGE.to_string());
@@ -359,8 +466,8 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
     if a.slot != join::ANY_SLOT && a.slot >= 10 {
         return Err("--slot is 0 to 9".to_string());
     }
-    if a.secret.as_ref().is_some_and(|s| s.len() != invite::SECRET) {
-        return Err("--secret is 5 bytes (10 hex digits)".to_string());
+    if a.secret_stdin && !a.host {
+        return Err("--secret - is for a host: a guest reads its invite code from stdin".to_string());
     }
     if a.host && !(2..=10).contains(&a.players) {
         return Err("--players is 2 to 10".to_string());
@@ -854,6 +961,8 @@ struct Inner {
     epoch: Instant,
     desync: Option<u32>,
     failed: Option<String>,
+    /// a guest's link to the host failed (`failed` says how), as opposed to the host ending the match or removing it
+    lost: bool,
     notes: Vec<String>,
     done: bool,
     /// the match's thread is done: the other end is told before the socket closes
@@ -1115,7 +1224,7 @@ impl Inner {
             Some((w, r)) => (w.to_lowercase(), r.trim()),
             None => (line.to_lowercase(), ""),
         };
-        let Role::Host { host, joined, humans, room, started, punching, deaf, .. } = &mut self.role else { return };
+        let Role::Host { host, expected, joined, humans, room, started, punching, deaf, .. } = &mut self.role else { return };
         match word.as_str() {
             "" | "players" => {
                 let l = lobby_message(room, joined, humans, host_slot, Some(host_slot));
@@ -1201,6 +1310,7 @@ impl Inner {
                 match slot {
                     Some(s) if word == "computer" && (s as usize) < g.ai.len() && !filled.contains(&s) => {
                         g.ai[s as usize] = true;
+                        *expected = expected.saturating_sub(1);
                         let filled = room.filled(host_slot, joined);
                         room.own_colour(&filled, s);
                         room.rev += 1;
@@ -1208,6 +1318,7 @@ impl Inner {
                     }
                     Some(s) if word == "open" && is_ai => {
                         g.ai[s as usize] = false;
+                        *expected += 1;
                         room.rev += 1;
                         self.notes.push(format!("netplay: slot {s} is open again"));
                     }
@@ -1437,9 +1548,11 @@ impl Inner {
                 }
                 if guest.lost(now) {
                     self.failed = Some("connection to host lost".to_string());
+                    self.lost = true;
                 }
                 if let Some(why) = guest.ended {
                     self.failed.get_or_insert(why.to_string());
+                    self.lost |= why != btm_net::session::HOST_ENDED;
                 }
                 if let Some(Verdict::Desync { tick, hashes }) = &guest.verdict {
                     if self.desync.is_none() {
@@ -1575,6 +1688,78 @@ impl Lockstep for NetHook {
 
     fn notice(&mut self) -> Option<String> {
         self.inner.lock().unwrap().notice()
+    }
+}
+
+/// The file of the output directory that says, in one line, why a networked run ended (docs/multiplayer-implementation.md, 5.1).
+pub const REASON_FILE: &str = "lockstep.txt";
+
+fn reason_path(out: &str) -> String {
+    format!("{out}/{REASON_FILE}")
+}
+
+/// Makes the output directory and removes the reason an earlier run left there, so that it is never read as this run's.
+pub fn clear_reason(out: &str) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|e| format!("netplay: cannot make {out}: {e}"))?;
+    match std::fs::remove_file(reason_path(out)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("netplay: cannot remove {}: {e}", reason_path(out))),
+        _ => Ok(()),
+    }
+}
+
+pub fn write_reason(out: &str, line: &str) {
+    let _ = std::fs::write(reason_path(out), format!("{line}
+"));
+}
+
+/// Leaves the reason a networked run ended with: an error's first line in the place of anything written before, and for a
+/// non-zero status with no reason written, a line naming it.
+pub fn leave_reason(out: &str, result: &Result<i32, String>) {
+    match result {
+        Err(e) => write_reason(out, &format!("lockstep: error: {}", e.lines().next().unwrap_or_default())),
+        Ok(code) if *code != 0 && !std::path::Path::new(&reason_path(out)).exists() => write_reason(out, &format!("lockstep: ended with status {code} and no reason given")),
+        Ok(_) => {}
+    }
+}
+
+impl NetHook {
+    /// How the match ended for this machine, once the core's loop has returned.
+    pub fn outcome(&self) -> Outcome {
+        let g = self.inner.lock().unwrap();
+        Outcome::of(g.desync.is_some(), self.last, g.lost)
+    }
+}
+
+/// How a match between people ended for this machine: the exit status of `btm-playtest` (section 5.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// decided, or a player or the host left
+    Ended = 0,
+    /// an error before or outside a match
+    Error = 1,
+    /// the join was refused or got no answer, or the players never all arrived
+    NotStarted = 2,
+    /// the connection was lost during the match
+    Lost = 3,
+    Desync = 4,
+}
+
+impl Outcome {
+    /// `ticks`: the last tick this machine played. A host never loses its connection: a guest that goes is a player who left.
+    pub fn of(desync: bool, ticks: u32, lost: bool) -> Outcome {
+        if desync {
+            Outcome::Desync
+        } else if ticks == 0 {
+            Outcome::NotStarted
+        } else if lost {
+            Outcome::Lost
+        } else {
+            Outcome::Ended
+        }
+    }
+
+    pub fn code(self) -> i32 {
+        self as i32
     }
 }
 
@@ -1859,6 +2044,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     let (sock, role, secret, raw, delay, hash_every, nonce);
     let (mut shared, mut slot): (String, u8);
     if a.host {
+        // first, so that the rest of stdin is the host's terminal
+        let stdin_secret = if a.secret_stdin { Some(read_secret(&mut std::io::stdin().lock()).map_err(|e| format!("netplay: {e}"))?) } else { None };
         // what the match is made of until the host starts it: a match of the flags, or a scenario
         let mut base = match &a.generate {
             Some(g) => Base::Generated(g.clone()),
@@ -1867,9 +2054,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         // the maps of the game data, for a match of the flags: its map must be one, and `map NAME` chooses another
         let mut maps = Vec::new();
         if let Base::Generated(g) = &mut base {
-            if a.slot != join::ANY_SLOT && a.slot != 0 {
-                return Err("netplay: with --map the host is slot 0".to_string());
-            }
+            g.check_host_slot(a.slot).map_err(|e| format!("netplay: {e}"))?;
             maps = game_maps(&a.game);
             match maps.iter().find(|m| m.eq_ignore_ascii_case(&g.map)) {
                 Some(m) => g.map = m.clone(),
@@ -1885,7 +2070,16 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             return Err(format!("netplay: the scenario is longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
         }
         check_ai_mod(&shared, a.ai_mod.as_deref()).map_err(|e| format!("netplay: {e}"))?;
-        let humans = human_slots(&shared);
+        // every seat of a match of the flags is a person's or a computer player's, and `open SLOT` may turn one into the other
+        let humans: Vec<u8> = match &base {
+            Base::Generated(g) => (0..g.sides.len() as u8).collect(),
+            Base::File(_) => human_slots(&shared),
+        };
+        let computers = match &base {
+            Base::Generated(g) => g.ai.iter().filter(|c| **c).count(),
+            Base::File(_) => 0,
+        };
+        let expected = a.players.saturating_sub(1 + computers);
         slot = if a.slot == join::ANY_SLOT { *humans.first().ok_or("netplay: the scenario has no slot of a person")? } else { a.slot };
         if !humans.contains(&slot) {
             return Err(format!("netplay: slot {slot} is not a person's in this scenario"));
@@ -1954,14 +2148,14 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             }
             first
         };
-        let sec: [u8; invite::SECRET] = match &a.secret {
+        let sec: [u8; invite::SECRET] = match stdin_secret.as_ref().or(a.secret.as_ref()) {
             Some(s) => s[..].try_into().map_err(|_| "netplay: the secret is 5 bytes")?,
             None => random::<{ invite::SECRET }>(),
         };
         let code = Invite { addr: *addr.ip(), port: addr.port(), secret: sec, symmetric, mapped: mapped.is_some() }.encode();
         eprintln!("netplay: this build is {}", build_commit_short());
         if a.auto_start {
-            eprintln!("netplay: hosting as slot {slot}; it begins the match when {} more have joined. The invite code:", a.players - 1);
+            eprintln!("netplay: hosting as slot {slot}; it begins the match when {expected} more have joined. The invite code:");
         } else {
             eprintln!("netplay: hosting as slot {slot}; type start when everyone has joined (players, map NAME, kick SLOT also work). The invite code:");
         }
@@ -1998,7 +2192,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         (delay, hash_every, nonce) = (a.delay, a.hash_every, [0u8; 16]);
         role = Role::Host {
             host,
-            expected: a.players - 1,
+            expected,
             joined: Vec::new(),
             humans,
             room: Room { rev: 1, base, base_config, auto_start: a.auto_start, host_name: join::clean_name(&a.name), maps, kicked: Vec::new(), fixed: None, people: Vec::new() },
@@ -2054,7 +2248,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             }
         };
         let bind_ip = if to.ip().is_loopback() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
-        sock = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
+        sock = UdpSocket::bind((bind_ip, a.port)).map_err(|e| format!("netplay: cannot bind: {e}"))?;
         eprintln!("netplay: this build is {}", build_commit_short());
         eprintln!("netplay: joining the host at {to}");
         let key = mac::stretch(&sec, invite::VERSION);
@@ -2064,7 +2258,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
                 // said in the words the match's end is said in, so that one reader serves both
                 let msg = format!("lockstep: ended before tick 1: {why}");
                 eprintln!("{msg}");
-                let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+                write_reason(&a.out, &msg);
                 return Ok(Start::Failed(msg));
             }
         };
@@ -2075,7 +2269,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         if let Err(why) = check_ai_mod(&j.text, a.ai_mod.as_deref()) {
             let msg = format!("lockstep: ended before tick 1: {why}");
             eprintln!("{msg}");
-            let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+            write_reason(&a.out, &msg);
             // the host is told at once, so that it does not wait for this peer to load
             let mut g = j.guest;
             for _ in 0..3 {
@@ -2092,7 +2286,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -2268,6 +2462,112 @@ mod tests {
         let t = g.text(&[0, 3]);
         assert!(t.contains("player0.controller human\nplayer0.side ARM\nplayer0.team 1\nplayer1.controller ai\nplayer1.side CORE\nplayer1.color 7\nplayer1.team 2\n"), "{t}");
         assert!(!t.contains("player0.color") && !t.contains("player2."));
+    }
+
+    fn args(s: &str) -> Result<Args, String> {
+        parse_args(&s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_seat_flags_make_the_match_of_the_flags() {
+        let a = args("--game G --out O --host --map Painted_Desert --players 4 --sides ARM,CORE,ARM,CORE --teams 1,2,1,2 --colors 3,1,2,0 --ai 2,3 --lan").unwrap();
+        let g = a.generate.unwrap();
+        assert_eq!((g.teams, g.colors, g.ai), (vec![1, 2, 1, 2], vec![3, 1, 2, 0], vec![false, false, true, true]));
+        // the defaults, as before
+        let g = args("--game G --out O --host --map M --players 3 --lan").unwrap().generate.unwrap();
+        assert_eq!((g.teams, g.colors, g.ai), (vec![0, 0, 0], vec![0, 1, 2], vec![false, false, false]));
+        for bad in [
+            "--teams 1,2,1",
+            "--teams 1,2,1,5",
+            "--teams 2,2,2,2",
+            "--colors 0,1,2",
+            "--colors 0,1,2,10",
+            "--colors 0,1,1,3",
+            "--ai 0",
+            "--ai 4",
+            "--ai 2,2",
+            "--ai x",
+            "--slot 2",
+            "--ai 3 --slot 3",
+        ] {
+            assert!(args(&format!("--game G --out O --host --map M --players 4 --lan {bad}")).is_err(), "{bad}");
+        }
+        assert_eq!(args("--game G --out O --host --map M --players 4 --lan --ai 3 --slot 0").unwrap().slot, 0);
+        assert!(args("--game G --out O --host --map M --players 4 --lan --ai 3 --slot 3").err().unwrap_or_default().contains("--ai gives that seat to the computer"));
+        assert!(args("--game G --out O --host scenario.txt --lan --teams 1,2").is_err());
+        assert!(args("--game G --out O --join --ai 1").is_err());
+    }
+
+    #[test]
+    fn the_secret_is_given_or_read_from_the_first_line_of_stdin() {
+        let a = args("--game G --out O --host --map M --lan --secret 0123456789").unwrap();
+        assert_eq!(a.secret, Some(vec![0x01, 0x23, 0x45, 0x67, 0x89]));
+        let a = args("--game G --out O --host --map M --lan --secret -").unwrap();
+        assert!(a.secret_stdin && a.secret.is_none());
+        assert!(args("--game G --out O --join --secret -").is_err());
+        assert!(args("--game G --out O --host --map M --lan --secret 01234567").is_err());
+        let mut stdin = std::io::Cursor::new(b"a1b2c3d4e5\nstart\n".to_vec());
+        assert_eq!(read_secret(&mut stdin), Ok(vec![0xa1, 0xb2, 0xc3, 0xd4, 0xe5]));
+        // the terminal's lines are left for the lobby
+        let mut rest = String::new();
+        std::io::BufRead::read_line(&mut stdin, &mut rest).unwrap();
+        assert_eq!(rest, "start\n");
+        for bad in [&b""[..], b"start\n", b"a1b2c3d4\n", b"a1b2c3d4e5f6\n"] {
+            let e = read_secret(&mut std::io::Cursor::new(bad.to_vec())).unwrap_err();
+            assert!(!e.contains("a1b2"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_guest_binds_the_port_given() {
+        let a = args("--game G --out O --join --port 40123 --no-stun").unwrap();
+        assert_eq!((a.port, a.no_stun, a.join.as_deref()), (40123, true, Some("")));
+    }
+
+    #[test]
+    fn the_end_of_a_match_is_told_by_the_exit_status() {
+        assert_eq!(Outcome::of(false, 900, false), Outcome::Ended);
+        assert_eq!(Outcome::of(false, 0, false), Outcome::NotStarted);
+        assert_eq!(Outcome::of(false, 0, true), Outcome::NotStarted);
+        assert_eq!(Outcome::of(false, 12, true), Outcome::Lost);
+        assert_eq!(Outcome::of(true, 12, true), Outcome::Desync);
+        assert_eq!(Outcome::of(true, 0, false), Outcome::Desync);
+        assert_eq!([Outcome::Ended, Outcome::Error, Outcome::NotStarted, Outcome::Lost, Outcome::Desync].map(Outcome::code), [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_run_leaves_one_line_of_reason_and_never_an_old_one() {
+        let out = std::env::temp_dir().join(format!("btm-netplay-reason-{}", std::process::id())).join("out");
+        let out = out.to_str().unwrap();
+        let read = || std::fs::read_to_string(format!("{out}/{REASON_FILE}")).ok();
+        clear_reason(out).unwrap();
+        write_reason(out, "lockstep: reached tick 900");
+        clear_reason(out).unwrap();
+        assert_eq!(read(), None);
+        leave_reason(out, &Ok(0));
+        assert_eq!(read(), None);
+        leave_reason(out, &Ok(4));
+        assert_eq!(read().as_deref(), Some("lockstep: ended with status 4 and no reason given\n"));
+        write_reason(out, "lockstep: desync at tick 12");
+        leave_reason(out, &Ok(4));
+        assert_eq!(read().as_deref(), Some("lockstep: desync at tick 12\n"));
+        leave_reason(out, &Err("netplay: cannot bind: in use\nusage: ...".to_string()));
+        assert_eq!(read().as_deref(), Some("lockstep: error: netplay: cannot bind: in use\n"));
+        let _ = std::fs::remove_dir_all(std::path::Path::new(out).parent().unwrap());
+    }
+
+    #[test]
+    fn the_version_is_one_line() {
+        let c = "a7e3c43d0f1e2b3c4d5e6f708192a3b4c5d6e7f8";
+        assert_eq!(version_line("btm-playtest", "0.1.3", c), "btm-playtest 0.1.3 (a7e3c43)\n");
+        assert_eq!(version_line("btm-netplay", "0.1.3-dev", &format!("{c}-dirty")), "btm-netplay 0.1.3-dev (a7e3c43+dirty)\n");
+        assert_eq!(version_line("btm-playtest", "0.1.3", "unknown"), "btm-playtest 0.1.3 (unknown)\n");
+        let v = version_text("btm-playtest");
+        let rest = v.strip_prefix(&format!("btm-playtest {VERSION} (")).unwrap();
+        let short = rest.strip_suffix(")\n").unwrap();
+        let hex = short.trim_end_matches("+dirty");
+        assert!(short == "unknown" || (hex.len() == 7 && hex.bytes().all(|x| x.is_ascii_hexdigit())), "{v}");
+        assert!(!VERSION.is_empty() && !VERSION.starts_with('v'), "{VERSION}");
     }
 
     #[test]
