@@ -373,6 +373,9 @@ impl<T: 'static> Loader<T> {
             linker.define(iface, imp, f).map_err(|_| Err::named("instantiate", name))?;
         }
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|_| Err::named("compile", name))?;
+        if !crate::nan::is_core_module(wasm) {
+            return Result::Err(Err::named("compile", name));
+        }
         let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
         // the module as its file holds it: after the validation above and before it is instantiated (so before its start function runs); the

@@ -8,7 +8,7 @@ WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS
 cargo rustc --release --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory \
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=196608 -C link-arg=--table-base=48 \
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
-T=$(mktemp -d)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp target/wasm32-unknown-unknown/release/wind_meteors.wasm "$T/raw.wasm"
 python3 -I "${NAN_PASS:-/data/tools/wasm_nan.py}" "$T/raw.wasm" -o target/nan.wasm
 python3 -I fuel.py target/nan.wasm module.wasm

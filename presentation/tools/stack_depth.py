@@ -238,8 +238,8 @@ def selftest():
     def run(w,bounds):
         with tempfile.TemporaryDirectory(prefix='sdtest') as d:
             with open(d+'/t.wat','w') as fh: fh.write(w)
-            subprocess.check_call(['wasm-tools','parse',d+'/t.wat','-o',d+'/t.wasm'])
-            return analyze(subprocess.check_output(['wasm-tools','print',d+'/t.wasm']).decode(),bounds)
+            subprocess.check_call([os.environ.get('WASM_TOOLS','wasm-tools'),'parse',d+'/t.wat','-o',d+'/t.wasm'])
+            return analyze(subprocess.check_output([os.environ.get('WASM_TOOLS','wasm-tools'),'print',d+'/t.wasm']).decode(),bounds)
     ok=[]
     def check(what,cond):
         ok.append(cond); print("selftest %-62s %s"%(what,'ok' if cond else 'FAILED'))
@@ -307,7 +307,7 @@ def main():
     for a in rest[1:]:
         if re.fullmatch(r'\d+',a) and limit is None: limit=int(a)
         else: roots.append(a)
-    txt=subprocess.check_output(['wasm-tools','print',path]).decode()
+    txt=subprocess.check_output([os.environ.get('WASM_TOOLS','wasm-tools'),'print',path]).decode()
     try:
         bounds=source_bounds(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src'))
         R=analyze(txt,bounds)

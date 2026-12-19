@@ -464,3 +464,15 @@ no-op (the gate's host does not end the match, engine-play.md 4.9). `tools/manif
 every group but `play` as the baseline with `loader` 164 equal; `play` `not_judged`. req2 (with them): `commands` 9, `console` 19, `events` 19, `fuel` 12, `hash` 9, `host` 64,
 `loader` 164, `rand` 34, `runtime` 41 equal; `play` 869 equal, 79 differ, 12 failed (kit v239 adds three scenarios' vectors; no per-vector baseline file is here to
 compare line by line); `files` (52), `raster` (62), `raster-made` (46) failed on every vector, as the baseline.
+
+## Canonical NaNs at build time: third review (`/srv/inbox/review.md`)
+
+Main had no commits the branch lacked (merge: already up to date).
+
+**Answers (numbered as in the review).**
+1. `module.yml`: unchanged; `.github/` is outside this change by the task's rules. The CI module job needs the NaN pass, `wasm_nan.py --check` last and a wasm-tools 1.262.0 step (`NAN_PASS=tools/wasm_nan.py`), added by whoever owns CI.
+2. Fixed: `wind_meteors/fuel.py` and `presentation/tools/stack_depth.py` run `$WASM_TOOLS` (else `wasm-tools`), which each build.sh has checked and exported. `core/tests/version_step.rs` still covers only the version step.
+3. Fixed: `nan::is_core_module`; a binary whose first payload is not a core-module version (a component) is `compile` in the loader and the play machine, before the scan, so nested modules are never walked.
+4. `LeaveMatch` and `GraphicsRuntimeTooOld` stay as the gate's host behaves (the maintainer's decision): the live behaviour belongs to the engine-play work and is filed as ozgb/btm#275; the item in NONCONFORMANT.md names it. Nothing else changed for it.
+5. Fixed the `ETXTBSY` risk: the fake program is written with its mode at creation (no separate `chmod`). Not changed: the test runs the real playtest script (it fails at the version step, but `mkdir -p core/modules` may touch the tree) and the crate list stays a copy of the scripts' lists.
+6. Fixed: `wind_meteors/build.sh` removes its temporary directory on exit (`trap`).

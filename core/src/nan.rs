@@ -99,6 +99,11 @@ pub fn refusal(wasm: &[u8]) -> Option<String> {
     scan(wasm).unwrap_or_else(|e| Some(format!("unreadable code: {e}")))
 }
 
+/// True when the binary is a core module (not a component): wasmi cannot compile a component, so the loader judges it `compile`.
+pub fn is_core_module(wasm: &[u8]) -> bool {
+    matches!(Parser::new(0).parse_all(wasm).next(), Some(Ok(Payload::Version { encoding: wasmparser::Encoding::Module, .. })))
+}
+
 fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
     let mut index = 0u32;
     for payload in Parser::new(0).parse_all(wasm) {

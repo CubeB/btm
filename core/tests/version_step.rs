@@ -15,8 +15,12 @@ fn repo() -> PathBuf {
 /// A program that answers `--version` with `line` and does nothing else.
 fn fake(dir: &Path, name: &str, line: &str) -> PathBuf {
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
-    Command::new("chmod").arg("+x").arg(&path).status().unwrap();
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o755).open(&path).unwrap();
+        f.write_all(format!("#!/bin/sh\necho '{line}'\n").as_bytes()).unwrap();
+    }
     path
 }
 

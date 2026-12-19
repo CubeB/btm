@@ -678,6 +678,9 @@ impl Machine {
             let wasm = module_bytes(&name, mp);
             // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
+            if !crate::nan::is_core_module(wasm) {
+                return Err(format!("{name}: compile: not a core module"));
+            }
             if let Some(why) = crate::nan::refusal(wasm) {
                 return Err(format!("{name}: nan_unwrapped: {why}"));
             }
