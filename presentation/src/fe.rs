@@ -941,7 +941,7 @@ unsafe fn light_bars() {
 /// Calls `StartMatch` with the record at `rec`; the result is not examined (4.A.6.1).
 pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
-    crate::ui::clear_leave();
+    crate::ui::unpause_for_match();
     interface::StartMatch(rec as i32);
     // the menus' state of a leave ends at this call (4.F.1)
     g().left = 0;
