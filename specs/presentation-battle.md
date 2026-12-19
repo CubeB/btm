@@ -4381,7 +4381,7 @@ The kit is `interfaces-v180` with `reference-traces-v91`, and the interface is
 #1651, two merges later. `reference-traces-v90` keeps every digest, sound log, UI log, event, frame, view, save and presentation
 recording of v89 (134 recordings, 132 of them beginning in a match, 37 lists) and adds, besides what `interfaces-v176` adds
 (below), only vectors for the repository's own judgement of the host's drawing; the kit exported from `interfaces-v178` is the one of `interfaces-v176` file for file but six
-new vectors of `kit:reference/core/raster-made` with their frames, the list `kit:reference/core/raster-made.json`, `tools/rastermade.py`,
+new vectors of `kit:reference/core/raster-made` with their frames, the list `kit:reference/core/raster-made.json`, `kit:tools/rastermade.py`,
 `kit:docs/core-gate.md`, `kit:docs/reference-traces.md` (which names `reference-traces-v90` as the current tag and describes it) and the
 manifest (its commit, tag and file list): the presentation
 interface, the manifest entry, `kit:docs/view.md`, `kit:docs/display-log.md`, `kit:docs/presentation-gate.md` and every file of

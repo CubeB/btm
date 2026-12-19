@@ -3182,7 +3182,7 @@ no `Send` and no `Console` call after the ENDED frame.
 **Leaving a match early.** The exit menu's "Yes" (interface spec 4.8.4): with the desktop intent it sends
 `PLAYERS_LEAVE_GAME` and the run ends. With the main-menu intent the module calls `LeaveMatch` after its `EXIT`, and the
 match is left at once and **no** end screen is shown: the frontend goes straight to the main menu (chapter 4.A) with its
-screen blanked (the click's frame ends with `clear screen 0 0 640 480 0`, and frame 39 below holds only it: two blank frames). No frame after the call has `PRESENTATION_MATCH_ENDED`: a leave is not an end by play (the kit's `LeaveMatch` comment in `presentation.h` and its interface document), so the frontend treats the leave as this paragraph says,
+screen blanked (the click's frame ends with `clear screen 0 0 640 480 0`, and frame 39 below holds only it: two blank frames). No frame after the call has `PRESENTATION_MATCH_ENDED`: a leave is not an end by play (the kit's `LeaveMatch` comment in `kit:interfaces/presentation.h` and its interface document), so the frontend treats the leave as this paragraph says,
 not as 4.F.1's end by the rules. For a campaign match that leave counts as a lost mission: the mission counts as lost, with the status `L` (4.F.7).
 
 **The recorded frames of a leave** (`ui-exit-to-menu`, stored in the kit tags `interfaces-v235` and `reference-traces-v114`: `kit:reference/displaylists`, `sounds`, `ui` and `scenarios`; every count below is the number of lines of the frame in the stored list, the cursor line included: a spawned unit selected by a click, then `F2`, then the exit menu's `Yes` after a `No`; the frame of an input at sub-tick k of tick 11 is 14 + k, the key press of `F2` is in frame 13 and its release, which opens the options menu, in frame 14). In order:
@@ -5650,4 +5650,4 @@ Chapters 4.E and 4.G, and the screens of 4.B and 4.D that these scenarios do not
 
 **The other specs of the module** this spec cites by file name: `specs/presentation-interface.md` (ozgb/btm main, pinned `interfaces-v191` and `reference-traces-v98`) for the widget kit
 and the in-game dialogs, `specs/presentation-battle.md` (ozgb/btm main, pinned `interfaces-v180` and `reference-traces-v91`) for the view stream and the minimap,
-and `specs/presentation-sound.md` (ozgb/btm main, pinned `interfaces-v148` and `reference-traces-v76`, `presentation.h` version 1.4) for the sound table, its gates and the sounds of the match load.
+and `specs/presentation-sound.md` (ozgb/btm main, pinned `interfaces-v148` and `reference-traces-v76`, `kit:interfaces/presentation.h` version 1.4) for the sound table, its gates and the sounds of the match load.

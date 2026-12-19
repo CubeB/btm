@@ -738,7 +738,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`RestoreSpeed(speed)`** sets both game speeds to `speed`: no record, no chat line, nothing told to another machine.
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
   characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
-  events it makes are the interface's and are logged as `commands.md`, section 2, says.
+  events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
 - **`Send(event, size)`** publishes the event of a `PresentationCommandKind` whose payload is `size` bytes, at once, to the
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
@@ -803,7 +803,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `Scroll` and `View` only when they change. In a frame the delivered input comes first (a record for each, in queue order, with
   the frame's tick, which is the tick of its scenario line, since `input` lines need `steps_per_frame` 1; a host event of kind 9 or 10 makes none), then the module's records in the order it called. A `scroll` or
   `view` record carries the tick its call named (one record for each call: in a pass of several ticks, the ticks between two changes have none); `select`, `group`,
-  `groupsel` and `speed` carry the frame's tick (`presentation.h`); the one stored multi-step case is the `1 select -` of
+  `groupsel` and `speed` carry the frame's tick (`kit:interfaces/presentation.h`); the one stored multi-step case is the `1 select -` of
   `view-steps` and `view-steps-pieces`, which is also the first tick of the match, whose first frame is tick 3: a core
   stamps the select of a pass's first frame with that pass's first tick (`tick` less `steps` plus 1), and any other record of a
   multi-step pass is Unrecorded (7). A unit list is ascending, comma separated,

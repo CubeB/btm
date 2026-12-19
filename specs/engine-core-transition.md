@@ -215,17 +215,17 @@ None.
 
 All from the kit's `kit:reference/core/`.
 
-1. **An overlap.** `loader.json`, vector `manifest_overlap`: `loader/overlap.json` has a `window` of 4096 and
+1. **An overlap.** `kit:reference/core/loader.json`, vector `manifest_overlap`: `kit:reference/core/loader/overlap.json` has a `window` of 4096 and
    modules `a` at `data_base` 4096 and `b` at 6144, so `a`'s window (4096 up to 8192) holds `b`'s base; the
    line is `{"error": "overlap", "modules": ["a", "b"]}`, and it is the vector's only line.
-2. **Fuel.** `fuel.json`, vector `exact_budget`: module `m` of `fuel/base.json` has a `fuel_budget` of 100, and
+2. **Fuel.** `kit:reference/core/fuel.json`, vector `exact_budget`: module `m` of `kit:reference/core/fuel/base.json` has a `fuel_budget` of 100, and
    its `spin n` (`fuel/metered.wat`) enters once and runs its loop body *n* times. `call m spin 98` sets the
    budget, burns 1 + 98 and gives `{"result": 98}`; `fuel m` is 1. With no `tick` in between, `call m spin 0`
    burns 1 at the entry and 1 at the loop's first body, the counter goes below zero, and the line is
    `{"error": "out_of_fuel", "modules": ["m"]}`. In `tick_resets`, a `tick` before each of three
    `call m spin 50` sets the budget again, so each gives `{"result": 50}` with `fuel m` 49 after it; a fourth
    `call m spin 50` with no `tick` before it starts from 49, burns past zero and is `out_of_fuel`.
-3. **A replay.** `host.json`, vector `meteors-earthquake`: the recording's first `call`, `call 0 Apply` with
+3. **A replay.** `kit:reference/core/host.json`, vector `meteors-earthquake`: the recording's first `call`, `call 0 Apply` with
    `a event.kind 65` and `a size 4`, has no `w` line in `host/meteors-earthquake.txt`; the value's first entry is
    its write set, `w Game.windCounter 0` up to `w SimGlobals.g_meteorNextHitTime 0`, eleven lines. The second
    `call`, `LoadMeteorDefaults`, keeps the `o` lines of its imports (`o file#1.root rec#1`), and its entry is the

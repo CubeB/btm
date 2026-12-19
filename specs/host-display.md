@@ -63,7 +63,7 @@ of `view-pause-pieces`) all have `steps` 0.
 
 The program that runs these calls (the core gate) is not part of the kit; a host is judged by the gate's verdict.
 
-The gate runs the same two calls in a second group, `raster-made` (`kit:docs/core-gate.md`, "raster-made"), as `CORE raster-made --game DIR CALLS OUT`. There `DIR` is a game directory that `tools/rastermade.py` of the kit builds (a palette and its tables, models, texture archives and an archive of its own), and the lists are the made lists of the group, each one frame at tick 20 whose `steps` is 20. Everything in this spec holds for them as for the stored lists, and the cases that no stored list reaches are judged there.
+The gate runs the same two calls in a second group, `raster-made` (`kit:docs/core-gate.md`, "raster-made"), as `CORE raster-made --game DIR CALLS OUT`. There `DIR` is a game directory that `kit:tools/rastermade.py` of the kit builds (a palette and its tables, models, texture archives and an archive of its own), and the lists are the made lists of the group, each one frame at tick 20 whose `steps` is 20. Everything in this spec holds for them as for the stored lists, and the cases that no stored list reaches are judged there.
 
 The two calls carry nothing but the list and the tick: no view, no sea level and no option settings. A host takes the sea level from the map file that the list's
 `terrain` items name (section The 3D items, "What the host needs besides the item", item 4), and reads the options of the 3D items from the items: the picture options (the lit faces and the anti-aliasing of a structure) and the shadow

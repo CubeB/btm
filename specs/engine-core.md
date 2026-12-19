@@ -274,7 +274,7 @@ The logic calls a C runtime, among it the fixed-point sine and cosine, the produ
 rotations and angles, `acos` and `hypot`, the conversions between text and numbers (`atoi`, `atof`, `%f`,
 `sprintf`, `sscanf`, `_itoa`, `_ftol`), `rand` and the shuffle of a range, and the string, memory and character
 functions. The kit's `kit:runtime/vectors/` holds one entry for each function the logic calls:
-`README.md` states what each entry computes and the format of its records, `vectors.json` the order of each
+`kit:runtime/vectors/README.md` states what each entry computes and the format of its records, `kit:runtime/vectors/vectors.json` the order of each
 entry's inputs and outputs (the README spells out that of `apply_rotation`), and `layouts.txt` the type of each
 field (`kit:docs/core-gate.md`, "runtime"). Each record is the inputs of one call and the results the original program gave for them, and a core
 gives exactly those results: every bit of a double or of a float, the bytes it writes, the bytes of a buffer
@@ -342,7 +342,7 @@ details of how the core and its modules meet.
 ### The hash
 
 The hash, the pointer IDs, the walk of each section and the rules of the hashed bytes are
-`kit:docs/trace-format.md`, sections 3 to 8 and 11; `tools/tracerehash.py` is a second implementation of every hash
+`kit:docs/trace-format.md`, sections 3 to 8 and 11; `kit:tools/tracerehash.py` is a second implementation of every hash
 from a dump. The core gate's `hash` group recomputes every row of a dump, the phase rows and `world` as well as
 `tick`, so it judges the hash apart from the logic. Its `rows` call gives the rows by tick and then in the row
 order of `kit:docs/trace-format.md`, section 2 (`units` to `meteors`, `world` and `tick`), whatever the order of the
@@ -417,35 +417,35 @@ The entries the README marks dropped (some `acos` inputs, and the character clas
 
 All from the kit's `kit:reference/core/`.
 
-1. **A stream draw.** `rand.json`, vector `main-seed-1`: `srand main 1` sets the main word to 1. The first
+1. **A stream draw.** `kit:reference/core/rand.json`, vector `main-seed-1`: `srand main 1` sets the main word to 1. The first
    `rand main` gives *w* = 1 × 214013 + 2531011 = 2745024, and 2745024 >> 16 = 41, so the line is
    `[41, 2745024]`. `state` at the end is `[1924036713, 0, 0]`: the load stream and the generator were never
    seeded in this vector. The vector `load-seed-1` gives the same values from the load stream, and its `state`
    is `[0, 1924036713, 0]`.
-2. **Seeding and stepping the generator.** `rand.json`, vector `int-seed-1`: `seed 1` gives (1 XOR 0x66e29572)
+2. **Seeding and stepping the generator.** `kit:reference/core/rand.json`, vector `int-seed-1`: `seed 1` gives (1 XOR 0x66e29572)
    OR 1 = 0x66e29573 = 1726125427. `int 0` and `int 1` give `[0, 1726125427]`, the word unchanged. The first
    `int 2`: *q* = 1726125427 div 127773 = 13509, *t* = 1726125427 × 16807 − 13509 × 2147483647 modulo 2^32 =
    633464266, positive as a signed integer, so the value is 633464266 mod 2 = 0 and the line is
    `[0, 633464266]`. The next `int 2` gives `[1, 1557480483]`.
-3. **The shuffle draw.** `rand.json`, vector `shuffle-main`: after the call that leaves the main word at
+3. **The shuffle draw.** `kit:reference/core/rand.json`, vector `shuffle-main`: after the call that leaves the main word at
    1850286559, `shuffle main 32769` draws *w* = 2280092966 and *r* = 2023. 0x7fff < 32769, so *m* becomes
    0x3fffffff and *r* becomes 2023 × 32768 + 32767 = 66322431, and 66322431 mod 32769 = 30744: the line is
    `[30744, 2280092966]`. Every `shuffle main 32768` of the vector gives 32767 (Q1).
-4. **A two-record event.** `events.json`, vector `two-record`: at tick 9, `record 3 1` with seven arguments
+4. **A two-record event.** `kit:reference/core/events.json`, vector `two-record`: at tick 9, `record 3 1` with seven arguments
    gives `[0, 2, 0]`; `pending` shows `[3, 1, 9, [18953, 69710, 3807, 11756, 52645, 59354]]` then
    `[3, 32769, 9, [68075, 0, 0, 0, 0, 0]]`: the second record has flags 1 with bit 15 set, and the seventh
    argument first. After `drain`, `counters` is `[6, 6, 0, 0]`.
-5. **A full queue.** `events.json`, vector `test-overflow`: at tick 11, 4095 one-record events and one more fill
+5. **A full queue.** `kit:reference/core/events.json`, vector `test-overflow`: at tick 11, 4095 one-record events and one more fill
    the ring (`counters` `[0, 4096, 0, 0]`); the next `record` is `"full"`, the last line of the vector. In
    `play-overflow`, the same event in play mode gives `[0, 4096, 1]`: nothing recorded, `dropped` 1; after the
    `drain`, `counters` is `[4096, 4096, 2, 0]`: the drain leaves `dropped` as it was.
-6. **Delivery.** `commands.json`, vector `console-iwin`: the script's lines are `12 console 1 0` (line 12 of the
+6. **Delivery.** `kit:reference/core/commands.json`, vector `console-iwin`: the script's lines are `12 console 1 0` (line 12 of the
    scenario, at tick 1) and `13 console 30 2 PLAYERS_KILL_UNITS ... PLAYERS_END_GAME ...` (line 13, at tick 30);
    the delivery is `1 console 12 0`, then `30 console 13 2 ...`. The `-reversed` vectors list the same commands with
    their scenario line numbers in the opposite order, and give the same order of delivery (`1 console 13 0`, then
    `30 console 12 2 ...`): the tick and the kind decide it before the line number.
 
-7. **The cheat code.** `console.json`, vector `now-code`: a skirmish (`game_type` 2) with the code clear, the
+7. **The cheat code.** `kit:reference/core/console.json`, vector `now-code`: a skirmish (`game_type` 2) with the code clear, the
    local and viewing player 0, and slot 0 active, of type 1, side 0 (Arm). The line
    `now Film Chris Include Reload Assert` gives `{"events": [], "code": 1}`, and the next line, `iwin`, gives
    `PLAYERS_KILL_UNITS` with payload `c10000000000000001000000` (kind 193, unit 0, player 1: the local player's

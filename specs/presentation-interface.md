@@ -58,7 +58,7 @@ section 4.8.4). The frontend spec says when else it returns 1.
 
 The kit's entry (`kit:wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
 exactly; `kit:docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
-the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group):
+the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
 

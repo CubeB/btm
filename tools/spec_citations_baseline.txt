@@ -1,25 +1,6 @@
 # Citations in specs/ that leave the folder and the kit, as (spec, target): gaps to close. Written by tools/spec_citations.py --update.
-specs/engine-core-transition.md	fuel.json
-specs/engine-core-transition.md	fuel/base.json
-specs/engine-core-transition.md	host.json
-specs/engine-core-transition.md	loader.json
-specs/engine-core-transition.md	loader/overlap.json
-specs/engine-core.md	README.md
-specs/engine-core.md	commands.json
-specs/engine-core.md	console.json
-specs/engine-core.md	events.json
-specs/engine-core.md	rand.json
-specs/engine-core.md	tools/tracerehash.py
-specs/engine-core.md	vectors.json
-specs/engine-play.md	commands.md
-specs/engine-play.md	presentation.h
 specs/engine-play.md	scenarios/NAME.txt
 specs/files.md	CONTRIBUTING.md
 specs/files.md	tools/filesgate.py
-specs/host-display.md	tools/rastermade.py
-specs/host-window.md	tools/rastermade.py
-specs/presentation-battle.md	tools/rastermade.py
-specs/presentation-frontend.md	presentation.h
-specs/presentation-interface.md	presentation.h
 specs/targeting.md	tools/wasm_glue.py
 specs/units.md	docs/schedule.md

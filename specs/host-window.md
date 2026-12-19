@@ -500,7 +500,7 @@ the window through the same slots as the game does (`host_window_open`, `host_di
 hooks of its own that the window crate keeps for the check.
 
 **A. The frames.** For each of these lists of the kit, `kit:reference/core/raster-made/<name>.txt`, with the made game directory
-that `tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `dither-wide`, `polygon-side-turns-back`,
+that `kit:tools/rastermade.py` makes (no retail file is needed): `wrap-polygon`, `dither-wide`, `polygon-side-turns-back`,
 `shard-flat`, `model-noz-unit`; and, when a retail game directory is given, the lists of `kit:reference/displaylists/` of the scenarios
 `ui-debug-keys`, `ui-scroll-groups` and `load-input` up to the last tick of their `frames` line (their expected frames are the stored ones, `kit:reference/frames/<scenario>/<tick>.bin`, the frame files of `kit:docs/frame-dump.md`). The window host draws every frame line of
 the list in order from blank targets (a target keeps what it holds from one frame to the next, as the gate host's does), presents each frame, and reads back the 640 by 480 texture that it made from the frame, before the cursor and before
