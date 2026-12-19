@@ -46,7 +46,7 @@ pub struct Manifest {
     pub block_base: Option<u64>,
     pub block_size: u64,
     pub scratch: Option<(u64, u64)>,
-    pub regions: Vec<u64>,
+    #[allow(dead_code)] pub regions: Vec<u64>,
     pub modules: Vec<Entry>,
 }
 

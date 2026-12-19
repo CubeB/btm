@@ -790,7 +790,7 @@ fn weapon_record(name: &[u8]) {
     w16(wd + W_SMOKE_RATE, scaled_d(b"smokedelay", 30.0));
     w16(wd + W_FLIGHT, scaled_d(b"flighttime", 30.0));
     w16(wd + W_HOLD, scaled_d(b"holdtime", 30.0));
-    const DEG: f64 = 3.14159265358979 / 180.0;
+    #[allow(clippy::approx_constant)] const DEG: f64 = 3.14159265358979 / 180.0;
     w32(wd + W_PITCH, ((getd(b"minbarrelangle", -11.25) * DEG) as f32).to_bits() as i32);
     w8(wd + W_FIRE_STARTER, geti(b"firestarter", 0));
     w8(wd + W_SHOT_KIND, geti(b"rendertype", 0));

@@ -214,7 +214,7 @@ impl Sess<'_> {
         }
         // the input lines of this frame, queued after it
         let f = self.since_tick;
-        let last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
+        let _last_frame = self.sc.inputs.iter().filter(|l| l.tick == tick).filter_map(|l| l.frame).max();
         for l in self.sc.inputs.iter().filter(|l| l.frame == Some(f) && l.tick == tick) {
             if let Some(ev) = parse_input(&l.text) {
                 self.pending_inputs.push((ev, l.tick as i32));
@@ -520,15 +520,15 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
                 super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));
                 if sc.path.contains("mission-") || sc.path.contains("ui-restart") {
-                    let uo = super::run::USEONLY.with(|d| d.borrow().clone());
+                    let _uo = super::run::USEONLY.with(|d| d.borrow().clone());
                     let defs = host(c).g32(L::Game::unitDefCount);
                     let h = host(c);
                     let m = h.blk(h.g32(L::Game::net));
                     let (units, n) = (h.blk(h.mem.r32(m + L::Mission::units)), h.mem.r32(m + L::Mission::unitCount));
                     let im = (0..n).filter(|k| h.mem.r32(units + 36 * k + 8) != 0).count();
-                    let ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
-                    let feats = h.mem.r32(m + L::Mission::featureCount);
-                    let rules = h.mem.r32(m + L::Mission::ruleCount);
+                    let _ident = (0..n).filter(|k| h.mem.r32(units + 36 * k + 4) != 0).count();
+                    let _feats = h.mem.r32(m + L::Mission::featureCount);
+                    let _rules = h.mem.r32(m + L::Mission::ruleCount);
                     let dying = {
                         let h = host(c);
                         let ub = h.blk(h.g32(L::Game::units));
