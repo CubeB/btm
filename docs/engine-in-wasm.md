@@ -347,10 +347,8 @@ Any other reference to a document outside the folder is a gap, unless it names a
 it checks each `kit:` citation against the manifest of its spec's pin, and fails on a new gap, against a baseline of
 today's gaps that can only shrink.
 
-By its count on 2026-12-19, `specs/` cites the kit 1,588 times and has 5 gaps. Three of the gaps are in the six
-specs a host draws on (`engine-core`, `engine-core-transition`, `engine-play`, `files`, `host-display`, `host-window`):
-`files.md` cites the files gate's tool `tools/filesgate.py` and btm's `CONTRIBUTING.md`, and `engine-play.md` names a
-placeholder `scenarios/NAME.txt`. Whatever a host needs from the first two has to be stated in `specs/`.
+By its count on 2026-12-19, `specs/` cites the kit 1,589 times and has no gaps left: the last few were
+rewordings, since none needed a file outside both inputs.
 
 Three things no document stated as a spec:
 
@@ -408,8 +406,7 @@ Each step leaves traces identical, so each one is a PR on its own.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
 9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
-10. **The host spec**: close the gaps section 8.3 finds, write the spec of the engine module's host interface, and add
-    the vectors.
+10. **The host spec**: write the spec of the engine module's host interface, and add the vectors.
 11. **`btmrec 2`** with the lines of section 7, the data digest of 7.1 and presentation in a memory of its own (7.2). Records of version 1 stay playable only on a build that
     matches them.
 
@@ -433,8 +430,7 @@ Each step leaves traces identical, so each one is a PR on its own.
   The hash walk is the opposite case: the cost is the work. It took 11.1 s over 9,000 rows, about 1.24 ms a hash.
   Against the tick figures of `docs/performance.md`, that is 1.5 times a tick of logic interpreted (0.83 ms) and 4.6
   times compiled (0.27 ms). Native code does that work best, so it stays native.
-- **Closing the host's gaps** (section 8.3): what `files.md` takes from `tools/filesgate.py` and `CONTRIBUTING.md`, and
-  the engine module's host interface.
+- **The engine module's host interface** (section 8.3) is the one part of the host spec no document states yet.
 - **Presentation's own memory** (section 7.2): the view has to be copied across each frame. Measure what that costs.
 - **The state block layout.** `layout_gen.rs` (about 5,700 lines) is generated from `layout.json` for native
   Rust. The engine module needs the same generator with a wasm32 target.
