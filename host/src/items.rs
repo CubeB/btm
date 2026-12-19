@@ -76,9 +76,10 @@ impl Renderer {
             "fill" => {
                 let c = arg(0) as u8;
                 let t = self.target_mut(tname);
+                let (xa, xb) = (x0.max(0), x1.min(t.w));
                 for y in y0.max(0)..y1.min(t.h) {
-                    for x in x0.max(0)..x1.min(t.w) {
-                        t.pix[(y * t.w + x) as usize] = c;
+                    if xa < xb {
+                        t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize].fill(c);
                     }
                 }
             }
@@ -92,20 +93,19 @@ impl Renderer {
                 let tab = self.tab.clone();
                 let g = &tab.gray;
                 let t = self.target_mut(tname);
+                let (xa, xb) = (x0.max(0), x1.min(t.w));
                 for y in y0.max(0)..y1.min(t.h) {
-                    for x in x0.max(0)..x1.min(t.w) {
-                        let i = (y * t.w + x) as usize;
-                        t.pix[i] = g[t.pix[i] as usize];
+                    if xa < xb {
+                        for p in &mut t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize] {
+                            *p = g[*p as usize];
+                        }
                     }
                 }
             }
             "fade" => {
                 let level = arg(0);
-                let (table, row) = if level < 0 {
-                    (&self.tab.clone().shade[..].to_vec(), (level.max(-32) + 32) as i32)
-                } else {
-                    (&self.tab.clone().light[..].to_vec(), level.min(31))
-                };
+                let tab = self.tab.clone();
+                let (table, row) = if level < 0 { (&tab.shade[..], level.max(-32) + 32) } else { (&tab.light[..], level.min(31)) };
                 let t = self.target_mut(tname);
                 for y in y0.max(0)..y1.min(t.h) {
                     for x in x0.max(0)..x1.min(t.w) {
@@ -327,8 +327,8 @@ impl Renderer {
     fn draw_sprite(&mut self, tname: &str, clip: &Clip, p: &Picture, x: i32, y: i32, sk: SK) {
         let tab = self.tab.clone();
         let (blend, gray, light) = (&tab.blend, &tab.gray, &tab.light);
-        self.with_target(tname, |_this, mut t| {
-        let layers: Vec<&Picture> = if p.layers.is_empty() { vec![p] } else { p.layers.iter().collect() };
+        let mut t = self.target_mut(tname);
+        let layers: &[Picture] = if p.layers.is_empty() { std::slice::from_ref(p) } else { &p.layers };
         let layered = !p.layers.is_empty();
         match sk {
             SK::Sprite => {
@@ -336,7 +336,7 @@ impl Renderer {
                     if layered && l.blend != 0 {
                         draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
                     } else {
-                        draw_cells(&mut t, clip, l, x, y, |d, s| *d = s);
+                        copy_cells(&mut t, clip, l, x, y);
                     }
                 }
             }
@@ -354,7 +354,7 @@ impl Renderer {
                         if layered && l.blend != 0 {
                             draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
                         } else {
-                            draw_cells(&mut t, clip, l, x, y, |d, s| *d = s);
+                            copy_cells(&mut t, clip, l, x, y);
                         }
                     }
                 }
@@ -431,7 +431,6 @@ impl Renderer {
                 }
             }
         }
-        });
     }
 
     fn quad(&mut self, tname: &str, clip: &Clip, f: &[&str], area: (i32, i32, i32, i32)) {
@@ -457,7 +456,7 @@ impl Renderer {
             (0..4).map(|i| (n[2 * i], n[2 * i + 1])).collect()
         };
         let v: Vec<EV> = (0..4).map(|i| EV { x: d[i].0, y: d[i].1, a: [s[i].0, s[i].1, 0, 0] }).collect();
-        self.with_target(tname, |_this, t| {
+        let t = self.target_mut(tname);
         fill_spans(&v, clip, |x, y, a| {
             let off = quad_offset(w, a[0], a[1]);
             if off >= 0 {
@@ -465,7 +464,6 @@ impl Renderer {
                     t.set(x, y, b);
                 }
             }
-        });
         });
     }
 
@@ -526,17 +524,44 @@ impl Renderer {
         };
         let (vx, vy) = (128, 32);
         let t = self.target_mut(tname);
+        let (xa, xb) = (area.0.max(0), area.2.min(t.w));
+        // the map's columns of a row's pixels take no wrap: a run of a tile's row is one copy
+        let unwrapped = (sx as i64 + xa as i64 - vx as i64) >= i32::MIN as i64 && (sx as i64 + xb as i64 - 1 - vx as i64) <= i32::MAX as i64;
         for y in area.1.max(0)..area.3.min(t.h) {
-            let my = sy + y - vy;
-            for x in area.0.max(0)..area.2.min(t.w) {
-                let mx = sx + x - vx;
-                if mx < 0 || my < 0 {
-                    continue;
-                }
-                let tile = map.tile_at(mx / 32, my / 32);
-                t.pix[(y * t.w + x) as usize] = map.tile_pixel(tile, (my % 32) as usize, (mx % 32) as usize);
+            let my = sy.wrapping_add(y).wrapping_sub(vy);
+            if my < 0 || xa >= xb {
+                continue;
+            }
+            let (from, to) = ((y * t.w + xa) as usize, (y * t.w + xb) as usize);
+            if !unwrapped || to > t.pix.len() {
+                terrain_cells(&map, t, y, xa, xb, sx.wrapping_sub(vx), my);
+                continue;
+            }
+            let row = &mut t.pix[from..to];
+            let (trow, r) = (my / 32, (my % 32) as usize);
+            // the first column on the map
+            let mut x = (vx as i64 - sx as i64).max(xa as i64).min(xb as i64) as i32;
+            while x < xb {
+                let mx = sx.wrapping_add(x).wrapping_sub(vx);
+                let c = (mx % 32) as usize;
+                let n = (32 - c).min((xb - x) as usize);
+                let at = (x - xa) as usize;
+                map.tile_row(map.tile_at(mx / 32, trow), r, c, &mut row[at..at + n]);
+                x += n as i32;
             }
         }
+    }
+}
+
+/// A row of `terrain` a pixel at a time (`sx` with the view's left edge taken off).
+fn terrain_cells(map: &crate::formats::Tnt, t: &mut Target, y: i32, xa: i32, xb: i32, sx: i32, my: i32) {
+    for x in xa..xb {
+        let mx = sx.wrapping_add(x);
+        if mx < 0 {
+            continue;
+        }
+        let tile = map.tile_at(mx / 32, my / 32);
+        t.pix[(y * t.w + x) as usize] = map.tile_pixel(tile, (my % 32) as usize, (mx % 32) as usize);
     }
 }
 
@@ -553,6 +578,35 @@ pub fn quad_offset(w: i32, u: i32, v: i32) -> i64 {
 }
 
 fn blit_copy(t: &mut Target, a: (i32, i32, i32, i32), spix: &[u8], sw: i32, sh: i32, bx: i32, by: i32) {
+    let (xa, xb) = (a.0.max(0), a.2.min(t.w));
+    // a row at a time when the source columns take no wrap and the source holds all its pixels
+    let plain = xa >= xb
+        || ((xa as i64 - bx as i64) >= i32::MIN as i64 && (xb as i64 - 1 - bx as i64) <= i32::MAX as i64 && sw >= 0 && sh >= 0 && spix.len() as i64 >= sw as i64 * sh as i64);
+    if plain && t.pix.len() as i64 >= t.w as i64 * t.h as i64 {
+        for y in a.1.max(0)..a.3.min(t.h) {
+            if xa >= xb {
+                break;
+            }
+            let row = &mut t.pix[(y * t.w + xa) as usize..(y * t.w + xb) as usize];
+            let sy = y.wrapping_sub(by);
+            if sy < 0 || sy >= sh {
+                row.fill(0);
+                continue;
+            }
+            // the columns x - bx in 0..sw are copied, the others are 0
+            let (sx0, sx1) = (xa as i64 - bx as i64, xb as i64 - bx as i64);
+            let (c0, c1) = (sx0.max(0).min(sw as i64), sx1.max(0).min(sw as i64));
+            let (lead, mid) = ((c0 - sx0).max(0) as usize, (c1 - c0).max(0) as usize);
+            let len = row.len();
+            row[..lead.min(len)].fill(0);
+            if mid > 0 {
+                let from = (sy as i64 * sw as i64 + c0) as usize;
+                row[lead..lead + mid].copy_from_slice(&spix[from..from + mid]);
+            }
+            row[(lead + mid).min(len)..].fill(0);
+        }
+        return;
+    }
     for y in a.1.max(0)..a.3.min(t.h) {
         for x in a.0.max(0)..a.2.min(t.w) {
             let (sx, sy) = (x - bx, y - by);

@@ -1,0 +1,23 @@
+# Two allied human players, one with a radar tower, and the stock computer player as their enemy.
+ticks 6000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+player0.team 1
+player1.team 1
+player2.controller ai
+player2.side ARM
+player2.team 2
+spawn 5 0 ARMRAD 2000 1200
+spawn 5 0 ARMGUARD 2100 1300
+spawn 5 1 CORRAID 1500 4000
+spawn 5 1 CORRAID 1500 4100
+spawn 5 1 CORRAID 1500 4200
+order 600 1:CORRAID:1 attack 736 4192
+order 600 1:CORRAID:2 attack 736 4192

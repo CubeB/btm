@@ -117,6 +117,7 @@ pub unsafe fn match_start() {
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
     s.metal = 0;
     s.anch = 0;
+    b::rows_forget();
 }
 
 /// The first frame with a view: the metal of every cell (4.A.4, mode 3) and the anchor memory.
@@ -132,6 +133,7 @@ pub unsafe fn first_view() {
     let n = mw * mh;
     s.metal = alloc(n) as u32;
     s.anch = alloc(n / 8 + 1) as u32;
+    b::rows_forget();
     // 1. every cell takes the low 8 bits of the schema's `SurfaceMetal`
     let mut base = 0u32;
     let dd = defs::d();
@@ -197,14 +199,25 @@ pub unsafe fn note_anchors() {
     let mw = r32(v + V_MAP_WIDTH) as usize;
     let mh = r32(v + V_MAP_HEIGHT) as usize;
     let nf = r32(v + V_FEATURE_COUNT) as usize;
+    // the rows of the last frame that noted them, again: their bits are set
+    if b::rows_kept((mw as u32, mh as u32)) {
+        return;
+    }
+    let anch = s.anch as usize;
     for i in 0..nf {
-        let f = v + V_FEATURES + i * F_SIZE;
-        let (x, z) = (r16(f + F_CELL_X) as usize, r16(f + F_CELL_Z) as usize);
+        let key = b::row_key(v + V_FEATURES + i * F_SIZE);
+        let (x, z) = ((key & 0xffff) as usize, (key >> 16) as usize);
         if x < mw && z < mh {
+            // a bit once set stays: most rows find theirs set
             let c = z * mw + x;
-            w8(s.anch as usize + c / 8, r8(s.anch as usize + c / 8) | (1 << (c % 8)));
+            let (at, bit) = (anch + c / 8, 1 << (c % 8));
+            let old = r8(at);
+            if old & bit == 0 {
+                w8(at, old | bit);
+            }
         }
     }
+    b::rows_keep((mw as u32, mh as u32));
 }
 
 #[inline(never)]
@@ -504,6 +517,8 @@ unsafe fn console_line(line: &[u8]) {
     let s = st();
     if eq_ci(word, b"dither") {
         b::set_dither(!b::dither());
+    } else if eq_ci(word, b"switchalt") {
+        crate::SWITCHALT = true;
     } else if eq_ci(word, b"showranges") {
         s.show_ranges ^= 1;
     } else if eq_ci(word, b"clock") {
@@ -799,7 +814,7 @@ pub unsafe fn draw_frame() {
     d::draw_layer(1);
     d::draw_layer(2);
     // 7. the features that are not tall
-    b::stage_f1();
+    let tall = b::stage_f1();
     // 8. particle layers 3, 4
     d::draw_layer(3);
     d::draw_layer(4);
@@ -816,7 +831,7 @@ pub unsafe fn draw_frame() {
                 }
             }
         }
-        b::stage_f2(y0 + i);
+        b::stage_f2(&tall, y0 + i);
         i += 1;
     }
     // 10. particle layer 5

@@ -2,7 +2,7 @@ use super::engine_slots::engine_slots;
 use super::host::Host;
 use super::routes::Module;
 use super::machine::*;
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 use super::layout_gen as L;
 
 engine_slots! {
@@ -15,7 +15,7 @@ engine_slots! {
 
 /// `map.AllocateBuckets()` (specs/map.md, section 4): the off-map bucket, the previous grid's release and the new grid, with the
 /// allocation service's order of calls (new off-map bucket, free of the previous grid, grid).
-fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let base_x = h.g32(L::Game::baseX);
     let base_y = h.g32(L::Game::baseY);
@@ -102,7 +102,7 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
 /// `units.FindMissionUnit(name, units, count, after)`: the unit of the table (`count` entries of block offsets, indexed by mission
 /// unit, clamped to the mission's unit count) whose mission unit's `ident` equals `name` (ignoring case), starting after the entry
 /// that holds `after` when it is not null. Returns the unit's address, or 0.
-fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let (name, table, count, after) = (au32(a, 0), au32(a, 1), ai32(a, 2), au32(a, 3));
     let net = h.g32(L::Game::net);
@@ -147,7 +147,7 @@ fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut
 }
 
 /// `pathfinding.SetSearchScale(scale)`: `baseScale` (region byte 84) becomes `scale`; nothing while `Game.pathfinder` is 0.
-fn set_search_scale<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn set_search_scale<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let p = h.g32(L::Game::pathfinder);
     if p != 0 {
@@ -158,7 +158,7 @@ fn set_search_scale<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut
 
 /// `pathfinding.DebugCell(x, y, flags, dir)`: `*flags` and `*dir` become the flags and dir bytes of cell (x, y) of the region
 /// (cell `width * y + x`, 4 bytes each: flags, dir, node), zero-extended to 32 bits.
-fn debug_cell<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn debug_cell<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let p = h.g32(L::Game::pathfinder);
     if p == 0 {
@@ -180,7 +180,7 @@ fn debug_cell<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]
 }
 
 /// `los_radar.SightCache(unit, out)`: the 5 bytes of the unit's slot of los_radar's region (slot = the unit's index in `Game.units`).
-fn sight_cache<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn sight_cache<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let units = h.blk(h.g32(L::Game::units));
     let k = au32(a, 0).wrapping_sub(units) / L::Unit::SIZE;
@@ -196,7 +196,7 @@ mod tests {
     use crate::play::host::{BLOCK_BASE, ModInfo};
     use crate::play::mem::Mem;
     use std::collections::HashMap;
-    use wasmi::{Engine, Store};
+    use crate::wasm::{Engine, Store};
 
     fn mod_info(m: Module) -> ModInfo {
         ModInfo {

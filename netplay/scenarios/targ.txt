@@ -1,0 +1,17 @@
+# Two human players. Player 0 has a targeting facility and a long-range battery; tanks of player 1 stand in the
+# battery's range and outside player 0's sight and radar.
+ticks 1500
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+spawn 5 0 ARMTARG 2000 1100
+spawn 5 0 ARMGUARD 2100 1300
+spawn 5 1 CORRAID 2900 1300
+spawn 5 1 CORRAID 2950 1400
+spawn 5 1 CORRAID 2900 1500

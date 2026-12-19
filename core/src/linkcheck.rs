@@ -599,3 +599,42 @@ mod tests {
         assert_eq!(one(&a(), Some(&m)), "a: the binary exports the data word g_game, which the manifest does not declare");
     }
 }
+
+/// `adapted_import` for the modules of a play session, whose runtime is `crate::wasm`'s: the interpreter's function above, or
+/// with the `jit` feature the same adapter over the compiled runtime's types.
+#[cfg(not(feature = "jit"))]
+pub use adapted_import as adapted_play_import;
+
+#[cfg(feature = "jit")]
+pub fn adapted_play_import<T: 'static>(store: &mut crate::wasm::Store<T>, ad: Adapter, old: &Sig, cur: &Sig, target: crate::wasm::Func) -> crate::wasm::Func {
+    use crate::wasm::{val_f32, val_f64, Func, Val, ValType};
+    let kind = |k: &String| match k.as_str() {
+        "f32" => ValType::F32,
+        "f64" => ValType::F64,
+        _ => ValType::I32,
+    };
+    let params: Vec<ValType> = old.0.iter().map(kind).collect();
+    let results: Vec<ValType> = if old.1 == "void" { vec![] } else { vec![kind(&old.1)] };
+    let ty = crate::wasm::func_type(store.engine(), params, results);
+    let callee_void = cur.1 == "void";
+    Func::new(store, ty, move |mut ctx, args, out| {
+        let conv: Vec<Val> = ad.args.iter().map(|a| match a { Src::Arg(i) => args[*i].clone(), Src::Const(c) => Val::I32(*c) }).collect();
+        let mut res = if callee_void { vec![] } else { vec![Val::I32(0)] };
+        if let Some(r) = res.first_mut() {
+            *r = match crate::wasm::result_type(&target, &ctx) {
+                Some(ValType::F32) => val_f32(0.0),
+                Some(ValType::F64) => val_f64(0.0),
+                Some(ValType::I64) => Val::I64(0),
+                _ => Val::I32(0),
+            };
+        }
+        target.call(&mut ctx, &conv, &mut res)?;
+        if let Some(o) = out.first_mut() {
+            *o = match &ad.result {
+                ResForm::Const(c) => Val::I32(*c),
+                _ => res[0].clone(),
+            };
+        }
+        Ok(())
+    })
+}

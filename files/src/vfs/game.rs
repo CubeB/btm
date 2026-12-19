@@ -125,7 +125,12 @@ pub struct GameFiles {
     archives: Vec<Mounted>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
+    /// The disk listings kept by `listing`, with each directory's modification time.
+    listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
 }
+
+/// A disk directory's entries as `read_disk_dir` gives them, shared.
+type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;
 
 /// The sort key of a disk listing: ASCII `a` to `z` folded to upper case.
 fn listing_key(name: &[u8]) -> Vec<u8> {
@@ -176,7 +181,27 @@ impl GameFiles {
             archives: Vec::new(),
             handles: HashMap::new(),
             next_handle: 1,
+            listings: std::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The listing of the disk directory `dir`, whose metadata is `meta`, as `read_disk_dir` gives it. A name lookup lists
+    /// every directory on its path, and a match's load looks thousands of names up, so a listing is kept with the directory's
+    /// modification time and read again only once that changes (an entry added, removed or renamed changes it). A file system
+    /// that gives no time is listed every time.
+    fn listing(&self, dir: &Path, meta: &std::fs::Metadata) -> Listing {
+        let Ok(time) = meta.modified() else {
+            return std::sync::Arc::new(read_disk_dir(dir));
+        };
+        let mut kept = self.listings.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((t, l)) = kept.get(dir) {
+            if *t == time {
+                return l.clone();
+            }
+        }
+        let l = std::sync::Arc::new(read_disk_dir(dir));
+        kept.insert(dir.to_path_buf(), (time, l.clone()));
+        l
     }
 
     /// The game's mount sequence: `rev31.gp3`, every `*.ccx`, every `*.ufo` and the
@@ -304,10 +329,11 @@ impl GameFiles {
                     current = current.parent()?.to_path_buf();
                 }
                 _ => {
-                    if !std::fs::metadata(&current).ok()?.is_dir() {
+                    let meta = std::fs::metadata(&current).ok()?;
+                    if !meta.is_dir() {
                         return None;
                     }
-                    let listing = read_disk_dir(&current);
+                    let listing = self.listing(&current, &meta);
                     let hit = listing
                         .iter()
                         .find(|(bytes, _)| bytes == component)

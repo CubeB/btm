@@ -19,7 +19,7 @@ use super::layout_gen as L;
 use super::machine::{err, fatal, host};
 use super::routes::Module;
 use std::sync::Mutex;
-use wasmi::{AsContextMut, Func, Val};
+use crate::wasm::{AsContextMut, Func, Val};
 
 /// The mod's window: its data, bss and stack. The game's modules start at 196608, and nothing of theirs is below it.
 pub const MOD_BASE: u32 = 65536;
@@ -44,7 +44,7 @@ pub fn choose(wasm: Vec<u8>, players: Option<u16>) {
     *CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Choice { wasm, players: players.unwrap_or(u16::MAX) });
 }
 
-/// Reads `--ai FILE` and `--ai-players N,N,...` values as `choose` takes them.
+/// Reads `--ai-mod FILE` and `--ai-mod-players N,N,...` values as `choose` takes them.
 pub fn choose_file(file: &str, players: Option<&str>) -> Result<(), String> {
     let wasm = std::fs::read(file).map_err(|e| format!("cannot read the AI mod {file}: {e}"))?;
     let mask = match players {
@@ -54,7 +54,7 @@ pub fn choose_file(file: &str, players: Option<&str>) -> Result<(), String> {
             for n in list.split(',') {
                 match n.trim().parse::<u32>() {
                     Ok(n) if n < 10 => mask |= 1 << n,
-                    _ => return Err(format!("--ai-players: {n} is not a player slot, 0 to 9")),
+                    _ => return Err(format!("--ai-mod-players: {n} is not a player slot, 0 to 9")),
                 }
             }
             Some(mask)
@@ -105,7 +105,7 @@ fn slot_arg(args: &[Val]) -> Option<u32> {
 
 /// Calls one of the mod's functions as a call of `ai`: the data words first, and `ai` on the stack while it runs, so that
 /// what it publishes is `ai`'s.
-fn call<C: AsContextMut<Data = Host>>(c: &mut C, name: &str, pick: fn(&AiMod) -> Func, slot: u32) -> Result<(), wasmi::Error> {
+fn call<C: AsContextMut<Data = Host>>(c: &mut C, name: &str, pick: fn(&AiMod) -> Func, slot: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let Some(m) = h.ai_mod.as_ref() else { return Ok(()) };
     let func = pick(m);
@@ -141,10 +141,10 @@ fn call<C: AsContextMut<Data = Host>>(c: &mut C, name: &str, pick: fn(&AiMod) ->
 
 /// A call of an `ai` slot, when a mod is loaded. `stock` makes the call of the `ai` module itself; the answer says whether
 /// the slot was dealt with here.
-pub fn around<C, F>(c: &mut C, slot: &str, args: &[Val], stock: F) -> Option<Result<(), wasmi::Error>>
+pub fn around<C, F>(c: &mut C, slot: &str, args: &[Val], stock: F) -> Option<Result<(), crate::wasm::Error>>
 where
     C: AsContextMut<Data = Host>,
-    F: FnOnce(&mut C) -> Result<(), wasmi::Error>,
+    F: FnOnce(&mut C) -> Result<(), crate::wasm::Error>,
 {
     host(c).ai_mod.as_ref()?;
     let player = slot_arg(args)?;
@@ -170,7 +170,7 @@ where
 }
 
 /// The mod's functions from its instance's exports.
-pub fn exports(get: &mut dyn FnMut(&str) -> Option<Func>) -> Result<(Func, Func, Func), wasmi::Error> {
+pub fn exports(get: &mut dyn FnMut(&str) -> Option<Func>) -> Result<(Func, Func, Func), crate::wasm::Error> {
     let mut need = |name: &str| get(name).ok_or_else(|| err(format!("the AI mod does not export {name}")));
     Ok((need("AiModCreate")?, need("AiModUpdate")?, need("AiModDestroy")?))
 }

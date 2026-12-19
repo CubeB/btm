@@ -13,7 +13,7 @@ the engine allocates at match load.
 
 ## 2. Interface
 
-### Slots (`interfaces/pathfinding.h`, version 4.1)
+### Slots (`kit:interfaces/pathfinding.h`, version 4.1)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -36,7 +36,7 @@ the one they read and write.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `pathfinding`, and the signatures
+The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and the signatures
 `signatures.pathfinding` and `signatures.pathworld`. The module must have that entry, which is:
 
 - `name` and `interface`: `pathfinding`.
@@ -49,8 +49,9 @@ The kit's manifest (`wasm/modules.json`) has the entry `pathfinding`, and the si
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase` and
   `g_region` (the address of the region `Init` was given), and `g_game` for the `Game` fields of section 3.
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`, and the
-  kit has no pathfinding `.wasm` (ABI section 4.2). The gate judges a module of it without budgets (ABI
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no pathfinding `.wasm` (ABI section 4.2). At this
+  spec's pin the entry has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647
+  and `size_budget` 38000, which the gate does not judge for a blocked entry. The gate judges a module of it without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
   largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.pathfinding`):
@@ -87,17 +88,23 @@ hands back, never follows, and never an ABI handle (section 8.1).
 | `pathworld.MoveClass` | `[int] -> int` | never called |
 | `pathworld.InBounds`, `pathworld.Pass` | `[int, int, int] -> int` | the pass state of a cell |
 | `pathworld.SeenSize` | `[linear, linear] -> void` | the size of the visibility grid |
-| `pathworld.Seen` | `[int, int, int] -> int` | whether the searching player has seen a cell |
+| `pathworld.Seen` | `[int, int, int] -> int` | whether the searching player has ever mapped a cell (`Game.visibilityMask`) |
 | `pathworld.LineOfSight` | `[int, int, int, int, int] -> int` | never called |
 | `pathworld.TerrainPass` | `[int, int, int] -> int` | never called |
 | `pathworld.BeginSearch`, `pathworld.EndSearch` | `[int] -> void` | around a search |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: every slot of the header says "Hooks: none".
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
-  the module on every recording of `tests/replay/pathfinding/` through the generated glue
-  (`docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
+  the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
+  (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
   there. Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
@@ -128,23 +135,23 @@ All of these are in the caller's memory (`linear`), read or written in place, li
   visibility grid (`o width 112`, `o height 51`).
 - **`Poll`'s `out`** is a buffer of `size` bytes, which the caller has zeroed; `points` is a buffer of
   `capacity` `PathPoint`s (4 bytes each). The recordings compare the bytes of `out` that the call writes
-  (`o out x:...`), and never `points` (`docs/replay-format.md`, the `scratch` form).
+  (`o out x:...`), and never `points` (`kit:docs/replay-format.md`, the `scratch` form).
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`). The events
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`). The events
 of this spec are the module's own path events (`PathEventKind`), polled through `Poll`.
 
 ## 3. State
 
 ### Owned
 
-- **`Game.pathfinder`** (`layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
+- **`Game.pathfinder`** (`kit:layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
   to 0. The module reaches the region through the data word `g_region` (its address, ABI section 8.2); the
   engine slots reach it through `Game.pathfinder`. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
   do nothing and `Poll` returns 0.
 - **The region**, every byte of it, compared byte for byte at the end of every recorded call (the pseudo-field
-  `region` of `docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
+  `region` of `kit:docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
   Its parts, for a map of *w* × *h* cells with *s* unit slots:
 
 | Part | Offset in the region | Size in bytes |
@@ -265,7 +272,7 @@ Everything in the region carries over. The events are dropped at the start of ea
 the region and `Game.pathfinder` is kept.
 
 **A window that starts later.** Every recording starts with `RegionSize` and `Init` at tick 0, then jumps to
-its window (`docs/replay-format.md`, "A module's region and world view"): the first call of the window
+its window (`kit:docs/replay-format.md`, "A module's region and world view"): the first call of the window
 carries `r region` runs that restore the region as the game had it at that tick. The module takes the
 region as it finds it at every call, whatever state of this section it is in (a search may be running,
 requests pending, the open list in any state the slots of section 4 can leave), and keeps no copy of
@@ -322,7 +329,10 @@ coordinate is taken as its low 16 bits, signed.
    division, signed): when *vx* ≥ *seen width* or *vy* ≥ *seen height* (signed comparisons), *S* = 0
    with no further import.
 3. `pathworld.Seen(player, vx, vy)`; 0 gives *S* = 2 (Q3). `player` is the head's `player`, the player whose
-   turn started the search; `state.player` of `pathworld.UnitState` is never read.
+   turn started the search; `state.player` of `pathworld.UnitState` is never read. `Seen` is 1 when bit
+   `player` of `Game.visibilityMask`[*seen width* × *vy* + *vx*] is set, the cells the player has ever mapped,
+   whatever the line of sight setting (`Game.mapFlags` bit 1); the player's `explored` map, the cells in
+   sight now, is never read.
 4. Otherwise *S* is the result of `pathworld.Pass(owner, x, y)`, taken as unsigned.
 
 *S* = 0 is *blocked*. A cell is *passable* when *S* ≥ 1.
@@ -615,7 +625,7 @@ none of them, and the engine's native slot runs on the module's region through `
 from the block, so a module writes nothing for it). What each does to the region, for the module's state to
 be the one it reads:
 
-- **`WriteState(writer)`** reads the region and writes the lines of the kit's `docs/trace-format.md`, section
+- **`WriteState(writer)`** reads the region and writes the lines of the kit's `kit:docs/trace-format.md`, section
   8.7 (sections 16 and 17), which no trace row hashes (the paragraph "The rows hash state, and events are only
   dumped"). It writes nothing to the region.
 - **`SetSearchScale(scale)`**: `baseScale` becomes `scale` (nothing when `Game.pathfinder` is 0). It changes
@@ -653,8 +663,9 @@ passed to this slot. The module has no inbox and takes no effect.
 - **Q2. One bank pays for the whole search.** The work of a search, over all its ticks, is charged to the bank
   of the player whose turn it is, which can go far below 0 and keep that player waiting later. The weights
   of a refresh follow the visits, not the searches.
-- **Q3. Unseen cells are open.** A cell in bounds whose visibility cell the player has not seen is passable
-  at no penalty, whatever is there; a visibility cell outside the grid counts as blocked.
+- **Q3. Unseen cells are open.** A cell in bounds whose visibility cell the player has never mapped is
+  passable at no penalty, whatever is there; a visibility cell outside the grid counts as blocked. With line
+  of sight on, a cell that has left the player's sight is still mapped, so it keeps its pass state.
 - **Q4. Near enough is a goal.** In the open list, a newly reached cell whose estimate is at most `probe`
   gets the goal bit, so the search can end at a cell outside the goal area, the first such cell it takes.
 - **Q5. A cancel does not end the search.** `Cancel` drops a running search with no `pathworld.EndSearch`
@@ -677,7 +688,7 @@ passed to this slot. The module has no inbox and takes no effect.
 
 ## 7. Examples
 
-From `tests/replay/pathfinding/` of the kit. Every file's map is (224, 102, 2501, 15).
+From `kit:tests/replay/pathfinding/` of the kit. Every file's map is (224, 102, 2501, 15).
 
 **The region.** `RegionSize` of (224, 102, 2501, 15): *C* = 22848, *N* = 22849, *P* = 2517, *B* = 4096.
 The pool is at 408, the items at 408 + 456980 = 457388, the cells at 548784, the dirty words at 640176
@@ -768,11 +779,14 @@ records.
   it, and a module need not end the probe any other way.
 
 **Gaps in the kit.**
-- The kit's pathfinding entry is blocked, so it has no budgets, and the kit has no pathfinding `.wasm`. No
-  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry has
-  budgets (section 2).
+- The kit's pathfinding entry is blocked, so its budgets are not judged, and the kit has no pathfinding `.wasm`. No
+  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry is
+  unblocked (section 2).
 
 ## 8. Kit version
 
 Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface
 `pathfinding` 4.1.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

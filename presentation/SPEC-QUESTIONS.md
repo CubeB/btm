@@ -543,3 +543,22 @@ Points where the amended spec is silent or its numbers do not follow from its ow
 
 ## Stack depth session. `frontend-endmission` is refused for the unmodified `main`
 Note (second stack session): the refusal is the unmodified module's and has its own cause: the scenario `frontend-endmission` was recorded after the module's last gate, and its rules are the task of another issue (the frontend spec amendment). It does not depend on the toolchain that built the module or on the stack change, and it is not a question of this task; there is nothing to answer here.
+
+## Screen sizes and swapped digits (interface 4.11, 4.7; battle 4.A.10)
+
+- **S-Q1. (ANSWERED by interface 4.11, "The screen of a module at another size", main b90d583: no `screen` exists at `Load`, a `TargetCreate` there gives its size, it only grows.)** What size is the host's `screen` before the module asks, and can it be made smaller?** Interface 4.11 says frames 1 and 2 clear a
+  640 by 480 screen at every size and frame 3 the match's (`clear screen 0 0 1600 1200 0`), and `docs/presentation-gate.md` ("The names of
+  surfaces") says `TargetCreate` of `screen` "only grows it". Neither says the size the host's `screen` has at `Load`. The module was
+  judged different from the stored frame 1 of `screen-hover-1600`, `screen-options-1024` and `screen-panels-1024` (display, `frame 1`, `digest line 3`;
+  frontend, `ordered`) while it never called `TargetCreate` of `screen` and drew the cursor at (320, 240) as the stored list has it. So the
+  `clear` of frame 1 was not 640 by 480 in the host. The module now calls `TargetCreate` of `screen` at 640 by 480 in frame 1 when the match's
+  size is another (a no-op if the host starts there), and at the match's size in frame 3. If the host starts at the recording's size and cannot
+  shrink, no module could draw frame 1 as the stored list holds it; the spec should say which size the host starts at. Answered by req4: the host's `screen` is the recording's size at `Load` and `TargetCreate` in a frame did not make frame 1 equal (req2, req3); a `TargetCreate` of `screen` at 640 by 480 made by `Load` did. The gate's document and the interface spec should say that the host's `screen` starts at the display size of the recording and that a module makes it 640 by 480 in `Load`.
+- **S-Q2. (ANSWERED by 4.11, frame 19: the button of the page that closes is released; `SOUND`, `MUSIC` recorded, `PREV` not, the rest Unrecorded.)** Which radio button does a page's switch release in the menu?** 4.11 says frame 19 (the press on `MUSIC` on the sound page) "draws the
+  menu's items" between the page's items and the new menu's blits, and the stored list has one: the menu's `SOUND` button drawn released
+  (`BUTTONS0:24` at 13 24 and its underline). The spec does not say why. The module sets the menu's pressed button of the new page, which
+  releases and draws the previous one (the owner's radio set of the frontend spec 4.B.5.6), for `SPEEDS`, `VISUALS`, `SOUND` and `MUSIC`
+  and not for `PREV` and `CANCEL` (frame 28 has no such item).
+- **S-Q3. (ANSWERED by 4.3.3: a negative `ypos` adds the screen's real height; the pages take the menu's top 126.)** The `ypos` of the side panel's layer files.** 4.3.3 now says the files give a positive `ypos` (128, and 126 for the options menu), where
+  it said -352 before. The module cannot read the file's value from the kit; it treats a negative `ypos` as counting from 480 so that either
+  value gives the stored place at every size.

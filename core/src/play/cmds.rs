@@ -3,7 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::{self, kind, Module};
-use wasmi::{AsContextMut, Val};
+use crate::wasm::{AsContextMut, Val};
 
 /// An event payload under construction: the kind, and fields set by the names of the header's layout.
 pub struct Ev {
@@ -103,7 +103,23 @@ pub fn type_name(h: &Host, t: u32) -> Vec<u8> {
     h.mem.field_str(defs_base(h) + L::UnitDef::SIZE * t + L::UnitDef::unitname, 32)
 }
 
-fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, ev: Ev) -> Result<(), wasmi::Error> {
+thread_local! {
+    /// While it holds a list, the events of a scripted line are put there and not published (lockstep.rs: a scripted order of a
+    /// multiplayer match is a command, delivered when its bundle is).
+    pub static CAPTURE: std::cell::RefCell<Option<Vec<Vec<u8>>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, ev: Ev) -> Result<(), crate::wasm::Error> {
+    let taken = CAPTURE.with(|k| match k.borrow_mut().as_mut() {
+        Some(v) => {
+            v.push(ev.b.clone());
+            true
+        }
+        None => false,
+    });
+    if taken {
+        return Ok(());
+    }
     publish(c, Module::Engine, &ev.b)
 }
 
@@ -115,7 +131,7 @@ pub fn scratch_str(h: &mut Host, s: &[u8]) -> u32 {
 }
 
 /// The ground height at a world position (16.16) raised to the sea level, as the commands take it.
-fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, wasmi::Error> {
+fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -155,7 +171,7 @@ pub fn spawn<C: AsContextMut<Data = Host>>(c: &mut C, text: &str) -> Result<(), 
     create_unit_event(c, slot, t as u32, x << 16, z << 16).map_err(|e| e.to_string())
 }
 
-fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32) -> Result<(), wasmi::Error> {
+fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32) -> Result<(), crate::wasm::Error> {
     let gh = ground_height(c, px, pz)?;
     let h = host(c);
     let mark = h.scratch_top;
@@ -192,14 +208,14 @@ impl Host {
     }
 }
 
-fn toggle_bit_event<C: AsContextMut<Data = Host>>(c: &mut C, bit: u32) -> Result<(), wasmi::Error> {
+fn toggle_bit_event<C: AsContextMut<Data = Host>>(c: &mut C, bit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let cur = h.g16(L::Game::uiOptionFlags) as u32;
     let ev = if cur & bit != 0 { Ev::new(kind::PLAYERS_SET_CHEATS).u("clear", bit) } else { Ev::new(kind::PLAYERS_SET_CHEATS).u("set", bit) };
     publish_ev(c, ev)
 }
 
-fn toggle_map_flag<C: AsContextMut<Data = Host>>(c: &mut C, bit: u32, reset: u32) -> Result<(), wasmi::Error> {
+fn toggle_map_flag<C: AsContextMut<Data = Host>>(c: &mut C, bit: u32, reset: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let cur = h.g16(L::Game::mapFlags) as u32;
     let ev = if cur & bit != 0 { Ev::new(kind::LOS_RADAR_SET_MODE).u("clear", bit) } else { Ev::new(kind::LOS_RADAR_SET_MODE).u("set", bit) };
@@ -212,7 +228,7 @@ pub fn console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Res
     run_console(c, text).map_err(|e| e.to_string())
 }
 
-fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), wasmi::Error> {
+fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
     let w = words(text);
     if w.is_empty() {
         return Ok(());
@@ -409,7 +425,7 @@ fn find_feature_by_name(h: &Host, name: &[u8]) -> Option<u32> {
     (0..n).find(|i| h.mem.field_str(base + L::Feature::SIZE * i + L::Feature::name, 128).eq_ignore_ascii_case(name))
 }
 
-fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, wasmi::Error> {
+fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, crate::wasm::Error> {
     // GetCellFeature(cell (40, 16)): the cell as a Point16 of the scratch area
     let h = host(c);
     let mark = h.scratch_top;
@@ -419,7 +435,7 @@ fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, wasmi:
     Ok(r? as u32 & 0xffff)
 }
 
-fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], player: u32) -> Result<(), wasmi::Error> {
+fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], player: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let n = h.g32(L::Game::unitDefCount);
     let matches: Vec<u32> = (1..n).filter(|t| files::vfs::match_wildcard(&type_name(h, *t), word)).collect();
@@ -429,7 +445,7 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
     Ok(())
 }
 
-fn assign<C: AsContextMut<Data = Host>>(c: &mut C, w: &[&[u8]]) -> Result<(), wasmi::Error> {
+fn assign<C: AsContextMut<Data = Host>>(c: &mut C, w: &[&[u8]]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let name = scratch_str(h, w.get(1).copied().unwrap_or(b""));
@@ -605,7 +621,7 @@ fn order_inner<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
         "capture" => 13,
         _ => 0,
     };
-    let e = |x: wasmi::Error| x.to_string();
+    let e = |x: crate::wasm::Error| x.to_string();
     if mode != 0 {
         let h = host(c);
         let (p, target) = parse_pos_or_target(h, rest)?;
@@ -699,7 +715,7 @@ fn unit_has_order_type(h: &Host, u: u32, t: u32) -> bool {
 }
 
 fn build_order<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32], rest: &[&str], bx: i32, bz: i32) -> Result<(), String> {
-    let e = |x: wasmi::Error| x.to_string();
+    let e = |x: crate::wasm::Error| x.to_string();
     if rest.len() < 3 {
         return Err("testmode: build needs a unit type and a position".to_string());
     }

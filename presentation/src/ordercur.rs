@@ -262,11 +262,23 @@ pub unsafe fn feature_under(p: (i32, i32, i32)) -> Option<(usize, bool, bool)> {
     let v = g().view;
     let (cx, cz) = (p.0 / 65536 / 16, p.2 / 65536 / 16);
     let n = r32(v + V_FEATURE_COUNT) as usize;
-    for i in 0..n {
+    let (mx, mz) = crate::b::footprint_max();
+    // rows in map order: only those whose cellZ is in cz - mz + 1 ..= cz can hold the cell
+    let (from, to) = if !crate::b::rows_sorted() {
+        (0, n)
+    } else if cx < 0 || cz < 0 {
+        (0, 0)
+    } else {
+        // the first row whose cellZ is not below z (cellZ is 16 bits)
+        let first = |z: i64| if z > 0xffff { n } else { crate::b::first_row(v, n, (z as u32) << 16) };
+        (first((cz as i64 - mz as i64 + 1).max(0)), first(cz as i64 + 1))
+    };
+    for i in from..to {
         let f = v + V_FEATURES + i * F_SIZE;
         let (ax, az) = (r16(f + F_CELL_X) as i32, r16(f + F_CELL_Z) as i32);
-        // the footprint is not below 0 cells: a feature whose corner is past the cell cannot hold it
-        if cx < ax || cz < az {
+        // the footprint is not below 0 cells: a feature whose corner is past the cell cannot hold it; nor can one whose corner
+        // is farther from the cell than any footprint reaches
+        if cx < ax || cz < az || cx - ax >= mx || cz - az >= mz {
             continue;
         }
         let idx = r16(f + F_FEATURE_INDEX);

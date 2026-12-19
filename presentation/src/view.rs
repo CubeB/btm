@@ -127,7 +127,6 @@ pub const U_HEALTH: usize = 36;
 pub const U_KILL_COUNT: usize = 38;
 pub const U_BUILD_LEFT: usize = 40;
 pub const U_CARRIER: usize = 44;
-pub const U_ORDER_TARGET: usize = 46;
 pub const U_FIRST_PIECE: usize = 48;
 pub const U_PIECE_COUNT: usize = 52;
 pub const U_FIRST_ORDER: usize = 56;

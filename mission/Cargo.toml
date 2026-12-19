@@ -1,6 +1,6 @@
 [package]
 name = "mission"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -8,7 +8,7 @@ crate-type = ["cdylib"]
 
 [profile.release]
 panic = "abort"
-opt-level = "z"
+opt-level = 3
 lto = true
 codegen-units = 1
 debug = false

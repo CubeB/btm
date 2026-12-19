@@ -288,23 +288,24 @@ fn trunc64(v: f64) -> i64 {
     }
 }
 
+/// `v` rounded to the nearest int, ties to even; `i32::MIN` when that is not an int (NaN included).
 pub fn round_to_int(v: f64) -> i32 {
-    if !(v > -4e18 && v < 4e18) {
-        return i32::MIN;
+    // Below 2^52 in magnitude, adding and taking away 2^52 rounds to an integer, to nearest with ties to even (the
+    // only rounding of wasm's arithmetic), and exactly so: the sum's unit in the last place is 1. From 2^52 on, `v`
+    // is an integer already.
+    const TWO52: f64 = 4503599627370496.0;
+    let r = if v >= 0.0 {
+        if v < TWO52 { (v + TWO52) - TWO52 } else { v }
+    } else if v > -TWO52 {
+        (v - TWO52) + TWO52
+    } else {
+        v
+    };
+    if r >= -2147483648.0 && r <= 2147483647.0 {
+        r as i32
+    } else {
+        i32::MIN
     }
-    let mut t = trunc64(v);
-    let f = v - t as f64;
-    if v >= 0.0 {
-        if f > 0.5 || (f == 0.5 && (t & 1) != 0) {
-            t += 1;
-        }
-    } else if f < -0.5 || (f == -0.5 && (t & 1) != 0) {
-        t -= 1;
-    }
-    if t > 2147483647 || t < -2147483648 {
-        return i32::MIN;
-    }
-    t as i32
 }
 
 /// The product of the int x and the 64-bit mantissa (hi:lo) with the sign/exponent word, rounded to 53 bits.
@@ -568,16 +569,49 @@ pub const NO_TRIG: Trig = Trig { angle: 0, valid: false, sm: 0, se: 0, cm: 0, ce
 
 const FRAC: u32 = 120;
 
+/// The 128-bit product of two 64-bit words, from 32-bit halves: a `u128` product is a call to `__multi3` in wasm.
+#[inline(always)]
+fn mul64(a: u64, b: u64) -> u128 {
+    const M: u64 = 0xffff_ffff;
+    let (a0, a1, b0, b1) = (a & M, a >> 32, b & M, b >> 32);
+    let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
+    let mid = (p00 >> 32) + (p01 & M) + (p10 & M);
+    let lo = (p00 & M) | (mid << 32);
+    let hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    ((hi as u128) << 64) | lo as u128
+}
+
 #[inline(always)]
 fn mulq(a: u128, b: u128) -> u128 {
-    let (a0, a1) = (a as u64 as u128, a >> 64);
-    let (b0, b1) = (b as u64 as u128, b >> 64);
-    let p00 = a0 * b0;
-    let mid = a0 * b1 + a1 * b0;
-    let p11 = a1 * b1;
+    let (a0, a1) = (a as u64, (a >> 64) as u64);
+    let (b0, b1) = (b as u64, (b >> 64) as u64);
+    let p00 = mul64(a0, b0);
+    let mid = mul64(a0, b1) + mul64(a1, b0);
+    let p11 = mul64(a1, b1);
     let (lo, c) = p00.overflowing_add(mid << 64);
     let hi = p11 + (mid >> 64) + c as u128;
     (hi << (128 - FRAC)) | (lo >> FRAC)
+}
+
+/// `v / d` for a `d` below 2^32, by 32-bit digits with 64-bit divisions: a `u128` division is a call to
+/// `__udivti3` in wasm. The quotient is the same.
+#[inline(always)]
+fn div_small(v: u128, d: u64) -> u128 {
+    if d >> 32 != 0 {
+        return v / d as u128;
+    }
+    // the digits written out, so that every shift is by a constant (a variable `u128` shift is a call too)
+    const M: u64 = 0xffff_ffff;
+    let (hi, lo) = ((v >> 64) as u64, v as u64);
+    let c3 = hi >> 32;
+    let (q3, r) = (c3 / d, c3 % d);
+    let c2 = (r << 32) | (hi & M);
+    let (q2, r) = (c2 / d, c2 % d);
+    let c1 = (r << 32) | (lo >> 32);
+    let (q1, r) = (c1 / d, c1 % d);
+    let c0 = (r << 32) | (lo & M);
+    let q0 = c0 / d;
+    (((q3 << 32) | q2) as u128) << 64 | ((q1 << 32) | q0) as u128
 }
 
 fn to_x87(v: u128, neg: bool) -> (u64, u32) {
@@ -618,10 +652,10 @@ pub fn trig(angle: u16) -> Trig {
     let one: u128 = 1 << FRAC;
     let (mut sp, mut sn, mut cp, mut cn) = (x, 0u128, one, 0u128);
     let (mut st, mut ct) = (x, one);
-    let mut n = 1u128;
+    let mut n = 1u64;
     loop {
-        ct = mulq(ct, x2) / ((2 * n - 1) * (2 * n));
-        st = mulq(st, x2) / ((2 * n) * (2 * n + 1));
+        ct = div_small(mulq(ct, x2), (2 * n - 1) * (2 * n));
+        st = div_small(mulq(st, x2), (2 * n) * (2 * n + 1));
         if ct == 0 && st == 0 {
             break;
         }
@@ -659,11 +693,18 @@ impl TrigCache {
     }
 }
 
+/// The kit's `rotate_point`. The module turns points with `Rot3`; `mathtest/` checks this against the kit's vectors.
+#[allow(dead_code)]
 pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32) {
     if angle == 0 {
         return (x, z);
     }
-    let t = c.get(angle);
+    turn(&c.get(angle), x, z)
+}
+
+/// `rotate_point` by an angle not 0 whose sine and cosine are `t`.
+#[inline(always)]
+fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
     let m = |v: i32, mant: u64, se: u32| f64::from_bits(mul_ext(v, (mant >> 32) as u32, mant as u32, se));
     let xc = m(x, t.cm, t.ce);
     let zc = m(z, t.cm, t.ce);
@@ -674,10 +715,29 @@ pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32)
 
 /// The three-angle rotation of a point: bank on (x, y), pitch on (y, z), heading on (x, z).
 pub fn rotate3(c: &mut TrigCache, p: [i32; 3], bank: u16, heading: u16, pitch: u16) -> [i32; 3] {
-    let (x, y) = rotate_point(c, bank, p[0], p[1]);
-    let (y, z) = rotate_point(c, pitch, y, p[2]);
-    let (x, z) = rotate_point(c, heading, x, z);
-    [x, y, z]
+    Rot3::new(c, bank, heading, pitch).apply(p)
+}
+
+/// `rotate3` by three angles, their sines and cosines looked up once for the many points a pose turns by them.
+pub struct Rot3 {
+    bank: Option<Trig>,
+    heading: Option<Trig>,
+    pitch: Option<Trig>,
+}
+
+impl Rot3 {
+    pub fn new(c: &mut TrigCache, bank: u16, heading: u16, pitch: u16) -> Rot3 {
+        let mut get = |a: u16| if a == 0 { None } else { Some(c.get(a)) };
+        Rot3 { bank: get(bank), heading: get(heading), pitch: get(pitch) }
+    }
+
+    #[inline(always)]
+    pub fn apply(&self, p: [i32; 3]) -> [i32; 3] {
+        let (x, y) = match &self.bank { Some(t) => turn(t, p[0], p[1]), None => (p[0], p[1]) };
+        let (y, z) = match &self.pitch { Some(t) => turn(t, y, p[2]), None => (y, p[2]) };
+        let (x, z) = match &self.heading { Some(t) => turn(t, x, z), None => (x, z) };
+        [x, y, z]
+    }
 }
 
 pub fn ftol(d: f64) -> i32 {

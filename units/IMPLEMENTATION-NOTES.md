@@ -4,6 +4,12 @@
 `units/` is a `no_std` Rust cdylib written from `specs/units.md` and the data kit.
 - `src/lib.rs`: all 23 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
 - `src/math.rs`: the kit runtime's `rotate_point`, `angle_of_vector` and `scaled_cosine` (Align and Bob need them). `rotate_point` computes sin and cos to a correctly rounded 64-bit mantissa with 120-bit fixed-point (i128) Taylor series, then rounds each product to a double as the runtime rule says; there is no 65536-entry table because the window is 32 KiB. `angle_of_vector` is an f64 atan (table of atan(k/16) plus a short series). Both were checked off-line against `runtime/vectors/rotate_point.bin` and `angle_of_vector.bin` (0 mismatches of 5152 and 22795), and `scaled_cosine` against its vector.
+- Speed: `rotate_point` is `Turn::new(angle).apply(x, z)`, so Align finds the heading's sin and cos once for its four
+  corners, not four times. The series' 128-bit products (`mul64`) and divisions by its small constants (`divs`) use
+  64-bit words and constant shifts, since a `u128` multiply or variable shift is a call into `compiler_builtins` in
+  wasm. A std harness comparing the old and new `math.rs` found no difference: `sincos` at all 65535 angles and 2x10^6
+  random arguments, `mulfix`, `divs` and `mulround` at 2x10^7 random inputs each, and the old `rotate_point` against
+  `Turn` at 5.4x10^6 points.
 - `src/sine.rs`: the 512-entry sine table, made by `tools/gen_tables.py` and checked against `sine.bin`.
 - `build.sh` / `ld-wrap.sh`: link at data base 491520, table base 336, stack 4096, then the kit's `wasm_fuel.py` for the fuel rule v1. `tools/submit.sh N` builds and submits as reqN.
 - Every field access is an unaligned load or store at the `layout.json` offset (the records are packed).

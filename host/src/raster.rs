@@ -1,6 +1,7 @@
 //! Targets, the 2D drawing rules, pictures, text and terrain.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use crate::formats::{Font, Gaf, Model, Picture, Tnt};
@@ -311,6 +312,47 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
 
 // ---------------------------------------------------------------- the renderer
 
+/// A quick hash for the maps an item looks its names up in a few times (FxHash: not proof against chosen keys, which the
+/// names of a display list need not be).
+#[derive(Default, Clone, Copy)]
+pub struct NameHasher(u64);
+
+impl NameHasher {
+    #[inline]
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+impl Hasher for NameHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut c = bytes.chunks_exact(8);
+        for w in &mut c {
+            self.add(u64::from_le_bytes(w.try_into().unwrap_or_default()));
+        }
+        let mut last = [0u8; 8];
+        let rest = c.remainder();
+        last[..rest.len()].copy_from_slice(rest);
+        self.add(u64::from_le_bytes(last) ^ ((rest.len() as u64) << 56));
+    }
+    #[inline]
+    fn write_u8(&mut self, v: u8) {
+        self.add(v as u64);
+    }
+    #[inline]
+    fn write_usize(&mut self, v: usize) {
+        self.add(v as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A map by name with the quick hash.
+pub type NameMap<V> = HashMap<String, V, BuildHasherDefault<NameHasher>>;
+
 pub struct Kept {
     pub w: i32,
     pub h: i32,
@@ -346,14 +388,18 @@ pub struct Renderer {
     pub tab: Rc<Tables>,
     pub cur_map: Option<String>,
     pub vfs: Vfs,
-    pub targets: HashMap<String, Target>,
-    pub pics: HashMap<String, Rc<Picture>>,
+    pub targets: NameMap<Target>,
+    pub pics: NameMap<Rc<Picture>>,
     pub gafs: HashMap<String, Option<Rc<Gaf>>>,
     pub gaf_pics: HashMap<String, Option<Rc<Picture>>>,
+    /// `picture` by the name as the item gives it (a GAF frame's name: a name of a made picture is not kept here).
+    pub named_pics: NameMap<Option<Rc<Picture>>>,
     pub fonts: HashMap<String, Option<Rc<Font>>>,
     pub maps: HashMap<String, Option<Rc<Tnt>>>,
     pub models: HashMap<String, Option<Rc<Model>>>,
     pub tex_index: Option<HashMap<String, (String, usize)>>,
+    /// A face's texture name as `tex_index` resolves it, by the name as the face gives it.
+    pub tex_names: NameMap<Option<TexName>>,
     pub kept: HashMap<String, Kept>,
     pub sin_t: Vec<i32>,
     pub fake: Option<u64>,
@@ -361,6 +407,15 @@ pub struct Renderer {
     pub tick: i32,
     pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
+}
+
+/// A texture name of a model's face: its GAF file and entry, and the frames of the entry as `gaf_frame` gives them by the
+/// entry's name (filled as they are asked for).
+pub struct TexName {
+    pub file: Rc<str>,
+    pub entry: usize,
+    pub gaf: Option<Rc<Gaf>>,
+    pub frames: Vec<Option<Option<Rc<Picture>>>>,
 }
 
 #[derive(Clone)]
@@ -423,7 +478,7 @@ impl Renderer {
     }
 
     pub fn new(vfs: Vfs, tab: Tables) -> Renderer {
-        let mut targets = HashMap::new();
+        let mut targets = NameMap::default();
         targets.insert("screen".to_string(), Target::new(640, 480));
         Renderer {
             tab: Rc::new(tab),
@@ -431,13 +486,15 @@ impl Renderer {
             vfs,
             targets,
             frame: (640, 480),
-            pics: HashMap::new(),
+            pics: NameMap::default(),
             gafs: HashMap::new(),
             gaf_pics: HashMap::new(),
+            named_pics: NameMap::default(),
             fonts: HashMap::new(),
             maps: HashMap::new(),
             models: HashMap::new(),
             tex_index: None,
+            tex_names: NameMap::default(),
             kept: HashMap::new(),
             sin_t: sin_table(),
             fake: fake_seed(),
@@ -520,6 +577,15 @@ impl Renderer {
         if raw.starts_with('@') || raw.starts_with('?') {
             return self.pics.get(raw).cloned();
         }
+        if let Some(p) = self.named_pics.get(raw) {
+            return p.clone();
+        }
+        let p = self.gaf_picture(raw);
+        self.named_pics.insert(raw.to_string(), p.clone());
+        p
+    }
+
+    fn gaf_picture(&mut self, raw: &str) -> Option<Rc<Picture>> {
         // <file>:<entry>:<frame>[:<xo>,<yo>] split from the right
         let mut parts: Vec<&str> = raw.rsplitn(2, ':').collect(); // [last, rest]
         if parts.len() < 2 {
@@ -556,8 +622,11 @@ impl Renderer {
     }
 
     pub fn target_mut(&mut self, name: &str) -> &mut Target {
-        let (w, h) = self.frame;
-        self.targets.entry(name.to_string()).or_insert_with(|| Target::new(w, h))
+        if !self.targets.contains_key(name) {
+            let (w, h) = self.frame;
+            self.targets.insert(name.to_string(), Target::new(w, h));
+        }
+        self.targets.get_mut(name).expect("the target was just made")
     }
 
     pub fn font(&mut self, name: &str) -> Option<Rc<Font>> {
@@ -593,6 +662,61 @@ impl Renderer {
 
 /// Draw a one-piece picture: for each present cell inside the clip, `f(dst, src)`.
 pub fn draw_cells<F: FnMut(&mut u8, u8)>(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32, mut f: F) {
+    let tr = p.transparent;
+    let rows = cell_rows(t, c, p, x, y, |dst, src, mask| match mask {
+        Some(mask) => {
+            for ((d, &s), &m) in dst.iter_mut().zip(src).zip(mask) {
+                if m != 0 {
+                    f(d, s);
+                }
+            }
+        }
+        None => {
+            for (d, &s) in dst.iter_mut().zip(src) {
+                if s != tr {
+                    f(d, s);
+                }
+            }
+        }
+    });
+    if let Some((x0, x1, y0, y1, ox, oy)) = rows {
+        for ty in y0..y1 {
+            let py = (ty - oy) as usize;
+            for tx in x0..x1 {
+                let px = (tx - ox) as usize;
+                let i = py * p.w as usize + px;
+                if p.present(i) {
+                    f(&mut t.pix[(ty * t.w + tx) as usize], p.pix[i]);
+                }
+            }
+        }
+    }
+}
+
+/// `draw_cells` with `*dst = src`, which the rows take as a whole.
+pub fn copy_cells(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32) {
+    let tr = p.transparent;
+    let rows = cell_rows(t, c, p, x, y, |dst, src, mask| match mask {
+        Some(mask) => {
+            for ((d, &s), &m) in dst.iter_mut().zip(src).zip(mask) {
+                *d = if m != 0 { s } else { *d };
+            }
+        }
+        None => {
+            for (d, &s) in dst.iter_mut().zip(src) {
+                *d = if s != tr { s } else { *d };
+            }
+        }
+    });
+    if rows.is_some() {
+        draw_cells(t, c, p, x, y, |d, s| *d = s);
+    }
+}
+
+/// The rows of a picture inside the clip, each as `row(target cells, picture cells, present mask of a compressed picture)`.
+/// A picture or target that holds fewer cells than its size is not drawn: its bounds are given back (x0, x1, y0, y1, and the
+/// picture's origin on the target) for a drawing a cell at a time.
+fn cell_rows<F: FnMut(&mut [u8], &[u8], Option<&[u8]>)>(t: &mut Target, c: &Clip, p: &Picture, x: i32, y: i32, mut row: F) -> Option<(i32, i32, i32, i32, i32, i32)> {
     let ox = x.wrapping_sub(p.xo);
     let oy = y.wrapping_sub(p.yo);
     let x0 = c.l.max(ox).max(0);
@@ -600,16 +724,19 @@ pub fn draw_cells<F: FnMut(&mut u8, u8)>(t: &mut Target, c: &Clip, p: &Picture, 
     let y0 = c.t.max(oy).max(0);
     let y1 = (c.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h);
     if x0 >= x1 || y0 >= y1 {
-        return;
+        return None;
     }
+    let cells = p.w as i64 * p.h as i64;
+    let whole = (p.pix.len() as i64) >= cells && (p.compressed == 0 || p.mask.len() as i64 >= cells) && t.pix.len() as i64 >= t.w as i64 * t.h as i64;
+    if !whole {
+        return Some((x0, x1, y0, y1, ox, oy));
+    }
+    let n = (x1 - x0) as usize;
     for ty in y0..y1 {
-        let py = (ty - oy) as usize;
-        for tx in x0..x1 {
-            let px = (tx - ox) as usize;
-            let i = py * p.w as usize + px;
-            if p.present(i) {
-                f(&mut t.pix[(ty * t.w + tx) as usize], p.pix[i]);
-            }
-        }
+        let from = (ty - oy) as usize * p.w as usize + (x0 - ox) as usize;
+        let dst = &mut t.pix[(ty * t.w + x0) as usize..][..n];
+        let mask = if p.compressed != 0 { Some(&p.mask[from..from + n]) } else { None };
+        row(dst, &p.pix[from..from + n], mask);
     }
+    None
 }

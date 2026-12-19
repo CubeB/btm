@@ -157,7 +157,7 @@ pub unsafe fn load() {
     crate::fe_camp::load();
     crate::fe_opt::load();
     crate::fe_mp::load();
-    crate::fe_save::load();
+    crate::fe_save::load(); #[cfg(feature = "mp")] crate::fe_net::load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -518,7 +518,7 @@ unsafe fn menus_frame() {
             body();
         }
         ST_RUN => body(),
-        st => {
+        st => { #[cfg(feature = "mp")] if crate::fe_net::stage(st) { return; }
             let _ = crate::fe_camp::stage(st) || crate::fe_opt::stage(st) || crate::fe_mp::stage(st) || crate::fe_save::stage(st);
         }
     }
@@ -572,7 +572,7 @@ pub unsafe fn after_update() {
         }
         P_OPEN_SELECTOR => crate::fe_skirm::selector_open(),
         P_OPEN_NEWGAME => crate::fe_camp::open_newgame(),
-        p => {
+        p => { #[cfg(feature = "mp")] if crate::fe_net::pend(p) { crate::fe_msg::flush(); return; }
             let _ = crate::fe_camp::pend(p) || crate::fe_opt::pend(p) || crate::fe_mp::pend(p) || crate::fe_save::pend(p);
         }
     }
@@ -732,7 +732,7 @@ pub unsafe fn key_ends(s: &[u8]) -> bool {
 // The dispatch of the selected gadgets and the close of a layer.
 
 #[inline(never)]
-pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
+pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool { #[cfg(feature = "mp")] if let Some(r) = crate::fe_net::selected(l, gi) { return r; }
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_selected(l, gi)
     } else if l.is(b"SINGLE.GUI") {
@@ -757,7 +757,7 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool {
 
 /// The owner's close rule (4.3.4), before the kit frees the targets.
 #[inline(never)]
-pub unsafe fn on_close(l: &mut gui::Layer) {
+pub unsafe fn on_close(l: &mut gui::Layer) { #[cfg(feature = "mp")] if crate::fe_net::on_close(l) { return; }
     if l.is(b"MAINMENU.GUI") {
         crate::fe_main::mm_close();
     } else if l.is(b"SKIRMISH.GUI") {
@@ -866,6 +866,9 @@ unsafe fn main_layer_pixels(l: &mut gui::Layer) {
 #[inline(never)]
 unsafe fn light_bars() {
     pics_free_all();
+    // the first frame that holds the size of the match (interface spec 4.11, "The first frames")
+    let (w, h) = crate::fe_opt::display_size();
+    crate::screen::set(w, h);
     blank();
     let m = tmp_mark();
     let side = g().side.max(0);
@@ -880,8 +883,8 @@ unsafe fn light_bars() {
             if let Some(gf) = Gaf::open(p.bytes()) {
                 let h = crate::screen::h();
                 let bars: [(&[u8], i32, i32); 2] = [(b"PANELTOP", 129, 0), (b"PANELBOT", 129, h - 32)];
-                // a screen higher than the side panel's picture repeats it
-                let sides = (0..h).step_by(480).map(|y| (&b"PANELSIDE"[..], 0, y));
+                // the side panel's picture is drawn once, at every size (interface 4.11, "The first frames")
+                let sides = core::iter::once((&b"PANELSIDE"[..], 0, 0));
                 for (nm, x, y) in bars.into_iter().chain(sides) {
                     if let Some(en) = gf.entry(nm) {
                         if let Some(fr) = en.frame(&gf, 0) {

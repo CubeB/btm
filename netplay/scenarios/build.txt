@@ -1,0 +1,23 @@
+# Both commanders build; the builders they make build more. A build site is tested for its player.
+ticks 6000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+player0.metal 5000
+player0.energy 5000
+player1.metal 5000
+player1.energy 5000
+spawn 5 0 ARMCV 1800 1050
+order 30 0:ARMCV:1 build ARMSOLAR 1900 1150
+order 31 0:ARMCV:1 +build ARMLLT 2000 1000
+order 32 0:ARMCV:1 +build ARMRAD 1750 1150
+order 33 0:ARMCV:1 +build ARMLAB 1650 900
+order 40 1:CORCOM:1 build CORSOLAR 7704 8276
+order 41 1:CORCOM:1 +build CORLLT 7944 8426
+order 42 1:CORCOM:1 +build CORRAD 8074 8276

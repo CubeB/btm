@@ -1,0 +1,11 @@
+# Two computer players on a land map: the benchmark match of the performance work (bench/README.md).
+ticks 9000
+game_type 2
+map Painted Desert
+game_seed 1
+crt_seed 1
+start_positions fixed
+player0.controller ai
+player0.side ARM
+player1.controller ai
+player1.side ARM

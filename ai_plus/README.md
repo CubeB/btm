@@ -5,8 +5,8 @@ from a file as a computer-player mod (`core/src/play/aimod.rs`), beside the `ai`
 players it is given. With no mod named, a run is what it was.
 
     sh ai_plus/build.sh                                  # ai_plus/ai_plus.wasm; the tools of playtest/README.md
-    btm-playtest --game DIR --ai ai_plus/ai_plus.wasm    # every computer player
-    btm-playtest --game DIR --ai ai_plus/ai_plus.wasm --ai-players 1,3
+    btm-playtest --game DIR --ai-mod ai_plus/ai_plus.wasm    # every computer player
+    btm-playtest --game DIR --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 1,3
 
 ## How a mod is called
 
@@ -34,7 +34,7 @@ what it has, what it has made and lost, and its units by type.
 
     cargo build --release --manifest-path core/Cargo.toml      # from the repository's root, after playtest/build-modules.sh
     CORE_NOPRES=1 core/target/release/core play --game DIR ai_plus/scenarios/duel.txt --out OUT \
-        --ai ai_plus/ai_plus.wasm --ai-players 1 --report 6000
+        --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 1 --report 6000
 
 A run with fixed seeds is the same every time, but one match says little: a small change to the mod changes a whole
 match. `arena.sh` plays the mod against `ai` over several maps and seeds, in both seats, and prints each match and the
