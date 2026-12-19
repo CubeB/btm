@@ -28,9 +28,8 @@ full recordings of `tests/replay/wind_meteors/`.
 - `wasmi` 2.0.3 (features `std`, `validate`, `stable`): the WebAssembly runtime that hosts the module and the loader's
   fixtures. Pure Rust, links statically with musl, and reports trap codes, which the gate's error classes need.
   Engine fuel is off: metering is the module's own (`__fuel_set`, `__fuel_get`).
-- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` rewrote a module (removed: see "Canonical NaNs at build time" below)
-  before it is compiled so that every f32/f64 arithmetic result (add, sub, mul, div, sqrt, min, max, rounding, abs, neg,
-  demote, promote) that is a NaN becomes the canonical one (ABI 3.2, vector `nan_canonical`); wasmi leaves the hardware's NaN.
+- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` once rewrote a module at load (removed, see "Canonical NaNs at build time" below);
+  it now only scans code, and the crates are still used by `linkcheck.rs` and `play/fastimports.rs`.
 - `serde_json` 1: the manifest (a number with a fraction or an exponent, or above 2147483647, is refused as invalid
   JSON) and nothing else.
 
@@ -398,3 +397,16 @@ as the check prints nothing when it passes, wind_meteors `wrapped .../raw.wasm: 
 (it does here, as the build.sh of the crate) beside the re-embedded one; nothing blocked.
 
 **Verdicts in order.** (filled in below as they arrive)
+
+**Answers to the code review of the change (`/code-review high`).**
+1. `.github/workflows/module.yml` builds wind_meteors with `tools/meter.py` and no NaN pass: not changed, because the task forbids edits under
+   `.github/`; the job needs the NaN pass and `--check` added (NAN_PASS=`tools/wasm_nan.py`) by whoever owns CI.
+2. `vector_float` formatted every operator with `Debug`: now an explicit match on the 34 variants. The `Vec` of a body's operators is kept
+   (the wrap check looks six operators ahead; the cost is one allocation per function).
+3. NONCONFORMANT.md: the older items now sit under their own heading, `## Earlier decisions`.
+4. Order against wasmi's compile: kept and listed in NONCONFORMANT.md; the spec's `compile` step is the validation, and wasmi lacks vector
+   instructions, so scanning first is the only way for `nan_refused_vector` to be `nan_unwrapped`.
+5. `refusal` now fails closed (an unreadable body is refused). 6. Notes: the stale bullet is rewritten and the verdicts are filled in.
+7. scripts/build.sh usage comment names NAN_PASS. 8. A shared script for the 16 copies: not done; the task asks each build.sh to carry the steps.
+9. `wrapped` does not compare local types: documented in its comment (validation runs first in the loader; in the play machine the
+   wasmi compile validates the module).

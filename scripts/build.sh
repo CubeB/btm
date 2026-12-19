@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds module.wasm: the cdylib linked at the manifest's data base and table base, then metered
-# by the kit's fuel pass (ABI 11, rule v1). Usage: build.sh [FUEL_PASS.py]
+# by the kit's fuel pass (ABI 11, rule v1). Usage: build.sh [FUEL_PASS.py]; NAN_PASS names the
+# kit's tools/wasm_nan.py (default /data/tools/wasm_nan.py).
 set -e
 cd "$(dirname "$0")"
 # The kit's passes read the text of wasm-tools 1.262.0 (tools.wasm-tools of wasm/modules.json): stop on any other version.
