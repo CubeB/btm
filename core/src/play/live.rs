@@ -330,7 +330,7 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
     r
 }
 
-fn session<F: Front>(c: &mut wasmi::Store<Host>, game: &str, front: &mut F) -> Result<(), String> {
+fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F) -> Result<(), String> {
     let mut files = files::vfs::GameFiles::new(game);
     mount_all(&mut files);
     let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
