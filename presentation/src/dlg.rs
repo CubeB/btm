@@ -319,7 +319,7 @@ unsafe fn open_panel() {
     display::Target(cs(b"FLIPSURFACE"));
     display::Pixels(0, 0, cs(b"FLIPSURFACE"));
     // 2. BKUPSURFACE takes the screen
-    display::TargetCreate(cs(b"BKUPSURFACE"), 300, 480);
+    display::TargetCreate(cs(b"BKUPSURFACE"), 300, crate::screen::MENU_H);
     display::Target(cs(b"BKUPSURFACE"));
     display::Blit(cs(b"screen"), 0, 0);
     // 3. the light bar starts
@@ -390,7 +390,7 @@ pub unsafe fn light_bar() {
     }
     display::Target(cs(b"screen"));
     let (x, l, y, a) = (t.lb_x, t.lb_l, t.lb_y, t.lb_a);
-    let yb = 479;
+    let yb = crate::screen::MENU_H - 1;
     let corners: [i32; 8] = if x <= l {
         [x, y - a, 127, y, 127, yb, x, yb]
     } else {

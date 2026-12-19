@@ -53,9 +53,11 @@ pub unsafe fn set_logical(w: i32, h: i32) {
 pub unsafe fn apply() {
     let gg = g();
     let (w, h) = (gg.width, gg.height);
-    if (gg.scr_w, gg.scr_h) != (w, h) {
-        gg.scr_w = w;
-        gg.scr_h = h;
+    // `TargetCreate` of `screen` only grows it (4.11, "The screen of a module at another size"): a request that is bigger on
+    // neither axis does nothing, else the surface takes the larger of each axis; `scr_w` and `scr_h` follow that
+    if w > gg.scr_w || h > gg.scr_h {
+        gg.scr_w = gg.scr_w.max(w);
+        gg.scr_h = gg.scr_h.max(h);
         crate::display::TargetCreate(cs(b"screen"), w, h);
     }
 }
@@ -75,6 +77,8 @@ pub unsafe fn host_size() -> (i32, i32) {
 }
 
 /// `Load` of a session that starts in a match at another size: the host's `screen` is made 640 by 480, the loading screens' size.
+/// This relies on 4.11: no `screen` exists when `Load` runs, so this call gives it that size (a host whose `screen` already had the
+/// match's size would ignore it, as it only grows). `scr_w` and `scr_h` are the size the host's `screen` has.
 #[inline(never)]
 pub unsafe fn loading_size() {
     let gg = g();

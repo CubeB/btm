@@ -65,7 +65,7 @@ def inside_battle(area):
     except ValueError:
         return None
     import os
-    W = int(os.environ.get('SW', 640)); H = int(os.environ.get('SH', 480))
+    W = int(os.environ['SW']); H = int(os.environ['SH'])  # the scenario's size: no default, a wrong view would misclassify
     return x0 >= 128 and y0 >= 32 and x1 <= W and y1 <= H - 32
 
 

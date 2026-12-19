@@ -901,10 +901,11 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
 /// The target of a unit's first order, an id plus one, 0 for none: `ViewOrder.target` of the order at `firstOrder`, whatever
 /// `ViewUnit.orderTarget` holds (4.5, "The change test").
 unsafe fn first_order_target(v: usize, u: usize) -> u32 {
-    if r32(u + U_ORDER_COUNT) == 0 {
+    let fo = r32(u + U_FIRST_ORDER) as usize;
+    if r32(u + U_ORDER_COUNT) == 0 || fo >= r32(v + V_ORDER_COUNT) as usize {
         return 0;
     }
-    r16(v + V_ORDERS + r32(u + U_FIRST_ORDER) as usize * O_SIZE + O_TARGET)
+    r16(v + V_ORDERS + fo * O_SIZE + O_TARGET)
 }
 
 /// The debug panel (4.5, "The debug panel"): the tiles and eight texts in `comix`.

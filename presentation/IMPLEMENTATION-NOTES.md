@@ -1832,7 +1832,7 @@ amended specs fix what the four size recordings show, and these are the places w
 | --- | --- | --- |
 | The side panel's picture (`PANELSIDE`) is drawn once, at (0, 0), in frame 3 at every size (it was repeated every 480 rows) | `fe.rs` `light_bars` | interface 4.11, "The first frames" |
 | The options panel's light bar has its bottom corners at row 479 at every size (they were at H - 1), and `BKUPSURFACE` is 300 by 480 (it was 300 by H): the panel drew over the whole height on a tall window (2100 by 900) | `dlg.rs` `light_bar`, `open_panel` | interface 4.8.3, 4.11 "The side panel" |
-| A layer's negative `ypos` counts from the bottom of a 480-high screen at every size. Unrecorded at another size ("Whether a layer with a negative `ypos` adds the screen's height or 480 ... is Unrecorded"): the module's choice, so that a layer whose file has a negative `ypos` keeps its 640 by 480 place whatever the size | `gui.rs` `place_panel` | interface 4.3.3 "Position" |
+| A layer's negative `ypos` adds the real height of the screen when the layer opens, at every size (second session; was 480 at every size). Rule: interface 4.3.3 "Position"; `TALK.GUI` at 735 on 768 high | `gui.rs` `place_panel` | interface 4.3.3 "Position" |
 | A page's own button for another page (`SPEEDS`, `VISUALS`, `SOUND`, `MUSIC` pressed on an open page) sets the menu's radio button, which releases and draws the menu's button of the page that closed, before the new page opens (`screen-options-*` frames 19 and 23) | `dlg.rs` `prefs_button` (uses `gui_in::set_status_release`) | interface 4.11, "The frames of the options and dialog scenarios" |
 | The loading screens are 640 by 480 at every size. `Load` of a session that starts in a match at another size makes the host's `screen` 640 by 480 (`TargetCreate` of `screen`, outside a frame; no call at 640 by 480) and keeps the module's own screen size at 640 by 480 (`fe_opt::load`; the match's size is `fe_opt::display_size`); frame 2's state takes the match's size without a host call (`screen::set_logical`); frame 3 (`light_bars`) makes the host's `screen` the match's size before its clear (`screen::set`); the clip of a screen item is the size the host's `screen` has been given (`screen::host_size`). Before, the match's size was the module's from `Load` on and the host was never told, so the first frames cleared a screen of the match's size, not 640 by 480 (the host's `screen` starts at the recording's size and `TargetCreate` only grows it, `docs/presentation-gate.md`, \"The names of surfaces\"; the call at `Load` is what made frame 1 equal: req2 and req3, with the call in frame 1 and a 640 clip, did not) | `lib.rs` `Load`, `fe_opt.rs` `load`, `fe.rs` `light_bars`, `screen.rs`, `gui.rs` `target_screen` | interface 4.11 \"The first frames\" |
 | The minimap's view rectangle uses `VW` and `VH` as they are (they were cut to whole cells; the same at the sizes of the recordings) | `radar.rs` `panel_items` | battle 4.E.13, 4.A.10 |
@@ -1847,8 +1847,7 @@ limits; the start camera with the plain half view; the scroll limits `MapW - VW`
 the unit information dialog centred with W and H; the pause picture at `((W + 128) / 2, H / 2)`.
 
 Unrecorded points where the module does what the spec says and nothing more (or has its own choice): the score panel's place and every dialog
-but the unit information one at another size (they use W and H as 4.3.3 centres them); the chat line and `TALK.GUI` (a layer at the 480-high
-bottom, see above); `Weapon` at a nonzero yOffset (placed at the table's y plus yOffset, as the other texts); the overlay's bound (the screen's
+but the unit information one at another size (they use W and H as 4.3.3 centres them); the chat line and `TALK.GUI` (at `H - 33` by the 4.3.3 rule); `Weapon` at a nonzero yOffset (placed at the table's y plus yOffset, as the other texts); the overlay's bound (the screen's
 height); the lag hourglass (the 640 place); the keys and the camera at 800 by 600 and 1280 by 1024; the edges of the window's scroll.
 A view larger than the map: as in the section above.
 
@@ -1871,4 +1870,15 @@ Left out of the goal, not mine: `mission-cc-skeeters`, `mission-core-tanks`, `ui
 
 ### Where the spec or the kit was unclear (this change)
 
-See `SPEC-QUESTIONS.md`, "Screen sizes and swapped digits": S-Q1 (the host's `screen` before the module asks: answered by req4: the module has to make it 640 by 480 at `Load`), S-Q2 (which button the page switch releases), S-Q3 (the side panel's `ypos`). Also: a second `+switchalt` (the module turns the option on and leaves it on), Alt+digit with the option on (the build menu page, as the plain digit did; it needs a focus unit), whether the option outlives the match (the module resets it at `Load` only), and the chat line's place at another size (`TALK.GUI`'s `ypos` -33 counts from 480).
+See `SPEC-QUESTIONS.md`, "Screen sizes and swapped digits": S-Q1 (the host's `screen` before the module asks: answered by req4: the module has to make it 640 by 480 at `Load`), S-Q2 (which button the page switch releases), S-Q3 (the side panel's `ypos`). Also: a second `+switchalt` (the module turns the option on and leaves it on), Alt+digit with the option on (the build menu page, as the plain digit did; it needs a focus unit), whether the option outlives the match (the module resets it at `Load` only), (the chat line's place at another size is now stated by 4.3.3 and followed).
+
+## Second session (specs of `main` b90d583)
+
+Merged `main` (`git merge main`, the specs of main kept). Spec diff read (`git diff 23fa657 main -- specs/`): the pathfinding `Seen` text (not this module), 4.3.3's negative `ypos` rule and the page's top (126), 4.11's "The screen of a module at another size" (`TargetCreate` of `screen` in `Load`, only grows), the first frames' cursor lines and the page-switch release (frame 19 closes `SOUND`, frame 23 `MUSIC`, not `PREV`; `VISUALS`, `SPEEDS`, `CANCEL` Unrecorded). S-Q1 to S-Q3 are marked answered in SPEC-QUESTIONS.md.
+
+Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
+1. risk, negative `ypos`: fixed. `place_panel` adds `screen::h()` (the match's height, the real height of the screen when the layer opens). 640 by 480 is unchanged (447, 51).
+2. risk, `Load` and the host's size: answered by 4.11 (no `screen` exists at `Load`; a `TargetCreate` there gives it that size; it only grows). The code says so at `screen::loading_size`. `screen::apply` now follows the "only grows" rule (calls the host only when a request is bigger on an axis, and `scr_w`, `scr_h` take the larger of each axis), so they agree with the host's `screen`; before, `state5` reset them to 640 by 480 though the host's surface stayed grown.
+3. nit: `dlg.rs` 480 and 479 use `screen::MENU_H`. Fixed.
+4. nit: `first_order_target` bounds `firstOrder` against `V_ORDER_COUNT`; `U_ORDER_TARGET` removed. Fixed.
+5. nit: the `TRACECALLS` hook is removed from `tools/harness2.js`; `tools/cmplist.py` needs `SW` and `SH` (no default). Fixed.
