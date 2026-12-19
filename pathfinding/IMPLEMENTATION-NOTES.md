@@ -3,7 +3,8 @@
 ## What was built
 `pathfinding/` is a `no_std` Rust cdylib (`src/lib.rs`), built by `pathfinding/build.sh`:
 - `ld-wrap.sh` removes rustc's `--stack-first`, `--allow-undefined` and the `__heap_base`/`__data_end` exports from the
-  link line. Link options: data base 327680, table base 176, stack 4096, imported memory and table, `--gc-sections`.
+  link line, and adds `--no-stack-first` when the linker's help lists it (ABI 3.1; btm#211). Link options: data base
+  327680, table base 176, stack 4096, imported memory and table, `--gc-sections`.
 - Fuel metering is added by the kit's `tools/wasm_fuel.py` as the last build step.
 - Flags: `target-cpu=mvp` with sign-ext and bulk-memory. The module has no float code.
 - The region is read and written in place at the offsets of spec section 3 (unaligned loads and stores); nothing is
@@ -45,8 +46,12 @@ req1 to req9 were caused by a fault on the gate host, not by the module (operato
 
 ## Unclear points
 - A `failed` verdict has no message; the earlier ones were a gate host fault (Q-gate-1, resolved).
-- `--no-stack-first` is not in the linker's help here (LLD 20.1.8); the default places the stack after the data, and the
-  stack pointer was checked to lie in the window.
+- `--no-stack-first` was not in the linker's help where the module was first built (LLD 20.1.8), whose default places the
+  stack after the data, so `ld-wrap.sh` did not pass it. Newer linkers (LLD 22.1.8 of the gate, LLD 23.1.1) default to
+  `--stack-first`: the stack took 0..0x1000 (`__stack_pointer` 4096), outside the window 0x50000..0x58000, and the gate
+  refused the module at its file check (btm#211). `ld-wrap.sh` now adds `--no-stack-first` when the linker lists it, as
+  the other modules' wrappers do; with LLD 23.1.1 `__stack_pointer` is 331872 (0x51060), the data and stack spanning
+  0x50000..0x51060. The deepest call chain uses 672 bytes of the 4096 (`presentation/tools/stack_depth.py`).
 - Spec section 4 is otherwise sufficient: the five recordings replay equal locally from it. Not in any recording and
   written from the text alone: Shutdown, CellsChanged, PROGRESS, FAILED/PARTIAL outcomes, ring goals, Q5, Q6, event
   dropping in Cancel, Submit replacing an entry.
