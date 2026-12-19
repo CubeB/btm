@@ -63,9 +63,10 @@ class Kit(unittest.TestCase):
 
     def test_manifest_forms(self):
         listed = [{"path": "a.md", "sha256": "0", "size": 1}]
-        self.assertEqual(sc.manifest_paths({"files": listed}), {"a.md"})
-        self.assertEqual(sc.manifest_paths({"files": {"a.md": {"sha256": "0"}}}), {"a.md"})
-        self.assertEqual(sc.manifest_paths(["a.md"]), {"a.md"})
+        both = {"a.md", "MANIFEST.json"}
+        self.assertEqual(sc.manifest_paths({"files": listed}), both)
+        self.assertEqual(sc.manifest_paths({"files": {"a.md": {"sha256": "0"}}}), both)
+        self.assertEqual(sc.manifest_paths(["a.md"]), both)
 
 
 class Check(unittest.TestCase):

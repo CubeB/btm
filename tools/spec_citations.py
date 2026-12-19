@@ -95,11 +95,11 @@ def own_pin(text):
 
 
 def manifest_paths(manifest):
-    """The file paths a kit's MANIFEST.json lists."""
+    """The file paths of a kit, from its MANIFEST.json."""
     files = manifest.get("files", manifest) if isinstance(manifest, dict) else manifest
-    if isinstance(files, dict):
-        return set(files)
-    return {f["path"] if isinstance(f, dict) else f for f in files}
+    paths = set(files) if isinstance(files, dict) else {f["path"] if isinstance(f, dict) else f for f in files}
+    # The manifest can't hold its own hash, so it never lists itself.
+    return paths | {"MANIFEST.json"}
 
 
 def manifests(where=None):
