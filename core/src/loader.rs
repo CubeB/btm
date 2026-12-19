@@ -375,11 +375,18 @@ impl<T: 'static> Loader<T> {
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|_| Err::named("compile", name))?;
         let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
-        let compiled = crate::nan::canonicalize(wasm).and_then(|canon| Module::new(&self.engine, &canon[..]).ok());
-        let module = match compiled {
-            Some(m) => m,
-            None if type_fault => return Result::Err(Err::named("export", name)),
-            None => return Result::Err(Err::named("compile", name)),
+        // the module as its file holds it: after the validation above and before it is instantiated (so before its start function runs); the
+        // runtime's own compile follows, because wasmi has no vector instructions and the refusal of a vector float operation must not be `compile`
+        if let Some(why) = crate::nan::refusal(wasm) {
+            if std::env::var("CORE_DEBUG").is_ok() {
+                eprintln!("nan_unwrapped {name}: {why}");
+            }
+            return Result::Err(Err::named("nan_unwrapped", name));
+        }
+        let module = match Module::new(&self.engine, wasm) {
+            Ok(m) => m,
+            Err(_) if type_fault => return Result::Err(Err::named("export", name)),
+            Err(_) => return Result::Err(Err::named("compile", name)),
         };
         let instance = linker
             .instantiate_and_start(&mut self.store, &module)

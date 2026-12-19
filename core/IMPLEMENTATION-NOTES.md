@@ -28,7 +28,7 @@ full recordings of `tests/replay/wind_meteors/`.
 - `wasmi` 2.0.3 (features `std`, `validate`, `stable`): the WebAssembly runtime that hosts the module and the loader's
   fixtures. Pure Rust, links statically with musl, and reports trap codes, which the gate's error classes need.
   Engine fuel is off: metering is the module's own (`__fuel_set`, `__fuel_get`).
-- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` rewrites a module
+- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` rewrote a module (removed: see "Canonical NaNs at build time" below)
   before it is compiled so that every f32/f64 arithmetic result (add, sub, mul, div, sqrt, min, max, rounding, abs, neg,
   demote, promote) that is a NaN becomes the canonical one (ABI 3.2, vector `nan_canonical`); wasmi leaves the hardware's NaN.
 - `serde_json` 1: the manifest (a number with a fraction or an exponent, or above 2147483647, is refused as invalid
@@ -361,3 +361,40 @@ second region is full too, the message is the same and the standard error names 
 the manifest's layout in its own bounds (reads below the view base, load-data writes inside the first region) and was changed with it
 (`weapons/IMPLEMENTATION-NOTES.md`); a search of the other module crates found no other bound taken from the layout (`units` checks
 against `memory.size`, which includes the second region).
+
+
+# Canonical NaNs at build time (interfaces-v237, reference-traces-v116)
+
+**Baseline (that session's req1, main's core and wind_meteors unchanged, full set): `failed`.** `commands` equal (9), `console` equal (19),
+`events` equal (19), `fuel` equal (12), `hash` equal (9), `host` equal (64), `rand` equal (34), `runtime` equal (41); `loader` differs
+(152 equal; differ: nan_refused_unwrapped, nan_refused_partial, nan_refused_negative, nan_refused_payload, nan_refused_local,
+nan_refused_typed_select, nan_refused_split, nan_refused_dead, nan_refused_vector, nan_order_instantiate, nan_order_start, nan_order_export);
+`play` 862 equal, 81 differ, 14 failed (`commands` and `setup` equal; `display`, `sound`, `ui` differ; `events`, `trace` failed); `files` (52),
+`raster` (62) and `raster-made` (46) failed on every vector with `exit status 2`. Every play vector equal there must stay equal.
+
+**What changed.** `core/src/nan.rs` no longer rewrites a module: `nan::refusal` reads every function body as the file holds it (imported
+functions numbered first) and names the first operation of the 24 not followed at once by the six-instruction wrap (`local.tee L`,
+the canonical constant, `local.get L` twice, `eq`, untyped `select`), or the first vector float operation. `loader.rs` calls it after the
+validation that is `compile` and before wasmi compiles, links and instantiates (so before a start function runs), giving `nan_unwrapped`;
+`play/machine.rs` calls it too and loads the bytes as they are. Every `build.sh` (all 16 crates) checks `wasm-tools --version` for 1.262.0,
+runs `${NAN_PASS:-/data/tools/wasm_nan.py}` on the linked module, then the crate's fuel pass, and ends with `--check` on the shipped
+file; `core/build_modules.sh` and `playtest/build-modules.sh` repeat the check on the presentation file after the multiplayer manifest is
+embedded (playtest exports NAN_PASS from `$KIT/tools/wasm_nan.py`).
+
+**For CI.** A job that runs a build.sh needs `wasm-tools` 1.262.0 on PATH and `NAN_PASS` set to `/work/tools/wasm_nan.py` (the checkout's
+copy; presentation.yml sets it, and the playtest jobs reach it through `KIT`). Crates whose fuel pass is `/data/tools/wasm_fuel.py` need
+that path or an edit, as before.
+
+**Local checks.** Local gate (`core/tools/gate.py`): `loader` 164, `fuel` 12, `host` 64, `hash` 9, `rand` 34, `events` 19, `commands` 9, `console` 19 all
+equal. Clippy (`cargo clippy --release` in core/): no warnings; the other crates' sources are unchanged and were not linted. Static
+check: `readelf -d` shows no dynamic section, no interpreter (musl host).
+
+**Builds.** Every `sh build.sh` exits 0 (wind_meteors, economy, features, ai, pathfinding, weapons, targeting, los_radar, orders, units,
+players, map, scripts, movement, mission, presentation); last lines: crates with the kit fuel pass end `metered target/nan.wasm: A -> B bytes`
+as the check prints nothing when it passes, wind_meteors `wrapped .../raw.wasm: ...`, presentation `worst stack depth 1344`.
+`core/build_modules.sh` exits 0 (last line `-rw-r--r-- ... wind_meteors.wasm`). Every module is within its `size_budget` once wrapped.
+
+**Unclear.** The specs do not say whether the shipped-file check must also run in each build.sh for the multiplayer presentation
+(it does here, as the build.sh of the crate) beside the re-embedded one; nothing blocked.
+
+**Verdicts in order.** (filled in below as they arrive)
