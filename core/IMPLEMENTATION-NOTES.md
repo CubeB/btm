@@ -459,3 +459,8 @@ already differ). 8: the second check on the presentation file is the one the tas
 signatures are in `manifest.json` (combined into `src/play/manifest.json` with `tools/manifest.py combine`), `GraphicsRuntimeTooOld` answers 1 and `LeaveMatch` is a
 no-op (the gate's host does not end the match, engine-play.md 4.9). `tools/manifest.py compare /data/wasm/modules.json` still reports one difference, the kit's
 `nan` entry, which the core ignores. No game directory is in this machine, so play itself could not be run locally past the link.
+
+**Verdicts in order (this session).** Baseline: as in the section above (play 862 equal, 81 differ, 14 failed; loader 152 of 164). req1 (before the two interface imports):
+every group but `play` as the baseline with `loader` 164 equal; `play` `not_judged`. req2 (with them): `commands` 9, `console` 19, `events` 19, `fuel` 12, `hash` 9, `host` 64,
+`loader` 164, `rand` 34, `runtime` 41 equal; `play` 869 equal, 79 differ, 12 failed (kit v239 adds three scenarios' vectors; no per-vector baseline file is here to
+compare line by line); `files` (52), `raster` (62), `raster-made` (46) failed on every vector, as the baseline.
