@@ -338,7 +338,7 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
         commander_death: 1,
     };
     let mut n = btm_netplay::Args::new();
-    n.out = "btm-net".into();
+    n.out = NET_OUT.into();
     // a person at the host's terminal starts the match: the lobby stays open until then
     n.auto_start = false;
     let mut it = argv.into_iter().peekable();
@@ -418,6 +418,18 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
         a.net = Some(n);
     }
     Ok(a)
+}
+
+const NET_OUT: &str = "btm-net";
+
+/// The `--net-out` folder of a run with `--host` or `--join`, found before the arguments are parsed so that an argument error
+/// still leaves its reason there.
+fn net_out_of(argv: &[String]) -> Option<String> {
+    if !argv.iter().any(|k| k == "--host" || k == "--join") {
+        return None;
+    }
+    let given = argv.iter().rposition(|k| k == "--net-out").and_then(|i| argv.get(i + 1));
+    Some(given.map_or(NET_OUT, |d| d.as_str()).to_string())
 }
 
 /// What the flags of a match between people allow together, before anything is read.
@@ -621,8 +633,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 }
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
-fn run() -> Result<i32, String> {
-    let a = args(std::env::args().skip(1).collect()).map_err(|e| format!("{e}\n{USAGE}"))?;
+fn run(argv: Vec<String>) -> Result<i32, String> {
+    let a = args(argv).map_err(|e| format!("{e}\n{USAGE}"))?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus and none is installed
     engine_core::play::machine::use_presentation_mp(true);
@@ -664,7 +676,7 @@ fn run() -> Result<i32, String> {
                 let why = live::run_match(&game, &mut front, &m, &mut hook)?;
                 let msg = format!("lockstep: {why}; {}", hook.status());
                 eprintln!("{msg}");
-                let _ = std::fs::write(format!("{out}/lockstep.txt"), format!("{msg}\n"));
+                btm_netplay::write_reason(&out, &msg);
                 let outcome = hook.outcome();
                 drop(hook);
                 let _ = c.net.join();
@@ -830,6 +842,15 @@ mod tests {
     }
 
     #[test]
+    fn a_networked_run_knows_its_net_out_before_parsing() {
+        let v = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(net_out_of(&v("--host --map M --ai 0 --net-out D")).as_deref(), Some("D"));
+        assert_eq!(net_out_of(&v("--net-out D --join")).as_deref(), Some("D"));
+        assert_eq!(net_out_of(&v("--join CODE")).as_deref(), Some(NET_OUT));
+        assert_eq!(net_out_of(&v("--net-out D --headless")), None);
+    }
+
+    #[test]
     fn sizes() {
         assert_eq!(parse_size("1920x1080"), Ok(Size::Pixels(1920, 1080)));
         assert_eq!(parse_size("native"), Ok(Size::Native));
@@ -846,7 +867,16 @@ fn main() {
         return;
     }
     btm_netplay::install_crash_report();
-    let code = run().unwrap_or_else(|e| {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let net_out = net_out_of(&argv);
+    let result = match &net_out {
+        Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),
+        None => run(argv),
+    };
+    if let Some(out) = &net_out {
+        btm_netplay::leave_reason(out, &result);
+    }
+    let code = result.unwrap_or_else(|e| {
         eprintln!("btm-playtest: {e}");
         btm_netplay::Outcome::Error.code()
     });

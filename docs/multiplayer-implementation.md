@@ -380,6 +380,11 @@ a line saying why, to be shown as it is:
 A match has started for a machine once it has played tick 1. A host never reports 3: a guest that goes is a player
 who left (4.6). A guest the host removes during the match ends with 0.
 
+A run with `--host` or `--join` first makes the `--net-out` folder and removes the `lockstep.txt` an earlier run left
+there, so the file is always this run's. Whatever the status, the run leaves the file with one line: how the match
+ended, why it never started, or with status 1 `lockstep: error: <message>`, for an argument error too. A program
+that dies of a fault leaves none.
+
 `btm-playtest --version` needs no game directory, prints exactly one line with the version and the short commit, and
 exits 0:
 
@@ -395,7 +400,8 @@ with no git. The build digest (7) is not printed.
 
 `btm-netplay` takes the same flags and `--version` (its first line `btm-netplay ...`). Its exit status is its own,
 for the checks of section 9: 0 the match ended, 2 an error, 3 a desync (or a replay that differs from its record), 4 a
-join that failed or any other end.
+join that failed or any other end. It reads that status back from `lockstep.txt`, which it clears and leaves as
+`btm-playtest` does, except after an error in its arguments, where it has no folder to write to.
 
 ### 5.2 The invite code
 

@@ -1691,6 +1691,37 @@ impl Lockstep for NetHook {
     }
 }
 
+/// The file of the output directory that says, in one line, why a networked run ended (docs/multiplayer-implementation.md, 5.1).
+pub const REASON_FILE: &str = "lockstep.txt";
+
+fn reason_path(out: &str) -> String {
+    format!("{out}/{REASON_FILE}")
+}
+
+/// Makes the output directory and removes the reason an earlier run left there, so that it is never read as this run's.
+pub fn clear_reason(out: &str) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|e| format!("netplay: cannot make {out}: {e}"))?;
+    match std::fs::remove_file(reason_path(out)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("netplay: cannot remove {}: {e}", reason_path(out))),
+        _ => Ok(()),
+    }
+}
+
+pub fn write_reason(out: &str, line: &str) {
+    let _ = std::fs::write(reason_path(out), format!("{line}
+"));
+}
+
+/// Leaves the reason a networked run ended with: an error's first line in the place of anything written before, and for a
+/// non-zero status with no reason written, a line naming it.
+pub fn leave_reason(out: &str, result: &Result<i32, String>) {
+    match result {
+        Err(e) => write_reason(out, &format!("lockstep: error: {}", e.lines().next().unwrap_or_default())),
+        Ok(code) if *code != 0 && !std::path::Path::new(&reason_path(out)).exists() => write_reason(out, &format!("lockstep: ended with status {code} and no reason given")),
+        Ok(_) => {}
+    }
+}
+
 impl NetHook {
     /// How the match ended for this machine, once the core's loop has returned.
     pub fn outcome(&self) -> Outcome {
@@ -2227,7 +2258,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
                 // said in the words the match's end is said in, so that one reader serves both
                 let msg = format!("lockstep: ended before tick 1: {why}");
                 eprintln!("{msg}");
-                let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+                write_reason(&a.out, &msg);
                 return Ok(Start::Failed(msg));
             }
         };
@@ -2238,7 +2269,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         if let Err(why) = check_ai_mod(&j.text, a.ai_mod.as_deref()) {
             let msg = format!("lockstep: ended before tick 1: {why}");
             eprintln!("{msg}");
-            let _ = std::fs::write(format!("{}/lockstep.txt", a.out), format!("{msg}\n"));
+            write_reason(&a.out, &msg);
             // the host is told at once, so that it does not wait for this peer to load
             let mut g = j.guest;
             for _ in 0..3 {
@@ -2502,6 +2533,27 @@ mod tests {
         assert_eq!(Outcome::of(true, 12, true), Outcome::Desync);
         assert_eq!(Outcome::of(true, 0, false), Outcome::Desync);
         assert_eq!([Outcome::Ended, Outcome::Error, Outcome::NotStarted, Outcome::Lost, Outcome::Desync].map(Outcome::code), [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_run_leaves_one_line_of_reason_and_never_an_old_one() {
+        let out = std::env::temp_dir().join(format!("btm-netplay-reason-{}", std::process::id())).join("out");
+        let out = out.to_str().unwrap();
+        let read = || std::fs::read_to_string(format!("{out}/{REASON_FILE}")).ok();
+        clear_reason(out).unwrap();
+        write_reason(out, "lockstep: reached tick 900");
+        clear_reason(out).unwrap();
+        assert_eq!(read(), None);
+        leave_reason(out, &Ok(0));
+        assert_eq!(read(), None);
+        leave_reason(out, &Ok(4));
+        assert_eq!(read().as_deref(), Some("lockstep: ended with status 4 and no reason given\n"));
+        write_reason(out, "lockstep: desync at tick 12");
+        leave_reason(out, &Ok(4));
+        assert_eq!(read().as_deref(), Some("lockstep: desync at tick 12\n"));
+        leave_reason(out, &Err("netplay: cannot bind: in use\nusage: ...".to_string()));
+        assert_eq!(read().as_deref(), Some("lockstep: error: netplay: cannot bind: in use\n"));
+        let _ = std::fs::remove_dir_all(std::path::Path::new(out).parent().unwrap());
     }
 
     #[test]

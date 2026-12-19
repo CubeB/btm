@@ -1,10 +1,11 @@
 //! `btm-netplay`: a headless peer of a multiplayer match. The library (`lib.rs`) says what it does and holds the network side, which
 //! `btm-playtest` uses too; this is the program that plays a match with no window.
-use btm_netplay::{connect, parse_args, Args, Start};
+use btm_netplay::{clear_reason, connect, leave_reason, parse_args, Args, Start};
 use engine_core::play::lockstep_hook::{self as ls, HeadlessOpts, Originate};
 
-fn run(a: Args) -> Result<i32, String> {
-    std::fs::create_dir_all(&a.out).map_err(|e| format!("netplay: cannot make {}: {e}", a.out))?;
+fn run(a: &Args) -> Result<i32, String> {
+    // the exit status of a match is read back from lockstep.txt
+    clear_reason(&a.out)?;
     std::env::set_var("CORE_NOPRES", "1");
     let scenario_out = format!("{}/scenario.txt", a.out);
     let ended = |msg: &str| msg.contains("reached tick") || msg.contains("the match is over");
@@ -21,7 +22,7 @@ fn run(a: Args) -> Result<i32, String> {
         return Ok(if msg.contains("desync") || !ended(&msg) { 3 } else { 0 });
     }
     std::env::remove_var("CORE_LOCKSTEP");
-    let c = match connect(&a)? {
+    let c = match connect(a)? {
         Start::Connected(c) => *c,
         Start::Failed(_) => return Ok(4),
     };
@@ -59,7 +60,12 @@ fn main() {
             return;
         }
     }
-    let code = match parse_args(&v).and_then(run) {
+    let result = parse_args(&v).map(|a| {
+        let r = run(&a);
+        leave_reason(&a.out, &r);
+        r
+    });
+    let code = match result.and_then(|r| r) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
