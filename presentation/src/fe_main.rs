@@ -83,7 +83,26 @@ pub unsafe fn mm_pic() {
     }
     key_clear();
     crate::request_loop_named(b"BGM", -585);
+    check_graphics();
     check_version();
+}
+
+/// The check of the platform's graphics runtime (4.F.1, "Which run asks"): a run that starts in a match asks at its first opening of the
+/// main menu when a leave led to it, and a 1 opens the DirectX warning. A run that starts at the menus never asks.
+#[inline(never)]
+unsafe fn check_graphics() {
+    let f = fe();
+    let ask = f.gfx_pending != 0;
+    f.gfx_pending = 0;
+    f.gfx_done = 1;
+    if ask && crate::interface::GraphicsRuntimeTooOld() == 1 {
+        crate::fe_msg::open(
+            crate::text!("Warning! The currently installed version of Microsoft\nDirectX may not function properly with Total Annihilation.\nPlease install the version of DirectX included on the\nTotal Annihilation setup CD."),
+            200,
+            true,
+            true,
+        );
+    }
 }
 
 /// The check of the game data's version (4.A.3.1), made once at the first opening: a message box when `gamedata/version.tdf` does not

@@ -562,3 +562,7 @@ Note (second stack session): the refusal is the unmodified module's and has its 
 - **S-Q3. (ANSWERED by 4.3.3: a negative `ypos` adds the screen's real height; the pages take the menu's top 126.)** The `ypos` of the side panel's layer files.** 4.3.3 now says the files give a positive `ypos` (128, and 126 for the options menu), where
   it said -352 before. The module cannot read the file's value from the kit; it treats a negative `ypos` as counting from 480 so that either
   value gives the stored place at every size.
+
+## Which run asks for the graphics runtime (frontend spec 4.A.3.1 and 4.F.1, "Which run asks")
+
+The spec says a run whose first `Load` has a map makes the machine checks at its first opening of the main menu, "whether the match ended by a leave or by its rules", and that the gate's host answers 1 to `GraphicsRuntimeTooOld` in every recording. `frontend-endgame` is such a run (battle frames, then the end screens) and its frame 424 is the main menu's third opening frame with 78 items, "item for item" frame 3 of `frontend-skirmish`, so it holds no message box. Both cannot hold. The module asks only at the opening that follows a leave (where `ui-exit-to-menu` frame 41 shows the box) and not at the reopening after an end by the rules, which keeps `frontend-endgame` as recorded. The reopening after an end by the rules in another run is Unrecorded either way.
