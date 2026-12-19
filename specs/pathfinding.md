@@ -49,8 +49,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase` and
   `g_region` (the address of the region `Init` was given), and `g_game` for the `Game` fields of section 3.
-- `blocked`: the kit's entry is `"blocked": true`, so it has no `fuel_budget` and no `size_budget`, and the
-  kit has no pathfinding `.wasm` (ABI section 4.2). The gate judges a module of it without budgets (ABI
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no pathfinding `.wasm` (ABI section 4.2). At this
+  spec's pin the entry has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647
+  and `size_budget` 38000, which the gate does not judge for a blocked entry. The gate judges a module of it without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
   largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.pathfinding`):
@@ -778,14 +779,14 @@ records.
   it, and a module need not end the probe any other way.
 
 **Gaps in the kit.**
-- The kit's pathfinding entry is blocked, so it has no budgets, and the kit has no pathfinding `.wasm`. No
-  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry has
-  budgets (section 2).
+- The kit's pathfinding entry is blocked, so its budgets are not judged, and the kit has no pathfinding `.wasm`. No
+  recording is of a WASM pathfinding, and the module's fuel and size are judged only once the entry is
+  unblocked (section 2).
 
 ## 8. Kit version
 
 Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface
 `pathfinding` 4.1.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

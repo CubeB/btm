@@ -57,7 +57,7 @@ In full:
 - `publishes`: `{"96": 16, "97": 24, "98": 12, "240": 44, "241": 16, "243": 12, "245": 16, "246": 16}`, the
   targeting intents SET_UNIT, SET_POS and CLEAR, and the effects ADD_ORDER, QUEUE_BUILD, STOP, ACTIVATE and
   SET_STATES (below, "Effects and intents").
-- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 59800 (ABI 2, 11.3 and 16).
+- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 120000 (ABI 2, 11.3 and 16; the budgets of `interfaces-v237`).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -1053,8 +1053,8 @@ Kit `interfaces-v123` and `reference-traces-v68`, the versions the gate judges a
 imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
 `services` 4.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is not `blocked`: it has a `fuel_budget` and a `size_budget` (section 2), and the game loads
 the module. `DumpPlayerAI` is an engine slot of the entry, and the module does not export it. One gap is left, and

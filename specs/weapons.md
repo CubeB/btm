@@ -75,7 +75,7 @@ exactly (ABI 9.1). In full:
   | 276 (HEALTH) | 16 | 283 (OUT_OF_REACH) | 8 |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The manifest entry gives `fuel_budget` 3976070 and `size_budget` 87800 (ABI sections
+  `__fuel_get`. The manifest entry gives `fuel_budget` 3976070 and `size_budget` 182000 at `interfaces-v237` (ABI sections
   11.1 and 11.3); the entry is `blocked`, so both are provisional, and the module's `.wasm` stays
   within `size_budget` bytes.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
@@ -1749,8 +1749,8 @@ module writes. Interface
 entry lists them). The load recording is `console-features` (`kit:tests/replay/loads.json`), and the module's other
 recordings start after the load.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What `interfaces-v205` settles, which this spec relies on:
 

@@ -95,13 +95,13 @@ The kit's manifest has features' entry, and the module must match it exactly (AB
   the route table carries from features' outbox to economy, and features' own FREE_STATE (`FeaturesFreeState`, 8),
   INIT_STATE (`FeaturesInitState`, 12), PASS_MAPS (`FeaturesPassMaps`, 20) and AREA_DAMAGE (`FeaturesAreaDamage`, 20).
   `Emit` takes any kind a route carries from the calling module's outbox (ABI 9.3).
-- `blocked`: the kit's entry is blocked, and its `fuel_budget` 7797520 and `size_budget` 15800 are provisional
+- `blocked`: the kit's entry is blocked, and its `fuel_budget` 7797520 and `size_budget` 71000 (at `interfaces-v237`) are provisional
   (ABI 4.2 and 11.3): the budgets were measured from an earlier clean-room module of the game, which had no load slots.
   The gate judges a module of it on the recordings route, without budgets (ABI section 15, "A blocked entry is judged
   without budgets"): every recording of `kit:tests/replay/features/`, with `budgets: not_judged`. A module built from this
   spec meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. Its `.wasm` is
-  larger than 15800 bytes when it holds the parsers and the loaders of the load slots below, so `size_budget` is not
-  one the module can meet; the budget changes with the module that needs it, when the manifest is settled (section 8).
+  larger than the 15800 bytes of this spec's pin when it holds the parsers and the loaders of the load slots below; the
+  budget changes with the module that needs it, when the manifest is settled (section 8).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
   fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
@@ -174,7 +174,7 @@ At the kit of section 8 these are the gaps, which this spec works around or stat
 - **Models.** ABI 7.1 says the host copies a loaded model into the load region when a field first points at one; ABI
   18.7 and 18.4 say a module that loads its own data writes the layout itself. This spec follows 18.7: the module
   builds the model (section 4, "A loaded model").
-- **The budgets.** `size_budget` 15800 predates the load slots (above).
+- **The budgets.** `size_budget` 15800, at this spec's pin, predates the load slots (above); at `interfaces-v237` it is 71000.
 - **Load data of a module.** ABI section 13 words the load data error of a GAF service as an address that is "no copy the
   host made", and the gate's host maps the copies it made; the tables a module builds with `LoadAlloc` are in the same
   region (ABI 9.3, 18.7), and the replay answers the GAF imports from the recording, so only a live game shows whether
@@ -1378,8 +1378,8 @@ its calls of the three slots, but leaves the three to the engine. The gate judge
 `mission-build-unit` (`kit:tests/replay/loads.json`), and the module's other recordings of `kit:tests/replay/features/` start
 after the load.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What the kit settles, which this spec relies on:
 

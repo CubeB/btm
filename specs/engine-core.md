@@ -333,8 +333,9 @@ details of how the core and its modules meet.
   sim event queue between phases;
 - **the route table:** which module receives which effect, and which deliveries are synchronous;
 - **inboxes and `Apply`:** how an effect reaches a module;
-- **the details of the module ABI:** the shared memory, the manifest, the loader (but for its canonical-NaN refusal,
-  below), the data words, the imports and fuel;
+- **the details of the module ABI:** the shared memory, the manifest, the loader's checks and refusals, the data
+  words, the imports and fuel, all but the canonical-NaN refusal and its place in the order of a module's refusals
+  (below);
 - **the layout of the state block:** `kit:layout.json` and where in memory each record is;
 - **owner-only state:** what a module keeps that no other module reads, beyond what the trace hashes;
 - **the recordings:** `kit:tests/replay/` and replaying them;
@@ -353,9 +354,11 @@ whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit
 
 The reason is `nan_unwrapped`, naming the module: a start-up refusal (section 4.8). Outside the core gate the error
 also names the first operation that breaks the rule: the lowest function index, the module's imported functions
-numbered first, and within that function the first such operation in its body. It is written as
+numbered first, and within that function the first such operation in its body. The kit words it as
 `function <n>: <instruction> is not wrapped` or `function <n>: <instruction> is a vector float operation`, with the
-instruction named as section 3.3 names it (`f32.add`).
+instruction named as section 3.3 names it (`f32.add`). No vector judges the message: its exact line, and the stream and
+exit status of a run that is not in test mode, are free. A test-mode run ends as section 4.8 says, with exit status 2
+and the message on the error stream.
 
 At `load` the loader refuses a module for the first of these that applies, in this order (`kit:docs/core-gate.md`,
 "loader and fuel", "Which error comes first", step 8):
@@ -366,21 +369,25 @@ At `load` the loader refuses a module for the first of these that applies, in th
 4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
 5. it does not compile (`compile`);
 6. it breaks the canonical-NaN rule (`nan_unwrapped`);
-7. it does not instantiate (`instantiate`);
-8. an export of its entry is missing (`export`).
+7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
+   import whose limits do not fit, or a trap in its start function;
+8. a name of its entry's `exports` is not a function export, or a name of its `data` is not an i32 global export
+   (`export`).
 
-So the refusal comes before the module's imports are linked and before its start function runs. The `nan_order_*`
-vectors judge the steps beside it (`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
+The canonical-NaN refusal and its place in this order are the contract. The other seven refusals are among the ABI's
+details, which are free once the port is done (the bullet above): a core that keeps one of them keeps it in its place
+relative to `nan_unwrapped`. So the refusal comes before the module's imports are linked and before its start function
+runs. The `nan_order_*` vectors judge the steps beside it (`kit:docs/core-gate.md`, "Canonical NaNs at build time"):
 
 - a module that does not compile is `compile`, even with an operation that is not wrapped;
 - a second module under a loaded name is `loaded_twice`, even when it is not wrapped;
 - a module that is not wrapped is `nan_unwrapped`, even with an import the host does not define, a start function that
   traps, or an export of its entry missing.
 
-The loader does not read the manifest's `nan` entry: its reader is the manifest checks (`kit:docs/module-abi.md`,
-section 4.1). It refuses by rule version 1 whether the entry is there or not, and the fixture manifests of the
-`loader` group, `kit:reference/core/loader/nan_any.json` and `kit:reference/core/loader/base.json`, have none. No
-vector gives a `nan` entry of another version. Rewriting a module at load to make its NaNs canonical is scaffolding:
+The loader ignores the manifest's `nan` entry: the kit lists the loader among the readers of other fields but not of
+this one (`kit:docs/module-abi.md`, section 4.1). It refuses by rule version 1 whether the entry is there or not, and
+whatever it holds. The fixture manifests of the `loader` group, `kit:reference/core/loader/nan_any.json` and
+`kit:reference/core/loader/base.json`, have none, and no vector gives a `nan` entry of another version or form. Rewriting a module at load to make its NaNs canonical is scaffolding:
 a core drops it once every module it loads is built with the pass.
 
 ## 5. Exactness

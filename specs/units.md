@@ -64,7 +64,7 @@ and 9.1):
   file imports of the load and `orders` the major of `orders.MissionTypeFromName` (section 8).
 - `data_base` 491520 (0x78000) and `table_base` 336: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 48000 (ABI sections 11.1 and 11.3, and the note after K13 below): both provisional while the entry is
+- `blocked`: `true` in the kit's manifest, with `fuel_budget` 2147483647 and `size_budget` 100000 at `interfaces-v237` (48000 at this spec's pin; ABI sections 11.1 and 11.3, and the note after K13 below): both provisional while the entry is
   blocked, and the module's `.wasm` stays within `size_budget` bytes. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
   section 15).
 - `exports`, in this order: `Apply`, `UpdateAllUnits`, `AllocateUnitMemory`, `LoadUnitTypes`,
@@ -1558,8 +1558,8 @@ example `Order#N.link.owner`).
 
 Kit `interfaces-v212` and `reference-traces-v108`.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2), and the imports are against
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a

@@ -39,8 +39,9 @@ and 9.1):
 - `majors`: `movement` 5, `units` 7, `map` 9, `scripts` 4, `pathfinding` 4, `services` 4.
 - `data_base` 622592 (0x98000) and `table_base` 464: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
-  and the gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI section 15).
+- `blocked`: `true` in the kit's manifest (ABI 4.2). At this spec's pin the entry has no `fuel_budget` and no
+  `size_budget`; at `interfaces-v237` it has `fuel_budget` 258980 and `size_budget` 76000. The gate judges a module of
+  a blocked entry on the recordings route, with `budgets: not_judged` (ABI section 15).
 - `exports`, in this order: `Apply`, `UpdateMotion`, `ApplyPathEvent`, `HasNetState`, `NewPathOrderAt`,
   `NewPathOrderToUnit`, `NewPathOrderToUnitAt`, `NewPathOrderToUnitAtAngle`, `NewAirManeuverOrder`,
   `NewApproachRadius`, `NewRingApproach`, `NewPointMarker`, `TargetType`, `UnitTarget`.
@@ -658,8 +659,8 @@ SET_FLIGHT_MODE to mode 1 (tick 1230).
 
 ### Gaps in the kit
 
-- **A blocked entry.** The entry is `blocked`, with no budgets (ABI 4.2); the gate's recordings route judges a module
-  without them (ABI section 15).
+- **A blocked entry.** The entry is `blocked` (ABI 4.2); the gate's recordings route judges a module without budgets
+  (ABI section 15).
 - **An unset position.** When Reached asks a followed move target whose unit is gone or off the map, the reference
   compares with a position it never set. No recording reaches it; this spec answers no (ozgb/btm#25).
 - **`Unit.pitch`.** The recordings carry `pitch` from −3563 to 3356, so the slope index of the cap is −2 to 1 in
@@ -674,5 +675,5 @@ SET_FLIGHT_MODE to mode 1 (tick 1230).
 Kit `interfaces-v112` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
 The imports are against `units` 7, `map` 9, `scripts` 4, `pathfinding` 4 and `services` 4.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

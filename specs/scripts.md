@@ -65,7 +65,7 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   of `LengthByName` and `ReadAt`.
 - `data_base` and `table_base`: `0x90000` and 432, from the entry (ABI 2). The window is 32768 bytes
   and the table range 32 entries.
-- `fuel_budget` and `size_budget`: the entry has both, and the gate does not judge them for a blocked entry (ABI
+- `fuel_budget` and `size_budget`: the entry has both (2611040 and 78000 at `interfaces-v237`), and the gate does not judge them for a blocked entry (ABI
   4.2, 11.3 and 15). The module still meters itself by rule version 1 and exports `__fuel_set` and `__fuel_get`
   (ABI 11); the calls of `LoadScript` before tick 1 burn from the load window (ABI 18.3).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
@@ -981,8 +981,8 @@ Kit `interfaces-v205` and `reference-traces-v106`, the versions the gate judges 
 `console-iwin` (`kit:tests/replay/loads.json`). The imports are against `map` 9, `los_radar` 5, `services` 4.7 and
 `files` 3.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is `blocked`, so the host runs the native default for every slot of it. The gate judges a
 module of the entry on its recordings, with no fuel or size budget (`kit:docs/module-abi.md`, sections 4.2 and 15). The

@@ -79,11 +79,13 @@ The kit's entry for mission is the module's entry, and this spec follows it:
 A text a slot returns points into the record, in the block: a `linear` address, the record's address plus the
 field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
 
-- `blocked`: `true` in the kit's entry, and it has no `fuel_budget` or `size_budget` (ABI 4.2). The gate judges a
+- `blocked`: `true` in the kit's entry (ABI 4.2). At this spec's pin it has no `fuel_budget` or `size_budget`; at
+  `interfaces-v237` it has `fuel_budget` 55620 and `size_budget` 7000, which the gate does not judge for a blocked
+  entry. The gate judges a
   module of it on the recordings route, without budgets (ABI section 15, "A blocked entry is judged without
   budgets"): every recording of `kit:tests/replay/mission/`, with `budgets: not_judged`. A module built from this spec
   still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`; its fuel and
-  size are judged once the entry has budgets.
+  size are judged once the entry is unblocked.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
   fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
@@ -618,5 +620,5 @@ leaves in the record (section 3).
 Kit `interfaces-v75` (ozgb/byte-tactics-moddable 80ddffd86) and `reference-traces-v58` (58285ea1b), the versions
 the gate judges against. Services 4.3. Interface `mission` 2.0.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

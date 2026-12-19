@@ -29,20 +29,35 @@ What the subsystem is responsible for in the game, in one paragraph.
 - NaNs: the canonical-NaN rule version the module keeps (`kit:docs/module-abi.md`, section 3.3). Each module spec's
   NaNs item states the version and points here for the build, which is the same for every module:
   - **What is judged** is the module as it ships: its code, as its file holds it, keeps the rule. The engine's loader
-    refuses a module that breaks it (`specs/engine-core.md`, section 4.9), and judges the code, never how it was made.
-  - **The pass.** The build runs a canonical-NaN pass on the linked module: the kit's
-    (`python3 wasm_nan.py module.wasm -o wrapped.wasm`, `kit:tools/wasm_nan.py`) or one written from the rule. The
-    pass may run before or after the fuel pass. The kit's pass adds no function, loop or global, so a call burns the
-    same fuel either way, and the fuel pass adds no float operation, so the rule is kept either way. The kit's two
-    passes give the same bytes in either order.
+    is the judge: it refuses a module that breaks the rule (`specs/engine-core.md`, section 4.9), and judges the code,
+    never how it was made. The check below is the build's evidence, not the verdict.
+  - **The pass.** The build runs a canonical-NaN pass on the linked module: the kit's (`kit:tools/wasm_nan.py`) or one
+    written from the rule. `python3 wasm_nan.py IN.wasm -o OUT.wasm` writes the wrapped module to OUT, prints
+    `wrapped IN: <bytes before> -> <bytes after> bytes` on standard output and exits 0. For a module with a vector float
+    operation it writes no file, prints `function <n>: <instruction> is a vector float operation, which has no wrapped
+    form` on standard error and exits 1.
+  - **The fuel pass.** The kit's fuel pass (`kit:tools/wasm_fuel.py`) is `python3 wasm_fuel.py IN.wasm -o OUT.wasm`. It
+    prints `metered IN: <bytes before> -> <bytes after> bytes` and exits 0. It refuses a module that is already metered,
+    printing a message on standard error and exiting 1, so it runs once. With the kit's two passes the order does not
+    matter: the NaN pass adds no function, loop or global, so a call burns the same fuel, and the two give the same
+    bytes in either order. The fuel pass adds only integer instructions, so the rule is kept in either order. That
+    holds for the kit's pass only. A pass written from the rule may add code, and then the module's fuel and size are
+    its own, judged against the entry's budgets as every module's are (ABI sections 11.3 and 15).
+  - **The tool's version.** The kit's passes and its check run `wasm-tools`, found through `--wasm-tools PATH`, the
+    `WASM_TOOLS` variable or the path. They read the text it prints, line by line, as version 1.262.0 lays it out: the
+    version `tools.wasm-tools` of `kit:wasm/modules.json` pins. The tool does not check the version, and under another
+    version's layout the check can miss an operation and exit 0 on a module that breaks the rule. So the build first
+    runs `wasm-tools --version`, and stops unless it names version 1.262.0.
   - **The check** runs last, on the file that ships, wrapped and metered, whatever pass wrapped it:
-    `python3 wasm_nan.py module.wasm --check`. It prints nothing and exits 0 when the module keeps the rule. For each
-    operation that breaks it, it prints a line `FAIL function <n>: <instruction> is not wrapped` (or
-    `... is a vector float operation`) and exits 1. It exits non-zero with a message when it cannot run (no
-    `wasm-tools`, or a file `wasm-tools` cannot read). The build fails unless the exit status is 0.
-  - **The tool** needs `wasm-tools` at the version `tools.wasm-tools` of `kit:wasm/modules.json` pins, 1.262.0, found
-    through `--wasm-tools`, the `WASM_TOOLS` variable or the path. It reads the text that version prints, and another
-    version's layout can make it misread a module.
+    `python3 wasm_nan.py OUT.wasm --check`.
+    - When it finds nothing, it prints nothing and exits 0.
+    - For each operation that breaks the rule it prints a line `FAIL function <n>: <instruction> is not wrapped` (or
+      `FAIL function <n>: <instruction> is a vector float operation`) on standard output, and exits 1.
+    - When it cannot run, it exits non-zero with no `FAIL` line. With `wasm-tools` not found, or failing to print the
+      module, the message is on standard error and the status is 1. A file it cannot open ends with an error of the
+      Python interpreter on standard error, status 1, and wrong arguments with status 2.
+
+    So exit status 1 means either. The build fails on any status but 0.
 - Every argument that isn't in the block (a params record, a console command, a saved-game bank,
   a `TdfFile`): its layout, or where the kit gives it, and any field the module reads directly.
 

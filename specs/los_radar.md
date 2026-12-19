@@ -77,7 +77,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
   for the `Game` fields of section 3, `g_simGlobals` for `SimGlobals.g_losTables` and
   `SimGlobals.g_losUnitIndex`, and `g_region`.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no los_radar `.wasm` (ABI section 4.2). The
-  entry gives `fuel_budget` 10123370 and `size_budget` 23800, both provisional. The gate judges a module of it
+  entry gives `fuel_budget` 10123370 and `size_budget` 60000 (at `interfaces-v237`), both provisional. The gate judges a module of it
   without budgets (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged, and it
   runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.los_radar`):
@@ -1199,8 +1199,8 @@ the game's own data, not in the kit: the recording names each in a file line wit
 serves them from the game directory (`kit:docs/replay-format.md`, "The load recording"), so a module meets their real bytes
 only in a replay with `--game-dir`; the examples of section 7 give what they hold, as far as the module reads it.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What this spec leaves for the kit, beyond the gaps of section 5: the TNT format in `specs/files.md`. The module's two file
 buffers are its own `LoadAlloc` allocations (`kit:docs/module-abi.md` 18.4) and no name is copied (a feature name is passed to

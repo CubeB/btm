@@ -42,7 +42,8 @@ in its `Apply`.
 The kit's manifest (`kit:wasm/modules.json`) has an entry for targeting, which the oracle's build writes from the
 interface header, the replay schema and the recordings (ABI section 4.2), and its `signatures` give the kinds
 of every slot and import below (ABI section 10.1). The entry is `blocked` (`true` in the kit: the default does
-not build to WASM yet), so it has no `fuel_budget` or `size_budget`, and the gate judges a module of it on its
+not build to WASM yet). At this spec's pin it has no `fuel_budget` or `size_budget`; at `interfaces-v237` it has
+`fuel_budget` 11420 and `size_budget` 13000, which the gate does not judge for a blocked entry. The gate judges a module of it on its
 recordings alone: ABI section 15, the `recordings` route, one replay of each recording below
 `kit:tests/replay/targeting/` against the module, with `scenarios` and `budgets` not judged. The module must match
 the entry:
@@ -87,7 +88,7 @@ the entry:
 
   The kinds of the services imports are those of ABI section 9.3.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The entry, being `blocked`, has no budgets: the gate replays the module with the largest fuel
+  `__fuel_get`. The entry, being `blocked`, has no judged budgets: the gate replays the module with the largest fuel
   budget of ABI section 11.3, 2147483647 a tick, and does not judge its size (ABI section 15, "A blocked entry
   is judged without budgets"). Its stack is the manifest's `stack_size`, 4096 bytes (ABI sections 2.2 and 4.1).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
@@ -669,5 +670,5 @@ else of alignment.
 Kit `interfaces-v75` and `reference-traces-v58`, the versions the gate judges against. Interface
 `targeting` 4.0.
 
-The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
-3.3). The pin above holds for the rest of this spec.
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
