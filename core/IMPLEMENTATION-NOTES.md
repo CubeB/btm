@@ -424,7 +424,7 @@ and checks `"$WASM_TOOLS" --version`; the pass, the fuel pass, `meter.py`, the c
 that program (`playtest/build-modules.sh` runs the same files through sed and passes `WASM_TOOLS` on in the environment).
 **The check of that rule**: `core/tests/version_step.rs`, run by `cargo test --release --test version_step` in `core/`. It puts a fake program
 (prints `wasm-tools 1.100.0`, `wasm-tools 1.262.01`, `wasm-tools 1.262` or `not wasm-tools`) in `WASM_TOOLS` while the real 1.262.0 stays on PATH,
-runs each of the 16 `build.sh` and `playtest/build-modules.sh` (`KIT=/data`), and requires a non-zero exit and `wasm-tools 1.262.0 is required` on
+runs each of the 16 `build.sh` and `playtest/build-modules.sh` (`KIT` the repository checkout, whose `tools/` holds copies of the kit passes), and requires a non-zero exit and `wasm-tools 1.262.0 is required` on
 the error stream; a second test sets `WASM_TOOLS=` (empty) with a fake 1.100.0 first on PATH and requires the same. Printed: `test result: ok.
 2 passed; 0 failed` (about 0.2 s: the step is before any compile). Not covered: `--wasm-tools`, which no script passes.
 
@@ -441,3 +441,14 @@ for what the spec does not ask. 6: the name of the operation is printed outside 
 linted). Static: `readelf -d` no dynamic section, no INTERP. Every `sh build.sh` exits 0 (last lines: `wrapped ...` for wind_meteors, `metered target/nan.wasm: A -> B bytes`
 for the kit-fuel crates, `worst stack depth 1344` for presentation; the check prints nothing on success); `core/build_modules.sh` and
 `KIT=/data sh playtest/build-modules.sh` exit 0.
+
+**Answers to the review of this session's diff (`/code-review high`).** 1 (`module.yml`): as above, `.github/` is outside the change; wiring
+`cargo test --release --test version_step` into a workflow belongs there too. 2: fixed (the test uses the checkout as `KIT`, no `/data`).
+3 (scan after the linker is set up): the `manifest` refusal of an adapted import (step 4) needs the linker's definitions and must precede
+`compile`, so the linker is built before the scan; the only failures in that setup are a duplicate definition, which `allow_shadowing` rules out,
+and the host's `define`, which does not fail for any module of the kit; the scan is before instantiation and before any start function, as the
+vectors judge. Not restructured. 4: `docs/engine-in-wasm.md` section 3.7 still describes the load-time rewrite; `docs/` is outside this change's
+scope (core, build scripts and what they need), so it is left for whoever owns the docs. 5 (start-up cost): the play machine validates once more
+before the scan so that `compile` comes first; the modules are embedded and the cost is one parse each; kept. 6: fixed, `make_contiguous` only
+when an operation of the list is met. 7 (one helper for the 16 scripts): not done, the task asks each build.sh to carry the steps (the scripts
+already differ). 8: the second check on the presentation file is the one the task asks for (the manifest is embedded after build.sh's own).

@@ -40,7 +40,7 @@ fn every_build_stops_on_another_wasm_tools() {
         let out = Command::new("sh")
             .arg(repo().join("playtest/build-modules.sh"))
             .env("WASM_TOOLS", &program)
-            .env("KIT", "/data")
+            .env("KIT", repo())
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);

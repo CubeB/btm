@@ -122,9 +122,8 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
                         }
                     }
                     let Some(op) = window.pop_front() else { break };
-                    window.make_contiguous();
                     if let Some((wide, name)) = listed(&op) {
-                        if !wrapped(window.as_slices().0, wide) {
+                        if !wrapped(window.make_contiguous(), wide) {
                             return Ok(Some(format!("function {index}: {name} is not wrapped")));
                         }
                     } else if let Some(name) = vector_float(&op) {
