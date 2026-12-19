@@ -8,9 +8,12 @@ usage: spec_citations.py            fails on a citation that is not in the basel
 An implementer builds from a spec and the kit (mounted read-only at /data), so a spec cites the kit rather than copying it,
 in one form: kit:<path> in backticks. The kit isn't in btm, but each kit's MANIFEST.json is, unchanged, as
 kit/manifests/<interfaces-vNN>.json. A kit citation passes when its path is in the manifest of the spec's own pin, the
-"Kit `interfaces-vNN`" line that opens section 8; a spec with no such line checks against the newest manifest. A
-path names a file of the kit or a directory with files below it (with or without a trailing /), and <...> or * stands
-for a run of characters within one path component, as in <name>.txt. A pin with no manifest fails.
+"Kit `interfaces-vNN`" line that opens section 8. A spec that cites the kit without that line fails, except
+TEMPLATE.md, which checks against the newest manifest. A path names a file of the kit or a directory with files below it
+(with or without a trailing /), and <...> or * stands for a run of characters within one path component, as in
+<name>.txt. A pin with no manifest fails. Two slips fail too: kit:<path> outside backticks, and a ticked path that is
+the tail of a kit file (fuel/metered.wat for reference/core/fuel/metered.wat), which names the file without its folder.
+A path inside a quotation ("...") is the kit's own words, quoted exactly, so it is checked as a kit citation.
 
 Any other citation is a path under one of ROOTS, a .md file that is not in specs/, a .h or .json file, or a URL. A URL that
 matches a pattern of the allow-list (a well-established standard) passes. The rest are gaps: either a kit file missing its
@@ -34,9 +37,13 @@ ALLOW = os.path.join(ROOT, "tools", "spec_citations_allow.txt")
 ROOTS = ("docs", "interfaces", "data", "wasm", "runtime", "reference", "tests", "tools", "scenarios")
 # gamedata/units.fbi and the like are files of the game, not documents: the lookbehind keeps a root from matching
 # inside a longer word, and the colon keeps kit:docs/x.md from also reading as a bare path
-PATH = re.compile(r"(?<![\w/.\\:-])/?(?:%s)/[^\s`)\]'\",;]*" % "|".join(ROOTS))
+PATH = re.compile(r"(?<![\w/.\\:-])(?:\.{1,2}/)*/?(?:%s)/[^\s`)\]'\",;]*" % "|".join(ROOTS))
 TICKED = re.compile(r"`([^`\s]+)`")
 KIT = "kit:"
+UNTICKED = re.compile(r"(?<![\w`])kit:[^\s`)\]'\",;]+")
+# a quotation stops at a blank line, so one stray quote mark can't reach past its paragraph
+QUOTE = re.compile(r'"(?:[^"\n]|\n(?![ \t]*\n))*"')
+TEMPLATE = "specs/TEMPLATE.md"
 URL = re.compile(r"https?://[^\s)`>\]]+")
 PIN = re.compile(r"\b(?:interfaces|reference-traces)-v\d+\b")
 OWN_PIN = re.compile(r"^Kit `(interfaces-v\d+)`", re.M)
@@ -44,6 +51,7 @@ SECTION_8 = re.compile(r"^## 8\.[^\n]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 ISSUE = re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b")
 FAILING = ("path", "doc", "url")
 REPORTED = ("kit", "pin", "issue")
+NAME = "name"
 
 
 def clean(target):
@@ -54,8 +62,11 @@ def citations(text, own_specs):
     """(line, kind, target) of every citation in a spec's text; own_specs is the set of .md names in specs/. A kit
     citation's target is its path, without the prefix."""
     out = []
-    for n, line in enumerate(text.splitlines(), 1):
+    quoted = [m.span() for m in QUOTE.finditer(text)]
+    start = 0
+    for n, line in enumerate(text.split("\n"), 1):
         seen = set()
+        at, start = start, start + len(line) + 1
 
         def add(kind, target):
             target = clean(target)
@@ -65,9 +76,12 @@ def citations(text, own_specs):
 
         for m in URL.finditer(line):
             add("url", m.group(0))
-        bare = URL.sub(" ", line)
+        bare = URL.sub(lambda m: " " * len(m.group(0)), line)
         for m in PATH.finditer(bare):
-            add("path", m.group(0))
+            inside = any(a <= at + m.start() < b for a, b in quoted)
+            add("kit", re.sub(r"^(\.{1,2}/)*/?", "", m.group(0))) if inside else add("path", m.group(0))
+        for m in UNTICKED.finditer(TICKED.sub(lambda m: " " * len(m.group(0)), bare)):
+            add("unticked", m.group(0))
         for m in TICKED.finditer(bare):
             t = clean(m.group(1))
             if t.startswith(KIT):
@@ -76,10 +90,13 @@ def citations(text, own_specs):
             if PATH.fullmatch(t) or "://" in t:
                 continue
             name = t[len("specs/"):] if t.startswith("specs/") else t
-            if t.endswith(".md") and name not in own_specs:
-                add("doc", t)
+            if t.endswith(".md"):
+                if name not in own_specs:
+                    add("doc", t)
             elif t.endswith((".h", ".json")):
                 add("doc", t)
+            elif "/" in t.strip("/") and not t.endswith("/"):
+                add(NAME, t)
         for m in PIN.finditer(bare):
             add("pin", m.group(0))
         for m in ISSUE.finditer(bare):
@@ -118,11 +135,21 @@ def newest(kits):
     return max(kits, key=lambda p: int(p.rsplit("v", 1)[1])) if kits else None
 
 
+def path_pattern(target):
+    parts = re.split(r"(<[^>]*>|\*)", target.rstrip("/"))
+    return "".join("[^/]+" if p.startswith(("<", "*")) else re.escape(p) for p in parts)
+
+
 def in_kit(target, paths):
     """Whether the kit has the file, or the directory, a kit citation names."""
-    parts = re.split(r"(<[^>]*>|\*)", target.rstrip("/"))
-    pattern = re.compile("".join("[^/]+" if p.startswith(("<", "*")) else re.escape(p) for p in parts) + "(/.*)?")
+    pattern = re.compile(path_pattern(target) + "(/.*)?")
     return any(pattern.fullmatch(p) for p in paths)
+
+
+def kit_folder(target, paths):
+    """The kit folder whose file a ticked path names without that folder, or None."""
+    pattern = re.compile("(.+/)" + path_pattern(target))
+    return min((m.group(1) for m in map(pattern.fullmatch, paths) if m), default=None)
 
 
 def scan(specs=None, allow=None):
@@ -161,9 +188,19 @@ def check(found, pins, baseline, kits):
     for spec, pin in sorted(pins.items()):
         if pin and pin not in kits:
             msgs.append(f"{spec}: its kit {pin} has no manifest: add that kit's MANIFEST.json as {where}/{pin}.json")
+    for spec in sorted({spec for spec, _, kind, _ in found if kind == "kit" and not pins.get(spec) and spec != TEMPLATE}):
+        msgs.append(f"{spec}: cites the kit but no Kit line opens its section 8: add \"Kit `interfaces-vNN`\" there")
     for spec, line, kind, target in found:
-        if kind == "kit":
-            pin = pins.get(spec) or newest(kits)
+        pin = pins.get(spec) or (newest(kits) if spec == TEMPLATE else None)
+        if kind == "unticked":
+            msgs.append(f"{spec}:{line}: {target} is outside backticks: write it as `{target}`")
+        elif kind == NAME:
+            folder = pin in kits and not in_kit(target, kits[pin]) and kit_folder(target, kits[pin])
+            if folder:
+                msgs.append(f"{spec}:{line}: {target} names a file of the kit {pin} without its folder: cite it as kit:{folder}{target}")
+        elif kind == "kit" and not pins.get(spec) and spec != TEMPLATE:
+            continue
+        elif kind == "kit":
             if pin is None:
                 msgs.append(f"{spec}:{line}: kit:{target} has no kit to check against: {where}/ holds no manifest")
             elif pin in kits and not in_kit(target, kits[pin]):

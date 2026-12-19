@@ -23,7 +23,8 @@ class Citations(unittest.TestCase):
                          [("kit", "docs/module-abi.md"), ("kit", "layout.json")])
 
     def test_files_of_the_game_are_not_citations(self):
-        self.assertEqual(self.kinds("reads `gamedata/sidedata.tdf` and `anims/fx.gaf`, writes `trace.txt`"), [])
+        self.assertEqual(self.kinds("reads `gamedata/sidedata.tdf` and `anims/fx.gaf`, writes `trace.txt`"),
+                         [("name", "gamedata/sidedata.tdf"), ("name", "anims/fx.gaf")])
 
     def test_specs_of_the_folder_are_inside(self):
         self.assertEqual(self.kinds("`engine-core.md` and `specs/engine-core.md` and `sim-events.md`"), [("doc", "sim-events.md")])
@@ -38,6 +39,19 @@ class Citations(unittest.TestCase):
     def test_pins_issues_and_urls(self):
         self.assertEqual(self.kinds("kit `interfaces-v64`, ozgb/btm#25, https://www.rfc-editor.org/rfc/rfc5389."),
                          [("url", "https://www.rfc-editor.org/rfc/rfc5389"), ("pin", "interfaces-v64"), ("issue", "ozgb/btm#25")])
+
+    def test_relative_paths(self):
+        self.assertEqual(self.kinds("see ./docs/a.md and ../docs/b.md"), [("path", "./docs/a.md"), ("path", "../docs/b.md")])
+
+    def test_kit_outside_backticks(self):
+        self.assertEqual(self.kinds("see kit:docs/a.md, not `kit:docs/b.md`"), [("unticked", "kit:docs/a.md"), ("kit", "docs/b.md")])
+
+    def test_a_path_in_a_quotation_is_the_kits(self):
+        self.assertEqual(self.kinds('the reason ("load: no step\nof docs/schedule.md is its own") and docs/x.md'),
+                         [("kit", "docs/schedule.md"), ("path", "docs/x.md")])
+
+    def test_ticked_names_with_a_folder(self):
+        self.assertEqual(self.kinds("`fuel/metered.wat` and `sounds/`"), [("name", "fuel/metered.wat")])
 
     def test_one_citation_a_line(self):
         self.assertEqual(self.kinds("`docs/view.md` then docs/view.md"), [("path", "docs/view.md")])
@@ -60,6 +74,11 @@ class Kit(unittest.TestCase):
         self.assertFalse(sc.in_kit("docs/module-ab", KIT))
         self.assertFalse(sc.in_kit("docs/schedule.md", KIT))
         self.assertFalse(sc.in_kit("interfaces/<subsystem>.c", KIT))
+
+    def test_kit_folder(self):
+        self.assertEqual(sc.kit_folder("map/orders-air.txt", KIT), "tests/replay/")
+        self.assertEqual(sc.kit_folder("map/<name>.txt", KIT), "tests/replay/")
+        self.assertIsNone(sc.kit_folder("anims/fx.gaf", KIT))
 
     def test_manifest_forms(self):
         listed = [{"path": "a.md", "sha256": "0", "size": 1}]
@@ -110,6 +129,18 @@ class Check(unittest.TestCase):
         self.kit("interfaces-v10", ["docs/new.md"])
         self.spec("TEMPLATE.md", "`kit:docs/new.md`\n")
         self.assertEqual(self.check(), [])
+
+    def test_a_spec_that_cites_the_kit_needs_a_pin(self):
+        self.kit("interfaces-v10", ["docs/new.md"])
+        self.spec("a.md", "`kit:docs/new.md`\n`kit:docs/x.md`\n")
+        self.spec("b.md", "no kit here\n")
+        self.assertEqual(self.check(), ["specs/a.md: cites the kit but no Kit line opens its section 8: add \"Kit `interfaces-vNN`\" there"])
+
+    def test_a_name_without_its_folder_fails(self):
+        self.kit("interfaces-v2", ["reference/core/fuel/metered.wat"])
+        self.spec("a.md", "`fuel/metered.wat` `units/` `gamedata/x.tdf`\n\n## 8. Kit version\n\nKit `interfaces-v2`.\n")
+        self.assertEqual(self.check(), ["specs/a.md:1: fuel/metered.wat names a file of the kit interfaces-v2 without its folder: "
+                                        "cite it as kit:reference/core/fuel/metered.wat"])
 
     def test_a_pin_with_no_manifest_fails(self):
         self.spec("a.md", "## 8. Kit version\n\nKit `interfaces-v3` and `reference-traces-v1`.\n")

@@ -74,7 +74,7 @@ and 9.1):
   `FreeFactoryIndex`, `RefreshFactoryIndex`, `UnitRefInit`, `UnitRefSetUnit`, `UnitRefGet`, `UnitRefSetValue`,
   `GetMovementLimits`.
 - `engine`, 16 slots, each with the entry's reason: `UnitTypeSetAddTypeOrCategory` ("engine load: a name lookup
-  that ai.LoadProfiles and the console call, and no step of `kit:docs/schedule.md` is its own"), `FreeUnitMemory`,
+  that ai.LoadProfiles and the console call, and no step of docs/schedule.md is its own"), `FreeUnitMemory`,
   `FreeUnitInfo`, `FreeUnitTypes`, `FreeDownloadMenus`, `FreeMovementClasses`, `FreeUnitCategories` ("engine free"),
   `RefreshUnitInfo`, `KillUnitsOfType`, `ReloadUnitType` ("reload"), `KillAllUnits` ("engine free: kills every unit"),
   `LoadUnits` and `LoadUnit` ("saved game"), `SaveUnits` ("a query of a saved game, outside the tick"),

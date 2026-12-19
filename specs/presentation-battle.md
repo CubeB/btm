@@ -4218,7 +4218,7 @@ Rules that no stored list reaches (each is a scenario gap):
   takes the kept picture of its own unit at an item that reads `n` (and so that picture's making again, which shows in no
   letter; at a `k` item it shows as `p`, `view-picture-again` frame 42, 4.C.6a); a row of a shadow picture with a run of 128 or
   more key pixels, or of more than 64 others (the longest of that run are 119 and 30); and the shadow pictures of a match
-  shown larger than 640 by 480. The stored frame of tick 25 of `view-shadow-again` (`frames/view-shadow-again/25.bin`, the
+  shown larger than 640 by 480. The stored frame of tick 25 of `view-shadow-again` (`kit:reference/frames/view-shadow-again/25.bin`, the
   picture of frame 55) is drawn after the `r` of frame 42, and the `armrad`'s items read `k` in every frame from 37 to 55;
   what the host draws under that item is the host's (`specs/host-display.md`).
 - **U17** what of 4.C.6a no stored letter tells apart. `view-fleet`, the one list that reaches the end of the memory,

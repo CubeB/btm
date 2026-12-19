@@ -589,13 +589,13 @@ one value, `o result (...)`, its two arrays as `x:` bytes (`kit:docs/replay-form
 the two, the engine's `SetMissionType` replaced the record. The recordings don't record the engine's slots, so the
 replay restores the new record's fields from the next call's `r` lines.
 
-**A mission unit**, `long/mission-build-unit.txt`, the first `GetMissionUnit` at tick 0, `index` 0, `unitCount` 160:
+**A mission unit**, `kit:tests/replay/mission/long/mission-build-unit.txt`, the first `GetMissionUnit` at tick 0, `index` 0, `unitCount` 160:
 `out.name` `ARMCK`, `out.ident` the empty text (the key exists with no text), `out.initialMission` null (0),
 `out.x` 249561088 (3808 × 65536), `out.y` 16056320, `out.z` 46137344, `out.angle` −31312, `out.health` 100,
 `out.player` 1, `out.flags` 0, result 1. An `Angle` of 188 would give 188 × 65536 / 360 = 34224.3…, truncated to
 34224, whose 16 bits read as −31312.
 
-**A mission feature**, `long/mission-build-unit.txt`, `GetMissionFeature` at tick 0 with `index` 0: `featureCount` 3;
+**A mission feature**, `kit:tests/replay/mission/long/mission-build-unit.txt`, `GetMissionFeature` at tick 0 with `index` 0: `featureCount` 3;
 `out.name` `IceMetal03`, `out.x` 257, `out.y` 106, result 1. The campaign's `names[7]` there is `ai\DEFAULT.txt`.
 
 **Not in any recording:** every slot that loads or frees a mission (`SetMissionType`, `FreeOtaEnumCacheAndMission`,

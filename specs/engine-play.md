@@ -816,7 +816,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   the kind's name without its `PRESENTATION_COMMAND_` prefix, and the payload as lowercase hex, little endian, from the kind
   field. A unit field of a payload is 0 for none, else 3315584 + 280 x the unit's `id` in the view (`kit:docs/commands.md`,
   "A unit ref written by a presentation module"). After the match is over nothing is recorded: the mission loads behind the end-of-mission screens publish no record here, and the
-  stored `commands/frontend-endmission.txt` holds the header line only (`kit:docs/commands.md`, section 2).
+  stored `kit:reference/commands/frontend-endmission.txt` holds the header line only (`kit:docs/commands.md`, section 2).
 - **`setup.txt`.** As 4.7 says; a scenario with no `frontend 1` writes none.
 
 ### 4.11 The live loop
