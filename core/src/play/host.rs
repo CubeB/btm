@@ -4,7 +4,7 @@ use super::routes::{Built, Module, RouteCtx};
 use crate::events::Queue;
 use crate::rand::Rng;
 use std::collections::{HashMap, VecDeque};
-use wasmi::{Func, Instance};
+use crate::wasm::{Func, Instance};
 
 pub const SCRATCH_BASE: u32 = 720896;
 pub const SCRATCH_SIZE: u32 = 327680;

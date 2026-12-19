@@ -22,7 +22,7 @@ use crate::play::machine::host;
 use crate::play::mem::Mem;
 use crate::play::routes::Module;
 use rd::Rd;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// The camera's follow point (docs/view.md, "The world"): the five fields of the view that the camera's step of a tick leaves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -6,7 +6,7 @@
 use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// The state hash with the viewer's fields masked: equal on two peers that play the same match as different players.
 ///

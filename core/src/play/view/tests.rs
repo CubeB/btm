@@ -533,7 +533,7 @@ fn frame_parts_hold_events_radar_index_poses_and_the_first_tick_messages() {
     let mut host = Host::new(m);
     host.game = w.game;
     host.sim = w.sim;
-    let mut store = wasmi::Store::new(&wasmi::Engine::default(), host);
+    let mut store = crate::wasm::Store::new(&crate::wasm::Engine::default(), host);
     let mut ctl = ViewCtl::new();
     let radar = |off: u32, kind: u16| vec![kind as u8, off as u8];
     let r = |kind: u16, flags: u16, tick: u32, a: [u32; 6]| Rec { kind, flags, tick, args: a };

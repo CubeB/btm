@@ -15,9 +15,9 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
-use wasmi::{Caller, Val};
+use crate::wasm::{Caller, Val};
 
-pub fn network_stub(_c: &mut Caller<'_, super::host::Host>, _p: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+pub fn network_stub(_c: &mut Caller<'_, super::host::Host>, _p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     if let Some(x) = r.first_mut() {
         *x = Val::I32(0);
     }
@@ -292,11 +292,11 @@ pub fn resolve_econ(name: &str) -> Option<Native> {
             Ok(())
         },
         "Wind" => |c, _p, r| {
-            r[0] = Val::F32(e_wind(host(c)).into());
+            r[0] = crate::wasm::val_f32(e_wind(host(c)));
             Ok(())
         },
         "Tide" => |c, _p, r| {
-            r[0] = Val::F32(e_tide(host(c)).into());
+            r[0] = crate::wasm::val_f32(e_tide(host(c)));
             Ok(())
         },
         "PlayerInfo" => |c, p, _r| {
@@ -531,7 +531,7 @@ pub(crate) fn p_line_of_sight(h: &Host, cls: u32, x0: i32, y0: i32, x1: i32, y1:
 
 /// `pathworld.BeginSearch(unit)`: the map module's `RefreshMovedUnits(class, unit)` for the unit's movement class (a unit with
 /// no class or no motion does nothing).
-fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), wasmi::Error> {
+fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
         Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => call_void(c, Module::Map, "RefreshMovedUnits", &[k as i32, h.blk(unit) as i32]),
@@ -540,7 +540,7 @@ fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), wasmi::Error>
 }
 
 /// `pathworld.EndSearch(unit)`: the map module's `RefreshUnitIfStale(class, unit)`.
-fn end_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), wasmi::Error> {
+fn end_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
         Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => call_void(c, Module::Map, "RefreshUnitIfStale", &[k as i32, h.blk(unit) as i32]),

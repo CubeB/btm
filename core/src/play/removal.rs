@@ -5,7 +5,7 @@ use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
 use super::tick::drain;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 /// Clears the game-in-progress bit, kills every live unit with kill kind 8 in unit-table order, and drains the sim events once.
 pub fn remove_match<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest) -> Result<(), String> {

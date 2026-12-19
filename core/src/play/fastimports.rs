@@ -8,7 +8,7 @@
 
 use super::host::{BLOCK_BASE, GAME_OFF, HOST_PAGES};
 use super::layout_gen as L;
-use wasmi::{Engine, Extern, Func, Linker, Memory, Module as WModule, Store};
+use crate::wasm::{Extern, Func, Linker, Memory, Store};
 use wasm_encoder::{BlockType, CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection, Instruction as I, MemArg, MemoryType, Module, TypeSection, ValType};
 
 /// The game record's address in a play session (`Machine::init_state`).
@@ -71,11 +71,11 @@ pub fn wasm() -> Vec<u8> {
 }
 
 /// The module instantiated over `memory`: its functions by name.
-pub fn instantiate<T: 'static>(engine: &Engine, store: &mut Store<T>, memory: Memory) -> Result<Vec<(&'static str, Func)>, String> {
-    let module = WModule::new(engine, &wasm()[..]).map_err(|e| format!("unit walk: {e}"))?;
+pub fn instantiate<T: 'static>(engine: &crate::wasm::Engine, store: &mut Store<T>, memory: Memory) -> Result<Vec<(&'static str, Func)>, String> {
+    let module = crate::wasm::module(engine, "unitwalk", &wasm()).map_err(|e| format!("unit walk: {e}"))?;
     let mut linker = <Linker<T>>::new(engine);
-    linker.define("env", "memory", memory).map_err(|e| e.to_string())?;
-    let instance = linker.instantiate_and_start(&mut *store, &module).map_err(|e| format!("unit walk: {e}"))?;
+    crate::wasm::define(&mut linker, store, "env", "memory", memory)?;
+    let instance = crate::wasm::instantiate(&linker, store, &module).map_err(|e| format!("unit walk: {e}"))?;
     NAMES
         .iter()
         .map(|n| match instance.get_export(&mut *store, n) {
@@ -88,7 +88,7 @@ pub fn instantiate<T: 'static>(engine: &Engine, store: &mut Store<T>, memory: Me
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wasmi::Val;
+    use crate::wasm::Val;
 
     #[test]
     fn the_walk_gives_what_the_host_functions_give() {

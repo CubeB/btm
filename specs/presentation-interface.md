@@ -98,10 +98,10 @@ the imports with their kinds at `presentation.h` 1.9; version 1.10 adds two (ver
   spec writes each item as the display log shows it, `kind target x0 y0 x1 y1 fields`, with the area included so
   that a rule can be checked against a stored list; the module makes the call, and the area follows. A name passed to
   a display call is spelled as `docs/display-log.md`, "Names", spells it (a space as `%20`).
-- **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` is judged
+- **The clip decides the scope.** An item on `screen` whose clip rectangle lies inside `128 32 640 448` (`128 32 W H-32` at another size, section 4.11) is judged
   in `battle`, every other item of a frame with a view in `interface` (`docs/presentation-recordings.md`, "The
   rule"). Every item below therefore names the clip it is drawn with: "the whole screen" is `0 0 640 480`, "the
-  battle view" is `128 32 640 448`. In a frame with a view the frame line and the cursor line are not items: `ic`
+  battle view" is `128 32 640 448` (`0 0 W H` and `128 32 W H-32` at another size, section 4.11). In a frame with a view the frame line and the cursor line are not items: `ic`
   does not count them, but `io` and `is` hash them (the frame line first, the cursor line last; same doc, "scopes.txt"),
   so a frame with a view and no interface item has `ic` 0 and `io` = `is` = HB of those two lines, not
   `cbf29ce484222325` (`view-overlays`, frames 214 to 218). The module makes both lines: the frame line with
@@ -665,7 +665,7 @@ the string's box, which the host computes from the font: from (x, y) to (x + w, 
 excluded as in every area, where w is the string's width (below) and h the font's line height, byte 0 of its `.fnt`
 file. A string whose box is not inside the clip is not drawn and is no item (`docs/display-log.md`, "Kinds"); inside
 means that x + w and y + h are themselves columns and rows of the clip, so on the whole 640 by 480 screen a box whose
-x + w is 640 is not drawn. The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
+x + w is 640 is not drawn (W at W by H, the same rule on that screen's columns). The width w, which a rule that centres or right-aligns a string also uses, is the sum of the
 widths of its characters' glyphs in the `.fnt` file up to the string's end or its first line feed, a character below
 the file's first code or without a glyph adding 0 (the frontend spec's 4.A.5.4 "The FNT files", which gives the
 layout). `view-overlays`, frame 482: `text screen 464 344 470 355 console 255 254 254 464 344 1` (`1` is 6 wide in
@@ -868,8 +868,7 @@ layer a second time in the same frame: `ui-build-menu`, frame 16 (`ARMLAB1.GUI` 
 centred mode) centres it: x = (screen width - w) / 2, y = (screen height - h) / 2; `xpos` -2 (or view-centred) as in
 the table. Divisions round toward zero. Second, if x + w is beyond the screen width, x = (screen width - w) / 2; if
 y + h is beyond the screen height, y = (screen height - h) / 2. Third, during layout, a `ypos` that is still negative
-counts from the bottom: y = ypos + screen height (`ypos` -352 gives 128 on a 480-high screen: `ui-build-menu`, frame
-16). So a panel with `ypos` -10 and height 100 ends at y 470, not re-centred (Unrecorded). A panel larger than the
+counts from the bottom: y = ypos + screen height (`ypos` -33 gives 447 on a 480-high screen: `TALK.GUI` and `TABMENU.GUI`; `ypos` -429 gives 51: `SHARE.GUI`). At another size a layer whose file gives a positive `ypos` keeps the top it is drawn at at 640 by 480, whatever the screen's size: the side panel's layers (the build menu, the orders and the options side panel, with `ypos` 128) stay at y 128, the options menu's panel (`ypos` 126) at y 126 and its sound, music and visual pages (`ypos` 128 in their files, drawn inside the options menu's block) at y 126 (section 4.11, "The side panel": `screen-panels-1024` frame 25, `screen-options-1600` frames 9 to 11 and 12 to 14 and from 15), and only a layer opened centred (the unit information dialog) follows the screen's width and height. Whether a layer with a negative `ypos` adds the screen's height or 480 at another size is Unrecorded: no stored scenario of the four draws one. So a panel with `ypos` -10 and height 100 ends at y 470, not re-centred (Unrecorded). A panel larger than the
 screen is not drawn (Unrecorded).
 
 **Layout of each gadget** (part of a full draw, in index order, the panel first):
@@ -979,7 +978,7 @@ item of frames 43 to 48 until the page closes (the stored list has none in frame
 **Blitting the layers** happens once each frame, after the battle view and the panels, with the clip set to the
 whole screen. The layers are taken from the bottom of the stack to the top; each one that qualifies is drawn by
 `blit screen x y x+w y+h <layer> x y` and is then no longer dirty. In battle a layer qualifies when it is dirty or
-its rectangle (x, y)-(x + w - 1, y + h - 1) overlaps the battle view (128, 32)-(639, 447), both included; in the
+its rectangle (x, y)-(x + w - 1, y + h - 1) overlaps the battle view (128, 32)-(639, 447), both included (the view (128, 32)-(W - 1, H - 33) at another size, section 4.11); in the
 frontend only when it is dirty. So a side panel is blitted only in frames that drew on it (`ui-build-menu`, frames
 16, 25, 26, 27, none in frame 28), and a dialog over the view every frame (`display-tab-menu`, frames 14 to 23;
 `ui-share-chat`, frames 19 to 31). A layer becomes dirty when it opens, when it becomes the top layer, when it is
@@ -1817,7 +1816,7 @@ The keys (stated with the input) act at once:
 | --- | --- | --- |
 | `.` | closed: open 1, page 1; open on page L: open 0; otherwise page + 1. Panel refresh pending | `nextbuildmenu`, also without one |
 | `,` | closed: open 1, page L; open on page 1: open 0; otherwise page - 1. Panel refresh pending | `nextbuildmenu`, also without one |
-| digit `d`, 1 to 9, when it does not recall a group | with `n` = d - 1 below the page count: open 1 when `n` > 0, else 0; page `n` when `n` > 0; panel refresh pending | `nextbuildmenu` only then |
+| digit `d`, 1 to 9, when it does not recall a group (no Alt held, with the swapped digits option off; with it on the case is Alt held, Unrecorded: section 4.7) | with `n` = d - 1 below the page count: open 1 when `n` > 0, else 0; page `n` when `n` > 0; panel refresh pending | `nextbuildmenu` only then |
 
 `ui-score-panel`, on the commander's pages: `.` at tick 200 opens `ARMCOM2.GUI` (frame 204) and at 210 `ARMCOM3.GUI`
 (214), `,` at 220 `ARMCOM2.GUI` (224); the release on `ARMNEXT` (frame 235) opens `ARMCOM3.GUI` (frame 236), the one on
@@ -1838,7 +1837,7 @@ the start of its frame F, with the view and the scroll of the frame before (a ru
 such a pass has both: section 4.1, "Input passes"). They are made in every pass, paused or
 without ticks too, in which the order mode, as the pass's gadgets leave it, is 14 and (mx, my) (section 4.1; a button
 event's own position, though the pointer is elsewhere) is inside the battle view (128 to 639, 32 to 447, both ends
-included). Otherwise nothing of them
+included; 128 to W - 1 and 32 to H - 33 at another size, section 4.11). Otherwise nothing of them
 changes, and they keep their last values; the box's corners and height are also those of the drag box (section 4.7),
 so a box drag and a placement write the same values. At the match's start the order mode is 1, the definition being
 placed is index 0 and the validity is 0 (the corners and height before their first write: Unrecorded, no stored run
@@ -2078,7 +2077,7 @@ the whole screen as the clip and are judged in the `interface` scope. The light 
 Words used in this part:
 
 - Game types are those of `docs/sim-events.md`, Terms.
-- **W** and **H**: the screen's width and height, 640 and 480 in every stored scenario.
+- **W** and **H**: the screen's width and height (`PresentationLoad.width` and `height`), 640 and 480 in every stored scenario but four, which are 1024 by 768 or 1600 by 1200 (section 4.11).
 - **Colour n** (n from 0 to 15): as section 4.2 defines it. In the stored palette colour 0 is 0, 4 is 213, 10 is
   233, 12 is 211, 14 is 194 and 15 is 255.
 - **The frame clock**: 33 milliseconds for each frame drawn since the module started, as `docs/display-log.md`
@@ -2130,7 +2129,7 @@ and these subsections, each with keys `x1`, `y1`, `x2`, `y2` (stock values, the 
 | `DESCRIPTION` | 132, 465 | | |
 
 Where only x1 and y1 are listed, only they are used. The section `GENERAL`, key `baseheight` (480 when absent; the
-stock file has none) gives the panel offset: **yOffset** = H minus `baseheight`, 0 in every stored scenario. The
+stock file has none) gives the panel offset: **yOffset** = H minus `baseheight`, 0 at 640 by 480, 288 at 1024 by 768 and 720 at 1600 by 1200 (section 4.11, "The top bar and the bottom panel"). The
 subsections `TOTALUNITS`, `TOTALTIME` and `RELOAD1` to `RELOAD3` are read and never drawn.
 
 Sides are read from `SIDE0` upward, up to the first section that is missing. A missing `energycolor` or `metalcolor`
@@ -2202,8 +2201,9 @@ of them but frames 58 to 62, where N equals the shown record (step 6). Frames 74
 **Items**, in this order, with S the viewer's side and N the shown record:
 
 1. The tiles: x starts at 129. The first tile is `PANELTOP` frame 0 and every later tile `PANELBOT` frame 0, each
-   at (x, 0); x grows by the frame's width; tiles are drawn while x is below W. At W 640 `PANELTOP` (511 wide) is the
-   only tile.
+   at (x, 0); x grows by the frame's width; tiles are drawn while x is below W. At W 640 `PANELTOP` is the only tile and its item ends at 640
+   (`sprite screen 129 0 640 32 anims/armint.gaf:PANELTOP:0 130 0`); at a W of 642 or more its item is 129 to 642 and the next
+   tile starts at 642 (section 4.11, "The top bar and the bottom panel").
 2. The logo of the viewer in `LOGO`: area 132 5 153 26.
 3. When the energy capacity is above 0: the energy bar, filled from (`ENERGYBAR`.x1, y1) to (r, y2) in
    `energycolor`, where r is the truncated double `(x2 − x1) × shown energy ÷ energy capacity + x1`. Then, when
@@ -2253,7 +2253,7 @@ id, the hover feature, and, when there is a hover unit:
   case); its reload time in ticks is its `reloadtime` (seconds) times 30, truncated (the value read as the nearest
   double, multiplied by 30 in double precision). A slot whose FBI key is absent or names no weapon has bit 0x2 clear;
 - its `metalMake`, `metalUse`, `energyMake` and `energyUse`, compared by their bits;
-- when its `owner` is the viewer, its order target (`orderTarget`) and that target's `health`, else none.
+- when its `owner` is the viewer, the target of its first order (`ViewOrder.target` of the order at `firstOrder`, an id plus one, 0 for none; every order kind, whatever `ViewUnit.orderTarget` holds, which is the field of bit 0x8 of the order's flags and is 0 for a structure under construction) and that target's `health`, else none.
 
 The view gives `killCount`, `orderKind` and the four resource values for a unit of any owner.
 
@@ -2304,7 +2304,7 @@ order mode 14 or with the pointer off the battle view and the minimap.)
    frame 14: `Kbot Lab` at 220 452 (width 50).
 2. When the owner is the viewer or the type has no `hidedamage=1`: the bar of `DAMAGEBAR` for `health` out of the
    type's `maxdamage` (below).
-3. The owner's logo in `LOGO2`: the logo item of the rectangle (132, 455 + yOffset, 152, 475 + yOffset) (the definition under "A **logo** of player p"), which is the item for 132 455 152 475 when yOffset is 0, as in every stored scenario (Unrecorded: no stored scenario has a nonzero yOffset).
+3. The owner's logo in `LOGO2`: the logo item of the rectangle (132, 455 + yOffset, 152, 475 + yOffset) (the definition under "A **logo** of player p"), which is the item for 132 455 152 475 when yOffset is 0, as at 640 by 480, and `quad screen 132 1175 153 1196 textures/logos.gaf:32xlogos:0 132,1175 152,1175 152,1195 132,1195 0,0,32,0,32,32,0,32` at 1600 by 1200 (`screen-hover-1600`, frame 24, section 4.11).
 4. When the owner is the viewer, or in debug mode:
    - in colour 10: `+` and `metalMake` as `%.1f` at `UNITMETALMAKE`; `+` and `energyMake` as `%.0f` at
      `UNITENERGYMAKE`;
@@ -2330,17 +2330,17 @@ order mode 14 or with the pointer off the battle view and the minimap.)
      56, `Patrolling`; `ui-debug-keys`, frame 54: kind 6, `Attacking`.
 5. When `weaponBuild` is not 0: if the owner is not the viewer, nothing more; else `Weapon` centred at
    `UNITNAME2` and the bar of `DAMAGEBAR2` for `weaponBuild` out of 100, and nothing more. (Unrecorded)
-6. When the unit has an order target: if the target is not in `units`, or is in it with `VIEW_RELATION_UNSEEN`, or is dead, nothing more; else the target
+6. When the unit's first order has a target (item 6 of the snapshot, read from the order table as the snapshot says, for the viewer's own units only; `screen-hover-1600` frame 74: the plant, first order kind 19, `ViewUnit.orderTarget` 0, `ViewOrder.target` the builder plus one, draws the row for its builder `Construction%20KBot` and the builder's bar): if the target is not in `units`, or is in it with `VIEW_RELATION_UNSEEN`, or is dead, nothing more; else the target
    type's `Name` centred at `UNITNAME2`, then, when the target's owner is the viewer or its type has no
    `hidedamage=1`, the bar of `DAMAGEBAR2` for its `health` out of its `maxdamage`. `ui-scroll-groups`, frame 90:
    `Peewee` at 536 452.
 
-**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Unrecorded: every stored scenario has yOffset 0.)
+**yOffset in this panel.** Besides the items above that state it, these are placed at the table's y plus yOffset, the x never moving: the title (`UNITNAME`), the four figures, the order's name (`MISSIONTEXT`), `Weapon` and the target's name (`UNITNAME2`), a hovered button's `DESCRIPTION` and a hover feature's `NAME`. (Recorded at a nonzero yOffset, section 4.11: the title, the four figures and the order's name in `screen-hover-1600` and `screen-panels-1024`, the target's name in `screen-hover-1600`, a hovered button's `DESCRIPTION` in `screen-panels-1024` frames 24 and 26 (`Infantry Kbot` at 132 753) and the hover feature's name in frame 4 of the four (`Metal` at 132 1172 at 1600 by 1200 and at 132 740 at 1024 by 768, which is 452 plus yOffset). Unrecorded: `Weapon` at a nonzero yOffset.)
 
 **A hover feature**, when its type has no `nodisplayinfo=1` or in debug mode: the name is the type's `description`
 (in debug mode, the type's section name). When the type has `indestructible=1` the text is the name; otherwise it
 is the name, a space, then ` M:<m>` when `metal` is not 0 and ` E:<e>` when `energy` is not 0 (each truncated, as
-`%d`). The text is at `NAME`. The feature is named whatever the viewer's sight. `combat-deaths`, frame 4: `Metal`
+`%d`). The text is at `NAME`, plus yOffset (above). The feature is named whatever the viewer's sight. `combat-deaths`, frame 4: `Metal`
 at 132 452.
 
 **Nothing**: only the tiles. `combat-deaths`, frame 5.
@@ -2429,7 +2429,7 @@ frame with `steps` 0 too (Unrecorded: `ui-score-panel` closes its one gap in fra
    shows but the places move and the command is sent as in any frame (Unrecorded: no gap is open in such a frame). That
    frame is the one case where `PLAYERS_COMPACT_RANKS` is sent though the panel draws nothing: `docs/commands.md`,
    section 8, words its sender as the score panel "on a frame it draws", and for this frame this step is the rule.
-   With L = W − s (W the screen's width, 640 in every stored scenario: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
+   With L = W − s (W the screen's width, 640 in every stored scenario but four, section 4.11: "Words used in this part" above): `fade screen` of (L, 32, L + 125, 40 × n + 46) at level −24, n the number of rows of the view's `players`
    with `active` not 0 and `type` 1, 2 or 3 (the players the match started with: a defeated player and one in watch mode
    count, an open slot does not; a player who leaves a multiplayer game stops being active and n drops, Unrecorded).
    `view-speed` and `view-overlays`: rows 0 and 1, n = 2. The headings are the translation lookups (section 4.2) of
@@ -2546,7 +2546,7 @@ composition.
 Words used in this part (with those of section 4.1). The game types are those of `docs/sim-events.md`, Terms.
 
 - **The battle view** is the screen rectangle from (128, 32) to (639, 447), both corners included; it is 512 pixels
-  wide (**VW**) and 416 high (**VH**).
+  wide (**VW**) and 416 high (**VH**) at 640 by 480, and from (128, 32) to (W - 1, H - 33), `W - 128` by `H - 64`, at another size (section 4.11).
 - **The scroll** (sx, sz) is the camera's (the battle spec's `scrollX`, `scrollY`, 4.E.1 "The camera: state and the world to screen mapping"), as the `Scroll` record
   gives it.
 - **A unit** is an entry of the view's `units`; "unit i" is the unit whose `id` is i. Its position (x, y, z) is 16.16;
@@ -2926,7 +2926,7 @@ none.
   neither Ctrl nor Alt held a digit, letter or punctuation key press makes nothing and only the character event makes a
   code; with Ctrl or Alt held both would make one each. The stored scenarios send digits and letters as key presses only
   with Ctrl or Alt held (for example `ui-keys`, `ui-groups`, `ui-scroll-groups`) and as character events only with
-  neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`), never both for one key.
+  neither (for example `ui-keys`, `ui-share-chat`, `ui-debug-keys`, `view-speed`, `display-chat-dither`, and the plain `1` of `ui-groups-switchalt`), never both for one key.
 - The pending keys hold at most 29 codes; a code made while 29 wait is dropped.
 
 **The codes in one table.** These are the codes that section 4.1 and "The game keys" use, from the rules above. A number in
@@ -2960,7 +2960,7 @@ pending and does nothing here.
 | --- | --- |
 | 27 | When the order mode is not 1, back to default. Else clear the selection, then close layers from the top until the top layer is the main layout (section 4.3.4, "Popping to the main layout"), whether or not a dialog is open, and the focus unit becomes none (Unrecorded). With the options menu open this row is not reached: its layer takes Escape (section 4.8.2, "Keys while the options flag is on"). |
 | 197 to 205 | **Make group** n = code − 196, then `Play` `CREATESQUAD`, whatever the selection holds (`ai-squads`: `18 play CREATESQUAD` with three units selected and `28 play CREATESQUAD` with one). |
-| `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`, whichever units the group holds; without, the build menu page n − 1 (section 4.4). The option that swaps the two is off in every stored scenario. |
+| `1` to `9` | With Alt held when the code is handled (as Shift: Alt's held state as the events of the frame that handles the code leave it, not at the key press), **recall group** n, then `Play` `SELECTSQUAD`, whichever units the group holds; without, the build menu page n − 1 (section 4.4); with the option **swapped digits** on, the two are swapped: no Alt gives the recall, and Alt held does not recall (the option's own rule below; that Alt held then gives the build menu page is Unrecorded); the option is off in every other stored scenario (no other has a `switchalt` line). |
 | 210 to 213 | `Play` `SELECTSQUAD`; camera slot code − 210 takes the scroll (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | 230 to 233 | `Play` `SELECTSQUAD`; restore camera slot code − 230 (the battle spec's 4.E.6 "Input: what moves the camera"). |
 | `!` `#` `*` `` ` `` `~` | Toggle the health bars and group digits (the battle spec). |
@@ -2986,6 +2986,8 @@ pending and does nothing here.
 | `-` `_`, `+` `=` | The game speed's keys, the battle spec's (section 4.7, "The game speed"): its call, its line and the cases that ask nothing (debug mode, Qi5, watch mode, the bounds). |
 
 In debug mode every code also does its **debug key** after the effect above (Qi5).
+
+**The swapped digits option.** A chat line `+switchalt` turns on, from the frame after the one that lists the Enter that sends it, an option that is off at `Load` and swaps what a plain digit and an Alt+digit do: the line is given to `Console` and added to the message log like any other `+` line ("The chat line and `Console`" above), and it makes no sound and no `Send`. The module recognises the word itself, as it does `+dither` (the battle spec's console commands): `Console` is given the line and the core has no word `switchalt`, so it changes nothing there (the stored commands of the run hold only the two `AI_SET_SQUAD` of tick 23), and no cheat code, game type or watch-mode condition is involved (the run has no `+now`; Unrecorded whether another gate applies). The option is on from the frame after the one that lists the Enter that sends the line (the Enter of tick 62 is listed in frame 65, and the line first shows in frame 66, as the `+dither` of `display-chat-dither` shows in the frame after its Enter's): the recording leaves 8 ticks between that Enter and the digit of tick 70, and a digit listed in the frame of the Enter itself is Unrecorded. Recorded by `ui-groups-switchalt` (`console 1 +iface 1`, two `ARMPW` selected by a box and made group 1 with Ctrl+1 at tick 21, then the selection emptied by a click at tick 32): a plain `1`, the character event, at tick 40 with the option off does nothing (its `input` line is the only record after tick 33's `select -`: no `groupsel`, `select` or `group`, and no sound; there is no live focus unit, so section 4.4's digit row, whose column is "with a live focus unit", does nothing either); `+switchalt` is typed at ticks 52 to 61 and sent by Enter at tick 62 (the sounds: `SMALLBUTTON` for the Enter that opens the line, tick 51, and none for the one that sends it); then a plain `1` at tick 70 recalls group 1: `71 groupsel 1 2,3`, `72 select 2,3` and `71 play SELECTSQUAD`, the same effects as the recall by Alt in `ui-groups` (the recall rules below apply unchanged: the group is whole, the selection was empty). The frame of tick 71 (frame 74) holds 58 interface items and 87 battle items (frames 74 to 84 hold 87 and frame 85 holds 88; 79 in the frames from frame 66, tick 63, to the one before it, and 61 in frames 36 to 65: the 18 more are the message log's items for the line `<name> +switchalt` that the Enter of tick 62 sent, the battle spec's 4.A.7), the next frame 38 interface items, and the frames around them 6; the sound scope has the one request. After the click at tick 82 empties the selection (`83 select -`), Alt+1, with Alt down at tick 90 and the `1` key at tick 91 (`input key down 18`, `key down 49`), does nothing: no `groupsel`, no `select` and no sound, and the frames from tick 90 keep their 79 battle and 6 interface items. What each digit does with the option on and a unit selected, an Alt+digit that opens a build menu page (it needs a live focus unit, which no selection of the recording gives), a second `+switchalt` (whether it turns the option off), whether Ctrl+digit (make group) and Shift+digit change with the option on, the case of the word, whether a line with other text after the word counts, and whether the setting outlives the match are Unrecorded and the module's choice.
 
 `ui-scroll-groups` shows Ctrl+F5 at 171 (`172 play SELECTSQUAD`), F5 at 200, `n` at 210, `t` at 220, Ctrl+C at 281,
 Ctrl+Z at 291 (no change), Ctrl+A at 301 (`303 select 1,2`), Ctrl+S at 311 (no change), Ctrl+V at 321 (`323 select -`).
@@ -3079,7 +3081,7 @@ it is open, character events go to its `TALK` gadget. When the line is sent: lea
 then starts with `+` is given to `Console`, `+` included, and is then added to the message log like any other line. What
 is added for a line that is not empty (its name, its addressed forms, its `+`, key 4, unit 0 and last 10, so with no
 sound) is the battle spec's: its 4.A.7 "The message log", the table's row for a line typed in the chat dialog.
-**The opening.** The key of code 13 (section 4.7, "The game keys") opens `TALK.GUI` (a panel 512 by 33 at (128, 447)) in
+**The opening.** The key of code 13 (section 4.7, "The game keys") opens `TALK.GUI` (a panel 512 by 33 at (128, 447) at 640 by 480; at another size its place is Unrecorded, section 4.11) in
 step 4 of the frame that handles it, with the dim mode and the no-background mode (section 4.3.3), unless a rule above keeps
 it shut. After its full draw its current gadget is `SENDTO` (the file names no default focus, and the "next" step from the
 panel reaches `SENDTO` before `TALK`: their row-major keys are 375 + 5000 × 6 = 30,375 and 16 + 5000 × 7 = 35,016, the
@@ -3343,7 +3345,7 @@ X >  L:  (L, Y), (X, Y - A), (X, 479), (L, 479), and then X increases by 1 when 
 ```
 
 and the changed flag is set (so the top layer is redrawn in full every such frame). `ui-dialogs`, frames 33, 34, 35:
-`quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 ...`, then `42,116`, then `63,110`.
+`quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 ...`, then `42,116`, then `63,110`; the bottom row is 479 at every screen size (section 4.11).
 The update after the opening redraws the layer without its background (section 4.3.13, step 5: the mode of step 4 above is kept), and
 every update after it does the same while the light bar or the selection box sets the flag. Its items are the 53 of the layer, in this
 order, and no background (no `BackTile` item):
@@ -3919,6 +3921,74 @@ records up to tick 130 agree with or without it. The same rules, with rule 3 in 
 the first of `view-follow-structure` (36 ticks with `followShot` 1, never a hold), where E-U3's search agreed with them
 too. Section 7.20 works the ticks 22, 70, 76, 102, 131 and 132.
 
+### 4.11 Screen sizes other than 640 by 480
+
+Four stored scenarios of the kit `interfaces-v235` / `reference-traces-v114` run the match at another size, set by the scenario's
+`screen` line (`docs/scenario-format.md`, section 3.7): `screen-panels-1024` (1024 by 768, a finished Arm lab selected, its build
+menu, then F1 over a build button and the dialog's OK), `screen-options-1024` and `screen-options-1600` (the options menu and
+the pages of its panel, the game paused, at 1024 by 768 and at 1600 by 1200) and `screen-hover-1600` (1600 by 1200, the mouse
+resting on an own unit, an enemy unit and an own plant just begun, with nothing built). W and H of this chapter are `PresentationLoad.width` and
+`height` of the match; the menus and the loading screen before it stay at 640 by 480. **Which sizes:** 3.1c offers 640 by
+480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Every rule below that names a recording is recorded at the sizes of
+that recording only; the same rules are the module's own choice at 800 by 600 and 1280 by 1024 (Unrecorded). At a size 3.1c
+does not offer (2100 by 900, say) nothing is recorded and the module's choice is its own.
+
+**The first frames.** Frames 1 and 2 (tick 0, the load screen: the frontend spec's 4.A) are drawn at 640 by 480 at every size and
+are the items of the other scenarios that start in their match (frame 1: `clear screen 0 0 640 480 0` and the hourglass cursor; frame 2: the load
+screen's pictures, `pixels bitmaps\loadgame2bg.PCX 0 0 640 480 ...` and `clear screen 0 0 640 480 0`): the display digest of frame 1 (`reference/display`) is that of every scenario that starts in its match, and that of frame 2 is `6a45bc40a9a3cf98` in the four of this section and in most scenarios on The Pass: it depends on the map (its radar picture), the viewer's side (its panel picture) and the match's other settings, as at 640 by 480, and not on the size. Its six items, in the stored order, are the pictures of the frontend spec's load screen: the `RADAR MAPPED` picture at (11, 0), `bitmaps\loadgame2bg.PCX` at (0, 0) 640 by 480, `RADAR PICTURE` at (0, 0) 126 by 53, `RADAR FINAL` at (11, 0), `ARMMAIN2.GUI` at (0, 0) 128 by 352 and `clear screen 0 0 640 480 0`: the other digests of The Pass (11 of its 102 scenarios) come from the settings of those matches, as at 640 by 480 (the frontend spec's 4.A.6 and the battle spec's 4.E.14 give the six items). Frames 1 to 3 are in the `frontend` scope (the display digest of each is the scope's digest), not in the `battle` or `interface` scope. Frame 3 (tick 0, no view) is the first that
+holds the size: `clear screen 0 0 W H 0`, then the first tile of `PANELTOP` at (129, 0), of `PANELBOT` at (129, H - 32) and
+`PANELSIDE` at (0, 0), each at that position plus the frame's offsets, then the cursor line, still
+`cursor anims/cursors.gaf:cursorhourglass 320 240`: the cursor is drawn at (320, 240) at every size, and the cursor lines of the frames after it (`cursornormal 320 240` in frames 5 to 8 of all four scenarios) keep it there until the first mouse move (the input pointer is at (0, 0) until then, section 3). At 1600 by
+1200: `clear screen 0 0 1600 1200 0`, `sprite screen 129 0 642 32 anims/armint.gaf:PANELTOP:0 130 0`, `sprite screen 129 1168 642
+1200 anims/armint.gaf:PANELBOT:0 129 1135`, `sprite screen 0 0 129 480 anims/armint.gaf:PANELSIDE:0 0 0`; at 1024 by 768 the clear
+is `0 0 1024 768`, the bottom tile `129 736 642 768 ... 129 703`. Its display digest therefore differs from that of
+640 by 480 (the clear and the bottom tile hold the size), and so does every frame after it; it also depends on the viewer's side (`armint` or `corint`, section 4.5, "The light bars"), as at 640 by 480, where among the 155 scenarios of kit v235 that start in their match at 640 by 480 and are not a loaded saved game, 13 (Core viewers) hold `78a12a5bfca74b2e` and 142 (Arm viewers) hold `3976862d1e199a9a`; at 1600 by 1200 it is `ece1f370860ad7ec` and at 1024 by 768 `8feb82757868f330` (Arm viewers). Only the first tile of each is drawn
+in frame 3: the later tiles come with frame 4.
+
+**The top bar and the bottom panel.** The tiles of section 4.5 run to W: at 1600 by 1200, frame 4 draws `PANELTOP` at 129 to 642,
+then `sprite screen 642 0 1155 33 anims/armint.gaf:PANELBOT:0 642 -33` and `sprite screen 1155 0 1600 33
+anims/armint.gaf:PANELBOT:0 1155 -33`; at 1024 by 768 the second (and last) tile is `642 0 1024 33`. The bottom panel's tiles are `129 1168 642 1200`,
+`642 1168 1155 1200` and `1155 1168 1600 1200` (`... PANELBOT:0 129 1135`, `642 1135`, `1155 1135`) and, at 1024 by 768, `129 736 642 768` and `642 736 1024 768`.
+The other items of the top bar are at their 640 places (the logo `quad screen 132 5 153 26`, the bars, the figures at x 609): the bar
+is not centred and not spread. **yOffset** is H - 480 (the stock `SIDEDATA.TDF` has no `baseheight`): 720 at 1600 by 1200 and 288
+at 1024 by 768. Every item of the bottom panel is at its 640 y plus yOffset, the x unchanged. `screen-hover-1600` (frames 24, 44 and 74, ticks 21, 41 and 71, after the mouse moves at ticks 20, 40
+and 70): own `Peewee` at `text screen 226 1172 264 1183 console 83 254 254 226 1172 Peewee`, the health bar's fill at `200 1183 291 1186` in colour 233, the
+logo quad `132 1175 153 1196` of the first logo frame (`32xlogos:0`), the figures at `350 1178`, `400 1178`, `350 1188` and `400 1188`, and the order's name `Standby` at `363 1169`;
+the enemy `A.K.` at `235 1172`, its health bar at `200 1183 291 1186` and its logo `32xlogos:1` (the second frame) at the same place and with no figures (not the viewer's);
+the own plant just begun (frame 74; its health is 0 and its build left 1 in every frame in which it is listed, from frame 8): `Vehicle%20Plant` at `207 1172 283 1183`, the bar in two fills (`200 1183 201 1186` in colour 233 and `201 1183 291 1186` in colour 213), the
+logo `32xlogos:0` at the same quad, the four figures, `Under%20construction` at `332 1169` and the builder's row, `Construction%20KBot` at `505 1172` with its bar `510 1183 601 1186`.
+In frame 4, before any pointer move, the hover feature is the one the match starts with (section 4.7, "The hover feature"; `Metal` on The Pass): frame 4 has `text screen 132 1172 162 1183 console 83 254 254 132 1172 Metal`, at 132 740 at 1024 by 768. At 1024 by 768 the hovered lab of `screen-panels-1024` (frame 14) is the same
+panel plus 288: `Kbot%20Lab` at `220 740`, the logo quad `132 743 153 764`, the figures at `350 746`, `400 746`, `350 756`, `400 756` and `Ready` at `368 737`.
+**Redraws of the panel.** The snapshot rule of section 4.5 decides when the whole panel is drawn again with the same kind of items. `screen-hover-1600` frame 33 (tick 30, no input event at tick 30 and no mouse move since tick 20) draws the panel of the own `Peewee` again with the items of frame 24, and frames 25 to 32 and 34 draw nothing of it: it is the change test of 4.5, whose snapshot holds the hover unit's four rates (`metalMake`, `metalUse`, `energyMake`, `energyUse`, which the view gives in `ViewUnit` for every unit, compared by their bits). The panel is not drawn on a timer, and not because the pointer rests on the unit: it is drawn when the snapshot differs from the one of the last drawing, here frame 24 (tick 21, the first frame after the mouse moved onto the unit at tick 20). The views of the recording (`reference/presentation/screen-hover-1600`) decide which rate it is: the `Peewee`'s `energyMake` is 0 in frames 5 to 32 and 0.300000012 from frame 33 (tick 30), and its other three rates, its health, its kill count and its order do not change in any frame, so the shown figures `+0.0 +0 -0.0 -0` are equal and the panel is drawn in full. Frame 63 (tick 60) draws none, the rates being the same at the stored ticks 30, 50 and 80, and the other hovers of the recording draw once, in the frame after the pointer moves onto the unit (frames 44 and 74, ticks 41 and 71). Frame 33 of `view-bars-builds` and of `ui-unit-info-picture` also draws the panel again at tick 30, with figures that change, so the list explains those by a changed item; the rates of the units change in the view at multiples of 30 ticks. A module that keeps the snapshot of 4.5 and draws the panel when it differs reproduces these frames; a module that draws the panel in every frame does not (the pixels are the same, the list is not). `screen-panels-1024` frame 35 (tick 32) draws the lab's panel with the items of frame 14 and `Nanolathing` at `353 737` in place of `Ready` at `368 737`: the lab's first order has been kind 12, `Nanolathing`, since tick 23 (frame 26, which draws the hovered button's text), and at frame 35 the dialog opened by F1 in frame 34 is the top layer, no button of the panel is hovered, so the snapshot's hovered button differs and the unit panel is drawn with the order's name (4.5, "The change test").
+Frame 4 has the same display digest in the two 1600 by 1200 scenarios (`242f007ead27806f`) and in the two 1024 by 768 ones (`27a0d028b9f8259d`).
+**The frames of the options and dialog scenarios.** `screen-options-1024` and `screen-options-1600` draw the same layer items at every frame (the panel layers are at the same place at both sizes, and the bottom panel's bare tile is drawn in the same frames at both). Each input pass handles one event (section 4.1), and the recording lists them one to a frame: the key release in frame 8, then six clicks of tick 5 in frames 10 to 32, each a move, a press and a release in three consecutive frames, followed (but for the last) by a frame that lists no event. A frame with no listed event still runs its pass for the event before it. The clicks are on the options button (frames 10 to 12, 61 248), SOUND (14 to 16, 61 165), MUSIC (18 to 20, 61 207), VISUALS (22 to 24, 61 291), PREV (26 to 28, 61 392) and OK (30 to 32, 62 434). "As `<scenario>` frame N" below means the same layer items in the same order, with the same `SAVE%20UNDER` numbers and the same presence of the bottom panel's bare tile.
+
+- Frame 8 opens the options side panel (`ARMOPT.GUI`; as `ui-options-music-page` frame 7). Frame 9 draws only `blit screen 0 128 128 480 ARMOPT.GUI 0 128` (as `ui-options-sound-pages` frame 9, no tile). Frames 10 and 11 (the move onto the options button, then the press) draw the same layer blit; frame 10 adds the tile and frame 11 does not (as `ui-options-sound-pages` frames 10 and 11).
+- Frame 12 (the release) opens the options menu (`PREFS.GUI`; as `ui-options-music-page` frame 11: `blit BKUPSURFACE 0 0 300 480 screen 0 0`, `blit PREFS.GUI 0 0 128 354 screen 0 -126`, `blit SAVE%20UNDER#2 0 0 128 354 PREFS.GUI 0 0`, the side panel's blit, `blit screen 0 126 128 480 PREFS.GUI 0 126`, no tile) with the light bar at 21 (bottom row 479). Frames 13 and 14 draw the light bar at 42 and 63, the minimap restore, the menu's blit and the tile (as `ui-options-music-page` frames 12 and 13).
+- Frame 15 (the press on SOUND) opens the sound page: `blit PREFS.GUI#2 0 0 128 354 screen 0 -126`, `blit SAVE%20UNDER#3 0 0 128 354 PREFS.GUI#2 0 0`, `blit screen 0 126 128 480 SAVE%20UNDER#3 0 126`, `blit SOUNDSRT.GUI 0 0 278 354 screen 0 -126`, `blit screen 0 0 300 480 BKUPSURFACE 0 0`, the tile, the minimap restore, the menu's and the page's blits. It is `ui-options-sound-pages` frame 15 with `SAVE%20UNDER#3` where that has `#4`. Frames 16 to 18 (the release, no event, the move onto MUSIC) redraw the sound page and blit it, with the tile in frame 18 only (as `ui-options-sound-pages` frames 16 to 18).
+- Frame 19 (the press on MUSIC) switches the page: it draws the sound page's items without blitting them, draws the menu's items, then `blit PREFS.GUI#2 ...`, `blit SAVE%20UNDER#3 0 0 128 354 PREFS.GUI#2 0 0`, `blit screen 0 126 128 480 SAVE%20UNDER#3 0 126`, `blit MUSICRT.GUI 0 0 278 354 screen 0 -126`, the tile, and the menu's and the music page's blits, with no `BKUPSURFACE` blit and no minimap restore (unlike frame 15). Frame 20 (the release) redraws and blits the music page and draws the tile. Frame 21 blits the page with no tile, and frame 22 (the move onto VISUALS) blits it and draws the tile (as `ui-options-music-page` frames 16 and 17).
+- Frames 23 to 26 do the same for VISUALS: frame 23 (the press) is frame 19's pass with the music page drawn without a blit and `VISUALRT.GUI` opened (`SAVE%20UNDER#3`, the tile); frame 24 draws the tile and frame 25 does not; frame 26 (the move onto PREV) draws it. Frames 25 and 26 are `ui-options-visual-restore` frames 53 and 54.
+- Frame 27 (the press on PREV) redraws and blits the visuals page with no tile (as `ui-options-visual-restore` frame 71). Frame 28 (the release) draws the page's items without a blit, then closes the page and the menu: `blit screen 0 126 128 480 SAVE%20UNDER#2 0 126`, the tile and `blit screen 0 128 128 480 ARMOPT.GUI 0 128` (`ui-options-visual-restore` frame 72 with `#2` where that has `#3`). Frame 29 (no event) draws the side panel's blit and the tile (as `ui-options-visual-restore` frame 73).
+- Frames 30 and 31 (the move onto OK, the press) draw the side panel's blit, with the tile in frame 30 only (as `ui-options-sound-pages` frames 72 and 73). Frame 32 (the release, tick 6) closes the side panel: `blit screen 0 128 128 480 SAVE%20UNDER 0 128`, the radar blit and logo, the tile, the minimap restore and `blit screen 0 128 128 480 ARMMAIN2.GUI 0 128` (as `ui-options-music-page` frame 97). Frames 33 to 36 draw only the radar blit and logo and the minimap restore, with no tile; frame 33 also draws the main panel's background sprite (`ARMPAN2`) into its own surface without blitting it (as `ui-options-music-page` frame 98 for frame 33).
+
+The bottom panel's bare tile is drawn in frames 10, 13 to 15, 18 to 20, 22 to 24, 26, 28 to 30 and 32, and in no other frame of 8 to 36. Frames 20 and 24 draw it where the passes after the press that opens the page from the menu in the 640 by 480 scenarios (`ui-options-music-page` frame 15, `ui-options-visual-restore` frame 52) draw none. The pointer and the scroll do not change between frames 19 and 20, so the hovered ground feature cannot change: the difference is the hovered button, which the page switch of frame 19 clears and the next pass sets again (section 4.5, "The bottom panel"). No 640 by 480 scenario switches from one page to another (the pairs named open a page from the menu), so this rule is 4.5's, applied to frames 19 and 20 and to 23 and 24; the stored lists decide only that the tile is drawn there. The 640 by 480 re-openings of a page (a release on the page in `ui-options-music-page` frames 80 and 81, `ui-options-visual-restore` frames 60 and 61) draw the tile in both frames of each pair likewise. `screen-panels-1024` frame 44 lists the left press on the dialog's OK but draws the pass of frame 43's move (no redraw, the picture blit, the final dialog blit, the cursor move and the bare tile; as `ui-unit-info` frame 39), and frame 46 lists no event and draws the pass of frame 45's release: the dialog's close (`blit screen 413 289 738 479 SAVE%20UNDER#2 413 289`, `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`) and the bare tile, with no dialog blits (as `ui-unit-info` frame 41).
+The score panel at another size (L = W - s, section 4.5) is Unrecorded: no frame of these scenarios holds it.
+
+**The side panel.** It does not grow: the panel layers (the build menu, the orders and the options side panel) are at (0, 128) with their own sizes, and the options menu's panel with its pages is at y 126 (`blit screen 0 126 128 480 PREFS.GUI 0 126` and the 278 wide `blit screen 0 126 278 480` of `SOUNDSRT.GUI`, `MUSICRT.GUI` and `VISUALRT.GUI`), `blit screen 0 128 128 480 ARMLAB1.GUI 0 128`
+and `blit screen 0 128 128 480 ARMOPT.GUI 0 128`, the minimap at (0, 36) with its own size, at 1024 by 768 and at 1600 by 1200 (`screen-panels-1024` frame 25, `screen-options-1600` frames 8, 13 and 14).
+**The options panel's light bar** has its bottom corners at row 479 at every size: `quad screen 21 122 128 480 target:FLIPSURFACE 21,122 127,128 127,479 21,479 1,1,127,1,127,351,1,351`,
+then `42 116 128 480` (`42,116 127,128 127,479 42,479`) and `63 110 128 480`, at 1600 by 1200 and at 1024 by 768 as at 640 by 480 (`screen-options-1600` frames 12 to 14; section 4.8.3). The
+layer's restore is `blit screen 0 126 128 480 PREFS.GUI 0 126`, and no item of the panel lies below row 480.
+
+**The dialogs.** A dialog that centres itself uses W and H (section 4.3.3): the unit information dialog (325 by 190) of `screen-panels-1024` is at (413, 289):
+`blit UNITINFOx.GUI 0 0 325 190 screen -413 -289`, the save-under `blit SAVE%20UNDER#2 0 0 325 190 UNITINFOx.GUI 0 0`, `blit screen 413 289 738 479 UNITINFOx.GUI 413 289`, and its close
+`blit screen 413 289 738 479 SAVE%20UNDER#2 413 289` (frames 34 and 46): `x = (1024 - 128 - 325) / 2 + 128`, `y = (768 - 190) / 2`. Dialogs at 1600 by 1200 and every other dialog
+and menu at another size are Unrecorded. The exit menu's blank after a leave (section 4.8.4) is recorded at 640 by 480 only (`clear screen 0 0 640 480 0`); at another size what it clears is the module's choice (Unrecorded).
+
+**The minimap's view rectangle** uses the view's size at W by H: the battle spec's 4.A.10.
+
+**Unrecorded at these sizes.** `Weapon` at a nonzero yOffset, the tab menu's panel (`TABMENU.GUI`), every dialog but the unit information dialog, the score panel, the chat line and the share dialog.
+
 ## 5. Exactness
 
 Each rule below is stated because an output depends on it: computed another way, some drawn item, record, sound or
@@ -4353,7 +4423,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 ## 8. Kit version
 
-The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v233` and `reference-traces-v113`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
+The gate judges this part, as amended by the leave and the graphics-runtime call, against `interfaces-v235` and `reference-traces-v114`; its other statements were written against the kit export of `interfaces-v191` and `reference-traces-v98`, and the amendment changes none of them:
 `interfaces/presentation.h`, version 1.17; `interfaces/view.h`, version 3.2; `interfaces/files.h`,
 version 3.0; and the payload structs of `interfaces/orders.h`, version 6.2, `interfaces/players.h`, version 5.5,
 `interfaces/ai.h`, version 6.1, `interfaces/los_radar.h`, version 5.1, and `interfaces/units.h`, version 7.2. It

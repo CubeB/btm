@@ -4,7 +4,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::{kind, Module};
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 fn is_blank(b: u8) -> bool {
     b == b' ' || (9..=13).contains(&b)
@@ -106,7 +106,7 @@ thread_local! {
     pub static ADDED: std::cell::RefCell<std::collections::BTreeMap<i32, u32>> = Default::default();
 }
 
-fn add_order<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, ty: i32, target: u32, pos: Option<[i32; 3]>, params: [i32; 2]) -> Result<(), wasmi::Error> {
+fn add_order<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, ty: i32, target: u32, pos: Option<[i32; 3]>, params: [i32; 2]) -> Result<(), crate::wasm::Error> {
     ADDED.with(|a| *a.borrow_mut().entry(ty).or_default() += 1);
     let mut e = Ev::new(kind::ORDERS_ADD).u("unit", unit - BLOCK_BASE).i("type", ty).u("queue", 1).u("target", if target == 0 { 0 } else { target - BLOCK_BASE });
     if let Some(p) = pos {
@@ -116,7 +116,7 @@ fn add_order<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, ty: i32, target
     publish(c, Module::Units, &e.b)
 }
 
-fn mission_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &str) -> Result<i32, wasmi::Error> {
+fn mission_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &str) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let p = scratch_str(h, name.as_bytes());
@@ -125,7 +125,7 @@ fn mission_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &str) -> Result<i
     r
 }
 
-fn order_type<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, unit: u32, target: u32, pos: [i32; 3]) -> Result<i32, wasmi::Error> {
+fn order_type<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, unit: u32, target: u32, pos: [i32; 3]) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -138,7 +138,7 @@ fn order_type<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, unit: u32, tar
     r
 }
 
-fn find_unit_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> Result<i32, wasmi::Error> {
+fn find_unit_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let p = scratch_str(h, name);
@@ -152,7 +152,7 @@ fn find_mission_unit(cx: &Ctx, name: &[u8]) -> u32 {
 }
 
 /// Runs one unit's initial mission text; `carry` is the pair of numbers shared by the units of the pass.
-pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8], mission: &[(Vec<u8>, u32)], carry: &mut (f64, f64)) -> Result<(), wasmi::Error> {
+pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8], mission: &[(Vec<u8>, u32)], carry: &mut (f64, f64)) -> Result<(), crate::wasm::Error> {
     let cx0 = Ctx { unit, mission };
     let (mut cx, mut cz) = *carry;
     let mut processed = false;

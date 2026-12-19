@@ -8,7 +8,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use std::sync::OnceLock;
-use wasmi::AsContextMut;
+use crate::wasm::AsContextMut;
 
 struct Cfg {
     dump_dir: Option<String>,

@@ -71,7 +71,7 @@ None. The sound part records no sim event; it reads them (`docs/sim-events.md`).
 - **`PresentationFrameInput`** (`interfaces/presentation.h`): `frame`, `tick`, `steps`, `events` (each
   a `PresentationEvent`: the `tick` that raised it and a `ViewMessage`), `inputs`, `view` and
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
-- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480), and `map`, the map's name, which is
+- **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480 unless the scenario's `screen` line says another), and `map`, the map's name, which is
   empty exactly when the session starts at the menus (`docs/presentation-interface.md`, section 2;
   `docs/presentation-recordings.md`, the header's map): of the stored recordings, `frontend-skirmish` and `frontend-endgame` have it
   empty, and the other 135 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
@@ -109,7 +109,7 @@ and the queue's entries are removed as section 4.6 says.
   (`ViewUnit.owner`, `ViewUnit.unitDefIndex` and its alive state), `docs/view.md`.
 - The camera scroll in pixels of the map (x, then z): owned by the battle view's spec, and recorded as
   the `scroll` record of the UI log (`docs/ui-log.md`). The size of the battle view, 512 by 416 pixels
-  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes").
+  (the rectangle `128 32 640 448` of `docs/presentation-gate.md`, "The four scopes"); at another screen size `W - 128` by `H - 64` (the battle spec's 4.A.10).
 - Whether a unit is drawn on the screen in the frame being made: the battle view's spec owns it.
 - The game's files, through the `files` imports: section 4.3 and 4.6 name them.
 
@@ -230,11 +230,11 @@ sound of that kind gives 65535, and nothing is asked for). Then:
   the whole part of each: `px` is the high 16 bits of `args[1]` as a signed value, `py` of `args[2]`
   and `pz` of `args[3]`.
 - **With the sound mode 1 (flat sound, the default)**: let `sx` and `sz` be the camera scroll in pixels.
-  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz`
+  The sound is off screen when `sx > px`, or `sz > pz`, or `sx + 512 < px`, or `sz + 416 < pz` (`sx + VW` and `sz + VH` for 512 and 416 at another screen size: `lasrfir1` of `screen-hover-1600`, tick 74, scroll (0, 0), is asked with -585 with the armed units the recording shows at x 560 or more, beyond the 512 of the 640 view; the shots are the Arm commander's, at (560, 240), read from the positions: the sound events name no unit)
   (`py` is not read). An off-screen sound is asked for by `Play` with volume -1585 and no position; an
   on-screen sound with volume -585 and no position.
 - **With the sound mode 2 (positional sound)**: the request is `Play` with volume -585, has-position 1
-  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (the shift
+  and the position `x` = `px` - `sx` - 256, `y` = 0, `z` = `sz` + 208 + (`py` >> 1) - `pz` (256 and 208 are the half view in whole cells of 16 pixels, `(VW / 16 / 2) * 16` and `(VH / 16 / 2) * 16`, so they follow the screen size: 448 and 352 at 1024 by 768 and 736 and 560 at 1600 by 1200, Unrecorded as no stored sound is positional) (the shift
   is arithmetic). No stored scenario uses sound mode 2: the position is unrecorded.
 
 ### 4.6 Unit speech
@@ -571,6 +571,6 @@ the music.
 
 ## 8. Kit version
 
-The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v233`).
+The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`).
 
 The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
