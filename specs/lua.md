@@ -1,0 +1,450 @@
+# lua
+
+This spec is part of Milestone 3 ("Mods", #1) and of the mods MVP (#251, phase 4). It is behind the `mods` build
+feature: a build without it has no Lua runtime. With it, the runtime is loaded only when the resolved mod set has a
+Lua script (specs/mods.md), so with the base set nothing here runs and traces are unchanged.
+
+## 1. Role
+
+The Lua runtime runs mods' Lua scripts. It is a WebAssembly module like the subsystems, run under the same runtime,
+fuel and sandbox, and named by its digest in the resolved module set, so a replay names it as it names every other
+module. It holds one Lua state per mod, in an arena of the shared memory, loads each mod's scripts at the match load,
+and runs a script's function when the engine calls one of the mod's Lua handlers (specs/hooks.md, section 4.3). The
+language is Lua 5.4, as PUC Lua 5.4.9 implements it, with the configuration of section 5 so that every machine gives
+the same results. A script reads unit and weapon definitions and a little unit state, answers hooks, sends effects,
+and reads and writes its mod's store, and nothing else: it has no files, no clock, no output and no host random
+source.
+
+Terms used below:
+
+- **Mod**, **mod set**, **load order** and a mod's **index** are those of specs/hooks.md, section 1. A mod's
+  **scripts** are the Lua scripts its manifest lists (specs/mods.md), in the manifest's order; a script's **number**
+  is its position in that list, from 0.
+- A **handler** is an entry of a mod's hook handler list whose part is a Lua script (specs/hooks.md, section 1).
+- The **Lua manual** is the Lua 5.4 Reference Manual, https://www.lua.org/manual/5.4/manual.html. Where this spec says
+  "as Lua 5.4.9", it means the C sources of the Lua 5.4.9 release (section 5, "Build inputs") built with the
+  configuration of section 5.
+- An **arena** is the area of the shared memory that holds one mod's Lua state (section 3.1).
+- An **error** is a Lua error, which a script can catch with `pcall`; a **trap** is a WebAssembly trap, which no
+  script can catch (`kit:docs/module-abi.md`, section 13).
+
+## 2. Interface
+
+### Entry points
+
+| Export | When the engine calls it |
+| --- | --- |
+| `Start` | at the match load, once for each mod with at least one script, in load order (section 4.1) |
+| `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
+| `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (specs/hooks.md, sections 2 and 4.3; section 4.3 here) |
+| `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
+
+`Start` and the `Load` calls of every mod run after the load slots that write the custom-key tables (units'
+and weapons' loads, specs/units.md and specs/weapons.md, "The custom keys") and before the first raise of any hook. A
+Lua handler raised before its mod's scripts have loaded fails (specs/hooks.md, section 4.3).
+
+### The manifest entry
+
+The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.json`. Its entry in btm's game manifest:
+
+- `name` and `interface`: `lua`, interface version 1.0 (btm's own; the kit has no `lua` header).
+- `exports`, in this order: `Start`, `Load`, `Event`, `Allow`, `Value`, `Message`.
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI section 8.2), then `g_modRegion`, the
+  address of the mod region (specs/mods.md), which the engine writes before each call as it writes the others.
+- `majors`: `lua` 1, `hooks` 1.
+- `publishes`: none. The runtime sends effects through `hooks.Send`, never `services.Emit`.
+- The window: 3145728 bytes (3 MiB) at its `data_base`, holding the module's static data and its stack, and
+  `stack_size` 1048576 for this entry. These two replace the game manifest's `window` and `stack_size` for this
+  entry only. `data_base` and `table_base` are placed by specs/mods.md, in the mod region, outside every other
+  module's window and the block.
+- `fuel_budget` 20000000: the fuel of one `Event`, `Allow`, `Value` or `Message` call (section 4.4). A
+  `Start` or `Load` call gets ten times as much, 200000000. `size_budget` 600000.
+- Slot kinds:
+
+| Export | Kinds | Arguments |
+| --- | --- | --- |
+| `Start` | `[linear, int] -> int` | the mod's arena and its size in bytes |
+| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its path and the path's length, its text and the text's length |
+| `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as specs/hooks.md, section 4.3, gives them |
+| `Message` | `[linear, linear, int] -> int` | the arena, a buffer and its size |
+
+- Imports, every one listed and nothing else: the shared memory and table, as every module (ABI section 2), and these
+  of the `hooks` group (specs/hooks.md, section 2), with the kinds that spec gives:
+
+| Import | Used for |
+| --- | --- |
+| `hooks.Random` | seeding `math.random` (section 4.1, and `math.randomseed` in section 4.5) |
+| `hooks.Send` | `Mod.send` |
+| `hooks.Outcome` | `Mod.outcome` |
+| `hooks.Self` | `Mod.index`, read once in `Start` |
+| `hooks.FindMod` | `Mod.find` |
+| `hooks.Store`, `hooks.StoreSize` | `Store.read` and `Store.size` |
+| `hooks.StoreWrite` | `Store.write` |
+
+  The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. For the
+  `hooks` imports, a `Start` or `Load` call acts for the mod it loads as a handler call does, so they do not
+  refuse with "no handler is running" there.
+- Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
+  Unlike a subsystem's budget, which covers a tick, the engine sets the fuel before each call of this module, to the
+  amounts above (section 4.4).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3). Its build runs the canonical-NaN pass
+  and the fuel pass on the linked module, and last the pass's `--check` on the module as it ships, which must exit 0
+  (specs/TEMPLATE.md, section 2, "NaNs"). Its libc is built with the same flags as the module, `-mno-nontrapping-fptoint`
+  among them, so the rule and the flags cover the libc's code too. The engine's loader refuses a module that breaks
+  the rule (specs/engine-core.md, section 4.9).
+- The module uses no exception-handling instruction and never runs `memory.grow`. A Lua error, a coroutine yield
+  and a memory refusal are handled inside the module and never trap.
+
+### Arguments outside the block
+
+- **The arena** (every export's first argument): the address of the mod's arena, 8-byte aligned, and in `Start`
+  its size, a multiple of 65536 (section 3.1).
+- **A script's path and text** (`Load`): bytes in the shared memory, given by address and length; neither needs a
+  NUL. The path is the script's path as the mod's manifest names it. The text is the file's bytes.
+- **`args`, `count`, `current`, `out`**: in the hook buffer, laid out as specs/hooks.md, sections 4.2 and 4.3, gives.
+- **The message buffer** (`Message`): an address and a size in bytes.
+- **The custom-key tables**: the mod region's words `unitCustomKeys` and `weaponCustomKeys` (specs/mods.md), each the
+  address of a table laid out as specs/units.md and specs/weapons.md, "The custom keys", state, or 0 when there is none.
+
+### Events
+
+None. The runtime records no sim event kind. The effects a script sends are events of the modules that own them
+(specs/hooks.md, section 4.5).
+
+## 3. State
+
+### 3.1 The arenas
+
+Each mod with at least one script has one arena: a region of the mod region (specs/mods.md places it), of the size
+the mod's manifest gives as its Lua memory (`lua_memory`, specs/mods.md), a multiple of 65536 from 1048576 (1 MiB) to
+67108864 (64 MiB), 4194304 (4 MiB) when the manifest gives none. Its place and size are fixed when the mod set is
+resolved and never change during the match. It is zero at the start of the match.
+
+The arena holds the mod's whole Lua state: every Lua object, the allocator's own records, and the mod's position in
+the runtime's bookkeeping (its index, whether its scripts have loaded, its last error). What its bytes mean is the
+runtime's own; no other module reads or writes an arena.
+
+**The allocator.** Every allocation of the mod's Lua state is in its arena, and the allocator never grows it: a request
+that does not fit is refused, and Lua 5.4.9 then collects garbage in full and tries once more before it raises the
+error `not enough memory` (section 4.6). Which address an allocation gets is a function of the sequence of
+requests and frees alone (section 5, "What the module's digest fixes").
+
+### 3.2 What the module keeps between calls
+
+Nothing outside the arenas. The module's statics are the same after every call as before it (ABI section 12), and
+its stack holds nothing between calls. After a trap (section 4.6), every later call, for any mod, gives the same results
+as if the trapped call had never been made: the engine puts the module's globals and statics back as they were when it
+was instantiated.
+
+### 3.3 State it reads
+
+- **Units**, through `g_game`: `Game.units` and the unit pool (specs/units.md lays it out), and of a unit record
+  (`Unit`, 280 bytes, `kit:layout.json`) its `unitDefIndex` and bits 0 and 1 of `flags`, the movement
+  mode (1 on the ground, 2 in the air; specs/units.md). A unit number *k* is the record at `Game.units` + 280 *k*
+  (specs/hooks.md, section 1).
+- **The custom-key tables** of section 2, read only, at `Start`.
+- **Stores**, any mod's, at the address `hooks.Store` gives.
+
+### 3.4 Saves and the sync hash
+
+- **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
+  fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
+  saved.
+- **The sync hash** covers every arena whole, of a dropped mod included, as specs/mods.md places it in the hashed
+  mod region. Section 4 of specs/hooks.md covers the stores and the hook state records.
+
+## 4. Behaviour
+
+Within one call, only the order of import calls is observable, and what the call leaves in the arena, the hook
+buffer's `out` words and the stores. The bytes of an arena are compared at the end of the call.
+
+### 4.1 `Start(arena, size)`
+
+Makes the mod's Lua state in the arena, in this order:
+
+1. The arena's allocator is set up over its *size* bytes, and a new Lua state is made in it.
+2. The libraries of section 4.5 are opened, and the names it removes are removed.
+3. `hooks.Self()` gives the mod's index, which becomes `Mod.index`.
+4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
+   `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
+5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs` from the custom-key tables, `Unit`,
+   `Store` and `Mod`.
+
+The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
+
+| Outcome | Result |
+| --- | --- |
+| every step done | 0 |
+| a step needs more memory than the arena has | 1; the mod is dropped (specs/hooks.md, section 4.6), and its scripts are not loaded |
+
+### 4.2 `Load(arena, script, path, pathLength, text, length)`
+
+Compiles the text as a Lua chunk, in text mode only, with the chunk name `@` followed by the path (so messages
+start `<path>:<line>:`), and runs it once with no arguments, on the mod's main thread, with the instruction limit of
+a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number.
+
+| Outcome | Result |
+| --- | --- |
+| the chunk compiles and runs to its end | 0 |
+| the text is a binary chunk (its first byte is 0x1b), or it does not compile, or running it raises an error it does not catch, or reaches its instruction limit | 1; the error becomes the mod's last error, the mod is dropped, and its later scripts are not loaded |
+| the mod has been dropped already | 1, and nothing runs |
+
+What a chunk does before its error stays in the arena: globals it set, handlers it registered and store writes. A
+dropped mod's handlers are never called (specs/hooks.md, section 4.6).
+
+### 4.3 `Event`, `Allow` and `Value`
+
+Each runs one handler: the function that script number *script* of the mod registered for the hook *hook* (section
+4.7, `Mod.on`). It is called on the mod's main thread, from outside any Lua function, as `lua_pcall` from C calls it,
+with the instruction limit of a handler call (section 4.4).
+
+**The arguments** the function receives, in order:
+
+1. The hook's *F* fixed words (specs/hooks.md, section 4.9), each a Lua integer: the signed 32-bit word.
+2. For a batched hook (*I* at least 1): `items`, a new table of `count` entries at keys 1 to `count`, entry *i*
+   the item *i*: a Lua integer when *I* is 1, a table of its *I* words at keys 1 to *I* otherwise. A hook with *I* = 0
+   passes no `items`.
+3. For Allow and Value, the answers so far, from `current`: for a hook with *I* = 0 one Lua integer, otherwise a new
+   table of `count` integers at keys 1 to `count`. Allow's words are 1 allowed, 0 refused, 2 refused and
+   overrulable; Value's are signed 32-bit values. Event passes nothing here.
+
+**The answer** is the function's first result. The runtime writes `out` from it:
+
+| Kind | Hook with *I* = 0 | Batched hook |
+| --- | --- | --- |
+| Event | ignored | ignored |
+| Allow | `nil` (or no result): 0, no opinion; `true`: 1, yes; `false`: 2, no | `nil`: no opinion on every item; a table: item *i*'s word from the value at key *i*, as the cell to the left |
+| Value | `nil`: the word keeps its value; a number: the word becomes it | `nil`: every word keeps its value; a table: item *i*'s word from the value at key *i*, as the cell to the left |
+
+A number given for a Value word must be an integer from −2147483648 to 2147483647, or a float whose value is one;
+the word becomes that value's 32 bits. In a table, keys other than 1 to `count` are ignored.
+
+**The result:**
+
+| Outcome | `out` | Result |
+| --- | --- | --- |
+| the function returns, and its answer has only the values above | written as above | 0: the handler succeeds |
+| the answer has any other value (a string, a Value number with no 32-bit integer value, an Allow value other than `true`, `false`, `nil`, a first result that is neither `nil` nor a table for a batched hook) | unchanged | 1: the handler fails |
+| the function raises an error it does not catch, or reaches its instruction limit | unchanged | 1: the handler fails, and the error becomes the mod's last error |
+| the script registered no function for the hook, or the mod's scripts have not all loaded | unchanged | 1: the handler fails |
+
+A handler that fails gives no opinion and no value, and the effects it sent are discarded (specs/hooks.md, section
+4.3). What it did to its Lua state and its store stays. The mod runs on.
+
+### 4.4 Limits
+
+**The instruction limit.** Lua counts the instructions each thread runs, as Lua 5.4.9's count hook counts them
+(`lua_sethook` with `LUA_MASKCOUNT`). Every thread of every mod has a count hook of period 1000; a coroutine takes
+its creator's hook and starts a fresh period when it is made, and a thread's partial period carries over from one call
+to the next. Each call of `Load`, `Event`, `Allow` and `Value` has a tally, 0 when it starts, and every firing of
+the hook in any thread of the mod during the call adds 1. The firing that brings the tally to the call's limit raises
+the error `instruction limit reached` (that string, with no position), and so does every later firing in the same call:
+
+| Call | Limit (firings) | About this many instructions |
+| --- | ---: | ---: |
+| `Load` | 10000 | 10,000,000 |
+| `Event`, `Allow`, `Value` | 1000 | 1,000,000 |
+
+A script that catches the error with `pcall` runs on at most to the next firing (Q1). Instructions run inside C
+functions (a `string.rep`, a pattern match, the sort's own loop) are not Lua instructions and are not counted;
+fuel bounds them.
+
+**Memory.** A mod's Lua state never uses more than its arena (section 3.1). When the allocator refuses, Lua 5.4.9
+raises the error `not enough memory` after one full collection, which a script can catch.
+
+**Fuel.** Before each call of the module the engine sets its fuel, through `__fuel_set`, to 200000000 for `Start`
+and `Load` and to 20000000 for the other exports. Running out is a trap (section 4.6).
+
+**The C stack.** `LUAI_MAXCCALLS` is 100: nested C calls and nested syntax in a chunk raise the error `C stack overflow`
+past it, as Lua 5.4.9 does, well before the runtime's frame limit (section 5). The Lua stack's limit is Lua's default,
+1000000 slots, past which Lua raises `stack overflow`.
+
+### 4.5 The libraries
+
+A script gets these, as the Lua manual, chapter 6, defines them:
+
+| Library | What it has |
+| --- | --- |
+| basic | every function of section 6.1 but `dofile`, `loadfile`, `print` and `warn`, which are `nil`; `load` loads text chunks only (below) |
+| `coroutine` | all of section 6.2 |
+| `table` | all of section 6.6 |
+| `string` | all of section 6.4 |
+| `math` | all of section 6.7; `math.randomseed` as below |
+| `utf8` | all of section 6.5 |
+
+There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script is synced: unsynced
+scripts are not part of this version.
+
+- **`load`** treats its *mode* argument as `"t"` whatever it is given: a binary chunk gives `nil` and the message
+  `attempt to load a binary chunk (mode is 't')`.
+- **`math.randomseed()`** with no argument seeds as `math.randomseed(d1, d2)`, where *d1* and *d2* are two fresh
+  `hooks.Random()` draws, signed; with arguments it is Lua's. `math.random` is Lua 5.4.9's generator, whose state is in
+  the arena; nothing else seeds it.
+- `collectgarbage` keeps every option of section 6.1; `"count"` counts the bytes of the mod's own state.
+- `_VERSION` is `"Lua 5.4"`.
+
+### 4.6 Traps and dropped mods
+
+A trap while the module runs a call for a mod (fuel run out, a fault, a full stack, an import's refusal) ends the call.
+The engine then drops that mod for the rest of the match, on every machine at the same call (specs/hooks.md, section
+4.6): the handler fails, the hook takes the answer it would have had without that handler, and none of the mod's
+handlers is called again. Its arena is left as the trap left it, and is saved and hashed as it is. A trap drops only
+the mod whose call was running; the runtime goes on running the other mods' handlers (section 3.2). A trap here never
+ends the match.
+
+### 4.7 The script API
+
+Globals that `Start` makes, beside the libraries. They are ordinary Lua values in the mod's own state: a script may
+change them, and changes only its own copy.
+
+**`UnitDefs`** and **`WeaponDefs`**: a table with an entry for each unit type *k* from 0 below the unit custom-key
+table's count (`unitDefCount`), and for each weapon ID *i* from 0 to 255. Each entry is a table with one field,
+`custom`: a table that maps each custom key's name to its value, both Lua strings, as the type's or weapon's custom-key
+list holds them (names in lower case, values as text, specs/units.md and specs/weapons.md, "The custom keys"). A type or
+weapon with no list has an empty `custom`. When the table's word is 0, `UnitDefs` (or `WeaponDefs`) is an empty table.
+Values are never read as numbers: `WeaponDefs[i].custom.nottoair` is `"1"` for `nottoair=1;` and a script uses
+`tonumber` itself.
+
+**`Unit`**, readers of the unit pool as it is when the function is called (specs/hooks.md, section 4.9, "Up to
+date"). *u* is a unit number:
+
+| Function | Result |
+| --- | --- |
+| `Unit.type(u)` | the record's `unitDefIndex` as an integer, or `nil` when it is 0 (the slot holds no unit) |
+| `Unit.flying(u)` | `true` when the slot holds a unit whose movement mode (`flags` AND 3) is 2, `false` when it holds another unit, `nil` when it holds none |
+
+Either raises the error `bad unit number` when *u* is not an integer, or is not a slot of the unit pool.
+
+**`Store`**, the stores of specs/hooks.md, section 4.8, as Lua strings of bytes (`string.pack` and
+`string.unpack` read and write numbers in them):
+
+| Function | Result |
+| --- | --- |
+| `Store.size([mod])` | `hooks.StoreSize(mod)`; *mod* is `Mod.index` when absent |
+| `Store.read(mod, offset, size)` | the *size* bytes of mod *mod*'s store from *offset*, as a string; `nil` when *offset* or *size* is negative or `offset + size` is past `StoreSize(mod)` |
+| `Store.write(offset, bytes)` | `hooks.StoreWrite(offset, bytes, #bytes)` on the mod's own store: `true` when it gives 1, `false` when it gives 0 |
+
+A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an error.
+
+**`Mod`**:
+
+| Name | What it is |
+| --- | --- |
+| `Mod.index` | the mod's index (load order, from 0) |
+| `Mod.find(name)` | `hooks.FindMod(name)`: another mod's index, or `nil` for −1 |
+| `Mod.on(hook, fn)` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of specs/hooks.md, section 4.9, as `"CanTarget"`). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, or a second time for the same script and hook, it raises an error. The mod's manifest decides which handlers are called (specs/mods.md); a registration the manifest does not name is never called |
+| `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
+| `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
+
+### 4.8 `Message(arena, buffer, size)`
+
+Writes the mod's last error, as text, to *buffer*: at most *size* bytes, no NUL. Returns the text's whole length, 0 when
+there is none. An error object that is not a string is written as Lua's `tostring` writes it, or as
+`(error object is a <type> value)` when `tostring` itself fails. It changes no state a script can see.
+
+## 5. Exactness
+
+**The language and the configuration.** Lua 5.4.9, 64-bit integers (`long long`) and 64-bit floats (`double`),
+built for wasm32 (4-byte pointers and `size_t`), with the defaults of Lua's configuration header except these, which a script can
+see:
+
+| Setting | Value | What a script sees |
+| --- | --- | --- |
+| The string-hash seed (`luai_makeseed`) | the constant 0x9e3779b9 | the order `pairs` and `next` walk string keys, the same on every machine and every run |
+| `table.sort`'s pivot randomisation (`l_randomizePivot`) | 0 | the same order of comparator calls for the same input, every time |
+| The decimal point (`lua_getlocaledecpoint`) | `'.'` | numbers are written and read with `.` |
+| String collation (`strcoll`) | `strcmp` | `<` on strings compares bytes as unsigned values, a prefix first |
+| `LUAI_MAXCCALLS` | 100 | `C stack overflow` (section 4.4) |
+| `LUA_COMPAT_5_3` | not defined | `math` has no `pow`, `ldexp`, `frexp`, `cosh`, `sinh`, `tanh` or `log10`; `__lt` does not stand in for `__le` |
+| The C library's locale | `"C"` | the character classes of patterns (`%a`, `%d` and the rest) and `string.upper` and `lower` know ASCII only: a byte from 0x80 to 0xff is in no class and has no case |
+
+**Numbers and text.**
+
+- `tostring` of a float is C's `%.14g`, with `.0` added when the result looks like an integer
+  (`LUAI_NUMFFORMAT`); of an integer, `%lld`. `string.format` uses C's conversions. Every decimal conversion is
+  correctly rounded, at any precision, and so is every reading of text as a number (`tonumber`, the lexer), hexadecimal
+  included. An infinity is written `inf` or `-inf`, a NaN `nan` or `-nan` by its sign bit.
+- **NaNs.** Every float operation of the canonical-NaN rule's list (ABI section 3.3) that gives a NaN gives the
+  canonical one, 0x7ff8000000000000, whose sign bit is clear; negation, `math.abs` and the like keep or set the sign as
+  their bits say. So `tostring(0/0)` is `nan`, `tostring(-(0/0))` is `-nan`, and
+  `string.pack("<d", 0/0)` is the bytes 00 00 00 00 00 00 f8 7f (Q2).
+- **Maths.** `math.sqrt`, `floor`, `ceil`, `fmod`, `modf`, `abs` and the arithmetic operators are exact as IEEE 754 states.
+  `math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `log` (with its base: `log2` for 2, `log10` for 10, else
+  `log(x)/log(b)`) and the `^` operator (C's `pow`) give the results of musl's implementations as wasi-libc, tag
+  `wasi-sdk-35`, carries them.
+- **`math.random`**: Lua 5.4.9's `xoshiro256**`, seeded as section 4.1 and 4.5 say; the draws of the script
+  stream are specs/hooks.md, section 4.7.
+
+**What the module's digest fixes.** These are the same on every machine that runs the same module, so a match and its
+replay stay in sync, but this spec does not fix them, and a module rebuilt from it may differ, under a new digest
+(Q3):
+
+- the addresses of Lua objects, and so `tostring` and `%p` of a table, function, thread or userdata, and the order
+  `pairs` and `next` walk keys of those types;
+- the addresses of library functions;
+- the counts `collectgarbage("count")` gives, when the collector runs, and so the order and timing of `__gc` calls
+  and the clearing of weak tables;
+- the exact point at which a growing state runs out of its arena.
+
+**Build inputs.** A replay names the module by its digest, so these matter for rebuilding it, not for playing a replay:
+
+| Input | Pin |
+| --- | --- |
+| Lua | the C sources of the Lua 5.4.9 release, https://www.lua.org/ftp/lua-5.4.9.tar.gz, SHA-256 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6; tag `v5.4.9` of the Lua repository on GitHub holds the same files. The module leaves out `lua.c`, `luac.c`, `linit.c` and the `io`, `os`, `package` and `debug` libraries, and edits no Lua source file: every setting above is a macro Lua lets a build define |
+| libc | wasi-libc, tag `wasi-sdk-35`, or a smaller libc giving the same results for what Lua uses, built with the module flags |
+| Tools | clang 22.1.8 and `wasm-tools` 1.262.0 as for every module; Binaryen 133 |
+
+## 6. Quirks
+
+- **Q1.** After the instruction limit is reached, a script that catches the error runs up to 999 more instructions
+  before the next firing raises it again; a coroutine's partial period carries over between calls, so the first firing
+  of a call may come after fewer than 1000 of its instructions.
+- **Q2.** NaNs are canonical, so `tostring(0/0)` is `nan`, where Lua built natively for x86-64 writes `-nan`.
+- **Q3.** Some results a script can see are fixed by the module's digest, not by this spec (section 5). A script whose
+  synced decisions depend on them still plays in sync, but may play differently under another build of the runtime.
+- **Q4.** `LUAI_MAXCCALLS` of 100 also limits how deeply a chunk's syntax nests: a chunk with about a hundred nested
+  parentheses does not compile, and the error is `C stack overflow`.
+
+## 7. Examples
+
+No recording of the kit runs Lua. These follow from this spec's definitions; the `pairs` order was computed with Lua
+5.4.9 built with section 5's settings.
+
+1. **`nottoair` on `CanTarget`.** A mod's manifest names script 0, `nottoair.lua`, as its handler on `CanTarget`:
+
+   ```lua
+   Mod.on("CanTarget", function(shooter, slot, weapon, items, current)
+     local def = WeaponDefs[weapon]
+     if not def or def.custom.nottoair ~= "1" then return nil end
+     local out = {}
+     for i = 1, #items do
+       if Unit.flying(items[i]) then out[i] = false end
+     end
+     return out
+   end)
+   ```
+
+   For the raise of specs/hooks.md, section 7, example 1 (shooter 251, slot 0, weapon 16, candidates 2, 3, 4), with
+   weapon 16's list holding `nottoair` = `1` and only unit 3's `flags` AND 3 equal to 2, the function gets
+   `(251, 0, 16, {2, 3, 4}, {1, 1, 1})`, returns `{nil, false}`, and `Allow` writes `out` 0, 2, 0 and returns 0.
+   For a weapon whose `custom` has no `nottoair`, it returns `nil` and `out` stays 0, 0, 0.
+2. **A bad answer.** The same function returning `{"no"}` makes `Allow` return 1 with `out` unchanged: the handler fails,
+   gives no opinion, and the mod runs on.
+3. **The `pairs` order.** `t = {}` then `t.alpha, t.beta, t.gamma, t.delta = true, true, true, true`, in that order:
+   `pairs(t)` walks `beta`, `delta`, `gamma`, `alpha`, on every machine.
+4. **Numbers.** `tostring(2^63)` is `9.2233720368548e+18`, `tostring(1e100)` is `1e+100`, `tostring(3/2)` is `1.5`,
+   `tostring(10//3)` is `3`, `tostring(1/3)` is `0.33333333333333`, and `string.format("%a", 1.0)` is `0x1p+0`.
+5. **A binary chunk.** `load(string.dump(function() end), "x", "b")` gives `nil` and
+   `attempt to load a binary chunk (mode is 't')`.
+6. **The instruction limit.** A handler `function() while true do end end` fails on the 1000th firing of its count hook,
+   after about a million instructions, with the mod's last error `instruction limit reached`; the mod runs on. The same loop
+   inside a pattern match's C code (no Lua instructions) runs until the call's 20000000 fuel is gone, which traps and
+   drops the mod.
+
+**Not covered:** the runtime is new to btm, so the kit's gate judges none of it. The mods MVP's tests (#199, #196,
+"Done when") cover it.
+
+## 8. Kit version
+
+Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI and
+`kit:layout.json`. The `lua` interface, version 1.0, is btm's own and is not in the kit.

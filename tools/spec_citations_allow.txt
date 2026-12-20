@@ -7,3 +7,5 @@ https://datatracker\.ietf\.org/doc/html/rfc
 https://csrc\.nist\.gov/pubs/fips/180-4/
 https://github\.com/BLAKE3-team/BLAKE3-specs
 http://schemas\.xmlsoap\.org/soap/
+https://www\.lua\.org/manual/5\.4/
+https://www\.lua\.org/ftp/lua-5\.4\.9\.tar\.gz
