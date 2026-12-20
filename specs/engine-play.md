@@ -781,9 +781,9 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
-  logical name the module gave, or for a file played from disk or a narration the file name without its directory; which
-  separators end the directory the kit does not say, and the core takes the text after the path's last `\` or `/`: Decision,
-  a kit gap, `specs/presentation-music.md`, section 2, kit gap 5), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+  logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
+  takes the text after the path's last `\` or `/`, as the host that wrote the stored logs does; the kit does not say which
+  separators end the directory, `specs/presentation-music.md`, section 2, kit gap 5), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), stamped and compared as the sound calls are

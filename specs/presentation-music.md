@@ -116,9 +116,9 @@ and the decisions are listed again in the pull request that adds this spec.
    is faded, section 4.3, which with the play order 1 is a change to 2 or 3).
 5. **The name the sound log gives a narration.** The kit's `narration` line holds "the file name without its directory"
    (`kit:docs/sound-log.md`, "Kinds"), and says neither which separators end the directory nor how a host takes the name
-   from a path. The module builds the path with `\` (section 4.10), and a key's value may hold a `\` or a `/` of its own.
-   (Decision) The module's path uses `\` before the file name; for a value with a separator of its own the name the log
-   would give is the text after the path's last `\` or `/`, which no stored line judges.
+   from a path. The module builds the path with `\`, as 3.1c does (section 4.10), and a key's value may hold a `\` or a
+   `/` of its own. The host that wrote the stored sound logs takes the name as the text after the path's last `\` or `/`;
+   for a value with a separator of its own no stored line shows it, and the kit does not state it.
 6. **What no stored output judges.** The sound log's `music_category` line holds the category and not the `fade` argument,
    and no log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`, "Kinds"; `TrackCount` and
    `Playing` leave no line, section 4). So section 4.3's choice of `fade`, and the reads of `TrackCount` (section 4.2) and
@@ -171,24 +171,34 @@ one sound log line, stamped by the host (`kit:docs/presentation-gate.md`, "Known
 
 ### 4.1 The order within a frame
 
-The requests of this part sit in a frame as follows. Each named place is recorded unless it says otherwise.
+The requests of this part sit in a frame as follows, which is 3.1c's order. Each named place is recorded unless it says
+otherwise.
 
-1. **First in the frame**, before the speech step and the frame's sim events' requests (the sound spec's 4.1): the requests
-   of the match's load (section 4.6, row "The match loads"), of the match's end (row "The match ends by play") and of the
-   mood sampler (section 4.8), in that order when a frame has more than one (Unrecorded: no stored frame has two). Stored
-   frames: `frontend-skirmish` frame 277 holds `music_category 0`, `music_track 9`, `music_track 16` and nothing else;
-   `view-victory` frame 34 holds `music_category 4`, then `MessageArrived`; `endgame-army` frame 34 holds `music_category 4`,
-   then the removal's sounds; `long-great-divide-2p` frame 29874 holds `music_category 1`, then `cannon1` of the frame's
-   events; `long-greenhaven-8p` frame 50040 holds `music_category 1`, then `lasrhit1`. Its order against a speech line of
-   the same frame is Unrecorded; the module puts it first.
-2. **Then the frame's sim events**, which add to the activity (section 4.8).
-3. **At the place of the control or screen** that causes them, in the order the other parts give: the main menu's opening
-   (after its `Loop` of "BGM"), the leave, the briefing's narration, the glamour sound and the music page's controls
-   (sections 4.6, 4.7 and 4.10).
-4. **Last, the frame's `PRESENTATION_INPUT_TRACK_END` inputs** (section 4.9), in the order the frame's inputs list them. The
-   core lists them after the frame's raw input events (Decision, `specs/engine-play.md`, 4.12), so the module handles them
-   after the requests and draws of steps 1 to 3, the speech step and the requests of the controls those raw events work
-   included (Decision; Unrecorded: no stored frame holds the input).
+1. **First in the frame**: the requests of the match's load (section 4.6, row "The match loads") and of the match's end by
+   play (row "The match ends by play"), each in the frame after the one whose `matchEvent` reports it, in that order when a
+   frame has both (Unrecorded: no stored frame has two). Stored frames: `frontend-skirmish` frame 277 holds
+   `music_category 0`, `music_track 9`, `music_track 16` and nothing else; `view-victory` frame 34 holds `music_category 4`,
+   then `MessageArrived`; `endgame-army` frame 34 holds `music_category 4`, then the removal's sounds.
+2. **A track's end**: a `PRESENTATION_INPUT_TRACK_END` that comes while no fade is in progress (section 4.9), where 3.1c
+   takes a track's end, at the start of the frame, before the controls and the sampler (Unrecorded).
+3. **The controls of the open screen**, at the place of the control that causes them, in the order the other parts give:
+   the main menu's opening (after its `Loop` of "BGM"), the exit question's `Yes` (the leave), the briefing's narration,
+   the glamour sound, the music page's controls and the panel's `CANCEL` (sections 4.6, 4.7 and 4.10).
+4. **The mood sampler** (section 4.8), after the controls: so the frame of a leave takes no sample (section 4.8).
+5. **The frame's sim events**, which add to the activity (section 4.8), with their own requests (the sound spec's 4.1):
+   `long-great-divide-2p` frame 29874 holds `music_category 1`, then `cannon1` of the frame's events;
+   `long-greenhaven-8p` frame 50040 holds `music_category 1`, then `lasrhit1`.
+6. **The speech step** (the sound spec's 4.1).
+7. **A fade's end**: a `PRESENTATION_INPUT_TRACK_END` that comes while a fade is in progress (section 4.9), where 3.1c takes
+   the end of a fade and of the gap after it, after the speech step (Unrecorded).
+8. **Last, the restart** (section 4.6, row "The restart dialog's restart"): its requests, then the removal's sounds.
+
+3.1c has two places for an end, step 2 for a track's and step 7 for a fade's or a gap's. The kit sends one input for both
+(`kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`), and `a` does not tell them apart, so the module tells
+them by its own state: with a fade in progress at the start of the frame, every end of the frame is taken at step 7,
+otherwise at step 2. A track that ends while a fade is in progress is therefore taken at step 7, where 3.1c takes it at
+step 2 (a difference no stored frame shows: no stored frame holds the input). Where the core lists the inputs among the
+frame's raw input events (after them, `specs/engine-play.md`, 4.12) does not move these places.
 
 ### 4.2 The number of tracks
 
@@ -224,7 +234,10 @@ A change to category c, with o the player's category before it:
    with `fade` 0 and a pick at once are the kit's two cases where 3.1c starts no fade (`kit:docs/presentation-interface.md`,
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
-   and its gap as one span, so a change anywhere in it is one made during the fade (the same section).
+   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). 3.1c differs in
+   the gap: there a change of category starts a new fade (`fade` 1, and the pick with that fade's end), where the kit's
+   rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
+   (the same section).
 
 `frontend-skirmish`: the main menu's opening changes the category from 0 to 4 (frame 3: `SetCategory(4, 1)`, the order being
 4 and o 0; a fade in progress from then on, the gate's host sending no track end), and the match's load from 4 to 0 (frame
@@ -301,12 +314,12 @@ current track is given back; otherwise the current track := k and k is given bac
 | **The match loads** | a change of category to 0; then `Playing()`, and when it answers 0, the pick | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_LOADED` (frame 277 of `frontend-skirmish`, where frame 276 has the event; frame 164 of `frontend-endmission`, frame 262 of `frontend-cc-mission`). In a session that starts in a match the category is 0 already and N is 0: nothing |
 | **The match ends by play** | a stop; then a change of category to 4 | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`: `frontend-endgame` frame 306 (`music_category 4`, then `MessageArrived`), `frontend-endmission` frame 193, `view-victory`, `view-defeat` and `endgame-army` frame 34. A session without `after_end` draws no such frame, and its request falls in the tail (`kit:docs/presentation-gate.md`, "Known gaps of the recording") |
 | **The exit question's `Yes`**, either intent (the interface spec's 4.8.4) | right after its `EXIT` sound: a change of category to 4; then a stop | in the frame of the click: `ui-exit-to-menu` frame 38 (`EXIT`, `music_category 4`, `xplomed2`, `MessageArrived`, `MessageArrived`), `ui-dialogs` frame 124 (`EXIT`, `music_category 4`) |
-| **The restart dialog's restart** (the interface spec's 4.8.4) | a stop; then a change of category to 4 | in the frame of the click that confirms the restart, after the click's own sound and before any request of the screens the restart opens or closes (the frontend's closings of 4.F included) (Decision; Unrecorded: `ui-restart-dialog`'s sound log holds no music line, so no stored run confirms a restart) |
+| **The restart dialog's restart** (the interface spec's 4.8.4) | a stop; then a change of category to 4 | in the frame of the click that confirms the restart, as 3.1c ends a match there: after the click's own sound and the frame's other requests (section 4.1, steps 1 to 7) and before the removal's unit sounds, the order of a match's end (`endgame-army` frame 34 holds `music_category 4`, then the removal's sounds). A restart opens no end screen, so the frontend's end screens (its 4.F) play no part (Unrecorded: `ui-restart-dialog`'s sound log holds no music line, so no stored run confirms a restart) |
 | **The end-of-game screens close to the menus** (the frontend spec's 4.F) | a change of category to 4 (the category is 4 already after a match, so nothing is asked) | |
-| **The mood sampler** (section 4.8) | a change of category to its new mood | first in the frame |
+| **The mood sampler** (section 4.8) | a change of category to its new mood | after the frame's controls, before its sim events (section 4.1, step 4) |
 | **The in-match options menu opens, and closes** (the interface spec's 4.8.2, `ARMOPT.GUI`) | a pause at the opening; a resume at its close | (Unrecorded: with N 0 in every stored session that starts in a match, both do nothing) |
-| **A mood change while the in-match options menu is open** | the change of category of section 4.3 as at any other time (its `music_category` line, and `fade` by the table there); a pick it brings at once, or with its fade's end, does nothing while the play state is paused (section 4.4, step 3), and the resume picks nothing of its own | first in the frame (Unrecorded: no stored frame samples while the menu is open) |
-| **A saved game loaded from inside a match** | nothing: the interface has no save or load slot (`kit:docs/presentation-interface.md`, section 2), and the in-match options menu's `LOADGAME` opens no load the module can make (the interface spec's 4.8.2), so the module never sees such a load. A match that a later kit lets the module load this way would be a match's load like any other: the rows "The match loads" and, for the match it replaces, "The exit question's `Yes`" (Decision) | (Unrecorded) |
+| **A mood change while the in-match options menu is open** | the change of category of section 4.3 as at any other time (its `music_category` line, and `fade` by the table there); a pick it brings at once, or with its fade's end, does nothing while the play state is paused (section 4.4, step 3), and the resume picks nothing of its own | at the sampler's place (section 4.1, step 4; Unrecorded: no stored frame samples while the menu is open) |
+| **A saved game loaded from inside a match** | nothing. The in-match options menu's `LOADGAME` opens the load screen (the interface spec's 4.8.2, in the matches where that spec offers it; the frontend spec's 4.G.8), and in 3.1c a load chosen there first ends the match as a match's end does, a stop and then a change of category to 4, and then loads the saved match, whose load is the row "The match loads". The module cannot complete such a load: the interface has no save or load slot (`kit:docs/presentation-interface.md`, section 2), so it never sees one and asks for nothing. For a later kit that lets it load one, the rule is 3.1c's: the match end's order, then the match's load | (Unrecorded) |
 | **The frontend's options panel and its music page** | section 4.7 | |
 | **A track's end, or a fade's** | section 4.9 | |
 
@@ -321,12 +334,13 @@ after a leave the stop comes last and clears the fade in progress, so that input
 
 The frontend spec's 4.D.5 and 4.D.6 own the page, its gadgets, its sounds and what it shows. They name two copies of an
 option: the option the page shows and the player's copy (section 3). These are the music part's effects of each control.
-They come after all of the control's own effects there, in the frame of the control: after its sound (its click's sound
-request, so a `music_track` line of `CDPLAY` or of the pick that `UNDO`, `RESTORE` or the page's close in a match brings
-follows that sound in the sound log) and after its redraw of the page, so a pick's draw follows any draw of the redraw
-(Decision; Unrecorded: in the menus every pick is a stop and asks for nothing, and no stored match clicks the page). The
-backup that `UNDO` and the panel's `CANCEL` read is the options panel's, taken when the panel opened (the frontend spec's
-4.D.2, "The backup", and 4.D.3, the panel's opening, step 6), not one of the page's own.
+As in 3.1c, they come in the frame of the control, right after the
+control's own sound and before its redraw: the pick of `UNDO`, `RESTORE` and the panel's `CANCEL` comes before the page is
+closed and opened again, and the selection of `CDNEXT`, `CDPREV` and `CDSTOP` and the order change of `TRACKMODE` come
+before the page's track display is drawn again; a `music_track` line of a control therefore follows the control's sound in
+the sound log (Unrecorded: in the menus every pick is a stop and asks for nothing, and no stored match clicks the page).
+The backup that `UNDO` and the panel's `CANCEL` read is the options panel's, taken when the panel opened (the frontend
+spec's 4.D.2, "The backup", and 4.D.3, the panel's opening, step 6), not one of the page's own.
 
 | Control | Effects on the player |
 | --- | --- |
@@ -378,9 +392,12 @@ sample (`kit:docs/presentation-gate.md`, "The known gaps of the view", the `soun
 decide the rule), so the module samples in every match (Decision; 3.1c's own match starts all set those flags).
 
 **When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
-`PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, or to the frame of a leave or a
-restart (section 4.6), both ends included, and in no other frame: when C(f) is above the last sample time + 30, the sampler takes a sample, first in the frame (section 4.1), with the
-frame's view:
+`PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, or to the frame of a restart
+(section 4.6), both ends included, or to the frame before a leave's, and in no other frame: when C(f) is above the last
+sample time + 30, the sampler takes a sample, after the frame's controls and before its sim events (section 4.1, step 4),
+with the frame's view. As in 3.1c, the frame of the exit question's `Yes` takes no sample, since the leave comes before the
+sampler and ends the match's sampling, and a restart's frame does, since the restart comes after it (Unrecorded: the two stored leave
+frames, `ui-exit-to-menu` frame 38 and `ui-dialogs` frame 124, fall between samples, and no stored run restarts):
 
 1. The sample count := sample count + 1.
 2. When the sample count is above 10:
@@ -405,10 +422,12 @@ event of the kind adds nothing.
 At the first frame with a view of each match, before that frame's sample and its events, a0 to a29 are all 0, so an
 interval before the match's first counts 0; the last sample time, the sample count and the last mood are kept from the
 session's earlier matches (quirk Q5). The events of the first frame with a view count, and so do those of the frame whose
-`matchEvent` is `PRESENTATION_MATCH_ENDED` and of a leave's frame; the events of frames outside a match count nothing. The
+`matchEvent` is `PRESENTATION_MATCH_ENDED` and of a restart's frame; those of a leave's frame come after the leave has ended
+the match's sampling, and the events of frames outside a match count nothing. The
 load's own events (tick 0) come with the frame after the load, which has no view (`kit:docs/presentation-interface.md`,
 section 2, "The load's frame"), so they come before the match's first frame with a view and count nothing; the events of
-the end's frame are counted but no sample of the match follows them, and the next match starts from 0. The rule reproduces
+the end's frame and of a restart's frame are counted but no sample of the match follows them, and the next match starts
+from 0. The rule reproduces
 every stored mood change and every stored session with no change (section 8).
 
 The first sample of a session that starts in a match is at frame 33 (T(33) = 31 is the first T above 0 + 30), and the
@@ -432,8 +451,8 @@ A `PRESENTATION_INPUT_TRACK_END` (its `a` is not read):
 
 No stored recording holds the input (`kit:docs/presentation-interface.md`, section 2), so this section is Unrecorded. Where the
 input sits among a frame's inputs, and in which frame an end the host reports comes, are the core's choice (Decision,
-`specs/engine-play.md`, 4.12); the module handles it last in the frame, after the speech step (section 4.1, step 4), so a
-pick it brings draws after every other draw of the frame.
+`specs/engine-play.md`, 4.12); the module takes a track's end at the start of the frame and a fade's end after the speech
+step, as 3.1c does, telling them apart by whether a fade is in progress (section 4.1, steps 2 and 7).
 
 A track that ends during a fade brings two inputs on a host that reports both (the native host does, `specs/host-display.md`,
 4.8, "The fade"): the track's end at once, which finds the fade in progress (the first row: the fade in progress ends and
@@ -450,24 +469,31 @@ the glamour screen's key, its 4.F.6) also end the narration (`kit:docs/presentat
 host logs only the file name without its directory (`kit:docs/sound-log.md`, "Kinds").
 
 **The name.** For the briefing, the mission's narration file of the frontend spec's 4.B.4.3 (the key `narration` of its
-`GlobalHeader`); for the glamour screen, its glamour sound file (the key `glamoursound`). The path is `camps\briefs\`, then
-the key's value with any extension it has replaced by `.WAV`, the value spelled as the file gives it (with the language
-directory of the frontend spec's chapter 4.B rule when one applies, its U-B6, Unrecorded). The separator is `\`, the one the
-files layer reads between directory names (`kit:docs/module-abi.md`, the files section, "What a search reads"). A key that
-is empty or missing gives no file, and then nothing is asked. The glamour sound's directory is the briefing's, `camps\briefs\`
-(Decision; Unrecorded: the one recorded glamour screen's mission has no `glamoursound`).
+`GlobalHeader`); for the glamour screen, its glamour sound file (the key `glamoursound`). 3.1c builds both paths the same
+way: `camps\briefs\`, then the key's value, spelled as the file gives it, with its extension replaced by `.WAV` (with the
+language directory of the frontend spec's chapter 4.B rule when one applies, its U-B6, Unrecorded). The separator is `\`,
+the one the files layer reads between directory names (`kit:docs/module-abi.md`, section 17, "What a search reads"). A key
+that is empty or missing gives no file, and then nothing is asked. The glamour sound's path is built as the briefing's
+(Unrecorded: the one recorded glamour screen's mission has no `glamoursound`).
 
-The value's edge cases, none of them in a stored mission (Unrecorded; each rule a Decision):
+The value's edge cases follow 3.1c, and none of them is in a stored mission (Unrecorded):
 
-- **The extension** is what follows the last `.` of the value after its last `\` or `/`: `a.b.c` gives `a.b.WAV`, a value
-  that ends in `.` gives the value with `WAV` after that `.` (`arm01.` gives `arm01.WAV`), and a value with no `.` gets
-  `.WAV` added (`arm01` gives `arm01.WAV`).
-- **A separator inside the value** (`\` or `/`) is kept as the file gives it, so the path names a directory below
-  `camps\briefs\`; the sound log's name is then what follows the path's last separator (`kit:docs/sound-log.md`, "Kinds",
-  `narration`: the file name without its directory; which separators end the directory the kit does not say, section 2,
-  kit gap 5).
-- **A path the host would refuse**, longer than 255 bytes or with a byte outside 0x20 to 0x7e (section 5), asks for nothing:
-  the module makes no `StartNarration` call for it. `frontend-endmission`'s first mission has `narration=arm01`, so the path is
+- **The extension.** What follows the last `.` of the whole path is replaced by `WAV`, whatever comes after that `.`, a
+  `\` or `/` included; `/` is not a separator for this cut. So `a.b.c` gives `camps\briefs\a.b.WAV`, `arm01.` gives
+  `camps\briefs\arm01.WAV`, `a.b\c` and `a.b/c` give `camps\briefs\a.WAV`, and a value with no `.` gets `.WAV` added
+  (`arm01` gives `camps\briefs\arm01.WAV`).
+- **A separator inside the value** that the cut leaves is passed on as the file gives it. A `\` names a directory below
+  `camps\briefs\`. A `/` is an ordinary character of the name in an archive, where only `\` separates directory names
+  (`kit:docs/module-abi.md`, section 17, "What a search reads"), so the module asks for a file of `camps\briefs\` whose
+  name holds the `/`, as 3.1c does. The sound log's name is then what follows the path's last `\` or `/` (section 2, kit
+  gap 5).
+- **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
+  to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
+  For such a path the module makes no `StartNarration` call and the narration does not play. This differs from 3.1c, which
+  has no such limit and streams the file for any name the data gives; the kit's refusal leaves the module no request that
+  would play it (Decision).
+
+`frontend-endmission`'s first mission has `narration=arm01`, so the path is
 `camps\briefs\arm01.WAV` and the line `narration arm01.WAV`; `frontend-cc-mission`'s has `narration=Exp1ccn01`, the line
 `narration Exp1ccn01.WAV`.
 

@@ -1235,7 +1235,7 @@ branch does after a failure is 4.B.5.8 step 4. (The success path is recorded: `f
 
 | Key of `GlobalHeader` | Used for |
 | --- | --- |
-| `brief` | the briefing text `camps/briefs/<brief>.TXT` (read whole; none when the key is empty or the file is missing) |
+| `brief` | the briefing text `camps\briefs\<brief>.TXT` (read whole; none when the key is empty or the file is missing) |
 | `narration` | the narration `camps\briefs\<narration>.WAV` (none when the key is empty; the path's rules, `specs/presentation-music.md`, 4.10) |
 | `glamoursound` | the end-of-mission glamour sound `camps\briefs\<glamoursound>.WAV` (the path's rules, `specs/presentation-music.md`, 4.10) |
 | `Planet` | the briefing's planet name (4.B.6.2); empty when missing |
@@ -1470,7 +1470,7 @@ Keys: `Start` is Enter, `PrevMenu` Escape; quick keys `P` and `S`.
 
 ##### 4.B.7.1 The text of the briefing
 
-When the mission has briefing text (`camps/briefs/<brief>.TXT`, read whole), the opener makes the following; when it has none, none of this is done, `SOLARSYSTEM` and the labels keep font number 0 (`smlfont`) and the page area stays empty.
+When the mission has briefing text (`camps\briefs\<brief>.TXT`, read whole), the opener makes the following; when it has none, none of this is done, `SOLARSYSTEM` and the labels keep font number 0 (`smlfont`) and the page area stays empty.
 
 1. `SOLARSYSTEM` and `TextRegion` take the font number side + 1.
 2. **Wrapping.** The text is wrapped to the width 360 (the `TextRegion` width) in the FNT font of `TextRegion` (the width of a string: 4.A.5.4). The result is the text with line breaks `\r\n` inserted, built by this rule on the text's bytes: bytes are copied in order, stopping at a NUL or a byte 0xFF;
