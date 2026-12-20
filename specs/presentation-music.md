@@ -20,7 +20,9 @@ battle's activity rises and falls), the **next track** and which one, and the **
 music player of its own (section 3), tells the host each change of category with `SetCategory`, asks for each track with
 `PlayTrack` and for each narration file with `StartNarration`. What the host then plays (the track's sound, the fades, the
 gaps between tracks, the narration's delay and its sound) is the host's, on the wall clock, and is not judged by the gate
-(`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table and the paragraph after it). The requests
+(`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table and the paragraph after it): the core hands
+the requests over and delivers the host's track ends (`specs/engine-play.md`, 4.12), and the host's music player plays them
+(`specs/host-display.md`, section 4.8, "Music"). The requests
 are judged in the `sound` scope like the module's sounds (`kit:docs/presentation-gate.md`, "The four scopes"): the sound
 log's `music_category`, `music_track` and `narration` lines (`kit:docs/sound-log.md`, "Kinds"), in each frame's count and
 order, and the draws in the UI log's `view` records.
@@ -122,6 +124,10 @@ and the decisions are listed again in the pull request that adds this spec.
    end are two moments, and a category change during the gap starts a new fade where one during the fade picks at once. The
    module sees one input for both. (Decision) The module treats the time from its fade request to the next
    `PRESENTATION_INPUT_TRACK_END` as one fade in progress (sections 4.3 and 4.9).
+9. **The music volume.** 3.1c sets the music's volume from the options panel's music volume (the frontend spec's 4.D.2), and
+   the fade starts from it. `MusicCalls` has no call for the volume (`kit:docs/presentation-interface.md`, section 5, "The
+   volume of the music"), so the module makes no request when the option changes, and the host plays at the default
+   setting's volume (`specs/host-display.md`, section 4.8, "Music").
 
 ## 3. State
 

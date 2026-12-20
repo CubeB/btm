@@ -44,7 +44,7 @@ and `setup.txt`. The kit page that states each file's format, and the section of
 | `trace.txt` | `kit:docs/trace-format.md`, section 2 | 4.10: a header and one `tick` row for each tick played; every later row is free |
 | `events.txt` | `kit:docs/events-log.md`, "The digest"; the first line is `bt-event-digest 2` and the second `log bt-events 1` | 4.10: one `tick` line for each tick that has records, tick 0 included |
 | `display.txt` | `kit:docs/display-log.md` | the frames (4.6) and the module's display calls, `specs/host-display.md` |
-| `sound.txt` | `kit:docs/sound-log.md` | the module's sound calls, 4.10 |
+| `sound.txt` | `kit:docs/sound-log.md` | the module's sound calls and, since interface 1.18, its music requests, 4.10 |
 | `ui.txt` | `kit:docs/ui-log.md`; the first line is `bt-ui 2` | the delivered input and the module's interface calls, 4.10 |
 | `commands.txt` | `kit:docs/commands.md`, section 2 | the commands of the scenario and of the module, 4.10 |
 | `setup.txt` | `kit:docs/scenario-format.md`, section 3.6; the first line is `# bt-setup 1` | the `StartMatch` record of a session that starts at the menus, 4.7 |
@@ -782,7 +782,12 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
   `kit:docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
-  its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame,
+  its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
+  `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
+  (the track in decimal) and `narration` (the name without its directory), stamped and compared as the sound calls are
+  (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
+  `TrackCount` 17 and `Playing` 0, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  (`specs/host-display.md`, section 4.8, "Music", "The gate's host"). The sounds of a run's last pass, which draws no frame,
   are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
   pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
   (`kit:docs/core-gate.md`, "The sound log"):
@@ -906,8 +911,8 @@ with `host_window_open` (a title, 640, 480, not fullscreen) and the display with
 module returns 1 from `Frame` or a quit ends the loop. The session exits with status 0. Everything a match needs comes from
 the module's `StartMatch` (4.7).
 
-**Left to the host:** the display's presentation and the wait for the monitor, the music and the CD audio (no call of the
-interface), the intro movie, the single-instance check, the network lobby, the saved games and the screenshot and movie
+**Left to the host:** the display's presentation and the wait for the monitor, the music's sound, its fades, the gaps between
+tracks and the narration's delay (the music player of `specs/host-display.md`, section 4.8, "Music"; the requests are the module's, 4.12), the intro movie, the single-instance check, the network lobby, the saved games and the screenshot and movie
 capture. Nothing in the logic reads their state.
 
 ### 4.12 The path to the host
@@ -926,10 +931,16 @@ the module made them, and handed over before the frame is presented:
   requests) reaches the host as the log-level request of `specs/host-display.md`, section 4.8, "The requests": its kind, its
   name, its volume and, for a placed one, a position. The stream request reaches it with the path as the mission data gives
   it. The host plays them as that section says; the core reads no sound file.
-- **The music.** The module has no music call (`kit:docs/presentation-interface.md`, section 5). A live core makes no
-  `host_music_*` or `host_mixer_*` call of its own and raises no music category: no music plays (the music is out of scope of the presentation interface, `kit:docs/presentation-interface.md`, section 5).
+- **The music.** Since interface 1.18 the module asks for its music with `MusicCalls` (`specs/presentation-music.md`, section 2),
+  taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
+  once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
+  section 4.8, "Music", which plays them on the host's clock through the `host_music_*` slots and `host_mixer_set` of the CD
+  line, and opens the music device before the module's `Load`. Each end the player reports (a track's end, or a fade's) becomes
+  one input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0,
+  delivered in the next frame after that frame's raw input events, one input for each end in the order they came. The core
+  makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
-  `inputs`; it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
+  `inputs`, followed by the music player's ends ("The music" above); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
 The test-mode gate's files and a live session's path to the host are two views of the same calls: `display.txt` records the
 list a live frame draws, and `sound.txt` the requests a live host receives.
@@ -1037,3 +1048,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
+
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v240` and `reference-traces-v117`, presentation 1.18, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.
