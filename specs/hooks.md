@@ -21,7 +21,7 @@ Terms used below:
 - A **mod set**, **mod** and **load order** are those of `specs/mods.md`. A mod's **index** is its position in the
   load order, from 0.
 - A **handler** is one entry of a mod's hook handler list (`specs/mods.md`, the mod manifest): a hook name, the
-  part that answers it (a WASM module of the mod, or a Lua script that the Lua runtime runs, `specs/lua.md`), and
+  part that answers it (a WASM module of the mod, or a Lua script that the Lua runtime runs, specs/lua.md), and
   for a WASM module the name of the export. A mod may have several handlers on one hook.
 - The **raising module** is the module that raises a hook: a subsystem module, or the engine's native code when it
   runs a subsystem itself (a `blocked` entry, `kit:docs/module-abi.md`, section 4.2). Native code follows the same
@@ -82,8 +82,11 @@ writes them:
 An import list is exact (ABI section 9.1), so a module imports only the names it uses. The loader refuses a
 handler module, or the Lua runtime, that imports `Raise`, and a raising module that imports any other name of the
 group (`manifest`, `kit:docs/module-abi.md`, section 5.2). Every import but `Raise` acts for the mod whose handler is
-running. Called when no handler is running, each of them refuses the call (a trap with the text of `kit:docs/module-abi.md`,
-section 13, `import <name>: no handler is running`).
+running. The Lua runtime's `Start` and `Load` calls for a mod at the match load (specs/lua.md, sections 4.1 and 4.2)
+count as a handler of that mod running for every import but `Send`: `Random`, `Self`, `FindMod`, `Store`, `StoreSize`,
+`StoreWrite` and `Outcome` act for the mod being loaded, and `Send` refuses the call there. Called when no handler is
+running, each of them refuses the call (a trap with the text of `kit:docs/module-abi.md`, section 13,
+`import <name>: no handler is running`).
 
 ### A raising module's manifest entry
 
@@ -105,7 +108,9 @@ version 1, exporting `__fuel_set` and `__fuel_get`, and keeping the canonical-Na
 judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
 
 - `exports`: the exports its mod's handler list names, in the order they are first named there.
-- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, as every module (ABI section 8.2).
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, as every module (ABI section 8.2), then `g_modRegion`,
+  the mod region's start (`specs/mods.md`, section 3.1), through which it reads its mod's settings words in the mod
+  table's entry at its index (`specs/mods.md`, sections 3.4 and 4.7).
 - `majors`: `"hooks": 1`.
 - `imports`: names of the `hooks` group other than `Raise`, and nothing else. A handler module imports no
   `services` name and no interface group.
@@ -165,8 +170,9 @@ zero at the start of a match. Only the mod's own handlers write it (section 4.8)
 ### 3.4 What is kept between ticks
 
 The hook-active words, every mod's hook state record and store, and the state the Lua runtime keeps for each mod
-(`specs/lua.md`). The records, the stores and the Lua state affect the simulation, so the sync hash and saved games
-cover them (`specs/mods.md` places them and gives the hash and save). Nothing else of the dispatch lasts past a
+(specs/lua.md). The records, the stores and the Lua state affect the simulation, so saved games cover all three.
+The sync hash covers the records and the stores, and not the Lua state, which changes only through its mod's calls
+(`specs/mods.md`, section 3.5, places them and gives the hash and save). Nothing else of the dispatch lasts past a
 module run: the hook buffer (section 4.3) and the queue of sent effects (section 4.5) are empty when each module
 run ends. A handler module keeps nothing of its own between calls: its statics are checked as every module's
 are (ABI section 12).
@@ -223,7 +229,7 @@ is free. For each handler it then fills two arrays of `count` words in the hook 
 
 A WASM handler is the call `handler(hook, args, count, current, out)` of its export, with the addresses in the
 hook buffer, and a Lua handler is the Lua runtime's entry for the hook's kind with the same five values and the
-handler's mod and script (`specs/lua.md`). For an Event hook `current` and `out` are 0. The handler reads
+handler's mod and script (specs/lua.md). For an Event hook `current` and `out` are 0. The handler reads
 `args` and `current` and writes its answers to `out`:
 
 - Allow: per item 0 no opinion, 1 yes, 2 no.
@@ -263,7 +269,7 @@ it: an inbox kind of a subsystem's `Apply` (the module specs list each kind and 
 
 | Case | Queued | Result |
 | --- | --- | --- |
-| no handler is running | | the import refuses the call (section 2) |
+| no handler is running, or a Lua `Start` or `Load` call is (section 2) | | the import refuses the call |
 | `effect` runs past the module memory | | the import refuses the call |
 | the kind is not in the mod's `sends` list (`specs/mods.md`), or no subsystem's `Apply` handles it, or `size` is not its payload size | no | 0 |
 | the mod has sent 1024 effects in the current tick (`sent` − `tickFirst` is 1024) | no | 0 |
@@ -298,19 +304,23 @@ its `sent`.
 | What happens in a handler call | The handler | The mod |
 | --- | --- | --- |
 | it returns a value other than 0, or (Allow) writes an `out` word other than 0, 1 or 2 | fails | runs on |
-| a Lua handler raises a Lua error, reaches its instruction limit or its memory limit (`specs/lua.md`) | fails | runs on |
+| a Lua handler raises a Lua error, reaches its instruction limit or its memory limit (specs/lua.md) | fails | runs on |
 | the handler module traps: an `unreachable`, a fault, its fuel run out, or an import's refusal | fails | dropped |
 | the Lua runtime traps while it runs the handler, its fuel run out among the causes | fails | dropped |
 
 **Handler fuel.** Before each call of a WASM handler, the engine sets its module's fuel to the entry's
 `fuel_budget` through `__fuel_set`. The Lua runtime's fuel is set before each Lua handler call to the fuel that
-`specs/lua.md` gives. Running out is a trap.
+specs/lua.md gives. Running out is a trap.
 
 **A dropped mod.** `status` of its hook state record becomes 1, for the rest of the match, saved and hashed with
 the record. None of its handlers is called again. Its store stays as it is and stays readable. A trap inside the Lua
 runtime drops only the mod whose handler ran; the Lua runtime keeps running the other mods' handlers
-(`specs/lua.md`). A trap in a handler never ends the match: it is not the fatal error of `specs/engine-core.md`,
+(specs/lua.md). A trap in a handler never ends the match: it is not the fatal error of `specs/engine-core.md`,
 section 4.8. A trap of the raising module, `Raise`'s refusals among them, is.
+
+The Lua runtime also drops a mod at the match load, before the first tick, when its `Start` or a `Load` for the mod
+fails or traps (specs/lua.md, sections 4.1, 4.2 and 4.6). It is then dropped as above, and none of its handlers is
+ever called.
 
 Every case above follows from the module bytes, the state and the fuel rule, so it happens at the same call on
 every machine.
@@ -327,7 +337,7 @@ a handler, nor the Lua runtime draws from `GameRand` or `RandomInt`, and none of
   generator below run on *s*: the first mod gets the first output, the second the second.
 - **A draw**, `Random()`: the next output of the generator run on the calling mod's `stream`, which keeps the
   new state; the result is the output's high 32 bits, read as a signed 32-bit value.
-- **The Lua runtime** seeds Lua's `math.random` for a mod from draws of that mod's stream (`specs/lua.md` says
+- **The Lua runtime** seeds Lua's `math.random` for a mod from draws of that mod's stream (specs/lua.md says
   which and when); `math.random` never seeds from anything else.
 
 The generator (section 5) is SplitMix64.
@@ -350,8 +360,8 @@ draws are exactly those of the module specs.
   included. Nothing else writes a store.
 - **Size, hash and save.** Section 3.3 and `specs/mods.md`.
 
-From Lua, a mod reaches its store and others' through the API of `specs/lua.md`. A Lua script's other data is
-private to its mod's Lua state (`specs/lua.md`).
+From Lua, a mod reaches its store and others' through the API of specs/lua.md. A Lua script's other data is
+private to its mod's Lua state (specs/lua.md).
 
 ### 4.9 The catalogue of hook points
 
