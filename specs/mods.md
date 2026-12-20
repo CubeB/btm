@@ -119,15 +119,18 @@ reached for a hook is specs/lua.md.
 The mod region is a span of the shared memory that btm owns, outside the kit's records: nothing in it is a record of
 `kit:layout.json`, and no module's record layout changes because of it.
 
-- **Where it sits.** It starts at the first byte after the memory that the modules' manifest declares: at
-  `memory_pages` × 65536, the end of the presentation memory; with the manifest of this btm (`memory_pages` 6426) at
-  421134336. The memory has the region's size / 65536 pages more than the manifest's `memory_pages`, and the module
+- **Where it sits.** The memory that the modules' manifest declares ends at `memory_pages` × 65536, the end of the
+  presentation memory. The next 268435456 bytes (256 MiB) are the host's **second load region**, where
+  `services.LoadAlloc` goes on once the manifest's load region (`kit:docs/module-abi.md`, section 18.4) can't hold an
+  allocation (#181); the mod region never overlaps it. The mod region starts at the first byte after it, at
+  `memory_pages` × 65536 + 268435456; with the manifest of this btm (`memory_pages` 6426) at 689569792. The memory has
+  `memory_pages` + 4096 + the region's size / 65536 pages, and the module
   table has 32 slots more than the manifest's `table_size` for each handler module, and 32 more when the set has the
   Lua module (section 3.4).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
-- **With the base set** the region is empty: its size is 0, the memory has the manifest's `memory_pages`, and nothing
-  reads or writes the region. Traces, the sync hash and records are what they are without this spec.
+- **With the base set** the region is empty: its size is 0, the memory is what it is without mods (the manifest's
+  `memory_pages` and the second load region), and nothing reads or writes the region. Traces, the sync hash and records are what they are without this spec.
 - **How a module finds it.** Before each slot call the core writes two data words, as it writes a module's other data
   words (`kit:docs/module-abi.md`, section 8), into every module whose manifest entry names them:
   - `g_modRegion`: the region's start; 0 with the base set. A module that reads 0 there reads nothing of the region.
@@ -261,7 +264,8 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows and the
   Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); and the custom-key words and tables, which are derived
-  from data files that the mod-set digest covers and don't change after the load.
+  from data files that the mod-set digest covers: the words don't change after the load, and a list that a type's
+  reload rebuilds (`specs/units.md`, K8) is rebuilt alike on every machine.
 - Nothing in the region depends on the host, a clock, or an address that differs between machines.
 
 ## 4. Behaviour
@@ -279,14 +283,16 @@ that mod's settings). It comes from one of:
 
   A `--mod-setting` without `--mod-set`, or one whose `N` is not a position of the list, is an argument error.
 - **The match text's keys**, in the scenario format (`kit:docs/scenario-format.md`): `mod D`, one line per mod, in load
-  order (the order of the lines); `mod_setting N NAME VALUE`, with `N` counted from 1 over the `mod` lines; and
+  order (the order of the lines); `mod_setting N NAME VALUE`, with `N` counted from 1 over the `mod` lines and `VALUE` every byte of the
+  line after the one space that follows `NAME`, to the end of the line, so a choice's text may hold spaces; and
   `mod_set D`, the mod-set digest the resolved set must have. A match text with none of these keys is of the base set.
 
-When a session has both, the match text's list must equal the launch arguments' list, digests and settings alike, or
-the set is refused (section 4.14); a single-player scenario is a match text. With neither, the set is the base set. The
+When a session has both, the two lists must give the same resolved set, or the set is refused (section 4.14): the same
+mod digests in the same order, and for each mod the same value of every setting, the value a list gives it or else its
+default (section 4.7), so a setting given at its default equals one left out; a single-player scenario is a match text. With neither, the set is the base set. The
 same digest twice in the list is refused.
 
-A setting's `VALUE` is text: `0` or `1` for a boolean, a decimal integer with an optional `-` for an integer, and the
+In `--mod-setting`, `VALUE` is every byte after the first `=`. A setting's `VALUE` is text: `0` or `1` for a boolean, a decimal integer with an optional `-` for an integer, and the
 choice's own text for a choice.
 
 ### 4.2 The store
@@ -437,16 +443,17 @@ section 3, with any set.
 ### 4.11 The battle room
 
 A guest's own set is the one its launch arguments give, or the base set. The host's set is the one its match text
-carries. When the guest has the match text (after the start), and before it loads, it compares the two lists position
-by position, each mod's digest and settings together. At the first position that differs, or where one list ends
-before the other, the guest leaves the room as a guest without the match's computer-player mod does (it says why and
+carries. When the guest has the match text (after the start), and before it loads, it compares the two resolved sets mod by
+mod, in load order: each mod's digest, and each of its settings' values after defaults are filled in (section 4.1), so
+a setting the host's text gives at its default equals one the guest leaves out. At the first mod that differs, or
+where one list ends before the other, the guest leaves the room as a guest without the match's computer-player mod does (it says why and
 sends `Bye`), and loads nothing. Its message names that mod: by position, name, version and short digest for a mod in its
 store, and by position and short digest for one it doesn't have:
 
     mods: the host's mod set differs at mod 2: the host has 3f2a91c0d4be, this player has TADR keys 0.1 (9c1e05a7b3f2)
 
-When the lists are equal, a mod of the list missing from the guest's store makes it leave naming that mod (section
-4.14), and a resolved digest that differs from the match text's `mod_set` (the base modules differ: another build of
+A mod of the host's list missing from the guest's store, which the guest needs to fill in its defaults, makes it leave
+naming that mod (section 4.14). When the sets' mods and settings are equal, a resolved digest that differs from the match text's `mod_set` (the base modules differ: another build of
 btm) makes it leave with `mods: the host's base modules differ from this player's`. The host's room shows that the
 player left. A guest that leaves this way exits with status 2, the match never started. With the base set on both sides
 nothing is compared, and the room is as it is without mods. The join protocol doesn't change.
@@ -566,8 +573,9 @@ None.
    catalogue version 1.0 (*N* = 5, so *P* = 64): the hook-active words are at 128, and the directory at 192 has *K* = 5
    entries (ids 1, 2, 3, 16 and 17; 80 bytes), ending at 272. The mod table is at 320 (64 bytes), the settings at 384 (4
    bytes), the handler window at 65536 (32768 bytes), the hook state record at 98304 (1048 bytes) and the store at
-   99392, ending at 100392. The size is 131072, two pages, so with this btm's manifest the memory has 6428 pages, the
-   region starts at 421134336, and the handler module's `data_base` is 421199872 and its `table_base` 560. The mod
+   99392, ending at 100392. The size is 131072, two pages, so with this btm's manifest the memory has 10524 pages (6426,
+   then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
+   is 689635328 and its `table_base` 560. The mod
    table's entry has the settings offset 384 and count 1, the record offset 98304, the store offset 99392 and size 1000,
    and 0 for the arena. The hashed bytes are the 1048 bytes of the record, then the 1000 of the store.
 4. **Layering.** Mod 1 has `units/ARMX.FBI` and mod 2 has `units/armx.fbi`: a lookup of `UNITS\armx.fbi` gives mod 2's
