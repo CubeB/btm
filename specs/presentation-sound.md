@@ -418,11 +418,12 @@ At version 1.4 the module has no call that starts or changes a track, and the on
 `StopStream`, which the sound part does not make and the stored scenarios never show. The music's mood (the "building" or "battle" set of
 tracks) follows an activity meter that `SIM_EVENT_CD_ACTIVITY` raises. A request to change the music needs a call added at a minor
 version of the interface. (Two statements of the 1.4 text are wrong at 1.18 and are removed: that the meter samples in a
-network game only, and that the mood is unobservable. The meter samples in every match, on the frame clock, and the stored
+network game only, and that the mood is unobservable. The meter samples in every match, on the sampling clock of `specs/presentation-music.md`, 4.8 (the frame clock in a
+test-mode run, the host's clock after a live session's first frame with time), and the stored
 skirmish sessions `skirmish4-long`, `long-great-divide-2p` and `long-greenhaven-8p` change mood: `specs/presentation-music.md`,
 4.8.) The track rules are unrecorded and unjudged; in outline: `SIM_EVENT_CD_ACTIVITY` adds its amount to an activity meter for a
 viewer who owns a side (a hit adds 1, recorded when the viewer owns the attacker or the target and an attacker
-exists; a kill adds 5, recorded when the viewer owns the killer); about once a second of the frame clock, the meter closes a
+exists; a kill adds 5, recorded when the viewer owns the killer); about once a second of that clock, the meter closes a
 sample of a ring of 30 and picks the building or the battle set of tracks from the ring's
 totals, the viewer's unit count and the number of checks since the last change (the thresholds are not stated
 here). The meter's mood and the track set elsewhere can differ, so a pick may be ignored.

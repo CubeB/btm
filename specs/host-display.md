@@ -1454,12 +1454,14 @@ The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount`
 **The fade.** The music line's volume `v` is the music volume setting's ("Master volumes"); the interface has no call that sets
 it (`specs/presentation-music.md`, kit gap 9), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
 the line in equal steps: the step is `v` divided by -18 (integer division, truncating toward zero), one `host_mixer_set` of the CD
-line every 2 units of the clock, until the value is 0 or below (19 steps from 32768; a volume below 18 has the step 0 and is not
+line every 2 units of the clock, until the value is 0 or below (19 steps from 32768, where the kit's sentence says 18: the rule gives 18 only for a volume that is a multiple of 18; a volume below 18 has the step 0 and is not
 reached). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: in 3.1c the track goes on,
 silent, and a pick that finds it already of the new category keeps it at the music volume; the module cannot ask for a stop,
 `specs/presentation-music.md`, kit gap 1, so a faded track kept playing would be heard again after a match's end. The
-consequence: after a fade on this host `Playing` answers 0, and the module's rule that keeps a playing track of its category,
-`specs/presentation-music.md`, 4.4 step 5, never applies). When the new category is 0 the player then waits 120 units more.
+consequence: after a fade on this host `Playing` answers 0, so the module's rule that keeps a playing track of its category,
+`specs/presentation-music.md`, 4.4 step 5, does not apply after a fade; it still applies to a track started outside a fade,
+such as one the music page's `CDPLAY` started in the menus, which plays on into the next match's load, where no fade runs
+because the old category is 4). When the new category is 0 the player then waits 120 units more.
 Then it sets the line back to `v` (3.1c sets it at the pick that follows, which the module makes in the next frame) and reports
 an end with the track that was faded out, or 0 when none played. A fade runs, and reports its end, whether or not a track
 plays. A track that ends by itself while a fade or its gap runs reports its end at once, as 3.1c then picks at once; the fade

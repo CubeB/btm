@@ -341,8 +341,9 @@ The **menu clock** at frame f is T(f) = floor(33 × (f − 1) × 30 / 1000), uns
 music's mood"). f counts every frame of the session from 1, with or without a view.
 
 The **sampling clock** C(f) is what the sampler reads, in unsigned 32 bits. Until the session's first frame whose `frameTime`
-is above 0, C(f) = T(f). From that frame on, each frame adds its `frameTime` to the clock, and a frame whose `frameTime` is
-0 adds nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
+is above 0, C(f) = T(f). At that first frame g, C(g) = T(g − 1) + its `frameTime`: the clock goes on from the frame before,
+not from the frame's own menu clock. From then on each frame adds its `frameTime`, and a frame whose `frameTime` is 0 adds
+nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
 test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision: the kit states only the
 test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second. A live frame's
 `frameTime` counts those units since the frame before, so after the first live frame the clock follows the host's clock at
@@ -350,6 +351,13 @@ any frame rate when the host counts `frameTime` as the change of its clock count
 one unit adding 0 and a later frame the units carried over. A host that drops the parts of a unit instead makes the clock
 run slow when it draws more than 30 frames a second. The module cannot tell a test-mode frame from a live frame of 0 units,
 which is why the menu clock stops counting at the first frame with time.)
+
+**Which matches.** The sampler runs in every match: a skirmish, a campaign mission or a multiplayer match, started from the
+menus, from a saved game or by a scenario's own start. The stored runs show it in skirmish matches that a scenario starts
+(the mood changes below) and in a campaign mission that a scenario starts only as far as asking for no mood (`mission-radius`,
+below). For every other kind of match nothing recorded shows it. The view does not carry the flags 3.1c reads to decide
+whether to sample (`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table), so the module samples
+in every match (Decision; 3.1c's own match starts all set those flags).
 
 **When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
 `PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, or to the frame of a leave or a
