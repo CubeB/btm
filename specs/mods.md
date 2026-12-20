@@ -122,7 +122,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 - **Where it sits.** It starts at the first byte after the memory that the modules' manifest declares: at
   `memory_pages` × 65536, the end of the presentation memory; with the manifest of this btm (`memory_pages` 6426) at
   421134336. The memory has the region's size / 65536 pages more than the manifest's `memory_pages`, and the module
-  table has 32 slots more than the manifest's `table_size` for each handler module (section 3.4).
+  table has 32 slots more than the manifest's `table_size` for each handler module, and 32 more when the set has the
+  Lua module (section 3.4).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
 - **With the base set** the region is empty: its size is 0, the memory has the manifest's `memory_pages`, and nothing
@@ -161,9 +162,10 @@ the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` vers
 Nothing in the header, the options record, the hook-active words or the directory changes during the match, but the two
 custom-key words during the match load.
 
-**The custom-key tables.** `unitCustomKeys` is the address of a table in the load region of `unitDefCount` words,
-indexed by unit type ID; `weaponCustomKeys` is the address of a table in the load region of 256 words, indexed by weapon
-ID. Each word of a table is the address of that type's or weapon's list of custom keys, or 0 when it has none. The lists
+**The custom-key tables.** `unitCustomKeys` is the address of the unit custom-key table in the load region: a count
+word, `unitDefCount`, then one word per unit type ID; `weaponCustomKeys` is the address of the weapon custom-key table in
+the load region: a count word, 256, then one word per weapon ID. Each word after the count is the address of that
+type's or weapon's list of custom keys, or 0 when it has none. The lists
 and how the loaders fill them are `specs/units.md` and `specs/weapons.md` (#196). Both words are written during the
 match load and never after it; a word stays 0 when its loader keeps no custom key.
 
@@ -395,8 +397,9 @@ A setting object has the keys:
 Each setting has one value for the match: the value the input list gives it, else its default. A setting the list names
 that the mod doesn't declare, a value that is not of the setting's type, an integer outside `min` to `max`, and a choice
 that isn't one of `choices` refuse the set. Its word in the mod settings (section 3.4) is 0 or 1 for a boolean, the
-integer for an integer, and the index of the choice in `choices`, from 0, for a choice. How a mod's code reads its
-settings is specs/hooks.md and specs/lua.md.
+integer for an integer, and the index of the choice in `choices`, from 0, for a choice. A mod's code reads its own
+settings words, through its entry of the mod table: a handler module through its data word `g_modRegion`
+(specs/hooks.md, section 2), and a Lua script with `Mod.setting` (specs/lua.md).
 
 ### 4.8 Replays and the match text
 
