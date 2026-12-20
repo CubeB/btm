@@ -57,7 +57,9 @@ exactly (ABI 9.1). In full:
   `FindWeaponByName`, `GetWeaponRange`, `WeaponCanReachUnit`, `FindTargetableProjectile`,
   `WeaponCanReachPos`, `AllocWeaponArray`, `LoadWeaponTypes`, `InitExplosions`.
 - `engine`: `FreeWeaponArray`, `FreeWeaponTypes`, `FreeExplosions`, `LoadState`, `WriteState` and `SaveState`.
-- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). With the `mods` feature, also
+  `g_modRegion` (`specs/mods.md`, section 3.1) after these: `LoadWeaponTypes` writes the mod region's word
+  `weaponCustomKeys` through it (section 4, "The custom keys").
 - `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4,
   `targeting` 4, `economy` 5, `services` 4; the module also imports from `files` 3, which the entry of
   `interfaces-v204` does not list and `interfaces-v205` does (section 8).
@@ -1269,7 +1271,7 @@ record writes the 31 bits and nothing else of the word, so the recording's word 
 and `commandfire` is 0x04000100.
 
 **The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
-other than the base set (specs/mods.md). With the base set the load keeps no custom key, makes no allocation for one
+other than the base set (`specs/mods.md`). With the base set the load keeps no custom key, makes no allocation for one
 and writes no word of the mod region, whatever the files hold. A *custom key* of a record is a field of the record's
 section (not of a section nested in it, such as `DAMAGE`) whose key, without regard to case, is none of the keys this
 section names: `ID`, the keys of the record's table above, the 31 keys of the `flags` word, `explosiongaf`, `explosionart`,
@@ -1283,8 +1285,8 @@ record's custom keys remains.
 
 **The weapon custom-key table** is one `LoadAlloc` allocation of 4 + 4 × 256 bytes, made by this slot: the word 256,
 then for each definition *i* from 0 to 255 (the weapon ID, `Game.weapons[i]`) the address of its list, or 0 when it has
-none. Its address is the mod region's word `weaponCustomKeys` (specs/mods.md, "The mod region"), which this slot
-writes and nothing writes after the load. A module, and the Lua runtime (specs/lua.md), reads a weapon's custom keys
+none. Its address is the mod region's word `weaponCustomKeys` (`specs/mods.md`, "The mod region"), which this slot
+writes and nothing writes after the load. A module, and the Lua runtime (`specs/lua.md`), reads a weapon's custom keys
 only through this table, as `specs/units.md`, "Reading them", says, and never writes it. The table, the lists and
 their texts are load region data, which no trace, recording or sync hash covers, and the `LoadAlloc` calls that make
 them are not lines of a load recording (`kit:docs/module-abi.md`, section 18.4), so the recordings are the same whether

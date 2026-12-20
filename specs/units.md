@@ -84,6 +84,9 @@ and 9.1):
   record), `g_simGlobals` (the `SimGlobals` record, for `g_factoryIndex`) and `g_blockBase` (to turn a block
   offset into an address and back). The module reads `g_simGlobals` also for `g_movementClasses`, which the load
   writes (section 3).
+- With the `mods` feature the entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after these, and
+  before `g_hookWords` in its hooking build (`specs/hooks.md`, section 2): the load writes the mod region's word
+  `unitCustomKeys` through it (section 4, "The custom keys").
 - `publishes`: `{"0": 12, "1": 60, "2": 24, "4": 24, "32": 48, "99": 12, "100": 20, "128": 8, "129": 8, "130":
   8, "131": 28, "137": 8, "138": 16, "160": 8, "161": 8, "162": 8, "163": 8, "164": 12, "165": 8, "166": 8,
   "169": 12, "193": 12, "194": 8, "195": 8, "226": 12, "256": 24, "258": 12, "259": 12, "261": 8, "262": 8,
@@ -1237,7 +1240,7 @@ Bits 22 and 23 of `flags1` and bit 16 of `flags2` stay as they were; bit 16 of `
 31 (`gui`) by the gui files; bit 23 is the "kept" mark that step 2 reads and the load leaves set.
 
 **The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
-other than the base set (specs/mods.md). With the base set the load keeps no custom key, makes no allocation for one
+other than the base set (`specs/mods.md`). With the base set the load keeps no custom key, makes no allocation for one
 and writes no word of the mod region, whatever the files hold. A *custom key* of a type is a field of its `UNITINFO`
 section *r* (not of a section nested in it) whose key, without regard to case, is none of the keys this section names:
 the keys of the FBI rules' table and of the flags table, `selfdestructcountdown`, `category`, `soundcategory`, `corpse`,
@@ -1262,16 +1265,16 @@ little-endian. A type with no custom key has no list.
 **The unit custom-key table** is one `LoadAlloc` allocation of 4 + 4 × `unitDefCount` bytes, made after step 2: the
 word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type
 whose FBI is not read and a type with no custom key). Its address is the mod region's word `unitCustomKeys`
-(specs/mods.md, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
+(`specs/mods.md`, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
 reads the type's custom keys again by the same rule, makes a new list and writes its address, or 0, in the type's word.
 
-**Reading them.** A module, and the Lua runtime (specs/lua.md, which gives the Lua view), reads a type's custom keys only
+**Reading them.** A module, and the Lua runtime (`specs/lua.md`, which gives the Lua view), reads a type's custom keys only
 through this table, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
 a key, the reader maps its name as above and looks for an entry whose name equals it byte for byte; the order of the
 entries allows a binary search. The table, the lists and their texts are load region data: no trace, recording or
 sync hash covers them, and the `LoadAlloc` calls that make them are not lines of a load recording (ABI 18.4), so the
 recordings are the same whether the unit files hold custom keys or not. The mod-set digest covers the bytes of every
-data file (specs/mods.md), so two players whose custom keys differ cannot start a match together.
+data file (`specs/mods.md`), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
 mask, compared without regard to case. The **category mask of a text** is the mask

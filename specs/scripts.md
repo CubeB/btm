@@ -120,6 +120,9 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
 - With the `mods` feature the module also imports `mission.GetMissionParams` (`[linear] -> void`, with `mission` 2
   among its majors), for unit value 271 of set 2 (section 4, "The value sets"); it makes the call only while set 2 is
   on. The kit's entry does not list it: the entry must add it before such a module can be judged against the kit.
+  Its entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after the four words above, and before
+  `g_hookWords`, for the options record; its hooking build raises `CobGetValue` and `CobSetValue` (`specs/hooks.md`,
+  sections 2 and 4.9).
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
@@ -710,14 +713,14 @@ second arguments.
 | 17 | 0 when `u.buildLeft` is 0.0; otherwise 1 − `bx_ftol(u.buildLeft * −99.0)`, as a 32-bit float multiply and a conversion to 32 bits |
 | 18, 19 | `u.bit2`, `u.bit3` |
 | 20 | `u.activateFlags` bit 1 |
-| any other | 0, except a number of a value set that the mod set turns on (below) |
+| any other | 0, except a number of a value set that the mod set turns on (below), or the answer of `CobGetValue` when a mod has a handler on it (`specs/hooks.md`, section 4.9) |
 
-**The value sets** (#201). In a build with the `mods` feature, the mod set's options record (specs/mods.md, "The
+**The value sets** (#201). In a build with the `mods` feature, the mod set's options record (`specs/mods.md`, "The
 options record") has two toggles for unit values: *set 1*, the values mods use, and *set 2*, a wider read-only set.
-Both are off in the base set. With a toggle off, every number of its set reads 0, as any other number does, and the
-read reads nothing else and makes no import. With it on, a read of a number of the set gives the result of the set's
-table. Values 1 to 20 give the results of the table above whatever the mod set: no set replaces them, and no hook
-answers them (specs/hooks.md, `CobGetValue`). Setting a value is unchanged by either set.
+Both are off in the base set. With a toggle off, every number of its set reads as any other number does: 0, with
+nothing else read and no import made, unless a mod answers `CobGetValue`. With it on, a read of a number of the set
+gives the result of the set's table. Values 1 to 20 give the results of the table above whatever the mod set: no set replaces them, and no hook
+answers them (`specs/hooks.md`, `CobGetValue`). Setting a value is unchanged by either set.
 
 In both tables, a value's arguments are those of the read, *a* first and *b* second, each a signed 32-bit word; a
 read through GET_UNIT_VALUE has them all 0. Where a row takes a unit, the argument *x* names **the unit of id *x***: the
@@ -901,7 +904,7 @@ module does not export it.
 - **Division and shifts**: `/` truncates toward zero on a negative result; `%` has the dividend's
   sign; `>>` is arithmetic on a signed value; a multiplication or addition wraps at 32 bits. Division
   by 0 and the most negative value divided by −1 are outside the contract with the base set. In a build with the
-  `mods` feature and a mod set other than the base set (specs/mods.md), DIV with *a* 0 pushes 0 and the most negative
+  `mods` feature and a mod set other than the base set (`specs/mods.md`), DIV with *a* 0 pushes 0 and the most negative
   value divided by −1 pushes the most negative value, so a faulty script runs on the same way on every machine.
 - **Narrow values**: a `short` and a 16-bit rotation, angles and `Vector3s` field wrap at 16 bits; a
   `Ref` is a 32-bit offset and a null `Ref` stores 0.

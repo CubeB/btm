@@ -42,7 +42,7 @@ Terms used below:
 
 `Start` and the `Load` calls of every mod run at the mods' load point of the match load (`specs/hooks.md`, section
 3.5): after row 13 of the load's table in `specs/engine-play.md`, section 4.3, so after the load slots that write the
-custom-key tables (units' and weapons' loads, specs/units.md and specs/weapons.md, "The custom keys"), and before
+custom-key tables (units' and weapons' loads, `specs/units.md` and `specs/weapons.md`, "The custom keys"), and before
 row 14, the start units, so before the first raise of any hook. The units the match load creates raise `UnitCreated`
 to scripts that have loaded. A Lua handler that its script never registers is never called (`specs/hooks.md`, section
 3.5).
@@ -112,7 +112,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 - **`args`, `count`, `current`, `out`**: in the hook buffer, laid out as `specs/hooks.md`, sections 4.2 and 4.3, gives.
 - **The message buffer** (`Message`): an address and a size in bytes.
 - **The custom-key tables**: the mod region's words `unitCustomKeys` and `weaponCustomKeys` (`specs/mods.md`), each the
-  address of a table laid out as specs/units.md and specs/weapons.md, "The custom keys", state, or 0 when there is none.
+  address of a table laid out as `specs/units.md` and `specs/weapons.md`, "The custom keys", state, or 0 when there is none.
 
 ### Events
 
@@ -355,7 +355,7 @@ change them, and changes only its own copy.
 `UnitDefs[k]`, for a unit type *k* from 0 below the unit custom-key table's count (`unitDefCount`), and
 `WeaponDefs[i]`, for a weapon ID *i* from 0 to 255, give a new table each time they are read, with one field, `custom`:
 a new table that maps each custom key's name to its value, both Lua strings, as the type's or weapon's custom-key
-list holds them at that moment (names in lower case, values as text, specs/units.md and specs/weapons.md, "The custom
+list holds them at that moment (names in lower case, values as text, `specs/units.md` and `specs/weapons.md`, "The custom
 keys"). The lists don't change after the match load: a reload of a unit type keeps them (`specs/units.md`, K8). A type or
 weapon with no list has an empty `custom`; any other key, and every key when the table's word is 0, gives `nil`. `UnitDefs`
 and `WeaponDefs` themselves are empty tables whose metatables give these entries, so `pairs` and `#` see none; a key a
@@ -435,8 +435,8 @@ only a canonical encoding loads.
   (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (specs/units.md and
-  specs/weapons.md, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
+  for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (`specs/units.md` and
+  `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
 
