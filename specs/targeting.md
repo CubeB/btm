@@ -100,8 +100,8 @@ the entry:
 - Hooks: the header names the hook `FilterTargets` for `FindWeaponTarget` and
   `FindBestTargetIfFireAtWill`, and `VeterancyLevel` for `GetWeaponTargetPos`; every other slot has
   `Hooks: none`. ABI section 6 ("Hook points") says such a line fixes only where a hook runs, and that
-  Milestone 3 decides how a module calls one; this module raises no hook, and the gate judges these slots
-  as it does any other (section 7).
+  Milestone 3 decides how a module calls one; with the base set this module raises no hook, and the gate judges these slots
+  as it does any other (section 7). With the `mods` feature it raises `CanTarget` (section 4, "The `CanTarget` hook").
 
 ### Arguments outside the block
 
@@ -415,6 +415,10 @@ section 5. A pick draws nothing more.
 An eligible pick whose `unitDefIndex` is in `u.def.weaponCategories[w]` is a *fallback*; any other is a
 *preferred* pick. The result is the preferred pick with the lowest distance, or, when there is none, the
 fallback with the lowest distance, or null. Between equal distances the earlier pick wins. No writes.
+
+**The `CanTarget` hook.** In a build with the `mods` feature, when the mod set has a handler for the `CanTarget`
+hook (specs/hooks.md, #199), the search raises it as specs/hooks.md says. With the base set, or a mod set with no
+handler for it, the search is exactly as above: it raises nothing and makes no import, draw or write more.
 
 ### `FindBestTargetIfFireAtWill(u)`
 

@@ -252,6 +252,9 @@ copy.
   state: `kit:docs/replay-format.md`, "The start state of the debris cache", gives the allocator's
   contract. `InitExplosions` allocates the arena and installs the first chunk (section 4); the
   engine frees it when the match ends.
+- **The custom keys**, with the `mods` feature and a mod set other than the base set: the weapon custom-key
+  table, its custom-key lists and their texts in the load region, and the mod region's word `weaponCustomKeys`
+  (section 4, "The custom keys"). No field of `WeaponDef` names them.
 - **The weapon definitions** in `Game.weapons`, 256 `WeaponDef` records of 277 bytes, are load-time
   data (`kit:layout.json`'s `weapon` role): `LoadWeaponTypes` fills them from the weapon TDF files
   (section 4), and the rest of the module only reads them. The fields the ticks read are `name`, `index`, `flags` (with every
@@ -1264,6 +1267,28 @@ bit is kept (a field of 2 gives 0, of 3 gives 1): bit 0 `lineofsight`, 1 `ballis
 26 `commandfire`, 27 `noautorange`, 28 `stockpile`, 29 `targetable`, 30 `interceptor`. Bit 31 is not written. The
 record writes the 31 bits and nothing else of the word, so the recording's word for a weapon with only `dropped`
 and `commandfire` is 0x04000100.
+
+**The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
+other than the base set (specs/mods.md). With the base set the load keeps no custom key, makes no allocation for one
+and writes no word of the mod region, whatever the files hold. A *custom key* of a record is a field of the record's
+section (not of a section nested in it, such as `DAMAGE`) whose key, without regard to case, is none of the keys this
+section names: `ID`, the keys of the record's table above, the 31 keys of the `flags` word, `explosiongaf`, `explosionart`,
+`lavaexplosiongaf`, `lavaexplosionart`, `waterexplosiongaf`, `waterexplosionart`, `soundstart`, `soundhit` and
+`soundwater`. The record's custom keys are kept by the rules of `specs/units.md`, "The custom keys": the name in ASCII
+lower case, the value as raw text without its leading and trailing blanks, and a name that comes more than once kept
+once, with the value of the field a lookup finds (the one that arrived last in the file). They make a custom-key list,
+as `specs/units.md` gives it. **A second record with the same `ID` replaces the definition's custom keys whole**: the
+definition keeps the later record's list, or none when the later record has no custom key, and none of the first
+record's custom keys remains.
+
+**The weapon custom-key table** is one `LoadAlloc` allocation of 4 + 4 × 256 bytes, made by this slot: the word 256,
+then for each definition *i* from 0 to 255 (the weapon ID, `Game.weapons[i]`) the address of its list, or 0 when it has
+none. Its address is the mod region's word `weaponCustomKeys` (specs/mods.md, "The mod region"), which this slot
+writes and nothing writes after the load. A module, and the Lua runtime (specs/lua.md), reads a weapon's custom keys
+only through this table, as `specs/units.md`, "Reading them", says, and never writes it. The table, the lists and
+their texts are load region data, which no trace, recording or sync hash covers, and the `LoadAlloc` calls that make
+them are not lines of a load recording (`kit:docs/module-abi.md`, section 18.4), so the recordings are the same whether
+a weapon file holds custom keys or not.
 
 **The explosions.** `explosionSeq` is 0 and `splash` is 0, and then:
 

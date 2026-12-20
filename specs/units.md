@@ -388,6 +388,9 @@ match loads, and the tick slots read them:
   records), `Game.focusUnitId`, bit 1 of `Game.autoFollowFlags_14373`, and in each `Unit` record, `id`, `def`,
   `player`, `playerIndex` and `group`; in each `Player` its slice (`unitsBegin`, `unitsEnd`, `firstIndex`,
   `lastIndex`).
+- **The custom keys**, with the `mods` feature and a mod set other than the base set: the unit custom-key table,
+  the custom-key lists and their texts in the load region, and the mod region's word `unitCustomKeys` (section 4, "The
+  custom keys").
 - **The module's own tables**, outside the block, which no other subsystem reads: the table of category names
   (below, "The category names"), the copies of the files the load reads (freed by no one), and the names of the
   movement classes.
@@ -1232,6 +1235,43 @@ low bits of the integer.
 
 Bits 22 and 23 of `flags1` and bit 16 of `flags2` stay as they were; bit 16 of `flags1` is set by the weapons above and bit
 31 (`gui`) by the gui files; bit 23 is the "kept" mark that step 2 reads and the load leaves set.
+
+**The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
+other than the base set (specs/mods.md). With the base set the load keeps no custom key, makes no allocation for one
+and writes no word of the mod region, whatever the files hold. A *custom key* of a type is a field of its `UNITINFO`
+section *r* (not of a section nested in it) whose key, without regard to case, is none of the keys this section names:
+the keys of the FBI rules' table and of the flags table, `selfdestructcountdown`, `category`, `soundcategory`, `corpse`,
+`movementclass`, `Weapon1`, `Weapon2`, `Weapon3`, `explodeas`, `selfdestructas`, `YardMap`, and the eight keys of the
+class reading (`FootPrintX`, `FootPrintZ`, `maxwaterdepth`, `minwaterdepth`, `maxslope`, `badslope`, `maxwaterslope`,
+`badwaterslope`), whether or not the type reads them. A language-prefixed key (`frenchname` and the like) is a custom
+key. For each type whose FBI is read, the load keeps its custom keys, each as a *name* and a *value*:
+
+- the name is the field's key with the ASCII letters `A` to `Z` mapped to `a` to `z`, every other byte kept;
+- the value is the field's value as the TDF text gives it (comments read as blanks, leading and trailing blanks
+  dropped), every other byte as the file has it: it is not cut and not read as a number, and an empty value is kept;
+- a name that comes more than once in *r* is kept once, with the value of the last field of that name in the file,
+  the one a lookup finds.
+
+**A custom-key list** is one `services.LoadAlloc` allocation: a 32-bit count *n*, then *n* entries of 16 bytes, each four
+32-bit words: the address of the name, the name's length in bytes, the address of the value, and the value's length.
+The entries are in ascending order of name, compared byte by byte as unsigned bytes, a name that is the start of a
+longer one coming first. Each name and each value is a copy in `LoadAlloc` memory followed by a NUL byte that its
+length does not count. Every address is a linear address of the load region (ABI 7.1) and every word is
+little-endian. A type with no custom key has no list.
+
+**The unit custom-key table** is one `LoadAlloc` allocation of 4 + 4 × `unitDefCount` bytes, made after step 2: the
+word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type
+whose FBI is not read and a type with no custom key). Its address is the mod region's word `unitCustomKeys`
+(specs/mods.md, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
+reads the type's custom keys again by the same rule, makes a new list and writes its address, or 0, in the type's word.
+
+**Reading them.** A module, and the Lua runtime (specs/lua.md, which gives the Lua view), reads a type's custom keys only
+through this table, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
+a key, the reader maps its name as above and looks for an entry whose name equals it byte for byte; the order of the
+entries allows a binary search. The table, the lists and their texts are load region data: no trace, recording or
+sync hash covers them, and the `LoadAlloc` calls that make them are not lines of a load recording (ABI 18.4), so the
+recordings are the same whether the unit files hold custom keys or not. The mod-set digest covers the bytes of every
+data file (specs/mods.md), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
 mask, compared without regard to case. The **category mask of a text** is the mask
