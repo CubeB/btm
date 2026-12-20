@@ -2276,6 +2276,7 @@ areas make are listed so that the order is complete.
 | --- | --- | --- | --- |
 | a unit's speech line that plays | at the start of a frame, after the events from before its ticks and before its first tick's events (4.D.1, step 1) | 1, `scale(lines of the voice slot)` | #1290 |
 | a speech line queued onto a full queue | at the place of the event or input that queues it (4.D.1, step 1) | 1, as above, for the line that leaves the queue | #1290 |
+| a music pick (interface 1.18) | at the match's load, in the frame after its first frame with a view, and at a track's end in a match (`specs/presentation-music.md`, 4.4, 4.6 and 4.9) | 1 for a pick with the player's order 4, 1 with order 2 when `Playing()` answers 0, else 0 (2 at the load of a match the menus start with order 4, as recorded); 0 in a session that starts in a match | `specs/presentation-music.md` |
 | smoke record: creation (frame limit) | at each emission (4.D.4.3) | 1 | D |
 | smoke record: timer reset | each tick, per record whose timer reaches 0 (4.D.4.3) | 1 | D |
 | timed plume record | as smoke (4.D.4.4) | 1 each | D |
@@ -4375,6 +4376,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 Kit `interfaces-v180` and `reference-traces-v91`.
+
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.18, and the draws of its picks) are stated at `interfaces-v240` and `reference-traces-v117` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.

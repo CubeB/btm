@@ -17,7 +17,7 @@ speech lines of the first two into at most one spoken line a frame and is the on
 that draws from the view random stream.
 
 Music is not part of the interface at version 1.4: the module has no call that starts a track (section
-4.9). The play settings that gate every request are the module's own options (section 3).
+4.9). Since version 1.18 the music and the narration are the music part's, `specs/presentation-music.md`. The play settings that gate every request are the module's own options (section 3).
 
 This spec states what the sound part asks for. The rest of the module is stated by the specs of the
 battle view, the in-game interface and the frontend; where a sound depends on a fact those specs own
@@ -219,7 +219,7 @@ phases are in `kit:docs/sim-events.md`, and are not restated).
 | `SIM_EVENT_REMOVE_UNIT_SPEECH` | removes every entry of the unit `args[0]` from the speech queue: 4.6. |
 | `SIM_EVENT_FORCES_DESTROYED` | draws once from the view stream (section 5) and puts the announcement in the message log (the in-game interface's spec); the message log's adding of a line made for a player asks for the sound named "MessageArrived" (4.7) under the gates of 4.2 |
 | `SIM_EVENT_PLAYER_LEFT` | as `SIM_EVENT_FORCES_DESTROYED`, with a draw taken `& 7` (section 5), unless the local player was rejected or the id names no player slot, in which case it draws nothing and asks for nothing. |
-| `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9) when either player is `PlayerView.controller`; no request. |
+| `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9; since interface 1.18 the music part's ring, `specs/presentation-music.md`, 4.8) when either player is `PlayerView.controller`; no sound request. |
 | every other kind | no sound request. |
 
 An event of an unknown kind does nothing.
@@ -389,7 +389,8 @@ This spec states only the frame of each request; which control the input hits is
   `frontend-skirmish` and `frontend-endgame` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
   tick).
 - **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
-  in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3). A session that
+  in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3; since interface 1.18 the music
+  part's `music_category 4` follows it in the same frame, `specs/presentation-music.md`, 4.6). A session that
   starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
   of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
   in a match carries the match load's events, with tick 0, and their radar snapshots (all 135 stored recordings that have a map; tick 0 in every
@@ -408,6 +409,10 @@ This spec states only the frame of each request; which control the input hits is
   them.
 
 ### 4.9 Music
+
+Since interface 1.18 this section is replaced by `specs/presentation-music.md`: the category, the tracks, the moods
+(its 4.8, which states the activity meter's thresholds that this section leaves out) and the narration. What follows is the
+statement at version 1.4.
 
 At version 1.4 the module has no call that starts or changes a track, and the only music request is
 `StopStream`, which the sound part does not make and the stored scenarios never show. The music's mood (the "building" or "battle" set of
@@ -578,6 +583,8 @@ the music.
 ## 8. Kit version
 
 Kit `interfaces-v148` and `reference-traces-v76`.
+
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.18, and the draws of its picks) are stated at `interfaces-v240` and `reference-traces-v117` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.

@@ -7,7 +7,7 @@ options panel, the exit menu and the share dialog), and the commands the interfa
 specs that fill in the one `presentation` module by section (`kit:docs/presentation-interface.md`, section 1): the battle
 view's items, its particles, its camera follow and shake and its draws from the view stream are in
 `specs/presentation-battle.md`; the frontend's screens, and the dialogs of frames with no view, are in `specs/presentation-frontend.md`;
-what is heard is in `specs/presentation-sound.md`. Where this spec says "the battle spec", "the frontend spec" or "the sound spec" it means
+what is heard is in `specs/presentation-sound.md`, and the music and the narration (interface 1.18) in `specs/presentation-music.md`. Where this spec says "the battle spec", "the frontend spec" or "the sound spec" it means
 those files: the battle spec (ozgb/btm main, `specs/presentation-battle.md`, pinned `interfaces-v180` and `reference-traces-v91`), the sound spec (ozgb/btm main) and the frontend spec
 (ozgb/btm#110, not merged).
 
@@ -58,7 +58,7 @@ section 4.8.4). The frontend spec says when else it returns 1.
 
 The kit's entry (`kit:wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
 exactly; `kit:docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
-the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group):
+the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group; 1.18 adds the group `music`, its `majors` entry `music` 1 and its five calls, which `specs/presentation-music.md`, section 2, "The manifest entry", states, making six groups and 80 calls):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
 
@@ -3604,7 +3604,7 @@ the `b` of `battle` has the x offset -1 (`...:98:-1,-1 165 25`, area 166 26 172 
 
 | Gadget | Plays | Effect |
 | --- | --- | --- |
-| `CHOICE1` (`Yes`) | `EXIT` | desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`kit:docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), the question closes (its saved background is put back), the module closes the layers beneath it as the frontend spec's 4.F.1 says, and it calls `LeaveMatch` (`kit:docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16; the order of the call and the closings is not recorded) and sends nothing else: no `Send`, no `Console`, no `Pause`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
+| `CHOICE1` (`Yes`) | `EXIT` | both intents: right after `EXIT`, the music part's change of category to 4 (`specs/presentation-music.md`, 4.6; `music_category 4` in `ui-dialogs` frame 124 and `ui-exit-to-menu` frame 38 at `reference-traces-v117`); then, desktop intent: `Send` `PLAYERS_LEAVE_GAME` (`kit:docs/commands.md`, section 8), then the game ends: the screen is blanked (`clear screen 0 0 640 480 0`, after the items of the handling), the frame has no draw of its own and ends with its cursor line, and `Frame` returns 1 (`ui-dialogs`, frame 124, the recording's last: the question's redraw, the blank and `cursornormal 312 255`, no battle item; the command stamped 62); main-menu intent (`ui-exit-to-menu`): the release plays `EXIT` (`11 play EXIT` in the sound log), the question closes (its saved background is put back), the module closes the layers beneath it as the frontend spec's 4.F.1 says, and it calls `LeaveMatch` (`kit:docs/presentation-interface.md`, section 4, "Leaving a match", since interface 1.16; the order of the call and the closings is not recorded) and sends nothing else: no `Send`, no `Console`, no `Pause`, and `Frame` returns 0, the session going on in the menus. The reference ends the battle at once and shows the main menu; what the frames after the call draw is the frontend spec's 4.F.1, "Leaving a match early" |
 | `CHOICE2` (`No`) | `EXIT` | the question closes (auto-close); the options menu is the top layer again |
 | any other | `EXIT` | stays |
 
@@ -4431,6 +4431,8 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 ## 8. Kit version
 
 Kit `interfaces-v236` and `reference-traces-v115`.
+
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.18, and the draws of its picks) are stated at `interfaces-v240` and `reference-traces-v117` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.
