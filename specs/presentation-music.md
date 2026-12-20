@@ -108,7 +108,9 @@ and the decisions are listed again in the pull request that adds this spec.
    (section 6, Q1). The module's tracks are 1 to `TrackCount`, and the host refuses any other track
    (`kit:docs/presentation-interface.md`, section 4, "`music`"); the kit does not say what a module does where 3.1c asks for
    a track outside them. (Decision) The module makes no `PlayTrack` call for track N + 1 and
-   changes its own player as 3.1c does (section 4.5; section 6, Q1).
+   changes its own player as 3.1c does (section 4.5; section 6, Q1). The consequence, which a listener hears: after the last
+   track ends, the pick makes no request, so nothing plays and no end follows; the music stays silent until a pick comes
+   from elsewhere (a change of category, a match's load or the music page, sections 4.3, 4.6 and 4.7), where 3.1c goes on with its next track.
 
 ## 3. State
 
@@ -445,7 +447,9 @@ sound, the in-match briefing, the restart, the pause and resume, and every `PRES
 - **Q1. Play all plays the track after the last.** With the player's order 1 and the current track N, the pick plays track
   N + 1, which 3.1c asks for (when the switch is on and nothing plays), and the current track then becomes 1; the next pick
   asks for track 2. Track N + 1 is outside the host's tracks (section 4.2), so the module makes no `PlayTrack` call for it
-  (section 4.5, kit gap 4) and otherwise changes its player as 3.1c does. (Unrecorded.)
+  (section 4.5, kit gap 4) and otherwise changes its player as 3.1c does. So after track N the music stays silent, with no
+  end to pick again on, until a pick comes from elsewhere (sections 4.3, 4.6 and 4.7), where 3.1c goes on with its next track.
+  (Unrecorded.)
 - **Q2. A walk that finds no track still ends playing.** After a pick that found no track the play state is playing (and the
   current track is 1), so a later `PRESENTATION_INPUT_TRACK_END` with `Playing()` 0 picks again. With the stored category
   table (every track 1 to N Building), the busy mood (category 1) finds no track.

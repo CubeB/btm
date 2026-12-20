@@ -1440,13 +1440,15 @@ player calls `host_music_open` once, before the module's `Load`, and uses the sl
 a device change" say: it never calls the disc and CD player window slots. The module's tracks start at the device's first audio
 track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
 `host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
-tracks are all audio, so its `first` is 1.
+tracks are all audio, so its `first` is 1. (Decision: 3.1c tests only the device's first track, and starts at the second when
+the first is not audio; the lowest audio track is the wider rule, and the two agree on every device whose tracks after the
+first are all audio.)
 
 | Request | What the player does |
 | --- | --- |
 | `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it (the presentation interface's section 4, "`music`"). Otherwise it answers `host_music_track_count() - first + 1` when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise. The same answer for the whole run, a device change included. With the native device it answers 18. |
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise. |
-| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
+| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. (Decision: when the device's first track is data, 3.1c's own play of the module's second-to-last track runs to the end of the disc, so it plays that track and the last one, where this row plays one track; the native device has no data track, and no recording judges it.) |
 | `SetCategory(category, 0)` | Nothing: what plays goes on. |
 | `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, as 3.1c's does, and only the new one reports an end. |
 | `StartNarration(name)` | The narration below. |
@@ -1482,7 +1484,8 @@ with `a` the track's number (0 after a fade that ended none) and `b` 0, in the n
 **The focus and a device change.** Both are the host's, not the module's: the module makes no request for either, the host
 pauses its music while the window lacks the focus and resumes it after, and `TrackCount` keeps its answer for the run, a
 device change included (the presentation interface's section 4, "`music`"). What the player does at either is not judged
-(the same section). The player's rule: when the window loses the focus (`HOST_EVENT_FOCUS` with `a` 0) and `host_music_playing()` returns 1,
+(the same section). The player's rule (Decision: the kit says only that the host pauses its music while the window lacks the
+focus and resumes it after; how, and the rest of this rule, are this spec's choice): when the window loses the focus (`HOST_EVENT_FOCUS` with `a` 0) and `host_music_playing()` returns 1,
 it pauses the play with `host_music_pause`; a play that `PlayTrack` starts while the window lacks the focus is paused at once
 the same way. When the window has the focus back, a play it paused, and has not stopped or replaced since, goes on with
 `host_music_play_range(-1, host_music_track_start(first + k))`, k being the track of that play, so that it ends where the
