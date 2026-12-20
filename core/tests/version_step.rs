@@ -44,7 +44,6 @@ fn every_build_stops_on_another_wasm_tools() {
         let out = Command::new("sh")
             .arg(repo().join("playtest/build-modules.sh"))
             .env("WASM_TOOLS", &program)
-            .env("KIT", repo())
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
@@ -56,7 +55,7 @@ fn every_build_stops_on_another_wasm_tools() {
 
 #[test]
 fn an_unset_or_empty_wasm_tools_uses_path() {
-    // An empty WASM_TOOLS is the same as an unset one, as the kit's passes read it; the one on PATH is the one checked.
+    // An empty WASM_TOOLS is the same as an unset one, as the passes read it; the one on PATH is the one checked.
     let dir = scratch("path").join("bin");
     std::fs::create_dir_all(&dir).unwrap();
     fake(&dir, "wasm-tools", "wasm-tools 1.100.0");

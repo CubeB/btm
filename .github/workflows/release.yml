@@ -64,7 +64,7 @@ jobs:
       - name: Use the toolchain's wasm-ld
         run: sudo ln -sf "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" /usr/local/bin/wasm-ld
       - name: Build the modules
-        run: KIT="$GITHUB_WORKSPACE" sh playtest/build-modules.sh
+        run: sh playtest/build-modules.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: modules

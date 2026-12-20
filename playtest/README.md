@@ -2,7 +2,7 @@
 
 Plays the engine core, its WASM modules and the presentation module in a window, by hand.
 
-    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools and wasm-ld; KIT=$PWD uses this repository's own fuel pass
+    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools 1.262.0 and wasm-ld
     cd playtest && cargo build --release --features jit
     target/release/btm-playtest --game ~/.ta --size native --fullscreen
 
@@ -41,7 +41,7 @@ The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain
     T=~/.local/share/btm-playtest-tools/bin && mkdir -p "$T"
     cp "$(rustc +1.100.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
     printf '#!/bin/sh\nexec python "$@"\n' > "$T/python3"   # only where python3 is the Microsoft Store's stub
-    KIT=$PWD sh playtest/build-modules.sh
+    sh playtest/build-modules.sh
     cd playtest && cargo build --release
     target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"
 
