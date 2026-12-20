@@ -1,4 +1,4 @@
-"""The kit's tools/wasm_fuel.py command line over meter.py, so that KIT can name this repository.
+"""The fuel pass's command line, over meter.py.
 
 usage: wasm_fuel.py IN.wasm -o OUT.wasm
        wasm_fuel.py METERED.wasm --check
