@@ -197,8 +197,14 @@ null = <result>` followed by `o arg0` and `o arg1`, the two words the import wro
 (ABI 6, "Hook points"): `UpdateAllUnits` GameFrame; `KillUnit` and `UpdateUnitTail` UnitDestroyed; `CreateUnit`
 UnitCreated; `AddBuildProgress` UnitFinished; `AddRepairProgress` RepairAmount; `UpdateUnitBody` SelfHeal; and
 the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_OCCUPY (UnitWaterState), KILL
-(UnitDestroyed) and CAPTURE (UnitCreated). Milestone 3 decides how a module raises a hook; until then the
-module keeps each of these as its own call or event, and raises none.
+(UnitDestroyed) and CAPTURE (UnitCreated). Milestone 3 decides how a module raises a hook. In a build without the
+`mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
+
+With the `mods` feature its hooking build (`specs/hooks.md`, section 2) raises two hooks, as `specs/hooks.md`, section
+4.9, defines them, and no other: `UnitCreated` in `CreateUnit` (section 4, "The `UnitCreated` hook") and
+`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). CAPTURE
+changes a unit's owner and raises nothing. The hooking build's entry differs from the one above in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim"]`.
 
 ### Events
 
@@ -291,7 +297,8 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
 - **K8, the reload of a type.** RELOAD_TYPE reloads the type's definition through the load-class engine slot
   `ReloadUnitType`, which no import reaches; the module does the kills and not the reload. The case is
   unrecorded and load class.
-- **K9, raising a hook.** The kit gives no way for a module to raise a hook (section 2, "Hooks").
+- **K9, raising a hook.** The kit gives no way for a module to raise a hook (section 2, "Hooks"); the `hooks` group
+  that the hooking build imports is btm's own (`specs/hooks.md`).
 - **K10, the table of category names.** `UnitTypeSetAddTypeOrCategory` (the console's and `ai.LoadProfiles`' lookup of a
   type or a category by name) and `FreeUnitCategories` are engine slots, and they work on the engine's own table of
   category names, which after this load holds nothing: the names and masks the load made are the module's own table
@@ -874,6 +881,12 @@ Create(*player*, *typeId*, `pos`, *finished*, *mode*, *id*), with the arguments'
 is the unit's block address, or 0. A *player* above 10 or a *typeId* at or above `Game.unitDefCount` has no
 defined result in the reference; the module returns 0 with nothing written (ozgb/btm#25).
 
+**The `UnitCreated` hook.** In a build with the `mods` feature, when `CreateUnit` returns a unit (not 0), it reads the
+hook-active word of `UnitCreated` (`specs/hooks.md`, section 4.1) after every other import and write of the call. When
+the word is not 0, it raises `UnitCreated` once (`specs/hooks.md`, section 4.9), with the new unit's unit number, its
+`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. With the base set, or a
+word of 0, `CreateUnit` is exactly as above.
+
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`
 
 The search runs over the types 1 to `Game.unitDefCount` − 1 of `Game.defs`, by `unitname`, with `_strcmpi`
@@ -897,6 +910,15 @@ when every condition of its row holds, else 0:
 
 *Y* is `t.pos.y`'s high 16 bits, signed. `CanLoad` and `CanReclaim` read *t* without testing it for null; a
 null `target` has no defined result in the reference, and the module answers 0 (ozgb/btm#25).
+
+**The `AllowReclaim` hook.** In a build with the `mods` feature, when `target` is not null, `CanReclaim` reads the
+hook-active word of `AllowReclaim` (`specs/hooks.md`, section 4.1) at the end of the call. When the word is not 0, it
+raises `AllowReclaim` once (`specs/hooks.md`, section 4.9), with `unit`'s and `target`'s unit numbers and one answer
+word, the engine's answer: 0 when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has
+0x1000; otherwise 1. The slot returns the raise's result, 1 or 0, in place of its row above, so a handler's yes can
+let a unit reclaim what the row's first or last condition forbids, and nothing lets it reclaim a unit that
+`t.flags & 3` = 2 rules out. That raise is the slot's only import. With the base set, a word of 0 or a null `target`,
+the answer is the row's.
 
 ### The references
 
@@ -1266,10 +1288,14 @@ little-endian. A type with no custom key has no list.
 word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type
 whose FBI is not read and a type with no custom key). Its address is the mod region's word `unitCustomKeys`
 (`specs/mods.md`, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
-reads the type's custom keys again by the same rule, makes a new list and writes its address, or 0, in the type's word.
+runs as a reload, during which `services.LoadAlloc` is legal (`specs/engine-core-transition.md`, `LoadAlloc`): it
+reads the type's custom keys again by the same rule, makes the new list with `LoadAlloc` in the load region, and
+writes its address, or 0, in the type's word of the table. The old list stays where it was (the load region frees
+nothing), the table and `unitCustomKeys` keep their addresses, and a reader that reads the type's word after the
+reload finds the new list. The reload writes no other word of the table.
 
 **Reading them.** A module, and the Lua runtime (`specs/lua.md`, which gives the Lua view), reads a type's custom keys only
-through this table, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
+through this table, reading a type's word each time it looks the type up, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
 a key, the reader maps its name as above and looks for an entry whose name equals it byte for byte; the order of the
 entries allows a binary search. The table, the lists and their texts are load region data: no trace, recording or
 sync hash covers them, and the `LoadAlloc` calls that make them are not lines of a load recording (ABI 18.4), so the

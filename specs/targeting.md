@@ -102,7 +102,8 @@ the entry:
   `Hooks: none`. ABI section 6 ("Hook points") says such a line fixes only where a hook runs, and that
   Milestone 3 decides how a module calls one; with the base set this module raises no hook, and the gate judges these
   slots as it does any other (section 7). With the `mods` feature its hooking build (`specs/hooks.md`, section 2)
-  raises `CanTarget` (section 4, "The `CanTarget` hook").
+  raises `CanTarget` (section 4, "The `CanTarget` hook"), and its entry differs from the one above in these only:
+  `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after the four above; and `raises` is `["CanTarget"]`.
 
 ### Arguments outside the block
 

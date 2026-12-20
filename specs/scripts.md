@@ -121,8 +121,9 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   among its majors), for unit value 271 of set 2 (section 4, "The value sets"); it makes the call only while set 2 is
   on. The kit's entry does not list it: the entry must add it before such a module can be judged against the kit.
   Its entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after the four words above, and before
-  `g_hookWords`, for the options record; its hooking build raises `CobGetValue` and `CobSetValue` (`specs/hooks.md`,
-  sections 2 and 4.9).
+  `g_hookWords`, for the options record. Its hooking build (`specs/hooks.md`, section 2) raises `CobGetValue` and
+  `CobSetValue`, as `specs/hooks.md`, section 4.9, defines them, and its entry differs from the one above in these only:
+  `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["CobGetValue", "CobSetValue"]`.
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
@@ -764,7 +765,7 @@ high half: for any *a*, 372 of (371 of *a*, 370 of *a*) is *a*. So 0x0010fff0 ha
 17, and the join of 17 and −16 is 0x0010fff0.
 
 The other numbers of #201's part 2 (29, 94, 100 to 105, 107, 130 to 136, 138, 178, 273, 280 and 314) are in no set,
-and read 0 with the toggles on or off.
+and read 0 with the toggles on or off, unless a mod answers `CobGetValue`.
 
 **Setting a unit value** of *which* and *value*: when *which* is 18, SET_YARD is published first, with
 the unit and *value* as `open`; then SCRIPT_VALUE is published with the unit, *which* and *value*.
