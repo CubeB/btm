@@ -96,18 +96,28 @@ and the decisions are listed again in the pull request that adds this spec.
    first track is not audio, which is the answer of the host the stored runs were made with (`kit:docs/reference-traces.md`,
    the `reference-traces-v50` entry: "17 tracks, the first not audio"). The kit gives the module no way to know whether the
    first track is audio. (Decision) The module takes one track fewer than `TrackCount` (section 4.2).
-3. **The console's music commands.** 3.1c has console commands that set the category (to 2 or 3, which come from a console
+3. **The tracks of a session that starts in a match.** The stored music page of such a session shows `NO DISC`
+   (`ui-options-music-page`; the frontend spec's 4.D.5) and no stored session that starts in a match asks for a track, but a
+   host may answer `TrackCount` above 0 there. (Decision) The module takes N 0 for such a session whatever the host would
+   answer, and does not call `TrackCount` (section 4.2). The consequence: in a session that starts in a match the module asks
+   for no track at all, for the whole session, its later matches started from the menus included; it still tells the host
+   its changes of category.
+4. **The category table's start.** 3.1c starts the music page's table of track categories from a table it keeps for the disc
+   in the drive, which the module has no way to read. The stored runs start with every track 1 to N Building (the picks of
+   section 7, example 1, need it, and the frontend spec's example D.3 shows track 1 Building at the page's opening). (Decision) The module starts tracks 1 to N
+   at 0, Building (section 3).
+5. **The console's music commands.** 3.1c has console commands that set the category (to 2 or 3, which come from a console
    line only), play a track and stop the music. A console line reaches the core, not the module
    (`kit:docs/presentation-interface.md`, section 4, "`Console`"), and no input tells the module of these commands, so it
    makes no request for them and never asks for category 2 or 3.
-4. **The window's focus.** 3.1c closes its music device when the window loses the focus and opens it again, with a new pick
+6. **The window's focus.** 3.1c closes its music device when the window loses the focus and opens it again, with a new pick
    in a match, when the window has it back. No input tells the module of the focus; it does nothing for it.
-5. **The fade's argument when 3.1c does not fade.** The kit says `fade` is 1 "when 3.1c would fade the playing track out,
+7. **The fade's argument when 3.1c does not fade.** The kit says `fade` is 1 "when 3.1c would fade the playing track out,
    which it does when the playback order is by category or the new category is 2 or 3" (`kit:docs/presentation-interface.md`,
    section 4, "`music`"). Under that condition 3.1c still starts no fade in two cases: when the old category is 4, and while a
    fade it started has not ended; in both it picks the next track at once. (Decision) The module passes `fade` 0 in both
    cases and picks at once (section 4.3).
-6. **The end of a fade and the gap after it.** The host fades, times the gap that follows a fade to category 0 and sends
+8. **The end of a fade and the gap after it.** The host fades, times the gap that follows a fade to category 0 and sends
    `PRESENTATION_INPUT_TRACK_END` (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c's own fade end and gap
    end are two moments, and a category change during the gap starts a new fade where one during the fade picks at once. The
    module sees one input for both. (Decision) The module treats the time from its fade request to the next
@@ -129,7 +139,7 @@ a trace row.
 | the player's order | 1 play all, 2 random, 3 repeat, 4 custom | 4 |
 | the player's switch | off, on | on |
 | the locked track | 0 and up | 1 |
-| the category table | 100 entries (tracks 0 to 99), each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1; every other track: 0 |
+| the category table | 100 entries (tracks 0 to 99), each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1; tracks 1 to N: 0, Building (Decision, kit gap 4). The entries above N are never read (a track above N is never picked or shown), so their start is not stated |
 | a fade in progress | no, yes | no |
 
 The category table, the locked track and the selected track are the ones the frontend spec's music page shows and changes
@@ -177,8 +187,9 @@ The requests of this part sit in a frame as follows. Each named place is recorde
 In a session that starts at the menus (`PresentationLoad.map` empty) the module calls `TrackCount()` once, at `Load`, and N
 is its answer minus 1, or 0 when the answer is 1 or less. (Decision, kit gap 2.) The gate's host answers 17, so N is 16, the
 number of tracks the stored music page and picks show (the frontend spec's 4.D.2; section 7, example 1). In a session that
-starts in a match N is 0 for the whole session and `TrackCount` is not called: the stored music page of `ui-options-music-page`
-shows `NO DISC` (the frontend spec's 4.D.5), and no stored session that starts in a match asks for a track or draws for a pick.
+starts in a match N is 0 for the whole session and `TrackCount` is not called, whatever a host would answer (Decision, kit
+gap 3): the stored music page of `ui-options-music-page` shows `NO DISC` (the frontend spec's 4.D.5), and no stored session
+that starts in a match asks for a track or draws for a pick. Such a session therefore asks for no track for its whole length.
 
 With N 0 the player asks for no track and draws nothing (section 4.4); it still tells the host its category (section 4.3).
 
@@ -198,7 +209,7 @@ A change to category c (0 to 4), with o the player's category before it:
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
 
    The module calls `SetCategory(c, fade)`, sets the player's category to c, and then does what the row says. (The two rows
-   with `fade` 0 and a pick at once: Decision, kit gap 5.)
+   with `fade` 0 and a pick at once: Decision, kit gap 7.)
 
 `frontend-skirmish`: the main menu's opening changes the category from 0 to 4 (frame 3: `SetCategory(4, 1)`, the order being
 4 and o 0; a fade in progress from then on, the gate's host sending no track end), and the match's load from 4 to 0 (frame
@@ -221,15 +232,15 @@ The pick chooses the next track. In order:
 
 5. Otherwise (the player's order is 4, or the category is 2 or 3): one draw d from the view stream, and r := d & 15 (the draw
    comes before the call). `Playing()`; when it answers 1 and the category table holds the player's category for the current
-   track, nothing more. Otherwise **the walk**: the budget := (r + 1) × N, and i := the current track; while the budget is
-   above 0: i := i + 1, and i := 1 when i is above N; when the table holds the player's category for track i, r := r - 1,
-   and when r is now 0 or below, track i is played and the walk ends; else the budget := budget - 1. When the budget reaches
-   0 without a track (no track 1 to N has the category), a stop (section 4.5).
+   track, nothing more. Otherwise **the walk**: counting the tracks cyclically from the one after the current track (current
+   + 1, ..., N, then 1, 2, ...), the r-th track whose entry in the category table is the player's category is played, r 0
+   counting as 1; a track passed again on a later round counts again. When no track 1 to N has the category, a stop
+   (section 4.5).
 
 In every case that reaches step 4 or 5, the play state is playing at the end of the pick, after a stop included (quirk Q2).
 
-So with r 0 or 1 the walk plays the first track after the current one (in the order current + 1, ..., N, 1, ...) that has the
-category, and with r of 2 or more the r-th such track. The draw is made whatever the player's switch is (a track that is
+So with r 0 or 1 the walk plays the first track after the current one that has the category, and with r of 2 or more the
+r-th such track (with k tracks of the category, the ((r − 1) mod k + 1)-th). The draw is made whatever the player's switch is (a track that is
 "played" while the switch is off asks for nothing, section 4.5), so the number of draws does not depend on it (the frontend
 spec's 4.A.6.4).
 
@@ -292,7 +303,7 @@ after the control's own effects there:
 | `CDNEXT` | the selected track goes up by 1, becoming 1 when it is above N; then it becomes the result of a selection of it (section 4.5) |
 | `CDPREV` | the selected track goes down by 1, becoming N when it is below 1; then it becomes the result of a selection of it |
 | `CDSTOP` | a stop; then the selected track becomes the result of a selection of track 1 |
-| music page `UNDO` | the category table and the locked track (set as section 4.5 says) from the panel's backup; the player's order := the backup's play order; when the option "CD music" differs from the backup's, the pick; then the option "CD music" := the backup's. The player's switch is not changed (quirk Q3) |
+| music page `UNDO` | in this order: the category table from the panel's backup, shifted one place (the frontend spec's D-Q4): tracks 1 to N only are written, track i taking the backup's entry for track i − 1, so from the backup's track 0 upward, and nothing at all is written when N is 0; the player's order := the backup's play order; when the option "CD music" differs from the backup's, the pick; the option "CD music" := the backup's; last, the locked track := the backup's (set as section 4.5 says). With a restored play order 3, the pick compares against the locked track as it was before the restore. The player's switch is not changed (quirk Q3) |
 | music page `RESTORE` | when the option "CD music" is off it becomes on and the pick follows. The player's order and the player's switch are not changed (quirk Q3) |
 | panel `CANCEL` | as music page `UNDO`, for the music options |
 | the page's close, in the menus | a stop (quirk Q4) |
@@ -337,7 +348,10 @@ last mood are kept from the session's earlier matches (quirk Q5).
 The first sample of a session that starts in a match is at frame 33 (T(33) = 31 is the first T above 0 + 30), and the
 samples come every 31 or 32 frames after it. `long-great-divide-2p` changes the mood six times (`music_category` 1, 0, 1, 0, 1,
 0 in frames 29874, 35104, 37609, 41867, 44560 and 50384), `long-greenhaven-8p` four times (frames 33538, 40489, 50040 and
-52921) and `skirmish4-long` once (frame 21514, section 7, example 3); every other stored session asks for no mood. With N 0 a
+52921) and `skirmish4-long` once (frame 21514, section 7, example 3); every other stored session asks for no mood. Five of
+them cross the totals in the calm mood and ask for nothing because the controller has 30 units or fewer: `ai-react`,
+`ai-squads`, `edges-targeting-lead`, `mission-radius` and `orders-guard-attacked` (`orders-guard-attacked` frame 346:
+total 124, recent 77, 5 units), so the unit-count rule is shown by a recording. With N 0 a
 mood change in a session that starts in a match asks for no track: only the `music_category` line is logged.
 
 ### 4.9 A track's end
@@ -346,7 +360,7 @@ A `PRESENTATION_INPUT_TRACK_END` (its `a` is not read):
 
 | Case | What happens |
 | --- | --- |
-| a fade in progress | a fade in progress := no; the pick (the fade's end; the gap after a fade to category 0 is the host's, before it sends the input: Decision, kit gap 6) |
+| a fade in progress | a fade in progress := no; the pick (the fade's end; the gap after a fade to category 0 is the host's, before it sends the input: Decision, kit gap 8) |
 | no fade in progress, the play state playing, and `Playing()` answers 0 | the pick |
 | otherwise | nothing |
 
@@ -394,8 +408,7 @@ sound, the in-match briefing, the restart, the pause and resume, and every `PRES
   every draw (the battle spec's 4.D.2.1 and 4.E.15). A pick with the player's order 4, or the category 2 or 3, draws once;
   with order 2 it draws once when `Playing()` answers 0 and not at all otherwise; with orders 1 and 3 it never draws; a pick
   that stops at step 1, 2 or 3 of section 4.4 never draws.
-- **The walk.** r is `d & 15`, 0 to 15. The budget (r + 1) × N and every count are 32-bit signed and never overflow for N up
-  to 99. "r := r − 1, and when r is now 0 or below" makes r 0 and r 1 both play the first track with the category.
+- **The walk.** r is `d & 15`, 0 to 15; r 0 and r 1 both play the first track with the category.
 - **Random order.** `d mod N` with d 0 to 32767 and N above 0, then + 1.
 - **The menu clock and the sample's test.** T(f) is computed in unsigned 32-bit integers, `33 × (f − 1) × 30` and then divided
   by 1000 rounding down; the test "T(f) is above the last sample time + 30" is an unsigned comparison, the sum computed in
@@ -406,20 +419,19 @@ sound, the in-match briefing, the restart, the pause and resume, and every `PRES
 
 ## 6. Quirks
 
-- **Q1. Play all asks for the track after the last.** With the player's order 1 and the current track N, the pick plays track
-  N + 1 (a `PlayTrack(N + 1)` when the switch is on and nothing plays), and only then sets the current track to 1. With N
-  one less than `TrackCount` (section 4.2) the host's tracks include N + 1. (Unrecorded.)
-- **Q2. A walk that finds no track still ends playing.** When no track 1 to N has the category, the walk's stop sets the play
-  state to stopped and the pick then sets it to playing, so a later `PRESENTATION_INPUT_TRACK_END` with `Playing()` 0 picks
-  again. With the stored category table (every track 1 to N Building), the busy mood (category 1) finds no track.
+- **Q1. Play all asks for the track after the last.** With the player's order 1 and the current track N, the pick asks for
+  track N + 1 (`PlayTrack(N + 1)` when the switch is on and nothing plays); the next pick asks for track 2. With N one less
+  than `TrackCount` (section 4.2) the host's tracks include N + 1. (Unrecorded.)
+- **Q2. A walk that finds no track still ends playing.** After a pick that found no track the play state is playing (and the
+  current track is 1), so a later `PRESENTATION_INPUT_TRACK_END` with `Playing()` 0 picks again. With the stored category
+  table (every track 1 to N Building), the busy mood (category 1) finds no track.
 - **Q3. Two copies of two options.** The music page's `UNDO`, `RESTORE` and the panel's `CANCEL` set the option "CD music"
   without the player's switch, and `RESTORE` sets the option "play order" to 4 without the player's order. The page then shows
   the option, and the picks follow the player's copy until `NOTRAK` or `TRACKMODE` sets it.
 - **Q4. The frontend music page's close stops the music.** Closing the page in the menus is a stop; in a match it is a pick.
-- **Q5. The last mood outlives the match.** The sampler compares its new mood with the last mood, not with the category. When
-  a match ends in the busy mood, the next match starts with the category 0 and the last mood 1, so the busy condition gives
-  the mood 1 again, which is no change and asks nothing; and the calm condition needs the category 1. Such a match keeps the
-  category 0 throughout. (Unrecorded.)
+- **Q5. The last mood outlives the match.** The last mood and the sample count carry into the session's next match (section
+  3). When a match ends in the busy mood, the next match, which starts with the category 0, never asks for the busy mood:
+  it keeps the category 0 throughout. (Unrecorded.)
 
 ## 7. Examples
 
@@ -461,7 +473,8 @@ frame 21491.
 
 **Example 4: the end of a match.** `view-victory`: frame 33 has `matchEvent` `PRESENTATION_MATCH_ENDED` and asks for
 `MessageArrived`; frame 34 asks for `music_category 4` and then `MessageArrived`, both stamped 30 (the stop before it asks
-nothing). `endgame-army` frame 34: `music_category 4`, then `xplomed2` and the rest of its six.
+nothing). `endgame-army` frame 34 holds six lines: `music_category 4`, then five sounds, `xplomed2` four times and
+`MessageArrived`.
 
 **Example 5: a leave.** `ui-exit-to-menu` frame 38: `EXIT` of the exit question's `Yes`, `music_category 4`, then
 `xplomed2`, `MessageArrived` and `MessageArrived` (the interface spec's 4.8.4 and the frontend spec's 4.F.1).
