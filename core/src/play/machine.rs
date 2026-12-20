@@ -843,8 +843,15 @@ impl Machine {
         linker.allow_shadowing(true);
         crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
         crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", table)?;
-        let canon = crate::nan::canonicalize(&wasm).ok_or("AI mod: nan rewrite")?;
-        let wm = crate::wasm::module(&self.engine, "ai_mod", &canon[..]).map_err(|e| format!("AI mod: compile: {e}"))?;
+        // checked as the game modules are (spec 4.9): validated, a core module, its float operations wrapped by the build
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(&wasm).map_err(|e| format!("AI mod: compile: {e}"))?;
+        if !crate::nan::is_core_module(&wasm) {
+            return Err("AI mod: compile: not a core module".into());
+        }
+        if let Some(why) = crate::nan::refusal(&wasm) {
+            return Err(format!("AI mod: nan_unwrapped: {why}"));
+        }
+        let wm = crate::wasm::module(&self.engine, "ai_mod", &wasm[..]).map_err(|e| format!("AI mod: compile: {e}"))?;
         for imp in wm.imports() {
             let (group, n) = (imp.module(), imp.name());
             if group == "env" {
