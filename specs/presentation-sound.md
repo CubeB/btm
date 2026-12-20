@@ -219,7 +219,7 @@ phases are in `kit:docs/sim-events.md`, and are not restated).
 | `SIM_EVENT_REMOVE_UNIT_SPEECH` | removes every entry of the unit `args[0]` from the speech queue: 4.6. |
 | `SIM_EVENT_FORCES_DESTROYED` | draws once from the view stream (section 5) and puts the announcement in the message log (the in-game interface's spec); the message log's adding of a line made for a player asks for the sound named "MessageArrived" (4.7) under the gates of 4.2 |
 | `SIM_EVENT_PLAYER_LEFT` | as `SIM_EVENT_FORCES_DESTROYED`, with a draw taken `& 7` (section 5), unless the local player was rejected or the id names no player slot, in which case it draws nothing and asks for nothing. |
-| `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9; since interface 1.18 the music part's ring, `specs/presentation-music.md`, 4.8) when either player is `PlayerView.controller`; no sound request. |
+| `SIM_EVENT_CD_ACTIVITY` | adds the amount to the activity meter that picks the music (4.9; since interface 1.18 the music part's activity, `specs/presentation-music.md`, 4.8) when either player is `PlayerView.controller`; no sound request. |
 | every other kind | no sound request. |
 
 An event of an unknown kind does nothing.

@@ -780,8 +780,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
-- **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
-  `kit:docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+- **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
+  logical name the module gave, or for a file played from disk or a narration the file name without its directory; which
+  separators end the directory the kit does not say, and the core takes the text after the path's last `\` or `/`: Decision,
+  a kit gap, `specs/presentation-music.md`, section 2, kit gap 5), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), stamped and compared as the sound calls are
@@ -929,8 +931,8 @@ the module made them, and handed over before the frame is presented:
   is the module's: it draws it as an item (the frame's `cursor` line), and the host's own pointer is hidden over the window.
 - **The sound.** Each request of the module's `SoundCalls` (`Play`, `PlayFile`, `StopAll`, `StopStream` and the plain-path
   requests) reaches the host as the log-level request of `specs/host-display.md`, section 4.8, "The requests": its kind, its
-  name, its volume and, for a placed one, a position. The stream request reaches it with the path as the mission data gives
-  it. The host plays them as that section says; the core reads no sound file.
+  name, its volume and, for a placed one, a position. The stream request reaches it with the path the request gives (since interface 1.18 the
+  path of `StartNarration`, which the module builds, `specs/presentation-music.md`, 4.10). The host plays them as that section says; the core reads no sound file.
 - **The music.** Since interface 1.18 the module asks for its music with `MusicCalls` (`specs/presentation-music.md`, section 2),
   taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
   once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
