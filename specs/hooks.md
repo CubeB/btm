@@ -1,0 +1,529 @@
+# hooks
+
+This spec is part of Milestone 3 ("Mods", #1) and of the mods MVP (#251). It is behind the `mods` build
+feature: a build without it has no hook, and every module plays as its own spec states (`specs/mods.md`
+says what the feature covers). With it, and a mod set that has no handler, the game also plays as the
+module specs state: the same traces, the same random draws and one check per unused hook.
+
+## 1. Role
+
+A hook is a point where a module stops at a decision or an event, asks the mods' code, and goes on with the
+answer. The engine runs the *handlers* that the resolved mod set (`specs/mods.md`) puts on the hook, in a fixed
+order, combines their answers by the hook's kind, and hands the result back to the module. A handler reads
+state and answers at once. It changes engine data only by sending effects, which the engine applies, each
+checked by the module that owns the data, when the module's run is over. Each mod also has a synced random
+stream, a store that other mods can read, and a hook state record, all saved and covered by the sync hash.
+This spec defines the hook kinds, how a module raises a hook, how handlers are called and combined, what
+they may read and change, errors and limits, and the catalogue of hook points.
+
+Terms used below:
+
+- A **mod set**, **mod** and **load order** are those of `specs/mods.md`. A mod's **index** is its position in the
+  load order, from 0.
+- A **handler** is one entry of a mod's hook handler list (`specs/mods.md`, the mod manifest): a hook name, the
+  part that answers it (a WASM module of the mod, or a Lua script that the Lua runtime runs, `specs/lua.md`), and
+  for a WASM module the name of the export. A mod may have several handlers on one hook.
+- The **raising module** is the module that raises a hook: a subsystem module, or the engine's native code when it
+  runs a subsystem itself (a `blocked` entry, `kit:docs/module-abi.md`, section 4.2). Native code follows the same
+  rules: it reads the same hook-active word and calls the same dispatch.
+- A **module run** is one outermost slot call: a call the engine makes into a module that is not made while an
+  import of another call runs (`specs/engine-core-transition.md`, section 4.3). Slot calls that one module makes
+  of another through its imports belong to the run of the outermost one.
+- A **unit number** is a unit's slot in the unit pool: the unit at block offset `Game.units` + 280 *k* has unit
+  number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
+- A **hooking build** of a module is the module as its spec states it plus the raises this spec gives it. A
+  module's spec, or this spec's catalogue (section 4.9), states each raise.
+
+## 2. Interface
+
+### Kinds of hook
+
+| Kind | The engine's answer | A handler's answer | The result |
+| --- | --- | --- | --- |
+| Event | none | none | none: the handlers are told that something happened |
+| Allow | allowed, refused, or refused and overrulable, per item | per item: no opinion, yes or no | per item: allowed or refused (section 4.4) |
+| Value | a 32-bit value per item | per item: a 32-bit value | per item: the value the last handler left (section 4.4) |
+
+A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
+words (section 4.9) carries one item, the raise itself.
+
+### The `hooks` import group, version 1.0
+
+The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
+other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
+writes them:
+
+```
+"hooks": {
+  "Raise": [["int", "linear", "int", "linear"], "int"],
+  "Random": [[], "int"],
+  "Send": [["linear", "int"], "int"],
+  "Outcome": [["int"], "int"],
+  "Self": [[], "int"],
+  "FindMod": [["linear"], "int"],
+  "Store": [["int"], "linear"],
+  "StoreSize": [["int"], "int"],
+  "StoreWrite": [["int", "linear", "int"], "int"]
+}
+```
+
+| Import | Who may import it | Used for |
+| --- | --- | --- |
+| `Raise(hook, args, count, answers)` | a raising module only | raising a hook (section 4.2) |
+| `Random()` | a handler module and the Lua runtime | a draw from the calling mod's script stream (section 4.7) |
+| `Send(effect, size)` | a handler module and the Lua runtime | sending an effect, applied after the module run (section 4.5) |
+| `Outcome(ticket)` | a handler module and the Lua runtime | whether a sent effect was applied (section 4.5) |
+| `Self()` | a handler module and the Lua runtime | the calling mod's index |
+| `FindMod(name)` | a handler module and the Lua runtime | the index of the mod whose manifest name is the zero-ended text at *name*, or −1 when the mod set has none |
+| `Store(mod)` | a handler module and the Lua runtime | the address of mod *mod*'s store, 0 when *mod* is no index or its store has size 0 (section 4.8) |
+| `StoreSize(mod)` | a handler module and the Lua runtime | the size of mod *mod*'s store in bytes, 0 when *mod* is no index |
+| `StoreWrite(offset, src, size)` | a handler module and the Lua runtime | writing the calling mod's own store (section 4.8) |
+
+An import list is exact (ABI section 9.1), so a module imports only the names it uses. The loader refuses a
+handler module, or the Lua runtime, that imports `Raise`, and a raising module that imports any other name of the
+group (`manifest`, `kit:docs/module-abi.md`, section 5.2). Every import but `Raise` acts for the mod whose handler is
+running. Called when no handler is running, each of them refuses the call (a trap with the text of `kit:docs/module-abi.md`,
+section 13, `import <name>: no handler is running`).
+
+### A raising module's manifest entry
+
+A hooking build differs from the module's own entry in these, and in nothing else:
+
+- `majors` has `"hooks": 1`.
+- `imports` has `"hooks": {"Raise": [["int", "linear", "int", "linear"], "int"]}`.
+- `data` has one more word, `g_hookWords`, after the module's others: the address of hook-active word 0 (section
+  3.1). The engine writes it before each slot call, as it writes the other data words (ABI section 8.2).
+- `raises`: the names of the hooks the module raises, in catalogue order (section 4.9). The resolver uses it in
+  section 4.10.
+- `fuel_budget` and `size_budget` may be larger.
+
+### A handler module's manifest entry
+
+A mod's WASM module that answers hooks is a module of the resolved module set (`specs/mods.md` gives its
+`data_base` and `table_base` when the mod set is resolved). It keeps the module ABI: metered by fuel rule
+version 1, exporting `__fuel_set` and `__fuel_get`, and keeping the canonical-NaN rule, version 1, which the loader
+judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
+
+- `exports`: the exports its mod's handler list names, in the order they are first named there.
+- `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, as every module (ABI section 8.2).
+- `majors`: `"hooks": 1`.
+- `imports`: names of the `hooks` group other than `Raise`, and nothing else. A handler module imports no
+  `services` name and no interface group.
+- `fuel_budget`: the fuel of one handler call (section 4.6), from 1 to 2147483647. It is required.
+- `publishes`: none. A handler module sends through `hooks.Send`, never `services.Emit`.
+
+Each handler export has the kinds `[["int", "linear", "int", "linear", "linear"], "int"]`:
+`handler(hook, args, count, current, out)` (section 4.3).
+
+### Events
+
+None. No sim event kind is recorded by the hook dispatch. A handler's effects are events of the modules that
+own them (section 4.5), and those modules record whatever their specs say.
+
+### Fuel and NaNs
+
+The dispatch is the engine's and burns no module fuel. A raising module's `Raise` call is an import, so the
+raising module burns nothing for the handlers' work; building the argument list burns its own fuel by rule
+version 1. Handler fuel is section 4.6. Every module this spec names keeps the canonical-NaN rule, version 1
+(`specs/TEMPLATE.md`, section 2, "NaNs").
+
+## 3. State
+
+### 3.1 The hook-active words
+
+The hook-active words are 32-bit little-endian words in the mod region (`specs/mods.md`), fixed when the mod set
+is resolved and never written during a match:
+
+| Word | Value |
+| --- | --- |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 5 at version 1.0 |
+| *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
+
+A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
+set that has no handler, *N* is still 5 and every other word is 0. Their values follow from the mod set alone,
+which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
+
+### 3.2 A mod's hook state record
+
+Each mod of the set has one hook state record, 1048 bytes, in the mod region (`specs/mods.md` places it), zero
+at the start of a match except as stated:
+
+| Bytes | Field | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 to 3 | `status` | unsigned 32-bit | 0 while the mod runs; 1 once it is dropped (section 4.6) |
+| 4 to 7 | `sent` | unsigned 32-bit | the number of tickets issued in the match (section 4.5) |
+| 8 to 15 | `stream` | unsigned 64-bit | the mod's script stream (section 4.7); set at the match load |
+| 16 to 19 | `tickFirst` | unsigned 32-bit | `sent` as it was when the current tick began |
+| 20 to 23 | reserved | | always 0 |
+| 24 to 1047 | `outcomes` | 1024 bytes | ticket *t*'s outcome at byte 24 + (*t* − 1) mod 1024: 0 refused, 1 applied, 2 waiting |
+
+### 3.3 A mod's store
+
+Each mod has a store of the size its manifest gives (`specs/mods.md`), from 0 to 1048576 bytes, in the mod region,
+zero at the start of a match. Only the mod's own handlers write it (section 4.8).
+
+### 3.4 What is kept between ticks
+
+The hook-active words, every mod's hook state record and store, and the state the Lua runtime keeps for each mod
+(`specs/lua.md`). The records, the stores and the Lua state affect the simulation, so the sync hash and saved games
+cover them (`specs/mods.md` places them and gives the hash and save). Nothing else of the dispatch lasts past a
+module run: the hook buffer (section 4.3) and the queue of sent effects (section 4.5) are empty when each module
+run ends. A handler module keeps nothing of its own between calls: its statics are checked as every module's
+are (ABI section 12).
+
+## 4. Behaviour
+
+Within one module run only the order of import calls, handler calls and the deliveries of sent effects is
+observable. A raise makes the order of a module's block writes observable to handlers: each hook point says which
+writes of the raising call are made before the raise (section 4.9), and no other write of that call is.
+
+### 4.1 One check per unused hook
+
+At each hook point a hooking build reads the hook-active word of the hook's id, at `g_hookWords` + 4 × *id*, and
+when it is 0 does nothing more for the hook: it builds no argument list, calls no import and makes no other
+read, write or draw for it, and goes on with the engine's answer. Only when the word is not 0 does it call
+`hooks.Raise`.
+
+### 4.2 `Raise(hook, args, count, answers)`
+
+The arguments, all in the raising module's memory:
+
+- `hook`: the hook id (section 4.9).
+- `args`: the address of the argument list, 32-bit little-endian words: the hook's *F* fixed words, then `count`
+  items of *I* words each, in the order the catalogue gives (section 4.9). For a hook with *I* = 0, `count` is 1.
+- `count`: the number of items, from 0 to 8192.
+- `answers`: for an Allow or Value hook, the address of `count` 32-bit little-endian answer words, which the raising
+  module fills with the engine's answer before the call: for Allow, 1 allowed, 0 refused, 2 refused and
+  overrulable; for Value, the engine's value. For an Event hook it is not read and may be 0.
+
+The result, and what is written:
+
+| Case | Handlers called | Written | Result |
+| --- | --- | --- | --- |
+| `hook` is not 1 to *N*, or is not in the module's `raises`, or `count` is outside 0 to 8192, or is not 1 for a hook with *I* = 0, or an Allow answer word is not 0, 1 or 2, or `args` or `answers` runs past the module memory | none | nothing | the import refuses the call (a trap, `import hooks.Raise: ` and the cause) |
+| `count` is 0 | none | nothing | 0 |
+| otherwise | the hook's handlers that are not of a dropped mod, in order (section 4.3) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
+
+`Raise` reads the argument list and the answer words once, when it is called, and writes the answer words once,
+after the last handler; the effects the handlers sent are applied after the module run (section 4.5), not before
+`Raise` returns. `Raise` draws from no random stream and records no sim event.
+
+### 4.3 Calling the handlers
+
+The handlers of a hook run in the load order of their mods, and those of one mod in the order of its handler list.
+WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped.
+
+Before the first handler, the engine copies the argument list into the **hook buffer**, an area of the shared
+memory that the engine owns, outside the block and every module's window; its address is fixed for a build and
+is free. For each handler it then fills two arrays of `count` words in the hook buffer:
+
+- `current`: each item's answer so far (section 4.4): for Allow, 1 allowed, 0 refused, 2 refused and overrulable;
+  for Value, the value so far.
+- `out`: for Allow, every word 0; for Value, a copy of `current`.
+
+A WASM handler is the call `handler(hook, args, count, current, out)` of its export, with the addresses in the
+hook buffer, and a Lua handler is the Lua runtime's entry for the hook's kind with the same five values and the
+handler's mod and script (`specs/lua.md`). For an Event hook `current` and `out` are 0. The handler reads
+`args` and `current` and writes its answers to `out`:
+
+- Allow: per item 0 no opinion, 1 yes, 2 no.
+- Value: per item the value it gives; a word left as it is keeps the value.
+
+The handler **succeeds** when it returns 0, and for Allow every word of `out` is 0, 1 or 2. Otherwise it
+**fails**. Section 4.6 gives every other way a handler fails. A handler that fails gives no opinion and no value
+on any item of the raise, and every effect it sent during the call is discarded (section 4.5). Writes it made to
+its own store during the call stay.
+
+### 4.4 Combining the answers
+
+**Allow.** Each item's answer starts as the engine's: allowed, refused, or refused and overrulable. Each handler
+that succeeds then changes it, item by item:
+
+| Answer so far | No opinion | Yes | No |
+| --- | --- | --- | --- |
+| allowed | allowed | allowed | refused |
+| refused and overrulable | refused and overrulable | allowed | refused |
+| refused | refused | refused | refused |
+
+So the hook receives the engine's answer, no opinion keeps it, a yes overrules a refusal that the hook marks
+overrulable, and a no from any handler refuses whatever the others say: once a handler says no, the answer is
+refused, which no later yes changes. A refusal the raising module marks 0 is never overruled. The item's result is
+allowed when its answer after the last handler is allowed, and refused otherwise.
+
+**Value.** Each item's value starts as the engine's. After each handler that succeeds, the value becomes the
+handler's `out` word. The result is the value after the last handler.
+
+**Event.** Nothing is combined. Every handler is called, in order.
+
+### 4.5 Changes as effects
+
+A handler changes engine data only by sending an effect with `Send(effect, size)`. The effect is `size` bytes at
+`effect`, a payload of the kind in its first 32-bit word, laid out as the interface that handles that kind states
+it: an inbox kind of a subsystem's `Apply` (the module specs list each kind and its payload size).
+
+| Case | Queued | Result |
+| --- | --- | --- |
+| no handler is running | | the import refuses the call (section 2) |
+| `effect` runs past the module memory | | the import refuses the call |
+| the kind is not in the mod's `sends` list (`specs/mods.md`), or no subsystem's `Apply` handles it, or `size` is not its payload size | no | 0 |
+| the mod has sent 1024 effects in the current tick (`sent` − `tickFirst` is 1024) | no | 0 |
+| otherwise | yes | the new ticket: `sent` is incremented, and its value is the ticket *t*; outcome byte of *t* becomes 2 |
+
+A refused `Send` changes no state and issues no ticket.
+
+**Applying.** When a module run ends, the engine applies the queued effects, oldest first, before it makes its next
+call: each effect is delivered to the `Apply` slot of the subsystem whose interface handles its kind, as an event
+of its kind and size, in a call of its own (a module run). The effect's ticket outcome becomes 1 when `Apply`
+returns a value other than 0, or when that subsystem's `Apply` returns nothing, and 0 when it returns 0. The
+receiving `Apply` checks the effect against the state as it is when it is applied, as for any event of its kind
+(#21): two handlers that each saw 150 metal and each sent a spend of 100 have the first applied and the second
+refused. Sent effects take no route of the route table and do not pass through an inbox; they reach only the one
+`Apply`.
+
+**A refusal** is learned through `Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied. It gives −1 for a
+ticket that is 0, above `sent`, or more than 1024 below `sent` + 1 (its byte has been reused). A handler's effects
+are applied after the run of the module that raised the hook, so the handler learns the outcome in a later call.
+An effect discarded because its handler failed (section 4.3) has outcome 0.
+
+**Recursion.** Applying an effect is a module run, and it may raise hooks. Effects their handlers send join the end
+of the same queue, and are applied in the same delivery, after every effect queued before them. A hook raised
+again while its own effects are applied is raised as any other time. The 1024 sends a mod may make in a tick bound
+the delivery.
+
+When the tick counter is incremented (`specs/engine-core.md`, section 4.2, step 1), `tickFirst` of every mod becomes
+its `sent`.
+
+### 4.6 Errors and limits
+
+| What happens in a handler call | The handler | The mod |
+| --- | --- | --- |
+| it returns a value other than 0, or (Allow) writes an `out` word other than 0, 1 or 2 | fails | runs on |
+| a Lua handler raises a Lua error, reaches its instruction limit or its memory limit (`specs/lua.md`) | fails | runs on |
+| the handler module traps: an `unreachable`, a fault, its fuel run out, or an import's refusal | fails | dropped |
+| the Lua runtime traps while it runs the handler, its fuel run out among the causes | fails | dropped |
+
+**Handler fuel.** Before each call of a WASM handler, the engine sets its module's fuel to the entry's
+`fuel_budget` through `__fuel_set`. The Lua runtime's fuel is set before each Lua handler call to the fuel that
+`specs/lua.md` gives. Running out is a trap.
+
+**A dropped mod.** `status` of its hook state record becomes 1, for the rest of the match, saved and hashed with
+the record. None of its handlers is called again. Its store stays as it is and stays readable. A trap inside the Lua
+runtime drops only the mod whose handler ran; the Lua runtime keeps running the other mods' handlers
+(`specs/lua.md`). A trap in a handler never ends the match: it is not the fatal error of `specs/engine-core.md`,
+section 4.8. A trap of the raising module, `Raise`'s refusals among them, is.
+
+Every case above follows from the module bytes, the state and the fuel rule, so it happens at the same call on
+every machine.
+
+### 4.7 The script streams
+
+Each mod has its own synced random stream, its *script stream*: the 64-bit `stream` field of its hook state record.
+The engine's streams (`specs/engine-core.md`, section 4.4) are never drawn from for a hook: neither a raise, nor
+a handler, nor the Lua runtime draws from `GameRand` or `RandomInt`, and none of them imports `services`.
+
+- **Seeding**, at the match load, before any module's load slot: let *s* = `game_seed` (`kit:docs/scenario-format.md`,
+  section 3.1), zero-extended to 64 bits, XOR the first 8 bytes of the mod-set digest (`specs/mods.md`) read as a
+  little-endian unsigned 64-bit number. Then for each mod in load order, `stream` is the next output of the
+  generator below run on *s*: the first mod gets the first output, the second the second.
+- **A draw**, `Random()`: the next output of the generator run on the calling mod's `stream`, which keeps the
+  new state; the result is the output's high 32 bits, read as a signed 32-bit value.
+- **The Lua runtime** seeds Lua's `math.random` for a mod from draws of that mod's stream (`specs/lua.md` says
+  which and when); `math.random` never seeds from anything else.
+
+The generator (section 5) is SplitMix64.
+
+**The engine's draws when a hook changes a decision.** A raise adds no draw to any engine stream. After the raise
+the module makes the draws its spec gives for the decision as the hook answered it, so a handler's answer can
+change the engine's later draws in the same way that the engine's own rules would. With every hook unused, the
+draws are exactly those of the module specs.
+
+### 4.8 The script store
+
+- **Names.** A store belongs to a mod and is named by the mod's index; `FindMod` turns a mod's manifest name into
+  its index, and `Self` gives the caller's own. What a store's bytes mean is the mod's.
+- **Reading.** Any mod's handlers may read any store, at the address `Store(mod)` gives, for `StoreSize(mod)`
+  bytes.
+- **Writing.** `StoreWrite(offset, src, size)` copies `size` bytes from `src` to the calling mod's store at
+  `offset`, and returns 1, when `offset` and `size` are not negative and `offset` + `size` is at most the store's
+  size; otherwise it writes nothing and returns 0. When `src` runs past the module memory the import refuses the
+  call. The write is seen at once by every later read, the same handler's and the other handlers' of the same raise
+  included. Nothing else writes a store.
+- **Size, hash and save.** Section 3.3 and `specs/mods.md`.
+
+From Lua, a mod reaches its store and others' through the API of `specs/lua.md`. A Lua script's other data is
+private to its mod's Lua state (`specs/lua.md`).
+
+### 4.9 The catalogue of hook points
+
+Version 1.0 of the group has these hooks. *F* is the number of fixed words and *I* the number of words per item.
+Every word is a signed 32-bit value unless a row says otherwise.
+
+| Id | Hook | Kind | Fixed words | Item words | Raised by |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `CanTarget` | Allow, batched | 3: shooter's unit number, weapon slot (0 to 2), the weapon's ID (its index in `Game.weapons`, `kit:layout.json`) | 1: the candidate's unit number | targeting; orders and weapons (below) |
+| 2 | `CobGetValue` | Value | 6: the script's unit number, the value number, the four arguments *a*, *b*, *c*, *d* | 0 | scripts |
+| 3 | `CobSetValue` | Event | 3: the script's unit number, the value number, the value | 0 | scripts |
+| 4 | `UnitCreated` | Event | 3: the new unit's unit number, its `unitDefIndex`, its `playerIndex` | 0 | units |
+| 5 | `AllowReclaim` | Allow | 2: the reclaiming unit's unit number, the target's unit number | 0 | units |
+
+#### `CanTarget`
+
+May this weapon pick, or keep, this unit as its target on its own? One raise covers a candidate list.
+
+- **The engine's answer** is allowed for every candidate: at version 1.0 the engine's own rules stay where its
+  module specs put them, and `CanTarget` adds a test beside them. So a yes changes nothing, and a no removes the
+  candidate.
+- **Where it is raised.** At every place where the engine chooses or keeps a unit as a weapon's target without a
+  player's order naming that unit:
+  - the target search of targeting (`FindWeaponTarget` and `FindBestTargetIfFireAtWill`): once per search, over
+    the whole candidate list, in the list's order, after the candidates are listed and before the first pick; a
+    candidate whose result is refused is not eligible (`specs/targeting.md` states the point);
+  - retaliation, when a unit that is attacked takes its attacker as a target (orders);
+  - chasing, when a weapon keeps a unit target from one tick to the next (weapons);
+  - guarding, when a guarding unit takes the attacker of the unit it guards as a target (orders).
+
+  The module spec that owns each place states the exact point and what a refusal does there, which is what the
+  engine's own refusal of that unit does at that point. A place whose module spec does not yet state the point
+  raises nothing there.
+- **A player's explicit order.** A target that a player's attack order names is not a candidate: `CanTarget` is not
+  raised for it, and the order is obeyed whatever a handler would answer.
+- **Up to date.** The search writes nothing before the raise. The shooter is as its slot call found it; other units
+  are as the tick's order has left them (`kit:docs/schedule.md`, "Passes"), so some may have been updated in this
+  tick and others not.
+
+#### `CobGetValue`
+
+A unit script reads a unit value that is not built in.
+
+- **Raised** by scripts for a GET_UNIT_VALUE or GET_UNIT_VALUE_4 whose value number is not 1 to 20 and not in a
+  built-in value set that the mod set's options record turns on (`specs/scripts.md`, `specs/mods.md`). Values 1 to
+  20 are never raised, so a mod cannot replace them.
+- **The engine's answer** is 0, the value the read pushes without a handler. The read pushes the result.
+- **Up to date.** The unit's fields as the module has left them; the script's own state (its stack and threads) is
+  not defined during the raise.
+- Two mods answering the same number: both run, in load order, and the later one's value is the result; a handler
+  that does not know a number leaves its `out` word as it is.
+
+#### `CobSetValue`
+
+A unit script sets a unit value that is not built in.
+
+- **Raised** by scripts for a SET_UNIT_VALUE whose value number is not 1 to 20 and not settable in a built-in value
+  set that the options record turns on, after the effects the set publishes (`specs/scripts.md`, "Setting a unit
+  value"). Whether those effects are applied by then follows their routes.
+- **Up to date.** As `CobGetValue`.
+
+#### `UnitCreated`
+
+- **Raised** by units' `CreateUnit` when it returns a unit (not null), after every other import of the call and with
+  every write of the call made. A unit that changes owner by capture is not created, and `UnitCreated` is not raised
+  for it.
+- **Up to date.** The new unit's every field that `CreateUnit` writes.
+
+#### `AllowReclaim`
+
+May this unit reclaim this unit? A simple Allow hook, overrulable in part.
+
+- **Raised** by units' `CanReclaim(unit, target)` at the end of the call, when *target* is not null. The slot returns
+  the result, 1 or 0, in place of the engine's answer (`specs/units.md`, `CanReclaim`).
+- **The engine's answer**, with *d* the unit's definition, *t* the target and *e* its definition: refused (0) when
+  `t.flags & 3` is 2; otherwise refused and overrulable (2) when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000;
+  otherwise allowed (1). So a yes lets a unit reclaim that its type, or the target's, forbids, and never a target that
+  the first test refuses.
+- **Up to date.** `CanReclaim` writes nothing.
+
+#### Deferred points
+
+These are named by #199, #196 or the kit's interface headers and are not in version 1.0. Each gets an id, its words and
+its raise when its spec is written:
+
+- `VeterancyLevel(unit, use)`: one set of thresholds shared by damage, reload, accuracy, aiming and capture time.
+- May this weapon act now (terrain, the unit's state); may it keep its target or look for another.
+- Does this projectile hit this unit.
+- Which weapon a dying unit sets off while it is carried.
+- What work a patrolling builder may look for.
+- Does this unit give sight.
+- AI decisions.
+- `UnitDestroyed`, `UnitFinished`, `GameFrame`, `UnitTransfer`, `UnitWaterState`, `SelfHeal`.
+- `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `ResourceIncome`, `StatsAccumulate`,
+  `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSlotsForOrder`, `WeaponSpread`, `ProjectileExpired`.
+- `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
+- Unsynced scripts and hooks that do not affect the simulation, such as the interface's.
+
+### 4.10 Checks when the mod set is resolved
+
+The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load order that fails, when:
+
+- a handler names a hook that is not 1 to *N* of this build's version;
+- a handler names a hook that no module of the resolved set lists in its `raises`, so a fork that stops raising a
+  hook is found before the match;
+- a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
+- a module lists a hook in `raises` and does not import `hooks.Raise`.
+
+### 4.11 The questions of #199
+
+| Question | Where it is answered |
+| --- | --- |
+| What state a handler sees | section 4.9, "Up to date", for each hook; section 4.8 for stores |
+| The shared store | sections 3.3 and 4.8 |
+| Refused changes | section 4.5, `Outcome` |
+| Recursion | section 4.5, "Recursion" |
+| Random numbers, and the engine's draws | section 4.7 |
+| Calls inside a module | every hook is raised from inside the module that owns the decision (section 4.9); no hook is raised by wrapping a slot |
+| Forked modules | section 4.10 |
+| Errors and limits | section 4.6 |
+| WASM handlers | sections 2 and 4.3 |
+| Cost | deferred: the budget is set from the measurement of `nottoair` in a large battle (#196) |
+| The oracle kit | the `hooks` group is btm's own (section 8); naming new points in the kit's headers is a kit request, which btm does not wait for |
+
+## 5. Exactness
+
+- **Words.** Every word of an argument list, of `current`, `out` and `answers`, and of the hook-active words is a
+  32-bit little-endian value. Unit numbers, weapon slots, weapon IDs and value numbers are signed; an Allow word is
+  read unsigned and must be 0, 1 or 2.
+- **Counts.** `Raise`'s result counts items, from 0 to `count`. A Value item's result differs from the engine's when
+  the 32 bits differ.
+- **SplitMix64.** The state is an unsigned 64-bit word *x*; every sum and product wraps modulo 2^64. The next output:
+  *x* becomes *x* + 0x9e3779b97f4a7c15; then *z* = *x*; *z* = (*z* XOR (*z* >> 30)) × 0xbf58476d1ce4e5b9;
+  *z* = (*z* XOR (*z* >> 27)) × 0x94d049bb133111eb; the output is *z* XOR (*z* >> 31). The shifts are logical.
+- **Tickets** are unsigned 32-bit; a match never issues 2^32 of them for one mod. `Outcome`'s argument is read signed:
+  0 or below is no ticket.
+- **Order.** Handler calls, sent-effect deliveries and the store writes of handlers happen in the order section 4
+  gives, which is the same on every machine.
+
+## 6. Quirks
+
+None. This spec states btm's own behaviour: no recording of 3.1c has a hook.
+
+## 7. Examples
+
+No recording of the kit raises a hook. These are worked from this spec's own definitions.
+
+1. **A batched `CanTarget`.** Shooter unit number 251, weapon slot 0, weapon ID 16, candidates 2, 3 and 4.
+   `CanTarget`'s word (`g_hookWords` + 4) is 1. The argument list is the six words 251, 0, 16, 2, 3, 4, `count` 3,
+   and the answers 1, 1, 1. One handler answers no for candidate 3 (`out` 0, 2, 0). The answers become 1, 0, 1 and
+   `Raise` returns 1: candidate 3 is not eligible, and the search makes no distance draw for it.
+2. **A yes that overrules, and a no that wins.** `AllowReclaim` for a unit whose type lacks 0x400 in `flags2` and a
+   target whose `flags & 3` is 0: the engine's answer is 2. Mod 0's handler answers yes: the answer becomes allowed,
+   and mod 1's handler sees `current` 1. If mod 1 answers no, the result is refused (0) and `Raise` returns 0; if it
+   gives no opinion, the result is allowed (1) and `Raise` returns 1. With `t.flags & 3` equal to 2 the engine's
+   answer is 0, and mod 0's yes leaves it refused.
+3. **The same metal twice.** In one module run, two handlers of one mod each read a player's 150 metal and each send
+   a spend of 100, an effect whose `Apply` refuses a spend the player cannot pay: tickets 1 and 2, outcomes 2 and 2. After the run, the first is applied (outcome 1), and the second
+   finds 50 metal and is refused (outcome 0). In a later call, `Outcome(2)` gives 0.
+4. **Seeding.** With `game_seed` 1 and a mod-set digest whose first 8 bytes are 0, *s* = 1. The first mod's `stream`
+   is 0x910a2dec89025cc1 and the second's 0xbeeb8da1658eec67. The first mod's first `Random()` takes its stream to
+   0x2f41a7a6084cd8d6, outputs 0x5e41ab087439611e and gives 1581361928; its second outputs 0xf18d6ce93d6cf1ee and
+   gives −242389783.
+5. **An unused hook.** With a mod set whose handlers are all on `CanTarget`, units reads word 4 (`UnitCreated`) in
+   each `CreateUnit` that returns a unit, finds 0, and calls nothing: the call's imports, writes and draws are those
+   of `specs/units.md`.
+
+**Not covered:** every behaviour of this spec is new to btm, so the kit's gate judges none of it. The mods MVP's tests
+(#199, "Done when") cover it.
+
+## 8. Kit version
+
+Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.0, is btm's own and is not in the
+kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.
