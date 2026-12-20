@@ -341,8 +341,9 @@ The **menu clock** at frame f is T(f) = floor(33 × (f − 1) × 30 / 1000), uns
 music's mood"). f counts every frame of the session from 1, with or without a view.
 
 The **sampling clock** C(f) is what the sampler reads, in unsigned 32 bits. Until the session's first frame whose `frameTime`
-is above 0, C(f) = T(f). At that first frame g, C(g) = T(g − 1) + its `frameTime`: the clock goes on from the frame before,
-not from the frame's own menu clock. From then on each frame adds its `frameTime`, and a frame whose `frameTime` is 0 adds
+is above 0, C(f) = T(f). At that first frame g, C(g) = T(g − 1) + its `frameTime`, with T(0) taken as 0 (so C(1) is frame 1's
+`frameTime` when the first frame already has time): the clock goes on from the frame before, not from the frame's own menu
+clock. From then on each frame adds its `frameTime`, and a frame whose `frameTime` is 0 adds
 nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
 test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision: the kit states only the
 test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second. A live frame's

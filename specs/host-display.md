@@ -1461,7 +1461,8 @@ silent, and a pick that finds it already of the new category keeps it at the mus
 consequence: after a fade on this host `Playing` answers 0, so the module's rule that keeps a playing track of its category,
 `specs/presentation-music.md`, 4.4 step 5, does not apply after a fade; it still applies to a track started outside a fade,
 such as one the music page's `CDPLAY` started in the menus, which plays on into the next match's load, where no fade runs
-because the old category is 4). When the new category is 0 the player then waits 120 units more.
+because the old category is 4; it plays on because the stop at the page's close makes no call, `specs/presentation-music.md`,
+kit gap 1, where 3.1c stops it and so keeps no track at the load). When the new category is 0 the player then waits 120 units more.
 Then it sets the line back to `v` (3.1c sets it at the pick that follows, which the module makes in the next frame) and reports
 an end with the track that was faded out, or 0 when none played. A fade runs, and reports its end, whether or not a track
 plays. A track that ends by itself while a fade or its gap runs reports its end at once, as 3.1c then picks at once; the fade
