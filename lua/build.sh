@@ -4,15 +4,17 @@
 # NaN and fuel passes run as on the other modules. Needs clang 22.1.8 with wasm-ld, llvm-ar, cmake, ninja,
 # wasm-opt (Binaryen 133), wasm-tools 1.262.0 and python3.
 #
-# GLOBAL_BASE places the module's data and stack in the shared memory. Its default is the first byte after
-# the kit's memory (core/manifest.json memory_pages x 65536); the mod region's spec decides the real place.
+# GLOBAL_BASE (required) places the module's data and stack in the shared memory, inside the mod region
+# (specs/mods.md). CI passes the region's start, 689569792 with today's manifest, until the module's own
+# window in the region is wired in with the hooks.
 set -eu
 cd "$(dirname "$0")"
 here=$PWD
 work=$here/work
-GLOBAL_BASE=${GLOBAL_BASE:-421134336}
-# Measured with lua/test at LUAI_MAXCCALLS (string.gsub callbacks 95 deep): 91 KiB of stack, 28 KiB of unwind data.
-STACK_SIZE=${STACK_SIZE:-262144}
+[ -n "${GLOBAL_BASE:-}" ] || { echo "build: set GLOBAL_BASE, the module's place in the mod region (specs/mods.md)" >&2; exit 1; }
+# The Lua entry's stack_size in the specs. Measured with lua/test at LUAI_MAXCCALLS (string.gsub callbacks
+# 95 deep): 91 KiB of stack, 28 KiB of unwind data.
+STACK_SIZE=${STACK_SIZE:-1048576}
 UNWIND_BUFFER=${UNWIND_BUFFER:-65536}
 CC=${CC:-clang}
 WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS

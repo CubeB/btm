@@ -58,6 +58,17 @@ function PairsOrder()
   return table.concat(order, ',')
 end
 
+function RandomSeed()
+  local out = {}
+  for _ = 1, 2 do
+    math.randomseed()
+    out[#out + 1] = math.random(1000000) .. ',' .. math.random(1000000) .. ',' .. math.random(1000000)
+  end
+  math.randomseed(0)
+  out[#out + 1] = math.random(1000000)
+  return table.concat(out, ' ')
+end
+
 function Sum(a, b, c) return a + b + c end
 
 function Libraries()
@@ -104,6 +115,10 @@ fn check<R: Runtime>(mut lua: Lua<R>) {
     assert_eq!(
         lua.call("Sum", &[i64::MAX, 1, 0]).unwrap(),
         (LUA_OK, i64::MIN)
+    );
+    assert_eq!(
+        lua.text_of("RandomSeed"),
+        "275394,909833,391084 275394,909833,391084 275394"
     );
     assert_eq!(lua.text_of("PcallError"), "false boom false 7");
     assert_eq!(lua.text_of("YieldInPcall"), "1,2,3,done");

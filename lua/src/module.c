@@ -43,6 +43,18 @@ static int load_text(lua_State *L) {
   return lua_gettop(L);
 }
 
+/* math.randomseed() with no argument: stock Lua seeds from the time and the state's address.
+ * TODO: two draws from hooks.Random (specs/lua.md) once the module has the hooks imports. */
+#define FIXED_SEED 0
+
+static int randomseed(lua_State *L) {
+  if (lua_isnone(L, 1)) lua_pushinteger(L, FIXED_SEED);
+  lua_pushvalue(L, lua_upvalueindex(1));
+  lua_insert(L, 1);
+  lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
+  return lua_gettop(L);
+}
+
 static int open_libs(lua_State *L) {
   static const luaL_Reg libs[] = {
     {LUA_GNAME, luaopen_base},       {LUA_TABLIBNAME, luaopen_table}, {LUA_STRLIBNAME, luaopen_string},
@@ -60,11 +72,12 @@ static int open_libs(lua_State *L) {
   lua_getglobal(L, "load");
   lua_pushcclosure(L, load_text, 1);
   lua_setglobal(L, "load");
-  /* Replaces the seed lmathlib takes from the clock and the state's address. */
   lua_getglobal(L, "math");
   lua_getfield(L, -1, "randomseed");
-  lua_pushinteger(L, 0);
-  lua_call(L, 1, 0);
+  lua_pushcclosure(L, randomseed, 1);
+  lua_pushvalue(L, -1);
+  lua_setfield(L, -3, "randomseed");
+  lua_call(L, 0, 0);
   lua_pop(L, 1);
   return 0;
 }
