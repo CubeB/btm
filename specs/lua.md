@@ -57,8 +57,8 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
   `stack_size` 1048576 for this entry. These two replace the game manifest's `window` and `stack_size` for this
   entry only. `data_base` and `table_base` are placed by `specs/mods.md`, in the mod region, outside every other
   module's window and the block.
-- `fuel_budget` 20000000: the fuel of one `Event`, `Allow`, `Value` or `Message` call (section 4.4). A
-  `Start` or `Load` call gets ten times as much, 200000000. `size_budget` 600000.
+- `fuel_budget` 110000000: the fuel of one `Event`, `Allow`, `Value` or `Message` call (section 4.4). A
+  `Start` or `Load` call gets ten times as much, 1100000000. `size_budget` 600000.
 - Slot kinds:
 
 | Export | Kinds | Arguments |
@@ -118,7 +118,10 @@ None. The runtime records no sim event kind. The effects a script sends are even
 Each mod with at least one script has one arena: a region of the mod region (`specs/mods.md` places it), of the size
 the mod's manifest gives as its Lua memory (`lua_memory`, `specs/mods.md`), a multiple of 65536 from 1048576 (1 MiB) to
 67108864 (64 MiB), 4194304 (4 MiB) when the manifest gives none. Its place and size are fixed when the mod set is
-resolved and never change during the match. It is zero at the start of the match.
+resolved and never change during the match. It is zero at the start of the match. Its address follows from the mod
+region's layout (`specs/mods.md`, section 3.4) alone, so it is the same on every peer, and so are the addresses of the
+Lua objects in it, which `tostring` of a table or function and the order `pairs` walks table and function keys depend
+on.
 
 The arena holds the mod's whole Lua state: every Lua object, the allocator's own records, and the mod's position in
 the runtime's bookkeeping (its index, whether its scripts have loaded, its last error). What its bytes mean is the
@@ -142,7 +145,8 @@ was instantiated.
   (`Unit`, 280 bytes, `kit:layout.json`) its `unitDefIndex` and bits 0 and 1 of `flags`, the movement
   mode (1 on the ground, 2 in the air; `specs/units.md`). A unit number *k* is the record at `Game.units` + 280 *k*
   (`specs/hooks.md`, section 1).
-- **The custom-key tables** of section 2, read only, at `Start`.
+- **The custom-key tables** of section 2, read only, each time a script reads an entry of `UnitDefs` or `WeaponDefs`
+  (section 4.7).
 - **The mod's settings words**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, sections
   3.4 and 4.7), read only.
 - **Stores**, any mod's, at the address `hooks.Store` gives.
@@ -170,7 +174,7 @@ Makes the mod's Lua state in the arena, in this order:
 3. `hooks.Self()` gives the mod's index, which becomes `Mod.index`.
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
-5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs` from the custom-key tables, `Unit`,
+5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
    `Store` and `Mod`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
@@ -255,8 +259,10 @@ fuel bounds them.
 **Memory.** A mod's Lua state never uses more than its arena (section 3.1). When the allocator refuses, Lua 5.4.9
 raises the error `not enough memory` after one full collection, which a script can catch.
 
-**Fuel.** Before each call of the module the engine sets its fuel, through `__fuel_set`, to 200000000 for `Start`
-and `Load` and to 20000000 for the other exports. Running out is a trap (section 4.6).
+**Fuel.** Before each call of the module the engine sets its fuel, through `__fuel_set`, to 1100000000 for `Start`
+and `Load` and to 110000000 for the other exports. These are at least four times the fuel of the costliest Lua
+instructions the runtime's build was measured with, at the call's instruction limit, so a script that stays within its
+limit doesn't run out of fuel. Running out is a trap (section 4.6).
 
 **The C stack.** `LUAI_MAXCCALLS` is 100: nested C calls and nested syntax in a chunk raise the error `C stack overflow`
 past it, as Lua 5.4.9 does, well before the runtime's frame limit (section 5). The Lua stack's limit is Lua's default,
@@ -283,6 +289,10 @@ scripts are not part of this version.
 - **`math.randomseed()`** with no argument seeds as `math.randomseed(d1, d2)`, where *d1* and *d2* are two fresh
   `hooks.Random()` draws, signed; with arguments it is Lua's. `math.random` is Lua 5.4.9's generator, whose state is in
   the arena; nothing else seeds it.
+- No seed and no value a script can see is taken from an address, a clock or the host: the string-hash seed is a
+  constant (section 5) and `math.random` is seeded only from `hooks.Random` (sections 4.1 and 4.5). What does follow
+  from addresses (section 5, "What the module's digest fixes") is the same on every peer, because the arenas are (section
+  3.1).
 - `collectgarbage` keeps every option of section 6.1; `"count"` counts the bytes of the mod's own state.
 - `_VERSION` is `"Lua 5.4"`.
 
@@ -300,11 +310,15 @@ ends the match.
 Globals that `Start` makes, beside the libraries. They are ordinary Lua values in the mod's own state: a script may
 change them, and changes only its own copy.
 
-**`UnitDefs`** and **`WeaponDefs`**: a table with an entry for each unit type *k* from 0 below the unit custom-key
-table's count (`unitDefCount`), and for each weapon ID *i* from 0 to 255. Each entry is a table with one field,
-`custom`: a table that maps each custom key's name to its value, both Lua strings, as the type's or weapon's custom-key
-list holds them (names in lower case, values as text, specs/units.md and specs/weapons.md, "The custom keys"). A type or
-weapon with no list has an empty `custom`. When the table's word is 0, `UnitDefs` (or `WeaponDefs`) is an empty table.
+**`UnitDefs`** and **`WeaponDefs`**: readers of the custom-key tables as they are when a script reads them.
+`UnitDefs[k]`, for a unit type *k* from 0 below the unit custom-key table's count (`unitDefCount`), and
+`WeaponDefs[i]`, for a weapon ID *i* from 0 to 255, give a new table each time they are read, with one field, `custom`:
+a new table that maps each custom key's name to its value, both Lua strings, as the type's or weapon's custom-key
+list holds them at that moment (names in lower case, values as text, specs/units.md and specs/weapons.md, "The custom
+keys"). So a type that is reloaded during the match (`specs/units.md`, K8) shows its new list from the next read. A type or weapon
+with no list has an empty `custom`; any other key, and every key when the table's word is 0, gives `nil`. `UnitDefs`
+and `WeaponDefs` themselves are empty tables whose metatables give these entries, so `pairs` and `#` see none; a key a
+script sets in one is its own, and hides the entry.
 Values are never read as numbers: `WeaponDefs[i].custom.nottoair` is `"1"` for `nottoair=1;` and a script uses
 `tonumber` itself.
 
@@ -442,7 +456,7 @@ No recording of the kit runs Lua. These follow from this spec's definitions; the
    `attempt to load a binary chunk (mode is 't')`.
 6. **The instruction limit.** A handler `function() while true do end end` fails on the 1000th firing of its count hook,
    after about a million instructions, with the mod's last error `instruction limit reached`; the mod runs on. The same loop
-   inside a pattern match's C code (no Lua instructions) runs until the call's 20000000 fuel is gone, which traps and
+   inside a pattern match's C code (no Lua instructions) runs until the call's 110000000 fuel is gone, which traps and
    drops the mod.
 
 **Not covered:** the runtime is new to btm, so the kit's gate judges none of it. The mods MVP's tests (#199, #196,
