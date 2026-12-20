@@ -153,7 +153,7 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
 pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    if calllog() && (host(c).tick == 0 || std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all")) {
+    if calllog() && (host(c).tick == 0 || calllog_mode() == "all") {
         eprintln!("CALLLOG {}.{}", m.name(), slot);
     }
     if !host(c).mods[m as usize].funcs.contains_key(slot) {
@@ -248,7 +248,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     if let Some(bytes) = hit {
         h.sweet_hits += 1;
-        if std::env::var_os("CORE_MEMOCHECK").is_some() {
+        if memocheck() {
             let before = h.mem.read(out, 12);
             h.mem.write(out, &[0u8; 12]);
             real_sweet(c, args, results)?;
@@ -283,6 +283,19 @@ fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
 fn calllog() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("CORE_CALLLOG").is_some())
+}
+
+/// The value of `CORE_CALLLOG` (`all`: every call, `pub`: the effects and inbox events too), read once: a lookup of
+/// the environment at each publish, event and import was a fair part of their cost.
+fn calllog_mode() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| std::env::var("CORE_CALLLOG").unwrap_or_default())
+}
+
+/// `CORE_MEMOCHECK`, read once.
+fn memocheck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CORE_MEMOCHECK").is_some())
 }
 
 pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
@@ -417,7 +430,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
     let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         let kind = u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]);
         eprintln!("CALLLOG apply {}.Apply(kind {}, {} bytes) = {:?} tick {}", m.name(), kind, ev.len(), r[0], host(c).tick);
     }
@@ -476,7 +489,7 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
         return fatal(c, "an effect has no kind".to_string());
     }
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
     }
     if let Some(log) = host(c).emit_log.as_mut() {
@@ -565,7 +578,7 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
             }
             Target2::Slot(m, slot, _) => {
                 let r = invoke(&mut caller, *m, slot, params, results);
-                if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all") {
+                if calllog_mode() == "all" {
                     eprintln!("CALLLOG   -> {}.{}({:?}) = {:?}", m.name(), slot, params, results);
                     if slot == "CanPlaceUnitFootprint" || slot == "CanBuildAt" {
                         if let Some(Val::I32(a)) = params.get(2) {
