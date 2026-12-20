@@ -1524,7 +1524,7 @@ Each frame, in this order:
 
 Each frame at which **the planet timer** has elapsed: the timer is taken as always elapsed (the rule runs in every frame). When it runs:
 
-1. **The `SHUTUP` stage.** In every stored briefing the stage is **1** (`Narration`) in every frame: the opening sets it to 1, and no frame's rule lowers it while the mission has a narration (the key `narration` is not empty, 4.B.4.3) until a click on `SHUTUP` stops it (4.B.6.4) or the briefing closes. `SHUTUP` is drawn `stagebuttn1:1` with the 8 glyphs of `Narration` after the sprite in every frame (`frontend-endmission`, frames 98 to 159). (The interface gives the module no call that starts or queries a stream, 4.B.10; this is the behaviour to reproduce. A mission with no narration is Unrecorded: the rule of its first frame then sets the stage to 0 and the changed flag.)
+1. **The `SHUTUP` stage.** In every stored briefing the stage is **1** (`Narration`) in every frame: the opening sets it to 1, and no frame's rule lowers it while the mission has a narration (the key `narration` is not empty, 4.B.4.3) until a click on `SHUTUP` stops it (4.B.6.4) or the briefing closes. `SHUTUP` is drawn `stagebuttn1:1` with the 8 glyphs of `Narration` after the sprite in every frame (`frontend-endmission`, frames 98 to 159). (At interface 1.17 the interface gave the module no call that starts or queries a stream, 4.B.10; since 1.18 the module starts the narration with `StartNarration`, `specs/presentation-music.md`, 4.10, and still has no call that queries it; this is the behaviour to reproduce. A mission with no narration is Unrecorded: the rule of its first frame then sets the stage to 0 and the changed flag.)
 2. When `PLANET` has a picture entry: the layer is marked dirty; the sequence is stepped once (a GAF sequence: with the frames left of the current frame starting as the first frame's duration; when the frames left < 2: the index goes up by one and returns to 0 at the count (all the stock rotate entries loop), the frames left := the new frame's duration; otherwise the frames left := the frames left - 1; the stock entries have a
    duration of 3 for every frame); the hot spot's frame index := the sequence's index; the frame is the entry's frame at that index (nothing is drawn when it does not exist). The frame's offsets are taken as 0; then `fill MSNBRIEF.GUI 0 0 224 107 C[0]`, and the frame as a `sprite` at x = 0 + floor(224 / 2) - floor(width / 2), y = 0 + floor(107 / 2) - floor(height / 2) (integer divisions: 112 - floor(w/2), 53 - floor(h/2); for the stock 223 by 107 frame: 1, 0).
    Without a picture entry the changed flag is set.
@@ -3176,7 +3176,7 @@ campaign mission is started by the frontend's own screens (4.F.7). They play the
 asks, as `scopes.txt` counts it): `MessageArrived` in frames 305 and 306 (above); `ENDGAMESTATBAR` in frames 334, 345, 356, 367, 378 and 389; `ENDGAMESCORE` in frame 400;
 `BIGBUTTON` in frame 421 (the click on `Main Menu`); `Loop BGM` in frame 424 (the main menu's own, 4.A.3.1, as in frame 3 of `frontend-skirmish`). There is
 no `StopAll` and no other music request: the module asks for no music while the end screens show, and leaving the screen asks for none (the change of
-the music category at the close, 4.F.7, has no call in the interface). The names are the sound table's logical names as the log spells them (the lookup of
+the music category to 4 at the close, 4.F.7, asks nothing because the category is already 4 after a match, `specs/presentation-music.md`, 4.6). The names are the sound table's logical names as the log spells them (the lookup of
 the sound spec, 4.3, ignores the case: the frontend's own spellings are `EndGameStatBar`, `EndGameScore`, `BigButton`).
 
 `frontend-endmission` (`kit:reference/sounds/frontend-endmission.txt`, the lines stamped 30, volume −585, no position; the frame is the one that asks): `StopStream` in frame 257 (the glamour screen's key);
@@ -3734,7 +3734,7 @@ takes the release: 295 items (the layer as in 4.F.7 with the ten bars active at 
 (395: the save-under put back and `clear`; 396 the main menu's opening, 38 items; 397 its frame 3, 78 items, with `Loop BGM`; the cursor lines `cursorhourglass 520 405` in 394 to 396 and `cursornormal 520 405` from 397; the frame line's palette is the outcome picture's until frame 396 and the main menu's `dfd25ad73b99a38e` from 397).
 
 **The close** (handler called with no gadget, by the kit's close, 4.3.4): one frame `clear` (the screen is blanked and flipped: frame 421's last item);
-the music track category becomes 4 (the interface has no call for it: a gap); a network session is left (the host's: no
+the music category becomes 4 (since interface 1.18 a change of the music part's category, which asks nothing because the category is already 4 after a match, `specs/presentation-music.md`, 4.6; at 1.17 the interface had no call for it); a network session is left (the host's: no
 module call); `StopStream` is not called; the brightness setting comes back. Then the kit's close restores the save-under
 (`blit screen 0 0 640 480 SAVE%20UNDER 0 0`, the first item of the next frame, 422) and frees the layer's targets. The frame that follows begins the frontend's return to the
 main menu (4.A.3.6), whose first `clear` ends frame 422.
@@ -5380,7 +5380,7 @@ outcomes no recording covers follow, by chapter.
 - **The hourglass's animation** (its frame and timing between frames) and the cursor when the pointer is outside a dialog smaller than the screen over a menu (recorded only for the loading screen's `ARMMAIN2.GUI`, which keeps the hourglass with the pointer outside the layer: 274 to 276 of `frontend-skirmish`, 832 to 834 of `frontend-menu-settings`, 160 to 163 of `frontend-endmission`; 4.A.2.1).
 - **The loading screen with progress** and a refusal of `StartMatch` (4.C.7, "The result of `StartMatch`").
 - **`PRESENTATION_MATCH_ENDED`** (4.A.7): recorded by `frontend-endgame`, by `frontend-endmission` (a campaign mission) and by the three scenarios with `after_end` that start in a match (4.F.0); the rest of the end (4.F: a defeat, game type 3, the exit menu) is listed in 4.F's own "Not shown by any stored scenario".
-- **Music and narration.** The only music request of this chapter is the looping table sound `BGM` (`Loop`, frame 3, 4.A.3.1). The sound calls (`kit:interfaces/presentation.h`, `SoundCalls`) are `Play`, `Loop`, `PlayFile`, `Wav`, `WavLoop`, `WavFile`, `StopAll` and `StopStream`, and the sound spec (`specs/presentation-sound.md`, 4.9) gives the module
+- **Music and narration.** Since interface 1.18 the module also asks for the music's category, its tracks and the narration (`specs/presentation-music.md`), which replaces what this bullet says of them; the rest of this bullet is the statement at 1.17. The only music request of this chapter is the looping table sound `BGM` (`Loop`, frame 3, 4.A.3.1). The sound calls (`kit:interfaces/presentation.h`, `SoundCalls`) are `Play`, `Loop`, `PlayFile`, `Wav`, `WavLoop`, `WavFile`, `StopAll` and `StopStream`, and the sound spec (`specs/presentation-sound.md`, 4.9) gives the module
   no call that starts or changes a music track or a narration stream: `StopStream` stops one, `PlayFile` asks for a sound file from disk (the sound spec uses it for unit speech and for the options screen's test), and neither starts a stream. The module can therefore ask for the menus' `BGM` loop and for stops, and cannot ask for another track of music or for a narration; no frontend screen of this chapter plays one in the stored run.
 - **Sparks and a message box above the main menu**, and a spark that reaches a button or the label (none does in the stored run).
 - **The text of a translated game**: all texts here are the English strings.
@@ -5612,7 +5612,7 @@ chapters; nothing the gate judges.
 - To chapter 4.B: the statistics copy's result and mission status writes (4.F.13), and the end mission screen as the back target of the
   briefing.
 - To the interface spec: the ENDED frame's duties (4.F.1: the copy and the closing of the layers).
-- To the kit: gaps 1 to 4 (4.F.2), and the missing calls to stream a sound, to play a video and to set the music category.
+- To the kit: gaps 1 to 4 (4.F.2), and the missing calls to stream a sound, to play a video and to set the music category (the narration stream and the category are calls since interface 1.18, `specs/presentation-music.md`).
 
 ### G The multiplayer battle room, its dialogs, the unit restrictions and the saved-game screens
 

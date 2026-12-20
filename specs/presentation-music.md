@@ -76,7 +76,7 @@ at the host is `kit:interfaces/presentation.h`, `MusicCalls`, and `kit:docs/pres
   and that player's `ViewPlayer.unitCount`, `kit:docs/view.md`), its sim events of kind `SIM_EVENT_CD_ACTIVITY`
   (`kit:docs/sim-events.md`), and its input events of kind `PRESENTATION_INPUT_TRACK_END` (`kit:interfaces/presentation.h`;
   the host's, never in a stored recording: `kit:docs/presentation-interface.md`, section 2).
-- The frame number f, counted from 1, for the menu clock T(f) of section 4.8.
+- The frame number f, counted from 1, and each frame's `frameTime`, for the sampling clock of section 4.8.
 - The facts the other parts own: the frontend's options and its music page (the frontend spec's 4.D.2, 4.D.5, 4.D.6), the
   campaign's loaded mission and its `narration` and `glamoursound` keys (the frontend spec's 4.B.4.3), and the moments the
   other parts name in section 4.6.
@@ -111,11 +111,15 @@ and the decisions are listed again in the pull request that adds this spec.
 5. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
    kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
    line reaches the core, not the module (`kit:docs/presentation-interface.md`, section 4, "`Console`"), and no input tells the
-   module of these commands, so it makes no request for them and never asks for a category from a console line.
-6. **The window's focus and a device change.** 3.1c closes its music device when the window loses the focus and opens it
-   again, with a new pick in a match, when the window has it back. On a device change it stops its music, and when a disc has
-   arrived it reads the disc's tracks again. No input tells the module of either; it does nothing for them, and the host's
-   music player does nothing for them either (`specs/host-display.md`, section 4.8, "Music").
+   module of these commands, so it makes no request for them and never asks for a category from a console line. The
+   maintainer has decided, for the input the kit may add for these commands, that the module asks for a category from a
+   console line only when it is 0 to 4, and drops any other value with no request; the scenario that will show the command
+   uses values 0 to 4 only. Until that input exists the rule has nothing to act on.
+6. **The window's focus and a device change** (settled by the maintainer). 3.1c closes its music device when the window
+   loses the focus and opens it again, with a new pick in a match, when the window has it back. On a device change it stops
+   its music, and when a disc has arrived it reads the disc's tracks again. Both belong to the host, not the module: no input
+   tells the module of either, the module makes no request for them, and `TrackCount` stays fixed for the whole run, a disc's
+   arrival included. What the host does for them is `specs/host-display.md`, section 4.8, "Music".
 7. **The fade's argument when 3.1c does not fade.** The kit says `fade` is 1 "when 3.1c would fade the playing track out,
    which it does when the playback order is by category or the new category is 2 or 3" (`kit:docs/presentation-interface.md`,
    section 4, "`music`"). Under that condition 3.1c still starts no fade in two cases: when the old category is 4, and while a
@@ -294,6 +298,11 @@ current track is given back; otherwise the current track := k and k is given bac
 | **The frontend's options panel and its music page** | section 4.7 | |
 | **A track's end, or a fade's** | section 4.9 | |
 
+The match's end and the leave make the same two changes in opposite orders, and the order decides whether a fade is in
+progress afterwards (section 4.3): after a match's end the change to 4 comes after the stop, so with the player's order 4 it
+starts a fade, and the host's `PRESENTATION_INPUT_TRACK_END` then brings a pick, which in category 4 is a stop (section 4.9);
+after a leave the stop comes last and clears the fade in progress, so that input changes nothing.
+
 `StartMatch` itself changes nothing of the music: the category stays 4 until the load.
 
 ### 4.7 The options panel and the music page
@@ -330,9 +339,18 @@ The **menu clock** at frame f is T(f) = floor(33 × (f − 1) × 30 / 1000), uns
 `kit:docs/display-log.md`, the paragraph on the three timers of the interface; `kit:docs/scenario-format.md`, section 2, "The
 music's mood"). f counts every frame of the session from 1, with or without a view.
 
+The **sampling clock** C(f) is what the sampler reads. C(0) = 0, and at each frame f, C(f) = C(f − 1) + the frame's
+`frameTime` when that is above 0, and C(f − 1) + T(f) − T(f − 1) otherwise (T(0) taken as 0), in unsigned 32 bits. A test-mode frame has
+`frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a test-mode run C(f) = T(f), which is how
+the kit says such a run samples. 3.1c samples by the wall clock in 30ths of a second; a live frame's `frameTime` counts the
+same units since the frame before, so in a live session the sampler runs about once a second whatever rate the host draws
+frames at. (Decision: the kit states only the test-mode clock. No stored run judges the live rule. Using T(f) alone in a
+live session would sample faster on a host that draws more than about 30 frames a second, and slower on one that draws
+fewer.)
+
 **When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
 `PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, or to the frame of a leave or a
-restart (section 4.6), both ends included, and in no other frame: when T(f) is above the last sample time + 30, the sampler takes a sample, first in the frame (section 4.1), with the
+restart (section 4.6), both ends included, and in no other frame: when C(f) is above the last sample time + 30, the sampler takes a sample, first in the frame (section 4.1), with the
 frame's view:
 
 1. The sample count := sample count + 1.
@@ -345,7 +363,7 @@ frame's view:
      - otherwise, when the player's category is 1, total is below 10, recent is 0 and the sample count is above 60: m := 0;
    - when m differs from the last mood: a change of category to m (section 4.3), the sample count := 0, the last mood := m.
 3. w := w + 1, and 0 when it reaches 30; the ring's entry w := 0.
-4. The last sample time := T(f).
+4. The last sample time := C(f).
 
 **What fills the ring.** Each `SIM_EVENT_CD_ACTIVITY` of a frame of a match whose argument 1 or argument 2 is
 `PlayerView.controller` adds its argument 0 (1 for a hit, 5 for a kill: `kit:docs/sim-events.md`) to the ring's entry w. The
@@ -422,7 +440,7 @@ sound, the in-match briefing, the restart, the pause and resume, and every `PRES
 - **The walk.** r is `d & 15`, 0 to 15; r 0 and r 1 both play the first track with the category.
 - **Random order.** `d mod N` with d 0 to 32767 and N above 0, then + 1.
 - **The menu clock and the sample's test.** T(f) is computed in unsigned 32-bit integers, `33 × (f − 1) × 30` and then divided
-  by 1000 rounding down; the test "T(f) is above the last sample time + 30" is an unsigned comparison, the sum computed in
+  by 1000 rounding down, and C(f) is summed in unsigned 32 bits; the test "C(f) is above the last sample time + 30" is an unsigned comparison, the sum computed in
   unsigned 32 bits. The ring's entries, total and recent are signed 32-bit sums; the comparisons with 50, 30, 10, 0, 60 and
   10 are signed and strict as written. `ViewPlayer.unitCount` is unsigned 16-bit, compared as "above 30".
 - **The narration name.** At most 255 bytes, each from 0x20 to 0x7e (`kit:docs/presentation-interface.md`, section 4,

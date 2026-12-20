@@ -1473,10 +1473,13 @@ made with the newest name, as 3.1c does.
 **The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
 with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).
 
-**The focus and a device change.** (Decision: `specs/presentation-music.md`, kit gap 6.) The player does nothing when the
-window loses the focus or gets it back: the track and the timers go on, and an end that comes while no frame runs is
-delivered in the next frame that runs (`specs/engine-play.md`, 4.12). A device change event (`HOST_EVENT_DEVICE_CHANGE`) is
-ignored, where 3.1c stops its music and, when a disc has arrived, reads the disc's tracks again.
+**The focus and a device change.** Both are the host's, not the module's, and `TrackCount` keeps its answer for the whole
+run (settled by the maintainer: `specs/presentation-music.md`, kit gap 6). 3.1c closes its music device when the window loses
+the focus and opens it again, with a new pick in a match, when the window has it back; on a device change it stops its music
+and, when a disc has arrived, reads the disc's tracks again. The player's rule (Decision): it does nothing when the window
+loses the focus or gets it back, so the track and the timers go on, and an end that comes while no frame runs is delivered
+in the next frame that runs (`specs/engine-play.md`, 4.12); and it ignores a device change event (`HOST_EVENT_DEVICE_CHANGE`),
+so the music goes on and the track count does not change.
 
 **The gate's host.** In a test-mode run the gate's host answers `TrackCount` 17 and `Playing` 0, plays nothing, makes no
 mixer set and reports no end; it writes the `music_category`, `music_track` and `narration` lines of the sound log from the
