@@ -1443,9 +1443,9 @@ whether a track is audio, never pauses or resumes a play, and never calls the di
 | --- | --- |
 | `TrackCount()` | Answers `host_music_track_count()` when `host_music_open` gave 1 and the count is above 0, and 0 otherwise; the same answer for the whole run. (Decision: the module takes one track fewer, `specs/presentation-music.md`, kit gap 2, so with the native device it asks for tracks 1 to 17 and for track 18 only by its quirk Q1.) |
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise. |
-| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it; sets the music line to the music volume; calls `host_music_play_tracks(k, k + 1)` (to the end of the last track when `k + 1` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
+| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(k, k + 1)` (to the end of the last track when `k + 1` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
 | `SetCategory(category, 0)` | Nothing: what plays goes on. |
-| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the line's present value, and only the new one reports an end. |
+| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, as 3.1c's does, and only the new one reports an end. |
 | `StartNarration(name)` | The narration below. |
 
 The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount` (the presentation interface's section 4,
@@ -1455,21 +1455,28 @@ The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount`
 it (`specs/presentation-music.md`, kit gap 9), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
 the line in equal steps: the step is `v` divided by -18 (integer division, truncating toward zero), one `host_mixer_set` of the CD
 line every 2 units of the clock, until the value is 0 or below (19 steps from 32768; a volume below 18 has the step 0 and is not
-reached). Then the line is set to 0 and `host_music_stop` ends the track that played. When the new category is 0 the player
-then waits 120 units more. Then it sets the line back to `v` and reports an end with the track that was faded out, or 0 when
-none played. A fade runs, and reports its end, whether or not a track plays. A track that ends by itself while a fade or its gap
-runs reports no end of its own: the fade's end is the one end.
+reached). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: in 3.1c the track goes on,
+silent, and a pick that finds it already of the new category keeps it at the music volume; the module cannot ask for a stop,
+`specs/presentation-music.md`, kit gap 1, so a faded track kept playing would be heard again after a match's end. The
+consequence: after a fade on this host `Playing` answers 0, and the module's rule that keeps a playing track of its category,
+`specs/presentation-music.md`, 4.4 step 5, never applies). When the new category is 0 the player then waits 120 units more.
+Then it sets the line back to `v` (3.1c sets it at the pick that follows, which the module makes in the next frame) and reports
+an end with the track that was faded out, or 0 when none played. A fade runs, and reports its end, whether or not a track
+plays. A track that ends by itself while a fade or its gap runs reports its end at once, as 3.1c then picks at once; the fade
+goes on unless a `PlayTrack` ends it, and reports its own end too.
 
 **The narration.** `StartNarration` starts a timer of 60 units (two seconds); when it runs out the player makes the stream
 request of "The stream" with the name as the module gave it. A `stop_stream` before then cancels the timer, and no stream
-request is made. A second `StartNarration` while the timer runs starts it again with the new name.
+request is made. A second `StartNarration` while the timer runs does not start it again: when the first timer runs out the stream request is
+made with the newest name, as 3.1c does.
 
 **The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
 with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).
 
-**The focus.** (Decision: `specs/presentation-music.md`, kit gap 6.) The player does nothing when the window loses the focus or
-gets it back: the track and the timers go on, and an end that comes while no frame runs is delivered in the next frame that
-runs. A device change event (`HOST_EVENT_DEVICE_CHANGE`) is ignored.
+**The focus and a device change.** (Decision: `specs/presentation-music.md`, kit gap 6.) The player does nothing when the
+window loses the focus or gets it back: the track and the timers go on, and an end that comes while no frame runs is
+delivered in the next frame that runs (`specs/engine-play.md`, 4.12). A device change event (`HOST_EVENT_DEVICE_CHANGE`) is
+ignored, where 3.1c stops its music and, when a disc has arrived, reads the disc's tracks again.
 
 **The gate's host.** In a test-mode run the gate's host answers `TrackCount` 17 and `Playing` 0, plays nothing, makes no
 mixer set and reports no end; it writes the `music_category`, `music_track` and `narration` lines of the sound log from the

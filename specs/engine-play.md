@@ -936,11 +936,13 @@ the module made them, and handed over before the frame is presented:
   once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
   section 4.8, "Music", which plays them on the host's clock through the `host_music_*` slots and `host_mixer_set` of the CD
   line, and opens the music device before the module's `Load`. Each end the player reports (a track's end, or a fade's) becomes
-  one input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0,
-  delivered in the next frame after that frame's raw input events, one input for each end in the order they came. The core
+  an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
+  The kit says only that the host sends the input; three rules are this spec's (Decision): each end is one input, in the
+  order the ends came; the inputs of a frame's ends come after that frame's raw input events; and an end that comes while no
+  frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
-  `inputs`, followed by the music player's ends ("The music" above); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
+  `inputs`, followed by the music player's ends ("The music" above; their place is a Decision); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
 The test-mode gate's files and a live session's path to the host are two views of the same calls: `display.txt` records the
 list a live frame draws, and `sound.txt` the requests a live host receives.

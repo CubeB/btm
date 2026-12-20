@@ -108,12 +108,14 @@ and the decisions are listed again in the pull request that adds this spec.
    in the drive, which the module has no way to read. The stored runs start with every track 1 to N Building (the picks of
    section 7, example 1, need it, and the frontend spec's example D.3 shows track 1 Building at the page's opening). (Decision) The module starts tracks 1 to N
    at 0, Building (section 3).
-5. **The console's music commands.** 3.1c has console commands that set the category (to 2 or 3, which come from a console
-   line only), play a track and stop the music. A console line reaches the core, not the module
-   (`kit:docs/presentation-interface.md`, section 4, "`Console`"), and no input tells the module of these commands, so it
-   makes no request for them and never asks for category 2 or 3.
-6. **The window's focus.** 3.1c closes its music device when the window loses the focus and opens it again, with a new pick
-   in a match, when the window has it back. No input tells the module of the focus; it does nothing for it.
+5. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
+   kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
+   line reaches the core, not the module (`kit:docs/presentation-interface.md`, section 4, "`Console`"), and no input tells the
+   module of these commands, so it makes no request for them and never asks for a category from a console line.
+6. **The window's focus and a device change.** 3.1c closes its music device when the window loses the focus and opens it
+   again, with a new pick in a match, when the window has it back. On a device change it stops its music, and when a disc has
+   arrived it reads the disc's tracks again. No input tells the module of either; it does nothing for them, and the host's
+   music player does nothing for them either (`specs/host-display.md`, section 4.8, "Music").
 7. **The fade's argument when 3.1c does not fade.** The kit says `fade` is 1 "when 3.1c would fade the playing track out,
    which it does when the playback order is by category or the new category is 2 or 3" (`kit:docs/presentation-interface.md`,
    section 4, "`music`"). Under that condition 3.1c still starts no fade in two cases: when the old category is 4, and while a
@@ -145,7 +147,7 @@ a trace row.
 | the player's order | 1 play all, 2 random, 3 repeat, 4 custom | 4 |
 | the player's switch | off, on | on |
 | the locked track | 0 and up | 1 |
-| the category table | 100 entries (tracks 0 to 99), each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1; tracks 1 to N: 0, Building (Decision, kit gap 4). The entries above N are never read (a track above N is never picked or shown), so their start is not stated |
+| the category table | one entry for each track 0 to N, each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1; tracks 1 to N: 0, Building (Decision, kit gap 4). No track above N is picked or shown, so the table needs no entry for one |
 | a fade in progress | no, yes | no |
 
 The category table, the locked track and the selected track are the ones the frontend spec's music page shows and changes
@@ -183,7 +185,8 @@ The requests of this part sit in a frame as follows. Each named place is recorde
    events; `long-greenhaven-8p` frame 50040 holds `music_category 1`, then `lasrhit1`. Its order against a speech line of
    the same frame is Unrecorded; the module puts it first.
 2. **Then the frame's sim events**, which add to the ring (section 4.8). A `PRESENTATION_INPUT_TRACK_END` is handled where the
-   frame takes its input events (section 4.9; Unrecorded).
+   frame's inputs list it, which is the core's choice (after the frame's raw input events: Decision, `specs/engine-play.md`,
+   4.12; section 4.9; Unrecorded).
 3. **At the place of the control or screen** that causes them, in the order the other parts give: the main menu's opening
    (after its `Loop` of "BGM"), the leave, the briefing's narration, the glamour sound and the music page's controls
    (sections 4.6, 4.7 and 4.10).
@@ -370,7 +373,9 @@ A `PRESENTATION_INPUT_TRACK_END` (its `a` is not read):
 | no fade in progress, the play state playing, and `Playing()` answers 0 | the pick |
 | otherwise | nothing |
 
-No stored recording holds the input (`kit:docs/presentation-interface.md`, section 2), so this section is Unrecorded.
+No stored recording holds the input (`kit:docs/presentation-interface.md`, section 2), so this section is Unrecorded. Where the
+input sits among a frame's inputs, and in which frame an end the host reports comes, are the core's choice (Decision,
+`specs/engine-play.md`, 4.12).
 
 ### 4.10 The narration
 
