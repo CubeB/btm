@@ -17,6 +17,8 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 probe = []
 # runs the modules of a play session compiled (wasmtime) and not interpreted (wasmi); the gate groups keep the interpreter
 jit = ["dep:wasmtime"]
+# samples the wasm stacks of the modules into the file BTM_GUEST_PROFILE names (core/src/wasm/guestprof.rs)
+guest-profile = ["jit", "wasmtime/call-hook"]
 
 [profile.release]
 opt-level = 3

@@ -597,6 +597,13 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
     })
 }
 
+#[cfg(feature = "guest-profile")]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        crate::wasm::guestprof::write();
+    }
+}
+
 impl Machine {
     pub fn new() -> Result<Machine, String> {
         Machine::new_with(false)
@@ -617,6 +624,8 @@ impl Machine {
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
+        #[cfg(feature = "guest-profile")]
+        crate::wasm::guestprof::attach(&engine, &mut store);
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
