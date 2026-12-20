@@ -786,7 +786,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
-  `TrackCount` 17 and `Playing` 0, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"). The sounds of a run's last pass, which draws no frame,
   are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
   pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
@@ -935,7 +935,8 @@ the module made them, and handed over before the frame is presented:
   taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
   once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
   section 4.8, "Music", which plays them on the host's clock through the `host_music_*` slots and `host_mixer_set` of the CD
-  line, and opens the music device before the module's `Load`. Each end the player reports (a track's end, or a fade's) becomes
+  line, and opens the music device before the module's `Load`. Each end the player reports (a track's end, or a fade's with the gap
+  that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
   an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
   The kit says only that the host sends the input; three rules are this spec's (Decision): each end is one input, in the
   order the ends came; the inputs of a frame's ends come after that frame's raw input events; and an end that comes while no
@@ -1051,4 +1052,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v240` and `reference-traces-v117`, presentation 1.18, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v241` and `reference-traces-v117`, presentation 1.18, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.

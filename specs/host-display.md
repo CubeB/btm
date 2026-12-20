@@ -1436,14 +1436,17 @@ what the player does with them is judged by listening only (section 2.5).
 
 **The device.** The music device is the numbered-track device of the `host_music_*` slots; the native host's is
 `specs/host-window.md`, section 4.7 (the retail directory's `music/0.mp3` to `music/17.mp3`, 18 tracks, every one audio). The
-player calls `host_music_open` once, before the module's `Load`, and uses the slots only as the table below says: it never asks
-whether a track is audio, never pauses or resumes a play, and never calls the disc and CD player window slots.
+player calls `host_music_open` once, before the module's `Load`, and uses the slots only as the table below and "The focus and
+a device change" say: it never calls the disc and CD player window slots. The module's tracks start at the device's first audio
+track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
+`host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
+tracks are all audio, so its `first` is 1.
 
 | Request | What the player does |
 | --- | --- |
-| `TrackCount()` | Answers `host_music_track_count()` when `host_music_open` gave 1 and the count is above 0, and 0 otherwise; the same answer for the whole run. (Decision: the module takes one track fewer, `specs/presentation-music.md`, kit gap 2, so with the native device it asks for tracks 1 to 17 and for track 18 only by its quirk Q1.) |
+| `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it (the presentation interface's section 4, "`music`"). Otherwise it answers `host_music_track_count() - first + 1` when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise. The same answer for the whole run, a device change included. With the native device it answers 18. |
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise. |
-| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(k, k + 1)` (to the end of the last track when `k + 1` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
+| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
 | `SetCategory(category, 0)` | Nothing: what plays goes on. |
 | `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, as 3.1c's does, and only the new one reports an end. |
 | `StartNarration(name)` | The narration below. |
@@ -1452,7 +1455,7 @@ The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount`
 "`music`").
 
 **The fade.** The music line's volume `v` is the music volume setting's ("Master volumes"); the interface has no call that sets
-it (`specs/presentation-music.md`, kit gap 9), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
+it (`specs/presentation-music.md`, kit gap 3), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
 the line in equal steps: the step is `v` divided by -18 (integer division, truncating toward zero), one `host_mixer_set` of the CD
 line every 2 units of the clock, until the value is 0 or below (19 steps from 32768, where the kit's sentence says 18: the rule gives 18 only for a volume that is a multiple of 18; a volume below 18 has the step 0 and is not
 reached). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: in 3.1c the track goes on,
@@ -1476,25 +1479,32 @@ made with the newest name, as 3.1c does.
 **The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
 with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).
 
-**The focus and a device change.** Both are the host's, not the module's, and `TrackCount` keeps its answer for the whole
-run (Decision: `specs/presentation-music.md`, kit gap 6). 3.1c closes its music device when the window loses
-the focus and opens it again, with a new pick in a match, when the window has it back; on a device change it stops its music
-and, when a disc has arrived, reads the disc's tracks again. The player's rule (Decision): it does nothing when the window
-loses the focus or gets it back, so the track and the timers go on, and an end that comes while no frame runs is delivered
-in the next frame that runs (`specs/engine-play.md`, 4.12); and it ignores a device change event (`HOST_EVENT_DEVICE_CHANGE`),
-so the music goes on and the track count does not change.
+**The focus and a device change.** Both are the host's, not the module's: the module makes no request for either, the host
+pauses its music while the window lacks the focus and resumes it after, and `TrackCount` keeps its answer for the run, a
+device change included (the presentation interface's section 4, "`music`"). What the player does at either is not judged
+(the same section). The player's rule: when the window loses the focus (`HOST_EVENT_FOCUS` with `a` 0) and `host_music_playing()` returns 1,
+it pauses the play with `host_music_pause`; a play that `PlayTrack` starts while the window lacks the focus is paused at once
+the same way. When the window has the focus back, a play it paused, and has not stopped or replaced since, goes on with
+`host_music_play_range(-1, host_music_track_start(first + k))`, k being the track of that play, so that it ends where the
+play would have ended; its end by itself is reported as the end of track k. The fade, the gap and the narration's timer go on
+while the focus is lost, and an end that comes while no frame runs is delivered in the next frame that runs
+(`specs/engine-play.md`, 4.12). The player ignores a device change event (`HOST_EVENT_DEVICE_CHANGE`), so the music goes on
+and the track count does not change. 3.1c closes its music device while it lacks the focus and opens it again, with a new
+pick in a match, when the window has it back; on a device change it stops its music and, when a disc has arrived, reads the
+disc's tracks again.
 
-**The gate's host.** In a test-mode run the gate's host answers `TrackCount` 17 and `Playing` 0, plays nothing, makes no
+**The gate's host.** In a test-mode run the gate's host answers `TrackCount` 16 in a session that starts at the menus and 0
+in one that starts in a match, and `Playing` 0, plays nothing, makes no
 mixer set and reports no end; it writes the `music_category`, `music_track` and `narration` lines of the sound log from the
 calls (`specs/engine-play.md`, 4.10). The draws the module makes from the view random stream for its picks depend on these
 answers: `Playing` decides whether a pick is made, and the track count which track a pick names
 (`specs/presentation-music.md`, 4.4). A host that answers otherwise changes the module's `view` records and `music_track`
 lines, so a host that is judged on the stored logs gives the gate's host's answers.
 
-**What 3.1c does that the player does not.** 3.1c's own music code also stops and pauses its tracks and resumes them, closes
-and opens the device again for the focus and a device change, tells a data track from the disc's answers, and sets the music
-volume from the options. The interface has no request for any of them (`specs/presentation-music.md`, kit gaps 1, 2, 6 and 9),
-and the player does none of them.
+**What 3.1c does that the player does not.** 3.1c's own music code also stops its tracks, pauses them for the in-match
+options menu and resumes them, and sets the music volume from the options. The interface has no request for any of them
+(`specs/presentation-music.md`, kit gaps 1 and 3), and the player does none of them. The focus, a device change and a data
+track are the host's (above, and the first audio track of "The device").
 
 ### 4.9 Input
 
@@ -1524,7 +1534,7 @@ each frame, in the order they arrived, and handles all of them at once.
 | `HOST_EVENT_MOUSE_MOVE` | `x y buttons time_ms` | The game, reading it, replaces the *latest move* of the mouse ("The mouse"). |
 | `HOST_EVENT_LBUTTON_DOWN`, `HOST_EVENT_LBUTTON_UP`, `HOST_EVENT_RBUTTON_DOWN`, `HOST_EVENT_RBUTTON_UP` | `x y buttons time_ms` | Adds the event to the mouse queue. |
 | `HOST_EVENT_LBUTTON_DOUBLE`, `HOST_EVENT_RBUTTON_DOUBLE` | same | Adds the event to the mouse queue, with the double-click flag set. |
-| `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events (unless a game flag keeps it running). 3.1c also closes its music device; since interface 1.18 the music player does nothing for the focus ("Music"). |
+| `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events (unless a game flag keeps it running). 3.1c also closes its music device; since interface 1.18 the music player pauses its play while the focus is lost and resumes it after ("Music", "The focus and a device change"). |
 | `HOST_EVENT_CLOSE` | none | The player asked to close the window: the game's own close handler runs, or the window closes. |
 | `HOST_EVENT_DESTROY` | none | The game quits. |
 | `HOST_EVENT_DEVICE_CHANGE`, `HOST_EVENT_MEDIA_NOTIFY` | `a b` | Taken by the music player ("Music"): a `MEDIA_NOTIFY` with `a` 1 is the end of the track it started; a `DEVICE_CHANGE` is ignored. |
@@ -2328,7 +2338,7 @@ Where a tick has several frames in the list (a dialog open), the stored frame is
 
 Kit `interfaces-v202` and `reference-traces-v103`.
 
-The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v240` and `reference-traces-v117`, presentation 1.18, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
+The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v241` and `reference-traces-v117`, presentation 1.18, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
