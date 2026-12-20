@@ -1,12 +1,17 @@
 name: release
 
 on:
+  # A tag publishes its release; main only builds, keeping the archives as the run's artifacts.
   push:
+    branches:
+      - main
     tags:
       - "v[0-9]*"
       - "[0-9]*"
-  schedule:
-    - cron: "17 3 * * *"
+    # Not evaluated for tags.
+    paths: &build-paths
+      - "playtest/**"
+      - ".github/workflows/release.yml"
   # Builds the head of the branch it is run from.
   workflow_dispatch:
     inputs:
@@ -16,9 +21,7 @@ on:
         default: false
   # Builds every platform and publishes nothing.
   pull_request:
-    paths:
-      - "playtest/**"
-      - ".github/workflows/release.yml"
+    paths: *build-paths
 
 permissions:
   contents: read
@@ -42,8 +45,7 @@ jobs:
           set -eu
           hash=$(git rev-parse --short=7 HEAD)
           case "$GITHUB_EVENT_NAME" in
-            push) name="btm-playtest-${GITHUB_REF_NAME#v}-$hash" ;;
-            schedule) name="$(date -u +%Y%m%d)-$hash" ;;
+            push) if [ "$GITHUB_REF_TYPE" = tag ]; then name="btm-playtest-${GITHUB_REF_NAME#v}-$hash"; else name="btm-playtest-$hash"; fi ;;
             workflow_dispatch | pull_request) name="btm-playtest-$hash" ;;
           esac
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -97,7 +99,7 @@ jobs:
       # release-notes.md names it.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       # --version shows it (netplay/build.rs); empty on other builds, which find the latest tag themselves.
-      BTM_VERSION: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      BTM_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps: &build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -166,7 +168,7 @@ jobs:
     steps: *build-steps
 
   publish:
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [modules, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -209,15 +211,6 @@ jobs:
             gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "$NAME" --notes-file notes.md
           fi
-      - name: Replace the nightly release
-        if: github.event_name == 'schedule'
-        run: |
-          set -eu
-          if gh release view nightly > /dev/null 2>&1; then
-            gh release delete nightly --cleanup-tag --yes
-          fi
-          gh release create nightly dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nightly $NAME" --notes-file notes.md
 
   publish-macos:
     needs: [modules, publish, build-macos]
@@ -239,6 +232,5 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             push) tag=$GITHUB_REF_NAME ;;
             workflow_dispatch) tag=$NAME ;;
-            schedule) tag=nightly ;;
           esac
           gh release upload "$tag" dist/* --clobber
