@@ -107,17 +107,13 @@ impl Mem {
     }
     /// The NUL-terminated string at `a` (without the NUL), at most `max` bytes; None when it runs past the memory.
     pub fn cstr(&self, a: u32, max: usize) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        let mut p = a as usize;
-        while p < self.len && out.len() <= max {
-            let b = unsafe { *self.base.add(p) };
-            if b == 0 {
-                return Some(out);
-            }
-            out.push(b);
-            p += 1;
-        }
-        None
+        self.cstr_ref(a, max).map(|s| s.to_vec())
+    }
+    /// `cstr` without the copy: the bytes before the NUL, at most `max` of them, in the memory itself.
+    pub fn cstr_ref(&self, a: u32, max: usize) -> Option<&[u8]> {
+        let a = a as usize;
+        let s = self.all().get(a..a.saturating_add(max).saturating_add(1).min(self.len))?;
+        s.iter().position(|b| *b == 0).map(|i| &s[..i])
     }
     /// A string field of `n` bytes: up to the first NUL.
     pub fn field_str(&self, a: u32, n: usize) -> Vec<u8> {

@@ -79,7 +79,14 @@ fn outline_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str) -> R
 
 fn sprite_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str, extra: bool) -> R {
     need_frame(c, imp)?;
-    let name = rstr(c, imp, 0, au32(p, 0))?;
+    let a = au32(p, 0);
+    // the name is read where it lies (`rstr` without the copy)
+    let m = host(c).mem;
+    let name = match (m.ok(a, 1), m.cstr_ref(a, 65536)) {
+        (false, _) => return refuse(c, imp, "pointer argument 0 is outside the module memory"),
+        (true, None) => return refuse(c, imp, "a string runs past the module memory or is longer than 65536 bytes"),
+        (true, Some(s)) => s,
+    };
     if !name.starts_with(b"target:") && name.first() != Some(&b'@') && name.first() != Some(&b'?') {
         let file_part = name.iter().position(|b| *b == b':').unwrap_or(name.len());
         if file_part >= 260 {
@@ -91,15 +98,19 @@ fn sprite_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str, extra
     }
     let (x, y) = (ai32(p, 1), ai32(p, 2));
     let (files, st) = ctx!(c);
-    let (rect, shown, reads) = st.disp.picture_rect(files, &name);
-    let mut fields = format!("{shown} {x} {y}");
+    use std::fmt::Write;
+    let mut fields = std::mem::take(&mut st.disp.fields);
+    fields.clear();
+    let (rect, reads) = st.disp.picture_rect_into(files, name, &mut fields);
+    let _ = write!(fields, " {x} {y}");
     if extra {
-        fields.push_str(&format!(" {}", ai32(p, 3)));
+        let _ = write!(fields, " {}", ai32(p, 3));
     }
     if let Some(r) = rect {
         let area = inter([x.wrapping_add(r[0]), y.wrapping_add(r[1]), x.wrapping_add(r[2]), y.wrapping_add(r[3])], st.disp.clip);
         st.disp.add(kind, area, &fields, reads);
     }
+    st.disp.fields = fields;
     Ok(())
 }
 

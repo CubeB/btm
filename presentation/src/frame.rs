@@ -303,16 +303,14 @@ unsafe fn draw_stage(view: usize) {
 #[inline(never)]
 unsafe fn end_stage(view: usize) {
     let gg = g();
-    a::frame_end();
     crate::ui::cursor_line();
     // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
     // removal of the match's units, and after those events every system of the match is dropped.
     if gg.ending != 0 && view == 0 {
         d::match_end();
-        a::match_end();
         gg.ending = 0;
     }
-    if gg.match_event == 2 {
+    if gg.match_event == 2 && gg.left == 0 {
         gg.ending = 1;
         crate::fe_end::ended();
     }

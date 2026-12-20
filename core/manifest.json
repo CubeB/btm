@@ -124,7 +124,9 @@
       "Console": [["linear"], "void"],
       "StartMatch": [["linear"], "int"],
       "Speed": [["int"], "void"],
-      "RestoreSpeed": [["int"], "void"]
+      "RestoreSpeed": [["int"], "void"],
+      "LeaveMatch": [[], "void"],
+      "GraphicsRuntimeTooOld": [[], "int"]
     },
     "map": {"AllocateBuckets": [[], "void"]},
     "network": {

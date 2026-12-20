@@ -152,7 +152,8 @@ pub struct Layer {
     pub gads: u32,
     /// The panel archive's file name stem (the layer name without its extension), lower case.
     pub stem: [u8; 20],
-    pub dialog: i32,
+    /// The exit question's intent (`LK_YESNO`): 0 to the main menu, 1 to the desktop; each question keeps its own.
+    pub intent: i32,
     pub crdef: [u8; 20],
     pub escdef: [u8; 20],
     pub deffocus: [u8; 20],

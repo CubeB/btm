@@ -153,7 +153,7 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
 pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    if calllog() && (host(c).tick == 0 || std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all")) {
+    if calllog() && (host(c).tick == 0 || calllog_mode() == "all") {
         eprintln!("CALLLOG {}.{}", m.name(), slot);
     }
     if !host(c).mods[m as usize].funcs.contains_key(slot) {
@@ -253,7 +253,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     if let Some(bytes) = hit {
         h.sweet_hits += 1;
-        if std::env::var_os("CORE_MEMOCHECK").is_some() {
+        if memocheck() {
             let before = h.mem.read(out, 12);
             h.mem.write(out, &[0u8; 12]);
             real_sweet(c, args, results)?;
@@ -288,6 +288,19 @@ fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
 fn calllog() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("CORE_CALLLOG").is_some())
+}
+
+/// The value of `CORE_CALLLOG` (`all`: every call, `pub`: the effects and inbox events too), read once: a lookup of
+/// the environment at each publish, event and import was a fair part of their cost.
+fn calllog_mode() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| std::env::var("CORE_CALLLOG").unwrap_or_default())
+}
+
+/// `CORE_MEMOCHECK`, read once.
+fn memocheck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CORE_MEMOCHECK").is_some())
 }
 
 pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
@@ -422,7 +435,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
     let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         let kind = u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]);
         eprintln!("CALLLOG apply {}.Apply(kind {}, {} bytes) = {:?} tick {}", m.name(), kind, ev.len(), r[0], host(c).tick);
     }
@@ -481,7 +494,7 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
         return fatal(c, "an effect has no kind".to_string());
     }
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
     }
     if let Some(log) = host(c).emit_log.as_mut() {
@@ -570,7 +583,7 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
             }
             Target2::Slot(m, slot, _) => {
                 let r = invoke(&mut caller, *m, slot, params, results);
-                if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all") {
+                if calllog_mode() == "all" {
                     eprintln!("CALLLOG   -> {}.{}({:?}) = {:?}", m.name(), slot, params, results);
                     if slot == "CanPlaceUnitFootprint" || slot == "CanBuildAt" {
                         if let Some(Val::I32(a)) = params.get(2) {
@@ -587,6 +600,13 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
             }
         }
     })
+}
+
+#[cfg(feature = "guest-profile")]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        crate::wasm::guestprof::write();
+    }
 }
 
 impl Machine {
@@ -609,6 +629,8 @@ impl Machine {
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
+        #[cfg(feature = "guest-profile")]
+        crate::wasm::guestprof::attach(&engine, &mut store);
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
@@ -681,8 +703,15 @@ impl Machine {
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
             let wasm = module_bytes(&name, mp);
-            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
-            let wm = crate::wasm::module(&self.engine, &name, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
+            // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
+            wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
+            if !crate::nan::is_core_module(wasm) {
+                return Err(format!("{name}: compile: not a core module"));
+            }
+            if let Some(why) = crate::nan::refusal(wasm) {
+                return Err(format!("{name}: nan_unwrapped: {why}"));
+            }
+            let wm = crate::wasm::module(&self.engine, &name, wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());

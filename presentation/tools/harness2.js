@@ -8,12 +8,12 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables', '--gametype'].includes(args[i - 1])));
+const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables', '--gametype', '--close-at', '--graphics-too-old'].includes(args[i - 1])));
 const [wasmPath, binPath, gameDir] = pos;
 function opt(name) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; }
 const flag = (n) => args.includes(n);
 if (!args.includes('--replay-list') && (!wasmPath || !binPath || !gameDir)) {
-  console.error('usage: harness2.js MODULE.wasm BIN GAMEDIR [--out PREFIX] [--frames A-B] [--dump-input] [--no-pictures] [--quiet]');
+  console.error('usage: harness2.js MODULE.wasm BIN GAMEDIR [--out PREFIX] [--frames A-B] [--dump-input] [--no-pictures] [--quiet] [--close-at FRAME] [--graphics-too-old 0|1]');
   process.exit(2);
 }
 const outPrefix = opt('--out');
@@ -330,7 +330,7 @@ const iface = {
   Speed: (n) => put(O.ui, `${curTick} speed ${n}`),
   RestoreSpeed: (n) => {},
   LeaveMatch: () => { put(O.cmd, `${curTick} leavematch`); },
-  GraphicsRuntimeTooOld: () => 1,
+  GraphicsRuntimeTooOld: () => (opt('--graphics-too-old') === '0' ? 0 : 1),
   Pause: (p) => put(O.cmd, `${curTick} pause ${p}`),
   Console: (p) => put(O.cmd, `${curTick} console ${cstr(p)}`),
   StartMatch: (p) => { put(O.cmd, `${curTick} startmatch ${p}`); return 1; },
@@ -655,10 +655,14 @@ const t0 = Date.now();
 let nframes = 0, ended = false;
 const frameStats = [];
 while (bo < bin.length && !ended) {
-  const [frame, tick, steps, me, hasView, nin, nev, nrad, nposes, nruns] = Array.from({ length: 10 }, (_, i) => bin.readUInt32LE(bo + 4 * i)); bo += 40;
+  let [frame, tick, steps, me, hasView, nin, nev, nrad, nposes, nruns] = Array.from({ length: 10 }, (_, i) => bin.readUInt32LE(bo + 4 * i)); bo += 40;
   // the arrays, one after the other from the base of the scratch area (laid out as the gate does)
   let at = SCR + 52;
-  const inA = at; M8.set(bin.subarray(bo, bo + 12 * nin), inA); at += 12 * nin; bo += 12 * nin;
+  // --close-at F: the window's close request (input kind 11, a and b 0) is added to the inputs of frame F
+  const closeIn = opt('--close-at') !== null && frame === +opt('--close-at') ? 1 : 0;
+  const inA = at; M8.set(bin.subarray(bo, bo + 12 * nin), inA); bo += 12 * nin;
+  if (closeIn) { DV.setInt32(inA + 12 * nin, 11, true); DV.setInt32(inA + 12 * nin + 4, 0, true); DV.setInt32(inA + 12 * nin + 8, 0, true); }
+  nin += closeIn; at += 12 * nin;
   const evA = at; M8.set(bin.subarray(bo, bo + 32 * nev), evA); at += 32 * nev; bo += 32 * nev;
   const radA = at; at += 16 * nrad;
   for (let i = 0; i < nrad; i++) {
