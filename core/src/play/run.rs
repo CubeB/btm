@@ -477,7 +477,7 @@ fn print_times(store: &mut Store<Host>, start: std::time::Instant, ticks: u32) {
 }
 
 /// `CORE_PROFILE=1`: where the time went, by module slot (self time = the module's own code and the engine's services).
-fn print_profile(store: &mut Store<Host>) {
+pub(crate) fn print_profile(store: &mut Store<Host>) {
     if let Some(p) = host(store).prof.take() {
         let mut v: Vec<_> = p.into_iter().collect();
         v.sort_by_key(|(_, e)| std::cmp::Reverse(e.2));
