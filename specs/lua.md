@@ -2,14 +2,14 @@
 
 This spec is part of Milestone 3 ("Mods", #1) and of the mods MVP (#251, phase 4). It is behind the `mods` build
 feature: a build without it has no Lua runtime. With it, the runtime is loaded only when the resolved mod set has a
-Lua script (specs/mods.md), so with the base set nothing here runs and traces are unchanged.
+Lua script (`specs/mods.md`), so with the base set nothing here runs and traces are unchanged.
 
 ## 1. Role
 
 The Lua runtime runs mods' Lua scripts. It is a WebAssembly module like the subsystems, run under the same runtime,
 fuel and sandbox, and named by its digest in the resolved module set, so a replay names it as it names every other
 module. It holds one Lua state per mod, in an arena of the shared memory, loads each mod's scripts at the match load,
-and runs a script's function when the engine calls one of the mod's Lua handlers (specs/hooks.md, section 4.3). The
+and runs a script's function when the engine calls one of the mod's Lua handlers (`specs/hooks.md`, section 4.3). The
 language is Lua 5.4, as PUC Lua 5.4.9 implements it, with the configuration of section 5 so that every machine gives
 the same results. A script reads unit and weapon definitions and a little unit state, answers hooks, sends effects,
 and reads and writes its mod's store, and nothing else: it has no files, no clock, no output and no host random
@@ -17,10 +17,10 @@ source.
 
 Terms used below:
 
-- **Mod**, **mod set**, **load order** and a mod's **index** are those of specs/hooks.md, section 1. A mod's
-  **scripts** are the Lua scripts its manifest lists (specs/mods.md), in the manifest's order; a script's **number**
-  is its position in that list, from 0.
-- A **handler** is an entry of a mod's hook handler list whose part is a Lua script (specs/hooks.md, section 1).
+- **Mod**, **mod set**, **load order** and a mod's **index** are those of `specs/hooks.md`, section 1. A mod's
+  **scripts** are the `lua` parts its manifest lists (`specs/mods.md`), in the order of its `parts`; a script's **number**
+  is its position in that list, from 0, and its **name** is the part's `name`.
+- A **handler** is an entry of a mod's hook handler list whose part is a Lua script (`specs/hooks.md`, section 1).
 - The **Lua manual** is the Lua 5.4 Reference Manual, https://www.lua.org/manual/5.4/manual.html. Where this spec says
   "as Lua 5.4.9", it means the C sources of the Lua 5.4.9 release (section 5, "Build inputs") built with the
   configuration of section 5.
@@ -36,12 +36,12 @@ Terms used below:
 | --- | --- |
 | `Start` | at the match load, once for each mod with at least one script, in load order (section 4.1) |
 | `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
-| `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (specs/hooks.md, sections 2 and 4.3; section 4.3 here) |
+| `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
 
 `Start` and the `Load` calls of every mod run after the load slots that write the custom-key tables (units'
 and weapons' loads, specs/units.md and specs/weapons.md, "The custom keys") and before the first raise of any hook. A
-Lua handler raised before its mod's scripts have loaded fails (specs/hooks.md, section 4.3).
+Lua handler raised before its mod's scripts have loaded fails (section 4.3).
 
 ### The manifest entry
 
@@ -50,12 +50,12 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 - `name` and `interface`: `lua`, interface version 1.0 (btm's own; the kit has no `lua` header).
 - `exports`, in this order: `Start`, `Load`, `Event`, `Allow`, `Value`, `Message`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI section 8.2), then `g_modRegion`, the
-  address of the mod region (specs/mods.md), which the engine writes before each call as it writes the others.
+  address of the mod region (`specs/mods.md`), which the engine writes before each call as it writes the others.
 - `majors`: `lua` 1, `hooks` 1.
 - `publishes`: none. The runtime sends effects through `hooks.Send`, never `services.Emit`.
 - The window: 3145728 bytes (3 MiB) at its `data_base`, holding the module's static data and its stack, and
   `stack_size` 1048576 for this entry. These two replace the game manifest's `window` and `stack_size` for this
-  entry only. `data_base` and `table_base` are placed by specs/mods.md, in the mod region, outside every other
+  entry only. `data_base` and `table_base` are placed by `specs/mods.md`, in the mod region, outside every other
   module's window and the block.
 - `fuel_budget` 20000000: the fuel of one `Event`, `Allow`, `Value` or `Message` call (section 4.4). A
   `Start` or `Load` call gets ten times as much, 200000000. `size_budget` 600000.
@@ -64,12 +64,12 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | Export | Kinds | Arguments |
 | --- | --- | --- |
 | `Start` | `[linear, int] -> int` | the mod's arena and its size in bytes |
-| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its path and the path's length, its text and the text's length |
-| `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as specs/hooks.md, section 4.3, gives them |
+| `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its name and the name's length, its text and the text's length |
+| `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as `specs/hooks.md`, section 4.3, gives them |
 | `Message` | `[linear, linear, int] -> int` | the arena, a buffer and its size |
 
 - Imports, every one listed and nothing else: the shared memory and table, as every module (ABI section 2), and these
-  of the `hooks` group (specs/hooks.md, section 2), with the kinds that spec gives:
+  of the `hooks` group (`specs/hooks.md`, section 2), with the kinds that spec gives:
 
 | Import | Used for |
 | --- | --- |
@@ -81,17 +81,17 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | `hooks.Store`, `hooks.StoreSize` | `Store.read` and `Store.size` |
 | `hooks.StoreWrite` | `Store.write` |
 
-  The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. For the
-  `hooks` imports, a `Start` or `Load` call acts for the mod it loads as a handler call does, so they do not
-  refuse with "no handler is running" there.
+  The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. A `Start` or
+  `Load` call acts for the mod it loads, for every `hooks` import but `Send` (`specs/hooks.md`, section 2), so those
+  imports do not refuse with "no handler is running" there.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
   Unlike a subsystem's budget, which covers a tick, the engine sets the fuel before each call of this module, to the
   amounts above (section 4.4).
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3). Its build runs the canonical-NaN pass
   and the fuel pass on the linked module, and last the pass's `--check` on the module as it ships, which must exit 0
-  (specs/TEMPLATE.md, section 2, "NaNs"). Its libc is built with the same flags as the module, `-mno-nontrapping-fptoint`
+  (`specs/TEMPLATE.md`, section 2, "NaNs"). Its libc is built with the same flags as the module, `-mno-nontrapping-fptoint`
   among them, so the rule and the flags cover the libc's code too. The engine's loader refuses a module that breaks
-  the rule (specs/engine-core.md, section 4.9).
+  the rule (`specs/engine-core.md`, section 4.9).
 - The module uses no exception-handling instruction and never runs `memory.grow`. A Lua error, a coroutine yield
   and a memory refusal are handled inside the module and never trap.
 
@@ -99,24 +99,24 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 
 - **The arena** (every export's first argument): the address of the mod's arena, 8-byte aligned, and in `Start`
   its size, a multiple of 65536 (section 3.1).
-- **A script's path and text** (`Load`): bytes in the shared memory, given by address and length; neither needs a
-  NUL. The path is the script's path as the mod's manifest names it. The text is the file's bytes.
-- **`args`, `count`, `current`, `out`**: in the hook buffer, laid out as specs/hooks.md, sections 4.2 and 4.3, gives.
+- **A script's name and text** (`Load`): bytes in the shared memory, given by address and length; neither needs a
+  NUL. The name is the `name` of the script's `lua` part in the mod's manifest. The text is the bytes of the part's file.
+- **`args`, `count`, `current`, `out`**: in the hook buffer, laid out as `specs/hooks.md`, sections 4.2 and 4.3, gives.
 - **The message buffer** (`Message`): an address and a size in bytes.
-- **The custom-key tables**: the mod region's words `unitCustomKeys` and `weaponCustomKeys` (specs/mods.md), each the
+- **The custom-key tables**: the mod region's words `unitCustomKeys` and `weaponCustomKeys` (`specs/mods.md`), each the
   address of a table laid out as specs/units.md and specs/weapons.md, "The custom keys", state, or 0 when there is none.
 
 ### Events
 
 None. The runtime records no sim event kind. The effects a script sends are events of the modules that own them
-(specs/hooks.md, section 4.5).
+(`specs/hooks.md`, section 4.5).
 
 ## 3. State
 
 ### 3.1 The arenas
 
-Each mod with at least one script has one arena: a region of the mod region (specs/mods.md places it), of the size
-the mod's manifest gives as its Lua memory (`lua_memory`, specs/mods.md), a multiple of 65536 from 1048576 (1 MiB) to
+Each mod with at least one script has one arena: a region of the mod region (`specs/mods.md` places it), of the size
+the mod's manifest gives as its Lua memory (`lua_memory`, `specs/mods.md`), a multiple of 65536 from 1048576 (1 MiB) to
 67108864 (64 MiB), 4194304 (4 MiB) when the manifest gives none. Its place and size are fixed when the mod set is
 resolved and never change during the match. It is zero at the start of the match.
 
@@ -138,11 +138,13 @@ was instantiated.
 
 ### 3.3 State it reads
 
-- **Units**, through `g_game`: `Game.units` and the unit pool (specs/units.md lays it out), and of a unit record
+- **Units**, through `g_game`: `Game.units` and the unit pool (`specs/units.md` lays it out), and of a unit record
   (`Unit`, 280 bytes, `kit:layout.json`) its `unitDefIndex` and bits 0 and 1 of `flags`, the movement
-  mode (1 on the ground, 2 in the air; specs/units.md). A unit number *k* is the record at `Game.units` + 280 *k*
-  (specs/hooks.md, section 1).
+  mode (1 on the ground, 2 in the air; `specs/units.md`). A unit number *k* is the record at `Game.units` + 280 *k*
+  (`specs/hooks.md`, section 1).
 - **The custom-key tables** of section 2, read only, at `Start`.
+- **The mod's settings words**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, sections
+  3.4 and 4.7), read only.
 - **Stores**, any mod's, at the address `hooks.Store` gives.
 
 ### 3.4 Saves and the sync hash
@@ -150,8 +152,9 @@ was instantiated.
 - **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
   fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
   saved.
-- **The sync hash** covers every arena whole, of a dropped mod included, as specs/mods.md places it in the hashed
-  mod region. Section 4 of specs/hooks.md covers the stores and the hook state records.
+- **The sync hash** does not read the arenas. It covers the mod-set digest, the hook state records and the stores
+  (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those change
+  outside the arena (answers, sent effects, store writes, draws and drops) reaches the hashed state.
 
 ## 4. Behaviour
 
@@ -175,12 +178,12 @@ The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 | Outcome | Result |
 | --- | --- |
 | every step done | 0 |
-| a step needs more memory than the arena has | 1; the mod is dropped (specs/hooks.md, section 4.6), and its scripts are not loaded |
+| a step needs more memory than the arena has | 1; the mod is dropped (`specs/hooks.md`, section 4.6), and its scripts are not loaded |
 
-### 4.2 `Load(arena, script, path, pathLength, text, length)`
+### 4.2 `Load(arena, script, name, nameLength, text, length)`
 
-Compiles the text as a Lua chunk, in text mode only, with the chunk name `@` followed by the path (so messages
-start `<path>:<line>:`), and runs it once with no arguments, on the mod's main thread, with the instruction limit of
+Compiles the text as a Lua chunk, in text mode only, with the chunk name `@` followed by the script's name (so messages
+start `<name>:<line>:`), and runs it once with no arguments, on the mod's main thread, with the instruction limit of
 a load (section 4.4). While it runs, `Mod.on` registers handlers for this script's number.
 
 | Outcome | Result |
@@ -190,7 +193,7 @@ a load (section 4.4). While it runs, `Mod.on` registers handlers for this script
 | the mod has been dropped already | 1, and nothing runs |
 
 What a chunk does before its error stays in the arena: globals it set, handlers it registered and store writes. A
-dropped mod's handlers are never called (specs/hooks.md, section 4.6).
+dropped mod's handlers are never called (`specs/hooks.md`, section 4.6).
 
 ### 4.3 `Event`, `Allow` and `Value`
 
@@ -200,7 +203,7 @@ with the instruction limit of a handler call (section 4.4).
 
 **The arguments** the function receives, in order:
 
-1. The hook's *F* fixed words (specs/hooks.md, section 4.9), each a Lua integer: the signed 32-bit word.
+1. The hook's *F* fixed words (`specs/hooks.md`, section 4.9), each a Lua integer: the signed 32-bit word.
 2. For a batched hook (*I* at least 1): `items`, a new table of `count` entries at keys 1 to `count`, entry *i*
    the item *i*: a Lua integer when *I* is 1, a table of its *I* words at keys 1 to *I* otherwise. A hook with *I* = 0
    passes no `items`.
@@ -228,7 +231,7 @@ the word becomes that value's 32 bits. In a table, keys other than 1 to `count` 
 | the function raises an error it does not catch, or reaches its instruction limit | unchanged | 1: the handler fails, and the error becomes the mod's last error |
 | the script registered no function for the hook, or the mod's scripts have not all loaded | unchanged | 1: the handler fails |
 
-A handler that fails gives no opinion and no value, and the effects it sent are discarded (specs/hooks.md, section
+A handler that fails gives no opinion and no value, and the effects it sent are discarded (`specs/hooks.md`, section
 4.3). What it did to its Lua state and its store stays. The mod runs on.
 
 ### 4.4 Limits
@@ -286,9 +289,9 @@ scripts are not part of this version.
 ### 4.6 Traps and dropped mods
 
 A trap while the module runs a call for a mod (fuel run out, a fault, a full stack, an import's refusal) ends the call.
-The engine then drops that mod for the rest of the match, on every machine at the same call (specs/hooks.md, section
+The engine then drops that mod for the rest of the match, on every machine at the same call (`specs/hooks.md`, section
 4.6): the handler fails, the hook takes the answer it would have had without that handler, and none of the mod's
-handlers is called again. Its arena is left as the trap left it, and is saved and hashed as it is. A trap drops only
+handlers is called again. Its arena is left as the trap left it, and is saved as it is (section 3.4). A trap drops only
 the mod whose call was running; the runtime goes on running the other mods' handlers (section 3.2). A trap here never
 ends the match.
 
@@ -305,7 +308,7 @@ weapon with no list has an empty `custom`. When the table's word is 0, `UnitDefs
 Values are never read as numbers: `WeaponDefs[i].custom.nottoair` is `"1"` for `nottoair=1;` and a script uses
 `tonumber` itself.
 
-**`Unit`**, readers of the unit pool as it is when the function is called (specs/hooks.md, section 4.9, "Up to
+**`Unit`**, readers of the unit pool as it is when the function is called (`specs/hooks.md`, section 4.9, "Up to
 date"). *u* is a unit number:
 
 | Function | Result |
@@ -315,7 +318,7 @@ date"). *u* is a unit number:
 
 Either raises the error `bad unit number` when *u* is not an integer, or is not a slot of the unit pool.
 
-**`Store`**, the stores of specs/hooks.md, section 4.8, as Lua strings of bytes (`string.pack` and
+**`Store`**, the stores of `specs/hooks.md`, section 4.8, as Lua strings of bytes (`string.pack` and
 `string.unpack` read and write numbers in them):
 
 | Function | Result |
@@ -332,9 +335,10 @@ A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an erro
 | --- | --- |
 | `Mod.index` | the mod's index (load order, from 0) |
 | `Mod.find(name)` | `hooks.FindMod(name)`: another mod's index, or `nil` for −1 |
-| `Mod.on(hook, fn)` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of specs/hooks.md, section 4.9, as `"CanTarget"`). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, or a second time for the same script and hook, it raises an error. The mod's manifest decides which handlers are called (specs/mods.md); a registration the manifest does not name is never called |
+| `Mod.on(hook, fn)` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of `specs/hooks.md`, section 4.9, as `"CanTarget"`). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, or a second time for the same script and hook, it raises an error. The mod's manifest decides which handlers are called (`specs/mods.md`); a registration the manifest does not name is never called |
 | `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
 | `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
+| `Mod.setting(n)` | the word of the mod's own setting number *n*, counted from 1 in declaration order (`specs/mods.md`, section 4.7), as an integer: 0 or 1 for a boolean, the integer for an integer, the choice's index from 0 for a choice; `nil` when the mod has no setting *n*. A non-integer *n* raises an error |
 
 ### 4.8 `Message(arena, buffer, size)`
 
@@ -373,7 +377,7 @@ see:
   `log(x)/log(b)`) and the `^` operator (C's `pow`) give the results of musl's implementations as wasi-libc, tag
   `wasi-sdk-35`, carries them.
 - **`math.random`**: Lua 5.4.9's `xoshiro256**`, seeded as section 4.1 and 4.5 say; the draws of the script
-  stream are specs/hooks.md, section 4.7.
+  stream are `specs/hooks.md`, section 4.7.
 
 **What the module's digest fixes.** These are the same on every machine that runs the same module, so a match and its
 replay stay in sync, but this spec does not fix them, and a module rebuilt from it may differ, under a new digest
@@ -390,7 +394,7 @@ replay stay in sync, but this spec does not fix them, and a module rebuilt from 
 
 | Input | Pin |
 | --- | --- |
-| Lua | the C sources of the Lua 5.4.9 release, https://www.lua.org/ftp/lua-5.4.9.tar.gz, SHA-256 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6; tag `v5.4.9` of the Lua repository on GitHub holds the same files. The module leaves out `lua.c`, `luac.c`, `linit.c` and the `io`, `os`, `package` and `debug` libraries, and edits no Lua source file: every setting above is a macro Lua lets a build define |
+| Lua | the C sources of Lua 5.4.9: btm's git submodule of https://github.com/lua/lua at tag `v5.4.9`, commit 312b9efaa1061c2c4cad08554dbc1351c3270eef, which holds the same source files as the Lua 5.4.9 release. The module leaves out `lua.c`, `luac.c`, `linit.c` and the `io`, `os`, `package` and `debug` libraries, and edits no Lua source file: every setting above is a macro Lua lets a build define |
 | libc | wasi-libc, tag `wasi-sdk-35`, or a smaller libc giving the same results for what Lua uses, built with the module flags |
 | Tools | clang 22.1.8 and `wasm-tools` 1.262.0 as for every module; Binaryen 133 |
 
@@ -424,7 +428,7 @@ No recording of the kit runs Lua. These follow from this spec's definitions; the
    end)
    ```
 
-   For the raise of specs/hooks.md, section 7, example 1 (shooter 251, slot 0, weapon 16, candidates 2, 3, 4), with
+   For the raise of `specs/hooks.md`, section 7, example 1 (shooter 251, slot 0, weapon 16, candidates 2, 3, 4), with
    weapon 16's list holding `nottoair` = `1` and only unit 3's `flags` AND 3 equal to 2, the function gets
    `(251, 0, 16, {2, 3, 4}, {1, 1, 1})`, returns `{nil, false}`, and `Allow` writes `out` 0, 2, 0 and returns 0.
    For a weapon whose `custom` has no `nottoair`, it returns `nil` and `out` stays 0, 0, 0.
