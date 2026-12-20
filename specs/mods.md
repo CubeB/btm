@@ -177,11 +177,12 @@ at or after the end of the directory) that is a multiple of its alignment. Secti
 | 1 | the mod table | 64 | no | one entry per mod |
 | 2 | the mod settings | 64 | no | one word per setting |
 | 3 | the handler windows | 65536 | no | the memory of each handler module |
+| 4 | the Lua module's window | 65536 | no | the memory of the Lua runtime module |
 | 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (specs/hooks.md, section 3.2) |
 | 17 | the stores | 64 | yes | each mod's store (specs/hooks.md, section 3.3) |
-| 32 | the Lua arenas | 65536 | as specs/lua.md states | each Lua arena (specs/lua.md) |
+| 32 | the Lua arenas | 65536 | no | each Lua arena (specs/lua.md) |
 
-Ids 4 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for specs/hooks.md and 33 to 47
+Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for specs/hooks.md and 33 to 47
 for specs/lua.md, each of which states the layout, alignment and hashed flag of any it uses. An id that no spec
 defines is not used.
 
@@ -224,8 +225,14 @@ declaration order (section 4.7).
 
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
-The module's `data_base` is the window's address. Its `table_base` is the manifest's `table_size` plus 32 × *j*, *j*
-counting the handler modules from 0 in the same order.
+The module's `data_base` is the window's address. Its `table_base` is the manifest's `table_size` plus 32 × (*j* + *L*),
+*j* counting the handler modules from 0 in the same order, and *L* 1 when the set has the Lua module and 0 otherwise.
+
+**The Lua module's window** (id 4) is present when any mod has a `lua` part: 3145728 bytes (3 MiB), the Lua runtime
+module's static data and stack. The module's `data_base` is its address and its `table_base` the manifest's
+`table_size`. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
+replace the manifest's `window` and `stack_size` for that entry only (specs/lua.md); the loader checks its window
+against those.
 
 **The hook state records** (id 16) are one record of 1048 bytes per mod, in load order, mod *i*'s at the section's
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
@@ -234,7 +241,8 @@ offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, se
 store of size 0 takes no space, and its offset in the mod table is 0.
 
 **The Lua arenas** (id 32) are one arena per mod with a `lua` part, in load order, each at a multiple of 65536, of the
-size its `lua_memory` gives: a multiple of 65536 from 65536 to 67108864 (64 MiB), 4194304 when left out. A `lua_memory`
+size its `lua_memory` gives: a multiple of 65536 from 1048576 (1 MiB) to 67108864 (64 MiB), 4194304 (4 MiB) when
+left out. A `lua_memory`
 for a mod with no `lua` part makes the mod refused. What an arena holds is specs/lua.md.
 
 **The region's size** is the end of its last section, or the end of the directory when it has none, rounded up to a
@@ -245,11 +253,12 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 - **Saved and captured:** the whole region. A capture between two ticks (`specs/engine-core.md`, section 4.6) and a
   saved game (section 4.9) hold every byte of it, and restoring them gives the same later ticks.
 - **Hashed:** the **hashed bytes** of the region are the bytes of every section whose hashed flag is set, in directory
-  order: every mod's hook state record and store, and the Lua arenas as specs/lua.md states. They enter the sync hash
-  (section 5.3).
+  order: every mod's hook state record and store. They enter the sync hash (section 5.3). The Lua arenas are not
+  hashed: a Lua state changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and
+  drops reach hashed state, so the arenas are saved and captured whole but not read for each sync hash.
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
-  settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows, which
-  keep nothing between calls (specs/hooks.md, section 3.4); and the custom-key words and tables, which are derived
+  settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows and the
+  Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); and the custom-key words and tables, which are derived
   from data files that the mod-set digest covers and don't change after the load.
 - Nothing in the region depends on the host, a clock, or an address that differs between machines.
 
@@ -359,7 +368,8 @@ The module set is every module that plays the logic or answers hooks, each by na
 - each handler module (a `module` part without `replaces`), named `mod<i>.<name>`, with *i* its mod's index in load
   order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one specs/hooks.md, section 2,
   states, with the `exports` its mod's handlers name, the `imports` and `fuel_budget` of its part, and the `data_base`
-  and `table_base` of section 3.4.
+  and `table_base` of section 3.4. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also section
+  3.4's.
 
 The presentation module is not in the module set.
 
