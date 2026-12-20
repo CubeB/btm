@@ -1952,3 +1952,38 @@ Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (aft
 4. **req1** (second session, the module of the commit that holds the review's fixes): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `ui-exit-to-menu`, `ui-unit-info-picture` and every scenario that was equal on `main` are `equal` in every scope.
 
 `presentation/build.sh` with `FUEL_PASS=/data/tools/wasm_fuel.py`: exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+## Fourth session: the pause rule, leave and end in one frame, the close request (main 9a958f0)
+
+### What changed
+
+1. **Pause rule**: `fe::start_match` (the only `StartMatch` call) calls `ui::unpause_for_match` first: `pause_req := 0` and `Pause(0)`, in the same frame, whatever the request was. `ui::match_start` no longer clears `pause_req` silently (the load frame comes after `StartMatch`; a session that starts in a match has no request). The leave still sets `pause_req := 0` *before* it closes the layers, which is what makes the options menu's close (`set_pause(false)`) send no `Pause`. In NONCONFORMANT.md.
+2. **A leave and the match's end in one frame**: `end_stage` runs the end-of-match step only when `left` is 0, so a frame that left (and every frame after it until `start_match` clears `left`) builds no end screen and scores no mission; the leave's own mission loss stays the only one.
+3. **Nits**: the leave request is now cleared only in `leave_check`, which consumes it each time (needed: it runs in every `frame_begin`, so a request is never stale, and the `view == 0` drop is the case of a request with no match). `ui::match_start`'s clear and `clear_leave` are removed: `leave_req` is zeroed at `ui::load`, `leave_check` consumes a request in the frame after the one that sets it, and `leave_frame` is compared with the frame number, which only grows, so a stale value never equals a later frame. `a::match_end` and `a::frame_end` and their calls are removed. `tools/harness2.js`: `--graphics-too-old 0|1` (default 1) switches the answer of `GraphicsRuntimeTooOld`.
+4. **The close request (kind 11)**: the module did not handle it (`intake` ignored kind 11). Now `intake` counts them and `frame_begin`, after the pass before step 1 and only with a view and not in the leave state, calls `dlg::close_request` once for each: desktop intent, no menu, no sound, no pause change. The intent is kept per layer (`Layer::intent`, the unused `dialog` field renamed) so a second request over an open question leaves the first with its own intent; `yesno_open` follows the questions still open. `harness2.js --close-at FRAME` adds the input to that frame. Checked locally on `ui-dialogs` (frame 20): the question's items open, no sound; Yes/No and the nested case not run (NONCONFORMANT.md).
+
+`core/` is not touched; no manifest change.
+
+### Verdicts
+
+1. **req1** (`all`): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission` (the scenarios that differ on `main`; not the goal). Every other scenario is `equal` in every scope.
+
+2. **req2** (`all`, the module of the final source, after the review's fixes): the same verdict as req1.
+
+### Answers to `/code-review high`
+
+- A question open when a match ends was dropped without its close rule (`yesno_open` stuck): fixed, `ui::match_start` clears `yesno_open` and `close_n`.
+- Close requests were lost in frames that return early: fixed, `close_n` now accumulates until a frame handles it; the leave and the match start clear it.
+- Many requests fill the layer stack: kept; the spec lets a second question open over the first, and `gui::open` stops at 8 layers.
+- `unpause_for_match` writes `pause_req` and calls `Pause(0)` itself: kept, since the spec wants the call even when the request is already 0 (`set_pause` calls only on a change).
+- `leave_req` and `leave_frame` after the removal of `clear_leave`: `leave_frame` is -1 from `ui::load`; `leave_req` is consumed by `leave_check` at every `frame_begin`, before any `StartMatch` can follow (a match starts only from the menus' frames, after the leave's frame). Kept.
+- The two scans of `yesno_open`: one helper, `question_open`.
+- The harness's `--close-at` parsing per frame: kept (a tool, small).
+
+### Build
+
+`presentation/build.sh` (FUEL_PASS=/data/tools/wasm_fuel.py, NAN_PASS=/work/tools/wasm_nan.py, since /data/tools has no `wasm_nan.py`): exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+### Left-out scenarios
+
+None. Unclear: the spec says the frame in which the close request is handled is the module's choice; the kit has no `wasm_nan.py` where `build.sh` looks by default.

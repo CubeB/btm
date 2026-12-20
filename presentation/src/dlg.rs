@@ -228,7 +228,10 @@ pub unsafe fn on_close(idx: usize) {
                     u().share_open = 0;
                     d().share_n = 0;
                 }
-                LK_YESNO => u().yesno_open = 0,
+                LK_YESNO => {
+                    // another question (a close request over one) may still be open
+                    u().yesno_open = question_open(idx) as i32;
+                }
                 _ => {}
             }
         }
@@ -841,7 +844,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         LK_OPT => opt_button(name),
         LK_PREFS => prefs_button(l, gi, name),
         LK_EXIT => exit_button(name),
-        LK_YESNO => yesno_button(name),
+        LK_YESNO => yesno_button(l.intent, name),
         LK_WATCH => watch_button(name),
         LK_TAB => tab_button(name),
         LK_SHARE => share_button(l, gi, name),
@@ -1155,9 +1158,27 @@ unsafe fn open_question() {
     } else {
         b"Surrender this battle and exit to Windows?"
     };
-    if !question_layer(M_VIEWCENTRED, LK_YESNO, t, false) {
-        u().yesno_open = 0;
+    if question_layer(M_VIEWCENTRED, LK_YESNO, t, false) {
+        if let Some(l) = gui::top() {
+            l.intent = d().exit_intent;
+        }
+    } else {
+        // `yesno_open` stays as an open question left it
+        u().yesno_open = question_open(usize::MAX) as i32;
     }
+}
+
+/// True when a question layer other than the one at stack index `except` is open.
+unsafe fn question_open(except: usize) -> bool {
+    (0..gui::count()).any(|i| i != except && gui::layer(i).owner == LK_YESNO)
+}
+
+/// The window's close request (4.8.4, input kind 11): the question opens with the desktop intent over whatever is open, with no
+/// exit menu, no sound and no pause change. Each question keeps the intent it opened with.
+#[inline(never)]
+pub unsafe fn close_request() {
+    d().exit_intent = 1;
+    open_question();
 }
 
 /// `YESORNO.GUI` with `Yes`, `No` and the title (4.8.4, 4.8.7); `CHOICE2` is the Escape gadget and, with `enter2`, the Enter gadget
@@ -1202,11 +1223,11 @@ unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> b
 }
 
 #[inline(never)]
-unsafe fn yesno_button(name: &[u8]) -> bool {
+unsafe fn yesno_button(intent: i32, name: &[u8]) -> bool {
     play(b"EXIT");
     match name {
         b"CHOICE1" => {
-            if d().exit_intent == 1 {
+            if intent == 1 {
                 send::header(send::PLAYERS_LEAVE_GAME, None);
                 u().quit = 1;
                 true
