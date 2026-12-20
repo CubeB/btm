@@ -2276,7 +2276,7 @@ areas make are listed so that the order is complete.
 | --- | --- | --- | --- |
 | a unit's speech line that plays | at the start of a frame, after the events from before its ticks and before its first tick's events (4.D.1, step 1) | 1, `scale(lines of the voice slot)` | #1290 |
 | a speech line queued onto a full queue | at the place of the event or input that queues it (4.D.1, step 1) | 1, as above, for the line that leaves the queue | #1290 |
-| a music pick (interface 1.18) | at the match's load, in the frame after its first frame with a view, and at a track's end in a match (`specs/presentation-music.md`, 4.4, 4.6 and 4.9) | 1 for a pick with the player's order 4 or with the category 2 or 3, whatever the order; 1 with order 2 when `Playing()` answers 0; else 0 (2 at the load of a match the menus start with order 4, as recorded); 0 in a session that starts in a match | `specs/presentation-music.md` |
+| a music pick (interface 1.18) | at the match's load, in the frame after its first frame with a view, and at a track's end in a match (`specs/presentation-music.md`, 4.4, 4.6 and 4.9) | as `specs/presentation-music.md`, section 5, counts them: 1 for a pick that reaches the walk (the player's order 4, or the category 2 or 3, whatever the order); 1 for a pick with order 2 when `Playing()` answers 0; else 0, a pick that stops first included (2 at the load of a match the menus start with order 4, as recorded); 0 in a session that starts in a match | `specs/presentation-music.md` |
 | smoke record: creation (frame limit) | at each emission (4.D.4.3) | 1 | D |
 | smoke record: timer reset | each tick, per record whose timer reaches 0 (4.D.4.3) | 1 | D |
 | timed plume record | as smoke (4.D.4.4) | 1 each | D |

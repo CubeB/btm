@@ -111,15 +111,15 @@ and the decisions are listed again in the pull request that adds this spec.
 5. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
    kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
    line reaches the core, not the module (`kit:docs/presentation-interface.md`, section 4, "`Console`"), and no input tells the
-   module of these commands, so it makes no request for them and never asks for a category from a console line. The
-   maintainer has decided, for the input the kit may add for these commands, that the module asks for a category from a
-   console line only when it is 0 to 4, and drops any other value with no request; the scenario that will show the command
-   uses values 0 to 4 only. Until that input exists the rule has nothing to act on.
-6. **The window's focus and a device change** (settled by the maintainer). 3.1c closes its music device when the window
-   loses the focus and opens it again, with a new pick in a match, when the window has it back. On a device change it stops
-   its music, and when a disc has arrived it reads the disc's tracks again. Both belong to the host, not the module: no input
-   tells the module of either, the module makes no request for them, and `TrackCount` stays fixed for the whole run, a disc's
-   arrival included. What the host does for them is `specs/host-display.md`, section 4.8, "Music".
+   module of these commands, so it makes no request for them and never asks for a category from a console line. (Decision)
+   For the input the kit may add for these commands, the module asks for a category from a console line only when it is 0
+   to 4 and drops any other value with no request, where 3.1c would take it (section 4.3). Until that input exists the rule
+   has nothing to act on.
+6. **The window's focus and a device change.** 3.1c closes its music device when the window loses the focus and opens it
+   again, with a new pick in a match, when the window has it back. On a device change it stops its music, and when a disc has
+   arrived it reads the disc's tracks again. No input tells the module of either. (Decision) Both belong to the host, not the
+   module: the module makes no request for them, and `TrackCount` stays fixed for the whole run, a disc's arrival included,
+   where 3.1c reads the tracks again. What the host does for them is `specs/host-display.md`, section 4.8, "Music".
 7. **The fade's argument when 3.1c does not fade.** The kit says `fade` is 1 "when 3.1c would fade the playing track out,
    which it does when the playback order is by category or the new category is 2 or 3" (`kit:docs/presentation-interface.md`,
    section 4, "`music`"). Under that condition 3.1c still starts no fade in two cases: when the old category is 4, and while a
@@ -208,9 +208,10 @@ With N 0 the player asks for no track and draws nothing (section 4.4); it still 
 
 ### 4.3 A change of category
 
-A change to category c (0 to 4), with o the player's category before it:
+A change to category c, with o the player's category before it:
 
-1. When c equals o: nothing (no call, no change).
+1. When c equals o: nothing (no call, no change). When c is outside 0 to 4 (a category from a console line, kit gap 5):
+   nothing either, where 3.1c would take it (Decision).
 2. Otherwise the module decides `fade` and what follows by this table, where "faded" means that the player's order is 4 or
    c is 2 or 3:
 
@@ -339,14 +340,16 @@ The **menu clock** at frame f is T(f) = floor(33 × (f − 1) × 30 / 1000), uns
 `kit:docs/display-log.md`, the paragraph on the three timers of the interface; `kit:docs/scenario-format.md`, section 2, "The
 music's mood"). f counts every frame of the session from 1, with or without a view.
 
-The **sampling clock** C(f) is what the sampler reads. C(0) = 0, and at each frame f, C(f) = C(f − 1) + the frame's
-`frameTime` when that is above 0, and C(f − 1) + T(f) − T(f − 1) otherwise (T(0) taken as 0), in unsigned 32 bits. A test-mode frame has
-`frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a test-mode run C(f) = T(f), which is how
-the kit says such a run samples. 3.1c samples by the wall clock in 30ths of a second; a live frame's `frameTime` counts the
-same units since the frame before, so in a live session the sampler runs about once a second whatever rate the host draws
-frames at. (Decision: the kit states only the test-mode clock. No stored run judges the live rule. Using T(f) alone in a
-live session would sample faster on a host that draws more than about 30 frames a second, and slower on one that draws
-fewer.)
+The **sampling clock** C(f) is what the sampler reads, in unsigned 32 bits. Until the session's first frame whose `frameTime`
+is above 0, C(f) = T(f). From that frame on, each frame adds its `frameTime` to the clock, and a frame whose `frameTime` is
+0 adds nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
+test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision: the kit states only the
+test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second. A live frame's
+`frameTime` counts those units since the frame before, so after the first live frame the clock follows the host's clock at
+any frame rate when the host counts `frameTime` as the change of its clock counter from frame to frame, a frame of less than
+one unit adding 0 and a later frame the units carried over. A host that drops the parts of a unit instead makes the clock
+run slow when it draws more than 30 frames a second. The module cannot tell a test-mode frame from a live frame of 0 units,
+which is why the menu clock stops counting at the first frame with time.)
 
 **When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
 `PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, or to the frame of a leave or a

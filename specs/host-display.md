@@ -1474,7 +1474,7 @@ made with the newest name, as 3.1c does.
 with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).
 
 **The focus and a device change.** Both are the host's, not the module's, and `TrackCount` keeps its answer for the whole
-run (settled by the maintainer: `specs/presentation-music.md`, kit gap 6). 3.1c closes its music device when the window loses
+run (Decision: `specs/presentation-music.md`, kit gap 6). 3.1c closes its music device when the window loses
 the focus and opens it again, with a new pick in a match, when the window has it back; on a device change it stops its music
 and, when a disc has arrived, reads the disc's tracks again. The player's rule (Decision): it does nothing when the window
 loses the focus or gets it back, so the track and the timers go on, and an end that comes while no frame runs is delivered
