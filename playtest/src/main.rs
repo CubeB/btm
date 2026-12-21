@@ -12,7 +12,7 @@ use host_window::input as hi;
 use host_window::slots::*;
 use host_window::state::{audio, lock, now_ms, shared};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -138,6 +138,8 @@ struct Link {
     /// The game stands still.
     idle: AtomicBool,
     quit: AtomicBool,
+    /// Close requests of the window the game has not taken: a battle's next frame gets them, any other frame ends the session.
+    closes: AtomicU32,
 }
 
 struct Front {
@@ -156,7 +158,7 @@ struct Front {
 const TITLE: &str = "TA: Byte Tactics (btm play-test)";
 
 impl live::Front for Front {
-    fn input(&mut self, frame: u32) -> Vec<FInput> {
+    fn input(&mut self, frame: u32, battle: bool) -> Vec<FInput> {
         if let Some(s) = &self.script {
             // a test's script waits for the session of the menus where the network makes it wait (`<frame> wait ...`)
             for (_, t) in s.iter().filter(|(f, t)| *f == frame && t.starts_with("wait ")) {
@@ -173,19 +175,25 @@ impl live::Front for Front {
             }
             return s.iter().filter(|(f, _)| *f == frame).filter_map(|(_, t)| parse_input(t)).collect();
         }
+        let closes = self.link.closes.swap(0, Ordering::SeqCst);
+        if closes > 0 && !battle {
+            self.link.quit.store(true, Ordering::SeqCst);
+        }
         let mut q = self.link.queues.lock().unwrap();
         let (m, k) = (q.take_mouse(), q.take_keys());
         if let Some(m) = &m {
             self.pointer = Some((m.a, m.b));
         }
-        k.into_iter().chain(m).collect()
+        let close = FInput { kind: 11, a: 0, b: 0 };
+        k.into_iter().chain(m).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
     fn wait_active(&mut self) -> bool {
-        while self.link.idle.load(Ordering::SeqCst) && !self.link.quit.load(Ordering::SeqCst) {
+        // a close request from the taskbar reaches a window with no focus: the game runs a frame to take it
+        while self.link.idle.load(Ordering::SeqCst) && !self.link.quit.load(Ordering::SeqCst) && self.link.closes.load(Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
         !self.link.quit.load(Ordering::SeqCst)
@@ -496,14 +504,17 @@ const VK_RETURN: u32 = 13;
 /// The game takes no press from F9 (code 234).
 const VK_F9: u32 = 120;
 
-/// The window's events into the game's queues, but for Alt+Enter and F9, which the play-test takes. False: the player closed the
-/// window. `switching`: the Enter of an Alt+Enter is down.
+/// The window's events into the game's queues, but for Alt+Enter and F9, which the play-test takes, and a close request, which
+/// the game's next frame takes (`Link::closes`). False: the window is gone. `switching`: the Enter of an Alt+Enter is down.
 fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut Fps) -> bool {
     let mut e = hi::HostEvent::default();
     while unsafe { host_event_next(&mut e) } == 1 {
         let mut q = link.queues.lock().unwrap();
         match e.kind {
-            hi::EVENT_CLOSE | hi::EVENT_DESTROY => return false,
+            hi::EVENT_CLOSE => {
+                link.closes.fetch_add(1, Ordering::SeqCst);
+            }
+            hi::EVENT_DESTROY => return false,
             hi::EVENT_FOCUS if e.a == 0 => {
                 q.release_keys();
                 fps.held = false;
@@ -708,6 +719,27 @@ mod tests {
         assert_eq!(cursor_at(line, Some((320, 240))), CursorAt::Pointer);
         assert_eq!(cursor_at(line, Some((10, 20))), CursorAt::Fixed(320, 240));
         assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
+    }
+
+    fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
+        let (tx, rx) = sync_channel(1);
+        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false };
+        (f, rx)
+    }
+
+    #[test]
+    fn a_close_request_in_a_battle_is_the_modules_and_elsewhere_ends_the_session() {
+        use live::Front as _;
+        let link = Arc::new(Link::default());
+        let (mut f, _rx) = front(&link);
+        link.closes.store(2, Ordering::SeqCst);
+        let close = FInput { kind: 11, a: 0, b: 0 };
+        assert_eq!(f.input(1, true), vec![close, close]);
+        assert!(!link.quit.load(Ordering::SeqCst));
+        assert_eq!(f.input(2, true), vec![]);
+        link.closes.store(1, Ordering::SeqCst);
+        assert_eq!(f.input(3, false), vec![]);
+        assert!(link.quit.load(Ordering::SeqCst));
     }
 
     fn keys(q: &mut Queues) -> Vec<(i32, i32)> {
