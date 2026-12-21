@@ -20,6 +20,13 @@ const PATIENCE: u32 = 3600;
 const WAVE_LEAST: u32 = 3;
 /// A wave with fewer units left than this is over.
 const WAVE_SPENT: u32 = 3;
+/// A wave out for at least `WORN_OUT` ticks (a minute) and worn down to `WORN` of the most it has had comes home to
+/// the rally point, and its units join the next wave, which leaves when enough of them stand there.
+const WORN_ON: bool = false;
+const WORN: f32 = 0.3;
+const WORN_OUT: u32 = 1800;
+/// A wave worn below `WAVE_SPENT` comes home as well.
+const SPENT_HOME: bool = false;
 /// A wave has arrived within this many cells of its target; one that for `STALLED` ticks (5 minutes) has not arrived
 /// and has seen nothing killed or lost is stuck.
 const ARRIVED: i32 = 40;
@@ -29,6 +36,22 @@ const ESCORT: i32 = 12;
 /// A wave of at least this many goes for the enemy commander, if it is this many times as strong as what guards it.
 const STRIKE: u32 = 8;
 const ODDS: f32 = 1.5;
+/// A strike also needs the metal of the wave's units to be this many times the commander's (0: no such rule).
+const STRIKE_METAL: f32 = 0.0;
+/// A player whose chance of winning (`World::chance`) is below `LOSING` calls its wave home (but a strike gaining on
+/// the commander, and units near the base) and sends none (`RETREAT_ON`); one whose chance is at least `AHEAD` goes
+/// for the commander with a wave of `STRIKE_AHEAD` (`AHEAD_ON`). The chance is worked out either way, for the plan.
+const RETREAT_ON: bool = false;
+const LOSING: f32 = 0.3;
+const AHEAD_ON: bool = false;
+const AHEAD: f32 = 0.6;
+const STRIKE_AHEAD: u32 = 6;
+/// The weights of the chance of winning: of the difference in the logarithms of the armed metal, and of all metal.
+const ARMED_WEIGHT: f32 = 1.5;
+const TOTAL_WEIGHT: f32 = 0.5;
+/// What a commander's metal is taken to be: its type costs some thirty thousand, so that it cannot be built, which
+/// would make it outweigh any army.
+const COMMANDER_METAL: f32 = 800.0;
 /// What stands within this many cells of a unit guards it.
 const GUARD: i32 = 24;
 /// A strike on the commander that has not brought its health lower for this long, in ticks (a minute), is given up, and
@@ -64,10 +87,28 @@ pub struct Memory {
     low: u32,
     low_at: u32,
     gave_up_at: Option<u32>,
+    /// When the wave left, and the most units it has had.
+    left_at: u32,
+    peak: u32,
+    /// The last wave came home: the next leaves when enough units stand at the rally point, not when enough live.
+    regroup: bool,
 }
 
-pub const NO_MEMORY: Memory =
-    Memory { wave: [0; MARKS / 32], attacking: false, since: 0, fought: 0, fought_at: 0, stuck: false, striking: false, low: 0, low_at: 0, gave_up_at: None };
+pub const NO_MEMORY: Memory = Memory {
+    wave: [0; MARKS / 32],
+    attacking: false,
+    since: 0,
+    fought: 0,
+    fought_at: 0,
+    stuck: false,
+    striking: false,
+    low: 0,
+    low_at: 0,
+    gave_up_at: None,
+    left_at: 0,
+    peak: 0,
+    regroup: false,
+};
 
 impl Memory {
     fn in_wave(&self, unit: Unit) -> bool {
@@ -109,6 +150,52 @@ fn sqrt(x: f32) -> f32 {
     r
 }
 
+/// The natural logarithm of `x` (above zero).
+fn ln(x: f32) -> f32 {
+    if x <= 0.0 {
+        return f32::MIN;
+    }
+    // x = m * 2^e with m in [1, 2); ln m by the series of artanh.
+    let bits = x.to_bits();
+    let e = ((bits >> 23) & 0xFF) as i32 - 127;
+    let m = f32::from_bits((bits & 0x007F_FFFF) | 0x3F80_0000);
+    let t = (m - 1.0) / (m + 1.0);
+    let t2 = t * t;
+    let series = t * (1.0 + t2 * (1.0 / 3.0 + t2 * (1.0 / 5.0 + t2 * (1.0 / 7.0 + t2 * (1.0 / 9.0 + t2 / 11.0)))));
+    e as f32 * core::f32::consts::LN_2 + 2.0 * series
+}
+
+/// e to the power `x`.
+fn exp(x: f32) -> f32 {
+    let x = x.clamp(-60.0, 60.0);
+    // x = n ln 2 + r with |r| at most half ln 2; e^r by its series.
+    let n = (x / core::f32::consts::LN_2 + if x < 0.0 { -0.5 } else { 0.5 }) as i32;
+    let r = x - n as f32 * core::f32::consts::LN_2;
+    let mut term = 1.0;
+    let mut sum = 1.0;
+    for i in 1..9 {
+        term *= r / i as f32;
+        sum += term;
+    }
+    sum * f32::from_bits(((n + 127) as u32) << 23)
+}
+
+fn sigmoid(z: f32) -> f32 {
+    1.0 / (1.0 + exp(-z))
+}
+
+/// The chance, 0 to 1, that the side with `armed` metal in armed units (`mine`) beats the side with `theirs`, given
+/// the metal of all their finished units (`total`, `their_total`): a logistic of the differences of the logarithms,
+/// with weights set by hand. Armed metal counts most, all metal (what makes more) less.
+fn chance(armed: f32, total: f32, their_armed: f32, their_total: f32) -> f32 {
+    sigmoid(ARMED_WEIGHT * (ln(armed + 1.0) - ln(their_armed + 1.0)) + TOTAL_WEIGHT * (ln(total + 1.0) - ln(their_total + 1.0)))
+}
+
+/// The metal a unit of a type is worth: its cost, but a commander's at most `COMMANDER_METAL`.
+fn metal(def: Def) -> f32 {
+    if def.is_commander() { def.metal_cost().min(COMMANDER_METAL) } else { def.metal_cost() }
+}
+
 fn distance(a: Cell, b: Cell) -> i32 {
     (a.x - b.x).abs().max((a.y - b.y).abs())
 }
@@ -130,6 +217,9 @@ pub struct World {
     /// The power (`power`) of the enemy's armed units near the target, and near the enemy commander.
     pub guard_target: f32,
     pub guard_commander: f32,
+    /// The chance, 0 to 1, that the player wins, from the metal of its finished units and its enemies' (`chance`):
+    /// above 0.6 it is ahead, below 0.3 it is losing.
+    pub chance: f32,
 }
 
 /// Looks at the enemy of a player whose base is at `home`. `stuck`: its waves on the ground have been found not to arrive.
@@ -166,10 +256,22 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
     let commander = commander.map(|(_, u)| u);
     // What guards the target and the commander: the armed units, the commander and the towers among them, near each.
     let (mut guard_target, mut guard_commander) = (0.0, 0.0);
+    // The metal of the finished units of the player and of its enemies, all and armed.
+    let (mut total, mut armed, mut their_total, mut their_armed) = (0.0, 0.0, 0.0, 0.0);
+    for unit in me.units().filter(|u| !u.unfinished()) {
+        let metal = metal(unit.def());
+        total += metal;
+        armed += if unit.def().armed() { metal } else { 0.0 };
+    }
     for other in (0..10).filter(|&s| s != slot && !me.allied_with(s)) {
         let them = Player::of_slot(other);
         if !them.live() {
             continue;
+        }
+        for unit in them.units().filter(|u| !u.unfinished()) {
+            let metal = metal(unit.def());
+            their_total += metal;
+            their_armed += if unit.def().armed() { metal } else { 0.0 };
         }
         for unit in them.units().filter(|u| u.def().armed() && !u.unfinished()) {
             let near = |of: Option<Unit>| of.is_some_and(|o| distance(o.cell(), unit.cell()) <= GUARD);
@@ -192,6 +294,7 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         split: stuck || target.is_some_and(|t| !terrain::joined(home, t.cell())),
         guard_target,
         guard_commander,
+        chance: chance(armed, total, their_armed, their_total),
     }
 }
 
@@ -237,17 +340,35 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             memory.stuck = true;
         }
     }
+    // A wave worn down to a third of what it was, or out while the player is losing, comes home and joins the next:
+    // what is left of it does little alone, and dies one by one. A strike that is gaining on the commander stays.
+    let losing = RETREAT_ON && world.chance < LOSING;
     let mut joining = false;
+    let mut home: Option<Memory> = None;
+    let mut ended = false;
     if memory.attacking {
-        if wave < WAVE_SPENT {
-            *memory = Memory { since: now, stuck: memory.stuck, gave_up_at: memory.gave_up_at, ..NO_MEMORY };
+        memory.peak = memory.peak.max(wave);
+        let worn = WORN_ON && now.wrapping_sub(memory.left_at) >= WORN_OUT && (wave as f32) <= WORN * memory.peak as f32;
+        let called = (worn || losing || (SPENT_HOME && wave < WAVE_SPENT)) && !memory.striking;
+        if wave < WAVE_SPENT || called {
+            ended = true;
+            if called {
+                home = Some(*memory);
+            }
+            *memory = Memory { since: now, stuck: memory.stuck, gave_up_at: memory.gave_up_at, regroup: called, ..NO_MEMORY };
         } else {
             joining = waiting >= BATCH;
         }
-    } else if all >= WAVE_SIZE || (all >= WAVE_LEAST && now.wrapping_sub(memory.since) >= PATIENCE) {
+    }
+    // After a wave came home, the next leaves with the units that stand at the rally point (the ones that came home
+    // among them), not with all that live: those still on their way would be sent out again before they arrived.
+    let ready = if memory.regroup { waiting } else { all };
+    if !memory.attacking && !ended && !losing && (ready >= WAVE_SIZE || (ready >= WAVE_LEAST && now.wrapping_sub(memory.since) >= PATIENCE)) {
         memory.attacking = true;
+        memory.regroup = false;
         memory.fought = me.fought();
         memory.fought_at = now;
+        memory.left_at = now;
         joining = true;
     }
     // A wave that has grown strong goes for the enemy commander: its loss ends the enemy where the game is so set, and
@@ -256,13 +377,15 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     // the commander to repair itself, and split itself between the two. A strike that gets nowhere is given up for
     // the buildings, which a wave can win by.
     let strength: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(power).sum();
+    let wave_metal: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(|u| metal(u.def())).sum();
     let health = world.commander.map_or(0, Unit::health_percent);
     let rested = memory.gave_up_at.is_none_or(|t| now.wrapping_sub(t) >= STRIKE_REST);
+    let least = if AHEAD_ON && world.chance >= AHEAD { STRIKE_AHEAD } else { STRIKE };
     let begins = memory.attacking
         && !memory.striking
         && rested
-        && wave >= STRIKE
-        && world.commander.is_some()
+        && wave >= least
+        && world.commander.is_some_and(|c| wave_metal >= STRIKE_METAL * metal(c.def()))
         && strength >= ODDS * world.guard_commander;
     if begins || health < memory.low {
         memory.low = health;
@@ -289,6 +412,13 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     game::mark(6, memory.attacking as i32 + 10 * world.split as i32);
     for unit in army() {
         let goes = goes(unit.def());
+        // A wave called home goes to the rally point, but for its units that are already near the base.
+        if home.is_some_and(|m| m.in_wave(unit)) {
+            if distance(unit.cell(), world.home) > DEFEND {
+                game::order_move(unit, world_pos(rally));
+            }
+            continue;
+        }
         if goes && joining && !memory.in_wave(unit) {
             memory.join(unit);
             strike(unit, target);
