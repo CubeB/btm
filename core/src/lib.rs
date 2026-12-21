@@ -9,6 +9,8 @@ pub mod hash;
 pub mod host;
 pub mod linkcheck;
 pub mod loader;
+#[cfg(feature = "mods")]
+pub mod mods;
 pub mod nan;
 pub mod play;
 pub mod rand;

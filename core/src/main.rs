@@ -7,6 +7,8 @@ mod hash;
 mod host;
 mod linkcheck;
 mod loader;
+#[cfg(feature = "mods")]
+mod mods;
 mod nan;
 mod play;
 mod rand;
