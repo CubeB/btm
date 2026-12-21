@@ -115,7 +115,7 @@ static uint32_t unit_at(lua_State *L) {
   int ok = 0;
   lua_Integer k = lua_type(L, 1) == LUA_TNUMBER ? lua_tointegerx(L, 1, &ok) : 0;
   uint32_t game = g_game, first = game ? rd32(game + G_UNITS) : 0, last = game ? rd32(game + G_UNITSEND) : 0;
-  if (!ok || !first || k < 0 || last < first || (uint64_t)k * UNIT_SIZE > last - first)
+  if (!ok || !first || k < 0 || last < first || k > (lua_Integer)((last - first) / UNIT_SIZE))
     luaL_error(L, "bad unit number");
   return g_blockBase + first + (uint32_t)k * UNIT_SIZE;
 }

@@ -40,6 +40,10 @@ fn start<R: Runtime>(t: T<R>) {
     let mark = t.l.mark(0);
     assert!(mark > 64 && mark <= 4 * MIB, "{mark}");
     let arena = t.l.arena(0);
+    assert!(
+        arena[20..64].iter().all(|&b| b == 0),
+        "header words 5 to 15 are 0"
+    );
     assert!(arena[mark as usize..].iter().all(|&b| b == 0));
     // math.random is seeded as math.randomseed(d1, d2) seeds it, the draws read signed.
     let d: Vec<i64> = log[1..].iter().map(|s| s[7..].parse().unwrap()).collect();
@@ -505,7 +509,19 @@ fn api<R: Runtime>(t: T<R>) {
     );
     assert_eq!(t.probe(0, "return Unit.type(1), Unit.flying(1), Unit.type(2), Unit.flying(2), Unit.type(0), Unit.flying(0), Unit.type(299)"),
                "2 true 7 false nil nil nil");
-    for bad in ["300", "-1", "1.5", "'1'", "nil"] {
+    for bad in [
+        "300",
+        "-1",
+        "1.5",
+        "'1'",
+        "nil",
+        "65880439947374828",
+        "1 << 62",
+        "math.maxinteger",
+        "math.mininteger",
+        "(1 << 32) + 1",
+        "15339168047368 * 280",
+    ] {
         assert!(
             t.probe(0, &format!("return Unit.type({bad})"))
                 .ends_with("bad unit number"),
