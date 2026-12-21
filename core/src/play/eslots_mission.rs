@@ -1591,6 +1591,14 @@ pub fn first_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u
     mission_record_name(&doc, 0, 256)
 }
 
+/// The `campaignside` of the `HEADER` of the campaign file `camps\<campaign>.TDF`, as written. Its callers have mounted the files.
+pub fn campaign_side<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8]) -> Option<Vec<u8>> {
+    let h = host(c);
+    let path = named_path(h, b"camps", campaign, b"TDF");
+    let Ok(Some(doc)) = load_doc(h, &path) else { return None };
+    doc.root().section("HEADER")?.raw_value("campaignside").map(|v| v.to_vec())
+}
+
 /// Whether the campaign file `camps\<campaign>.TDF` holds a mission of that name (its localised `missionname`, ignoring case).
 pub fn mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8], name: &[u8]) -> bool {
     let h = host(c);

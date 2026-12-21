@@ -100,7 +100,7 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
 }
 
 /// `units.FindMissionUnit(name, units, count, after)`: the unit of the table (`count` entries of block offsets, indexed by mission
-/// unit, clamped to the mission's unit count) whose mission unit's `ident` equals `name` (ignoring case), starting after the entry
+/// unit, clamped to the mission's unit count) whose mission unit's `ident`, or else its `name`, equals `name` (ignoring case), starting after the entry
 /// that holds `after` when it is not null. Returns the unit's address, or 0.
 fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
@@ -130,12 +130,12 @@ fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut
                 if u == 0 {
                     continue;
                 }
-                let ident = h.mem.r32(mus + L::MissionUnit::SIZE * i as u32 + L::MissionUnit::ident);
-                if ident == 0 {
-                    continue;
-                }
-                let s = h.mem.field_str(h.blk(ident), 256);
-                if s.eq_ignore_ascii_case(&want) {
+                let mu = mus + L::MissionUnit::SIZE * i as u32;
+                let hit = [L::MissionUnit::ident, L::MissionUnit::name].iter().any(|f| {
+                    let p = h.mem.r32(mu + f);
+                    p != 0 && h.mem.field_str(h.blk(p), 256).eq_ignore_ascii_case(&want)
+                });
+                if hit {
                     out = h.blk(u);
                     break;
                 }
@@ -317,6 +317,16 @@ mod tests {
         let u2 = au32(&r, 0);
         find_mission_unit(&mut st, &args(u2), &mut r).unwrap();
         assert_eq!(au32(&r, 0), 0);
+        // a mission unit's name matches as its identifier does
+        let h = st.data_mut();
+        let s = h.sim_alloc(16).unwrap();
+        h.mem.write(s, b"CORPLAT");
+        h.mem.w32(mus + L::MissionUnit::name, h.off(s));
+        let name = h.scratch_put(b"corplat\0").unwrap();
+        let a = [Val::I32(name as i32), Val::I32(table as i32), Val::I32(3), Val::I32(0)];
+        find_mission_unit(&mut st, &a, &mut r).unwrap();
+        let h = st.data_mut();
+        assert_eq!(au32(&r, 0), h.blk(h.mem.r32(table)));
     }
 
     #[test]

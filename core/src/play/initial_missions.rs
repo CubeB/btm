@@ -92,8 +92,8 @@ fn read_name(s: &[u8], underscore: bool) -> (Vec<u8>, usize) {
 
 struct Ctx<'a> {
     unit: u32,
-    /// the mission's units: (ident, unit address) in mission order
-    mission: &'a [(Vec<u8>, u32)],
+    /// the mission's units that have a unit: (ident, name, unit address) in mission order
+    mission: &'a [(Vec<u8>, Vec<u8>, u32)],
 }
 
 fn pos_of(cx: f64, cz: f64) -> [i32; 3] {
@@ -148,11 +148,11 @@ fn find_unit_type<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> Resul
 }
 
 fn find_mission_unit(cx: &Ctx, name: &[u8]) -> u32 {
-    cx.mission.iter().find(|(id, _)| id.eq_ignore_ascii_case(name)).map(|(_, u)| *u).unwrap_or(0)
+    cx.mission.iter().find(|(id, n, _)| id.eq_ignore_ascii_case(name) || n.eq_ignore_ascii_case(name)).map(|(_, _, u)| *u).unwrap_or(0)
 }
 
 /// Runs one unit's initial mission text; `carry` is the pair of numbers shared by the units of the pass.
-pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8], mission: &[(Vec<u8>, u32)], carry: &mut (f64, f64)) -> Result<(), crate::wasm::Error> {
+pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8], mission: &[(Vec<u8>, Vec<u8>, u32)], carry: &mut (f64, f64)) -> Result<(), crate::wasm::Error> {
     let cx0 = Ctx { unit, mission };
     let (mut cx, mut cz) = *carry;
     let mut processed = false;
@@ -279,11 +279,10 @@ pub fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, unit: u32, text: &[u8],
                 }
             }
             b'w' if second == Some(b'a') => {
+                // an empty name is never looked up: a mission unit with an empty identifier would match it
                 let (name, _) = read_name(&item[2..], false);
-                let mut target = find_mission_unit(&cx0, &name);
-                if target == 0 {
-                    target = unit;
-                }
+                let found = if name.is_empty() { 0 } else { find_mission_unit(&cx0, &name) };
+                let target = if found == 0 { unit } else { found };
                 let t = mission_type(c, "WAITFORATTACK")?;
                 add_order(c, unit, t, target, None, [0, 0])?;
                 processed = true;

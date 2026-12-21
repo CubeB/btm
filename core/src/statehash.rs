@@ -111,6 +111,8 @@ const G_POOL: u32 = 0x14351;
 const G_UNITS: u32 = 0x14357;
 const G_DEF_COUNT: u32 = 0x1438f;
 const G_DEFS: u32 = 0x1439b;
+const G_END_FLAGS: u32 = 0x3923b;
+const G_END_VICTORY: u32 = 0x3924d;
 const G_TICK: u32 = 0x38a47;
 const G_MISSION: u32 = 0x391e9;
 
@@ -592,6 +594,12 @@ impl<'a> Env<'a> {
     /// HT(table, record): `rec` holds the record's bytes.
     #[inline]
     fn table_rec(&self, h: &mut H, p: &Plan, rec: &[u8]) {
+        self.table_rec_by(h, p, rec, |_, v| v);
+    }
+
+    /// `table_rec`, with `word(offset, value)` giving the word a masked field is hashed as before its mask.
+    #[inline(always)]
+    fn table_rec_by(&self, h: &mut H, p: &Plan, rec: &[u8], word: impl Fn(u32, u32) -> u32) {
         for e in &p.ents {
             match *e {
                 Ent::Bytes(o, l) => h.run(&rec[o as usize..(o + l) as usize]),
@@ -611,7 +619,7 @@ impl<'a> Env<'a> {
                     for k in 0..s.min(4) as u32 {
                         v |= (rec[(o + k) as usize] as u32) << (8 * k);
                     }
-                    h.h32(v & m);
+                    h.h32(word(o, v) & m);
                 }
             }
         }
@@ -626,6 +634,14 @@ impl<'a> Env<'a> {
     /// A flat list of fields at the game record (game_scalars, wind).
     fn game_list(&self, h: &mut H, p: &Plan) -> R<()> {
         self.table(h, p, self.game)
+    }
+
+    /// The game scalars: `endGameFlags` is hashed with bit 4 set while `endGameVictory` is not 0 (engine-core, section 5).
+    fn game_scalars(&self, h: &mut H, p: &Plan) -> R<()> {
+        let rec = self.slice(self.game, p.extent as usize)?;
+        let won = self.u8_at(self.game + G_END_VICTORY)? != 0;
+        self.table_rec_by(h, p, rec, |o, v| if o == G_END_FLAGS && won { v | 0x10 } else { v });
+        Ok(())
     }
 
     /// The string of the doc: H8(p != null); len up to 255; H32(len); HB.
@@ -899,7 +915,7 @@ impl<'a, 's> Walk<'a, 's> {
         let s = self.s;
         // 10 game scalars
         h.h8(10);
-        e.game_list(h, &s.game_scalars)?;
+        e.game_scalars(h, &s.game_scalars)?;
         h.run(e.slice(e.sim + S_ECON_TICK, 4)?);
         h.end();
         mark(h, "game");
