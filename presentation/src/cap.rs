@@ -86,6 +86,7 @@ pub const MUS_STOP: u8 = 29;
 pub const MUS_PAUSE: u8 = 30;
 pub const MUS_RESUME: u8 = 31;
 pub const MUS_VOL: u8 = 32;
+pub const MUS_NARR: u8 = 33;
 
 /// Makes a music request now.
 pub unsafe fn make_music(op: u8, a: i32, b: i32) {
@@ -96,6 +97,7 @@ pub unsafe fn make_music(op: u8, a: i32, b: i32) {
         MUS_STOP => r::StopMusic(),
         MUS_PAUSE => r::PauseMusic(),
         MUS_RESUME => r::ResumeMusic(),
+        MUS_NARR => r::StartNarration(a),
         _ => r::SetMusicVolume(a),
     }
 }
@@ -140,7 +142,7 @@ pub unsafe fn rec_quad(a: [i32; 8], b: [i32; 8], c: i32) {
 /// It needs a pass of 12286 captured calls or more; no stored recording comes near it.
 #[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
-    if matches!(op, PLAY | PLAYFILE | STOPALL | MUS_CAT..=MUS_VOL) {
+    if matches!(op, PLAY | PLAYFILE | STOPALL | MUS_CAT..=MUS_NARR) {
         // the names are those of the sound table or literals of the module, which stay
         if st().sn as usize >= SND_MAX {
             // a full buffer is made now, in order
@@ -207,7 +209,7 @@ pub unsafe fn replay_sound() {
         match r32(e) as u8 {
             PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
             PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
-            op @ MUS_CAT..=MUS_VOL => make_music(op, a[0], a[1]),
+            op @ MUS_CAT..=MUS_NARR => make_music(op, a[0], a[1]),
             _ => crate::sound::StopAll(),
         }
     }

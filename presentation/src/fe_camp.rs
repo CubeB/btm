@@ -1456,7 +1456,7 @@ unsafe fn sprite_zero(l: &Layer, gf: &Gaf, e: &crate::formats::GafEntry, f: usiz
 #[inline(never)]
 unsafe fn rule_planet(l: &mut Layer) {
     let s = st();
-    // 1. the module starts no stream (4.B.10), and a mission with a narration keeps `SHUTUP` at stage 1 until a click on it (4.B.8.2); a
+    // 1. the briefing's opener has started the narration (4.B.10), and a mission with a narration keeps `SHUTUP` at stage 1 until a click on it (4.B.8.2); a
     // mission with none (Unrecorded) drops it to 0 at the first run
     if s.bi[B_SHUT] > 0 && cz(&s.narr).is_empty() {
         let g = gad(l, s.bi[B_SHUT] as usize);

@@ -213,10 +213,9 @@ unsafe fn set_shadow_options(shadows: i32, unit: i32, feature: i32) {
     crate::b::set_feature_shadows(feature != 0);
 }
 
-/// The play order option is the frontend's (`fe().play_order`, 4.A.6.4) and the in-game panel's.
+/// The play order option (the in-game panel's and the frontend's: one value, 4.D.2).
 unsafe fn set_play_order(v: i32) {
     dlg::d().play_order = v;
-    fe().play_order = v;
 }
 
 /// The speed values of Cancel and of the speed page's `UNDO` (4.D.6): text scroll, game speed, scroll speed, interface type, unit chat
@@ -1191,7 +1190,7 @@ unsafe fn sound_selected(l: &mut Layer, gi: usize) -> bool {
 #[inline(never)]
 unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
-    // 4.D.5: every control plays `OPTIONS` and keeps the page open; the module has no music call
+    // 4.D.5: every control plays `OPTIONS` and keeps the page open; the music part's effects of each follow (the music spec, 4.7)
     play_opt();
     if name_eq(gd, text!("NOTRAK")) {
         dlg::d().cd_music = gd.stage;

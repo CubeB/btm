@@ -39,6 +39,7 @@ struct M {
     count: i32,
     last_mood: i32,
     clock: u32,
+    /// 1 from the session's first frame with a `frameTime` above 0 (the music clock's latch, 4.8).
     live: i32,
     active: i32,
     start_frame: i32,
@@ -581,5 +582,5 @@ pub unsafe fn narration(value: &[u8]) {
         }
     }
     buf[n] = 0;
-    raw::StartNarration(buf.as_ptr() as i32);
+    emit(cap::MUS_NARR, buf.as_ptr() as i32, 0);
 }
