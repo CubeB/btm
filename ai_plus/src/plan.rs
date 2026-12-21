@@ -361,7 +361,7 @@ fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
             let by_cost = -cost * (1 + owned(kind)) as f32 + if useful { 1_000_000.0 } else { 0.0 };
             if FACTORY_BY_WORTH && useful {
                 // The factory whose best unit is worth most for its metal, among those of the first tier's cost.
-                let best = def.builds().map(Def::of_kind).filter(|&d| is_wanted_fighter(d, world)).map(worth).fold(0.0, f32::max);
+                let best = def.builds().map(Def::of_kind).filter(|&d| is_wanted_fighter(d, world)).map(|d| worth_by(d, FACTORY_LAW)).fold(0.0, f32::max);
                 if cost <= FACTORY_DEAR {
                     return 1_000_000.0 + 1000.0 * best / (1 + owned(kind)) as f32;
                 }
@@ -631,8 +631,19 @@ fn build(builder: Unit, want: Want, player: Player, memory: &mut Memory, world: 
 
 /// What a fighting unit is worth for its metal: the damage it deals while it lasts.
 fn worth(def: Def) -> f32 {
-    def.max_health() as f32 * def.firepower() / def.metal_cost().max(1.0)
+    worth_by(def, WORTH_LAW)
 }
+
+/// By the linear law a unit is worth its health times its firepower, by the square law (`square`) the root of that:
+/// many cheap units that all fire at once are then worth more than a few dear ones.
+fn worth_by(def: Def, square: bool) -> f32 {
+    let product = def.max_health() as f32 * def.firepower();
+    (if square { crate::army::sqrt(product) } else { product }) / def.metal_cost().max(1.0)
+}
+
+/// Which law rates the units a factory makes, and which rates a factory by its best unit.
+const WORTH_LAW: bool = knob!("WORTH_LAW", 0) != 0.0;
+const FACTORY_LAW: bool = knob!("FACTORY_LAW", 0) != 0.0;
 
 /// A type worth less than this share of the best a factory makes is not made (a scout).
 const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.4);

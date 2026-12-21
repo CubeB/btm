@@ -222,6 +222,40 @@ pub struct World {
     pub chance: f32,
 }
 
+/// Whether the wave's target is the nearest enemy building that the army can beat what guards, not the nearest of all:
+/// one whose guard, times `SAFE_ODDS`, is no stronger than the player's fighting units together.
+const SAFE_TARGET: bool = crate::knob::knob!("SAFE_TARGET", 0) != 0.0;
+const SAFE_ODDS: f32 = crate::knob::knob!("SAFE_ODDS", 1.0);
+/// The enemy's armed units that `safe_target` looks at.
+const ARMED_SEEN: usize = 128;
+
+/// The nearest enemy building to `home` whose guard the player's fighting units can beat, if there is one.
+fn safe_target(me: Player, slot: u32, home: Cell) -> Option<Unit> {
+    let strength: f32 = me.units().filter(|u| is_fighter(u.def()) && !u.unfinished()).map(power).sum();
+    let mut armed = [(Cell { x: 0, y: 0 }, 0.0f32); ARMED_SEEN];
+    let mut count = 0;
+    let enemies = || (0..10).filter(move |&s| s != slot && !me.allied_with(s)).map(Player::of_slot).filter(|p| p.live());
+    for unit in enemies().flat_map(Player::units).filter(|u| u.def().armed() && !u.unfinished()) {
+        if count < ARMED_SEEN {
+            armed[count] = (unit.cell(), power(unit));
+            count += 1;
+        }
+    }
+    let mut best: Option<(i32, Unit)> = None;
+    for unit in enemies().flat_map(Player::units).filter(|u| !u.def().mobile()) {
+        let d = distance(unit.cell(), home);
+        if best.is_some_and(|(b, _)| d >= b) {
+            continue;
+        }
+        let at = unit.cell();
+        let guard: f32 = armed[..count].iter().filter(|(c, _)| distance(*c, at) <= GUARD).map(|(_, p)| p).sum();
+        if guard * SAFE_ODDS <= strength {
+            best = Some((d, unit));
+        }
+    }
+    best.map(|(_, u)| u)
+}
+
 /// Looks at the enemy of a player whose base is at `home`. `stuck`: its waves on the ground have been found not to arrive.
 pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
     if sight::FOG {
@@ -255,8 +289,13 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
             }
         }
     }
-    let target = building.or(any).map(|(_, u)| u);
+    let mut target = building.or(any).map(|(_, u)| u);
     let commander = commander.map(|(_, u)| u);
+    if SAFE_TARGET {
+        if let Some(safe) = safe_target(me, slot, home) {
+            target = Some(safe);
+        }
+    }
     // What guards the target and the commander: the armed units, the commander and the towers among them, near each.
     let (mut guard_target, mut guard_commander) = (0.0, 0.0);
     // The metal of the finished units of the player and of its enemies, all and armed.
