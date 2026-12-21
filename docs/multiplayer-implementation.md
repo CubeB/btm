@@ -712,7 +712,11 @@ call passes and the place every effect is published. While it is on:
 2. **In the players pass each player is viewed in its own turn.** From `ai.UpdateSquads(p)` to the end of player
    *p*'s turn the viewed player is *p*, so the module's own pass computes *p*'s sensors, unit index and radar
    for *p*. The two radar snapshots are the display's and are made only in the turn of the seat; for another
-   player the core makes the one state write the slot makes whether or not it takes a snapshot.
+   player the core makes the one state write the slot makes whether or not it takes a snapshot. Before the
+   seat's `RecordRadarMapped` the core sets the map changed flag (`viewDirtyFlags_142f1` bit 2), so the seat
+   gets a mapped snapshot at every 30-tick update: the flag is set only by sights of the viewed player, most
+   sights move while another player or nobody is viewed, and the other players' turns clear it, so left alone
+   it misses the seat's exploring and the minimap's fog stops following the battle view.
 3. **A call that names a player is answered for that player.** Around `los_radar.IsUnitVisibleToPlayer`,
    `los_radar.IsPointVisible` and `map.CanBuildAt` the viewed player is the player passed, and around
    `orders.GetOrderType` the player of the unit asked about.

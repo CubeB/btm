@@ -1,12 +1,16 @@
 name: release
 
 on:
+  # A tag publishes its release; main only builds, keeping the archives as the run's artifacts.
   push:
+    branches:
+      - main
     tags:
       - "v[0-9]*"
-      - "[0-9]*"
-  schedule:
-    - cron: "17 3 * * *"
+    # Not evaluated for tags.
+    paths: &build-paths
+      - "playtest/**"
+      - ".github/workflows/release.yml"
   # Builds the head of the branch it is run from.
   workflow_dispatch:
     inputs:
@@ -16,9 +20,7 @@ on:
         default: false
   # Builds every platform and publishes nothing.
   pull_request:
-    paths:
-      - "playtest/**"
-      - ".github/workflows/release.yml"
+    paths: *build-paths
 
 permissions:
   contents: read
@@ -42,8 +44,7 @@ jobs:
           set -eu
           hash=$(git rev-parse --short=7 HEAD)
           case "$GITHUB_EVENT_NAME" in
-            push) name="btm-playtest-${GITHUB_REF_NAME#v}-$hash" ;;
-            schedule) name="$(date -u +%Y%m%d)-$hash" ;;
+            push) if [ "$GITHUB_REF_TYPE" = tag ]; then name="btm-playtest-${GITHUB_REF_NAME#v}-$hash"; else name="btm-playtest-$hash"; fi ;;
             workflow_dispatch | pull_request) name="btm-playtest-$hash" ;;
           esac
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -64,7 +65,7 @@ jobs:
       - name: Use the toolchain's wasm-ld
         run: sudo ln -sf "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" /usr/local/bin/wasm-ld
       - name: Build the modules
-        run: KIT="$GITHUB_WORKSPACE" sh playtest/build-modules.sh
+        run: sh playtest/build-modules.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: modules
@@ -97,7 +98,7 @@ jobs:
       # release-notes.md names it.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       # --version shows it (netplay/build.rs); empty on other builds, which find the latest tag themselves.
-      BTM_VERSION: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      BTM_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps: &build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -166,7 +167,7 @@ jobs:
     steps: *build-steps
 
   publish:
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [modules, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -178,6 +179,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # the tags, to tell whether this one is the highest version
+          fetch-depth: 0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: release-*
@@ -189,12 +192,25 @@ jobs:
         if: github.event_name == 'push'
         run: |
           set -eu
+          # A backport to an older line must not become Latest. Tags with a suffix (v1.2.0-rc1) never are.
+          highest=$(git tag -l 'v[0-9]*' | grep -v -e - | sort -V | tail -n 1)
+          latest=false
+          [ "$GITHUB_REF_NAME" = "$highest" ] && latest=true
           # The release exists already when the tag was made on the releases page, or on a re-run.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --prerelease=false --latest
+            # Notes written on the releases page stay; the install notes go after them, once.
+            body=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+            if [ -n "$body" ] && ! grep -qF "$(head -n 1 notes.md)" <<< "$body"; then
+              { printf '%s\n\n' "$body"; cat notes.md; } > full.md
+            elif [ -n "$body" ]; then
+              printf '%s\n' "$body" > full.md
+            else
+              cp notes.md full.md
+            fi
+            gh release edit "$GITHUB_REF_NAME" --notes-file full.md --prerelease=false --latest="$latest"
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest \
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest="$latest" \
               --title "btm-playtest $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
           fi
       - name: Publish the manual release
@@ -209,15 +225,6 @@ jobs:
             gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "$NAME" --notes-file notes.md
           fi
-      - name: Replace the nightly release
-        if: github.event_name == 'schedule'
-        run: |
-          set -eu
-          if gh release view nightly > /dev/null 2>&1; then
-            gh release delete nightly --cleanup-tag --yes
-          fi
-          gh release create nightly dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nightly $NAME" --notes-file notes.md
 
   publish-macos:
     needs: [modules, publish, build-macos]
@@ -239,6 +246,5 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             push) tag=$GITHUB_REF_NAME ;;
             workflow_dispatch) tag=$NAME ;;
-            schedule) tag=nightly ;;
           esac
           gh release upload "$tag" dist/* --clobber
