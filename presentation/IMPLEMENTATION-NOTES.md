@@ -2043,3 +2043,5 @@ SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (t
 
 ### Verdicts of the second session, in order
 - req1, `tier`, module of the first fix commit (sha256 6f6294ac…): `equal` in battle, display, frontend, interface and sound.
+- req2, `all`, module b9743606… (built by `sh build.sh` at the commit before this note; exit status 0, last line `worst stack depth 1376`): `differs` only in the scenarios of the first session's last verdict: `mission-cc-skeeters`, `mission-core-tanks` (battle, display, frontend, interface, sound) and `frontend-cc-mission` (display, frontend), and the runs of `quad-king-of-the-hill` and `ten-ring-atoll` that end with code 2 before the first frame. Every other scenario is `equal` in every scope; none is worse than on `c9b664e`.
+- Final build check on the handed-over commit: `presentation/build.sh` exit status 0, last line `worst stack depth 1376`; the module is the one of req2.
