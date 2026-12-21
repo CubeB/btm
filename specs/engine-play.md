@@ -891,7 +891,9 @@ previous frame (`specs/presentation-battle.md`, area E) and `scrollSpeed` is the
 that deliver no mouse event. The core gives the module `frameTime` in the frame call (`PresentationFrameInput`, presentation 1.15): 0 in every frame of a
 `CORE play` run, and, in a live session, the clock units since its last `Frame` call (1 at the cadence above, more after a late
 pass). `frameTime` is the change, since the last `Frame` call, of the clock reading of "The clock unit" (thirtieths of a
-second, in 64 bits, from a clock that does not wrap), so a pass shorter than one unit gives 0 and the part carries into a
+second, in 64 bits, from a clock that does not wrap), read at each `Frame` call and not the pacer's last reading, so a
+pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
+a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
 (Decision: the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
 parts of a unit, `specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no

@@ -1452,7 +1452,7 @@ first are all audio.)
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise. |
 | `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision: in 3.1c the fade goes on and lowers the new track too, then picks again); sets the music line to the music volume; calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. (Decision: when the device's first track is data, 3.1c's own play of the module's second-to-last track runs to the end of the disc, so it plays that track and the last one, where this row plays one track; the native device has no data track, and no recording judges it.) |
 | `SetCategory(category, 0)` | Nothing: what plays goes on. |
-| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, as 3.1c's does, and only the new one reports an end. |
+| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. (3.1c's new fade also starts from the music volume; a gap that runs in 3.1c is not ended by it and picks when it runs out, Unrecorded: the module asks for no fade during a fade or its gap, `specs/presentation-music.md`, 4.3.) |
 | `StartNarration(name)` | The narration below. |
 
 The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount` (the presentation interface's section 4,
@@ -1473,16 +1473,22 @@ consequence: after a fade on this host `Playing` answers 0, so the module's rule
 such as one the music page's `CDPLAY` started in the menus, which plays on into the next match's load, where no fade runs
 because the old category is 4; it plays on because the stop at the page's close makes no call, `specs/presentation-music.md`,
 kit gap 1, where 3.1c stops it and so keeps no track at the load). When the new category is 0 the player then waits 120 units more.
-Then it sets the line back to `v` (3.1c sets it at the pick that follows, which the module makes in the next frame) and reports
+Then it sets the line back to `v` (3.1c sets it back later: at its next pick that reaches the pick's step 4 or 5, at the
+next track it plays, or at a faded change of category from 4, `specs/presentation-music.md`, 4.3; a pick that is a stop in category 4 leaves it at 0) and reports
 an end with the track that was faded out, or 0 when none played. A fade runs, and reports its end, whether or not a track
-plays. A track that ends by itself while a fade or its gap runs reports its end at once, as 3.1c then picks at once; the fade
+plays. A track that ends by itself while a fade or its gap runs reports its end at once, as 3.1c then picks at once when its play state is playing; the fade
 goes on unless a `PlayTrack` ends it, and reports its own end too.
 
 **The narration.** `StartNarration` starts a timer of 60 units (two seconds); when it runs out the player makes the stream
 request of "The stream" with the name as the module gave it. When no file of that name opens, the request plays nothing
 and leaves a stream that is playing as it is, as 3.1c does. A `stop_stream` before then cancels the timer, and no stream
-request is made. A second `StartNarration` while the timer runs does not start it again: when the first timer runs out the stream request is
-made with the newest name, as 3.1c does.
+request is made. A second `StartNarration` while the timer runs replaces the name and does not start the timer again:
+when it runs out the player makes one stream request, with the newest name, and a `stop_stream` before then cancels it
+(Decision; Unrecorded: no stored run makes a second call while the timer runs). 3.1c differs after a second call
+(Unrecorded): it starts a second timer and can cancel only that one. When the first timer runs out it cancels the second
+and keeps running itself, so the stream request, with the newest name, is made again every 60 units for the rest of the
+run, restarting the stream each time, and a `stop_stream` after the second call cancels only the second timer, so the
+requests go on.
 
 **The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
 with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).

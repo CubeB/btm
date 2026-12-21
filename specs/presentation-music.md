@@ -247,7 +247,8 @@ A change to category c, with o the player's category before it:
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
    and its gap as one span, so a change anywhere in it is one made during the fade (the same section). 3.1c differs in
-   the gap: there a change of category starts a new fade (`fade` 1, and the pick with that fade's end), where the kit's
+   the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
+   and still picks when it runs out, where the kit's
    rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
    (the same section).
 
