@@ -188,7 +188,9 @@ fn census(player: Player) -> Census {
                 if !def.is_commander() {
                     c.constructors += 1;
                 }
-                if !unit.unfinished() && unit.free() {
+                // A builder that cannot get where it was sent has nothing to do either: the commander, sent home to the
+                // middle of a base that wreckage lay on, stood beside it and built nothing for the rest of the match.
+                if !unit.unfinished() && (unit.free() || unit.stranded()) {
                     c.idle_builders.add(unit);
                 }
             } else if is_fighter(def) {
@@ -721,6 +723,11 @@ const COMMANDER_THREAT: i32 = 24;
 /// The commander is home within this many cells of the base, and is sent there no more often than every 5 seconds.
 const HOME_NEAR: i32 = 10;
 const RECALL_EVERY: u32 = 150;
+/// How far from the base the commander still counts as home while it is not hurt and the enemy near it is no
+/// commander. A base that has filled up has its next site farther out than `HOME_NEAR` (a factory's, with its apron,
+/// 20 to 35 cells): with raiders about, the commander sent to one was called back as it left the ten cells and then
+/// sent again, and a factory that was lost was not built again for minutes.
+const HOME_RAIDED: i32 = knob!("HOME_RAIDED", HOME_NEAR) as i32;
 
 fn distance(a: Cell, b: Cell) -> i32 {
     (a.x - b.x).abs().max((a.y - b.y).abs())
@@ -731,8 +738,15 @@ fn recall_commander(commander: Unit, memory: &mut Memory, world: &World, now: u3
     let at = commander.cell();
     // The enemy commander counts wherever the two meet: away from home the commander builds near itself and can walk
     // into the other's reach, and two commanders that kill each other end both sides at once.
-    let threatened = world.intruder.into_iter().chain(world.commander).any(|enemy| distance(enemy.cell(), at) <= COMMANDER_THREAT);
-    if (commander.health_percent() >= COMMANDER_HURT && !threatened) || distance(at, world.home) <= HOME_NEAR {
+    let near = |enemy: Option<Unit>| enemy.is_some_and(|enemy| distance(enemy.cell(), at) <= COMMANDER_THREAT);
+    let home = if commander.health_percent() < COMMANDER_HURT || near(world.commander) {
+        HOME_NEAR
+    } else if near(world.intruder) {
+        HOME_RAIDED
+    } else {
+        return false;
+    };
+    if distance(at, world.home) <= home {
         return false;
     }
     if now.wrapping_sub(memory.recalled) >= RECALL_EVERY {
