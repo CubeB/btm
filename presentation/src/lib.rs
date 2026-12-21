@@ -1602,6 +1602,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
             gg.map_file[n] = *map.add(n);
             n += 1;
         }
+        gg.file_kept = 0;
         gg.interface_type = *load.add(7 + 64) as i32;
         gg.difficulty = *load.add(7 + 64 + 3) as i32;
         gg.side = *load.add(7 + 64 + 4) as i32;

@@ -1999,3 +1999,12 @@ The radar's first event comes in the load frame, which has no view and so no gam
 Verdicts in order: req1 (baseline, `all`): differs: battle and display of both mission scenarios, `frontend-cc-mission` (display, frontend), `frontend-console-music` (interface), sound in 171 scenarios (count at frame 1). req2 (first fix, `all`): battle equal; display, frontend and interface of both mission scenarios still differ from frame 2 (the radar picture is made in the load frame). req3 (`all`): both mission scenarios equal in battle, display, frontend and interface; no new difference against req1. Left as in the baseline, not this change: `frontend-cc-mission` display/frontend at frame 96, `frontend-console-music` interface at frame 725, and the sound scope's count at frame 1 in 171 scenarios, the mission scenarios' among them (their sound differs the same way in the baseline, in every scenario at frame 1; not caused by the file, and I could not find a cause from the verdict).
 
 Unclear in spec/kit: the spec does not say how the module knows `gameType` in the load frame (radar picture, 4.E.10); I used the name lookup there (NONCONFORMANT.md).
+
+### Answers to the review of the mission-file change
+
+- Finding 1 (`file_kept` sticky): fixed. `file_kept` now says where `map_file` comes from: 0 the run began in a match (by name), 1 the menus' campaign start, 2 a match the module started otherwise (`fe_skirm`, `fe_save` set it); `Load` sets 0.
+- Finding 2 (load frame guesses for module-started matches): fixed by the same flag: the by-name lookup runs only for 0.
+- Finding 3 (oversized campaign file traps): fixed; `fs::read_with` returns None for a temporary read that does not fit the arena (`mem::tmp_left`).
+- Finding 4 (two scans) and 5 (stack copies): kept. The load frame has no game type, so the scan there is needed for the radar picture; the stack stays at 1344 of 4096.
+
+Build after these changes: `sh build.sh` exit status 0, last line `worst stack depth 1344`.

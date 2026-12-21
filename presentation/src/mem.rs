@@ -65,7 +65,8 @@ pub struct G {
     /// The stem of the files `maps/<stem>.tnt` and `maps/<stem>.ota` the match reads: the map's name, but for a campaign match the
     /// menus started the mission's file (battle spec 4.B.2).
     pub map_file: [u8; 256],
-    /// 1 when `map_file` was kept from the menus' start branch (a campaign match the module started).
+    /// Where `map_file` comes from: 0 the run began in a match (the mission is found by its name), 1 kept from the menus' campaign start,
+    /// 2 the map of a match the module started otherwise.
     pub file_kept: i32,
     /// 1 when a match is loaded (set by the first frame that has a view, until the match ends).
     pub in_match: i32,
@@ -219,6 +220,12 @@ pub unsafe fn tmp_alloc(n: usize) -> usize {
         core::arch::wasm32::unreachable();
     }
     a
+}
+/// The bytes left in the temporary arena.
+pub unsafe fn tmp_left() -> usize {
+    let gg = g();
+    let top = if gg.tmp_top == 0 { R_TMP } else { gg.tmp_top };
+    (PM + PM_LEN).saturating_sub(top)
 }
 pub unsafe fn tmp_mark() -> usize {
     let gg = g();
