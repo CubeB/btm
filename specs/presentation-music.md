@@ -256,9 +256,11 @@ A change to category c, with o the player's category before it:
    the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"), and the module ends its fade
    at that input (section 4.9).
 
-   **What the stored changes take.** The module follows the kit's rule for `fade` (the same section): `fade` 1 at a
-   change that starts a fade (each change of the battle's mood, and each change to 4 from 0), `fade` 0 at the changes the kit
-   gives 0 (a change from 4, and a change made while the module's earlier fade has not ended). Once the gate's host sends a
+   **What the stored changes take.** The module follows the kit's rule for `fade` (the same section): `fade` 1 when
+   the player's order is 4 or the new category is 2 or 3, except that `fade` is 0 and the pick comes at once when the old
+   category is 4 or the module's earlier fade has not ended; in every other case `fade` is 0 and nothing more is done (the
+   table above, and `kit:docs/presentation-interface.md`, section 4, "`music`"). So a change of the battle's mood, and a change to 4 from 0 or from 1 (a
+   match that ends in the busy mood), give `fade` 1 when no fade is in progress. Once the gate's host sends a
    fade's end (ozgb/byte-tactics-moddable#1889, its task 5, which also logs `fade`), every one of the 11 stored mood changes
    finds its earlier fade ended, so each takes the last row with `fade` 1, as the kit says 3.1c does there. Today the gate's host sends no
    end, so the module's earlier fade is still in progress at the next change and that change takes the third row: a session's
@@ -387,7 +389,7 @@ input follows (`kit:interfaces/presentation.h`, `StopMusic`).
 ### 4.7 The options panel and the music page
 
 The frontend spec's 4.D.5 and 4.D.6 own the page, its gadgets, its sounds and what it shows. They name two copies of an
-option: the option the page shows and the player's copy (section 3). These are the music part's effects of each control.
+option: the option the page shows and what the picks and plays follow (section 3). These are the music part's effects of each control.
 As in 3.1c, they come in the frame of the control, right after the
 control's own sound and before its redraw: the pick of `UNDO` and `RESTORE` comes before the page is closed and opened
 again, and the selection of `CDNEXT`, `CDPREV` and `CDSTOP` and the order change of `TRACKMODE` come before the page's

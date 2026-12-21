@@ -969,7 +969,7 @@ the module made them, and handed over before the frame is presented:
   `FrameEnd`: a fault found there bears that call's name. Never refused are `Clip`, `Speed` (clamped to 1 to 20), `Scroll`,
   `View`, `Pause`, `RestoreSpeed`, `LeaveMatch`, `GraphicsRuntimeTooOld`, `StopAll`, `StopStream`, `TrackCount`, `Playing`,
   `StopMusic`, `PauseMusic` and `ResumeMusic`; `SetMusicVolume` refuses a volume outside 0 to 64. So a core ends the run with
-  that line where a music call is refused: it does not ignore the call or log it. The module never makes such a call (its
+  that line where a music call is refused. The module never makes such a call (its
   rules, 4.3 to 4.10 of `specs/presentation-music.md`, ask for no value outside those ranges and drop a narration path the kit
   would refuse), so no run of this spec reaches it.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
