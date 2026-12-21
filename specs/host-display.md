@@ -1434,13 +1434,14 @@ and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **mus
 units a second (section Input, "The frame time"): it answers the two questions at once, plays tracks on the music device of the
 `host_music_*` slots, fades the music line with `host_mixer_set`, times the gap after a fade and the delay of a narration, and
 reports each end. None of this reads or moves the game clock. The requests are the module's and are judged in its sound log;
-what the player does with them is judged by listening only (section 2.5). A rule of the player below that cites no kit
-page is this spec's choice for the player (Decision), where the kit leaves the host free.
+what the player does with them is judged by listening only (section 2.5). Each rule of the player below either follows
+the kit, the text of its call or input (`kit:interfaces/presentation.h`, `MusicCalls` and `PRESENTATION_INPUT_TRACK_END`) or `kit:docs/presentation-interface.md`, section 4, "`music`", and cites it, or is
+this spec's choice where the kit leaves the host free, and carries a Decision label.
 
 **The device.** The music device is the numbered-track device of the `host_music_*` slots; the native host's is
 `specs/host-window.md`, section 4.7 (the retail directory's `music/0.mp3` to `music/17.mp3`, 18 tracks, every one audio). The
 player calls `host_music_open` once, before the module's `Load`, and uses the slots only as the table below and "The focus and
-a device change" say: it never calls the disc and CD player window slots. The module's tracks start at the device's first audio
+a device change" say: it never calls the disc and CD player window slots (Decision). The module's tracks start at the device's first audio
 track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
 `host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
 tracks are all audio, so its `first` is 1, and the module's track k is the device's track `first + k - 1`: with the native
@@ -1448,11 +1449,11 @@ device, `music/<k-1>.mp3`, so the module's track 1 is `music/0.mp3` (`specs/host
 
 | Request | What the player does |
 | --- | --- |
-| `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it (the presentation interface's section 4, "`music`"). Otherwise it answers `host_music_track_count() - first + 1` when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise. The same answer for the whole run, a device change included. With the native device it answers 18. |
-| `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise. |
-| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision); sets the music line to the music volume; calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k`. A play that does not start (the slot returns 0) reports no end. |
-| `SetCategory(category, 0)` | Nothing: what plays goes on. |
-| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. (The module asks for no fade while a fade or its gap runs, `specs/presentation-music.md`, 4.3, so this case is the host's to keep or not.) |
+| `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it. Otherwise it answers the number of tracks from the first audio track, `host_music_track_count() - first + 1`, when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise, as no music plays then. The same answer for the whole run, a device change included (`kit:interfaces/presentation.h`, `TrackCount`; `kit:docs/presentation-interface.md`, section 4, "`music`"). With the native device it answers 18. |
+| `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise (Decision: the kit gives the meaning, 1 while a track the module asked for still plays, `kit:interfaces/presentation.h`, `Playing`; taking it from the device's playing state is this spec's choice). |
+| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision); sets the music line to the music volume (Decision); calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count), which plays the module's track k from its start (`kit:interfaces/presentation.h`, `PlayTrack`: track 1 is the host's first audio track). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k` (the same call, and `PRESENTATION_INPUT_TRACK_END`). A play that does not start (the slot returns 0) reports no end (Decision). |
+| `SetCategory(category, 0)` | Nothing: what plays goes on (`kit:interfaces/presentation.h`, `SetCategory`). |
+| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. (Decision: the module asks for no fade while a fade or its gap runs, `specs/presentation-music.md`, 4.3, so this case is the host's to keep or not.) |
 | `StartNarration(name)` | The narration below. |
 
 The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount` (the presentation interface's section 4,
@@ -1463,30 +1464,32 @@ it (`specs/presentation-music.md`, kit gap 3), so `v` is the default setting's, 
 the line in equal steps: the step is `v` divided by 18 (integer division), and every 2 units of the clock the line is lowered
 by it with one `host_mixer_set` of the CD line (the step works on the 16-bit volume, and each call passes the new volume in both halves of
 the packed value, as "Master volumes" says; every `host_mixer_set` of the player passes the line `HOST_MIXER_CD` and,
-as the device, the answer of `host_mixer_cd_device()`, read once when the player starts; the native host answers 0, `specs/host-window.md`, section 4.7), until the value is 0 or below: 19 steps from 32768 (Decision: the kit gives 18 steps of 2 units, `kit:docs/presentation-interface.md`, section 4, "`music`"; the integer step gives 18 only for a volume that is a multiple of 18, and the fade is judged by ear only). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: the module cannot ask for a stop,
+as the device, the answer of `host_mixer_cd_device()`, read once when the player starts (Decision); the native host answers 0, `specs/host-window.md`, section 4.7), until the value is 0 or below: 19 steps from 32768 (Decision: the kit gives 18 steps of 2 units, `kit:docs/presentation-interface.md`, section 4, "`music`"; the integer step gives 18 only for a volume that is a multiple of 18, and the fade is judged by ear only). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: the module cannot ask for a stop,
 `specs/presentation-music.md`, kit gap 1, so a faded track kept playing would be heard again after a match's end. The
 consequence: after a fade on this host `Playing` answers 0, so the module's rule that keeps a playing track of its category,
 `specs/presentation-music.md`, 4.4 step 5, does not apply after a fade; it still applies to a track started outside a fade,
 such as one the music page's `CDPLAY` started in the menus, which plays on into the next match's load, where no fade runs
 because the old category is 4; it plays on because the stop at the page's close makes no call, `specs/presentation-music.md`,
-kit gap 1). When the new category is 0 the player then waits 120 units more.
-Then it sets the line back to `v` and reports
-an end with the track that was faded out, or 0 when none played. A fade runs, and reports its end, whether or not a track
-plays. A track that ends by itself while a fade or its gap runs reports its end at once; the fade
-goes on unless a `PlayTrack` ends it, and reports its own end too.
+kit gap 1). When the new category is 0 the player then waits 120 units more (`kit:docs/presentation-interface.md`, section 4, "`music`": the gap of 120 units after a fade to
+category 0). Then it sets the line back to `v` (Decision) and reports one end for the fade and its gap, with the track that
+was faded out, or 0 when none played; a fade runs, and reports its end, whether or not a track plays (`kit:interfaces/presentation.h`, `SetCategory` and
+`PRESENTATION_INPUT_TRACK_END`). A track that ends by itself while a fade or its gap runs reports its end at once, and the
+fade goes on, unless a `PlayTrack` ends it (the Decision of its row), and reports its own end too: the kit's end of a track
+and its end of a fade are two ends (`kit:interfaces/presentation.h`, `PlayTrack` and `SetCategory`).
 
 **The narration.** `StartNarration` starts a timer of 60 units, two seconds (Decision: the kit says only "the host's own
 short delay", `kit:interfaces/presentation.h`, `StartNarration`; 60 units is also 3.1c's delay, and a stream's start is
 not judged); when it runs out the player makes the stream
-request of "The stream" with the name as the module gave it. When no file of that name opens, the request plays nothing
+request of "The stream" with the name as the module gave it (`kit:interfaces/presentation.h`, `StartNarration`). When no file of that name opens, the request plays nothing
 and leaves a stream that is playing as it is (Decision). A `stop_stream` before then cancels the timer, and no stream
-request is made. No sequence of the module's calls makes a second `StartNarration` while the timer runs: each call is the
+request is made (the `stop_stream` request ends the narration: `kit:interfaces/presentation.h`, `StartNarration`). No sequence of the module's calls makes a second `StartNarration` while the timer runs: each call is the
 session's first or comes after a `stop_stream` (the briefing's `Start` and `PrevMenu` and its `SHUTUP` to stage 0, which comes
 before `SHUTUP` to stage 1 asks again, and the glamour screen's key: the frontend spec's 4.B.6.4 and 4.F.6), so what the host
 does with one is free.
 
 **The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
-with `a` the track's number (0 after a fade that ended none) and `b` 0, in the next frame (`specs/engine-play.md`, 4.12).
+with `a` the track's number (0 after a fade that ended none) and `b` 0 (`kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`), in the next
+frame (`specs/engine-play.md`, 4.12).
 
 **The focus and a device change.** Both are the host's, not the module's: the module makes no request for either, the host
 pauses its music while the window lacks the focus and resumes it after, and `TrackCount` keeps its answer for the run, a
@@ -1502,8 +1505,9 @@ while the focus is lost, and an end that comes while no frame runs is delivered 
 and the track count does not change.
 
 **The gate's host.** In a test-mode run the gate's host answers `TrackCount` 16 in a session that starts at the menus and 0
-in one that starts in a match, and `Playing` 0, plays nothing, makes no
-mixer set and reports no end; it writes the `music_category`, `music_track` and `narration` lines of the sound log from the
+in one that starts in a match, and `Playing` 0, and plays nothing (`kit:interfaces/presentation.h`, `TrackCount` and `Playing`;
+`kit:docs/module-abi.md`, section 17, "What the host does with a call"); it makes no mixer set and reports no end, as no
+stored recording holds an end (`kit:docs/presentation-interface.md`, section 2); it writes the `music_category`, `music_track` and `narration` lines of the sound log from the
 calls (`specs/engine-play.md`, 4.10). The draws the module makes from the view random stream for its picks depend on these
 answers: `Playing` decides whether a pick is made, and the track count which track a pick names
 (`specs/presentation-music.md`, 4.4). A host that answers otherwise changes the module's `view` records and `music_track`
