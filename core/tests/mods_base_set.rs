@@ -364,3 +364,120 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A unit's first weapon and the game's weapon file that defines it, with `key=1;` added at the start of the weapon's section:
+/// the weapon's name, the file's path and its new bytes.
+fn weapon_with_key(files: &files::vfs::GameFiles, unit: &str, key: &str) -> (String, String, Vec<u8>) {
+    let files::vfs::LoadOutcome::Data(fbi) = files.load(format!("units\\{unit}.FBI").as_bytes()) else { panic!("the game data has no units/{unit}.FBI") };
+    let text = String::from_utf8_lossy(&fbi).to_ascii_lowercase();
+    let at = text.find("weapon1").expect("a weapon1 key");
+    let rest = &text[at..];
+    let weapon = rest[rest.find('=').unwrap() + 1..rest.find(';').unwrap()].trim().to_string();
+    for name in files.list(b"weapons\\*.tdf", false) {
+        let path = format!("weapons/{}", String::from_utf8_lossy(&name));
+        let files::vfs::LoadOutcome::Data(tdf) = files.load(path.replace('/', "\\").as_bytes()) else { continue };
+        let lower = String::from_utf8_lossy(&tdf).to_ascii_lowercase();
+        let Some(s) = lower.find(&format!("[{weapon}]")) else { continue };
+        let open = s + lower[s..].find('{').expect("a section");
+        let mut keyed = tdf[..=open].to_vec();
+        keyed.extend_from_slice(format!("\r\n\t{key}=1;").as_bytes());
+        keyed.extend_from_slice(&tdf[open + 1..]);
+        return (weapon, path, keyed);
+    }
+    panic!("no weapon file defines {weapon}");
+}
+
+/// The nottoair mod of `specs/lua.md`, section 7, example 1, counting into its store the units created (offset 0) and the air
+/// candidates it refused (offset 4).
+const NOTTOAIR: &str = r#"
+local created, refused = 0, 0
+local function save() Store.write(0, string.pack("<i4i4", created, refused)) end
+Mod.on("UnitCreated", function() created = created + 1 save() end)
+Mod.on("CanTarget", function(shooter, slot, weapon, items, current)
+  local def = WeaponDefs[weapon]
+  if not def or def.custom.nottoair ~= "1" then return nil end
+  local out = {}
+  for i = 1, #items do
+    if Unit.flying(items[i]) then out[i] = false refused = refused + 1 end
+  end
+  save()
+  return out
+end, {key = "nottoair"})
+"#;
+
+#[test]
+fn a_synced_lua_mod_refuses_air_targets_and_counts_the_units_created() {
+    let Some(game) = std::env::var("TA_DIR").ok().filter(|d| Path::new(d).is_dir()) else {
+        eprintln!("TA_DIR names no game data: nothing is played");
+        return;
+    };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = std::env::temp_dir().join(format!("btm-mods-lua-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // combat, with two gunships of player 0 and two anti-air kbots of player 1 among the tanks
+    let combat = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../netplay/scenarios/combat.txt")).unwrap();
+    let mut text: String = combat.lines().map(|l| if l.starts_with("ticks ") { "ticks 1500".to_string() } else { l.to_string() }).collect::<Vec<_>>().join("\n") + "\n";
+    text.push_str("spawn 5 0 ARMBRAWL 2000 1000\nspawn 5 0 ARMBRAWL 2050 1000\nspawn 5 1 CORCRASH 1900 1000\nspawn 5 1 CORCRASH 1900 1100\n");
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (weapon, path, keyed) = weapon_with_key(&files, "CORCRASH", "nottoair");
+    let store = dir.join("store");
+    let data = put(&store, &keyed);
+    let manifest = |name: &str, script: &str, hooks: &[(&str, &str)]| {
+        let s = put(&store, script.as_bytes());
+        let hooks: Vec<String> = hooks.iter().map(|(h, _)| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
+        put(
+            &store,
+            format!(r#"{{"format": 1, "name": "{name}", "version": "0.1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{s}", "name": "main.lua"}}], "hooks": [{}], "store": 8, "lua_memory": 1048576}}"#, hooks.join(", ")).as_bytes(),
+        )
+    };
+    let keys = put(&store, format!(r#"{{"format": 1, "name": "AirKeys", "version": "0.1", "parts": [{{"kind": "data", "digest": "{data}", "path": "{path}"}}], "data_keys": {{"weapon": ["nottoair"]}}}}"#).as_bytes());
+    let nottoair = manifest("NotToAir", NOTTOAIR, &[("UnitCreated", ""), ("CanTarget", "")]);
+    // a mod whose handler traps (the pattern match backtracks in C until the call's fuel runs out), and one whose handler raises a Lua error
+    let trap = manifest("Trap", r#"Mod.on("UnitCreated", function() string.find(string.rep("a", 60000), ".-.-.-b") end)"#, &[("UnitCreated", "")]);
+    let erring = manifest("Erring", r#"Mod.on("CanTarget", function() error("no answer") end, {key = "nottoair"})"#, &[("CanTarget", "")]);
+    let args = |list: &[&String]| {
+        let l: Vec<&str> = list.iter().map(|s| s.as_str()).collect();
+        vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), l.join(",")]
+    };
+
+    let base = play(&core, &game, &dir, "base", "", &[]);
+    assert!(base.said.contains("reached tick 1500"), "{}", base.said);
+    let keyed_only = play(&core, &game, &dir, "keyed", "", &args(&[&keys]));
+    assert!(keyed_only.said.contains("reached tick 1500"), "{}", keyed_only.said);
+
+    let dump = dir.join("air.region");
+    let air = play_env(&core, &game, &dir, "air", "", &args(&[&keys, &nottoair]), &[("CORE_MOD_REGION_DUMP", dump.display().to_string())]);
+    assert!(air.said.contains("reached tick 1500"), "{}", air.said);
+    assert!(air.trace != keyed_only.trace, "refusing {weapon}'s air targets changed no target");
+    let region = std::fs::read(&dump).unwrap();
+    let r = {
+        use engine_core::mods::*;
+        let d = unhex32(&nottoair).unwrap();
+        let k = unhex32(&keys).unwrap();
+        let entries = [input::Entry { digest: k, settings: Vec::new() }, input::Entry { digest: d, settings: Vec::new() }];
+        let set = resolve::resolve(&entries, &store::Store::at(&store), &resolve::build_base(), None).unwrap();
+        region::Region::new(&set, 689569792, 32768, 560).unwrap()
+    };
+    assert_eq!(word(&region, r.layout.mods[1].store as usize), 2, "UnitCreated reached the script for both commanders of the load");
+    let f = r.layout.filters[1] as usize;
+    assert_eq!((word(&region, f), word(&region, f + 8)), (1, 2), "the CanTarget handler's filter is the key its script registered");
+    assert_eq!(&region[f + 16..f + 24], b"nottoair");
+    let subjects = &region[f + 80..f + 112];
+    assert!(subjects.iter().map(|b| b.count_ones()).sum::<u32>() >= 1, "the key's weapon is in the filter");
+
+    let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("air.btmrec").display()), &args(&[])[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+
+    let faulty = play(&core, &game, &dir, "faulty", "", &args(&[&trap, &keys, &erring, &nottoair]));
+    assert!(faulty.said.contains("reached tick 1500"), "{}", faulty.said);
+    assert!(faulty.said.contains("mods: Trap: dropped: the Lua runtime trapped"), "{}", faulty.said);
+    assert!(faulty.said.contains("mods: Erring: main.lua:1: no answer") && !faulty.said.contains("mods: Erring: dropped"), "{}", faulty.said);
+    assert!(faulty.trace == air.trace, "the trap and the error took nothing from the other mod");
+    let replay = play(&core, &game, &dir, "replay2", &format!("replay:{}", dir.join("faulty.btmrec").display()), &args(&[])[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    let _ = std::fs::remove_dir_all(&dir);
+}
