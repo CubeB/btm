@@ -76,63 +76,6 @@ pub fn declare(manifest: &mut serde_json::Value) {
 /// A handler module's data words (section 2).
 pub const DATA_WORDS: [&str; 5] = ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_modRegion"];
 
-/// The loader's checks of a handler module (section 2) beside those of every module: it imports exactly the names of the
-/// `hooks` group its part lists, of the group's kinds, and nothing else but the memory and the table; it exports its
-/// handlers with the handler kinds, `__fuel_set`, `__fuel_get` and its data words, and nothing else; and its data lies in
-/// its window.
-pub fn check_module(wasm: &[u8], imports: &[String], exports: &[String], data_base: u32, window: u32) -> Result<(), String> {
-    use wasmparser::ValType::{I32, I64};
-    let b = crate::linkcheck::Binary::read(wasm);
-    for ((group, name), sig) in &b.imports {
-        let want = SIGNATURES.iter().find(|s| s.0 == name.as_str() && group == "hooks" && name != "Raise" && imports.contains(name));
-        let Some((_, args, ret)) = want else { return Err(format!("imports {group}.{name}, which its part doesn't list")) };
-        let kinds = (args.iter().map(|s| s.to_string()).collect(), ret.to_string());
-        if crate::linkcheck::kinds_types(&kinds).as_ref() != Some(sig) {
-            return Err(format!("imports hooks.{name} with other kinds than the group's"));
-        }
-    }
-    if let Some(n) = imports.iter().find(|n| !b.imports.contains_key(&("hooks".to_string(), n.to_string()))) {
-        return Err(format!("doesn't import hooks.{n}, which its part lists"));
-    }
-    if let Some((g, n)) = b.others.iter().find(|(g, n)| g != "env" || !matches!(n.as_str(), "memory" | "__indirect_function_table")) {
-        return Err(format!("imports {g}.{n}, which is no function"));
-    }
-    let handler = (vec![I32; 5], vec![I32]);
-    for e in exports {
-        if b.funcs.get(e) != Some(&handler) {
-            return Err(format!("export {e} is not a handler(hook, args, count, current, out)"));
-        }
-    }
-    if b.funcs.get("__fuel_set") != Some(&(vec![I64], vec![])) || b.funcs.get("__fuel_get") != Some(&(vec![], vec![I64])) {
-        return Err("doesn't export __fuel_set and __fuel_get".to_string());
-    }
-    if let Some(extra) = b.funcs.keys().filter(|f| !exports.contains(f) && !f.starts_with("__fuel_")).min() {
-        return Err(format!("exports {extra}, which no handler names"));
-    }
-    if let Some(w) = DATA_WORDS.iter().find(|w| b.globals.get(**w) != Some(&true)) {
-        return Err(format!("doesn't export the data word {w}"));
-    }
-    if let Some(extra) = b.globals.keys().filter(|g| !DATA_WORDS.contains(&g.as_str())).min() {
-        return Err(format!("exports the data word {extra}, which a handler module has not"));
-    }
-    for p in wasmparser::Parser::new(0).parse_all(wasm) {
-        let Ok(wasmparser::Payload::DataSection(r)) = p else { continue };
-        for d in r.into_iter().flatten() {
-            if let wasmparser::DataKind::Active { offset_expr, .. } = d.kind {
-                let mut ops = offset_expr.get_operators_reader();
-                let at = match ops.read() {
-                    Ok(wasmparser::Operator::I32Const { value }) => value as u32 as u64,
-                    _ => return Err("a data segment's offset is not a constant".to_string()),
-                };
-                if at < data_base as u64 || at + d.data.len() as u64 > data_base as u64 + window as u64 {
-                    return Err(format!("a data segment lies outside its window ({data_base} to {})", data_base as u64 + window as u64));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// What answers a handler.
 pub enum Answer {
     /// The export of handler module `module`.

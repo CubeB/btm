@@ -929,8 +929,8 @@ impl Machine {
         for hm in set.handler_modules() {
             let Source::Handler { mod_index, part, j } = hm.source else { continue };
             let m = &set.mods[mod_index];
-            let who = format!("mods: {}: module {}", m.label(), hm.name);
             let PartKind::Module { fuel_budget, imports, name: part_name, .. } = &m.manifest.parts[part].kind else { continue };
+            let who = format!("mods: {}: module {}", m.label(), part_name);
             let mut exports: Vec<String> = Vec::new();
             for h in m.manifest.hooks.iter().filter(|h| h.part == *part_name) {
                 if let Some(e) = h.export.as_ref().filter(|e| !exports.contains(e)) {
@@ -946,7 +946,8 @@ impl Machine {
             if let Some(why) = crate::nan::refusal(wasm) {
                 return Err(format!("{who}: nan_unwrapped: {why}"));
             }
-            crate::mods::hooks::check_module(wasm, imports, &exports, data_base, window).map_err(|e| format!("{who}: {e}"))?;
+            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, data_base, window, table_base, table_slots: table_slots as u32 };
+            crate::mods::handler_module::check(wasm, &entry).map_err(|e| format!("{who} {e}"))?;
             let wm = crate::wasm::module(&self.engine, &hm.name, wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             self.store.data().mem.fill(data_base, window as usize, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);

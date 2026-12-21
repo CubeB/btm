@@ -30,6 +30,19 @@ fn imp(names: &[&str], n: &str) -> u32 {
 /// A handler module (`specs/hooks.md`, section 2): the memory, the `hooks` names it imports, a fuel counter that traps below
 /// zero, its data words in its window at `base` and one export per handler.
 fn handler_module(base: u32, imports: &[&str], handlers: &[(&str, Body)]) -> Vec<u8> {
+    build(base, imports, handlers, Fault::None)
+}
+
+/// What a module of the refusal tests does wrong.
+#[derive(PartialEq)]
+enum Fault {
+    None,
+    NoopFuelSet,
+    /// An element segment of its first handler at this table index.
+    Element(u32),
+}
+
+fn build(base: u32, imports: &[&str], handlers: &[(&str, Body)], fault: Fault) -> Vec<u8> {
     let mut types = TypeSection::new();
     types.ty().function([ValType::I32; 5], [ValType::I32]);
     types.ty().function([ValType::I64], []);
@@ -40,6 +53,9 @@ fn handler_module(base: u32, imports: &[&str], handlers: &[(&str, Body)]) -> Vec
         let (_, args, ret) = SIGNATURES.iter().find(|s| s.0 == *n).unwrap();
         types.ty().function(args.iter().map(|_| ValType::I32), (*ret != "void").then_some(ValType::I32));
         im.import("hooks", n, EntityType::Function(3 + k as u32));
+    }
+    if let Fault::Element(_) = fault {
+        im.import("env", "__indirect_function_table", TableType { element_type: RefType::FUNCREF, minimum: 1, maximum: None, table64: false, shared: false });
     }
     let first = imports.len() as u32;
     let mut funcs = FunctionSection::new();
@@ -53,7 +69,10 @@ fn handler_module(base: u32, imports: &[&str], handlers: &[(&str, Body)]) -> Vec
     }
     funcs.function(1);
     let mut f = Function::new([]);
-    f.instruction(&Instruction::LocalGet(0)).instruction(&Instruction::GlobalSet(0)).instruction(&Instruction::End);
+    if fault != Fault::NoopFuelSet {
+        f.instruction(&Instruction::LocalGet(0)).instruction(&Instruction::GlobalSet(0));
+    }
+    f.instruction(&Instruction::End);
     code.function(&f);
     exports.export("__fuel_set", ExportKind::Func, first);
     funcs.function(2);
@@ -86,7 +105,13 @@ fn handler_module(base: u32, imports: &[&str], handlers: &[(&str, Body)]) -> Vec
         exports.export(name, ExportKind::Func, first + 2 + k as u32);
     }
     let mut m = wasm_encoder::Module::new();
-    m.section(&types).section(&im).section(&funcs).section(&globals).section(&exports).section(&code);
+    m.section(&types).section(&im).section(&funcs).section(&globals).section(&exports);
+    if let Fault::Element(at) = fault {
+        let mut el = ElementSection::new();
+        el.active(None, &ConstExpr::i32_const(at as i32), Elements::Functions(std::borrow::Cow::Owned(vec![first + 2])));
+        m.section(&el);
+    }
+    m.section(&code);
     m.finish()
 }
 
@@ -528,14 +553,52 @@ fn a_store_survives_a_region_round_trip_with_an_equal_hash() {
     assert_eq!(h.mem.read(r.base + a0.store_digest, 32), crate::mods::h_sync(&vec![0; a0.store_size as usize]), "a direct write to a store is not hashed");
 }
 
-#[test]
-fn a_handler_module_imports_only_what_its_part_lists() {
-    let wasm = handler_module(0, &["Raise"], &[("h", |_| vec![Instruction::I32Const(0)])]);
-    assert!(hooks::check_module(&wasm, &["Raise".to_string()], &["h".to_string()], 0, 32768).is_err(), "Raise is no handler's");
-    let wasm = handler_module(0, &["Send"], &[("h", |_| vec![Instruction::I32Const(0)])]);
-    assert!(hooks::check_module(&wasm, &["Send".to_string()], &["h".to_string()], 0, 32768).is_ok());
-    assert!(hooks::check_module(&wasm, &[], &["h".to_string()], 0, 32768).is_err(), "an import its part doesn't list");
+fn checked(wasm: &[u8], imports: &[&str]) -> Result<(), String> {
+    let imports: Vec<String> = imports.iter().map(|s| s.to_string()).collect();
+    let entry = super::handler_module::Entry { imports: &imports, exports: &["h".to_string()], data_base: 0, window: 32768, table_base: 560, table_slots: 32 };
+    super::handler_module::check(wasm, &entry)
 }
+
+#[test]
+fn a_handler_module_imports_places_and_meters_only_as_its_entry_and_the_fuel_rule_allow() {
+    let zero: Body = |_| vec![Instruction::I32Const(0)];
+    let wasm = handler_module(0, &["Raise"], &[("h", zero)]);
+    assert_eq!(checked(&wasm, &["Raise"]).unwrap_err(), "has import hooks.Raise, which its entry doesn't allow");
+    let wasm = handler_module(0, &["Send"], &[("h", zero)]);
+    assert_eq!(checked(&wasm, &["Send"]), Ok(()));
+    assert_eq!(checked(&wasm, &[]).unwrap_err(), "has import hooks.Send, which its entry doesn't allow");
+    let wasm = handler_module(0, &[], &[("h", zero), ("foo", zero)]);
+    assert_eq!(checked(&wasm, &[]).unwrap_err(), "has export foo, which its entry doesn't allow");
+    let wasm = handler_module(40000, &[], &[("h", zero)]);
+    assert_eq!(checked(&wasm, &[]), Ok(()), "no data segment: the data words are globals");
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(570)), &[]), Ok(()));
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(592)), &[]).unwrap_err(), "has element segment 592, which its entry doesn't allow");
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(3)), &[]).unwrap_err(), "has element segment 3, which its entry doesn't allow");
+    let e = checked(&build(0, &[], &[("h", zero)], Fault::NoopFuelSet), &[]).unwrap_err();
+    assert!(e.starts_with("breaks fuel rule v1: __fuel_set"), "{e}");
+    let spin: Body = |_| vec![Instruction::Block(BlockType::Empty), Instruction::Loop(BlockType::Empty), Instruction::Br(0), Instruction::End, Instruction::End, Instruction::I32Const(0)];
+    let e = checked(&handler_module(0, &[], &[("h", spin)]), &[]).unwrap_err();
+    assert!(e.starts_with("breaks fuel rule v1:") && e.contains("loop"), "{e}");
+    let refuel: Body = |_| vec![Instruction::I64Const(1000), Instruction::GlobalSet(0), Instruction::I32Const(0)];
+    let e = checked(&handler_module(0, &[], &[("h", refuel)]), &[]).unwrap_err();
+    assert!(e.contains("writes the counter"), "{e}");
+}
+
+#[test]
+fn a_mod_whose_module_breaks_the_rule_is_refused_with_its_part_named() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-refused");
+    let set_ = resolve_set(&ts, &[Spec { name: "Loose", imports: &[], handlers: vec![("CobGetValue", "on_get", "", |_| vec![Instruction::I32Const(0)]), ("CobSetValue", "on_set", "", |_| vec![Instruction::I32Const(0)])], sends: "", store: 0 }]);
+    let mut bad = set_.clone();
+    bad.mods[0].manifest.hooks.truncate(1);
+    bad.handlers.retain(|h| h.index == 0);
+    activate(Some(Session { set: Some(Arc::new(bad.clone())), ..Default::default() }));
+    let e = Machine::new().err();
+    activate(None);
+    let e = e.expect("refused");
+    assert!(e.starts_with(&format!("mods: {}: module h has export on_set, which its entry doesn't allow", bad.mods[0].label())), "{e}");
+}
+
 const N_IMPORTS: &[&str] = &["Send", "StoreWrite"];
 
 #[test]

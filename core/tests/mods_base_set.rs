@@ -230,7 +230,7 @@ fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str,
     for (k, (name, body)) in handlers.iter().enumerate() {
         funcs.function(0);
         let mut f = Function::new([(2, ValType::I32)]);
-        for i in body {
+        for i in step().iter().chain(body) {
             f.instruction(i);
         }
         f.instruction(&Instruction::End);
@@ -240,6 +240,12 @@ fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str,
     let mut m = Module::new();
     m.section(&types).section(&im).section(&funcs).section(&globals).section(&exports).section(&code);
     m.finish()
+}
+
+/// Fuel rule v1's step on the counter, global 0: at every function entry and loop top.
+fn step() -> Vec<wasm_encoder::Instruction<'static>> {
+    use wasm_encoder::{BlockType, Instruction as I};
+    vec![I::GlobalGet(0), I::I64Const(1), I::I64Sub, I::GlobalSet(0), I::GlobalGet(0), I::I64Const(0), I::I64LtS, I::If(BlockType::Empty), I::Unreachable, I::End]
 }
 
 /// Adds 1 to the u32 at `offset` of the mod's store; imports are Self, Store, StoreWrite at 0, 1, 2.
@@ -287,6 +293,9 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
         v.extend([
             I::Block(BlockType::Empty),
             I::Loop(BlockType::Empty),
+        ]);
+        v.extend(step());
+        v.extend([
             I::LocalGet(5),
             I::LocalGet(2),
             I::I32GeU,
