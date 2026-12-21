@@ -2028,3 +2028,18 @@ SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (t
 
 `presentation/build.sh` (`FUEL_PASS=/data/tools/wasm_fuel.py`) on the last commit: exit status 0, last line `worst stack depth 1376`; `wasm-tools validate` and `wasm_fuel.py --check` pass; the imports and exports of `module.wasm` equal the kit's entry (checked with a script against `/data/wasm/modules.json`), `__stack_pointer` 714144 (inside the window).
 `/code-review high` on the changes: eight findings, answered in the commit "Fix: Answer the review of the music part" (the narration goes through the kept requests; the dead `fe().play_order` and the sticky `menus_match` are gone; `match_started` only after an accepted `StartMatch`; comments; the combined manifest regenerated); the core's missing host side of the `music` group and the kit manifests of earlier pins are not this change's (see NONCONFORMANT.md).
+
+## Second session: answers to the review of c9b664e
+
+1. **Bug, UNDO/CANCEL wrote entries above N: fixed.** `undo_music` (`fe_opt.rs`) and `restore_music` (`dlg.rs`) write tracks 1 to N only (track i takes the backup's i−1), nothing when N is 0.
+2. **Risk, the table cap: answered, recorded.** The category table is the options part's fixed 104 entries, so it cannot grow with N. `music::load` holds the `TrackCount` answer to 103 and the page's clamps are 103 too, so the pick reads only entries the page can write and its loops stay bounded. A host answering above 103 gets 103 tracks (NONCONFORMANT.md, rewritten).
+3. **Risk, disc redraw with N 0: fixed.** `music::disc` returns true for every disc button, so the page's write follows each click (spec 4.7); NONCONFORMANT.md says what that does under the order 3.
+4. **Risk, order of controls, sampler and console: answered, recorded.** (a) The sampler stays before the replay of a captured pass's sounds, (b) the console's commands are taken at the frame's start. Both need the UI part's pass mechanism reordered, which is outside the music part, and moving the sampler moves its draws in the shared view stream. Both are Unrecorded in the spec; NONCONFORMANT.md records them (SPEC-QUESTIONS M-Q2 stands).
+5. **Nit, narration buffer: answered.** A kept request holds a pointer, not the string; the `cap.rs` comment now says so, and the aliasing is in NONCONFORMANT.md. One pass asks one mission's path.
+6. **Nit, two latches: fixed.** The music clock reads `frame::live()`; `frame::note_time()` sets it before `music::frame_start`, and `music::load` clears it. The latch tests `frameTime != 0` as the frame part did (the field is unsigned).
+7. **Nit, stale comment in `fe.rs`: fixed.**
+
+`/code-review high` on the changes: the latch reset (fixed: `Load` clears it; the stale doc comment removed), the `!= 0` test (kept, unsigned field), the restore loops (kept: spec 4.7 says tracks 1 to N), the cap, the narration pointer and the console order (all recorded in NONCONFORMANT.md).
+
+### Verdicts of the second session, in order
+- req1, `tier`, module of the first fix commit (sha256 6f6294ac…): `equal` in battle, display, frontend, interface and sound.
