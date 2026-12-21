@@ -1417,7 +1417,8 @@ is a request filter, not a gain (the first condition above).
 names (since interface 1.18 by the path the module gives), as a stream, at volume 0 (hundredths of a decibel: full, unattenuated), unplaced; the request carries no delay, and the host starts the file when it is asked. A `stop_stream` that comes before the timer has run out cancels the timer, so that no request is made. The file's path is the one the request gives (since interface 1.18 the path of `StartNarration`, which the module builds from
 the mission's key, `specs/presentation-music.md`, 4.10), read through the files service as written; the layouts are those of "The sound files". It plays once and the stream ends by itself at the end of the
 file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. The start of a stream
-has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has either.
+has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has a
+stream's start; `frontend-endmission` and `frontend-cc-mission` hold `stop_stream` lines.
 Since interface 1.18 the narration's request is `StartNarration`, logged as a `narration` line, and the timer of 60 units is the
 music player's ("Music", "The narration"); `frontend-cc-mission` and `frontend-endmission` hold `narration` and `stop_stream`
 lines (`specs/presentation-music.md`, example 2).
@@ -1440,7 +1441,8 @@ player calls `host_music_open` once, before the module's `Load`, and uses the sl
 a device change" say: it never calls the disc and CD player window slots. The module's tracks start at the device's first audio
 track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
 `host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
-tracks are all audio, so its `first` is 1. (Decision: 3.1c tests only the device's first track, and starts at the second when
+tracks are all audio, so its `first` is 1, and the module's track k is the device's track `first + k - 1`: with the native
+device, `music/<k-1>.mp3`, so the module's track 1 is `music/0.mp3` (`specs/host-window.md`, section 4.7). (Decision: 3.1c tests only the device's first track, and starts at the second when
 the first is not audio; the lowest audio track is the wider rule, and the two agree on every device whose tracks after the
 first are all audio.)
 
@@ -1459,7 +1461,10 @@ The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount`
 **The fade.** The music line's volume `v` is the music volume setting's ("Master volumes"); the interface has no call that sets
 it (`specs/presentation-music.md`, kit gap 3), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
 the line in equal steps: the step is `v` divided by -18 (integer division, truncating toward zero), one `host_mixer_set` of the CD
-line every 2 units of the clock, until the value is 0 or below (19 steps from 32768, where the kit's sentence says 18: the rule gives 18 only for a volume that is a multiple of 18; a volume below 18 has the step 0 and is not
+line every 2 units of the clock (the step works on the 16-bit volume, and each call passes the new volume in both halves of
+the packed value, as "Master volumes" says; every `host_mixer_set` of the player passes the line `HOST_MIXER_CD` and,
+as the device, the answer of `host_mixer_cd_device()`, read once when the player starts; 3.1c also reads it once, at its
+start, and passes it even when it is -1, for no device, where the slot fails; the native host answers 0, `specs/host-window.md`, section 4.7), until the value is 0 or below (19 steps from 32768, where the kit's sentence says 18: the rule gives 18 only for a volume that is a multiple of 18; a volume below 18 has the step 0 and is not
 reached). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: in 3.1c the track goes on,
 silent, and a pick that finds it already of the new category keeps it at the music volume; the module cannot ask for a stop,
 `specs/presentation-music.md`, kit gap 1, so a faded track kept playing would be heard again after a match's end. The
@@ -1474,7 +1479,8 @@ plays. A track that ends by itself while a fade or its gap runs reports its end 
 goes on unless a `PlayTrack` ends it, and reports its own end too.
 
 **The narration.** `StartNarration` starts a timer of 60 units (two seconds); when it runs out the player makes the stream
-request of "The stream" with the name as the module gave it. A `stop_stream` before then cancels the timer, and no stream
+request of "The stream" with the name as the module gave it. When no file of that name opens, the request plays nothing
+and leaves a stream that plays alone, as 3.1c does. A `stop_stream` before then cancels the timer, and no stream
 request is made. A second `StartNarration` while the timer runs does not start it again: when the first timer runs out the stream request is
 made with the newest name, as 3.1c does.
 

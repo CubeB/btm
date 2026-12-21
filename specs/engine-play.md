@@ -890,7 +890,11 @@ previous frame (`specs/presentation-battle.md`, area E) and `scrollSpeed` is the
 `specs/presentation-interface.md`); the core neither stores nor passes it. The pointer is where the module's last mouse event left it: a pointer resting on an edge keeps scrolling in the frames
 that deliver no mouse event. The core gives the module `frameTime` in the frame call (`PresentationFrameInput`, presentation 1.15): 0 in every frame of a
 `CORE play` run, and, in a live session, the clock units since its last `Frame` call (1 at the cadence above, more after a late
-pass). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+pass). The units are counted on the host's clock count of 30 a second (`specs/host-display.md`, section Input, "The frame
+time": `host_time_ms() * 30 / 1000`, unsigned 32 bits): `frameTime` is the change of that count since the last `Frame` call,
+so a pass shorter than one unit gives 0 and the part carries into a later pass, and the session's first `Frame` call gives 0
+(Decision: the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
+parts of a unit, `specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
