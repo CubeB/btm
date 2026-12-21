@@ -318,6 +318,8 @@ struct Args {
     colors: Vec<u8>,
     ai: Vec<u8>,
     commander_death: u32,
+    #[cfg(feature = "mods")]
+    mods: engine_core::mods::input::LaunchArgs,
 }
 
 fn args(argv: Vec<String>) -> Result<Args, String> {
@@ -344,6 +346,8 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
         colors: Vec::new(),
         ai: Vec::new(),
         commander_death: 1,
+        #[cfg(feature = "mods")]
+        mods: Default::default(),
     };
     let mut n = btm_netplay::Args::new();
     n.out = NET_OUT.into();
@@ -357,6 +361,11 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
                 Some(x) if !x.starts_with("--") => it.next().unwrap_or_default(),
                 _ => String::new(),
             });
+            continue;
+        }
+        #[cfg(feature = "mods")]
+        if engine_core::mods::input::LaunchArgs::FLAGS.contains(&k.as_str()) {
+            a.mods.take(&k, it.next().as_deref())?;
             continue;
         }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -423,6 +432,10 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
             n.generate = Some(g);
         }
         n.game = a.game.clone();
+        #[cfg(feature = "mods")]
+        {
+            n.mods = a.mods.clone();
+        }
         a.net = Some(n);
     }
     Ok(a)
@@ -649,6 +662,14 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus and none is installed
     engine_core::play::machine::use_presentation_mp(true);
+    #[cfg(feature = "mods")]
+    {
+        use engine_core::mods::session;
+        session::set_launch(a.mods.clone());
+        if a.net.is_none() {
+            session::activate(Some(session::start(&a.mods, None, None)?));
+        }
+    }
     if a.net.is_none() {
         let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
         lobby.tick_ms = a.tick_ms;

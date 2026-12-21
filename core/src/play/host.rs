@@ -30,6 +30,9 @@ pub fn in_load_region(a: u32) -> bool {
     (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a) || (LOAD_MORE_BASE as u64..LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64).contains(&(a as u64))
 }
 pub const GAME_OFF: u32 = 0x1000;
+/// The 64 zero bytes `g_hookWords` points at with the base set (`specs/mods.md`, section 3.1): below every module's window,
+/// outside the block, written by nothing.
+pub const HOOK_ZERO_AREA: u32 = 65536;
 pub const ARENA_SIZE: u32 = 2 << 20;
 pub const INBOX_CAP: usize = 1024;
 pub const CALL_CAP: usize = 16;

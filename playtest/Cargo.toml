@@ -15,6 +15,7 @@ png = "0.17"
 [features]
 # the modules compiled to machine code and not interpreted (docs/performance.md)
 jit = ["engine-core/jit"]
+mods = ["engine-core/mods", "btm-netplay/mods"]
 
 [profile.release.package.core]
 overflow-checks = false

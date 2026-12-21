@@ -156,7 +156,9 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
         #[cfg(feature = "mods")]
         "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
         #[cfg(feature = "mods")]
-        "g_hookWords" => h.mod_region.as_ref().map_or(crate::mods::region::ZERO_AREA, |r| r.hook_words()),
+        "g_hookWords" => h.mod_region.as_ref().map_or(super::host::HOOK_ZERO_AREA, |r| r.hook_words()),
+        #[cfg(not(feature = "mods"))]
+        "g_hookWords" => super::host::HOOK_ZERO_AREA,
         _ => 0,
     }
 }

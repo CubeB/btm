@@ -18,6 +18,68 @@ pub struct Session {
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 static LAUNCH: Mutex<Option<LaunchArgs>> = Mutex::new(None);
+/// The game data digest of the session's namespace, made when a set or a client mod needs it.
+static GAME_DATA: Mutex<Option<Digest>> = Mutex::new(None);
+/// A replayed record's `game_data`, compared with the namespace's when it is mounted.
+static EXPECTED_GAME_DATA: Mutex<Option<Digest>> = Mutex::new(None);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn expect_game_data(d: Option<Digest>) {
+    *lock(&EXPECTED_GAME_DATA) = d;
+}
+
+/// Notes the game data digest of a mounted namespace, when the session needs one for its record (section 4.8); a replay
+/// whose record names other game data is warned of.
+pub fn note_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
+    if !needs_v2() && lock(&EXPECTED_GAME_DATA).is_none() {
+        return Ok(());
+    }
+    let d = super::gamedata::of_files(files)?;
+    *lock(&GAME_DATA) = Some(d);
+    if let Some(want) = *lock(&EXPECTED_GAME_DATA) {
+        if want != d {
+            eprintln!("mods: warning: the record's game data ({}) is not this machine's ({})", short(&want), short(&d));
+        }
+    }
+    Ok(())
+}
+
+/// The game data digest of the namespace mounted at `game`, for a program that writes a record without mounting it.
+pub fn note_game_data_of(game: &std::path::Path) -> Result<(), String> {
+    if !needs_v2() {
+        return Ok(());
+    }
+    let mut files = files::vfs::GameFiles::new(game);
+    files.mount();
+    note_game_data(&files)
+}
+
+fn needs_v2() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| s.set.is_some() || !s.client_mods.is_empty() || !s.declared.is_empty())
+}
+
+/// The lines a record has after its `scenario` line (section 4.8): None when it is a version 1 record. `slot` declares the
+/// session's own client mods when the match text declares none.
+pub fn record_lines(slot: u8) -> Result<Option<String>, String> {
+    let Some(s) = active_session() else { return Ok(None) };
+    if !needs_v2() {
+        return Ok(None);
+    }
+    let encoding = match &s.set {
+        Some(r) => r.encoding.clone(),
+        None => resolve(&[], &Store::locate(launch().store.as_deref()), &build_base(), None)?.encoding,
+    };
+    let game_data = lock(&GAME_DATA).ok_or("mods: the record needs the game data digest, and no game data was mounted")?;
+    let mut out = format!("mod_set {}\ngame_data {}\n", hex(&encoding), hex(&game_data));
+    let declared: Vec<(u8, Digest)> = if s.declared.is_empty() { s.client_mods.iter().map(|(d, _)| (slot, *d)).collect() } else { s.declared.clone() };
+    for (p, d) in declared {
+        out.push_str(&format!("client_mod {p} {}\n", hex(&d)));
+    }
+    Ok(Some(out))
+}
 
 /// Keeps the program's mod arguments, for the matches it starts later from a match text.
 pub fn set_launch(a: LaunchArgs) {
@@ -29,10 +91,12 @@ pub fn launch() -> LaunchArgs {
 }
 
 /// Layers the active set's data files over a namespace (section 4.4); nothing with the base set.
-pub fn layer(files: &mut files::vfs::GameFiles) {
+pub fn layer(files: &mut files::vfs::GameFiles) -> Result<(), String> {
+    note_game_data(files)?;
     if let Some(set) = active() {
         files.set_mod_files(set.data_files());
     }
+    Ok(())
 }
 
 /// Makes the set of a match text the active one, with the program's mod arguments, until the guard is dropped.
@@ -130,6 +194,50 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         runnable(s)?;
     }
     Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods })
+}
+
+/// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or
+/// when the text names the set itself. The set is resolved, and checked against the text's, here.
+pub fn host_lines(args: &LaunchArgs, text: Option<&str>) -> Result<String, String> {
+    let s = start(args, text, None)?;
+    let named = match text {
+        Some(t) => keys_name_mods(&match_keys(t)?),
+        None => false,
+    };
+    Ok(match (&s.set, named) {
+        (Some(r), false) => match_text_lines(r),
+        _ => String::new(),
+    })
+}
+
+/// The `client_mod` lines that declare a player's own client mods at its slot (section 4.16).
+pub fn client_mod_lines(args: &LaunchArgs, slot: u8) -> String {
+    args.client_mods.iter().map(|d| format!("client_mod {slot} {}\n", hex(d))).collect()
+}
+
+/// A guest's check of the host's match text against its own launch arguments (section 4.11), before it loads.
+pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
+    let keys = match_keys(host_text)?;
+    if !keys_name_mods(&keys) && args.mod_set.is_none() {
+        return Ok(());
+    }
+    let store = Store::locate(args.store.as_deref());
+    let base = build_base();
+    let host = resolve(&keys.list, &store, &base, None)?;
+    let own = resolve(&args.list()?, &store, &base, None)?;
+    if let Some(n) = first_difference(&host, &own) {
+        return Err(format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(&host, n), at(&own, n)));
+    }
+    if keys.mod_set.is_some_and(|d| d != host.digest) {
+        return Err("mods: the host's base modules differ from this player's".to_string());
+    }
+    for d in &args.client_mods {
+        if !keys.policy.allows(d) {
+            let who = read_mod(&store, d).map(|(m, _)| label(d, Some((&m.name, &m.version)))).unwrap_or_else(|_| short(d));
+            return Err(format!("mods: client mod {who} is not allowed by the host"));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a set this build can't run yet: one with a handler module, a replacement module or the Lua runtime, whose loading

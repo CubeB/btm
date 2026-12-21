@@ -336,7 +336,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     let mut files = files::vfs::GameFiles::new(game);
     mount_all(&mut files);
     #[cfg(feature = "mods")]
-    crate::mods::session::layer(&mut files);
+    crate::mods::session::layer(&mut files)?;
     let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
     sc.after_end = Some(1);
     {
@@ -687,7 +687,7 @@ impl<F: Front> Live<'_, F> {
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
         #[cfg(feature = "mods")]
-        crate::mods::session::layer(&mut files);
+        crate::mods::session::layer(&mut files)?;
         let sc = scenario::parse("match", &m.scenario)?;
         {
             let h = host(c);

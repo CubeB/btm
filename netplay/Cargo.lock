@@ -161,8 +161,10 @@ dependencies = [
 name = "engine-core"
 version = "0.1.4"
 dependencies = [
+ "blake3",
  "btm-files",
  "serde_json",
+ "sha2",
  "wasm-encoder",
  "wasmi",
  "wasmparser",

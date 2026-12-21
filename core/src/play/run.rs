@@ -119,7 +119,12 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     {
         use crate::mods::session;
         session::set_launch(a.mods.clone());
-        session::activate(Some(session::start(&a.mods, Some(&text), None)?));
+        let replayed = match std::env::var("CORE_LOCKSTEP").ok().as_deref().and_then(|m| m.strip_prefix("replay:")) {
+            Some(path) => super::lockstep_hook::read_record(path)?.mods,
+            None => None,
+        };
+        session::activate(Some(session::start(&a.mods, Some(&text), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
+        session::expect_game_data(replayed.map(|m| m.game_data));
     }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
     let mut m = Machine::new_with(use_pres)?;
@@ -168,7 +173,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let mut files = files::vfs::GameFiles::new(&a.game);
         files.mount();
         #[cfg(feature = "mods")]
-        crate::mods::session::layer(&mut files);
+        crate::mods::session::layer(&mut files)?;
         host(store).files = Some(files);
         host(store).rng.main = sc.crt_seed;
         host(store).gw16(L::Game::uiOptionFlags, 0x000c);

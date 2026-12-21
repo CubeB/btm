@@ -11,8 +11,6 @@ pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
 pub const CUSTOM_KEY_AREA: u32 = 4194304;
 pub const MAX_SIZE: u64 = 1 << 30;
-/// The span of 64 zero bytes `g_hookWords` points at with the base set: below every module's window, outside the block.
-pub const ZERO_AREA: u32 = 65536;
 
 pub const HASHED: u32 = 1;
 pub const HASHED_IN_TURN: u32 = 2;

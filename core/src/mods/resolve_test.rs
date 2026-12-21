@@ -182,6 +182,42 @@ fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
 }
 
 #[test]
+fn a_guest_compares_its_set_with_the_hosts() {
+    use super::input::LaunchArgs;
+    use super::session::guest_check;
+    let t = TestStore::new("guest");
+    let m = t.put((manifest("Notes", "") + r#", "settings": [{"name": "bonus", "type": "int", "default": 0, "min": 0, "max": 100}]}"#).as_bytes());
+    let k = t.put((manifest("Keys", "") + "}").as_bytes());
+    let args = |set: &[Digest], settings: &[&str]| {
+        let mut a = LaunchArgs::default();
+        a.take("--mod-store", Some(t.dir.to_str().unwrap())).unwrap();
+        if !set.is_empty() {
+            a.take("--mod-set", Some(&set.iter().map(|d| hex(d)).collect::<Vec<_>>().join(","))).unwrap();
+        }
+        for s in settings {
+            a.take("--mod-setting", Some(s)).unwrap();
+        }
+        a
+    };
+    let (ms, mh) = (short(&m), hex(&m));
+    assert_eq!(guest_check(&args(&[], &[]), "ticks 9\n"), Ok(()));
+    let host = format!("ticks 9\nmod {mh}\nmod_setting 1 bonus 25\n");
+    assert_eq!(guest_check(&args(&[m], &["1:bonus=25"]), &host), Ok(()));
+    assert_eq!(guest_check(&args(&[m], &[]), &host), Err(format!("mods: the host's mod set differs at mod 1: the host has Notes 0.1 ({ms}), this player has Notes 0.1 ({ms})")));
+    assert_eq!(
+        guest_check(&args(&[m, k], &["1:bonus=25"]), &host),
+        Err(format!("mods: the host's mod set differs at mod 2: the host has no mod, this player has Keys 0.1 ({})", short(&k)))
+    );
+    assert_eq!(guest_check(&args(&[m], &[]), "ticks 9\n"), Err(format!("mods: the host's mod set differs at mod 1: the host has no mod, this player has Notes 0.1 ({ms})")));
+    let wrong = format!("{host}mod_set {}\n", "00".repeat(32));
+    assert_eq!(guest_check(&args(&[m], &["1:bonus=25"]), &wrong), Err("mods: the host's base modules differ from this player's".to_string()));
+    let other = TestStore::new("guest-empty");
+    let mut a = LaunchArgs::default();
+    a.take("--mod-store", Some(other.dir.to_str().unwrap())).unwrap();
+    assert_eq!(guest_check(&a, &host), Err(format!("mods: {ms}: the manifest {mh} is not in the store")));
+}
+
+#[test]
 fn the_data_files_are_layered_latest_first() {
     let t = TestStore::new("data");
     let f1 = t.put(b"one");

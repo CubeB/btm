@@ -313,6 +313,18 @@ pub struct Record {
     pub commands: std::collections::BTreeMap<u32, Vec<Command>>,
     pub hashes: std::collections::BTreeMap<u32, u64>,
     pub end: u32,
+    /// The mod lines of a version 2 record (`specs/mods.md`, section 4.8).
+    #[cfg(feature = "mods")]
+    pub mods: Option<RecordMods>,
+}
+
+/// A version 2 record's `mod_set` (the canonical encoding), `game_data` and `client_mod` lines.
+#[cfg(feature = "mods")]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecordMods {
+    pub mod_set: Vec<u8>,
+    pub game_data: [u8; 32],
+    pub client_mods: Vec<(u8, [u8; 32])>,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -340,6 +352,11 @@ impl RecordWriter {
         use std::io::Write;
         let f = std::fs::File::create(path).map_err(|e| format!("lockstep: cannot write {path}: {e}"))?;
         let mut f = std::io::BufWriter::new(f);
+        #[cfg(feature = "mods")]
+        if let Some(lines) = crate::mods::session::record_lines(slot)? {
+            write!(f, "btmrec 2\nslot {slot}\ndelay {delay}\nhash_every {hash_every}\nscenario {}\n{lines}", hex(scenario.as_bytes())).map_err(|e| e.to_string())?;
+            return Ok(RecordWriter { f });
+        }
         write!(f, "btmrec 1\nslot {slot}\ndelay {delay}\nhash_every {hash_every}\nscenario {}\n", hex(scenario.as_bytes())).map_err(|e| e.to_string())?;
         Ok(RecordWriter { f })
     }
@@ -369,15 +386,51 @@ pub fn read_record(path: &str) -> Result<Record, String> {
 }
 
 pub fn parse_record(text: &str) -> Result<Record, String> {
-    let mut r = Record { slot: 0, delay: 0, hash_every: 30, scenario: String::new(), commands: Default::default(), hashes: Default::default(), end: 0 };
+    let mut r = Record {
+        slot: 0,
+        delay: 0,
+        hash_every: 30,
+        scenario: String::new(),
+        commands: Default::default(),
+        hashes: Default::default(),
+        end: 0,
+        #[cfg(feature = "mods")]
+        mods: None,
+    };
     let mut lines = text.lines();
-    if lines.next() != Some("btmrec 1") {
+    let first = lines.next();
+    #[cfg(feature = "mods")]
+    if first == Some("btmrec 2") {
+        r.mods = Some(RecordMods::default());
+    }
+    #[cfg(feature = "mods")]
+    let first = if r.mods.is_some() { Some("btmrec 1") } else { first };
+    if first != Some("btmrec 1") {
         return Err("lockstep: not a record of version 1".to_string());
     }
     for (i, l) in lines.enumerate() {
         let bad = || format!("lockstep: record line {}: {l}", i + 2);
         let w: Vec<&str> = l.split_whitespace().collect();
         let num = |k: usize| w.get(k).and_then(|s| s.parse::<u32>().ok());
+        #[cfg(feature = "mods")]
+        if let Some(m) = r.mods.as_mut() {
+            let digest = |k: usize| w.get(k).and_then(|s| crate::mods::unhex32(s));
+            match w.first().copied() {
+                Some("mod_set") => {
+                    m.mod_set = w.get(1).and_then(|s| unhex(s)).ok_or_else(bad)?;
+                    continue;
+                }
+                Some("game_data") => {
+                    m.game_data = digest(1).ok_or_else(bad)?;
+                    continue;
+                }
+                Some("client_mod") => {
+                    m.client_mods.push((num(1).filter(|p| *p < 10).ok_or_else(bad)? as u8, digest(2).ok_or_else(bad)?));
+                    continue;
+                }
+                _ => {}
+            }
+        }
         match w.first().copied() {
             Some("slot") => r.slot = num(1).filter(|v| *v < 10).ok_or_else(bad)? as u8,
             Some("delay") => r.delay = num(1).ok_or_else(bad)?,
@@ -400,6 +453,10 @@ pub fn parse_record(text: &str) -> Result<Record, String> {
             None => {}
             _ => return Err(bad()),
         }
+    }
+    #[cfg(feature = "mods")]
+    if r.mods.as_ref().is_some_and(|m| m.mod_set.is_empty()) {
+        return Err("lockstep: a record of version 2 has no mod_set line".to_string());
     }
     Ok(r)
 }
@@ -824,6 +881,21 @@ mod tests {
         assert_eq!(Cmd::decode(&[9]), None);
         assert_eq!(Cmd::decode(&[0, 2, 1, 2]), None);
         assert_eq!(Cmd::decode(&[0, 200]), None);
+    }
+
+    #[test]
+    #[cfg(feature = "mods")]
+    fn a_version_2_record_reads_back() {
+        let d = "ab".repeat(32);
+        let text = format!("btmrec 2\nslot 1\ndelay 3\nhash_every 30\nscenario 6d6170204d0a\nmod_set 62746d\ngame_data {d}\nclient_mod 3 {d}\nc 5 0 03\nh 30 00000000000000ff\nend 60\n");
+        let r = parse_record(&text).unwrap();
+        let m = r.mods.unwrap();
+        assert_eq!(m.mod_set, b"btm");
+        assert_eq!(m.game_data, [0xab; 32]);
+        assert_eq!(m.client_mods, [(3, [0xab; 32])]);
+        assert_eq!((r.slot, r.end, r.hashes[&30]), (1, 60, 0xff));
+        assert!(parse_record("btmrec 1\nmod_set 00\n").is_err());
+        assert!(parse_record("btmrec 2\nclient_mod 10 00\n").is_err());
     }
 
     #[test]

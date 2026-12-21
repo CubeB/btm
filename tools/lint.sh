@@ -30,12 +30,13 @@ for crate; do
   lint $args
   # Not core's probe feature: it includes a table generated from the kit.
   case "$crate" in
-    files) lint --target wasm32-unknown-unknown --no-default-features ;;
+    files) lint --target wasm32-unknown-unknown --no-default-features; lint $args --features mods ;;
+    netplay) lint $args --features mods ;;
     presentation) lint $args --features mp ;;
     scripts | units | weapons) lint $args --features mods ;;
     # --target keeps core's static linking off the procedural macros, which cannot be built with it.
-    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
-    playtest) lint $args --features jit ;;
+    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')"; lint $args --features mods ;;
+    playtest) lint $args --features jit; lint $args --features mods ;;
     host) lint $args --features testhooks ;;
   esac
 done
