@@ -121,7 +121,10 @@ place of the scenario's lines:
 4. The match loads (4.3), for a scenario that starts in a match. For a session that starts at the menus the frames of the
    menus come first, until the module calls `StartMatch` and the core accepts it (4.7); the load follows that call.
 5. The passes (4.4) run until the run ends (4.5). After each pass a frame is drawn if a module is loaded.
-6. The module's `Shutdown` is called once, after the last frame, outside any tick, and the files are closed.
+6. The module's `Shutdown` is called once, after the last frame, outside any tick, and the files are closed. In `sound.txt` the
+   `music_stop` of a leave with the desktop intent comes before the three sounds of the removal that the leave raises
+   (`ui-dialogs`: `music_stop`, `MessageArrived`, `xplomed2`, `MessageArrived`, all after the last frame), so the core writes
+   the lines of `Shutdown` before the removal's sounds of that leave; the gate leaves the four out (4.10, "the tail"), so the order is the reference's and no check judges it.
 
 `CORE play` is this program in test mode. The same executable also answers `CORE live --game DIR` (4.11), which runs the loop of
 4.4 to 4.9 with a clock and a player's input instead of a scenario.
@@ -801,7 +804,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
     before it, or when the core's is the tick of the first frame at or after the stored stamp, or of the first frame strictly
     after it (a request stored at tick 13 with frames at ticks 12 and 15 is stamped 15 by a core); any other stamp differs, and
     so does a request the core lacks or one it adds;
-  - the tail is left out: the stored requests made after the last frame, and the lines of the core's file stamped after the last
+  - the tail is left out: the stored requests made after the last frame (the `music_stop` of `Shutdown` and the removal's sounds of a leave with the desktop intent, in that order, step 6 of 4.1), and the lines of the core's file stamped after the last
     frame's tick (`view-steps` has three at ticks 118 to 120 and `console-iwin` one at tick 30);
   - the scripted build-queue requests are left out of the stored log: as many `play ADDBUILD` lines stamped at the tick of an
     `order ... qbuild` of the scenario as there are such orders at that tick whose unit is not the viewer's (`local_player`, 0
@@ -954,6 +957,11 @@ the module made them, and handed over before the frame is presented:
   order the ends came; the inputs of a frame's ends come after that frame's raw input events; and an end that comes while no
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
+  **A refused call.** The kit says the host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
+  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17), and says
+  nothing of the effect of a refusal (`specs/presentation-music.md`, section 2, kit gap 3). The module never makes such a call
+  (its rules, 4.3 to 4.10 there, ask for no value outside those ranges and drop a narration path the kit would refuse), so no
+  run of this spec reaches it. Where a call is refused anyway, the core hands the music player nothing for it, writes no sound line for it, and goes on (Decision).
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
   `inputs`, followed by the music player's ends ("The music" above; their place is a Decision); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
