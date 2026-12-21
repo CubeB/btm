@@ -143,9 +143,11 @@ is resolved and never written during a match:
 | --- | --- |
 | 0 | the number *N* of hook ids of the `hooks` version the engine implements: 5 at version 1.0 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
+| *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 5 and every other word is 0. Their values follow from the mod set alone,
+set that has no handler, *N* is still 5 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
 ### 3.2 A mod's hook state record
@@ -177,17 +179,69 @@ module run: the hook buffer (section 4.3) and the queue of sent effects (section
 run ends. A handler module keeps nothing of its own between calls: its statics are checked as every module's
 are (ABI section 12).
 
+### 3.5 Subjects and filters
+
+Each hook has a **subject**, one of its fixed words (section 4.9), with a **range** of 0 to *R* − 1:
+
+| Hook | Subject | *R* |
+| --- | --- | --- |
+| `CanTarget` | the weapon's ID, fixed word 3 | 256 |
+| `CobGetValue` | the value number, fixed word 2 | 65536 |
+| `CobSetValue` | the value number, fixed word 2 | 65536 |
+| `UnitCreated` | the new unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
+| `AllowReclaim` | the reclaiming unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+
+A subject below 0 or at or above *R* is **out of range**.
+
+A handler's **filter** is the set of subjects it is called for:
+
+- **every subject**, when the handler gives no filter or a list of subjects that is empty: no guard;
+- **the listed subjects**, when it gives a list that is not empty, each in the hook's range;
+- **a key**, for a hook whose subject is a weapon ID or a unit type: every subject whose custom-key list holds that key,
+  whatever its value (`specs/units.md` and `specs/weapons.md`, "The custom keys"). This set may be empty, and then the
+  handler is never called: an empty key filter is not "no guard".
+
+An out-of-range subject is in a filter of every subject and in no other. A WASM handler's filter is the `filter` of its
+handler object (`specs/mods.md`, the mod manifest), and a Lua handler's is the one its script registers (specs/lua.md,
+`Mod.on`).
+
+**The handler filters** keep every handler's filter, one record per handler in the hook handler order (`specs/mods.md`
+places them in the mod region, section id 19), each at a multiple of 64:
+
+| Bytes | Field | Meaning |
+| --- | --- | --- |
+| 0 to 3 | `hook` | the hook's id |
+| 4 to 7 | `mod` | the handler's mod's index |
+| 8 to 11 | `kind` | 0 every subject, 1 the listed subjects, 2 a key |
+| 12 to 15 | `keyLength` | the key's length in bytes for kind 2, else 0 |
+| 16 to 79 | `key` | the key, in lower case as custom-key names are, then 0 bytes |
+| 80 on | `subjects` | *R* / 8 bytes: subject *s* is in the filter when bit *s* mod 8 of byte 80 + *s* div 8 is 1; every bit 0 for kind 0 |
+
+**The interest bitsets** (`specs/mods.md` places them, section id 18) hold, for each hook that has at least one
+handler, in increasing order of id, *R* / 8 bytes at a multiple of 64: bit *s* mod 8 of byte *s* div 8 is 1 when *s* is
+in the filter of any handler on the hook, of any mod. Hook-active word *N* + *h* is the address of hook *h*'s bitset,
+or 0 when the hook has no handler (section 3.1).
+
+Both are written by the engine after the last `Load` of the match load (specs/lua.md), or at the end of the match load
+when the set has no Lua script, and before the first raise. After a reload of a unit type (`specs/units.md`, K8) the
+engine computes every key filter on a unit-type subject and every interest bitset again, by the same rules, so every
+peer has the same bytes. A dropped mod's handlers stay in them, as in the hook-active words. They follow from the
+resolved set and the game's data, so the sync hash doesn't read them (`specs/mods.md`, section 3.5).
+
 ## 4. Behaviour
 
 Within one module run only the order of import calls, handler calls and the deliveries of sent effects is
 observable. A raise makes the order of a module's block writes observable to handlers: each hook point says which
 writes of the raising call are made before the raise (section 4.9), and no other write of that call is.
 
-### 4.1 One check per unused hook
+### 4.1 The module's test before a raise
 
-At each hook point a hooking build reads the hook-active word of the hook's id, at `g_hookWords` + 4 × *id*, and
-when it is 0 does nothing more for the hook: it builds no argument list, calls no import and makes no other
-read, write or draw for it, and goes on with the engine's answer. Only when the word is not 0 does it call
+At each hook point a hooking build reads the hook-active word of the hook's id *h*, at `g_hookWords` + 4 × *h*. When
+it is 0 it does nothing more for the hook. Otherwise it takes the raise's subject *s* (section 3.5) and, when *s* is
+in range, reads bit *s* mod 8 of the byte at the address in word *N* + *h* (`g_hookWords` + 4 × (*N* + *h*), *N* being
+word 0) plus *s* div 8; when that bit is 0 it does nothing more for the hook either. Doing nothing more means it builds
+no argument list, calls no import and makes no other read, write or draw for the hook, and goes on with the engine's
+answer. Only when the word is not 0 and the subject's bit is 1, or the subject is out of range, does it call
 `hooks.Raise`.
 
 ### 4.2 `Raise(hook, args, count, answers)`
@@ -208,7 +262,7 @@ The result, and what is written:
 | --- | --- | --- | --- |
 | `hook` is not 1 to *N*, or is not in the module's `raises`, or `count` is outside 0 to 8192, or is not 1 for a hook with *I* = 0, or an Allow answer word is not 0, 1 or 2, or `args` or `answers` runs past the module memory | none | nothing | the import refuses the call (a trap, `import hooks.Raise: ` and the cause) |
 | `count` is 0 | none | nothing | 0 |
-| otherwise | the hook's handlers that are not of a dropped mod, in order (section 4.3) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
+| otherwise | the hook's handlers that are not of a dropped mod and whose filter holds the raise's subject (section 3.5), in order (section 4.3) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
 
 `Raise` reads the argument list and the answer words once, when it is called, and writes the answer words once,
 after the last handler; the effects the handlers sent are applied after the module run (section 4.5), not before
@@ -217,7 +271,8 @@ after the last handler; the effects the handlers sent are applied after the modu
 ### 4.3 Calling the handlers
 
 The handlers of a hook run in the load order of their mods, and those of one mod in the order of its handler list.
-WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped.
+WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped, and so is a handler
+whose filter doesn't hold the raise's subject (section 3.5, read from the handler filters).
 
 Before the first handler, the engine copies the argument list into the **hook buffer**, an area of the shared
 memory that the engine owns, outside the block and every module's window; its address is fixed for a build and
@@ -374,7 +429,9 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 2 | `CobGetValue` | Value | 6: the script's unit number, the value number, the four arguments *a*, *b*, *c*, *d* | 0 | scripts |
 | 3 | `CobSetValue` | Event | 3: the script's unit number, the value number, the value | 0 | scripts |
 | 4 | `UnitCreated` | Event | 3: the new unit's unit number, its `unitDefIndex`, its `playerIndex` | 0 | units |
-| 5 | `AllowReclaim` | Allow | 2: the reclaiming unit's unit number, the target's unit number | 0 | units |
+| 5 | `AllowReclaim` | Allow | 3: the reclaiming unit's unit number, the target's unit number, the reclaiming unit's `unitDefIndex` | 0 | units |
+
+Each hook's subject, one of these fixed words, is section 3.5's.
 
 #### `CanTarget`
 
@@ -468,7 +525,12 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 - a handler names a hook that no module of the resolved set lists in its `raises`, so a fork that stops raising a
   hook is found before the match;
 - a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
-- a module lists a hook in `raises` and does not import `hooks.Raise`.
+- a module lists a hook in `raises` and does not import `hooks.Raise`;
+- a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
+  custom keys (a COB value number).
+
+Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook calls it, and it can't call `Send` or
+`StoreWrite`. It may read stores, through `Store`, `StoreSize` and `FindMod`.
 
 ### 4.11 The questions of #199
 
@@ -510,7 +572,8 @@ None. This spec states btm's own behaviour: no recording of 3.1c has a hook.
 No recording of the kit raises a hook. These are worked from this spec's own definitions.
 
 1. **A batched `CanTarget`.** Shooter unit number 251, weapon slot 0, weapon ID 16, candidates 2, 3 and 4.
-   `CanTarget`'s word (`g_hookWords` + 4) is 1. The argument list is the six words 251, 0, 16, 2, 3, 4, `count` 3,
+   `CanTarget`'s word (`g_hookWords` + 4) is 1, and its handler has no filter, so bit 0 of byte 2 of the hook's
+   interest bitset (subject 16) is 1. The argument list is the six words 251, 0, 16, 2, 3, 4, `count` 3,
    and the answers 1, 1, 1. One handler answers no for candidate 3 (`out` 0, 2, 0). The answers become 1, 0, 1 and
    `Raise` returns 1: candidate 3 is not eligible, and the search makes no distance draw for it.
 2. **A yes that overrules, and a no that wins.** `AllowReclaim` for a unit whose type lacks 0x400 in `flags2` and a
