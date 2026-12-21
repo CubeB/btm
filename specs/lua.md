@@ -18,7 +18,7 @@ source.
 Terms used below:
 
 - **Mod**, **mod set**, **load order** and a mod's **index** are those of `specs/hooks.md`, section 1. A mod's
-  **scripts** are the `lua` parts its manifest lists (`specs/mods.md`), in the order of its `parts`; a script's **number**
+  **scripts** are the synced `lua` parts its manifest lists (`specs/mods.md`, section 4.16), in the order of its `parts`; a script's **number**
   is its position in that list, from 0, and its **name** is the part's `name`.
 - A **handler** is an entry of a mod's hook handler list whose part is a Lua script (`specs/hooks.md`, section 1).
 - The **Lua manual** is the Lua 5.4 Reference Manual, https://www.lua.org/manual/5.4/manual.html. Where this spec says
@@ -78,8 +78,8 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | `hooks.Outcome` | `Mod.outcome` |
 | `hooks.Self` | `Mod.index`, read once in `Start` |
 | `hooks.FindMod` | `Mod.find` |
-| `hooks.Store`, `hooks.StoreSize` | `Store.read` and `Store.size` |
-| `hooks.StoreWrite` | `Store.write` |
+| `hooks.Store`, `hooks.StoreSize` | `Store.read`, `Store.load` and `Store.size` |
+| `hooks.StoreWrite` | `Store.write` and `Store.save` |
 
   The runtime imports no `services` name, no interface group, no WASI name and no `hooks.Raise`. A `Start` or
   `Load` call acts for the mod it loads, for every `hooks` import but `Send` (`specs/hooks.md`, section 2), so those
@@ -156,9 +156,11 @@ was instantiated.
 - **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
   fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
   saved.
-- **The sync hash** does not read the arenas. It covers the mod-set digest, the hook state records and the stores
+- **The sync hash** of every tick covers the mod-set digest, the hook state records and the stores, and that of every
+  30th tick (tick counter mod 30 = 0, tick 0 included) also every arena of a mod that is not dropped, whole
   (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those change
-  outside the arena (answers, sent effects, store writes, draws and drops) reaches the hashed state.
+  outside the arena (answers, sent effects, store writes, draws and drops) reaches the hashed state. A script keeps the
+  match state it owns in its store (`Store.save`, section 4.7), so a difference there is found at the tick it happens.
 
 ## 4. Behaviour
 
@@ -281,8 +283,14 @@ A script gets these, as the Lua manual, chapter 6, defines them:
 | `math` | all of section 6.7; `math.randomseed` as below |
 | `utf8` | all of section 6.5 |
 
-There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script is synced: unsynced
-scripts are not part of this version.
+There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script in this version is synced.
+
+**Synced and unsynced.** A synced script runs here, in its mod's arena in the mod region, may answer hooks, send
+effects and write its mod's store, and is saved and hashed as section 3.4 says. An unsynced part (`specs/mods.md`,
+section 4.16) would run in a Lua state of its own on one client, outside the mod region and the match state, never
+hashed or saved, answering no hook, with no `Send` or `StoreWrite`, and acting on the match only through the player's
+input. This runtime runs no unsynced part: running them, client mods included, is a later version, the issue "Mods:
+Unsynced Lua and client mods", under the rules of `specs/mods.md`, section 4.16.
 
 - **`load`** treats its *mode* argument as `"t"` whatever it is given: a binary chunk gives `nil` and the message
   `attempt to load a binary chunk (mode is 't')`.
@@ -340,8 +348,34 @@ Either raises the error `bad unit number` when *u* is not an integer, or is not 
 | `Store.size([mod])` | `hooks.StoreSize(mod)`; *mod* is `Mod.index` when absent |
 | `Store.read(mod, offset, size)` | the *size* bytes of mod *mod*'s store from *offset*, as a string; `nil` when *offset* or *size* is negative or `offset + size` is past `StoreSize(mod)` |
 | `Store.write(offset, bytes)` | `hooks.StoreWrite(offset, bytes, #bytes)` on the mod's own store: `true` when it gives 1, `false` when it gives 0 |
+| `Store.save(value)` | writes *value*'s store encoding to the mod's own store (below) |
+| `Store.load([mod])` | the value whose store encoding is in mod *mod*'s store, *mod* being `Mod.index` when absent (below) |
 
 A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an error.
+
+**`Store.save(value)`** writes *value*'s **store encoding** at offset 0 of the mod's own store, with one
+`hooks.StoreWrite`, and returns `true`. **`Store.load([mod])`** reads the encoding at offset 0 of mod *mod*'s store
+(`Mod.index` when absent) and returns a new value equal to the one saved. State of the match that a mod's scripts own
+belongs in its store, which the sync hash reads every tick; the rest of the arena is hashed only every 30th tick
+(section 3.4), so a desync in it is found later. The encoding is observable through `Store.read`, so it is exact:
+
+- The stored bytes are a 32-bit little-endian length *L*, then the *L* bytes of the value's encoding.
+- A value's encoding is a tag byte, then: nothing for `nil` (0x00), `false` (0x01) and `true` (0x02); for an integer
+  (0x03), its 8 bytes, little-endian two's complement; for a float (0x04), the 8 bytes of its IEEE 754 binary64 bits,
+  little-endian, kept exactly (so `-0.0` and a NaN's sign survive); for a string (0x05), its length as a 32-bit
+  little-endian integer, then its bytes; for a table (0x06), the number *n* of its keys as a 32-bit little-endian
+  integer, then *n* pairs, each the key's encoding and then the value's, in the order of the keys below.
+- **The order of keys** is total: `false`, then `true`, then numbers by their mathematical value (an integer and a float
+  are never equal keys, since Lua stores a float key of integral value as an integer), then strings compared byte by byte
+  as unsigned values, a prefix first. A table's keys and values are read raw (`rawget` and `next`), with no metamethod;
+  metatables are not saved.
+- A table reached twice that is not an ancestor of itself is encoded twice, and loads as two tables.
+- **Errors**, raised by `Store.save` before anything is written: a function, userdata or thread anywhere in the tree; a
+  table used as a key; a cycle (a table inside itself); tables nested more than 100 deep; and an encoding whose 4 + *L*
+  bytes don't fit in the store (`store full`).
+- `Store.load` gives `nil` when *L* is 0, as in a store never saved to. It raises the error `bad store encoding` when
+  4 + *L* is past the store's size, the bytes run out, a tag is unknown, a key is `nil` or a table, the keys of a table
+  are not in the order above or repeat, or bytes are left over after the value: so only a canonical encoding loads.
 
 **`Mod`**:
 
@@ -349,10 +383,28 @@ A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an erro
 | --- | --- |
 | `Mod.index` | the mod's index (load order, from 0) |
 | `Mod.find(name)` | `hooks.FindMod(name)`: another mod's index, or `nil` for −1 |
-| `Mod.on(hook, fn)` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of `specs/hooks.md`, section 4.9, as `"CanTarget"`). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, or a second time for the same script and hook, it raises an error. The mod's manifest decides which handlers are called (`specs/mods.md`); a registration the manifest does not name is never called |
+| `Mod.on(hook, fn[, filter])` | registers *fn* as the running script's handler for the hook named *hook* (a catalogue name of `specs/hooks.md`, section 4.9, as `"CanTarget"`), with *filter* as its filter (below). Only while a `Load` runs; at any other time, for a name not in the catalogue, for a *fn* that is not a function, for a bad *filter*, or a second time for the same script and hook, it raises an error, which fails the `Load` when the chunk doesn't catch it (section 4.2). The mod's manifest decides which handlers are called (`specs/mods.md`); a registration the manifest does not name is never called |
 | `Mod.send(effect)` | `hooks.Send(effect, #effect)` with the string's bytes: the ticket, or `nil` when it gives 0. Only inside a handler call; during a `Load` it raises an error |
 | `Mod.outcome(ticket)` | `hooks.Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied, −1 no such ticket |
 | `Mod.setting(n)` | the word of the mod's own setting number *n*, counted from 1 in declaration order (`specs/mods.md`, section 4.7), as an integer: 0 or 1 for a boolean, the integer for an integer, the choice's index from 0 for a choice; `nil` when the mod has no setting *n*. A non-integer *n* raises an error |
+
+**A handler's filter** (`specs/hooks.md`, section 3.5) is the third argument of `Mod.on`:
+
+- left out (`nil`), or `{subjects = {}}`, an explicitly empty list: **no guard**, the handler is called for every
+  subject. These two are the only filters that mean every subject;
+- `{subjects = {s1, s2, ...}}`: the handler is called only for those subjects. Each is an integer in the hook's range
+  (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type), at most 4096 of them, at keys 1 to *n* with
+  no other key;
+- `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
+  for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (specs/units.md and
+  specs/weapons.md, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
+  lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
+  not "no guard". The set follows the data, so a reload of a unit type changes it (`specs/hooks.md`, section 3.5).
+
+A bad *filter* raises an error: a value that is neither `nil` nor a table; a table with both `subjects` and `key`, with
+neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
+an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
+above; and a `key` on `CobGetValue` or `CobSetValue`, whose subject, a value number, has no custom keys.
 
 ### 4.8 `Message(arena, buffer, size)`
 
