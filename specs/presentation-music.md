@@ -125,9 +125,11 @@ its music clock counts their frame time (`kit:docs/presentation-interface.md`, s
    says.
 3. **What a refused music call does.** The kit says the host refuses a category outside 0 to 4, a track outside 1 to
    `TrackCount`, a volume outside 0 to 64 and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e
-   (`kit:docs/module-abi.md`, section 17, and `kit:interfaces/presentation.h`, `MusicCalls`), and does not say whether a refusal
-   is ignored, logged or ends the run. The module never makes such a call (sections 4.3 to 4.10), so nothing here depends on
-   the answer; the core's side is a Decision (`specs/engine-play.md`, 4.12, "A refused call"). The fix is the kit's, for the maintainer.
+   (`kit:docs/module-abi.md`, section 17, and `kit:interfaces/presentation.h`, `MusicCalls`), and not yet what a refusal
+   does. The maintainer's rule, which game issue ozgb/byte-tactics-moddable#1912 puts into section 4 of the presentation
+   interface document (stated by that issue, pending: docs only, not merged, no tag yet), is that every refusal of a host call ends the run with
+   `import <name>: <text>` and the gate answers `refused`, except `StartMatch`. The module never makes such a call (sections 4.3
+   to 4.10), so nothing here depends on it; the core's rule is in `specs/engine-play.md`, 4.12, "A refused call".
 
 ## 3. State
 

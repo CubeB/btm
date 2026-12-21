@@ -957,11 +957,14 @@ the module made them, and handed over before the frame is presented:
   order the ends came; the inputs of a frame's ends come after that frame's raw input events; and an end that comes while no
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
-  **A refused call.** The kit says the host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
-  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17), and says
-  nothing of the effect of a refusal (`specs/presentation-music.md`, section 2, kit gap 3). The module never makes such a call
-  (its rules, 4.3 to 4.10 there, ask for no value outside those ranges and drop a narration path the kit would refuse), so no
-  run of this spec reaches it. Where a call is refused anyway, the core hands the music player nothing for it, writes no sound line for it, and goes on (Decision).
+  **A refused call.** The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
+  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17). The
+  maintainer's rule, stated once in the kit's section 4 by game issue ozgb/byte-tactics-moddable#1912 (pending: docs only, not
+  merged, no tag yet), is that every refusal of a host call, a music, narration, sound or display call included, ends the run
+  with the text `import <name>: <text>`, and the gate answers `refused`; the one exception is `StartMatch`, which returns 1
+  and changes nothing (4.7). So a core ends the run with that text where the music player's host refuses a call: it does not
+  ignore the call or log it. The module never makes such a call (its rules, 4.3 to 4.10 of `specs/presentation-music.md`, ask
+  for no value outside those ranges and drop a narration path the kit would refuse), so no run of this spec reaches it.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
   `inputs`, followed by the music player's ends ("The music" above; their place is a Decision); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
