@@ -46,6 +46,11 @@ pub static mut g_blockBase: u32 = 0;
 #[no_mangle]
 pub static mut g_debug: [i32; 16] = [0; 16];
 
+/// Not 0: the core keeps `ai`'s answer to an attack from the mod's units. `ai` stops a computer player's commander
+/// each time it is hit, for its own plan to give it work again; under the mod that only deletes the order it was given.
+#[no_mangle]
+pub static mut g_ownOrders: i32 = crate::knob::knob!("OWN_ORDERS", 1) as i32;
+
 /// Adds to a debug number.
 pub fn note(index: usize, add: i32) {
     // SAFETY: the module runs on one thread; the write is volatile because only the core reads the words.

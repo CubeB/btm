@@ -98,6 +98,8 @@ pub struct AiMod {
     pub players: u16,
     /// Where the mod's `g_debug` is, if it exports one: `DEBUG_WORDS` words that `report` prints as they are.
     pub debug: Option<u32>,
+    /// The mod's `g_ownOrders` was not 0 when it was loaded: `ai`'s REACT_TO_ATTACK is kept from its units.
+    pub own_orders: bool,
 }
 
 pub const DEBUG_WORDS: u32 = 16;
@@ -215,6 +217,28 @@ where
         }
         "UpdatePlayerAI" if plays(host(c), player) => Some(call(c, "AiModUpdate", |m| m.update, player)),
         _ => None,
+    }
+}
+
+/// Whether an event for `ai` is kept from it: REACT_TO_ATTACK for a unit of a player that a mod with `g_ownOrders` set
+/// plays for. `ai` answers it
+/// by stopping the unit (a computer player's commander, each time it is hit) for its own plan to give it work again;
+/// with a mod playing, the stop only deletes the order the mod gave.
+pub fn keeps_from_ai(h: &Host, ev: &[u8]) -> bool {
+    use super::routes;
+    if h.ai_mod.is_none() || ev.len() < 4 || u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]) != routes::kind::AI_REACT_TO_ATTACK {
+        return false;
+    }
+    let Some((at, 4)) = routes::field(routes::kind::AI_REACT_TO_ATTACK, "unit") else { return false };
+    let Some(unit) = ev.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) else { return false };
+    if unit == 0 {
+        return false;
+    }
+    let slot = h.mem.r8(h.blk(unit) + L::Unit::playerIndex) as u32;
+    match whose(h, slot) {
+        Some(true) => h.ai_rival.as_ref().is_some_and(|r| r.m.own_orders),
+        Some(false) => h.ai_mod.as_ref().is_some_and(|m| m.own_orders),
+        None => false,
     }
 }
 

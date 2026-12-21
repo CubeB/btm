@@ -420,6 +420,9 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
         return pathfinding_event(c, ev);
     }
     let h = host(c);
+    if m == Module::Ai && super::aimod::keeps_from_ai(h, ev) {
+        return Ok(0);
+    }
     if !h.mods[m as usize].funcs.contains_key("Apply") {
         return Ok(0);
     }
@@ -902,7 +905,15 @@ impl Machine {
             },
             _ => None,
         };
-        Ok(AiMod { create, update, destroy, data_words, players, debug })
+        // read now, while the window in memory is this mod's
+        let own_orders = match instance.get_export(&mut self.store, "g_ownOrders") {
+            Some(Extern::Global(g)) => match g.get(&mut self.store) {
+                Val::I32(a) => self.store.data().mem.r32(a as u32) != 0,
+                _ => false,
+            },
+            _ => false,
+        };
+        Ok(AiMod { create, update, destroy, data_words, players, debug, own_orders })
     }
 }
 
