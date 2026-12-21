@@ -31,8 +31,10 @@ Terms used below:
   of another through its imports belong to the run of the outermost one.
 - A **unit number** is a unit's slot in the unit pool: the unit at block offset `Game.units` + 280 *k* has unit
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
-- A **hooking build** of a module is the module as its spec states it plus the raises this spec gives it. A
-  module's spec, or this spec's catalogue (section 4.9), states each raise.
+- A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
+  runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
+  hooks this spec gives it. At version 1.0 those are targeting, units and scripts. A module's spec, or this spec's
+  catalogue (section 4.9), states each raise.
 
 ## 2. Interface
 
@@ -90,12 +92,13 @@ running, each of them refuses the call (a trap with the text of `kit:docs/module
 
 ### A raising module's manifest entry
 
-A hooking build differs from the module's own entry in these, and in nothing else:
+A hooking build's entry is the module's plain entry with these additions, and nothing else:
 
 - `majors` has `"hooks": 1`.
 - `imports` has `"hooks": {"Raise": [["int", "linear", "int", "linear"], "int"]}`.
-- `data` has one more word, `g_hookWords`, after the module's others: the address of hook-active word 0 (section
-  3.1). The engine writes it before each slot call, as it writes the other data words (ABI section 8.2).
+- `data` has two more words after the module's others: `g_modRegion`, the mod region's start (`specs/mods.md`,
+  section 3.1), then `g_hookWords`, the address of hook-active word 0 (section 3.1). The engine writes them before
+  each slot call, as it writes the other data words (ABI section 8.2).
 - `raises`: the names of the hooks the module raises, in catalogue order (section 4.9). The resolver uses it in
   section 4.10.
 - `fuel_budget` and `size_budget` may be larger.
@@ -119,6 +122,12 @@ judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
 
 Each handler export has the kinds `[["int", "linear", "int", "linear", "linear"], "int"]`:
 `handler(hook, args, count, current, out)` (section 4.3).
+
+The loader refuses a handler module (`specs/mods.md`, section 4.14) that has an export other than its handler exports,
+`__fuel_set` and `__fuel_get`; a data word other than the five above; an import other than those its entry lists, the
+shared memory and the shared table; or a data segment that doesn't lie wholly inside its window (`specs/mods.md`,
+section 3.4). The line names the mod, the part and the first such item, in that order of checks:
+`mods: <mod>: module <part> has <export|data word|import|data segment> <name or offset>, which its entry doesn't allow`.
 
 ### Events
 
@@ -289,9 +298,10 @@ The handlers of a hook run in the load order of their mods, and those of one mod
 WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped, and so is a handler
 whose filter doesn't hold the raise's subject (section 3.5, read from the handler filters).
 
-Before the first handler, the engine copies the argument list into the **hook buffer**, an area of the shared
-memory that the engine owns, outside the block and every module's window; its address is fixed for a build and
-is free. For each handler it then fills two arrays of `count` words in the hook buffer:
+Before the first handler, the engine copies the argument list into the **hook buffer**: the 131072 bytes from address
+69632, after the zero area at 65536 (`specs/mods.md`, section 3.1), which the engine owns and no module writes but
+through a handler's `out`. It holds the largest raise of version 1.0, 98328 bytes for 8192 items with its `current`
+and `out`. The raising module's own `args` and `answers` stay in its memory (section 4.2). For each handler it then fills two arrays of `count` words in the hook buffer:
 
 - `current`: each item's answer so far (section 4.4): for Allow, 1 allowed, 0 refused, 2 refused and overrulable;
   for Value, the value so far.
@@ -341,19 +351,20 @@ it: an inbox kind of a subsystem's `Apply` (the module specs list each kind and 
 | --- | --- | --- |
 | no handler is running, or a Lua `Start` or `Load` call is (section 2) | | the import refuses the call |
 | `effect` runs past the module memory | | the import refuses the call |
-| the kind is not in the mod's `sends` list (`specs/mods.md`), or no subsystem's `Apply` handles it, or `size` is not its payload size | no | 0 |
+| the kind is not in the mod's `sends` list (`specs/mods.md`), or its module's `Apply` doesn't handle it, or `size` is not its payload size | no | 0 |
 | the mod has sent 1024 effects in the current tick (`sent` − `tickFirst` is 1024) | no | 0 |
 | otherwise | yes | the new ticket: `sent` is incremented, and its value is the ticket *t*; outcome byte of *t* becomes 2 |
 
 A refused `Send` changes no state and issues no ticket.
 
 **Applying.** When a module run ends, the engine applies the queued effects, oldest first, before it makes its next
-call: each effect is delivered to the `Apply` slot of the subsystem whose interface handles its kind, as an event
-of its kind and size, in a call of its own (a module run). The effect's ticket outcome becomes 1 when `Apply`
+call: each effect is delivered to the `Apply` slot of **its kind's module**, the module whose name, in capitals, begins
+the kind's name as the module's interface header in the kit declares it (`TARGETING_RESET`, of targeting's
+`TargetingEventKind`, goes to targeting's `Apply`; `WIND_METEORS_` kinds to wind_meteors'), as an event of its kind and size, in a call of its own (a module run). The effect's ticket outcome becomes 1 when `Apply`
 returns a value other than 0, or when that subsystem's `Apply` returns nothing, and 0 when it returns 0. The
 receiving `Apply` checks the effect against the state as it is when it is applied, as for any event of its kind
-(#21): two handlers that each saw 150 metal and each sent a spend of 100 have the first applied and the second
-refused. Sent effects take no route of the route table and do not pass through an inbox; they reach only the one
+(#21): two handlers that each send a reset of the same target have the first applied and the second refused
+(section 7, example 3). Sent effects take no route of the route table and do not pass through an inbox; they reach only the one
 `Apply`.
 
 **A refusal** is learned through `Outcome(ticket)`: 1 applied, 0 refused, 2 not yet applied. It gives −1 for a
@@ -441,8 +452,8 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `CanTarget` | Allow, batched | 3: shooter's unit number, weapon slot (0 to 2), the weapon's ID (its index in `Game.weapons`, `kit:layout.json`) | 1: the candidate's unit number | targeting; orders and weapons (below) |
-| 2 | `CobGetValue` | Value | 6: the script's unit number, the value number, the four arguments *a*, *b*, *c*, *d* | 0 | scripts |
-| 3 | `CobSetValue` | Event | 3: the script's unit number, the value number, the value | 0 | scripts |
+| 2 | `CobGetValue` | Value | 6: the script's unit number (−1 when the script has no unit, as a feature's script), the value number, the four arguments *a*, *b*, *c*, *d* | 0 | scripts |
+| 3 | `CobSetValue` | Event | 3: the script's unit number (−1 when the script has no unit), the value number, the value | 0 | scripts |
 | 4 | `UnitCreated` | Event | 3: the new unit's unit number, its `unitDefIndex`, its `playerIndex` | 0 | units |
 | 5 | `AllowReclaim` | Allow | 3: the reclaiming unit's unit number, the target's unit number, the reclaiming unit's `unitDefIndex` | 0 | units |
 
@@ -499,9 +510,10 @@ A unit script sets a unit value that is not built in.
 #### `UnitCreated`
 
 - **Raised** by units' `CreateUnit` when it returns a unit (not null), after every other import of the call and with
-  every write of the call made, during the match load too (section 3.5, the mods' load point). A unit that changes
-  owner by capture is not created, and `UnitCreated` is not raised for it.
-- **Up to date.** The new unit's every field that `CreateUnit` writes.
+  every write of the call made, during the match load too (section 3.5, the mods' load point); and by units' `Apply`
+  of a CREATE event (the scenario's and the console's spawns) when it makes a unit, at the same point of that event
+  (`specs/units.md`). A unit that changes owner by capture is not created, and `UnitCreated` is not raised for it.
+- **Up to date.** The new unit's every field that `CreateUnit`, or the CREATE event, writes.
 
 #### `AllowReclaim`
 
@@ -597,9 +609,11 @@ No recording of the kit raises a hook. These are worked from this spec's own def
    and mod 1's handler sees `current` 1. If mod 1 answers no, the result is refused (0) and `Raise` returns 0; if it
    gives no opinion, the result is allowed (1) and `Raise` returns 1. With `t.flags & 3` equal to 2 the engine's
    answer is 0, and mod 0's yes leaves it refused.
-3. **The same metal twice.** In one module run, two handlers of one mod each read a player's 150 metal and each send
-   a spend of 100, an effect whose `Apply` refuses a spend the player cannot pay: tickets 1 and 2, outcomes 2 and 2. After the run, the first is applied (outcome 1), and the second
-   finds 50 metal and is refused (outcome 0). In a later call, `Outcome(2)` gives 0.
+3. **The same reset twice.** A mod whose `sends` is `[99]`: in one module run, two of its handlers each send a
+   `TARGETING_RESET` (99, 12 bytes: the kind, the unit's block offset, weapon 0) for the same unit, whose weapon 0 has
+   a unit target: tickets 1 and 2, outcomes 2 and 2. After the run the first is applied: targeting's `Apply` clears
+   the target and returns 1 (outcome 1). The second finds the slot with no target, and `Apply` returns 0 (outcome 0,
+   `specs/targeting.md`). In a later call, `Outcome(2)` gives 0.
 4. **Seeding.** With `game_seed` 1 and a mod-set digest whose first 8 bytes are 0, *s* = 1. The first mod's `stream`
    is 0x910a2dec89025cc1 and the second's 0xbeeb8da1658eec67. The first mod's first `Random()` takes its stream to
    0x2f41a7a6084cd8d6, outputs 0x5e41ab087439611e and gives 1581361928; its second outputs 0xf18d6ce93d6cf1ee and
