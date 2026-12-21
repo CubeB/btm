@@ -93,8 +93,8 @@ None. A presentation module records no sim event.
 
 ### Kit gaps
 
-The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves three others unjudged
-or unsaid (gaps 2 to 4). The module does what section 4 says, and the decisions are listed again in the pull request that
+The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves two others unjudged
+or unsaid (gaps 2 and 3). The module does what section 4 says, and the decisions are listed again in the pull request that
 adds this spec. Since presentation 1.19 the kit holds three things this list once gave as gaps: the calls that stop, pause
 and resume the music and the one that sets its volume (`kit:interfaces/presentation.h`, `MusicCalls`; sections 4.5 to 4.7),
 and what a module does where 3.1c asks for play all's track after the last (`kit:docs/presentation-interface.md`, section 4, "`music`", "Play all's track after the last"; section 4.5).
@@ -126,13 +126,8 @@ Since `interfaces-v246` it holds one more: what a refusal of a host call does, a
    says.
 3. **The directory of the narration and the glamour sound.** The directory of a narration or glamour sound file is never observable: the
    sound log holds only the file name, with the `.WAV` the module builds (`narration arm01.WAV`), so no stored output shows the directory. The kit
-   holds the directory of neither: in every stored mission-load record the narration slot and the glamour sound slot are empty (only
-   the brief's text file path appears), and the one recorded glamour screen has no `glamoursound`. The module builds
+   holds the directory of neither: in every stored mission-load record the narration slot and the glamour sound slot are empty (the only path under `camps\briefs` is the brief's text file), and the one recorded glamour screen has no `glamoursound`. The module builds
    the briefing's path for both (section 4.10; Unrecorded).
-4. **Which changes pick at once.** The kit's two cases (the old category is 4, an earlier fade has not ended) stand inside its
-   sentence on the fading orders, and its next sentence gives `fade` 0 and no change to what plays "in every other case". Whether
-   the two cases also hold for a change to category 0 or 1 with the order 1, 2 or 3 is not said; the module reads them as
-   limited to the changes that fade (section 4.3, "A reading of the kit's text").
 
 ## 3. State
 
@@ -237,7 +232,7 @@ A change to category c, with o the player's category before it:
 
    | Case | `fade` | After the call |
    | --- | --- | --- |
-   | not faded | 0 | nothing more: the host changes nothing it plays (see "A reading of the kit's text" below) |
+   | not faded | 0 | nothing more: the host changes nothing it plays (see "The two pick-at-once cases" below) |
    | faded, o is 4 | 0 | a fade in progress := no; the pick (section 4.4) at once |
    | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (the module's earlier fade has not ended: see "What the stored changes take" below) |
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
@@ -257,12 +252,12 @@ A change to category c, with o the player's category before it:
    the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"), and the module ends its fade
    at that input (section 4.9).
 
-   **A reading of the kit's text.** The kit gives the two cases where the module picks at once (the old category is 4, an
-   earlier fade has not ended) inside its sentence about the orders and categories that fade, and says that in every other case
-   `fade` is 0 and the host changes nothing it plays (`kit:docs/presentation-interface.md`, section 4, "`music`"). The table
-   reads the two cases as limited to the changes that fade: a change to category 0 or 1 with the order 1, 2 or 3 is "not faded"
-   whatever the old category or the fade, so it makes no pick of its own (Decision, Unrecorded: every stored change has the
-   order 4; the kit's text can also be read to pick at once there, which with the order 2 adds a draw: kit gap 4). A load picks by its own rule (section 4.6) in both readings.
+   **The two pick-at-once cases.** The kit gives them as the exceptions to its rule for when `fade` is 1: where 3.1c would fade
+   but the old category is 4 or the module's earlier fade is in progress, `fade` is 0 and the module picks the next track at
+   once, and in every other case `fade` is 0 and the host changes nothing it plays (`kit:interfaces/presentation.h`, `SetCategory`;
+   `kit:docs/presentation-interface.md`, section 4, "`music`"). So a change to category 0 or 1 with the order 1, 2 or 3 is "not
+   faded" whatever the old category or the fade, and it makes no pick of its own. Unrecorded: every stored change has the
+   order 4. A load picks by its own rule (section 4.6).
 
    **What the stored changes take.** The module follows the kit's rule for `fade` (the same section): `fade` 1 when
    the player's order is 4 or the new category is 2 or 3, except that `fade` is 0 and the pick comes at once when the old
@@ -377,7 +372,7 @@ current track is given back; otherwise the current track := k and k is given bac
 | **The match loads** | a change of category to 0; then `Playing()`, and when it answers 0, the pick | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_LOADED` (frame 277 of `frontend-skirmish`, where frame 276 has the event; frame 164 of `frontend-endmission`, frame 262 of `frontend-cc-mission`, frame 835 of `frontend-menu-settings`, whose frame 834 has the event). In a session that starts in a match the category is 0 already and N is 0: nothing |
 | **The match ends by play** | a stop with `StopMusic`; then a change of category to 4 | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`: `frontend-endgame` frame 306 (`music_stop`, `music_category 4`, then `MessageArrived`), `frontend-endmission` frame 193, `view-victory`, `view-defeat` and `endgame-army` frame 34. A session without `after_end` draws no such frame, and its request falls in the tail (`kit:docs/presentation-gate.md`, "Known gaps of the recording") |
 | **The exit question's `Yes`**, either intent (the interface spec's 4.8.4) | right after its `EXIT` sound: a change of category to 4; then a stop with `StopMusic`, in the same frame with the main-menu intent; with the desktop intent `Frame` returns 1 in that frame (the interface spec's 4.8.4) and the module makes the stop at `Shutdown`, after the last frame, where 3.1c makes it after its own last frame (Decision: the kit lists a quit among the ends that stop the music, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume", and a request in that frame would be counted there). The sound log's order is then `music_stop`, followed by the removal's `MessageArrived`, `xplomed2` and `MessageArrived`, the four lines of the stored tail of `ui-dialogs` (`kit:docs/presentation-gate.md`, "Known gaps of the recording"): a core calls `Shutdown` before it writes the removal's sounds (`specs/engine-play.md`, 4.1, step 6, and 4.10), and the gate leaves the four out of its comparison, so the order is the reference's and no check judges it | in the frame of the click: `ui-exit-to-menu` frame 38 (`EXIT`, `music_category 4`, `music_stop`, `xplomed2`, `MessageArrived`, `MessageArrived`), `ui-dialogs` frame 124 (`EXIT`, `music_category 4`; its `music_stop` is the first request after its last frame, which the gate does not compare: `kit:docs/presentation-gate.md`, "Known gaps of the recording") |
-| **The restart dialog's restart** (the interface spec's 4.8.4) | nothing (Decision: the kit lists a restart among the ends that stop the music, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume", and this row departs from the kit's text, the one place where the module's stops differ from that list, because the interface has no call that restarts a match): the module never restarts a match, since the interface has no call that restarts one (the interface spec's 4.8.4: `RESTART` plays `OPTIONS` and closes the dialog, and the match goes on), so it makes no request, no `StopMusic` included, and the sampler goes on sampling the running match (section 4.8) | `ui-restart-dialog`'s sound log holds no music line besides the session's `music_volume 32` of frame 1 |
+| **The restart dialog's restart** (the interface spec's 4.8.4) | nothing (Decision: the kit lists a restart among the ends that stop the music, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume", and this row departs from the kit's text, the one place where the module's stops differ from that list, because the interface has no call that restarts a match): the module never restarts a match, since the interface has no call that restarts one (the interface spec's 4.8.4: `RESTART` plays `OPTIONS` and closes the dialog, and the match goes on), so it makes no request, no `StopMusic` included, and the sampler goes on sampling the running match (section 4.8) | Unrecorded: no stored run clicks `RESTART` (the interface spec's 4.8.4). `ui-restart-dialog` opens the dialog and closes it with `CANCEL`, and its sound log holds no music line besides the session's `music_volume 32` of frame 1 |
 | **The end-of-game screens close to the menus** (the frontend spec's 4.F) | a change of category to 4 (the category is 4 already after a match, so nothing is asked) | |
 | **The mood sampler** (section 4.8) | a change of category to its new mood | after the frame's controls, before its sim events (section 4.1, step 4) |
 | **The in-match options menu opens, and closes** (the interface spec's 4.8.2, `ARMOPT.GUI`) | a pause at the opening; a resume at its close (section 4.5: `PauseMusic` and `ResumeMusic` while the player's switch is on and the play state is not stopped) | at the menu's opening and close: `ui-options-music-page` frames 7 and 97 (section 7, example 6), where with N 0 both do nothing; with a track playing, Unrecorded |
@@ -584,7 +579,7 @@ later the fade's own end (at once when the pick's `PlayTrack` ended the fade at 
 second or third row). The kit's one input and the module's single fade state give the rule of the table. It differs from 3.1c's own picks in three ways (Unrecorded): 3.1c picks at a track's end only when its play state is playing
 and `Playing()` answers 0, so a track that ends while the play state is stopped brings no pick there, where the first row picks;
 its fade goes on after the pick at the track's end unless that pick was a stop; and its pick at the fade's end is made
-whatever the play state and whatever `Playing()` answers before it (only a pause stops it, section 4.4, step 3).
+whatever the play state and whatever `Playing()` answers before it outside category 4 (only a pause stops it there, section 4.4, step 3; in category 4 the pick is a stop, step 2).
 
 ### 4.10 The narration
 
