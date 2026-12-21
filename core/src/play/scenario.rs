@@ -96,6 +96,14 @@ pub fn player_name(s: &str) -> String {
     out.trim().to_string()
 }
 
+/// A text value: one between double quotes is the text between them, exactly, so a name can end in a space.
+fn unquote(val: &str) -> &str {
+    match val.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        Some(inner) => inner,
+        None => val,
+    }
+}
+
 fn bad(line: usize, key: &str, what: &str) -> String {
     format!("testmode: scenario line {line}: {key} {what}")
 }
@@ -173,8 +181,8 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                 }
                 s.game_type = v as u32;
             }
-            "campaign" => s.campaign = Some(val.to_string()),
-            "map" => s.map = Some(val.to_string()),
+            "campaign" => s.campaign = Some(unquote(val).to_string()),
+            "map" => s.map = Some(unquote(val).to_string()),
             "difficulty" => s.difficulty = num("is not a number")? as u32,
             "commander_death" => s.commander_death = num("is not a number")? as u32,
             "mapping" => s.mapping = num("is not a number")? as u32,
@@ -245,7 +253,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                         "ai" | "human" => sl.controller = Some(val.to_string()),
                         _ => return Err(bad(ln, key, "is not ai or human")),
                     },
-                    "side" => sl.side = Some(val.to_string()),
+                    "side" => sl.side = Some(unquote(val).to_string()),
                     "team" => sl.team = Some(num("is not a number")?),
                     "color" => sl.color = Some(num("is not a number")?),
                     "metal" => sl.metal = Some(f().ok_or_else(|| bad(ln, key, "is not a number"))?),
@@ -284,4 +292,31 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
         }
     }
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_value_is_read_exactly_without_its_quotes() {
+        let s = parse("t", "ticks 10\ngame_type 1\ncampaign \"Core Campaign - Core Contingency \"\nmap \" Two  Spaces\"\nplayer0.side \"Core\"\n").unwrap();
+        assert_eq!(s.campaign.as_deref(), Some("Core Campaign - Core Contingency "));
+        assert_eq!(s.map.as_deref(), Some(" Two  Spaces"));
+        assert_eq!(s.slots[0].side.as_deref(), Some("Core"));
+    }
+
+    #[test]
+    fn a_player_name_keeps_its_quotes() {
+        let s = parse("t", "ticks 10\nplayer0.name \"Ace\"\n").unwrap();
+        assert_eq!(s.slots[0].name.as_deref(), Some("\"Ace\""));
+    }
+
+    #[test]
+    fn an_unquoted_value_keeps_its_inner_quotes() {
+        let s = parse("t", "ticks 10\ncampaign Arm Campaign\nmap a \"b\" c\nplayer0.name \"\n").unwrap();
+        assert_eq!(s.campaign.as_deref(), Some("Arm Campaign"));
+        assert_eq!(s.map.as_deref(), Some("a \"b\" c"));
+        assert_eq!(s.slots[0].name.as_deref(), Some("\""));
+    }
 }

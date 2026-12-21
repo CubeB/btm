@@ -132,7 +132,9 @@ A run plays one match. The match a scenario starts is loaded once and a tick tha
 ### 4.2 The setup of a match
 
 A scenario's setup becomes the game's options and player records before the load. This is the whole of it; a key not named
-keeps the default of `kit:docs/scenario-format.md`, sections 3.1 and 3.2.
+keeps the default of `kit:docs/scenario-format.md`, sections 3.1 and 3.2. A name value (`campaign`, `map` or a slot's `side`, not a
+player's `name`, which a match between people writes as the player typed it) that starts and ends with a double quote is the text between the two, exactly: the quotes are not part of it and the
+spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names a campaign whose name ends in a space.
 
 1. **Slots.** The player count is `player_slots`, or the highest slot the scenario names plus one. For each slot below the
    count: its controller is human (1) or computer (2) when the scenario names the slot, else open (0); its side is the
