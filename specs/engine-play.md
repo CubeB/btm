@@ -902,7 +902,7 @@ second, in 64 bits, from a clock that does not wrap), read at each `Frame` call 
 pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
-(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v249`; `specs/presentation-music.md`, 4.8, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v249`; `specs/presentation-music.md`, 4.8, where the music clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
