@@ -177,6 +177,25 @@ Mod.on("CobGetValue", function() n = n + 1 return n end)
     assert_eq!(region_bytes(&a), region_bytes(&b));
 }
 
+#[test]
+fn a_trap_in_message_drops_its_mod_and_another_lua_mod_runs_on() {
+    use std::sync::atomic::Ordering;
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-message-trap");
+    let erring = r#"Mod.on("CobGetValue", function(a, value) if value == 5001 then error("told by Message") end return 1 end)"#;
+    let other = r#"Mod.on("CobGetValue", function(...) return select(7, ...) + select(2, ...) end)"#;
+    let set_ = set_of(&ts, &[lua_mod(&ts, "Erring", erring, &["CobGetValue"]), lua_mod(&ts, "Other", other, &["CobGetValue"])]);
+    let mut m = machine(&set_);
+    assert_eq!(get(&mut m, 5000), 5001);
+    super::lua::MESSAGE_FUEL.store(0, Ordering::SeqCst);
+    let got = get(&mut m, 5001);
+    super::lua::MESSAGE_FUEL.store(110_000_000, Ordering::SeqCst);
+    assert_eq!(got, 5001, "the error fails the handler; the other mod answers");
+    assert!(dropped(&m, 0) && !dropped(&m, 1), "Message trapped after the run: its mod is dropped");
+    assert_eq!(get(&mut m, 5000), 5000, "the runtime was put back and runs the other mod");
+    assert_eq!(get(&mut m, 5007), 5007);
+}
+
 /// The cost of one call of the nottoair handler of `specs/lua.md`, section 7, example 1, on a raise of four candidates, one in
 /// the air, through the runtime's `Allow`. `cargo test --release --features mods[,jit] -- --ignored --nocapture lua_cost`.
 #[test]

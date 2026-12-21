@@ -583,7 +583,7 @@ pub fn new_tick(h: &Host) {
 /// Applies the sent effects once a module run ends, oldest first, each in a run of its own (section 4.5). Effects sent while
 /// they are applied join the same queue.
 pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
-    super::lua::report(c);
+    super::lua::report(c)?;
     let Some(k) = host(c).hooks.as_deref_mut() else { return Ok(()) };
     if k.delivering || k.queue.is_empty() {
         return Ok(());

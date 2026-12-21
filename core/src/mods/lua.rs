@@ -18,6 +18,17 @@ const MESSAGE: usize = 5;
 const FILTER: usize = 6;
 const MESSAGE_SIZE: u32 = 1024;
 
+/// The fuel of a `Message` call; a test sets it lower to make the call trap.
+#[cfg(test)]
+pub static MESSAGE_FUEL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(FUEL_CALL);
+
+fn message_fuel() -> i64 {
+    #[cfg(test)]
+    return MESSAGE_FUEL.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(test))]
+    FUEL_CALL
+}
+
 /// A mod's synced Lua scripts, in the order of its parts: each name and text.
 pub fn scripts(m: &Mod) -> impl Iterator<Item = (&str, &[u8])> {
     m.manifest.parts.iter().zip(&m.files).filter_map(|(p, f)| match &p.kind {
@@ -93,6 +104,8 @@ pub struct Lua {
     failed: Vec<(u32, Option<String>)>,
     /// Per mod: the last error text reported.
     reported: Vec<Vec<u8>>,
+    /// Per mod: dropped by a trap, which may leave its arena's bookkeeping half written, so `Message` isn't called for it.
+    trapped: Vec<bool>,
 }
 
 fn instantiate<C: AsContextMut<Data = Host>>(c: &mut C, module: &Module, linker: &Linker<Host>, window: (u32, u32)) -> Result<Funcs, String> {
@@ -123,7 +136,7 @@ impl Lua {
     pub fn new<C: AsContextMut<Data = Host>>(c: &mut C, module: Module, linker: Linker<Host>, window: (u32, u32), mods: &[Mod], arenas: Vec<(u32, u32)>) -> Result<Lua, String> {
         let funcs = instantiate(c, &module, &linker, window)?;
         let scripts = mods.iter().map(|m| scripts(m).map(|(n, t)| (n.to_string(), t.to_vec())).collect()).collect();
-        Ok(Lua { module, linker, window, funcs, arenas, scripts, failed: Vec::new(), reported: vec![Vec::new(); mods.len()] })
+        Ok(Lua { module, linker, window, funcs, arenas, scripts, failed: Vec::new(), reported: vec![Vec::new(); mods.len()], trapped: vec![false; mods.len()] })
     }
 }
 
@@ -177,6 +190,9 @@ pub fn trapped<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, e: &Error) -> Re
     drop_mod(h, m);
     let Some(mut l) = h.hooks.as_deref_mut().and_then(|k| k.lua.take()) else { return Ok(()) };
     l.failed.push((m, Some(e.to_string())));
+    if let Some(t) = l.trapped.get_mut(m as usize) {
+        *t = true;
+    }
     let again = instantiate(c, &l.module, &l.linker, l.window);
     if let Ok(f) = &again {
         l.funcs = *f;
@@ -222,19 +238,25 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
         let scripts = lua(host(c)).map(|l| l.scripts[m as usize].clone()).unwrap_or_default();
         for (i, (name, text)) in scripts.iter().enumerate() {
             let h = host(c);
-            let (at_name, at_text) = (SCRATCH_BASE, SCRATCH_BASE + name.len() as u32);
-            h.mem.write(at_name, name.as_bytes());
-            h.mem.write(at_text, text);
+            let mark = h.scratch_top;
+            let room = (SCRATCH_BASE + SCRATCH_SIZE).saturating_sub((mark + 7) & !7) as usize;
+            let bytes = [name.as_bytes(), text].concat();
+            // scratch_top stays past the text while Load runs, so whatever the chunk's imports take from the scratch area follows it
+            let Some(at_name) = h.scratch_put(&bytes) else {
+                return Err(format!("mods: script {name} is {} bytes with its name, more than the {room} the scratch area has left at the mods' load point", bytes.len()));
+            };
+            let at_text = at_name + name.len() as u32;
             let args = [a as i32, i as i32, at_name as i32, name.len() as i32, at_text as i32, text.len() as i32];
             let loaded = as_loading_mod(c, m, |c| call(c, LOAD, FUEL_LOAD, &args));
-            host(c).mem.fill(SCRATCH_BASE, name.len() + text.len(), 0);
+            let h = host(c);
+            h.mem.fill(at_name, bytes.len(), 0);
+            h.scratch_top = mark;
             if !settle(c, m, loaded)? {
                 break;
             }
         }
     }
-    report(c);
-    Ok(())
+    report(c).map_err(|e| e.to_string())
 }
 
 /// Whether a load call succeeded; one that fails or traps drops the mod.
@@ -275,40 +297,57 @@ pub fn filters<C: AsContextMut<Data = Host>>(c: &mut C, handlers: &[(usize, u32,
             }
         }
     }
-    report(c);
-    Ok(())
+    report(c).map_err(|e| e.to_string())
 }
 
 /// Tells of the failed calls since the last report: a trap's text, and a mod's last error text (`Message`) when it is not
-/// the one told last. Never during a module run (`specs/lua.md`, section 2).
-pub fn report<C: AsContextMut<Data = Host>>(c: &mut C) {
-    let Some(failed) = lua(host(c)).map(|l| std::mem::take(&mut l.failed)) else { return };
-    for (m, trap) in failed {
+/// the one told last. Never during a module run (`specs/lua.md`, section 2). A trap in `Message` drops its mod as any trap
+/// does, and is told in turn. Fails only as `trapped` does.
+pub fn report<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
+    loop {
+        let Some(failed) = lua(host(c)).map(|l| std::mem::take(&mut l.failed)).filter(|f| !f.is_empty()) else { return Ok(()) };
+        for (m, trap) in failed {
+            report_one(c, m, trap)?;
+        }
+    }
+}
+
+fn report_one<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, trap: Option<String>) -> Result<(), Error> {
+    {
         let name = host(c).hooks.as_ref().and_then(|k| k.names.get(m as usize).cloned()).unwrap_or_default();
         if let Some(t) = trap {
             eprintln!("mods: {name}: dropped: the Lua runtime trapped: {t}");
-            continue;
+            return Ok(());
+        }
+        if lua(host(c)).is_some_and(|l| l.trapped[m as usize]) {
+            return Ok(());
         }
         let h = host(c);
-        let buf = (h.scratch_top + 7) & !7;
-        if buf + MESSAGE_SIZE > SCRATCH_BASE + SCRATCH_SIZE {
-            continue;
-        }
+        let mark = h.scratch_top;
+        let Some(buf) = h.scratch_zero(MESSAGE_SIZE) else { return Ok(()) };
         let (a, _) = arena(h, m);
-        let Ok(n) = call(c, MESSAGE, FUEL_CALL, &[a as i32, buf as i32, MESSAGE_SIZE as i32]) else { continue };
+        let got = call(c, MESSAGE, message_fuel(), &[a as i32, buf as i32, MESSAGE_SIZE as i32]);
         let h = host(c);
-        let text = h.mem.read(buf, (n.max(0) as u32).min(MESSAGE_SIZE) as usize);
+        let text = match &got {
+            Ok(n) => h.mem.read(buf, (n.max(&0).unsigned_abs()).min(MESSAGE_SIZE) as usize),
+            Err(_) => Vec::new(),
+        };
         h.mem.fill(buf, MESSAGE_SIZE as usize, 0);
+        h.scratch_top = mark;
+        if let Err(e) = got {
+            return trapped(c, m, &e);
+        }
         let is_dropped = dropped(h, m);
-        let Some(l) = lua(h) else { return };
+        let Some(l) = lua(h) else { return Ok(()) };
         if is_dropped && text.is_empty() {
             eprintln!("mods: {name}: dropped: its Lua state doesn't fit its arena");
-            continue;
+            return Ok(());
         }
         if text.is_empty() || (!is_dropped && l.reported[m as usize] == text) {
-            continue;
+            return Ok(());
         }
         eprintln!("mods: {name}: {}{}", if is_dropped { "dropped: " } else { "" }, String::from_utf8_lossy(&text));
         l.reported[m as usize] = text;
     }
+    Ok(())
 }
