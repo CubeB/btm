@@ -9,6 +9,10 @@ pub const N: u32 = 5;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
+/// The Lua module's fixed place, so one build with a fixed GLOBAL_BASE fits every set.
+pub const LUA_WINDOW_AT: u32 = 65536;
+/// The function-table slots the Lua module takes from `table_size`, before the handler modules' 32 each.
+pub const LUA_TABLE_SLOTS: u32 = 256;
 pub const CUSTOM_KEY_AREA: u32 = 4194304;
 pub const MAX_SIZE: u64 = 1 << 30;
 
@@ -102,8 +106,8 @@ impl Layout {
         let mut plan: Vec<Plan> = vec![
             (1, 64, 0, 64, vec![64 * m]),
             (2, 64, 0, 64, vec![4 * s.mods.iter().map(|x| x.0 as u64).sum::<u64>()]),
-            (3, 65536, 0, 65536, vec![s.window as u64; s.handler_modules as usize]),
             (4, 65536, 0, 65536, if s.has_lua { vec![LUA_WINDOW as u64] } else { vec![] }),
+            (3, 65536, 0, 65536, vec![s.window as u64; s.handler_modules as usize]),
             (5, 64, 0, 64, if s.custom_keys { vec![CUSTOM_KEY_AREA as u64] } else { vec![] }),
             (6, 64, 0, 64, s.mods.iter().filter(|x| x.1 > 0).map(|x| x.1 as u64).collect()),
             (15, 64, HASHED, 64, vec![64]),
@@ -136,6 +140,10 @@ impl Layout {
             items_at.push((*id, offs));
             cursor = at;
         }
+        if let Some(lua) = l.section(4).filter(|x| x.off != LUA_WINDOW_AT) {
+            return Err(format!("mods: the settings leave no room for the Lua window at {LUA_WINDOW_AT}: it would be at {}", lua.off));
+        }
+        l.sections.sort_by_key(|x| x.id);
         let size = up(cursor, 65536);
         if size > MAX_SIZE {
             return Err(format!("mods: the mod region would be {size} bytes, more than 1073741824"));
@@ -260,12 +268,11 @@ impl Region {
 
     /// A handler module's `data_base` and `table_base` (section 3.4).
     pub fn handler_bases(&self, j: usize, has_lua: bool) -> (u32, u32) {
-        (self.base + self.layout.handler_windows[j], self.table_size + 32 * (j as u32 + has_lua as u32))
+        (self.base + self.layout.handler_windows[j], self.table_size + LUA_TABLE_SLOTS * has_lua as u32 + 32 * j as u32)
     }
 
     /// Writes what the resolution writes (section 4.3, step 6): the header, the options record, the hook-active words, the
-    /// directory, the mod table, the mod settings, the sync prefix, the custom-key area's first word, the interest bitsets
-    /// and the handler filters.
+    /// directory, the mod table, the mod settings, the sync prefix and the custom-key area's first word.
     pub fn write(&self, mem: &dyn Memory, options: &[u32; 16]) {
         let (b, l) = (self.base, &self.layout);
         mem.fill(b, l.size as usize, 0);
@@ -309,12 +316,25 @@ impl Region {
         if l.custom_keys != 0 {
             mem.w32(b + l.custom_keys, 64);
         }
+    }
+
+    /// Writes the handler filters and the interest bitsets (`specs/hooks.md`, section 3.5), at the mods' load point: a key
+    /// filter holds the subjects whose custom-key list has the key, read from the tables the match load made.
+    pub fn write_filters(&self, mem: &dyn Memory) {
+        let (b, l) = (self.base, &self.layout);
+        for id in [18, 19] {
+            if let Some(s) = l.section(id) {
+                mem.fill(b + s.off, s.len as usize, 0);
+            }
+        }
+        let r32 = |a: u32| u32::from_le_bytes(mem.read(a, 4).try_into().unwrap_or([0; 4]));
         for (k, (hook, m, filter)) in self.handlers.iter().enumerate() {
             let r = range_of(*hook);
             let f = b + l.filters[k];
             mem.w32(f, *hook);
             mem.w32(f + 4, *m);
             let bitset = l.bitsets.iter().find(|(id, _)| id == hook).map(|(_, o)| b + o);
+            let mut subjects: Vec<u32> = Vec::new();
             match filter {
                 Subjects::Every => {
                     if let Some(bs) = bitset {
@@ -323,19 +343,33 @@ impl Region {
                 }
                 Subjects::Listed(s) => {
                     mem.w32(f + 8, 1);
-                    for x in s.iter().filter(|x| (0..r as i64).contains(x)) {
-                        set_bit(mem, f + 80, *x as u32);
-                        if let Some(bs) = bitset {
-                            set_bit(mem, bs, *x as u32);
+                    subjects = s.iter().filter(|x| (0..r as i64).contains(x)).map(|x| *x as u32).collect();
+                }
+                Subjects::Key(key) => {
+                    mem.w32(f + 8, 2);
+                    mem.w32(f + 12, key.len() as u32);
+                    let key = key.to_ascii_lowercase();
+                    mem.write(f + 16, key.as_bytes());
+                    let table = r32(b + if *hook == 1 { 52 } else { 48 });
+                    if table != 0 {
+                        for s in 0..r32(table).min(r) {
+                            let list = r32(table + 4 + 4 * s);
+                            if list != 0 && (0..r32(list)).any(|e| {
+                                let e = list + 4 + 16 * e;
+                                mem.read(r32(e), r32(e + 4) as usize) == key.as_bytes()
+                            }) {
+                                subjects.push(s);
+                            }
                         }
                     }
                 }
-                Subjects::Key(k) => {
-                    mem.w32(f + 8, 2);
-                    mem.w32(f + 12, k.len() as u32);
-                    mem.write(f + 16, k.to_ascii_lowercase().as_bytes());
-                }
                 Subjects::Unregistered => mem.w32(f + 8, 1),
+            }
+            for s in subjects {
+                set_bit(mem, f + 80, s);
+                if let Some(bs) = bitset {
+                    set_bit(mem, bs, s);
+                }
             }
         }
     }
@@ -522,13 +556,14 @@ mod tests {
             handlers: vec![(1, 0, Subjects::Every)],
             words: vec![vec![25]],
             mod_digests: vec![[9; 32]],
-        };
+};
         assert_eq!(r.handler_bases(0, false), (689635328, 560));
         assert_eq!(r.hook_words(), base + 128);
         let vm = Vm(RefCell::new(vec![0; l.size as usize]), base);
         let mut options = [0u32; 16];
         options[0] = 1;
         r.write(&vm, &options);
+        r.write_filters(&vm);
         assert_eq!(&vm.read(base, 4), b"BTMR");
         assert_eq!([vm.r32(base + 4), vm.r32(base + 8), vm.r32(base + 12)], [1, 131072, 1]);
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
@@ -718,6 +753,20 @@ mod tests {
         assert_eq!(out, 0x5e41_ab08_7439_611e);
         assert_eq!((out >> 32) as i32, 1581361928);
         assert_eq!((splitmix64(&mut first) >> 32) as i32, -242389783);
+    }
+
+    #[test]
+    fn the_lua_window_has_its_fixed_place_and_the_handler_windows_follow_it() {
+        let s = Shape { mods: vec![(2, 0, 1048576), (0, 0, 0)], handler_modules: 2, window: 32768, has_lua: true, handlers: vec![1], ..Default::default() };
+        let l = Layout::of(&s).unwrap();
+        assert_eq!(l.lua_window, LUA_WINDOW_AT);
+        assert_eq!(l.handler_windows, [LUA_WINDOW_AT + LUA_WINDOW, LUA_WINDOW_AT + LUA_WINDOW + 65536]);
+        let ids: Vec<u32> = l.sections.iter().map(|s| s.id).collect();
+        assert!(ids.windows(2).all(|w| w[0] < w[1]), "the directory stays in id order: {ids:?}");
+        let without = Layout::of(&Shape { has_lua: false, ..s }).unwrap();
+        assert_eq!(without.handler_windows[0], 65536);
+        let r = |l: &Layout, lua| Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![], mod_digests: vec![] }.handler_bases(1, lua).1;
+        assert_eq!((r(&l, true), r(&without, false)), (560 + 256 + 32, 560 + 32));
     }
 
     #[test]

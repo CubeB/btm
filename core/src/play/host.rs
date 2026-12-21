@@ -129,6 +129,9 @@ pub struct Host {
     /// The match's ticks between sync ticks (`lockstep::is_sync_tick`), which the mods' digest step follows.
     #[cfg(feature = "mods")]
     pub hash_every: u32,
+    /// The hook dispatch of a set other than the base set (`specs/hooks.md`).
+    #[cfg(feature = "mods")]
+    pub hooks: Option<Box<crate::mods::hooks::Hooks>>,
 }
 
 impl Host {
@@ -180,6 +183,8 @@ impl Host {
             mod_region: None,
             #[cfg(feature = "mods")]
             hash_every: 30,
+            #[cfg(feature = "mods")]
+            hooks: None,
         }
     }
 
@@ -302,6 +307,8 @@ impl Host {
         self.tick = t;
         self.gw32(super::layout_gen::Game::ticks, t);
         self.queue.tick = t;
+        #[cfg(feature = "mods")]
+        crate::mods::hooks::new_tick(self);
     }
     /// A block offset to a linear address (0 stays 0).
     pub fn blk(&self, off: u32) -> u32 {

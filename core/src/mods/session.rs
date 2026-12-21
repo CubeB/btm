@@ -255,14 +255,14 @@ fn difference(host: &Resolved, own: &Resolved, n: usize) -> String {
     format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(host, n), at(own, n))
 }
 
-/// Refuses a set this build can't run yet: one with a handler module, a replacement module or the Lua runtime, whose loading
-/// isn't in this build.
+/// Refuses a set this build can't run yet: one with a replacement module or the Lua runtime, whose loading isn't in this
+/// build.
 pub fn runnable(r: &Resolved) -> Result<(), String> {
     for m in &r.modules {
         let i = match m.source {
-            Source::Handler { mod_index, .. } | Source::Replacement { mod_index, .. } => mod_index,
+            Source::Replacement { mod_index, .. } => mod_index,
             Source::Lua => return Err("mods: this build of btm can't run the Lua runtime module yet".to_string()),
-            Source::Base => continue,
+            Source::Base | Source::Handler { .. } => continue,
         };
         return Err(format!("mods: {}: module {} can't be run by this build of btm yet", r.label_of(i), m.name));
     }

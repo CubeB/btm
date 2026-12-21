@@ -9,7 +9,7 @@ const NAMES: [&str; 15] = ["ai", "economy", "features", "los_radar", "map", "mis
 fn base(raises: &[(&str, &str)]) -> Vec<Base> {
     NAMES
         .iter()
-        .map(|n| Base { name: n.to_string(), digest: sha256(n.as_bytes()), mods_digest: None, raises: raises.iter().filter(|(m, _)| m == n).map(|(_, h)| h.to_string()).collect() })
+        .map(|n| Base { name: n.to_string(), digest: sha256(n.as_bytes()), mods_digest: None, raises: raises.iter().filter(|(m, _)| m == n).map(|(_, h)| h.to_string()).collect(), imports_raise: true })
         .collect()
 }
 
