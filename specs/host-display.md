@@ -1415,7 +1415,10 @@ is a request filter, not a gain (the first condition above).
 
 **The stream.** The campaign briefing and the glamour sound of a mission are played as a stream, not as one of the counted sounds. Since interface 1.18 the delay before it is the host's: the module asks with `StartNarration`, and the host's music player makes the stream request when the narration's delay has run out ("Music", "The narration"), to play the file the request names, as a stream, at volume 0 (hundredths of a decibel: full, unattenuated), unplaced; the stream request carries no delay of its own, and the host starts the file when it is asked. A `stop_stream` that comes before the delay has run out cancels it, so that no request is made. The file's path is the one the request gives (since interface 1.18 the path of `StartNarration`, which the module builds from
 the mission's key, `specs/presentation-music.md`, 4.10), read through the files service as written; the layouts are those of "The sound files". It plays once and the stream ends by itself at the end of the
-file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. The start of a stream
+file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. (Decision: the kit says only that
+the host streams the file the request names and that `stop_stream` ends it, `kit:interfaces/presentation.h`,
+`StartNarration`; the stream's volume, its playing once and the replacement of a stream that plays are this spec's, judged
+by ear only.) The start of a stream
 has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has a
 stream's start; `frontend-endmission` and `frontend-cc-mission` hold `stop_stream` lines.
 Since interface 1.18 the narration's request is `StartNarration`, logged as a `narration` line; `frontend-cc-mission` and `frontend-endmission` hold `narration` and `stop_stream`
@@ -1431,7 +1434,8 @@ and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **mus
 units a second (section Input, "The frame time"): it answers the two questions at once, plays tracks on the music device of the
 `host_music_*` slots, fades the music line with `host_mixer_set`, times the gap after a fade and the delay of a narration, and
 reports each end. None of this reads or moves the game clock. The requests are the module's and are judged in its sound log;
-what the player does with them is judged by listening only (section 2.5).
+what the player does with them is judged by listening only (section 2.5). A rule of the player below that cites no kit
+page is this spec's choice for the player (Decision), where the kit leaves the host free.
 
 **The device.** The music device is the numbered-track device of the `host_music_*` slots; the native host's is
 `specs/host-window.md`, section 4.7 (the retail directory's `music/0.mp3` to `music/17.mp3`, 18 tracks, every one audio). The
@@ -1475,7 +1479,7 @@ goes on unless a `PlayTrack` ends it, and reports its own end too.
 short delay", `kit:interfaces/presentation.h`, `StartNarration`; 60 units is also 3.1c's delay, and a stream's start is
 not judged); when it runs out the player makes the stream
 request of "The stream" with the name as the module gave it. When no file of that name opens, the request plays nothing
-and leaves a stream that is playing as it is. A `stop_stream` before then cancels the timer, and no stream
+and leaves a stream that is playing as it is (Decision). A `stop_stream` before then cancels the timer, and no stream
 request is made. No sequence of the module's calls makes a second `StartNarration` while the timer runs: each call is the
 session's first or comes after a `stop_stream` (the briefing's `Start` and `PrevMenu` and its `SHUTUP` to stage 0, which comes
 before `SHUTUP` to stage 1 asks again, and the glamour screen's key: the frontend spec's 4.B.6.4 and 4.F.6), so what the host
