@@ -34,7 +34,7 @@ for crate; do
   case "$crate" in
     files) lint --target wasm32-unknown-unknown --no-default-features ;;
     presentation) lint $args --features mp ;;
-    # the interpreter, which 32-bit ARM builds use
+    # the interpreter, which builds for the architectures Cranelift lacks use
     core | playtest) lint $args --no-default-features ;;
     host) lint $args --features testhooks ;;
   esac

@@ -9,7 +9,7 @@ Plays the engine core, its WASM modules and the presentation module in a window,
 The build runs the modules compiled (wasmtime) rather than interpreted (wasmi), as the releases do: a large battle's ticks take
 several times less time, and the game plays the same. The compiled code is kept in the user's cache directory (`BTM_CACHE`,
 `core/src/wasm/cache.rs`), so only the first start of a build compiles. `--no-default-features` builds the interpreter's, and so
-does every build for 32-bit ARM, which the compiler does not support.
+does every build for an architecture the compiler does not support (anything but x86_64, aarch64, riscv64 and s390x).
 
 `--size WxH` (640x480 to 3840x2160, default 640x480) is the size matches are shown at, and `--size native` the monitor's; the menus are
 always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter

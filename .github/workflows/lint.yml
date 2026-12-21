@@ -79,7 +79,7 @@ jobs:
           CRATES: ${{ matrix.crates }}
         run: sh tools/lint.sh $CRATES
 
-  # The compiled runtime (the default) and the interpreter, which 32-bit ARM builds use.
+  # The compiled runtime (the default) and the interpreter, which builds for the architectures Cranelift lacks use.
   test-core:
     needs: modules
     runs-on: ubuntu-24.04

@@ -1,5 +1,5 @@
 //! The WebAssembly runtime of a play session: the compiling one (wasmtime) with the `jit` feature, the default, or the
-//! interpreter (wasmi) without it and on 32-bit ARM. `cfg(compiled)` (build.rs) tells which.
+//! interpreter (wasmi) without it and on the architectures Cranelift lacks. `cfg(compiled)` (build.rs) tells which.
 //!
 //! The two have nearly the same interface. This module names the one in use and holds the few calls that differ, so that the
 //! rest of the core is written once. The gate groups (`host`, `loader`, `runtime`) keep the interpreter in both builds.
