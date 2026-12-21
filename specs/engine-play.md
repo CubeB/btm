@@ -958,13 +958,20 @@ the module made them, and handed over before the frame is presented:
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
   **A refused call.** The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
-  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17). The
-  maintainer's rule, stated once in the kit's section 4 by game issue ozgb/byte-tactics-moddable#1912 (pending: docs only, not
-  merged, no tag yet), is that every refusal of a host call, a music, narration, sound or display call included, ends the run
-  with the text `import <name>: <text>`, and the gate answers `refused`; the one exception is `StartMatch`, which returns 1
-  and changes nothing (4.7). So a core ends the run with that text where the music player's host refuses a call: it does not
-  ignore the call or log it. The module never makes such a call (its rules, 4.3 to 4.10 of `specs/presentation-music.md`, ask
-  for no value outside those ranges and drop a narration path the kit would refuse), so no run of this spec reaches it.
+  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17). What a
+  refusal does is stated once in section 4 of the presentation interface document by game pull request
+  ozgb/byte-tactics-moddable#1913, which closes kit issue #1912 (pending: docs only, open, not merged, no tag yet): every
+  refusal of a call ends the run, the call does not return to the module, and the host's refusal is one line,
+  `import <name>: <text>`, which the gate answers as `refused`. The one exception is `StartMatch`'s refusal of a setup, which
+  returns 1, changes nothing and lets the run go on (4.7); a `StartMatch` whose record, or a name in it, lies outside the
+  module's memory ends the run like any other call. The name in the line is the call the host was running, but for a `Model`
+  and its `Cargo` items, which are drawn at the next display call (`FrameEnd` included), and the cursor, which is checked at
+  `FrameEnd`: a fault found there bears that call's name. Never refused are `Clip`, `Speed` (clamped to 1 to 20), `Scroll`,
+  `View`, `Pause`, `RestoreSpeed`, `LeaveMatch`, `GraphicsRuntimeTooOld`, `StopAll`, `StopStream`, `TrackCount`, `Playing`,
+  `StopMusic`, `PauseMusic` and `ResumeMusic`; `SetMusicVolume` refuses a volume outside 0 to 64. So a core ends the run with
+  that line where a music call is refused: it does not ignore the call or log it. The module never makes such a call (its
+  rules, 4.3 to 4.10 of `specs/presentation-music.md`, ask for no value outside those ranges and drop a narration path the kit
+  would refuse), so no run of this spec reaches it.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
   `inputs`, followed by the music player's ends ("The music" above; their place is a Decision); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
