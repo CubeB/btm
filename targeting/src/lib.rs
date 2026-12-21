@@ -48,6 +48,9 @@ pub static mut g_extTdf: u32 = 0x0066_6474;
 pub static mut g_blockBase: u32 = 0;
 #[cfg(feature = "mods")]
 #[no_mangle]
+pub static mut g_modRegion: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
 pub static mut g_hookWords: u32 = 0;
 
 #[panic_handler]

@@ -2295,7 +2295,12 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if p > 10 || ty >= r32(game() + G_DEFCOUNT) {
                 return 0;
             }
-            (create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0) != 0) as i32
+            let u = create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0);
+            #[cfg(feature = "mods")]
+            if u != 0 {
+                unit_created(u);
+            }
+            (u != 0) as i32
         }
         396 => {
             let mut x = units_base();
