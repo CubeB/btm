@@ -258,10 +258,11 @@ declaration order (section 4.7).
 
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
-The module's `data_base` is the window's address: the first is at offset 65536 + 3145728 = 3211264, after the Lua
-module's window, when the set has the Lua module, and at offset 65536 otherwise. A handler module has no `table_base`:
-it defines its own table and doesn't import the shared one, so its indirect calls reach only its own functions
-(specs/hooks.md, section 2).
+The window's address is the module's `__memory_base` (specs/hooks.md, section 2): the first window is at offset
+65536 + 3145728 = 3211264, after the Lua module's window, when the set has the Lua module, and at offset 65536
+otherwise. A handler module is relocatable and has no `data_base` or `table_base` in any manifest, so one module file,
+and one digest, works in every set and at every window. Its table is its own, never the shared one, so its indirect
+calls reach only its own functions.
 
 **The Lua module's window** (id 4) is present when any mod has a synced part: 3145728 bytes (3 MiB), the Lua runtime
 module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
@@ -474,8 +475,8 @@ The module set is every module that plays the logic or answers hooks, each by na
   arenas or its table slots, and its digest doesn't name it;
 - each handler module (a `module` part without `replaces`), named `mod<i>.<name>`, with *i* its mod's index in load
   order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one specs/hooks.md, section 2,
-  states, with the `exports` its mod's handlers name, the `imports` and `fuel_budget` of its part, and the `data_base`
-  of section 3.4, and no `table_base`. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also
+  states, with the `exports` its mod's handlers name and the `imports` and `fuel_budget` of its part; it has no
+  `data_base` and no `table_base`, and its window's address of section 3.4 reaches it as `__memory_base`. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also
   section 3.4's.
 
 The presentation module is not in the module set.
@@ -616,7 +617,7 @@ The causes, in the order of section 4.3:
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
-| a handler module that breaks the rules of specs/hooks.md, section 2: an export, a data word or an import its entry doesn't list (the shared table among them), a data or element segment outside its own window or table or at a computed offset, `memory.grow`, a table write, a start function, or fuel metering that isn't rule version 1's | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
+| a handler module that breaks the rules of specs/hooks.md, section 2: not relocatable (no `env.__memory_base` import); an export, a data word or an import its entry doesn't allow (a table import of more than 1024 slots among them); a data or element segment outside its own window or table, or at an offset other than `__memory_base` or `__table_base` plus a constant; `memory.grow`; a table write; a start function; fuel metering that isn't rule version 1's; or a trap in `__wasm_apply_data_relocs` or `__wasm_call_ctors` | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
 | a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
 | a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
@@ -744,11 +745,11 @@ None.
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
-   10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
-   is 689635328; it has its own table and no `table_base`, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 6 is 689670272, the bitset's address. The mod
+   10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 6 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 448 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
-   689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`data_base`
+   689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
    692781056), and the
    directory would gain ids 4 and 32, with the later sections moved after them. The sync span is the 1144 bytes from 99328 to 100472: the prefix, the record and the store
    digest. While the store is still 1000 zero bytes, its digest is
