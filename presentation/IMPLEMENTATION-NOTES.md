@@ -1994,4 +1994,8 @@ Changed: `fe_camp::mission_stem_by_name` finds a `gameType` 1 mission's file ste
 
 Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`.
 
-Verdicts: see below. Unclear in spec/kit: none.
+The radar's first event comes in the load frame, which has no view and so no game type: `battle_load_frame` therefore takes a name that a campaign's mission has for the mission's, and `battle_first_view` settles it by the game type (type 1: the mission's file or none; other types: the map's name).
+
+Verdicts in order: req1 (baseline, `all`): differs: battle and display of both mission scenarios, `frontend-cc-mission` (display, frontend), `frontend-console-music` (interface), sound in 171 scenarios (count at frame 1). req2 (first fix, `all`): battle equal; display, frontend and interface of both mission scenarios still differ from frame 2 (the radar picture is made in the load frame). req3 (`all`): both mission scenarios equal in battle, display, frontend and interface; no new difference against req1. Left as in the baseline, not this change: `frontend-cc-mission` display/frontend at frame 96, `frontend-console-music` interface at frame 725, and the sound scope's count at frame 1 in 171 scenarios, the mission scenarios' among them (their sound differs the same way in the baseline, in every scenario at frame 1; not caused by the file, and I could not find a cause from the verdict).
+
+Unclear in spec/kit: the spec does not say how the module knows `gameType` in the load frame (radar picture, 4.E.10); I used the name lookup there (NONCONFORMANT.md).

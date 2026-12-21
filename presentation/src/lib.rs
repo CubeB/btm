@@ -1530,6 +1530,15 @@ pub(crate) unsafe fn battle_load_frame() {
     c::match_start();
     panels::match_start();
     ui::match_start();
+    if gg.file_kept == 0 {
+        // the load frame has no view, so no game type: a name that a campaign's mission has is taken for the mission's (the first view
+        // settles it); the radar's first event may come in this frame (4.E.10)
+        let mut file = [0u8; 256];
+        fe_camp::mission_stem_by_name(fe_camp::cz(&gg.map), &mut file);
+        if file[0] != 0 {
+            gg.map_file = file;
+        }
+    }
     gg.in_match = 1;
 }
 
@@ -1540,12 +1549,16 @@ pub(crate) unsafe fn battle_first_view() {
         // a run with no frame before it that carries the load's events: the state is made now
         battle_load_frame();
     }
-    if gg.file_kept == 0 && dlg::game_type() == 1 {
-        // a campaign match the run began in: the mission is found by its name (4.B.2)
+    if gg.file_kept == 0 {
         let name = gg.map;
-        let mut file = [0u8; 256];
-        fe_camp::mission_stem_by_name(fe_camp::cz(&name), &mut file);
-        gg.map_file = file;
+        if dlg::game_type() == 1 {
+            // a campaign match the run began in: the mission is found by its name (4.B.2), and no file when no campaign has it
+            let mut file = [0u8; 256];
+            fe_camp::mission_stem_by_name(fe_camp::cz(&name), &mut file);
+            gg.map_file = file;
+        } else {
+            gg.map_file = name;
+        }
     }
     gg.tables = 1;
     gg.t0 = gg.base;
