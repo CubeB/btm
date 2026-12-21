@@ -457,8 +457,11 @@ The mods' `data` parts are layered over the game's data, which the files service
 The module set is every module that plays the logic or answers hooks, each by name and digest:
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
-  of the file the build carries. In a build with the `mods` feature a base module that raises hooks is its hooking
-  build, whose manifest entry lists the hooks it raises in `raises` (specs/hooks.md, section 2);
+  of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons
+  and targeting are the ones that run, and the module set names their digests: each is the module's build with the
+  `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
+  module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; specs/hooks.md, section 2).
+  The base set names the plain modules;
 - a mod's `module` part with `replaces` takes the place of the base module of that name, under that name, and must
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
   checks it as it checks the base module. A `replaces` that names no base module, and two parts of the set that replace
@@ -610,6 +613,7 @@ The causes, in the order of section 4.3:
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
+| a handler module with an export, a data word or an import its entry doesn't list, or a data segment outside its window (specs/hooks.md, section 2) | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
 | a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
