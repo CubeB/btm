@@ -846,7 +846,7 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
         h.gw16(L::Game::endGameFlags, f & !0x0064);
     }
     #[cfg(feature = "mods")]
-    crate::mods::hooks::load_point(c);
+    crate::mods::hooks::load_point(c)?;
     // row 14
     start_units(c, st)?;
     // row 15

@@ -5,6 +5,7 @@ pub mod handler_module;
 pub mod hooks;
 pub mod input;
 pub mod json;
+pub mod lua;
 pub mod manifest;
 pub mod region;
 pub mod resolve;
@@ -13,6 +14,8 @@ pub mod store;
 
 #[cfg(test)]
 mod hooks_test;
+#[cfg(test)]
+mod lua_test;
 #[cfg(test)]
 mod machine_test;
 #[cfg(test)]

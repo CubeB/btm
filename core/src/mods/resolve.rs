@@ -101,8 +101,8 @@ pub struct Resolved {
     pub digest: Digest,
 }
 
-/// The Lua runtime module this build carries (`specs/lua.md`): none yet.
-pub const LUA_MODULE: Option<&[u8]> = None;
+/// The Lua runtime module this build carries (`specs/lua.md`), built by core/build_modules.sh for its window in the mod region.
+pub const LUA_MODULE: Option<&[u8]> = Some(include_bytes!("../../modules/lua.wasm"));
 
 impl Resolved {
     pub fn is_base(&self) -> bool {

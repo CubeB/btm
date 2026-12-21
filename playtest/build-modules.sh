@@ -63,4 +63,12 @@ for m in targeting units weapons; do
   python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "${m}_mods breaks the canonical-NaN rule" >&2; exit 1; }
   cp "$m/module.wasm" "core/modules/${m}_mods.wasm"
 done
+# The Lua runtime (specs/lua.md), which the core embeds with its feature mods: built for its window at the mod region's
+# start plus 65536 and its table slots from table_size (specs/mods.md, section 3.4). The region starts after the manifest's
+# memory and the host's second load region of 4096 pages (core/src/play/host.rs). Needs clang 22.1.8, Binaryen 133, cmake,
+# ninja and lua/vendor's submodules (lua/build.sh); LUA_TOOLS, when set, is put before PATH for this build only.
+pages=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["memory_pages"])' core/manifest.json)
+tsize=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["table_size"])' core/manifest.json)
+(cd lua && PATH="${LUA_TOOLS:+$LUA_TOOLS:}$PATH" GLOBAL_BASE=$(((pages + 4096 + 1) * 65536)) TABLE_BASE=$tsize sh ./build.sh) > core/modules/lua.log 2>&1 || { echo "build of lua failed" >&2; tail -20 core/modules/lua.log >&2; exit 1; }
+cp lua/lua.wasm core/modules/lua.wasm
 ls -l core/modules/*.wasm

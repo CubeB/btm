@@ -125,7 +125,10 @@ fn the_list_is_checked() {
     let c = t.put(format!("{}}}", manifest("Megamap", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "m.lua", "synced": false}}"#, hex(&lua)))).as_bytes());
     assert!(resolve(&[entry(c)], &t.store(), &b, None).unwrap_err().contains("is a client mod"));
     let synced = t.put(format!("{}}}", manifest("Scripted", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "m.lua"}}"#, hex(&lua)))).as_bytes());
-    assert!(resolve(&[entry(synced)], &t.store(), &b, None).unwrap_err().contains("carries no Lua runtime module"));
+    let r = resolve(&[entry(synced)], &t.store(), &b, None).unwrap();
+    let lua_digest = super::sha256(super::resolve::LUA_MODULE.unwrap());
+    assert!(r.has_lua && r.modules.iter().any(|m| m.name == "lua" && m.digest == lua_digest));
+    assert!(super::session::runnable(&r).is_ok());
 }
 
 #[test]

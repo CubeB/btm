@@ -80,8 +80,8 @@ pub const DATA_WORDS: [&str; 5] = ["g_game", "g_simGlobals", "g_extTdf", "g_bloc
 pub enum Answer {
     /// The export of handler module `module`.
     Wasm { module: usize, func: Func },
-    /// A Lua script, which the Lua runtime runs (`specs/lua.md`).
-    Lua,
+    /// Script number `script` of its mod, which the Lua runtime runs (`specs/lua.md`).
+    Lua { script: u32 },
 }
 
 pub struct Handler {
@@ -129,11 +129,13 @@ pub struct Hooks {
     delivering: bool,
     /// The raises that reached the dispatch, for the tests.
     pub raised: u64,
+    /// The Lua runtime, when the set has it.
+    pub lua: Option<Box<super::lua::Lua>>,
 }
 
 impl Hooks {
     pub fn new(names: Vec<String>, sends: Vec<Vec<i32>>) -> Hooks {
-        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; 17], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0 }
+        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; 17], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
     }
 }
 
@@ -307,56 +309,73 @@ fn dispatch(c: &mut Caller<'_, Host>, hook: u32, args: u32, count: u32, engine: 
     Ok(current)
 }
 
+/// The value the engine writes in a module's data word `name` before each call.
+pub fn data_word(h: &Host, name: &str) -> u32 {
+    match name {
+        "g_game" => h.game,
+        "g_simGlobals" => h.sim,
+        "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
+        "g_blockBase" => crate::play::host::BLOCK_BASE,
+        "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
+        _ => 0,
+    }
+}
+
 /// One handler call: its `out` words when it succeeds, None when it fails (its sends discarded) or traps (its mod dropped).
 fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out: u32) -> Result<Option<Vec<u32>>, crate::wasm::Error> {
     let point = POINTS[hook as usize - 1];
     let h = host(c);
     let Some((_, k)) = parts(h) else { return Ok(None) };
     let m = k.handlers[i].mod_index;
-    let (module, func) = match &k.handlers[i].answer {
-        Answer::Wasm { module, func } => (*module, *func),
-        // TODO: the Lua runtime's entry for the hook's kind (specs/lua.md) once the Lua module loads; no opinion until then
-        Answer::Lua => return Ok(None),
+    let (answer, script) = match &k.handlers[i].answer {
+        Answer::Wasm { module, func } => (Some((*module, *func)), 0),
+        Answer::Lua { script } => (None, *script),
     };
     k.running = Some(Running { mod_index: m, may_send: true, tickets: Vec::new() });
-    let (words, fuel_set, budget, stack) = {
-        let hm = &k.modules[module];
-        (hm.data_words.clone(), hm.fuel_set, hm.fuel_budget, hm.stack)
+    let called = match answer {
+        Some((module, func)) => {
+            let (words, fuel_set, budget, stack) = {
+                let hm = &k.modules[module];
+                (hm.data_words.clone(), hm.fuel_set, hm.fuel_budget, hm.stack)
+            };
+            for (n, a) in &words {
+                h.mem.w32(*a, data_word(h, n));
+            }
+            if let Some((g, top)) = stack {
+                crate::wasm::set_global_i32(&mut *c, &g, top as i32).map_err(crate::wasm::error)?;
+            }
+            let mut res = [Val::I32(0)];
+            match fuel_set {
+                Some(f) => f.call(&mut *c, &[Val::I64(budget)], &mut []),
+                None => Ok(()),
+            }
+            .and_then(|_| func.call(&mut *c, &[Val::I32(hook as i32), Val::I32(HOOK_BUFFER as i32), Val::I32(count as i32), Val::I32(cur as i32), Val::I32(out as i32)], &mut res))
+            .map(|_| match res[0] {
+                Val::I32(v) => v,
+                _ => 1,
+            })
+        }
+        None => super::lua::handler(c, m, script, hook, point.kind, HOOK_BUFFER, count, cur, out),
     };
-    for (n, a) in &words {
-        let v = match n.as_str() {
-            "g_game" => h.game,
-            "g_simGlobals" => h.sim,
-            "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
-            "g_blockBase" => crate::play::host::BLOCK_BASE,
-            "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
-            _ => 0,
-        };
-        h.mem.w32(*a, v);
-    }
-    if let Some((g, top)) = stack {
-        crate::wasm::set_global_i32(&mut *c, &g, top as i32).map_err(crate::wasm::error)?;
-    }
-    let mut res = [Val::I32(0)];
-    let called = match fuel_set {
-        Some(f) => f.call(&mut *c, &[Val::I64(budget)], &mut []),
-        None => Ok(()),
-    }
-    .and_then(|_| func.call(&mut *c, &[Val::I32(hook as i32), Val::I32(HOOK_BUFFER as i32), Val::I32(count as i32), Val::I32(cur as i32), Val::I32(out as i32)], &mut res));
     let h = host(c);
     let run = parts(h).and_then(|(_, k)| k.running.take());
     let tickets = run.map(|r| r.tickets).unwrap_or_default();
-    let ok = matches!((&called, &res[0]), (Ok(()), Val::I32(0)));
+    let ok = matches!(called, Ok(0));
     let words: Vec<u32> = if point.kind == Kind::Event { Vec::new() } else { (0..count).map(|j| h.mem.r32(out + 4 * j)).collect() };
     let ok = ok && !(point.kind == Kind::Allow && words.iter().any(|w| *w > 2));
     if ok {
         return Ok(Some(words));
     }
     discard(h, m, &tickets);
-    if called.is_err() {
-        if let Some(r) = h.mod_region.as_deref() {
-            h.mem.w32(record(r, m), 1);
+    match (&called, answer) {
+        (Err(e), None) => super::lua::trapped(c, m, e)?,
+        (Err(_), Some(_)) => {
+            if let Some(r) = h.mod_region.as_deref() {
+                h.mem.w32(record(r, m), 1);
+            }
         }
+        (Ok(_), None) => super::lua::failed(h, m),
+        (Ok(_), Some(_)) => {}
     }
     Ok(None)
 }
@@ -523,15 +542,33 @@ pub fn as_loading_mod<C: AsContextMut<Data = Host>, T>(c: &mut C, m: u32, f: imp
     v
 }
 
-/// The mods' load point (section 3.5): after row 13 of the match load and before row 14.
-pub fn load_point<C: AsContextMut<Data = Host>>(c: &mut C) {
-    // The Lua runtime's Start and Load calls for each mod with a synced part run here, before the filters are written.
+/// The mods' load point (section 3.5): after row 13 of the match load and before row 14. The Lua runtime's `Start` and
+/// `Load` calls, then the handler filter records, a Lua handler's written by its `Filter` call, then the interest bitsets.
+pub fn load_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    super::lua::load(c)?;
+    let h = host(c);
+    let Some(r) = h.mod_region.as_deref() else { return Ok(()) };
+    r.write_records(&h.mem);
+    let lua: Vec<(usize, u32, u32, u32, u32)> = h
+        .hooks
+        .as_deref()
+        .map(|k| {
+            k.handlers
+                .iter()
+                .enumerate()
+                .filter_map(|(i, x)| match x.answer {
+                    Answer::Lua { script } => Some((i, x.mod_index, script, x.hook, x.filter)),
+                    Answer::Wasm { .. } => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    super::lua::filters(c, &lua)?;
     let h = host(c);
     if let Some(r) = h.mod_region.as_deref() {
-        r.write_filters(&h.mem);
+        r.write_bitsets(&h.mem);
     }
-    // TODO: after the last Load, for each Lua handler, the Lua module's Filter(arena, script, hook, record + 8) writes that
-    // handler's filter record from byte 8; a return of 1 leaves the record as written above, the empty set.
+    Ok(())
 }
 
 /// At the tick counter's increment: every mod's `tickFirst` becomes its `sent` (section 4.5).
@@ -546,6 +583,7 @@ pub fn new_tick(h: &Host) {
 /// Applies the sent effects once a module run ends, oldest first, each in a run of its own (section 4.5). Effects sent while
 /// they are applied join the same queue.
 pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
+    super::lua::report(c);
     let Some(k) = host(c).hooks.as_deref_mut() else { return Ok(()) };
     if k.delivering || k.queue.is_empty() {
         return Ok(());

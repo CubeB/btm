@@ -707,6 +707,9 @@ impl Machine {
         #[cfg(feature = "mods")]
         if let Some(s) = &set {
             m.load_handler_modules(s)?;
+            if s.has_lua {
+                m.load_lua(s, table)?;
+            }
         }
         Ok(m)
     }
@@ -1015,13 +1018,52 @@ impl Machine {
             let part = m.manifest.parts.iter().position(|p| p.name() == Some(h.part.as_str()));
             let answer = match (&h.export, loaded.iter().position(|(mi, p, _)| *mi == hr.mod_index && Some(*p) == part)) {
                 (Some(ex), Some(j)) => Answer::Wasm { module: j, func: loaded[j].2[ex] },
-                _ => Answer::Lua,
+                _ => Answer::Lua { script: crate::mods::lua::script_number(m, &h.part).unwrap_or(0) },
             };
             handlers.push(Handler { hook: hr.hook, mod_index: hr.mod_index as u32, filter: base + filters[k], answer });
         }
         let k = self.store.data_mut().hooks.as_deref_mut().ok_or("mods: no hook dispatch")?;
         k.modules = modules;
         k.handlers = handlers;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "mods")]
+impl Machine {
+    /// Loads the Lua runtime module (`specs/lua.md`) into its window of the mod region (`specs/mods.md`, section 3.4), its
+    /// function table slots the shared table's 256 from `table_size`.
+    fn load_lua(&mut self, set: &crate::mods::resolve::Resolved, table: Table) -> Result<(), String> {
+        use crate::mods::region::{LUA_TABLE_SLOTS, LUA_WINDOW};
+        let who = "mods: the Lua runtime module";
+        let wasm = crate::mods::resolve::LUA_MODULE.ok_or_else(|| format!("{who}: this build carries none"))?;
+        let tsize = self.manifest["table_size"].as_u64().unwrap_or(560) as u32;
+        let (window_at, arenas) = {
+            let r = self.store.data().mod_region.as_deref().ok_or("mods: no mod region")?;
+            (r.base + r.layout.lua_window, r.layout.mods.iter().map(|a| (a.arena, a.arena_size)).collect::<Vec<_>>())
+        };
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
+        if let Some(why) = crate::nan::refusal(wasm) {
+            return Err(format!("{who}: nan_unwrapped: {why}"));
+        }
+        crate::mods::lua::check_place(wasm, (window_at, LUA_WINDOW), (tsize, LUA_TABLE_SLOTS)).map_err(|e| format!("{who} {e}"))?;
+        let wm = crate::wasm::module(&self.engine, "lua", wasm).map_err(|e| format!("{who}: compile: {e}"))?;
+        let mut linker = <Linker<Host>>::new(&self.engine);
+        crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
+        crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", table)?;
+        for imp in wm.imports() {
+            let (group, n) = (imp.module(), imp.name());
+            if group == "env" {
+                continue;
+            }
+            let Some(fty) = imp.ty().func().cloned() else { return Err(format!("{who}: import {group}.{n} is not a function")) };
+            let native = crate::mods::hooks::resolve(n).filter(|_| group == "hooks" && n != "Raise").ok_or_else(|| format!("{who}: imports {group}.{n}"))?;
+            let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty };
+            let f = import_func(&mut self.store, &d, Target2::Native(native));
+            crate::wasm::define(&mut linker, &self.store, group, n, f).map_err(|e| format!("{who}: {e}"))?;
+        }
+        let lua = crate::mods::lua::Lua::new(&mut self.store, wm, linker, (window_at, LUA_WINDOW), &set.mods, arenas)?;
+        self.store.data_mut().hooks.as_deref_mut().ok_or("mods: no hook dispatch")?.lua = Some(Box::new(lua));
         Ok(())
     }
 }
