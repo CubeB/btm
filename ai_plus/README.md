@@ -29,21 +29,45 @@ and `g_blockBase`. It may import any slot a module may. What it publishes is rou
 
 ## Comparing computer players
 
-`core play` runs a scenario with no window, and `--report N` prints lines for each player every N ticks and at the end:
-what it has, what it has made and lost, and its units by type.
+`core play` runs a scenario with no window. For comparing computer players it takes:
 
-    cargo build --release --manifest-path core/Cargo.toml      # from the repository's root, after playtest/build-modules.sh
-    CORE_NOPRES=1 core/target/release/core play --game DIR ai_plus/scenarios/duel.txt --out OUT \
-        --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 1 --report 6000
-
-A run with fixed seeds is the same every time, but one match says little: a small change to the mod changes a whole
-match. `arena.sh` plays the mod against `ai` over several maps and seeds, in both seats, and prints each match and the
-totals. A change is judged by the totals:
-
-    sh ai_plus/arena.sh DIR                                    # 18 matches of 30000 ticks, about three minutes on 9 cores
-    MAPS="Canal Crossing;The Pass" SEEDS="1 2" sh ai_plus/arena.sh DIR
+- `--report N`: lines for each player every N ticks and at the end: what it has, what it has made and lost, and its
+  units by type.
+- `--ai-mod2 FILE --ai-mod2-players N`: a second mod, which plays for its slots in place of the first, for a match of
+  one build against another. Both are linked at the same place, so the core keeps the window of the one that is not
+  running aside and swaps the two.
+- `--defs`: a line for each unit type the game has loaded, and one for the map's wind, before the first tick.
 
 `g_debug`, sixteen numbers the mod exports, is printed by `--report` as they are: a place to put what is being worked on.
+
+A run with fixed seeds is the same every time, but one match says little: a small change to the mod changes a whole
+match. A change is judged over many matches, by `arena.py`:
+
+    cargo build --release --features jit --manifest-path core/Cargo.toml --target-dir core/target-jit   # once
+    export TA_GAME=DIR
+    python ai_plus/arena.py run NAME --knobs WAVE_SIZE=8 --vs ref     # builds with the knob, 64 matches against the build ref
+    python ai_plus/arena.py cmp NAME OTHER                            # two runs, match by match, with a sign test
+    python ai_plus/arena.py show NAME [MAP SEED SEAT]                 # a run's matches, or one match minute by minute
+    python ai_plus/arena.py list
+
+**Against what.** The mod is judged against its own last build, in both seats, and not against `ai`: it has not lost to
+`ai` since 2026-12-19 and wins three matches in four early, so a change shows there only as a win or two in 72, which
+is less than a run varies by. Of five changes measured against `ai` on 2026-12-21 none could be told from the build
+without it; against the build without it, the first one tried (the burst's shots, below) won 31 matches and lost 8.
+`arena.sh` still plays the mod against `ai`, as a check that a change has not made it lose there.
+
+**Over what.** Sixteen land maps on which the two sides meet inside a match (found by playing the mod against itself
+on every map the game has), two seeds, both seats: 64 matches, about two minutes on 14 cores with the compiled core
+(1.6 times the interpreter's speed, with the same results). More seeds add little: a seed changes a match on the same
+map and seat only slightly. One run's score (a win 1, a match not ended a half) is right to about 0.06 either way,
+so a score between 0.45 and 0.6 is run again on more seeds before it is believed.
+
+**A knob** is a constant that can be set when the mod is built (`src/knob.rs`): `KNOB_WAVE_SIZE=8 sh build.sh`. A
+change goes behind one, off, and is turned on by default when it has won. With no knob set a build is the mod as it
+is, which a refactor is checked by: a build that plays as the one before gives exactly mirrored results against it,
+as many won as lost.
+
+`units.py` reads the lines of `--defs` and rates each unit type (see "What the units are worth").
 
 ## What it does
 
@@ -127,6 +151,55 @@ Three parts are each behind a switch in the source, so that a build can be measu
 
 Focus fire and the D-gun read the enemies near the player's units from the records, with `FOG` on as well: what is in a
 unit's reach is, but for artillery, in its sight.
+
+## What the units are worth
+
+From `core play --defs` and `units.py`, for the game's own units (ARM; CORE's are within a few percent). Damage a
+second is damage x the shots of a burst / reload; worth is the root of health x damage a second, what a unit counts
+for in a fight by the square law, here for 100 metal. Speed is as the unit's file gives it.
+
+| Unit | Metal | Energy | Health | Damage a second | Range | Speed | Worth for 100 metal |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Peewee (kbot lab) | 53 | 697 | 250 | 60 | 180 | 1.8 | 231 |
+| Flash (vehicle plant) | 106 | 870 | 625 | 60 | 180 | 2.0 | 183 |
+| Jeffy | 37 | 564 | 79 | 36 | 180 | 3.0 | 144 |
+| Hammer | 151 | 1187 | 800 | 44 | 320 | 1.1 | 124 |
+| Warrior | 196 | 2236 | 850 | 60 | 180 | 1.25 | 115 |
+| Stumpy | 165 | 1246 | 992 | 33 | 240 | 1.7 | 110 |
+| Rocko | 117 | 964 | 610 | 26 | 400 | 1.2 | 108 |
+| Samson | 119 | 1027 | 650 | 16 | 600 | 1.5 | 86 |
+| Jethro | 128 | 1219 | 470 | 13 | 604 | 1.4 | 61 |
+| L.L.T. (tower) | 262 | 2546 | 750 | 120 | 300 | | 114 |
+| Commander | | | 3000 | 72, and a D-gun | 200, 240 | 1.2 | |
+
+What follows from the numbers:
+
+- **The burst.** A Peewee's and a Flash's weapon fires three shots a reload. Rated by one shot (as the mod did until
+  2026-12-21) a Flash came out below a Stumpy, and a Samson, an anti-air truck, was among the units worth making.
+- **Cheap units win in the open.** By the square law a force's strength goes with health x damage / metal squared, on
+  which a Peewee is 1.6 times a Flash and 4.5 times a Stumpy. Weapons that hit an area (the Stumpy's, the Hammer's,
+  the Rocko's) and a way in too narrow for all to fire take some of that back.
+- **Range decides what can be attacked.** A tower reaches 300 and the commander's D-gun 240: Peewees, Flashes and
+  Stumpies must walk into both, Hammers (320) into the D-gun's reach only if they close, and Rockos (400) and Samsons
+  (600) into neither. Against a tower or a commander that fights back, the units to send are the ones that outrange it.
+- **The commander.** Its D-gun kills anything it hits and takes 400 energy a shot. It builds at 300, three times a
+  factory and three to four times a constructor: what it builds is built fast, and its time is worth most of all.
+- **An extractor** costs 50 metal and gives 1 to 2 a second on these maps: it pays for itself in under a minute, and
+  nothing else comes near. It has 170 health: a Peewee kills one in three seconds, and it is the first thing to raid
+  and the first to guard.
+- **Energy.** A factory at work takes about 50 a second (a Flash is 870 over 17 seconds), an extractor 3. A
+  constructor is the dearest thing in a first factory by energy: 2030 to 2410, three Peewees' worth. A solar collector
+  gives 20 for 145 metal. A wind generator costs 52 and gives the map's wind: between the map's two limits over 5000,
+  times 30, so 12 on average on Painted Desert (1.7 times a solar collector's energy for its metal), 8 on Red Hot Lava
+  and 9 on Greenhaven (about the same as solar).
+- **A metal maker** costs no metal and turns 60 energy a second into 1 metal: three solar collectors, 435 metal, for
+  what one extractor gives for 50. It is for when no site is left.
+- **The second tier.** A moho mine (1508 metal, from an advanced constructor) takes three times an extractor's metal
+  from the same deposit, and a fusion reactor (5130) gives 1000 energy. Its fighting units are worth no more for
+  their metal than a Peewee, but have the health and range to stand against towers and area weapons. In a long match
+  the moho mines are what the second tier is for.
+- **Bombers.** A Thunder (130 metal, but 5496 energy) drops a row of bombs of 158 damage each: one pass kills
+  extractors, solar collectors and constructors, and only anti-air units and towers stop it.
 
 ## Measured
 

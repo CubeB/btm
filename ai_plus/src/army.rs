@@ -87,6 +87,8 @@ pub struct Memory {
     low: u32,
     low_at: u32,
     gave_up_at: Option<u32>,
+    /// When the strike began.
+    struck_at: u32,
     /// When the wave left, and the most units it has had.
     left_at: u32,
     peak: u32,
@@ -105,6 +107,7 @@ pub const NO_MEMORY: Memory = Memory {
     low: 0,
     low_at: 0,
     gave_up_at: None,
+    struck_at: 0,
     left_at: 0,
     peak: 0,
     regroup: false,
@@ -222,6 +225,18 @@ pub struct World {
     pub chance: f32,
 }
 
+/// Whether a strike's clock waits for the wave to arrive, for at most `STRIKE_WALK` ticks, and whether units made after
+/// a wave left join it by their number, wherever they stand.
+const STRIKE_ARRIVE: bool = crate::knob::knob!("STRIKE_ARRIVE", 0) != 0.0;
+const STRIKE_WALK: u32 = crate::knob::knob!("STRIKE_WALK", 3600) as u32;
+const JOIN_ANY: bool = crate::knob::knob!("JOIN_ANY", 0) != 0.0;
+
+/// Whether an enemy fighting unit within `DEFEND_NEAR` cells of any of the player's buildings is gone for, as one
+/// near the base is: the extractors far from the base are what a raid kills.
+const DEFEND_ALL: bool = crate::knob::knob!("DEFEND_ALL", 0) != 0.0;
+const DEFEND_NEAR: i32 = crate::knob::knob!("DEFEND_NEAR", 16) as i32;
+const BUILDINGS_SEEN: usize = 128;
+
 /// Whether the wave's target is the nearest enemy building that the army can beat what guards, not the nearest of all:
 /// one whose guard, times `SAFE_ODDS`, is no stronger than the player's fighting units together.
 const SAFE_TARGET: bool = crate::knob::knob!("SAFE_TARGET", 0) != 0.0;
@@ -262,6 +277,18 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         return sight::look(slot, home, stuck);
     }
     let me = Player::of_slot(slot);
+    // Where the player's buildings stand, for an enemy that comes near one of them far from the base.
+    let mut mine = [Cell { x: 0, y: 0 }; BUILDINGS_SEEN];
+    let mut mine_count = 0;
+    if DEFEND_ALL {
+        for unit in me.units().filter(|u| !u.def().mobile()) {
+            if mine_count < BUILDINGS_SEEN {
+                mine[mine_count] = unit.cell();
+                mine_count += 1;
+            }
+        }
+    }
+    let raided = |at: Cell| mine[..mine_count].iter().any(|c| distance(*c, at) <= DEFEND_NEAR);
     let mut building: Option<(i32, Unit)> = None;
     let mut any: Option<(i32, Unit)> = None;
     let mut intruder: Option<(i32, Unit)> = None;
@@ -284,7 +311,7 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
             if def.is_commander() && nearer(&commander) {
                 commander = Some((d, unit));
             }
-            if d <= DEFEND && def.mobile() && def.armed() && !unit.unfinished() && nearer(&intruder) {
+            if def.mobile() && def.armed() && !unit.unfinished() && nearer(&intruder) && (d <= DEFEND || raided(unit.cell())) {
                 intruder = Some((d, unit));
             }
         }
@@ -403,7 +430,8 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             }
             *memory = Memory { since: now, stuck: memory.stuck, gave_up_at: memory.gave_up_at, regroup: called, ..NO_MEMORY };
         } else {
-            joining = waiting >= BATCH;
+            // By count (`JOIN_ANY`): the units at home that fight an intruder never stand at the rally point.
+            joining = if JOIN_ANY { all - wave >= BATCH } else { waiting >= BATCH };
         }
     }
     // After a wave came home, the next leaves with the units that stand at the rally point (the ones that came home
@@ -433,7 +461,15 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         && wave >= least
         && world.commander.is_some_and(|c| wave_metal >= STRIKE_METAL * metal(c.def()))
         && strength >= ODDS * world.guard_commander;
-    if begins || health < memory.low {
+    if begins {
+        memory.struck_at = now;
+    }
+    // The clock of a strike runs from when the wave is there: one begun from far off was given up before it arrived.
+    let walking = STRIKE_ARRIVE
+        && memory.striking
+        && now.wrapping_sub(memory.struck_at) < STRIKE_WALK
+        && world.commander.is_some_and(|c| army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), c.cell())).min().is_none_or(|d| d > ARRIVED));
+    if begins || health < memory.low || walking {
         memory.low = health;
         memory.low_at = now;
     }

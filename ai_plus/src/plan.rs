@@ -253,6 +253,17 @@ fn metal_rich(player: Player) -> bool {
 const FACTORY_BY_WORTH: bool = knob!("FACTORY_BY_WORTH", 0) != 0.0;
 const FACTORY_DEAR: f32 = knob!("FACTORY_DEAR", 1000);
 
+/// Whether a factory waits for metal to spare before it starts a unit: without the wait it shares the metal with the
+/// builders, which otherwise take all of it first.
+const PRODUCE_GATE: bool = knob!("PRODUCE_GATE", 1) != 0.0;
+const TOWER_BY_WORTH: bool = knob!("TOWER_BY_WORTH", 0) != 0.0;
+/// The metal a second that one factory is taken to use: with more coming in for each factory, another is built (0: no
+/// such rule).
+const FACTORY_INCOME: f32 = knob!("FACTORY_INCOME", 0);
+/// One more constructor is kept for every this many extractors (0: none), to `CONSTRUCTORS_MOST` in all.
+const CONSTRUCTORS_PER: u32 = knob!("CONSTRUCTORS_PER", 0) as u32;
+const CONSTRUCTORS_MOST: u32 = knob!("CONSTRUCTORS_MOST", 6) as u32;
+
 const WANTS: usize = 6;
 
 /// The wants of a builder, most needed first.
@@ -297,7 +308,9 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     if towers < (TOWERS_EACH * c.factories).min(TOWERS_MOST) && player.metal() >= 0.15 * player.metal_capacity() {
         add(Want::Tower);
     }
-    if metal_rich && factories < FACTORIES {
+    // Another factory while metal piles up, or (`FACTORY_INCOME`) when more metal comes in than the factories can use.
+    let outgrown = FACTORY_INCOME > 0.0 && player.metal_income() >= FACTORY_INCOME * factories as f32;
+    if (metal_rich || outgrown) && factories < FACTORIES {
         add(Want::Factory);
     }
     // Extractors have no ceiling. With nowhere left for one: energy to spare made into metal, and then the energy to run
@@ -353,7 +366,10 @@ fn fits(def: Def, want: Want) -> bool {
 fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
     let cost = def.metal_cost().max(1.0);
     match want {
-        Want::Extractor | Want::Maker | Want::Tower => -cost,
+        Want::Extractor | Want::Maker => -cost,
+        // The cheapest (an anti-air tower, where a constructor has one), or by what it is worth in a fight for its metal.
+        Want::Tower if TOWER_BY_WORTH => crate::army::sqrt(def.max_health() as f32 * def.firepower()) / cost,
+        Want::Tower => -cost,
         Want::Energy => def.energy_out() / cost,
         Want::Factory => {
             // Another of a cheap factory before the first of a dear one.
@@ -675,14 +691,16 @@ fn best_of(factory: Unit, test: impl Fn(Def) -> bool, rating: impl Fn(u32, Def) 
 /// making the one the player has fewest of for its worth.
 fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u32> {
     // The first constructors come before any fighting unit, the rest once some stand.
-    let constructors = if c.fighters < FIGHTERS_FIRST { EARLY_CONSTRUCTORS.min(CONSTRUCTORS) } else { CONSTRUCTORS };
+    let more = if CONSTRUCTORS_PER > 0 { c.extractors / CONSTRUCTORS_PER } else { 0 };
+    let kept = (CONSTRUCTORS + more).min(CONSTRUCTORS_MOST.max(CONSTRUCTORS));
+    let constructors = if c.fighters < FIGHTERS_FIRST { EARLY_CONSTRUCTORS.min(CONSTRUCTORS) } else { kept };
     if c.constructors < constructors + metal_rich(player) as u32 {
         if let Some(kind) = best_of(factory, |d| is_constructor(d) && !d.flies(), |_, d| -d.metal_cost()) {
             return Some(kind);
         }
     }
     // Units are made while there is metal to spare or more coming in than going out.
-    if player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
+    if PRODUCE_GATE && player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
         return None;
     }
     let wanted = |d: Def| is_wanted_fighter(d, world);
