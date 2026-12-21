@@ -93,14 +93,17 @@ None. A presentation module records no sim event.
 
 ### Kit gaps
 
-The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves two others unjudged
-or unsaid (gaps 2 and 3). The module does what section 4 says, and the decisions are listed again in the pull request that
+The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves one other unjudged
+(gap 2). The module does what section 4 says, and the decisions are listed again in the pull request that
 adds this spec. Since presentation 1.19 the kit holds three things this list once gave as gaps: the calls that stop, pause
 and resume the music and the one that sets its volume (`kit:interfaces/presentation.h`, `MusicCalls`; sections 4.5 to 4.7),
 and what a module does where 3.1c asks for play all's track after the last (`kit:docs/presentation-interface.md`, section 4, "`music`", "Play all's track after the last"; section 4.5).
 Since `interfaces-v244` it holds two more: the name the sound log takes from a narration's path (`kit:docs/sound-log.md`, "Format", the `name` row; section
 4.10), and where the module's fade ends before its input, with what the host does when a new fade is asked for while its
 earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"; `kit:interfaces/presentation.h`, `SetCategory`; section 4.3).
+Since `interfaces-v245` it holds one more: what a live host passes in `frameTime` at the session's first `Frame` call and
+after it, with the parts of a unit carried into a later frame, and the two frames at which the module scrolls by 0 while
+its music clock counts their frame time (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"; section 4.8).
 
 1. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
    kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
@@ -120,19 +123,6 @@ earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When
    fades and the gaps between tracks are judged by ear by the music play-test (`kit:docs/presentation-gate.md`, "The known
    gaps of the view", the `sound` table's paragraph), a tool the kit names and does not hold. The module does what section 4
    says.
-3. **The frame time of a live session's first frame.** A live host passes in `frameTime` (`kit:interfaces/presentation.h`,
-   `PresentationFrameInput`) "the clock units since its last `Frame` call" (`kit:docs/presentation-interface.md`, section 2).
-   The kit says neither what the session's first `Frame` call passes, which has no call before it, nor whether the parts of
-   a unit that a frame leaves are dropped or carried into a later frame's count. The sampling clock of section 4.8 follows
-   `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The
-   maintainer decided on ozgb/byte-tactics-moddable#1905 that `frameTime` is 0 at the first `Frame` call and that the
-   parts carry over, which game pull request ozgb/byte-tactics-moddable#1910 puts into the kit; it is not merged at this pin, and its text at
-   head a49ed50070b1 (the presentation interface document, section 2, the `frameTime` row; section 4, "`interface`") also has
-   the module scroll by 0 at the first battle frame of each match and at the frame after each screenshot it takes, while
-   the music clock still counts the frame time of both frames (section 4.8; `specs/presentation-battle.md`, 4.E.6,
-   "Edge and arrow scrolling"); `specs/engine-play.md`, 4.11, "Scrolling", states the host's rule for the core
-   (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it:
-   every test-mode frame has `frameTime` 0.
 
 ## 3. State
 
@@ -248,7 +238,8 @@ A change to category c, with o the player's category before it:
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
    and its gap as one span, so a change anywhere in it is one made during the fade (the same section, "When a fade ends"). It ends earlier,
    with no input, at a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5:
-   a `StopMusic`, or a pick that stops the player), where 3.1c ends its own fade and gap (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"). A `StopMusic` ends the
+   a `StopMusic`, or a pick in which 3.1c stops its track: section 4.4, step 2, and step 5 when it finds no track of the
+   category, the only such picks with the orders 1 to 4), where 3.1c ends its own fade and gap (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"). A `StopMusic` ends the
    host's fade or gap too, and no input follows it (`kit:interfaces/presentation.h`, `StopMusic`). A change with `fade` 0
    does not end the host's fade, so the host's fade or gap may run on; a later change then asks for a new fade (`fade` 1)
    while it runs, and the host drops the earlier one and sends only the new fade's end (the same section;
@@ -299,9 +290,11 @@ no lookup of the category table starts from track N + 1.
 
 In every case that reaches step 4 or 5, the play state is playing at the end of the pick: the exits with "nothing more"
 included, and after a stop included (quirk Q2). Only the pick of step 2 leaves the player stopped; steps 1 and 3 leave its
-play state as it was. The player's order is 1 to 4 for the whole session: it starts at 4, and only `TRACKMODE`, `UNDO`
-and the panel's `CANCEL` set it, each to 1 to 4 (section 4.7). A pick with any other order, which 3.1c takes only from a
-saved setting that the module never has, is not covered by this spec, nor by any stored run.
+play state as it was. This is the kit's list of what each pick leaves the player doing, for the orders 1 to 4 (`kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume"). The player's order is 1 to 4 for the whole session: it starts at 4, and only `TRACKMODE`, `UNDO`
+and the panel's `CANCEL` set it, each to 1 to 4 (section 4.7). The kit's other cases, the order off (0), whose pick in
+category 0 or 1 asks for nothing and leaves the player stopped, and an order of 5 or more, whose pick in category 0 or 1
+asks for nothing and leaves it playing, come only from 3.1c's saved settings, which the interface does not carry (the same
+paragraph); a module that never keeps saved settings of its own meets neither, and this spec does not cover them, nor does any stored run.
 
 The player's switch changes nothing of the pick but its play requests. With the switch off the pick runs as above: the draw
 is made, so the number of draws does not depend on the switch (the frontend spec's 4.A.6.4); play all's current track goes
@@ -333,7 +326,7 @@ the track that already plays is not logged). Two plays of the same track in a ro
 sections 4.6 and 4.7 say that a stop is asked for (a match's end, a leave, the music page's close in the menus, `CDSTOP`,
 `NOTRAK` turned off), the module first calls `StopMusic()`, whatever N, the player's switch and the play state are
 (`ui-options-music-page` asks for it with N 0, section 7, example 6); the stops inside a pick (section 4.4, steps 2 and
-5) make no call (`kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume": the stop in category 4 follows the host's fade, and the module makes no call for it).
+5) make no call (`kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume": the stops 3.1c's player makes inside a pick are not requests, since the sound log records none, and the one in category 4 follows the host's fade).
 
 **A pause and a resume** (the in-match options menu, section 4.6): when the player's switch is off, or the play state is
 stopped, nothing; otherwise a pause calls `PauseMusic()` and sets the play state to paused, and a resume calls
@@ -468,11 +461,11 @@ clock. From then on each frame adds its `frameTime`, and a frame whose `frameTim
 nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
 test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision: the kit states only the
 test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second, and a live
-frame's `frameTime` counts those units since the frame before; the core passes 0 at the first `Frame` call and carries the
-parts of a unit into a later frame (`specs/engine-play.md`, 4.11, "Scrolling"; section 2, kit gap 3), so from the first
+frame's `frameTime` counts those units since the frame before; the host passes 0 at the first `Frame` call and carries the
+parts of a unit into a later frame (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `specs/engine-play.md`, 4.11, "Scrolling"), so from the first
 frame with time C(f) follows the host's clock at any frame rate. The frames at which the module's scroll takes no frame time, a
 match's first battle frame and the frame after a screenshot the module takes (`specs/presentation-battle.md`, 4.E.6, "Edge and
-arrow scrolling"), add their `frameTime` to C(f) as any other frame does (pending kit text ozgb/byte-tactics-moddable#1910, section 2, kit gap 3; Unrecorded). The module cannot tell a test-mode frame from a live frame
+arrow scrolling"), add their `frameTime` to C(f) as any other frame does (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`": the music clock counts both frames; Unrecorded). The module cannot tell a test-mode frame from a live frame
 of 0 units, which is why the menu clock stops counting at the first frame with time.)
 
 **Which matches.** The sampler runs in every match: a skirmish, a campaign mission or a multiplayer match, started from the
@@ -542,7 +535,7 @@ A `PRESENTATION_INPUT_TRACK_END` (its `a` is not read):
 | Case | What happens |
 | --- | --- |
 | a fade in progress | a fade in progress := no; the pick (the end of the fade and of the gap after a fade to category 0, which the host waits out before it sends the one input for both: `kit:interfaces/presentation.h`, `SetCategory` and `PRESENTATION_INPUT_TRACK_END`) |
-| no fade in progress, the play state playing, and `Playing()` answers 0 | the pick |
+| no fade in progress, the play state playing, and `Playing()` answers 0 | the pick (the kit's rule for an end that ends no fade, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume") |
 | otherwise | nothing |
 
 No stored recording holds the input (`kit:docs/presentation-interface.md`, section 2), so this section is Unrecorded. Where the
@@ -762,7 +755,7 @@ cases of section 4.10.
 
 ## 8. Kit version
 
-Kit `interfaces-v244` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
+Kit `interfaces-v245` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
 1.19. Every statement of this spec is checked against that pair: the 14 sound logs of `kit:reference/sounds/` with
 `music_category`, `music_track` or `narration` lines, the 170 sound logs with their `music_volume` lines and the 9 with
 `music_stop` lines, and the `scopes.txt` of their recordings in `kit:reference/presentation/` (the frames and counts of

@@ -5637,7 +5637,7 @@ spec (4.2, 4.3: names and gates); `StartMatch` and `PresentationMatch`. Provides
 
 Kit `interfaces-v235` and `reference-traces-v114`.
 
-The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v244` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The start of the table of track categories (4.D.2, its row in the table of the options' first values) and the number of tracks in 4.D.2, "The music player's tracks", are stated at that pair too. The pin above holds for the rest of this spec.
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v245` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The start of the table of track categories (4.D.2, its row in the table of the options' first values) and the number of tracks in 4.D.2, "The music player's tracks", are stated at that pair too. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.
