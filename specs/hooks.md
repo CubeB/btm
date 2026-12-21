@@ -173,8 +173,9 @@ zero at the start of a match. Only the mod's own handlers write it (section 4.8)
 
 The hook-active words, every mod's hook state record and store, and the state the Lua runtime keeps for each mod
 (specs/lua.md). The records, the stores and the Lua state affect the simulation, so saved games cover all three.
-The sync hash covers the records and the stores, and not the Lua state, which changes only through its mod's calls
-(`specs/mods.md`, section 3.5, places them and gives the hash and save). Nothing else of the dispatch lasts past a
+The sync hash covers the records and the stores' digests every tick, and each mod's Lua arena, which changes only through
+its mod's calls, once in every 30 ticks, the mods taking turns (`specs/mods.md`, section 3.5, places them and gives the
+hash and save). Nothing else of the dispatch lasts past a
 module run: the hook buffer (section 4.3) and the queue of sent effects (section 4.5) are empty when each module
 run ends. A handler module keeps nothing of its own between calls: its statics are checked as every module's
 are (ABI section 12).
