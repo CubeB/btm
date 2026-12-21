@@ -308,7 +308,6 @@ let sawBegin = false, sawEnd = false;
 // sound, interface, commands
 function snd(kind, name, vol, hp, x, y, z) {
   frameSounds++;
-  if (process.env.SNDF) console.error(`SNDF ${curFrame} ${kind} ${name} ${vol}`);
   put(O.sound, `${curTick} ${kind} ${name} ${vol === null ? '-' : vol} ${hp ? x : '-'} ${hp ? y : '-'} ${hp ? z : '-'}`);
 }
 const sound = {
@@ -714,7 +713,6 @@ while (bo < bin.length && !ended) {
     for (const k in saved) O[k] = saved[k];
     fail(`frame ${frame} (tick ${tick}) trapped: ${e.message}`, e);
   }
-  if (process.env.MDUMP && process.env.MDUMP.split(',').includes(String(frame))) { const A = 0x151a0000 + 0x4000000 - 0x10000; console.log(`mdump ${frame} ${ints(A, 8).join(' ')} | ${ints(A + 32, 30).join(' ')} | idx ${i32(A + 152)} last ${u32(A + 156)} count ${i32(A + 160)} mood ${i32(A + 164)} clock ${u32(A + 168)} prev ${u32(A + 188)}`); }
   if (process.env.VIEWHASH && hasView) { // the probe's hash of the view's header, players and player names (FNV-1a 64), for the table of a probe build
     let h = 0xcbf29ce484222325n; const P = 0x100000001b3n, MK = (1n << 64n) - 1n;
     const hb = (a, n) => { for (let i = 0; i < n; i++) h = ((h ^ BigInt(M8[a + i])) * P) & MK; };
