@@ -10,6 +10,9 @@ mod imp {
         ValType,
     };
 
+    #[cfg(feature = "mods")]
+    pub use wasmi::{Global, Mutability};
+
     pub const NAME: &str = "wasmi (interpreter)";
 
     pub fn engine() -> Engine {
@@ -40,6 +43,11 @@ mod imp {
 
     pub fn func_ref(f: Func) -> Ref {
         Ref::Func(wasmi::Nullable::Val(f))
+    }
+
+    #[cfg(feature = "mods")]
+    pub fn global_i32<T>(store: &mut Store<T>, value: i32, mutable: bool) -> Result<Global, String> {
+        Ok(Global::new(store, Val::I32(value), if mutable { Mutability::Var } else { Mutability::Const }))
     }
 
     pub fn define<T>(linker: &mut Linker<T>, _store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {
@@ -88,6 +96,9 @@ mod imp {
         ValType,
     };
 
+    #[cfg(feature = "mods")]
+    pub use wasmtime::{Global, Mutability};
+
     pub const NAME: &str = "wasmtime (compiled)";
 
     /// The stack a chain of module calls may use. The threads that run a session have a stack of 1 GiB (`play::run`, the
@@ -131,6 +142,12 @@ mod imp {
 
     pub fn func_ref(f: Func) -> Ref {
         Ref::Func(Some(f))
+    }
+
+    #[cfg(feature = "mods")]
+    pub fn global_i32<T>(store: &mut Store<T>, value: i32, mutable: bool) -> Result<Global, String> {
+        let ty = wasmtime::GlobalType::new(ValType::I32, if mutable { Mutability::Var } else { Mutability::Const });
+        Global::new(store, ty, Val::I32(value)).map_err(|e| e.to_string())
     }
 
     pub fn define<T: 'static>(linker: &mut Linker<T>, store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {

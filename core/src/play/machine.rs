@@ -937,7 +937,7 @@ impl Machine {
                 }
             }
             let wasm: &[u8] = &m.files[part];
-            let data_base = bases[j];
+            let base = bases[j];
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {
                 return Err(format!("{who}: compile: not a core module"));
@@ -945,22 +945,33 @@ impl Machine {
             if let Some(why) = crate::nan::refusal(wasm) {
                 return Err(format!("{who}: nan_unwrapped: {why}"));
             }
-            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, data_base, window };
-            crate::mods::handler_module::check(wasm, &entry).map_err(|e| format!("{who} {e}"))?;
+            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, window };
+            let shape = crate::mods::handler_module::check(wasm, &entry).map_err(|e| format!("{who} {e}"))?;
+            let word = |n: &str| shape.words.iter().find(|(w, _)| w == n).map(|(_, off)| base + off);
             let wm = crate::wasm::module(&self.engine, &hm.name, wasm).map_err(|e| format!("{who}: compile: {e}"))?;
-            self.store.data().mem.fill(data_base, window as usize, 0);
+            self.store.data().mem.fill(base, window as usize, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
-                if group == "env" {
-                    continue;
-                }
-                let Some(fty) = imp.ty().func().cloned() else { return Err(format!("{who}: import {group}.{n} is not a function")) };
-                let native = crate::mods::hooks::resolve(n).filter(|_| group == "hooks" && n != "Raise").ok_or_else(|| format!("{who}: imports {group}.{n}"))?;
-                let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty };
-                let f = import_func(&mut self.store, &d, Target2::Native(native));
-                crate::wasm::define(&mut linker, &self.store, group, n, f).map_err(|e| format!("{who}: {e}"))?;
+                let ext: Extern = match (group, n) {
+                    ("env", "memory") => continue,
+                    ("env", "__memory_base") => crate::wasm::global_i32(&mut self.store, base as i32, false)?.into(),
+                    ("env", "__table_base") => crate::wasm::global_i32(&mut self.store, 0, false)?.into(),
+                    ("env", "__stack_pointer") => crate::wasm::global_i32(&mut self.store, (base + window) as i32, true)?.into(),
+                    ("env", "__indirect_function_table") => crate::wasm::func_table(&mut self.store, shape.table.unwrap_or(0))?.into(),
+                    ("GOT.mem", w) => {
+                        let mutable = imp.ty().global().is_some_and(|g| matches!(g.mutability(), crate::wasm::Mutability::Var));
+                        crate::wasm::global_i32(&mut self.store, word(w).ok_or_else(|| format!("{who}: imports GOT.mem.{w}"))? as i32, mutable)?.into()
+                    }
+                    _ => {
+                        let Some(fty) = imp.ty().func().cloned() else { return Err(format!("{who}: import {group}.{n} is not a function")) };
+                        let native = crate::mods::hooks::resolve(n).filter(|_| group == "hooks" && n != "Raise").ok_or_else(|| format!("{who}: imports {group}.{n}"))?;
+                        let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty };
+                        import_func(&mut self.store, &d, Target2::Native(native)).into()
+                    }
+                };
+                crate::wasm::define(&mut linker, &self.store, group, n, ext).map_err(|e| format!("{who}: {e}"))?;
             }
             let instance = crate::wasm::instantiate(&linker, &mut self.store, &wm).map_err(|e| format!("{who}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
@@ -972,18 +983,20 @@ impl Machine {
                     _ => return Err(format!("{who}: missing export {ex}")),
                 }
             }
-            let mut data_words = Vec::new();
-            for d in crate::mods::hooks::DATA_WORDS {
-                if let Some(Extern::Global(g)) = instance.get_export(&mut self.store, d) {
-                    if let Val::I32(a) = g.get(&mut self.store) {
-                        data_words.push((d.to_string(), a as u32));
-                    }
-                }
-            }
+            let data_words: Vec<(String, u32)> = shape.words.iter().map(|(n, off)| (n.clone(), base + off)).collect();
             let fuel_set = match instance.get_export(&mut self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
+            for call in crate::mods::handler_module::LOAD_CALLS {
+                let Some(Extern::Func(f)) = instance.get_export(&mut self.store, call) else { continue };
+                let budget = [Val::I64(*fuel_budget as i64)];
+                let run = match fuel_set {
+                    Some(fs) => fs.call(&mut self.store, &budget, &mut []).and_then(|_| f.call(&mut self.store, &[], &mut [])),
+                    None => f.call(&mut self.store, &[], &mut []),
+                };
+                run.map_err(|e| format!("{who} traps in {call}: {e}"))?;
+            }
             modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64 });
             loaded.push((mod_index, part, funcs));
         }

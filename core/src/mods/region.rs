@@ -266,7 +266,7 @@ impl Region {
         self.base + 128
     }
 
-    /// A handler module's `data_base` (section 3.4). It has a function table of its own, none of the shared table.
+    /// The address of a handler module's window, its `__memory_base` (section 3.4). It has a function table of its own, none of the shared table.
     pub fn handler_base(&self, j: usize) -> u32 {
         self.base + self.layout.handler_windows[j]
     }

@@ -196,9 +196,10 @@ fn a_set_with_custom_keys_and_value_set_1_reaches_the_mods_builds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A handler module of the test below (`specs/hooks.md`, section 2): the memory, its `hooks` imports, a fuel counter, its
-/// data words in its window at `base`, and its handlers, each with two i32 locals past the five arguments.
-fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str, Vec<wasm_encoder::Instruction<'static>>)]) -> Vec<u8> {
+/// A relocatable handler module of the test below (`specs/hooks.md`, section 2): the memory, `__memory_base` (global 0),
+/// `__stack_pointer` and its `hooks` imports, a fuel counter, its data words at the start of its window, and its handlers,
+/// each with two i32 locals past the five arguments.
+fn handler_module(imports: &[(&str, usize, bool)], handlers: &[(&str, Vec<wasm_encoder::Instruction<'static>>)]) -> Vec<u8> {
     use wasm_encoder::*;
     let mut types = TypeSection::new();
     types.ty().function([ValType::I32; 5], [ValType::I32]);
@@ -206,6 +207,8 @@ fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str,
     types.ty().function([], [ValType::I64]);
     let mut im = ImportSection::new();
     im.import("env", "memory", MemoryType { minimum: 1, maximum: None, memory64: false, shared: false, page_size_log2: None });
+    im.import("env", "__memory_base", EntityType::Global(GlobalType { val_type: ValType::I32, mutable: false, shared: false }));
+    im.import("env", "__stack_pointer", EntityType::Global(GlobalType { val_type: ValType::I32, mutable: true, shared: false }));
     for (k, (n, args, ret)) in imports.iter().enumerate() {
         types.ty().function(vec![ValType::I32; *args], ret.then_some(ValType::I32));
         im.import("hooks", n, EntityType::Function(3 + k as u32));
@@ -214,16 +217,16 @@ fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str,
     let (mut funcs, mut code, mut exports, mut globals) = (FunctionSection::new(), CodeSection::new(), ExportSection::new(), GlobalSection::new());
     globals.global(GlobalType { val_type: ValType::I64, mutable: true, shared: false }, &ConstExpr::i64_const(0));
     for (i, w) in engine_core::mods::hooks::DATA_WORDS.iter().enumerate() {
-        globals.global(GlobalType { val_type: ValType::I32, mutable: false, shared: false }, &ConstExpr::i32_const((base + 4 * i as u32) as i32));
-        exports.export(w, ExportKind::Global, 1 + i as u32);
+        globals.global(GlobalType { val_type: ValType::I32, mutable: false, shared: false }, &ConstExpr::i32_const(4 * i as i32));
+        exports.export(w, ExportKind::Global, FUEL + 1 + i as u32);
     }
     funcs.function(1);
     let mut f = Function::new([]);
-    f.instruction(&Instruction::LocalGet(0)).instruction(&Instruction::GlobalSet(0)).instruction(&Instruction::End);
+    f.instruction(&Instruction::LocalGet(0)).instruction(&Instruction::GlobalSet(FUEL)).instruction(&Instruction::End);
     code.function(&f);
     funcs.function(2);
     let mut f = Function::new([]);
-    f.instruction(&Instruction::GlobalGet(0)).instruction(&Instruction::End);
+    f.instruction(&Instruction::GlobalGet(FUEL)).instruction(&Instruction::End);
     code.function(&f);
     exports.export("__fuel_set", ExportKind::Func, first);
     exports.export("__fuel_get", ExportKind::Func, first + 1);
@@ -242,19 +245,22 @@ fn handler_module(base: u32, imports: &[(&str, usize, bool)], handlers: &[(&str,
     m.finish()
 }
 
-/// Fuel rule v1's step on the counter, global 0: at every function entry and loop top.
+/// The fuel counter, after the two imported globals.
+const FUEL: u32 = 2;
+
+/// Fuel rule v1's step on the counter: at every function entry and loop top.
 fn step() -> Vec<wasm_encoder::Instruction<'static>> {
     use wasm_encoder::{BlockType, Instruction as I};
-    vec![I::GlobalGet(0), I::I64Const(1), I::I64Sub, I::GlobalSet(0), I::GlobalGet(0), I::I64Const(0), I::I64LtS, I::If(BlockType::Empty), I::Unreachable, I::End]
+    vec![I::GlobalGet(FUEL), I::I64Const(1), I::I64Sub, I::GlobalSet(FUEL), I::GlobalGet(FUEL), I::I64Const(0), I::I64LtS, I::If(BlockType::Empty), I::Unreachable, I::End]
 }
 
 /// Adds 1 to the u32 at `offset` of the mod's store; imports are Self, Store, StoreWrite at 0, 1, 2.
-fn count_in_store(base: u32, offset: i32) -> Vec<wasm_encoder::Instruction<'static>> {
+fn count_in_store(offset: i32) -> Vec<wasm_encoder::Instruction<'static>> {
     use wasm_encoder::{Instruction as I, MemArg};
     let m = MemArg { offset: 0, align: 2, memory_index: 0 };
-    let w = (base + 64) as i32;
-    vec![
-        I::I32Const(w),
+    let w = [I::GlobalGet(0), I::I32Const(64), I::I32Add];
+    let mut v = w.to_vec();
+    v.extend([
         I::Call(0),
         I::Call(1),
         I::I32Const(offset),
@@ -264,11 +270,10 @@ fn count_in_store(base: u32, offset: i32) -> Vec<wasm_encoder::Instruction<'stat
         I::I32Add,
         I::I32Store(m),
         I::I32Const(offset),
-        I::I32Const(w),
-        I::I32Const(4),
-        I::Call(2),
-        I::Drop,
-    ]
+    ]);
+    v.extend(w);
+    v.extend([I::I32Const(4), I::Call(2), I::Drop]);
+    v
 }
 
 #[test]
@@ -288,8 +293,8 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
     let store = dir.join("store");
     let imports = [("Self", 0, true), ("Store", 1, true), ("StoreWrite", 3, true)];
     let m = MemArg { offset: 0, align: 2, memory_index: 0 };
-    let refuse_all = |base: u32| {
-        let mut v = count_in_store(base, 4);
+    let refuse_all = || {
+        let mut v = count_in_store(4);
         v.extend([
             I::Block(BlockType::Empty),
             I::Loop(BlockType::Empty),
@@ -318,16 +323,16 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
         ]);
         v
     };
-    let put_set = |base: u32, refuse: bool| -> String {
-        let mut c = count_in_store(base, 0);
+    let put_set = |refuse: bool| -> String {
+        let mut c = count_in_store(0);
         c.push(I::I32Const(0));
         let mut handlers = vec![("created", c)];
         let mut hooks = vec![r#"{"hook": "UnitCreated", "part": "h", "export": "created"}"#];
         if refuse {
-            handlers.push(("refuse", refuse_all(base)));
+            handlers.push(("refuse", refuse_all()));
             hooks.push(r#"{"hook": "CanTarget", "part": "h", "export": "refuse"}"#);
         }
-        let wasm = put(&store, &handler_module(base, &imports, &handlers));
+        let wasm = put(&store, &handler_module(&imports, &handlers));
         let manifest = format!(
             r#"{{"format": 1, "name": "Watch", "version": "0.1", "requires": {{"hooks": 1}}, "parts": [{{"kind": "module", "digest": "{wasm}", "name": "h", "fuel_budget": 100000, "imports": ["Self", "Store", "StoreWrite"]}}], "hooks": [{}], "store": 8}}"#,
             hooks.join(", ")
@@ -339,20 +344,20 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
         let d: Digest = (0..32).map(|i| u8::from_str_radix(&digest[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<_>>().try_into().unwrap();
         let r = resolve::resolve(&[input::Entry { digest: d, settings: Vec::new() }], &store::Store::at(&store), &resolve::build_base(), None).unwrap();
         let region = region::Region::new(&r, 689569792, 32768, 560).unwrap();
-        (region.handler_base(0), region.layout.mods[0].store)
+        region.layout.mods[0].store
     };
-    let (base, at) = layout(&put_set(0, true));
+    let at = layout(&put_set(true));
     let args = |set: String| vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), set];
 
     let plain = play(&core, &game, &dir, "plain", "", &[]);
     let dump = dir.join("watch.region");
-    let watch = play_env(&core, &game, &dir, "watch", "", &args(put_set(base, false)), &[("CORE_MOD_REGION_DUMP", dump.display().to_string())]);
+    let watch = play_env(&core, &game, &dir, "watch", "", &args(put_set(false)), &[("CORE_MOD_REGION_DUMP", dump.display().to_string())]);
     assert!(watch.said.contains("reached tick 1500"), "{}", watch.said);
     assert!(watch.trace == plain.trace && watch.events == plain.events, "an Event handler that only counts changed the match");
     let region = std::fs::read(&dump).unwrap();
     assert_eq!(word(&region, at as usize), 2, "UnitCreated reached the handler for both commanders of the load");
 
-    let refuse = play(&core, &game, &dir, "refuse", "", &args(put_set(base, true)));
+    let refuse = play(&core, &game, &dir, "refuse", "", &args(put_set(true)));
     assert!(refuse.said.contains("reached tick 1500"), "{}", refuse.said);
     assert!(refuse.trace != plain.trace, "refusing every CanTarget candidate changed no target");
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("refuse.btmrec").display()), &args(String::new())[..2]);
