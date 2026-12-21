@@ -33,13 +33,15 @@ fn handler_module(base: u32, imports: &[&str], handlers: &[(&str, Body)]) -> Vec
     build(base, imports, handlers, Fault::None)
 }
 
-/// What a module of the refusal tests does wrong.
-#[derive(PartialEq)]
+/// What a module of the table and refusal tests has beyond a plain handler module.
+#[derive(Clone, Copy, PartialEq)]
 enum Fault {
     None,
     NoopFuelSet,
-    /// An element segment of its first handler at this table index.
-    Element(u32),
+    /// It imports the shared table.
+    SharedTable,
+    /// A table of its own of 4 slots, and an element segment of its last handler at this index.
+    OwnTable(u32),
 }
 
 fn build(base: u32, imports: &[&str], handlers: &[(&str, Body)], fault: Fault) -> Vec<u8> {
@@ -54,7 +56,7 @@ fn build(base: u32, imports: &[&str], handlers: &[(&str, Body)], fault: Fault) -
         types.ty().function(args.iter().map(|_| ValType::I32), (*ret != "void").then_some(ValType::I32));
         im.import("hooks", n, EntityType::Function(3 + k as u32));
     }
-    if let Fault::Element(_) = fault {
+    if fault == Fault::SharedTable {
         im.import("env", "__indirect_function_table", TableType { element_type: RefType::FUNCREF, minimum: 1, maximum: None, table64: false, shared: false });
     }
     let first = imports.len() as u32;
@@ -105,10 +107,16 @@ fn build(base: u32, imports: &[&str], handlers: &[(&str, Body)], fault: Fault) -
         exports.export(name, ExportKind::Func, first + 2 + k as u32);
     }
     let mut m = wasm_encoder::Module::new();
-    m.section(&types).section(&im).section(&funcs).section(&globals).section(&exports);
-    if let Fault::Element(at) = fault {
+    m.section(&types).section(&im).section(&funcs);
+    if let Fault::OwnTable(_) = fault {
+        let mut tables = TableSection::new();
+        tables.table(TableType { element_type: RefType::FUNCREF, minimum: 4, maximum: None, table64: false, shared: false });
+        m.section(&tables);
+    }
+    m.section(&globals).section(&exports);
+    if let Fault::OwnTable(at) = fault {
         let mut el = ElementSection::new();
-        el.active(None, &ConstExpr::i32_const(at as i32), Elements::Functions(std::borrow::Cow::Owned(vec![first + 2])));
+        el.active(None, &ConstExpr::i32_const(at as i32), Elements::Functions(std::borrow::Cow::Owned(vec![first + 1 + handlers.len() as u32])));
         m.section(&el);
     }
     m.section(&code);
@@ -144,13 +152,19 @@ fn manifest(s: &Spec, digest: &str) -> String {
 
 /// Resolves the mods through a store, each handler module built for the window the resolved set gives it.
 fn resolve_set(ts: &TestStore, specs: &[Spec]) -> Resolved {
+    resolve_built(ts, specs, Fault::None)
+}
+
+/// As `resolve_set`, the first mod's module built with `fault`.
+fn resolve_built(ts: &TestStore, specs: &[Spec], fault: Fault) -> Resolved {
     let put = |bases: &[u32]| -> Resolved {
         let entries: Vec<Entry> = specs
             .iter()
             .zip(bases)
-            .map(|(s, b)| {
+            .enumerate()
+            .map(|(i, (s, b))| {
                 let handlers: Vec<(&str, Body)> = s.handlers.iter().map(|(_, e, _, body)| (*e, *body)).collect();
-                let d = ts.put(&handler_module(*b, s.imports, &handlers));
+                let d = ts.put(&build(*b, s.imports, &handlers, if i == 0 { fault } else { Fault::None }));
                 Entry { digest: ts.put(manifest(s, &hex(&d)).as_bytes()), settings: Vec::new() }
             })
             .collect();
@@ -158,7 +172,7 @@ fn resolve_set(ts: &TestStore, specs: &[Spec]) -> Resolved {
     };
     let first = put(&vec![0; specs.len()]);
     let region = Region::new(&first, HOST_PAGES * 65536, 32768, 560).unwrap();
-    let bases: Vec<u32> = (0..specs.len()).map(|j| region.handler_bases(j, false).0).collect();
+    let bases: Vec<u32> = (0..specs.len()).map(|j| region.handler_base(j)).collect();
     put(&bases)
 }
 
@@ -555,7 +569,7 @@ fn a_store_survives_a_region_round_trip_with_an_equal_hash() {
 
 fn checked(wasm: &[u8], imports: &[&str]) -> Result<(), String> {
     let imports: Vec<String> = imports.iter().map(|s| s.to_string()).collect();
-    let entry = super::handler_module::Entry { imports: &imports, exports: &["h".to_string()], data_base: 0, window: 32768, table_base: 560, table_slots: 32 };
+    let entry = super::handler_module::Entry { imports: &imports, exports: &["h".to_string()], data_base: 0, window: 32768 };
     super::handler_module::check(wasm, &entry)
 }
 
@@ -571,9 +585,9 @@ fn a_handler_module_imports_places_and_meters_only_as_its_entry_and_the_fuel_rul
     assert_eq!(checked(&wasm, &[]).unwrap_err(), "has export foo, which its entry doesn't allow");
     let wasm = handler_module(40000, &[], &[("h", zero)]);
     assert_eq!(checked(&wasm, &[]), Ok(()), "no data segment: the data words are globals");
-    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(570)), &[]), Ok(()));
-    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(592)), &[]).unwrap_err(), "has element segment 592, which its entry doesn't allow");
-    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::Element(3)), &[]).unwrap_err(), "has element segment 3, which its entry doesn't allow");
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::SharedTable), &[]).unwrap_err(), "has import env.__indirect_function_table, which its entry doesn't allow");
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::OwnTable(3)), &[]), Ok(()));
+    assert_eq!(checked(&build(0, &[], &[("h", zero)], Fault::OwnTable(4)), &[]).unwrap_err(), "has element segment 4, which its entry doesn't allow");
     let e = checked(&build(0, &[], &[("h", zero)], Fault::NoopFuelSet), &[]).unwrap_err();
     assert!(e.starts_with("breaks fuel rule v1: __fuel_set"), "{e}");
     let spin: Body = |_| vec![Instruction::Block(BlockType::Empty), Instruction::Loop(BlockType::Empty), Instruction::Br(0), Instruction::End, Instruction::End, Instruction::I32Const(0)];
@@ -636,4 +650,32 @@ fn a_send_of_a_kind_its_modules_apply_does_not_take_is_refused() {
     set(&mut m, 5000, 1);
     assert_eq!(store_bytes(&m, 0, 4), 1u32.to_le_bytes(), "Send gave 0: ORDERS_GROUP_COMMAND is ExpandGroupCommand's");
     assert_eq!(m.store.data().mem.r32(record(&m, 0) + 4), 0, "no ticket");
+}
+
+#[test]
+fn a_handler_calls_through_its_own_table() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-table");
+    let spec = Spec {
+        name: "Indirect",
+        imports: &[],
+        handlers: vec![
+            ("CobGetValue", "on_get", "", |_| {
+                vec![
+                    Instruction::LocalGet(0),
+                    Instruction::LocalGet(1),
+                    Instruction::LocalGet(2),
+                    Instruction::LocalGet(3),
+                    Instruction::LocalGet(4),
+                    Instruction::I32Const(2),
+                    Instruction::CallIndirect { type_index: 0, table_index: 0 },
+                ]
+            }),
+            ("CobSetValue", "answer", "", |_| vec![Instruction::LocalGet(4), Instruction::I32Const(42), Instruction::I32Store(MEM), Instruction::I32Const(0)]),
+        ],
+        sends: "",
+        store: 0,
+    };
+    let mut m = machine(&resolve_built(&ts, &[spec], Fault::OwnTable(2)));
+    assert_eq!(get(&mut m, 5000), 42, "slot 2 of its own table is its answer function");
 }

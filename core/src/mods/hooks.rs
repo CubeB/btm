@@ -12,9 +12,9 @@ use std::collections::VecDeque;
 pub const HOOK_BUFFER: u32 = 69632;
 const CURRENT: u32 = HOOK_BUFFER + 4 * (6 + MAX_ITEMS);
 const OUT: u32 = CURRENT + 4 * MAX_ITEMS;
-/// The first module window's `data_base` in the manifest: the buffer's 98328 bytes in use end before it.
-const FIRST_WINDOW: u32 = 196608;
-const _: () = assert!(OUT + 4 * MAX_ITEMS <= FIRST_WINDOW);
+/// The buffer's 126976 bytes, to the first module window's `data_base` in the manifest; 98328 of them are in use.
+const HOOK_BUFFER_END: u32 = 196608;
+const _: () = assert!(OUT + 4 * MAX_ITEMS <= HOOK_BUFFER_END);
 const MAX_ITEMS: u32 = 8192;
 /// The sends a mod may make in one tick (section 4.5).
 const SENDS_PER_TICK: u32 = 1024;

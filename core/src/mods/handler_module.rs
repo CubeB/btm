@@ -1,5 +1,5 @@
 //! The loader's checks of a handler module (`specs/hooks.md`, section 2): what it may export, import and place in the
-//! shared memory and table, and that it meters itself as fuel rule v1 states, since the engine trusts the counter it sets.
+//! shared memory and its own function table, and that it meters itself as fuel rule v1 states, since the engine trusts the counter it sets.
 use super::hooks::{DATA_WORDS, SIGNATURES};
 use wasmparser::{BlockType, DataKind, ElementItems, ElementKind, ExternalKind, Operator as O, Parser, Payload, TypeRef, ValType};
 
@@ -11,8 +11,6 @@ pub struct Entry<'a> {
     pub exports: &'a [String],
     pub data_base: u32,
     pub window: u32,
-    pub table_base: u32,
-    pub table_slots: u32,
 }
 
 type Sig = (Vec<ValType>, Vec<ValType>);
@@ -24,10 +22,13 @@ struct Parsed<'a> {
     funcs: Vec<u32>,
     globals: Vec<(ValType, bool)>,
     imported_globals: u32,
+    /// The minimum sizes of the tables it defines.
+    tables: Vec<u64>,
     exports: Vec<(String, ExternalKind, u32)>,
     start: bool,
     data: Vec<Option<(u64, u64)>>,
-    elements: Vec<Option<(u64, u64)>>,
+    /// The active element segments: table, offset and length.
+    elements: Vec<Option<(u32, u64, u64)>>,
     bodies: Vec<wasmparser::FunctionBody<'a>>,
 }
 
@@ -83,6 +84,11 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
                     p.exports.push((e.name.to_string(), e.kind, e.index));
                 }
             }
+            Payload::TableSection(r) => {
+                for t in r {
+                    p.tables.push(t.map_err(|e| e.to_string())?.ty.initial);
+                }
+            }
             Payload::StartSection { .. } => p.start = true,
             Payload::DataSection(r) => {
                 for d in r {
@@ -100,8 +106,7 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
                             ElementItems::Functions(f) => f.count(),
                             ElementItems::Expressions(_, x) => x.count(),
                         } as u64;
-                        let at = constant(&offset_expr).filter(|_| table_index.unwrap_or(0) == 0);
-                        p.elements.push(at.map(|a| (a, n)));
+                        p.elements.push(constant(&offset_expr).map(|a| (table_index.unwrap_or(0), a, n)));
                     }
                 }
             }
@@ -138,7 +143,7 @@ pub fn check(wasm: &[u8], e: &Entry) -> Result<(), String> {
     }
     for (group, name, ty) in &p.imports {
         let allowed = match (group.as_str(), name.as_str(), ty) {
-            ("env", "memory", TypeRef::Memory(_)) | ("env", "__indirect_function_table", TypeRef::Table(_)) => true,
+            ("env", "memory", TypeRef::Memory(_)) => true,
             ("hooks", n, TypeRef::Func(_)) => n != "Raise" && e.imports.iter().any(|x| x == n),
             _ => false,
         };
@@ -154,11 +159,10 @@ pub fn check(wasm: &[u8], e: &Entry) -> Result<(), String> {
             None => return Err(not_allowed("data segment", "at a computed offset")),
         }
     }
-    let slots_end = e.table_base as u64 + e.table_slots as u64;
     for el in &p.elements {
         match el {
-            Some((at, n)) if *at >= e.table_base as u64 && at + n <= slots_end => {}
-            Some((at, _)) => return Err(not_allowed("element segment", at)),
+            Some((t, at, n)) if p.tables.get(*t as usize).is_some_and(|size| at + n <= *size) => {}
+            Some((_, at, _)) => return Err(not_allowed("element segment", at)),
             None => return Err(not_allowed("element segment", "at a computed offset")),
         }
     }
@@ -226,7 +230,7 @@ fn operators<'a>(body: &wasmparser::FunctionBody<'a>) -> Result<(u32, Vec<O<'a>>
 
 /// Fuel rule v1 (`kit:docs/module-abi.md`, section 11.1), as `tools/meter.py` applies it: a mutable i64 global of the module's
 /// own that only `__fuel_set` and the steps write, `__fuel_get` reads, and a step at every function entry and every loop
-/// top. A module that grows the memory or writes the table is refused with it: the shared memory and table are not its.
+/// top. A module that grows the memory is refused with it: the shared memory is not its.
 fn fuel(p: &Parsed, fs: u32, fg: u32) -> Result<(), String> {
     let imported = (p.funcs.len() - p.bodies.len()) as u32;
     let body = |f: u32| f.checked_sub(imported).and_then(|i| p.bodies.get(i as usize)).ok_or("__fuel_set or __fuel_get is imported".to_string());
@@ -262,9 +266,7 @@ fn fuel(p: &Parsed, fs: u32, fg: u32) -> Result<(), String> {
                 O::GlobalSet { global_index } if *global_index == g && !sets.contains(&k) => {
                     return Err(format!("function {f} writes the counter at operator {k}"));
                 }
-                O::MemoryGrow { .. } | O::TableSet { .. } | O::TableGrow { .. } | O::TableFill { .. } | O::TableCopy { .. } | O::TableInit { .. } => {
-                    return Err(format!("function {f} grows the memory or writes the table at operator {k}"));
-                }
+                O::MemoryGrow { .. } => return Err(format!("function {f} grows the memory at operator {k}")),
                 _ => {}
             }
         }

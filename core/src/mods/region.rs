@@ -266,9 +266,9 @@ impl Region {
         self.base + 128
     }
 
-    /// A handler module's `data_base` and `table_base` (section 3.4).
-    pub fn handler_bases(&self, j: usize, has_lua: bool) -> (u32, u32) {
-        (self.base + self.layout.handler_windows[j], self.table_size + LUA_TABLE_SLOTS * has_lua as u32 + 32 * j as u32)
+    /// A handler module's `data_base` (section 3.4). It has a function table of its own, none of the shared table.
+    pub fn handler_base(&self, j: usize) -> u32 {
+        self.base + self.layout.handler_windows[j]
     }
 
     /// Writes what the resolution writes (section 4.3, step 6): the header, the options record, the hook-active words, the
@@ -556,8 +556,8 @@ mod tests {
             handlers: vec![(1, 0, Subjects::Every)],
             words: vec![vec![25]],
             mod_digests: vec![[9; 32]],
-};
-        assert_eq!(r.handler_bases(0, false), (689635328, 560));
+        };
+        assert_eq!(r.handler_base(0), 689635328);
         assert_eq!(r.hook_words(), base + 128);
         let vm = Vm(RefCell::new(vec![0; l.size as usize]), base);
         let mut options = [0u32; 16];
@@ -765,8 +765,8 @@ mod tests {
         assert!(ids.windows(2).all(|w| w[0] < w[1]), "the directory stays in id order: {ids:?}");
         let without = Layout::of(&Shape { has_lua: false, ..s }).unwrap();
         assert_eq!(without.handler_windows[0], 65536);
-        let r = |l: &Layout, lua| Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![], mod_digests: vec![] }.handler_bases(1, lua).1;
-        assert_eq!((r(&l, true), r(&without, false)), (560 + 256 + 32, 560 + 32));
+        let r = |l: &Layout| Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![], mod_digests: vec![] }.handler_base(1);
+        assert_eq!((r(&l), r(&without)), (LUA_WINDOW_AT + LUA_WINDOW + 65536, 65536 + 65536));
     }
 
     #[test]

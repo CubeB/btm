@@ -339,7 +339,7 @@ fn a_handler_module_sees_the_units_created_and_its_refusals_change_the_targets()
         let d: Digest = (0..32).map(|i| u8::from_str_radix(&digest[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<_>>().try_into().unwrap();
         let r = resolve::resolve(&[input::Entry { digest: d, settings: Vec::new() }], &store::Store::at(&store), &resolve::build_base(), None).unwrap();
         let region = region::Region::new(&r, 689569792, 32768, 560).unwrap();
-        (region.handler_bases(0, false).0, region.layout.mods[0].store)
+        (region.handler_base(0), region.layout.mods[0].store)
     };
     let (base, at) = layout(&put_set(0, true));
     let args = |set: String| vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), set];

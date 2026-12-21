@@ -673,7 +673,7 @@ impl Machine {
             Some(r) => {
                 let window = manifest["window"].as_u64().unwrap_or(32768) as u32;
                 let region = crate::mods::region::Region::new(&r, HOST_PAGES * 65536, window, tsize)?;
-                let extra = 32 * r.handler_modules().len() as u32 + crate::mods::region::LUA_TABLE_SLOTS * r.has_lua as u32;
+                let extra = crate::mods::region::LUA_TABLE_SLOTS * r.has_lua as u32;
                 crate::mods::hooks::declare(&mut manifest);
                 (Some((region, r.options)), extra, Some(r))
             }
@@ -706,7 +706,7 @@ impl Machine {
         m.load_modules(table, ptable, mp)?;
         #[cfg(feature = "mods")]
         if let Some(s) = &set {
-            m.load_handler_modules(table, s)?;
+            m.load_handler_modules(s)?;
         }
         Ok(m)
     }
@@ -914,15 +914,14 @@ impl Machine {
 impl Machine {
     /// Loads the handler modules of a mod set (`specs/hooks.md`, section 2) into their windows of the mod region, and lists
     /// the set's handlers in the hook handler order.
-    fn load_handler_modules(&mut self, table: Table, set: &crate::mods::resolve::Resolved) -> Result<(), String> {
+    fn load_handler_modules(&mut self, set: &crate::mods::resolve::Resolved) -> Result<(), String> {
         use crate::mods::hooks::{Answer, Handler, HandlerModule};
         use crate::mods::manifest::PartKind;
         use crate::mods::resolve::Source;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as u32;
-        let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
-        let (base, filters, bases): (u32, Vec<u32>, Vec<(u32, u32)>) = {
+        let (base, filters, bases): (u32, Vec<u32>, Vec<u32>) = {
             let r = self.store.data().mod_region.as_deref().ok_or("mods: no mod region")?;
-            (r.base, r.layout.filters.clone(), (0..r.layout.handler_windows.len()).map(|j| r.handler_bases(j, set.has_lua)).collect())
+            (r.base, r.layout.filters.clone(), (0..r.layout.handler_windows.len()).map(|j| r.handler_base(j)).collect())
         };
         let mut loaded: Vec<(usize, usize, HashMap<String, Func>)> = Vec::new();
         let mut modules = Vec::new();
@@ -938,7 +937,7 @@ impl Machine {
                 }
             }
             let wasm: &[u8] = &m.files[part];
-            let (data_base, table_base) = bases[j];
+            let data_base = bases[j];
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {
                 return Err(format!("{who}: compile: not a core module"));
@@ -946,13 +945,12 @@ impl Machine {
             if let Some(why) = crate::nan::refusal(wasm) {
                 return Err(format!("{who}: nan_unwrapped: {why}"));
             }
-            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, data_base, window, table_base, table_slots: table_slots as u32 };
+            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, data_base, window };
             crate::mods::handler_module::check(wasm, &entry).map_err(|e| format!("{who} {e}"))?;
             let wm = crate::wasm::module(&self.engine, &hm.name, wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             self.store.data().mem.fill(data_base, window as usize, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
-            crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", table)?;
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 if group == "env" {
@@ -982,12 +980,6 @@ impl Machine {
                     }
                 }
             }
-            for (i, ex) in exports.iter().enumerate().take(table_slots as usize) {
-                let idx = table_base as u64 + i as u64;
-                if t_is_null(&mut self.store, table, idx) {
-                    let _ = table.set(&mut self.store, idx, crate::wasm::func_ref(funcs[ex]));
-                }
-            }
             let fuel_set = match instance.get_export(&mut self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
@@ -1011,11 +1003,6 @@ impl Machine {
         k.handlers = handlers;
         Ok(())
     }
-}
-
-#[cfg(feature = "mods")]
-fn t_is_null(store: &mut Store<Host>, t: Table, idx: u64) -> bool {
-    t.get(&mut *store, idx).is_some_and(|r| r.is_null())
 }
 
 const MODULE_NAMES: [&str; 17] = [
