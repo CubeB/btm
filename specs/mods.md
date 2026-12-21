@@ -139,9 +139,10 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
   `services.LoadAlloc` goes on once the manifest's load region (`kit:docs/module-abi.md`, section 18.4) can't hold an
   allocation (#181); the mod region never overlaps it. The mod region starts at the first byte after it, at
   `memory_pages` × 65536 + 268435456; with the manifest of this btm (`memory_pages` 6426) at 689569792. The memory has
-  `memory_pages` + 4096 + the region's size / 65536 pages, and the module
-  table has 32 slots more than the manifest's `table_size` for each handler module, and 256 more when the set has the
-  Lua module, that is, when any mod of the set has a synced `lua` part (section 3.4).
+  `memory_pages` + 4096 + the region's size / 65536 pages, and the shared
+  module table has 256 slots more than the manifest's `table_size` when the set has the Lua module, that is, when any
+  mod of the set has a synced `lua` part (section 3.4), and none more otherwise. A handler module has a table of its
+  own and no slot in the shared table (specs/hooks.md, section 2).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
 - **With the base set** the region is empty: its size is 0, the memory is what it is without mods (the manifest's
@@ -258,9 +259,9 @@ declaration order (section 4.7).
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
 The module's `data_base` is the window's address: the first is at offset 65536 + 3145728 = 3211264, after the Lua
-module's window, when the set has the Lua module, and at offset 65536 otherwise. Its `table_base` is the manifest's
-`table_size` plus 256 *L* + 32 *j*, *j* counting the handler modules from 0 in the same order, and *L* 1 when any mod
-of the set has a synced `lua` part, which is when the set has the Lua module, and 0 otherwise.
+module's window, when the set has the Lua module, and at offset 65536 otherwise. A handler module has no `table_base`:
+it defines its own table and doesn't import the shared one, so its indirect calls reach only its own functions
+(specs/hooks.md, section 2).
 
 **The Lua module's window** (id 4) is present when any mod has a synced part: 3145728 bytes (3 MiB), the Lua runtime
 module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
@@ -297,8 +298,9 @@ all of it but the sync hash, which each tick's sync step writes (section 3.5), a
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
 
 **The digests** (id 17) are the **store digests**, 32 bytes for each mod in load order whose store has a size above 0,
-then the **arena digests**, 32 bytes for each mod in load order that has an arena. They are 0 at the start of the
-match, and only the sync step writes them (section 3.5). A set with no store above size 0 and no arena has no
+then the **arena digests**, 32 bytes for each mod in load order that has an arena. At the match load each store digest
+is `H_sync` of its store's zero bytes and each arena digest is 0; after that only the sync step writes them (section
+3.5). A saved game and a capture hold them, and a restored region keeps the digests it saved. A set with no store above size 0 and no arena has no
 digests section.
 
 **The Lua arenas** (id 32) are one arena per mod with a synced part, in load order, each at a multiple of 65536, of the
@@ -329,9 +331,10 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 - **The sync step** runs at the end of every tick *t* (`specs/engine-core.md`, section 4.2), tick 0 included, whether
   or not anything reads that tick's sync hash, and before it is computed. It writes, in order:
   1. the sync prefix's bytes 48 to 55: the sync hash the tick has without mods;
-  2. each store digest: `H_sync` of its store's bytes as they are then. Only `StoreWrite` writes a store
-     (specs/hooks.md, section 4.8), so an implementation may compute again only the digests of the stores written since
-     the last sync step; the bytes are the same either way;
+  2. the digest of each store that `StoreWrite` (specs/hooks.md, section 4.8) wrote since the last sync step:
+     `H_sync` of its store's bytes as they are then; every other store digest keeps its value. A store's digest
+     changes only so: a byte written to a store any other way, through the address `Store` gives, is outside the
+     rules, and the sync hash doesn't see it until a later `StoreWrite` to that store;
   3. the arena digests of the tick's turn: for each mod in load order whose **mod index** *i*, its 0-based place in the
      mod table, counting every mod of the set whether it has an arena or not, has *i* mod 30 = *t* mod 30, and that has
      an arena and is not dropped (its hook state record's `status` is 0), its arena digest becomes `H_sync` of the
@@ -472,8 +475,8 @@ The module set is every module that plays the logic or answers hooks, each by na
 - each handler module (a `module` part without `replaces`), named `mod<i>.<name>`, with *i* its mod's index in load
   order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one specs/hooks.md, section 2,
   states, with the `exports` its mod's handlers name, the `imports` and `fuel_budget` of its part, and the `data_base`
-  and `table_base` of section 3.4. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also section
-  3.4's.
+  of section 3.4, and no `table_base`. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also
+  section 3.4's.
 
 The presentation module is not in the module set.
 
@@ -613,7 +616,7 @@ The causes, in the order of section 4.3:
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
-| a handler module with an export, a data word or an import its entry doesn't list, or a data segment outside its window (specs/hooks.md, section 2) | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
+| a handler module that breaks the rules of specs/hooks.md, section 2: an export, a data word or an import its entry doesn't list (the shared table among them), a data or element segment outside its own window or table or at a computed offset, `memory.grow`, a table write, a start function, or fuel metering that isn't rule version 1's | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
 | a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
@@ -739,10 +742,11 @@ None.
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
-   is 689635328 and its `table_base` 560. Hook-active word 6 is 689670272, the bitset's address. The mod
+   is 689635328; it has its own table and no `table_base`, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 6 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 448 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
-   689635328, its `table_base` 560), the handler window at 3211264 (`data_base` 692781056, `table_base` 816), and the
+   689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`data_base`
+   692781056), and the
    directory would gain ids 4 and 32, with the later sections moved after them. The sync span is the 1144 bytes from 99328 to 100472: the prefix, the record and the store
    digest. While the store is still 1000 zero bytes, its digest is
    `e8d303b248309a611deca3391a7b07adfca71e98d91e216bd23dab50a4765ee3`. To check a BLAKE3 implementation: `H_sync`
