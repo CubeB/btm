@@ -555,7 +555,7 @@ thread_local! {
 fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
     let mut made: Vec<(u32, u32)> = Vec::new();
-    let mut texts: Vec<(u32, Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut texts: Vec<(u32, Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
     let mut nf: std::collections::BTreeMap<String, u32> = Default::default();
     let mut cf: std::collections::BTreeMap<String, u32> = Default::default();
     for i in 0..n {
@@ -637,13 +637,13 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
             made.push((i as u32, u));
             let ident = h2.mem.cstr(h2.mem.r32(info + 4), 255).unwrap_or_default();
             let init = h2.mem.cstr(h2.mem.r32(info + 8), 4095).unwrap_or_default();
-            texts.push((u, ident, init));
+            texts.push((u, ident, name.clone(), init));
         }
         host(c).scratch_top = mark;
     }
     {
         let mut by: std::collections::BTreeMap<String, u32> = Default::default();
-        for (_, _, init) in &texts {
+        for (_, _, _, init) in &texts {
             if !init.is_empty() {
                 *by.entry(String::from_utf8_lossy(init).chars().take(24).collect()).or_default() += 1;
             }
@@ -654,9 +654,9 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
     }
     // each unit that was made and has an initial mission runs it, in the mission's order
     if MISSION_TOGGLE.load(std::sync::atomic::Ordering::Relaxed) != 1 {
-        let mission: Vec<(Vec<u8>, u32)> = texts.iter().map(|(u, id, _)| (id.clone(), *u)).collect();
+        let mission: Vec<(Vec<u8>, Vec<u8>, u32)> = texts.iter().map(|(u, id, name, _)| (id.clone(), name.clone(), *u)).collect();
         let mut carry = (0.0f64, 0.0f64);
-        for (u, _, init) in &texts {
+        for (u, _, _, init) in &texts {
             if init.is_empty() {
                 continue;
             }
@@ -668,7 +668,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
     {
         let h = host(c);
         let mut zero: Vec<String> = Vec::new();
-        for (u, _, init) in &texts {
+        for (u, _, _, init) in &texts {
             if !init.is_empty() && h.mem.r32(*u + L::Unit::list) == 0 {
                 zero.push(String::from_utf8_lossy(init).chars().take(30).collect());
             }
@@ -691,7 +691,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         v.sort_by_key(|(_, k)| std::cmp::Reverse(*k));
         let t: Vec<String> = v.iter().take(3).map(|(k, n)| format!("{k}:{n}")).collect();
         let mut letters: std::collections::BTreeMap<char, u32> = Default::default();
-        for (_, _, init) in &texts {
+        for (_, _, _, init) in &texts {
             for it in init.split(|b| *b == b',') {
                 if let Some(ch) = it.iter().find(|b| !b.is_ascii_whitespace()) {
                     *letters.entry((*ch as char).to_ascii_uppercase()).or_default() += 1;
@@ -706,7 +706,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         let ub = h.blk(h.g32(L::Game::units));
         let dfs = defs_base(h);
         let mut t = Vec::new();
-        for (u, ident, init) in &texts {
+        for (u, ident, _, init) in &texts {
             let slot = (*u - ub) / L::Unit::SIZE;
             if slot == 258 || slot == 294 {
                 let ty = h.mem.r16(*u + L::Unit::unitDefIndex) as u32;

@@ -2,7 +2,7 @@
 use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
-use super::scenario::Scenario;
+use super::scenario::{Scenario, SlotKeys};
 use crate::wasm::AsContextMut;
 
 /// One side of the game's side data.
@@ -212,6 +212,18 @@ pub fn setup_slot(h: &Host, st: &Setup, i: usize) {
     }
 }
 
+/// The sides of a campaign mission the menus start, whose record names none (engine-play 4.2 item 8): slot 0, the human, has the side
+/// `campaignside` names (exact case), slot 1 the other one; `ALL`, a missing key or an unknown name gives the human side 0.
+pub fn menu_mission_sides(slots: &mut [SlotKeys], sides: &[Side], campaignside: Option<&[u8]>) {
+    if slots[0].side.is_some() || slots[1].side.is_some() || sides.len() < 2 {
+        return;
+    }
+    let human = campaignside.and_then(|n| sides.iter().position(|s| s.name == n)).filter(|p| *p < 2).unwrap_or(0);
+    for (i, side) in [human, 1 - human].into_iter().enumerate() {
+        slots[i].side = Some(String::from_utf8_lossy(&sides[side].name).into_owned());
+    }
+}
+
 /// The names a scenario gives its players (`playerN.name`, a match between people names its players so), in the two fields the
 /// setup gave "Player" or a side's name. Only a slot that is a human's or a computer's, and not in game type 3; a scenario with no
 /// name key changes nothing.
@@ -333,5 +345,38 @@ pub fn lobby_state(h: &Host, st: &Setup, sc: &Scenario, local: u32) {
         h.mem.w16(info + L::PlayerInfo::maxUnits, st.max_units as u16);
         h.mem.w16(info + L::PlayerInfo::energy, st.slot_energy[i as usize] as u16);
         h.mem.w16(info + L::PlayerInfo::metal, st.slot_metal[i as usize] as u16);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sides() -> Vec<Side> {
+        ["Arm", "Core"].iter().map(|n| Side { name: n.as_bytes().to_vec(), ..Default::default() }).collect()
+    }
+
+    fn after(campaignside: Option<&[u8]>) -> (Option<String>, Option<String>) {
+        let mut slots: [SlotKeys; 10] = Default::default();
+        menu_mission_sides(&mut slots, &sides(), campaignside);
+        (slots[0].side.clone(), slots[1].side.clone())
+    }
+
+    #[test]
+    fn menu_mission_takes_the_human_side_from_the_campaign() {
+        let s = |a: &str, b: &str| (Some(a.to_string()), Some(b.to_string()));
+        assert_eq!(after(Some(b"Core")), s("Core", "Arm"));
+        assert_eq!(after(Some(b"Arm")), s("Arm", "Core"));
+        assert_eq!(after(Some(b"ALL")), s("Arm", "Core"));
+        assert_eq!(after(Some(b"CORE")), s("Arm", "Core"));
+        assert_eq!(after(None), s("Arm", "Core"));
+    }
+
+    #[test]
+    fn menu_mission_keeps_sides_the_record_names() {
+        let mut slots: [SlotKeys; 10] = Default::default();
+        slots[0].side = Some("Arm".into());
+        menu_mission_sides(&mut slots, &sides(), Some(b"Core"));
+        assert_eq!((slots[0].side.as_deref(), slots[1].side.as_deref()), (Some("Arm"), None));
     }
 }

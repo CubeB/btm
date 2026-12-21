@@ -400,9 +400,11 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let mut msc = scenario_from_record(&sc, &rec);
         msc.game_seed = seed();
         let mut map = msc.map.clone();
+        let mut campaignside = None;
         if let (1, Some(camp)) = (rec.game_type, &rec.campaign) {
             let (name, file) = campaign_mission(host(c), camp, rec.los_type - 1).ok_or(format!("campaign {camp:?} has no mission number {}", rec.los_type))?;
             (msc.map, map) = (Some(name), Some(file));
+            campaignside = Some(super::super::eslots_mission::campaign_side(c, camp.as_bytes()));
         }
         eprintln!("match: {:?}, {:?}, map {:?}", rec.campaign.as_deref().unwrap_or("skirmish"), msc.map.as_deref().unwrap_or(""), map.as_deref().unwrap_or(""));
         if played {
@@ -410,6 +412,9 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         }
         played = true;
         let sides = setup::load_sides(c);
+        if let Some(cs) = &campaignside {
+            setup::menu_mission_sides(&mut msc.slots, &sides, cs.as_deref());
+        }
         let mut st = setup::setup_match(c, &msc, sides)?;
         setup_game_record(c, &msc, &mut st)?;
         if st.game_type != 3 {

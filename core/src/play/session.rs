@@ -429,6 +429,8 @@ pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sid
         if let Some(name) = sc2.campaign.clone().and_then(|cn| super::eslots_mission::first_mission_name(c, cn.as_bytes())) {
             sc2.map = Some(String::from_utf8_lossy(&name).into_owned());
         }
+        let cs = sc2.campaign.clone().and_then(|cn| super::eslots_mission::campaign_side(c, cn.as_bytes()));
+        setup::menu_mission_sides(&mut sc2.slots, &sides, cs.as_deref());
     }
     let mut st = setup::setup_match(c, &sc2, sides)?;
     super::run::setup_game_record(c, &sc2, &mut st)?;
