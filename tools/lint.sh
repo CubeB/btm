@@ -27,14 +27,15 @@ for crate; do
     args=--lib
     lint --lib --profile test
   fi
+  # --target keeps core's static linking off the procedural macros, which cannot be built with it.
+  [ "$crate" != core ] || args="$args --target $(rustc -vV | sed -n 's/^host: //p')"
   lint $args
   # Not core's probe feature: it includes a table generated from the kit.
   case "$crate" in
     files) lint --target wasm32-unknown-unknown --no-default-features ;;
     presentation) lint $args --features mp ;;
-    # --target keeps core's static linking off the procedural macros, which cannot be built with it.
-    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
-    playtest) lint $args --features jit ;;
+    # the interpreter, which 32-bit ARM builds use
+    core | playtest) lint $args --no-default-features ;;
     host) lint $args --features testhooks ;;
   esac
 done

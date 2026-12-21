@@ -1,9 +1,10 @@
-//! The WebAssembly runtime of a play session: the interpreter (wasmi), or with the `jit` feature the compiling one (wasmtime).
+//! The WebAssembly runtime of a play session: the compiling one (wasmtime) with the `jit` feature, the default, or the
+//! interpreter (wasmi) without it and on 32-bit ARM. `cfg(compiled)` (build.rs) tells which.
 //!
 //! The two have nearly the same interface. This module names the one in use and holds the few calls that differ, so that the
 //! rest of the core is written once. The gate groups (`host`, `loader`, `runtime`) keep the interpreter in both builds.
 
-#[cfg(not(feature = "jit"))]
+#[cfg(not(compiled))]
 mod imp {
     pub use wasmi::{
         AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
@@ -81,7 +82,7 @@ mod imp {
     }
 }
 
-#[cfg(feature = "jit")]
+#[cfg(compiled)]
 mod imp {
     pub use wasmtime::{
         AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
@@ -197,9 +198,9 @@ mod imp {
     }
 }
 
-#[cfg(feature = "jit")]
+#[cfg(compiled)]
 mod cache;
-#[cfg(feature = "guest-profile")]
+#[cfg(all(compiled, feature = "guest-profile"))]
 pub mod guestprof;
 
 pub use imp::*;

@@ -5,16 +5,17 @@ edition = "2021"
 publish = false
 
 [dependencies]
-engine-core = { path = "../core" }
+engine-core = { path = "../core", default-features = false }
 btm-host-window = { path = "../host-window" }
 btm_raster = { package = "core", path = "../host" }
 files = { package = "btm-files", path = "../files" }
-btm-netplay = { path = "../netplay" }
+btm-netplay = { path = "../netplay", default-features = false }
 png = "0.17"
 
 [features]
-# the modules compiled to machine code and not interpreted (docs/performance.md)
-jit = ["engine-core/jit"]
+default = ["jit"]
+# the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
+jit = ["engine-core/jit", "btm-netplay/jit"]
 
 [profile.release.package.core]
 overflow-checks = false
