@@ -76,7 +76,7 @@ top-level object:
 | `parts` | yes | an array of part objects (below), at most 4096, in the mod's own load order. It may be empty |
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
-| `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15) |
+| `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of distinct integers: the effect kinds its handlers may send through `hooks.Send` (specs/hooks.md, section 4.5) |
@@ -177,12 +177,13 @@ the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` vers
 Nothing in the header, the options record, the hook-active words or the directory changes during the match, but the two
 custom-key words during the match load.
 
-**The custom-key tables.** `unitCustomKeys` is the address of the unit custom-key table in the load region: a count
-word, `unitDefCount`, then one word per unit type ID; `weaponCustomKeys` is the address of the weapon custom-key table in
-the load region: a count word, 256, then one word per weapon ID. Each word after the count is the address of that
+**The custom-key tables.** `unitCustomKeys` is the address of the unit custom-key table in the custom-key area
+(section 3.4): a count word, `unitDefCount`, then one word per unit type ID; `weaponCustomKeys` is the address of the
+weapon custom-key table in that area: a count word, 256, then one word per weapon ID. Each word after the count is the address of that
 type's or weapon's list of custom keys, or 0 when it has none. The lists
 and how the loaders fill them are `specs/units.md` and `specs/weapons.md` (#196). Both words are written during the
-match load and never after it; a word stays 0 when its loader keeps no custom key.
+match load and never after it, a reload of a unit type included; a word stays 0 when its loader keeps no custom key,
+which is always so when the set has no custom-key area.
 
 **A directory entry** is four words: the section's id, its offset from the region's start, its length in bytes, and its
 flags. Flag bit 0 (0x1) is **hashed** and flag bit 1 (0x2) **hashed every 30th tick** (section 3.5); every other bit
@@ -196,6 +197,7 @@ at or after the end of the directory) that is a multiple of its alignment. Secti
 | 2 | the mod settings | 64 | no | one word per setting |
 | 3 | the handler windows | 65536 | no | the memory of each handler module |
 | 4 | the Lua module's window | 65536 | no | the memory of the Lua runtime module |
+| 5 | the custom-key area | 64 | no | the custom-key tables, lists and texts of the loaders |
 | 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (specs/hooks.md, section 3.2) |
 | 17 | the stores | 64 | yes | each mod's store (specs/hooks.md, section 3.3) |
 | 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (specs/hooks.md, section 3.5) |
@@ -254,6 +256,18 @@ module's static data and stack. The module's `data_base` is its address and its 
 replace the manifest's `window` and `stack_size` for that entry only (specs/lua.md); the loader checks its window
 against those.
 
+**The custom-key area** (id 5) is present when any mod of the set has `data_keys`: 4194304 bytes (4 MiB). It holds
+the custom-key tables, lists and their texts (`specs/units.md` and `specs/weapons.md`, "The custom keys"), which the
+loaders allocate from it and never from the load region, so every address of the load region, and so every address
+that enters the block, is the same with or without custom keys. A loader finds the area through the directory, by its
+id. Its first word is the offset, from the area's start, of its first free byte: 64 when the match load begins. An
+allocation of *n* bytes takes the first free byte rounded up to a multiple of 8, and the word becomes the end of the
+*n* bytes; the bytes are those of a zero-filled region. The loaders allocate in the order of the match load: weapons'
+`LoadWeaponTypes` (step 5 of `kit:docs/schedule.md`, "The load") before units' `LoadUnitTypes` (step 7), and nothing
+allocates from the area after the match load. An allocation that doesn't fit is the fatal error of
+`specs/engine-core.md`, section 4.8, with the message `mods: the custom-key area is full`. With no area, the loaders
+keep no custom key.
+
 **The hook state records** (id 16) are one record of 1048 bytes per mod, in load order, mod *i*'s at the section's
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
 
@@ -288,10 +302,10 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows and the
   Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); the interest bitsets and the
-  handler filters, which follow from the resolved set and the data (specs/hooks.md, section 3.5, rebuilds them alike
-  on every machine after a unit type's reload); and the custom-key words and tables, which are derived
-  from data files that the mod-set digest covers: the words don't change after the load, and a list that a type's
-  reload rebuilds (`specs/units.md`, K8) is rebuilt alike on every machine.
+  handler filters, which follow from the resolved set and the data and don't change after the match load (specs/hooks.md,
+  section 3.5); and the custom-key words and the custom-key area,
+  which are derived from data files that the mod-set digest covers and don't change after the match load (a reload of
+  a unit type keeps them, `specs/units.md`, K8).
 - Nothing in the region depends on the host, a clock, or an address that differs between machines.
 - **Unsynced state** (section 4.16) is not in the region: it lives in the client's presentation memory, outside the match
   state, and is never hashed, saved, captured or recorded.
@@ -464,7 +478,9 @@ settings words, through its entry of the mod table: a handler module through its
 btm writes no saved game yet (`specs/presentation-frontend.md`). A saved game written with a set other than the base set
 holds the canonical encoding of the set (section 5.1) and every byte of the mod region, and never the bytes of a mod. To
 load it, the set is resolved from that encoding as a replay's is (section 4.8); the region's header and options record
-must equal what the resolution writes; and the region's bytes are then restored, so the hashed bytes after the load are
+must equal what the resolution writes, but for the header's words at offsets 48 and 52 (`unitCustomKeys` and
+`weaponCustomKeys`), which the match load writes and the save holds; and the region's bytes are then restored, so
+the hashed bytes after the load are
 those of the save. A saved game with no mod set, one of 3.1c included, is of the base set. Loading a saved game of
 another set than the session's is refused, naming the first mod that differs (section 4.14). A campaign played with a
 set saves and loads the same way.
