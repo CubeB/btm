@@ -223,9 +223,8 @@ in the filter of any handler on the hook, of any mod. Hook-active word *N* + *h*
 or 0 when the hook has no handler (section 3.1).
 
 Both are written by the engine after the last `Load` of the match load (specs/lua.md), or at the end of the match load
-when the set has no Lua script, and before the first raise. After a reload of a unit type (`specs/units.md`, K8) the
-engine computes every key filter on a unit-type subject and every interest bitset again, by the same rules, so every
-peer has the same bytes. A dropped mod's handlers stay in them, as in the hook-active words. They follow from the
+when the set has no Lua script, and before the first raise. Custom keys don't change after the match load, a reload of a unit type included (`specs/units.md`, K8), so neither do
+the handler filters and the interest bitsets. A dropped mod's handlers stay in them, as in the hook-active words. They follow from the
 resolved set and the game's data, so the sync hash doesn't read them (`specs/mods.md`, section 3.5).
 
 ## 4. Behaviour
@@ -266,7 +265,9 @@ The result, and what is written:
 
 `Raise` reads the argument list and the answer words once, when it is called, and writes the answer words once,
 after the last handler; the effects the handlers sent are applied after the module run (section 4.5), not before
-`Raise` returns. `Raise` draws from no random stream and records no sim event.
+`Raise` returns. `Raise` draws from no random stream and records no sim event. A raising module takes each item's
+result from its answer word as `Raise` wrote it back, never from `Raise`'s result, which only counts the items that
+changed.
 
 ### 4.3 Calling the handlers
 
@@ -442,8 +443,9 @@ May this weapon pick, or keep, this unit as its target on its own? One raise cov
   candidate.
 - **Where it is raised.** At every place where the engine chooses or keeps a unit as a weapon's target without a
   player's order naming that unit:
-  - the target search of targeting (`FindWeaponTarget` and `FindBestTargetIfFireAtWill`): once per search, over
-    the whole candidate list, in the list's order, after the candidates are listed and before the first pick; a
+  - the target search of targeting (`FindWeaponTarget` and `FindBestTargetIfFireAtWill`): in each search, over
+    the whole candidate list, in the list's order, after the candidates are listed and before the first pick, as
+    consecutive raises of at most 64 candidates each (`specs/targeting.md`), each a raise of its own; a
     candidate whose result is refused is not eligible (`specs/targeting.md` states the point);
   - retaliation, when a unit that is attacked takes its attacker as a target (orders);
   - chasing, when a weapon keeps a unit target from one tick to the next (weapons);
@@ -465,7 +467,7 @@ A unit script reads a unit value that is not built in.
 - **Raised** by scripts for a GET_UNIT_VALUE or GET_UNIT_VALUE_4 whose value number is not 1 to 20 and not in a
   built-in value set that the mod set's options record turns on (`specs/scripts.md`, `specs/mods.md`). Values 1 to
   20 are never raised, so a mod cannot replace them.
-- **The engine's answer** is 0, the value the read pushes without a handler. The read pushes the result.
+- **The engine's answer** is 0, the value the read pushes without a handler. The read pushes the answer word `Raise` wrote back.
 - **Up to date.** The unit's fields as the module has left them; the script's own state (its stack and threads) is
   not defined during the raise.
 - Two mods answering the same number: both run, in load order, and the later one's value is the result; a handler
@@ -492,7 +494,7 @@ A unit script sets a unit value that is not built in.
 May this unit reclaim this unit? A simple Allow hook, overrulable in part.
 
 - **Raised** by units' `CanReclaim(unit, target)` at the end of the call, when *target* is not null. The slot returns
-  the result, 1 or 0, in place of the engine's answer (`specs/units.md`, `CanReclaim`).
+  the answer word `Raise` wrote back, 1 allowed or 0 refused, in place of the engine's answer (`specs/units.md`, `CanReclaim`).
 - **The engine's answer**, with *d* the unit's definition, *t* the target and *e* its definition: refused (0) when
   `t.flags & 3` is 2; otherwise refused and overrulable (2) when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000;
   otherwise allowed (1). So a yes lets a unit reclaim that its type, or the target's, forbids, and never a target that
