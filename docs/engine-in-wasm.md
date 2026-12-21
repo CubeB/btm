@@ -338,8 +338,8 @@ change gives a new digest too, but either tree describes a host that plays the r
 To archive a match independently of any store, an export can pack the record, its modules, the `specs/` tree and the
 manifests of the pins it names, leaving out the game data. The archive names the kit by pin. A reader rebuilds it
 from byte-tactics-moddable at that tag, with their own game data, and checks each file against the manifest by its sha256.
-The oracle kits are not published: anyone with the game data and that public repository can build one with `oraclekit export`
-at the pinned tag, and btm cites kit files as `kit:<path>` at a pin, with the sha256 in `kit/manifests/`. Nothing assumes a download.
+The oracle kits are not published: anyone with the game data, a build of it and that public repository can build one with
+`oraclekit export` at the pinned tag (the export reads types from the build's `compile_commands.json`). btm cites kit files as `kit:<path>` at a pin, with the sha256 in `kit/manifests/`. Nothing assumes a download.
 
 ### 8.3 Standing on specs/ and the kit
 
