@@ -38,7 +38,7 @@ Terms used below:
 | `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
 | `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
-| `Filter` | at the mods' load point, after the last `Load`, once for each Lua handler of the manifest, in the hook handler order (section 4.9) |
+| `Filter` | at the mods' load point, after the last `Load`, once for each Lua handler of the manifest whose mod is not dropped, in the hook handler order (section 4.9) |
 
 `Start` and the `Load` calls of every mod run at the mods' load point of the match load (`specs/hooks.md`, section
 3.5): after row 13 of the load's table in `specs/engine-play.md`, section 4.3, so after the load slots that write the
@@ -106,6 +106,9 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
   its size, a multiple of 65536 (section 3.1).
 - **A script's name and text** (`Load`): bytes in the shared memory, given by address and length; neither needs a
   NUL. The name is the `name` of the script's `lua` part in the mod's manifest. The text is the bytes of the part's file.
+  The host places both in its scratch area (the manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`,
+  section 2.1), valid for the call alone; a part whose name and file together are more than 327664 bytes refuses the
+  set (`specs/mods.md`, sections 4.14 and 4.16).
 - **`args`, `count`, `current`, `out`**: in the hook buffer, laid out as `specs/hooks.md`, sections 4.2 and 4.3, gives.
 - **The message buffer** (`Message`): an address and a size in bytes.
 - **The custom-key tables**: the mod region's words `unitCustomKeys` and `weaponCustomKeys` (`specs/mods.md`), each the
@@ -151,8 +154,10 @@ address an allocation gets, and so where the mark is, is a function of the seque
 
 Nothing outside the arenas. The module's statics are the same after every call as before it (ABI section 12), and
 its stack holds nothing between calls. After a trap (section 4.6), every later call, for any mod, gives the same results
-as if the trapped call had never been made: the engine puts the module's globals and statics back as they were when it
-was instantiated.
+as if the trapped call had never been made: the engine instantiates the module again, so its window (statics and stack,
+`specs/mods.md`, section 3.4) is zeroed and its globals and statics are as at instantiation. The arenas are not in the
+window but in their own section of the mod region: the instantiation leaves every arena as it is, the other mods'
+whole and the trapped mod's as the trap left it (section 4.6).
 
 ### 3.3 State it reads
 
@@ -438,6 +443,8 @@ above; and a `key` on `CobGetValue` or `CobSetValue`, whose subject, a value num
 
 Copies the mod's last error text to *buffer*: at most *size* bytes, no NUL. Returns the length of the kept text (at most
 1024, below), 0 when there is none. It runs no Lua, calls no metamethod, allocates nothing and writes nothing in the arena.
+The host doesn't call it for a mod that a trap dropped, since the trap may have left the arena's bookkeeping half
+written: it reports the trap instead (section 4.6).
 
 **The last error text** is made when the error ends a `Load`, `Event`, `Allow` or `Value` call, inside that synced
 call, by a fixed rule that runs no Lua code: a string error object gives its bytes; an integer, its decimal digits as
@@ -456,8 +463,10 @@ the 64 bytes of `key` (the key in lower case, then 0 bytes; all 0 but for kind 2
 custom-key list holds the key, read from the custom-key tables (the weapon table for `CanTarget`, the unit table for
 `UnitCreated` and `AllowReclaim`), none when the table's word is 0; every bit 0 for kind 0. It returns 0.
 
-When that script registered nothing for that hook, or the mod has been dropped (its `Start` or a `Load` failed or
-trapped), it writes nothing and returns 1, and the engine writes `kind` 1 with every `subjects` bit 0, the empty set.
+When that script registered nothing for that hook, or the mod's `Start` or a `Load` failed (returned 1) without a
+trap, it writes nothing and returns 1, and the engine writes `kind` 1 with every `subjects` bit 0, the empty set. The
+engine doesn't call `Filter` for a mod that is dropped (its hook state record's `status` is 1, a trap's drop among
+them) and writes the empty set itself (`specs/hooks.md`, section 3.5).
 It runs no Lua function and makes no import.
 
 ## 5. Exactness
