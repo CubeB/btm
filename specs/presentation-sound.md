@@ -79,8 +79,8 @@ None. The sound part records no sim event; it reads them (`kit:docs/sim-events.m
   `matchEvent`. A `ViewMessage` holds the event's `kind`, `flags` and the six `args`.
 - **`PresentationLoad`**: `viewSeed`, `width` and `height` (the display, 640 by 480 unless the scenario's `screen` line says another), and `map`, the map's name, which is
   empty exactly when the session starts at the menus (`kit:docs/presentation-interface.md`, section 2;
-  `kit:docs/presentation-recordings.md`, the header's map): of the 170 stored recordings of `reference-traces-v118`, six have it empty (`frontend-cc-mission`,
-  `frontend-endgame`, `frontend-endmission`, `frontend-menu-settings`, `frontend-skirmish` and `frontend-still-mouse`), and the
+  `kit:docs/presentation-recordings.md`, the header's map): of the 171 stored recordings of `reference-traces-v119`, seven have it empty (`frontend-cc-mission`,
+  `frontend-console-music`, `frontend-endgame`, `frontend-endmission`, `frontend-menu-settings`, `frontend-skirmish` and `frontend-still-mouse`), and the
   other 164 hold the map of the match they start in. The sound part reads only `viewSeed` and `map` of it.
 - The sound requests are made through the `SoundCalls` of the header. A request carries no tick: the
   host stamps it (the gate accepts the frame's tick or the tick before, `kit:docs/presentation-gate.md`, "Known gaps of the
@@ -381,25 +381,25 @@ This spec states only the frame of each request; which control the input hits is
 ### 4.8 The start of a match, and the other stops
 
 - **When a match loads**: one `StopAll`, made in frame 2 of a session that starts in a match (section 3: its
-  `map` is not empty; frame 2 in each of the 164 stored recordings of `reference-traces-v118` that have a map, with tick 0, or with the loaded
+  `map` is not empty; frame 2 in each of the 164 stored recordings of `reference-traces-v119` that have a map, with tick 0, or with the loaded
   save's tick in `load-camera` and `load-input` (100), `load-midgame` (900) and `load-targets` (150)), and, for a match the menus start with `StartMatch`, in the frame after the
   match is started (`frontend-skirmish`: the last click, a release, is in frame 273, `StopAll` is counted in frame 274,
   `matchEvent` 1 is in frame 276; `frontend-endgame`: `StopAll` in frame 274 too). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
   speech queue, the cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such
-  stop but one, the options screen's at the sound mode 0 (below). In the 170 stored sound logs of `reference-traces-v118`
+  stop but one, the options screen's at the sound mode 0 (below). In the 171 stored sound logs of `reference-traces-v119`
   the first line is the music part's `0 music_volume 32` (`specs/presentation-music.md`, 4.7), and each log holds one
   `stop_all`, the match load's, but `ui-options-sound-pages`, which holds a second at the sound page's `MODE` click of
   tick 5 (the frontend spec's 4.D.5). The match load's `stop_all` is the log's second line in each of the 164 sessions
   that start in a match, stamped 0 except in the four loaded saved games, where it carries the loaded tick
-  (`load-camera` and `load-input` 100, `load-midgame` 900, `load-targets` 150); in the six that start at the menus
-  (`frontend-cc-mission`, `frontend-endgame`, `frontend-endmission`, `frontend-menu-settings`, `frontend-skirmish` and
+  (`load-camera` and `load-input` 100, `load-midgame` 900, `load-targets` 150); in the seven that start at the menus
+  (`frontend-cc-mission`, `frontend-console-music`, `frontend-endgame`, `frontend-endmission`, `frontend-menu-settings`, `frontend-skirmish` and
   `frontend-still-mouse`) it comes after the menus' requests, stamped 0.
 - **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
   in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log after the music part's `music_volume 32` of frame 1, counted in frame 3; since interface 1.18 the music
   part's `music_category 4` follows it in the same frame, `specs/presentation-music.md`, 4.6). A session that
   starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
   of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
-  in a match carries the match load's events, with tick 0, and their radar snapshots (all 164 stored recordings of `reference-traces-v118` that have a map; tick 0 in every
+  in a match carries the match load's events, with tick 0, and their radar snapshots (all 164 stored recordings of `reference-traces-v119` that have a map; tick 0 in every
   frame 1 to 3, except that frames 2 and 3 of `load-camera`, `load-input`, `load-midgame` and `load-targets` carry the loaded tick).
 - **Playing a video** asks for `StopAll` (unrecorded).
 - **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
@@ -580,11 +580,11 @@ the music.
 
 Kit `interfaces-v148` and `reference-traces-v76`.
 
-The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v246` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.20, and the draws of its picks) are stated at `interfaces-v247` and `reference-traces-v119` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.
 
 The kit is `interfaces-v148` with `reference-traces-v76`. The presentation interface is `kit:interfaces/presentation.h`, version 1.4. This part makes none of the calls added since (`LeaveMatch` of 1.16, `GraphicsRuntimeTooOld` of 1.17); its one reference to the leave, in 4.4's paragraph after the table of kinds, points to the frontend spec's rules, which are written for the interface at 1.17 (`interfaces-v235`).
 
-The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `kit:reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. The counts of stored recordings and the lists of loaded saved games and menu sessions in section 2 ("`PresentationLoad`") and in the bullets of 4.8 on a match's load, on the menus' start and on the one stop, and example 7, are stated at `reference-traces-v118` (170 recordings and 170 sound logs: 164 with a map, six with it empty, four loaded saved games). This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.
+The rows of 4.7 and the lists of 4.8 and 4.10 that name a stored scenario and a tick were checked against the sound logs of `kit:reference/sounds/` of `reference-traces-v96` (137 logs), as `specs/presentation-interface.md` section 8 ("Where the sound spec differs") says it must be read. The counts of stored recordings and the lists of loaded saved games and menu sessions in section 2 ("`PresentationLoad`") and in the bullets of 4.8 on a match's load, on the menus' start and on the one stop, and example 7, are stated at `reference-traces-v119` (171 recordings and 171 sound logs: 164 with a map, seven with it empty, four loaded saved games). This pair is not moved: the `sound` group of the manifest is the same in `interfaces-v186` (presentation 1.13, which adds nothing to the sound calls), and that entry names `view` 3 and the `display` call `PictureFromTarget`, which this spec does not use. This spec's reads of `PlayerView` (the viewer, the tick, and the unit table's owner, unit definition index and alive flag) are stated for view 2 and are not rechecked for view 3.2 here.

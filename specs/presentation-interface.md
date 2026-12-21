@@ -4434,7 +4434,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 Kit `interfaces-v236` and `reference-traces-v115`.
 
-The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v246` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.20, and the draws of its picks) are stated at `interfaces-v247` and `reference-traces-v119` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.

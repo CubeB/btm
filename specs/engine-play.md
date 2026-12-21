@@ -615,7 +615,7 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   with the result not listed, so the baseline is the pose the last tick **or the last draw** left.
 - **`inputs`.** The events queued since the last frame, in queue order: those that a `input <tick>.<frame>` line queued at
   the end of the numbered frame; the two host events (kinds 9 and 10, `kit:docs/presentation-interface.md`, "Frame"), which reach the
-  module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; and,
+  module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; the three music commands (kinds 13 to 15, since 1.20: `musicmode <n>`, `cdplay <n>` and `cdstop`, with `a` the line's value as `atoi` reads it, unchecked, and `b` 0), in the frame of the console line (`kit:docs/commands.md`, section 4); and,
   in a live session, the player's. A scripted `input <tick>` line (no
   frame part) is queued at the start of its tick, after that tick's `console` lines, and reaches the module in the frame
   after the pass that contains the tick. An `input <tick>.<frame>` line addresses the *frame*-th frame drawn after the step of
@@ -792,8 +792,8 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
   `music_volume` (the volume in decimal; `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
-  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
-  (`specs/host-display.md`, section 4.8, "Music", "The gate's host"). The sounds of a run's last pass, which draws no frame,
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
   are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
   table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
   judges the engine's own log; the music lines are judged with it, so a `music_category` line stored at tick 21510 and
@@ -902,7 +902,7 @@ second, in 64 bits, from a clock that does not wrap), read at each `Frame` call 
 pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
-(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v246`; `specs/presentation-music.md`, 4.8, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v247`; `specs/presentation-music.md`, 4.8, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
@@ -953,8 +953,9 @@ the module made them, and handed over before the frame is presented:
   carry their labels there), and opens the music device before the module's `Load` (Decision, that section's "The device"). Each end the player reports (a track's end, or a fade's with the gap
   that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
   an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
-  The kit says only that the host sends the input; three rules are this spec's (Decision): each end is one input, in the
-  order the ends came; the inputs of a frame's ends come after that frame's raw input events; and an end that comes while no
+  The gate's host sends each fade's end 38 frames after the frame of the `SetCategory` (159 after one to category 0) as the last input of its frame
+  (`kit:docs/presentation-gate.md`, "The music's fades"); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
+  order the ends came; the inputs of a frame's ends come after that frame's other inputs, which is the kit's place for the gate's host; and an end that comes while no
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
   **A refused call.** The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
@@ -1082,4 +1083,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v246` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v247` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.

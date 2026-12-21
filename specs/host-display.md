@@ -1429,7 +1429,7 @@ lines (`specs/presentation-music.md`, example 2).
 
 **The requests.** Since interface 1.18 the presentation asks for its music with the calls of `MusicCalls`
 (`specs/presentation-music.md`, section 2): `TrackCount`, `Playing`, `SetCategory(category, fade)`, `PlayTrack(track)` and
-`StartNarration(name)`, and since 1.19 `StopMusic`, `PauseMusic`, `ResumeMusic` and `SetMusicVolume(volume)`, and it is told of each end of the music by one input, `PRESENTATION_INPUT_TRACK_END` (kind 12). Like
+`StartNarration(name)`, and since 1.19 `StopMusic`, `PauseMusic`, `ResumeMusic` and `SetMusicVolume(volume)`, and it is told of each end of the music by one input, `PRESENTATION_INPUT_TRACK_END` (kind 12), and since 1.20 of the console's music commands by three more (kinds 13 to 15, "The gate's host"). Like
 the sound requests they are not slots of `kit:interfaces/host.h`: the core hands them over in the order the module made them
 and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **music player** that runs on a clock of 30
 units a second (`kit:docs/presentation-interface.md`, section 4, "`music`": the fade and its gap are counted in timer
@@ -1522,9 +1522,12 @@ and `TrackCount`'s answer does not change.
 
 **The gate's host.** In a test-mode run the gate's host answers `TrackCount` 16 in a session that starts at the menus and 0
 in one that starts in a match, and `Playing` 0, and plays nothing (`kit:interfaces/presentation.h`, `TrackCount` and `Playing`;
-`kit:docs/module-abi.md`, section 17, "What the host does with a call"); it makes no mixer set and reports no end, as no
-stored recording holds an end (`kit:docs/presentation-interface.md`, section 2), until ozgb/byte-tactics-moddable#1889
-gives it each fade's end on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"); it refuses a volume outside 0 to 64 and writes the `music_category`, `music_track`, `narration`, `music_stop`,
+`kit:docs/module-abi.md`, section 17, "What the host does with a call"); it makes no mixer set, and it sends the end of each fade it is asked for as a
+`PRESENTATION_INPUT_TRACK_END` (`a` 0, `b` 0) on its frame clock, 38 frames after the frame of the `SetCategory` and 159 frames
+after one to category 0, as the last input of its frame; a later `SetCategory` with `fade` 1 replaces the end with its own, a
+`StopMusic` drops it and a change with `fade` 0 leaves it running (`kit:docs/presentation-gate.md`, "The music's fades"); it passes the
+console's `musicmode`, `cdplay` and `cdstop` lines to the module as the inputs of kinds 13 to 15 (`kit:docs/presentation-interface.md`,
+section 4, "The console's music commands"); it refuses a volume outside 0 to 64 and writes the `music_category`, `music_track`, `narration`, `music_stop`,
 `music_pause`, `music_resume` and `music_volume` lines of the sound log from the calls (`kit:docs/module-abi.md`,
 section 17, "What the host does with a call"; `specs/engine-play.md`, 4.10). The draws the module makes from the view random stream for its picks depend on these
 answers: `Playing` decides whether a pick is made, and `TrackCount`'s answer which track a pick names
@@ -1533,7 +1536,7 @@ lines, so a host that is judged on the stored logs gives the gate's host's answe
 
 **What the player does not do.** It stops, pauses, resumes and sets the volume of the music only at the module's requests
 and by its own rules above (the stop at a fade's end, the pause while the window lacks the focus). The console's music
-commands reach it with no request (`specs/presentation-music.md`, kit gap 1; ozgb/byte-tactics-moddable#1889).
+commands reach it only as the module's requests: the module's rules for them are `specs/presentation-music.md`, 4.12, and a command makes no call of its own.
 
 ### 4.9 Input
 
@@ -2369,7 +2372,7 @@ A scenario's `screen` line came after this pin (`kit:docs/scenario-format.md`, s
 its own size, `PresentationLoad.width` and `height`. The pointer's space (section Input, "The mouse") and the edges of section 9,
 "Edge and key scroll", are stated with that line.
 
-The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v246` and `reference-traces-v118`, presentation 1.19, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
+The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v247` and `reference-traces-v119`, presentation 1.20, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
