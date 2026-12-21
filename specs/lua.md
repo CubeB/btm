@@ -323,8 +323,8 @@ change them, and changes only its own copy.
 `WeaponDefs[i]`, for a weapon ID *i* from 0 to 255, give a new table each time they are read, with one field, `custom`:
 a new table that maps each custom key's name to its value, both Lua strings, as the type's or weapon's custom-key
 list holds them at that moment (names in lower case, values as text, specs/units.md and specs/weapons.md, "The custom
-keys"). So a type that is reloaded during the match (`specs/units.md`, K8) shows its new list from the next read. A type or weapon
-with no list has an empty `custom`; any other key, and every key when the table's word is 0, gives `nil`. `UnitDefs`
+keys"). The lists don't change after the match load: a reload of a unit type keeps them (`specs/units.md`, K8). A type or
+weapon with no list has an empty `custom`; any other key, and every key when the table's word is 0, gives `nil`. `UnitDefs`
 and `WeaponDefs` themselves are empty tables whose metatables give these entries, so `pairs` and `#` see none; a key a
 script sets in one is its own, and hides the entry.
 Values are never read as numbers: `WeaponDefs[i].custom.nottoair` is `"1"` for `nottoair=1;` and a script uses
@@ -399,7 +399,7 @@ belongs in its store, which the sync hash reads every tick; the rest of the aren
   for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (specs/units.md and
   specs/weapons.md, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
-  not "no guard". The set follows the data, so a reload of a unit type changes it (`specs/hooks.md`, section 3.5).
+  not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
 
 A bad *filter* raises an error: a value that is neither `nil` nor a table; a table with both `subjects` and `key`, with
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
@@ -408,9 +408,15 @@ above; and a `key` on `CobGetValue` or `CobSetValue`, whose subject, a value num
 
 ### 4.8 `Message(arena, buffer, size)`
 
-Writes the mod's last error, as text, to *buffer*: at most *size* bytes, no NUL. Returns the text's whole length, 0 when
-there is none. An error object that is not a string is written as Lua's `tostring` writes it, or as
-`(error object is a <type> value)` when `tostring` itself fails. It changes no state a script can see.
+Copies the mod's last error text to *buffer*: at most *size* bytes, no NUL. Returns the text's whole length, 0 when
+there is none. It runs no Lua, calls no metamethod, allocates nothing and writes nothing in the arena.
+
+**The last error text** is made when the error ends a `Load`, `Event`, `Allow` or `Value` call, inside that synced
+call, by a fixed rule that runs no Lua code: a string error object gives its bytes; an integer, its decimal digits as
+`%lld` writes them; a float, the text `tostring` gives a float (section 5); any other value, metamethods or not,
+`(error object is a <type> value)` with *type* the name Lua's `type` gives it. The text is kept in a fixed record of
+1024 bytes in the arena's bookkeeping, its first 1024 bytes when it is longer, so making it needs no allocation; each
+such error replaces the record.
 
 ## 5. Exactness
 
