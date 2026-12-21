@@ -105,12 +105,27 @@ A hooking build's entry is the module's plain entry with these additions, and no
 
 ### A handler module's manifest entry
 
-A mod's WASM module that answers hooks is a module of the resolved module set (`specs/mods.md` gives its
-`data_base` when the mod set is resolved). It has a function table of its own, which it defines, and no slot in the
-shared table: it doesn't import the shared table, so an indirect call reaches only its own functions, never a base
-module's, and a handler changes engine data only through `Send` (section 4.5). It keeps the module ABI: metered by fuel rule
-version 1, exporting `__fuel_set` and `__fuel_get`, and keeping the canonical-NaN rule, version 1, which the loader
-judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
+A mod's WASM module that answers hooks is a **relocatable** module of the resolved module set: one file works at any
+window. It is built position-independent, as `wasm-ld --experimental-pic -shared` leaves it, without bulk memory, and
+imports `env.__memory_base`, an immutable `i32` that the engine sets to its window's address (`specs/mods.md`,
+section 3.4). It may also import:
+
+- `env.__stack_pointer`, a mutable `i32`, which starts at the window's end;
+- `env.__table_base`, an immutable `i32`, which is 0;
+- `env.__indirect_function_table`, a `funcref` table of at most 1024 slots, which the engine creates for this module
+  alone and never shares;
+- `GOT.mem.<word>` for any of its data words: an `i32` holding that word's address.
+
+Its data words are exported `i32` globals whose values are offsets in its window; the engine writes each word at
+`__memory_base` plus its offset. If it exports `__wasm_apply_data_relocs` or `__wasm_call_ctors` (no arguments, no
+result), the engine calls them, in that order, once, after instantiation and before any handler, with the module's
+fuel set to its `fuel_budget`; a trap there refuses the set, with the line
+`mods: <mod>: module <part> traps in <export>: <trap>`. A module may define its own table instead of importing one;
+either way its table is its own, never the shared one, so an indirect call reaches only its own functions, never a
+base module's, and a handler changes engine data only through `Send` (section 4.5). It has no `data_base` and no
+`table_base` in any manifest. It keeps the module ABI: metered by fuel rule version 1, exporting `__fuel_set` and
+`__fuel_get`, and keeping the canonical-NaN rule, version 1, which the loader judges as for every module
+(`specs/engine-core.md`, section 4.9). Its entry:
 
 - `exports`: the exports its mod's handler list names, in the order they are first named there.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, as every module (ABI section 8.2), then `g_modRegion`,
@@ -125,23 +140,30 @@ judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
 Each handler export has the kinds `[["int", "linear", "int", "linear", "linear"], "int"]`:
 `handler(hook, args, count, current, out)` (section 4.3).
 
-The loader refuses a handler module (`specs/mods.md`, section 4.14) that has, checked in this order:
+The loader refuses a handler module (`specs/mods.md`, section 4.14) that, checked in this order:
 
-1. an export other than its handler exports, `__fuel_set` and `__fuel_get`;
-2. a data word other than the five above;
-3. an import other than those its entry lists and the shared memory: importing the shared table is refused;
-4. a data segment that doesn't lie wholly inside its window (`specs/mods.md`, section 3.4), an element segment that
-   targets a table other than its own, or a data or element segment whose offset is not a constant expression;
-5. a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); a start
-   function;
-6. fuel metering other than rule version 1's (ABI section 11): `__fuel_get` and `__fuel_set` must be exactly a read
-   and a write of one mutable `i64` global that the module defines; every other function
-   must take the rule's step at its entry and at the top of every loop; and no other instruction may write that global.
+1. doesn't import `env.__memory_base`, with the line
+   `mods: <mod>: module <part> doesn't import env.__memory_base, so it isn't relocatable`;
+2. has an export other than its handler exports, `__fuel_set`, `__fuel_get`, `__wasm_apply_data_relocs`,
+   `__wasm_call_ctors` and its data words;
+3. has a data word other than the five above, or one whose offset + 4 doesn't lie within its window;
+4. has an import other than the shared memory, the relocation imports above (a table import of more than 1024 slots
+   is refused) and the `hooks` names its entry lists;
+5. has a data segment that is passive, or whose offset is not `__memory_base` or `__memory_base` plus a constant, or
+   that doesn't lie wholly inside its window measured from `__memory_base`; or an element segment that targets a table
+   other than its own, whose offset is not a constant or `__table_base` plus a constant, or that runs past the
+   table's size;
+6. has a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); or a
+   start function;
+7. has fuel metering other than rule version 1's (ABI section 11): `__fuel_get` and `__fuel_set` must be exactly a
+   read and a write of one mutable `i64` global that the module defines; every other function must take the rule's
+   step at its entry and at the top of every loop; and no other instruction may write that global.
 
-The line names the mod, the part and the first such item: `mods: <mod>: module <part> has <item>, which its entry
-doesn't allow`, where *item* is `export <name>`, `data word <name>`, `import <module>.<name>`, `data segment <index>`,
-`element segment <index>`, `memory.grow in function <index>`, `table write in function <index>`, `a start function`, or
-`fuel metering in function <index>`, function indices counted as the module's function index space counts them.
+But for item 1, the line names the mod, the part and the first such item: `mods: <mod>: module <part> has <item>, which
+its entry doesn't allow`, where *item* is `export <name>`, `data word <name>`, `import <module>.<name>`, `data segment
+<index>`, `element segment <index>`, `memory.grow in function <index>`, `table write in function <index>`, `a start
+function`, or `fuel metering in function <index>`, function indices counted as the module's function index space
+counts them. The `__wasm_apply_data_relocs` and `__wasm_call_ctors` calls come after these checks.
 
 ### Events
 
