@@ -106,7 +106,9 @@ A hooking build's entry is the module's plain entry with these additions, and no
 ### A handler module's manifest entry
 
 A mod's WASM module that answers hooks is a module of the resolved module set (`specs/mods.md` gives its
-`data_base` and `table_base` when the mod set is resolved). It keeps the module ABI: metered by fuel rule
+`data_base` when the mod set is resolved). It has a function table of its own, which it defines, and no slot in the
+shared table: it doesn't import the shared table, so an indirect call reaches only its own functions, never a base
+module's, and a handler changes engine data only through `Send` (section 4.5). It keeps the module ABI: metered by fuel rule
 version 1, exporting `__fuel_set` and `__fuel_get`, and keeping the canonical-NaN rule, version 1, which the loader
 judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
 
@@ -123,11 +125,23 @@ judges as for every module (`specs/engine-core.md`, section 4.9). Its entry:
 Each handler export has the kinds `[["int", "linear", "int", "linear", "linear"], "int"]`:
 `handler(hook, args, count, current, out)` (section 4.3).
 
-The loader refuses a handler module (`specs/mods.md`, section 4.14) that has an export other than its handler exports,
-`__fuel_set` and `__fuel_get`; a data word other than the five above; an import other than those its entry lists, the
-shared memory and the shared table; or a data segment that doesn't lie wholly inside its window (`specs/mods.md`,
-section 3.4). The line names the mod, the part and the first such item, in that order of checks:
-`mods: <mod>: module <part> has <export|data word|import|data segment> <name or offset>, which its entry doesn't allow`.
+The loader refuses a handler module (`specs/mods.md`, section 4.14) that has, checked in this order:
+
+1. an export other than its handler exports, `__fuel_set` and `__fuel_get`;
+2. a data word other than the five above;
+3. an import other than those its entry lists and the shared memory: importing the shared table is refused;
+4. a data segment that doesn't lie wholly inside its window (`specs/mods.md`, section 3.4), an element segment that
+   targets a table other than its own, or a data or element segment whose offset is not a constant expression;
+5. a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); a start
+   function;
+6. fuel metering other than rule version 1's (ABI section 11): `__fuel_get` and `__fuel_set` must be exactly a read
+   and a write of one mutable `i64` global that the module defines; every other function
+   must take the rule's step at its entry and at the top of every loop; and no other instruction may write that global.
+
+The line names the mod, the part and the first such item: `mods: <mod>: module <part> has <item>, which its entry
+doesn't allow`, where *item* is `export <name>`, `data word <name>`, `import <module>.<name>`, `data segment <index>`,
+`element segment <index>`, `memory.grow in function <index>`, `table write in function <index>`, `a start function`, or
+`fuel metering in function <index>`, function indices counted as the module's function index space counts them.
 
 ### Events
 
@@ -298,8 +312,8 @@ The handlers of a hook run in the load order of their mods, and those of one mod
 WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped, and so is a handler
 whose filter doesn't hold the raise's subject (section 3.5, read from the handler filters).
 
-Before the first handler, the engine copies the argument list into the **hook buffer**: the 131072 bytes from address
-69632, after the zero area at 65536 (`specs/mods.md`, section 3.1), which the engine owns and no module writes but
+Before the first handler, the engine copies the argument list into the **hook buffer**: the 126976 bytes from address
+69632 to 196607, after the zero area at 65536 and before the first module window, wind_meteors' at its `data_base` 196608 in `kit:wasm/modules.json` (`specs/mods.md`, section 3.1), which the engine owns and no module writes but
 through a handler's `out`. It holds the largest raise of version 1.0, 98328 bytes for 8192 items with its `current`
 and `out`. The raising module's own `args` and `answers` stay in its memory (section 4.2). For each handler it then fills two arrays of `count` words in the hook buffer:
 
@@ -433,7 +447,9 @@ draws are exactly those of the module specs.
 - **Names.** A store belongs to a mod and is named by the mod's index; `FindMod` turns a mod's manifest name into
   its index, and `Self` gives the caller's own. What a store's bytes mean is the mod's.
 - **Reading.** Any mod's handlers may read any store, at the address `Store(mod)` gives, for `StoreSize(mod)`
-  bytes.
+  bytes. Only `StoreWrite` writes a store: a write through that address is outside these rules, and the sync hash,
+  which reads each store's digest, doesn't see it, since a digest changes only after a `StoreWrite` to its store
+  (`specs/mods.md`, section 3.5).
 - **Writing.** `StoreWrite(offset, src, size)` copies `size` bytes from `src` to the calling mod's store at
   `offset`, and returns 1, when `offset` and `size` are not negative and `offset` + `size` is at most the store's
   size; otherwise it writes nothing and returns 0. When `src` runs past the module memory the import refuses the
