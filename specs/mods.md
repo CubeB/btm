@@ -81,7 +81,7 @@ top-level object:
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
-| `sends` | no | an array of distinct integers: the effect kinds its handlers may send through `hooks.Send` (specs/hooks.md, section 4.5) |
+| `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (specs/hooks.md, section 4.5); the empty array when left out, so its handlers' sends are all refused |
 | `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (specs/hooks.md, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
@@ -119,7 +119,8 @@ mod refused, with a message naming the mod, the key and the version it needs (se
 **A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of specs/hooks.md; `part`,
 the `name` of one of the mod's `lua` or `module` parts; and, for a `module` part only, `export`, the name of the
 module's function export that answers (1 to 64 bytes of ASCII letters, digits and `_`). A hook name the catalogue
-doesn't have, a part the mod doesn't have, a handler on an unsynced part, a `module` handler without `export` and a
+doesn't have, a part the mod doesn't have, a handler on an unsynced part, a handler on a `module` part with `replaces`
+(which stands in for a base module and is no handler part: it is refused as a part the mod doesn't have), a `module` handler without `export` and a
 `lua` handler with one make the mod refused. A part may answer several hooks, and a hook may have several handlers
 in one mod. How a Lua part's code is reached for a hook is specs/lua.md. A `module` handler may also have `filter`, an
 object with exactly one of `subjects`, an array of at most 4096 integers, or `key`, a custom key name (1 to 64 bytes of
@@ -148,9 +149,9 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 - **How a module finds it.** Before each slot call the core writes two data words, as it writes a module's other data
   words (`kit:docs/module-abi.md`, section 8), into every module whose manifest entry names them:
   - `g_modRegion`: the region's start; 0 with the base set. A module that reads 0 there reads nothing of the region.
-  - `g_hookWords`: the address of hook-active word 0 (section 3.2). With the base set it is the address of a span of 64
-    zero bytes that the engine owns, outside the block and every module's window, never written and fixed for a build,
-    so every hook-active word a module reads there is 0 (specs/hooks.md, section 4.1).
+  - `g_hookWords`: the address of hook-active word 0 (section 3.2). With the base set it is 65536, the address of the
+    **zero area**: the 64 bytes at 65536, which nothing writes and which stay 0 through a match, so every hook-active
+    word a module reads there is 0 (specs/hooks.md, section 4.1).
 
   So with the base set a module touches no memory past the manifest's for the region.
 - **Zero fill.** Every byte of the region is 0 until the resolution or the logic writes it.
@@ -184,8 +185,8 @@ custom-key words during the match load.
 weapon custom-key table in that area: a count word, 256, then one word per weapon ID. Each word after the count is the address of that
 type's or weapon's list of custom keys, or 0 when it has none. The lists
 and how the loaders fill them are `specs/units.md` and `specs/weapons.md` (#196). Both words are written during the
-match load and never after it, a reload of a unit type included; a word stays 0 when its loader keeps no custom key,
-which is always so when the set has no custom-key area.
+match load and never after it, a reload of a unit type included. With a custom-key area both tables are made and both
+words written, even when no file holds a custom key (every list word is then 0); with no area both words stay 0.
 
 **A directory entry** is four words: the section's id, its offset from the region's start, its length in bytes, and its
 flags. Flag bit 0 (0x1) is **hashed**: the section is in the sync span; flag bit 1 (0x2) is **hashed in turn**: the
@@ -218,7 +219,7 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 
 | Word | Name | Meaning |
 | --- | --- | --- |
-| 0 | `optionsVersion` | 1 |
+| 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
 | 3 to 10 | | reserved for the table sizes of #200, which are deferred: 0, the stock size |
@@ -268,9 +269,13 @@ id. Its first word is the offset, from the area's start, of its first free byte:
 allocation of *n* bytes takes the first free byte rounded up to a multiple of 8, and the word becomes the end of the
 *n* bytes; the bytes are those of a zero-filled region. The loaders allocate in the order of the match load: weapons'
 `LoadWeaponTypes` (step 5 of `kit:docs/schedule.md`, "The load") before units' `LoadUnitTypes` (step 7), and nothing
-allocates from the area after the match load. An allocation that doesn't fit is the fatal error of
-`specs/engine-core.md`, section 4.8, with the message `mods: the custom-key area is full`. With no area, the loaders
-keep no custom key.
+allocates from the area after the match load. Each loader allocates its table first, then, for each type or weapon
+record in the order it reads them, the record's list and, for each key of the list in the order the loader gives
+(`specs/units.md` and `specs/weapons.md`, "The custom keys"), a copy of its name and then a copy of its value. A
+loader whose allocation doesn't fit traps (the module can do no more). The core reads any trap of
+`weapons.LoadWeaponTypes` or `units.LoadUnitTypes` in a set with a custom-key area as the fatal error of
+`specs/engine-core.md`, section 4.8, with the message `mods: the custom-key area is full`, whatever the trap's cause.
+With no area, the loaders keep no custom key.
 
 **The stores** (id 6) are each mod's store, in load order, each at a multiple of 64, of the size its `store` gives. A
 store of size 0 takes no space, and its offset in the mod table is 0.
@@ -477,7 +482,7 @@ A setting object has the keys:
 | `type` | `bool`, `int` or `choice` |
 | `default` | for `bool`, `true` or `false`; for `int`, an integer from `min` to `max`; for `choice`, one of `choices` |
 | `min`, `max` | `int` only, and required: integers from -2147483648 to 2147483647, `min` at most `max` |
-| `choices` | `choice` only, and required: an array of 1 to 64 distinct strings, each 1 to 64 bytes from 0x20 to 0x7e |
+| `choices` | `choice` only, and required: an array of 1 to 64 distinct strings, each 1 to 64 bytes from 0x20 to 0x7e whose last byte is not 0x20 (a match text's reader drops the spaces at a line's end) |
 
 Each setting has one value for the match: the value the input list gives it, else its default. A setting the list names
 that the mod doesn't declare, a value that is not of the setting's type, an integer outside `min` to `max`, and a choice
@@ -493,7 +498,7 @@ settings words, through its entry of the mod table: a handler module through its
   it is without mods.
 - **Client mods.** The match text also holds, with any set, a `client_mod P D` line for each client mod that player
   `P` declared, in the order of that player's list, and the host's `client_mod_policy` line when it is not `any`
-  (section 4.16).
+  (section 4.16). In this version only the host's own list is written there (section 4.16, "Declaring it").
 - **The record** (`btmrec`) of a match with a set other than the base set, or in which any player declared a client
   mod, starts `btmrec 2` and has, right after its
   `scenario` line, two more lines: `mod_set <hex>`, the canonical encoding of the set (section 5.1) in lower-case
@@ -538,6 +543,11 @@ store, and by position and short digest for one it doesn't have:
 
     mods: the host's mod set differs at mod 2: the host has 3f2a91c0d4be, this player has TADR keys 0.1 (9c1e05a7b3f2)
 
+When the mod's digests are equal and a setting differs, the message names the mod once and the first setting that
+differs, in declaration order, with each side's value as the `VALUE` text of section 4.1:
+
+    mods: the host's mod set differs at mod 2, TADR keys 0.1 (9c1e05a7b3f2): setting range_bonus: host 25, this player 0
+
 A mod of the host's list missing from the guest's store, which the guest needs to fill in its defaults, makes it leave
 naming that mod (section 4.14). When the sets' mods and settings are equal, a resolved digest that differs from the match text's `mod_set` (the base modules differ: another build of
 btm) makes it leave with `mods: the host's base modules differ from this player's`. The host's room shows that the
@@ -559,8 +569,9 @@ Behind the `mods` cargo feature, and absent from a build without it:
 
 A build without the feature plays the base set only: it writes `btmrec 1`, names no mod-set digest and writes 0 to
 `g_modRegion`. Its traces, sync hashes, match texts and records are those of a build with the feature that plays the
-base set. Whatever a module does differently with mods, it does only when `g_modRegion` is not 0 or a hook-active word
-is not 0.
+base set. Like a build with the feature playing the base set, it writes 65536, the zero area's address (section 3.1),
+to `g_hookWords` in every module whose manifest entry names it. Whatever a module does differently with mods, it does
+only when `g_modRegion` is not 0 or a hook-active word is not 0.
 
 ### 4.13 The base set
 
@@ -600,9 +611,9 @@ the lobby program decides what goes in a set.
 
 ### 4.15 Data keys
 
-A custom key that a mod's `data` part holds, and that no mod of the set names in its `data_keys`, gives one warning line
-on the error stream, once per key and file: `mods: <path>: key <KEY> is read by no mod of the set`. A warning changes
-nothing else. Keys in the game's own files give no warning.
+In this version `data_keys` decides only whether the set has a custom-key area (section 3.4): btm doesn't compare the
+names it lists with the keys the files hold, and gives no warning for a key that no mod lists or a listed key that no
+file holds. Those warnings are deferred.
 
 ### 4.16 Synced and unsynced code, and client mods
 
@@ -624,7 +635,9 @@ nothing else. Keys in the game's own files give no warning.
 - **Declaring it.** Each player's list is declared, whether or not its client mods run. A guest sends its list to the
   host in the battle room; the host sends every player's list to every peer with the room's state, and the room shows
   each player's client mods with that player, by name, version and short digest, or by short digest for one not in the
-  viewer's store. The match text and the record carry every player's list as `client_mod P D` lines (section 4.8),
+  viewer's store. That exchange needs the room protocol of #250, which doesn't carry the lists yet: in this version
+  the match text holds only the host's own `client_mod` lines, and each player checks its own list against the
+  policy, as below. With it, the match text and the record carry every player's list as `client_mod P D` lines (section 4.8),
   `P` the player's index in the match text (0 to 9) and *D* the mod digest, one line per mod in the order of that
   player's list. A peer may run another player's declared client mods on its own client to see what they do; the
   lists are there for that.
@@ -674,7 +687,8 @@ what is not encoded is anything of the client mods (section 4.16) and each playe
 ### 5.2 The game data digest
 
 The player's game data isn't in the store, and is not part of the mod-set digest. It is identified by the **game data
-digest**: the digest of the 14 ASCII bytes `btm game data` followed by one space, the 32-bit integer 1, the number of
+digest**: the digest of the 14 ASCII bytes `btm game data ` (the 13 characters `btm game data`, then one space,
+0x20), the 32-bit integer 1, the number of
 archives the mount sequence mounted as a 32-bit integer, then for each archive in mount order its file name, with `A` to
 `Z` turned into `a` to `z`, as a string, and the digest of its file (32 bytes). Loose files are not covered. A record
 carries it (section 4.8); the battle room's check of the game data doesn't change.
