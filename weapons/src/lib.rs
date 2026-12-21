@@ -114,7 +114,7 @@ fn anchor() {}
 // Keeps the table import and an element segment at the table base (ABI 9.1).
 #[used]
 static ANCHOR: [fn(); 1] = [anchor];
-
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
@@ -2984,3 +2984,11 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         _ => 0,
     }
 }
+
+// After the code with bounds checks, whose panic locations the base module holds: added lines above them would move
+// those and change the base module's bytes.
+#[cfg(feature = "mods")]
+mod ckeys;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;

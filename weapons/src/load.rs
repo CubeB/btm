@@ -768,6 +768,10 @@ fn weapon_record(name: &[u8]) {
         return;
     }
     let wd = weapons_base() + W_SIZE * id as u32;
+    #[cfg(feature = "mods")]
+    if let Some((a, t)) = CK.0.get() {
+        unsafe { a.set(t, id as u32, custom_keys(a)) };
+    }
     text_into(wd + W_NAME, name, 31);
     text_into(wd + W_DESC, find(0, b"name").unwrap_or(b""), 63);
     w32(wd + W_SPEED, scaled_d(b"weaponvelocity", 2184.5333333333333));
@@ -869,6 +873,104 @@ fn weapon_record(name: &[u8]) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The custom keys
+// ---------------------------------------------------------------------------------------------
+
+/// The mod region's header word `weaponCustomKeys`.
+#[cfg(feature = "mods")]
+const WEAPON_CUSTOM_KEYS: u32 = 52;
+
+/// The custom-key area and the weapon custom-key table, when the set keeps custom keys.
+#[cfg(feature = "mods")]
+struct CkCell(Cell<Option<(crate::ckeys::Area, u32)>>);
+// SAFETY: the module runs on one thread.
+#[cfg(feature = "mods")]
+unsafe impl Sync for CkCell {}
+#[cfg(feature = "mods")]
+static CK: CkCell = CkCell(Cell::new(None));
+
+/// The keys a record reads besides the flags' (specs/weapons.md, "The custom keys").
+#[cfg(feature = "mods")]
+const KNOWN: [&[u8]; 41] = [
+    b"id",
+    b"name",
+    b"weaponvelocity",
+    b"startvelocity",
+    b"weaponacceleration",
+    b"range",
+    b"coverage",
+    b"reloadtime",
+    b"energypershot",
+    b"metalpershot",
+    b"areaofeffect",
+    b"edgeeffectiveness",
+    b"weapontimer",
+    b"turnrate",
+    b"burst",
+    b"burstrate",
+    b"sprayangle",
+    b"duration",
+    b"randomdecay",
+    b"smokedelay",
+    b"flighttime",
+    b"holdtime",
+    b"minbarrelangle",
+    b"firestarter",
+    b"rendertype",
+    b"color",
+    b"color2",
+    b"accuracy",
+    b"tolerance",
+    b"pitchtolerance",
+    b"shakemagnitude",
+    b"shakeduration",
+    b"explosiongaf",
+    b"explosionart",
+    b"lavaexplosiongaf",
+    b"lavaexplosionart",
+    b"waterexplosiongaf",
+    b"waterexplosionart",
+    b"soundstart",
+    b"soundhit",
+    b"soundwater",
+];
+
+#[cfg(feature = "mods")]
+fn known(key: &[u8]) -> bool {
+    KNOWN.iter().chain(FLAG_KEYS.iter()).any(|k| eq_ci(k, key))
+}
+
+/// Calls `f` once for each custom key of the record in pool 0, with the value a lookup of its name finds. The pool
+/// keeps names that differ only in case next to each other.
+#[cfg(feature = "mods")]
+fn each_custom_key(mut f: impl FnMut(&[u8], &[u8])) {
+    let n = cx().pn[0].get();
+    let mut i = 0;
+    while i < n {
+        let k = pname(0, i);
+        if (i == 0 || !eq_ci(pname(0, i - 1), k)) && !known(k) {
+            if let Some(v) = find(0, k) {
+                f(k, v);
+            }
+        }
+        i += 1;
+    }
+}
+
+/// The custom-key list of the record in pool 0: its address in the area, 0 when it has no custom key.
+#[cfg(feature = "mods")]
+unsafe fn custom_keys(a: crate::ckeys::Area) -> u32 {
+    let mut n = 0;
+    each_custom_key(|_, _| n += 1);
+    if n == 0 {
+        return 0;
+    }
+    let l = a.list(n);
+    each_custom_key(|k, v| a.add(l, k, v));
+    l
+}
+
+// ---------------------------------------------------------------------------------------------
 // The slots
 // ---------------------------------------------------------------------------------------------
 
@@ -899,6 +1001,8 @@ pub extern "C" fn LoadWeaponTypes() {
     cx().mp.set(la(124));
     cx().nsounds.set(0);
     cx().ngafs.set(0);
+    #[cfg(feature = "mods")]
+    CK.0.set(unsafe { crate::ckeys::area().map(|a| (a, a.table(WEAPON_CUSTOM_KEYS, 256))) });
 
     // the sounds' list
     cx().kind.set(0);
@@ -1039,3 +1143,7 @@ fn fill_frame(pic: u32, s: u32, h: f64) {
         y += 1;
     }
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "load_tests.rs"]
+mod tests;
