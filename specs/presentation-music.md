@@ -124,9 +124,10 @@ Since `interfaces-v246` it holds one more: what a refusal of a host call does, a
    fades and the gaps between tracks are judged by ear, by a music play-test that is not part of the kit (`kit:docs/presentation-gate.md`, "The known
    gaps of the view", the `sound` table's paragraph). The module does what section 4
    says.
-3. **The glamour sound's path.** The directory of a narration or glamour sound file is never observable: the
+3. **The directory of the narration and the glamour sound.** The directory of a narration or glamour sound file is never observable: the
    sound log holds only the file name, with the `.WAV` the module builds (`narration arm01.WAV`), so no stored output shows the directory. The kit
-   holds no directory for the glamour sound at all (the one recorded glamour screen has no `glamoursound`). The module builds
+   holds the directory of neither: in every stored mission-load record the narration slot and the glamour sound slot are empty (only
+   the brief's text file path appears), and the one recorded glamour screen has no `glamoursound`. The module builds
    the briefing's path for both (section 4.10; Unrecorded).
 4. **Which changes pick at once.** The kit's two cases (the old category is 4, an earlier fade has not ended) stand inside its
    sentence on the fading orders, and its next sentence gives `fade` 0 and no change to what plays "in every other case". Whether
@@ -173,7 +174,7 @@ Within one `Frame` call only the order of the calls is observable, and of the `m
 one sound log line, stamped by the host: the call carries no tick, so the host stamps it with the frame's tick, and a stored
 line may carry the tick before the frame's (example 3), which the gate accepts (`kit:docs/presentation-gate.md`, "Known gaps of
 the recording", "Sound stamps"). The stamps therefore order nothing within a frame; the order of a frame's lines is section
-4.1's, taken from the stored frames it cites. A sentence that says "where 3.1c ..." or "as 3.1c does" in this section is a comparison for the maintainer, Unrecorded unless it names a recording, and it asks nothing of the module that the rule beside it does not.
+4.1's, taken from the stored frames it cites. A sentence that says "where 3.1c ..." or "as 3.1c does" in this section is a comparison for the maintainer, Unrecorded unless its passage says that a stored output judges it (the order of a frame's requests of 4.1, the stops and the volume calls of 4.6 and 4.7), and it asks nothing of the module that the rule beside it does not.
 
 ### 4.1 The order within a frame
 
@@ -568,7 +569,7 @@ A `PRESENTATION_INPUT_TRACK_END` (its `a` is not read):
 | no fade in progress, the play state playing, and `Playing()` answers 0 | the pick (the kit's rule for an end that ends no fade, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume") |
 | otherwise | nothing |
 
-While the play state is paused, an end with a fade in progress takes the first row: the fade ends, and the pick does nothing (section 4.4, step 3); an end with no fade in progress takes the last row, as the second needs the play state playing, so nothing happens.
+While the play state is paused, an end with a fade in progress takes the first row: the fade ends, and the pick does nothing (section 4.4, step 3), unless the category is 4, where the pick is a stop whatever the play state (step 2); an end with no fade in progress takes the last row, as the second needs the play state playing, so nothing happens.
 
 No stored recording holds the input (`kit:docs/presentation-interface.md`, section 2), so this section is Unrecorded. Where the
 input sits among a frame's inputs, and in which frame an end the host reports comes, are the core's choice (Decision,
