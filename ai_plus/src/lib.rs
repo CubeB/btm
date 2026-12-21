@@ -6,9 +6,11 @@
 //! It is not written to a behavioural spec and reproduces nothing of the original's computer player.
 
 mod army;
+mod fight;
 mod game;
 mod knob;
 mod plan;
+mod sight;
 mod terrain;
 
 use game::{ticks, Player};
@@ -63,9 +65,14 @@ pub extern "C" fn AiModUpdate(player: i32) {
     s.planned = now;
     let Some(home) = s.plan.settle(Player::of_slot(player as u32)) else { return };
     terrain::survey();
+    if sight::FOG {
+        sight::update(player as u32, now);
+    }
     let world = army::look(player as u32, home, s.army.stuck());
     plan::pass(player as u32, &mut s.plan, &world, now);
     army::pass(player as u32, &mut s.army, &world, now);
+    sight::scout(player as u32, &world);
+    fight::pass(player as u32, &world);
 }
 
 /// Before `ai.DestroyPlayerAI`.

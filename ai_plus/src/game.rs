@@ -333,6 +333,48 @@ impl Unit {
     pub fn cell(self) -> Cell {
         Cell { x: (r32(self.0 + L::Unit::pos) as i32) >> 20, y: (r32(self.0 + L::Unit::pos + 8) as i32) >> 20 }
     }
+
+    /// The unit in the place `number` of the game's unit table, if one lives there.
+    pub fn at_number(number: u32) -> Option<Unit> {
+        let base = address(r32(game() + L::Game::units));
+        let end = address(r32(game() + L::Game::unitsEnd));
+        let at = base.wrapping_add(number.wrapping_mul(L::Unit::SIZE));
+        if base == 0 || number == 0 || at > end {
+            return None;
+        }
+        let flags = r32(at + L::Unit::flags);
+        (ru16(at + L::Unit::unitDefIndex) != 0 && flags & UNIT_ALIVE != 0 && flags & UNIT_KILL_PENDING == 0).then_some(Unit(at))
+    }
+
+    /// The slot of the unit's player.
+    pub fn owner(self) -> u32 {
+        r8(self.0 + L::Unit::playerIndex)
+    }
+
+    /// The health the unit has left.
+    pub fn health(self) -> u32 {
+        ru16(self.0 + L::Unit::health)
+    }
+
+    /// Switched on (a radar, a metal maker).
+    pub fn switched_on(self) -> bool {
+        r8(self.0 + L::Unit::activateFlags) & 1 != 0
+    }
+
+    /// Cloaked: hidden from the enemy's sight.
+    pub fn cloaked(self) -> bool {
+        r8(self.0 + L::Unit::activateFlags) & 4 != 0
+    }
+
+    /// The unit its first order is aimed at, if any.
+    pub fn order_target(self) -> Option<Unit> {
+        let order = address(r32(self.0 + L::Unit::list));
+        if order == 0 {
+            return None;
+        }
+        let target = address(r32(order + L::Order::target));
+        (target != 0).then_some(Unit(target))
+    }
 }
 
 /// Whether a wind generator counts as an energy building, by what the map's wind gives.
@@ -423,8 +465,7 @@ impl Def {
         let mut best = 0.0f32;
         for slot in 0..3 {
             let weapon = address(r32(self.0 + L::UnitDef::weapons + 4 * slot));
-            let costs = |w: u32| r32(w + L::WeaponDef::energyPerShot) != 0 || r32(w + L::WeaponDef::metalPerShot) != 0;
-            if weapon != 0 && !(free_only && costs(weapon)) {
+            if weapon != 0 && !(free_only && weapon_costs(weapon)) {
                 // A weapon that fires a burst fires that many shots each time it reloads.
                 let shots = if BURST { ru16(weapon + L::WeaponDef::burst).max(1) } else { 1 };
                 let power = (ru16(weapon + L::WeaponDef::damage) * shots) as f32 / ru16(weapon + L::WeaponDef::reloadTime).max(1) as f32;
@@ -436,6 +477,45 @@ impl Def {
 
     pub fn metal_cost(self) -> f32 {
         rf(self.0 + L::UnitDef::metalCost)
+    }
+
+    /// How far the unit sees (its `sightdistance`), and how far its radar reaches, in world units.
+    pub fn sight(self) -> i32 {
+        r16(self.0 + L::UnitDef::range).max(0)
+    }
+
+    pub fn radar(self) -> i32 {
+        r16(self.0 + L::UnitDef::radardistance).max(0)
+    }
+
+    /// The reach of the longest weapon the unit can keep firing (as `steady_firepower`), in world units.
+    pub fn steady_range(self) -> i32 {
+        let mut best = 0;
+        for slot in 0..3 {
+            let weapon = address(r32(self.0 + L::UnitDef::weapons + 4 * slot));
+            if weapon != 0 && !(self.is_commander() && weapon_costs(weapon)) {
+                best = best.max(r32(weapon + L::WeaponDef::range) as i32);
+            }
+        }
+        best
+    }
+
+    /// A weapon that costs energy or metal a shot (a commander's D-gun): its reach, the width of its blast, both in world
+    /// units, and the energy a shot takes.
+    pub fn costly_weapon(self) -> Option<(i32, i32, f32)> {
+        (0..3).map(|slot| address(r32(self.0 + L::UnitDef::weapons + 4 * slot))).find(|&w| w != 0 && weapon_costs(w)).map(|w| {
+            (r32(w + L::WeaponDef::range) as i32, ru16(w + L::WeaponDef::areaOfEffect) as i32, rf(w + L::WeaponDef::energyPerShot))
+        })
+    }
+
+    /// The width of the blast the unit makes when it dies, in world units.
+    pub fn death_blast(self) -> i32 {
+        let weapon = address(r32(self.0 + L::UnitDef::explodeas));
+        if weapon == 0 {
+            0
+        } else {
+            ru16(weapon + L::WeaponDef::areaOfEffect) as i32
+        }
     }
 
     /// The deepest water the unit can be in, and the steepest ground it can be on.
@@ -493,6 +573,11 @@ impl Def {
     }
 }
 
+/// Whether a weapon costs energy or metal a shot.
+fn weapon_costs(weapon: u32) -> bool {
+    r32(weapon + L::WeaponDef::energyPerShot) != 0 || r32(weapon + L::WeaponDef::metalPerShot) != 0
+}
+
 pub struct BuildList {
     at: u32,
     left: u32,
@@ -543,6 +628,29 @@ pub fn order_attack_unit(unit: Unit, target: Unit) -> bool {
     let pos = target.pos();
     // SAFETY: the slot reads the two units' records and the three words of `pos`.
     let order = unsafe { get_order_type(MODE_ATTACK, unit.0, target.0, pos.as_ptr()) };
+    if order == 0 {
+        return false;
+    }
+    publish(&[EFFECT_ADD_ORDER, offset(unit.0) as i32, order, 0, offset(target.0) as i32, 1, pos[0], pos[1], pos[2], 0, 0]);
+    true
+}
+
+/// The relation `orders.GetOrderType` gives the special attack for: a commander's D-gun, an order the run turns into an
+/// attack aimed with the third weapon (`AttackSpecial`).
+const MODE_SPECIAL: i32 = 4;
+
+/// Whether a unit can be ordered to attack another.
+pub fn can_attack(unit: Unit, target: Unit) -> bool {
+    let pos = target.pos();
+    // SAFETY: as `order_attack_unit`.
+    unsafe { get_order_type(MODE_ATTACK, unit.0, target.0, pos.as_ptr()) != 0 }
+}
+
+/// Orders a unit to fire its special weapon (a commander's D-gun) at another, in place of what it was doing. Whether it can.
+pub fn order_special(unit: Unit, target: Unit) -> bool {
+    let pos = target.pos();
+    // SAFETY: as `order_attack_unit`.
+    let order = unsafe { get_order_type(MODE_SPECIAL, unit.0, target.0, pos.as_ptr()) };
     if order == 0 {
         return false;
     }
