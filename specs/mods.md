@@ -52,9 +52,11 @@ be published, uses natively. Written as text it is 64 lower-case hexadecimal dig
 digest is the digest of its bytes, and nothing else: not its name, its path, its times or the host. The **short form**
 of a digest is its first 12 hexadecimal digits.
 
-The **sync hash function** `H_sync` is SHA-256, as above, with 32 bytes of output. It is the one function the sync
-hash uses (sections 3.5 and 5.3), defined here alone so that it can change without the rest of this spec; digests
-that name content (files, manifests, mods, the mod set, the game data) are always SHA-256.
+The **sync hash function** `H_sync` is BLAKE3 in its default hash mode (no key and no context string), with 32 bytes
+of output, as the BLAKE3 specification defines it (https://github.com/BLAKE3-team/BLAKE3-specs). It is the one
+function the sync hash uses (sections 3.5 and 5.3). BLAKE3 hashes the 1024-byte chunks of one input in parallel, so the
+bytes that every tick hashes lie in one span of the region (section 3.5). Digests that name content (files, manifests,
+mods, the mod set, the game data) are always SHA-256.
 
 ### The mod manifest
 
@@ -186,8 +188,8 @@ match load and never after it, a reload of a unit type included; a word stays 0 
 which is always so when the set has no custom-key area.
 
 **A directory entry** is four words: the section's id, its offset from the region's start, its length in bytes, and its
-flags. Flag bit 0 (0x1) is **hashed** and flag bit 1 (0x2) **hashed every 30th tick** (section 3.5); every other bit
-is 0. A section of length 0 has no entry. The
+flags. Flag bit 0 (0x1) is **hashed**: the section is in the sync span; flag bit 1 (0x2) is **hashed in turn**: the
+digests of its arenas are (section 3.5). Every other bit is 0. A section of length 0 has no entry. The
 sections lie in the order of the directory, each at the first offset at or after the end of the one before (the first,
 at or after the end of the directory) that is a multiple of its alignment. Section ids:
 
@@ -198,11 +200,13 @@ at or after the end of the directory) that is a multiple of its alignment. Secti
 | 3 | the handler windows | 65536 | no | the memory of each handler module |
 | 4 | the Lua module's window | 65536 | no | the memory of the Lua runtime module |
 | 5 | the custom-key area | 64 | no | the custom-key tables, lists and texts of the loaders |
+| 6 | the stores | 64 | no (their digests are) | each mod's store (specs/hooks.md, section 3.3) |
+| 15 | the sync prefix | 64 | yes | 64 bytes that open the sync span |
 | 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (specs/hooks.md, section 3.2) |
-| 17 | the stores | 64 | yes | each mod's store (specs/hooks.md, section 3.3) |
+| 17 | the digests | 8 | yes | the store digests, then the arena digests |
 | 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (specs/hooks.md, section 3.5) |
 | 19 | the handler filters | 64 | no | one record of 80 + range / 8 bytes per handler, in the hook handler order, each at a multiple of 64 (specs/hooks.md, section 3.5) |
-| 32 | the Lua arenas | 65536 | every 30th tick | each Lua arena (specs/lua.md) |
+| 32 | the Lua arenas | 65536 | in turn | each Lua arena (specs/lua.md) |
 
 Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for specs/hooks.md and 33 to 47
 for specs/lua.md, each of which states the layout, alignment and hashed flag of any it uses. An id that no spec
@@ -268,15 +272,24 @@ allocates from the area after the match load. An allocation that doesn't fit is 
 `specs/engine-core.md`, section 4.8, with the message `mods: the custom-key area is full`. With no area, the loaders
 keep no custom key.
 
+**The stores** (id 6) are each mod's store, in load order, each at a multiple of 64, of the size its `store` gives. A
+store of size 0 takes no space, and its offset in the mod table is 0.
+
+**The sync prefix** (id 15) is 64 bytes: the 10 ASCII bytes `btm sync 1`, 6 bytes of 0, the mod-set digest (32
+bytes), the sync hash the tick has without mods as a 64-bit integer (8 bytes), and 8 bytes of 0. The resolution writes
+all of it but the sync hash, which each tick's sync step writes (section 3.5), and which is 0 before tick 0's.
+
 **The hook state records** (id 16) are one record of 1048 bytes per mod, in load order, mod *i*'s at the section's
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
 
-**The stores** (id 17) are each mod's store, in load order, each at a multiple of 64, of the size its `store` gives. A
-store of size 0 takes no space, and its offset in the mod table is 0.
+**The digests** (id 17) are the **store digests**, 32 bytes for each mod in load order whose store has a size above 0,
+then the **arena digests**, 32 bytes for each mod in load order that has an arena. They are 0 at the start of the
+match, and only the sync step writes them (section 3.5). A set with no store above size 0 and no arena has no
+digests section.
 
 **The Lua arenas** (id 32) are one arena per mod with a synced part, in load order, each at a multiple of 65536, of the
 size its `lua_memory` gives: a multiple of 65536 from 1048576 (1 MiB) to 67108864 (64 MiB), 4194304 (4 MiB) when
-left out. A `lua_memory`
+left out. An arena's first 64 bytes are its header, whose word 0 is its in-use mark (specs/lua.md, section 3.1). A `lua_memory`
 for a mod with no synced part makes the mod refused. An unsynced part has no arena in the region (section 3.5). What an arena holds is specs/lua.md.
 
 **The region's size** is the end of its last section, or the end of the directory when it has none, rounded up to a
@@ -286,21 +299,41 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 
 - **Saved and captured:** the whole region. A capture between two ticks (`specs/engine-core.md`, section 4.6) and a
   saved game (section 4.9) hold every byte of it, and restoring them gives the same later ticks.
-- **Hashed:** the **hashed bytes** of the region are, for every section whose hashed flag is set, in directory order:
-  for the hook state records, every byte of the section; for the stores, for each mod in load order whose store has a
-  size above 0, `H_sync` of its store's bytes as they are at that tick (32 bytes). They enter the sync hash of
-  every tick (section 5.3). Only `StoreWrite` writes a store (specs/hooks.md, section 4.8), so an implementation may
-  keep each store's `H_sync` and compute it again only after a write to that store; the hashed bytes are the
-  same either way. A mod keeps the state of the match that its scripts own in its store, which is hashed every tick (specs/lua.md).
-- **Hashed every 30th tick:** the **periodic bytes** are, for each mod in load order that has an arena and whose hook
-  state record's `status` is 0 (not dropped), `H_sync` of its whole arena (32 bytes), as the mod table gives its offset and
-  size. They enter
-  the sync hash of a tick whose counter is a multiple of 30, tick 0 included (section 5.3). A dropped mod's arena is
-  left out: none of its code runs again, and what it did reached the hashed bytes. Between those ticks a Lua state
-  changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops reach the
-  hashed bytes.
+- **Hashed:** the **sync span** is the bytes from the start of the sync prefix (id 15) to the end of the digests (id
+  17), or of the hook state records when the set has no digests section, hashed every tick (section 5.3). The layout
+  leaves no gap in it: the prefix is 64 bytes at a multiple of 64, so the records start where it ends, and the
+  digests, aligned to 8, start where the records end, 1048 × *M* being a multiple of 8. With *M* mods, *S* of them with
+  a store above size 0 and *A* with an arena, its bytes are, in order:
+
+  | Bytes | Meaning |
+  | --- | --- |
+  | 64 | the sync prefix (section 3.4) |
+  | 1048 × *M* | the hook state records |
+  | 32 × *S* | the store digests: for each such mod in load order, `H_sync` of its store |
+  | 32 × *A* | the arena digests: for each such mod in load order, `H_sync` of its arena's in-use bytes at its last turn |
+
+- **The sync step** runs at the end of every tick *t* (`specs/engine-core.md`, section 4.2), tick 0 included, whether
+  or not anything reads that tick's sync hash, and before it is computed. It writes, in order:
+  1. the sync prefix's bytes 48 to 55: the sync hash the tick has without mods;
+  2. each store digest: `H_sync` of its store's bytes as they are then. Only `StoreWrite` writes a store
+     (specs/hooks.md, section 4.8), so an implementation may compute again only the digests of the stores written since
+     the last sync step; the bytes are the same either way;
+  3. the arena digests of the tick's turn: for each mod in load order whose **mod index** *i*, its 0-based place in the
+     mod table, counting every mod of the set whether it has an arena or not, has *i* mod 30 = *t* mod 30, and that has
+     an arena and is not dropped (its hook state record's `status` is 0), its arena digest becomes `H_sync` of the
+     arena's **in-use bytes**: the bytes from the arena's start up to its in-use mark (specs/lua.md, section 3.1),
+     which include the arena's 64-byte header and so the mark itself. Mod 0's arena is hashed at ticks 0, 30, 60 and on,
+     mod 1's at ticks 1, 31, 61 and on, and mod 30's at the same ticks as mod 0's.
+
+  Nothing else in the span changes at the sync step. An arena digest is 32 bytes of 0 until its mod's first turn, and a
+  dropped mod's keeps the value it last had: none of its code runs again, and what it did reached the span. So each
+  tick's sync hash covers every arena of a live mod as it was at its last turn, at most 29 ticks before. Between turns
+  a Lua state changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops
+  reach the span at once. A mod keeps the state of the match that its scripts own in its store, whose digest is made
+  every tick (specs/lua.md).
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
-  settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows and the
+  settings, which follow from the resolved set alone, and the mod-set digest covers that; the stores and the Lua arenas
+  themselves, whose digests are in the span; the handler windows and the
   Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); the interest bitsets and the
   handler filters, which follow from the resolved set and the data and don't change after the match load (specs/hooks.md,
   section 3.5); and the custom-key words and the custom-key area,
@@ -480,16 +513,15 @@ holds the canonical encoding of the set (section 5.1) and every byte of the mod 
 load it, the set is resolved from that encoding as a replay's is (section 4.8); the region's header and options record
 must equal what the resolution writes, but for the header's words at offsets 48 and 52 (`unitCustomKeys` and
 `weaponCustomKeys`), which the match load writes and the save holds; and the region's bytes are then restored, so
-the hashed bytes after the load are
-those of the save. A saved game with no mod set, one of 3.1c included, is of the base set. Loading a saved game of
+the sync span after the load is that of the save. A saved game with no mod set, one of 3.1c included, is of the base set. Loading a saved game of
 another set than the session's is refused, naming the first mod that differs (section 4.14). A campaign played with a
 set saves and loads the same way.
 
 ### 4.10 The sync hash
 
 With a set other than the base set, the sync hash that peers compare and records keep is section 5.3's, from tick 0
-on: it covers the mod-set digest and the hashed bytes of the region as well as the state, and every 30th tick the
-periodic bytes too. Client mods and unsynced parts never enter it. With the base set the sync
+on: it covers the mod-set digest, the hook state records, the store digests and the arena digests as well as the
+state. Client mods and unsynced parts never enter it. With the base set the sync
 hash is the one without mods. The `tick` row of `trace.txt` stays the judged state hash of `specs/engine-core.md`,
 section 3, with any set.
 
@@ -649,10 +681,10 @@ carries it (section 4.8); the battle room's check of the game data doesn't chang
 ### 5.3 The sync hash with mods
 
 With a set other than the base set, the sync hash of a tick is the first 8 bytes, read as a 64-bit little-endian integer,
-of `H_sync` (section 2, "Digests") of these bytes, in order: the 10 ASCII bytes `btm sync 1`; the mod-set
-digest (32 bytes); the sync hash the tick has without mods, as a 64-bit integer (8 bytes); the region's hashed bytes (section 3.5); and, when the tick counter *t*
-(`specs/engine-core.md`, section 4.2) is a multiple of 30 (*t* mod 30 = 0, so ticks 0, 30, 60 and on), the periodic
-bytes (section 3.5). It is computed at every tick at which the sync hash is computed, tick 0 included.
+of `H_sync` (section 2, "Digests") of the sync span (section 3.5) as the tick's sync step leaves it, hashed as one
+input: 64 + 1048 × *M* + 32 × *S* + 32 × *A* bytes, from the sync prefix's first byte to the last arena digest. The
+prefix puts `btm sync 1`, the mod-set digest and the sync hash the tick has without mods in it. It is computed at
+every tick at which the sync hash is computed, tick 0 included.
 
 ## 6. Quirks
 
@@ -673,16 +705,18 @@ None.
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
    handler, on `CanTarget` with no filter, at catalogue version 1.0 (*N* = 5, so *P* = 64): the hook-active words are at
-   128, and the directory at 192 has *K* = 7 entries (ids 1, 2, 3, 16, 17, 18 and 19; 112 bytes), ending at 304. The
-   mod table is at 320 (64 bytes), the settings at 384 (4 bytes), the handler window at 65536 (32768 bytes), the hook state record at 98304 (1048 bytes) and the store at
-   99392, ending at 100392; `CanTarget`'s interest bitset is at 100416 (32 bytes), and the one handler filter record at
-   100480 (112 bytes), ending at 100592. The size is 131072, two pages, so with this btm's manifest the memory has
+   128, and the directory at 192 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
+   336. The mod table is at 384 (64 bytes), the settings at 448 (4 bytes), the handler window at 65536 (32768 bytes),
+   the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
+   digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
+   filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
-   is 689635328 and its `table_base` 560. Hook-active word 6 is 689670208, the bitset's address. The mod
-   table's entry has the settings offset 384 and count 1, the record offset 98304, the store offset 99392 and size 1000,
-   and 0 for the arena. The hashed bytes are the 1048 bytes of the record, then `H_sync` of the store. While the
-   store is still 1000 zero bytes, that is, with `H_sync` SHA-256,
-   `541b3e9daa09b20bf85fa273e5cbd3e80185aa4ec298e765db87742b70138a53`.
+   is 689635328 and its `table_base` 560. Hook-active word 6 is 689670272, the bitset's address. The mod
+   table's entry has the settings offset 448 and count 1, the record offset 99392, the store offset 98304 and size 1000,
+   and 0 for the arena. The sync span is the 1144 bytes from 99328 to 100472: the prefix, the record and the store
+   digest. While the store is still 1000 zero bytes, its digest is
+   `e8d303b248309a611deca3391a7b07adfca71e98d91e216bd23dab50a4765ee3`. To check a BLAKE3 implementation: `H_sync`
+   of no bytes is `af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262`.
 4. **Layering.** Mod 1 has `units/ARMX.FBI` and mod 2 has `units/armx.fbi`: a lookup of `UNITS\armx.fbi` gives mod 2's
    file, and a search of `units\*.fbi` gives mod 2's `armx.fbi` first, then the game's files, with neither mod 1's file nor
    an `ARMX.FBI` of the game's archives in it.
@@ -710,8 +744,9 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   saved campaign game records the set (section 4.9).
 - **The build:** section 4.12.
 - **The store:** section 4.2.
-- **Synced and unsynced code:** section 4.16. Synced Lua runs in the region and is saved; its store is hashed every
-  tick and its arena every 30th tick (sections 3.5 and 5.3). Unsynced Lua lives outside the region and is never hashed or
+- **Synced and unsynced code:** section 4.16. Synced Lua runs in the region and is saved; its store's digest enters
+  the sync hash every tick, and so does its arena's, made again from the arena's start to its in-use mark once in every
+  30 ticks, the mods taking turns (sections 3.5 and 5.3). Unsynced Lua lives outside the region and is never hashed or
   saved.
 - **Client mods:** section 4.16. Unsynced Lua only, chosen per player and outside the mod set, so players with
   different client mods play together; every player's list is declared to the peers and recorded, and the host's
