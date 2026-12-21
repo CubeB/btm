@@ -918,7 +918,7 @@ unsafe fn light_bars() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The start of a match from the menus: the `PresentationMatch` record is the screens' (fe_skirm.rs).
 
-/// Calls `StartMatch` with the record at `rec`; the result is not examined (4.A.6.1).
+/// Calls `StartMatch` with the record at `rec`; a refused call is not a started match (4.A.6.1).
 pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
     crate::ui::unpause_for_match();

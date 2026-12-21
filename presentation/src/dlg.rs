@@ -618,7 +618,7 @@ pub unsafe fn music_player() -> (i32, i32) {
 #[inline(never)]
 pub unsafe fn music_write(l: &Layer) {
     let t = d();
-    let sel = t.sel_track.clamp(0, 100);
+    let sel = t.sel_track.clamp(0, 103);
     if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
         gui::gad(l, i).stage = t.cat[sel as usize] as i32;
     }
@@ -676,7 +676,7 @@ pub unsafe fn music_check(l: &Layer) {
 pub unsafe fn music_type(l: &Layer, stage: i32) {
     let t = d();
     if t.cd_music != 0 && t.play_order == 4 {
-        t.cat[t.sel_track.clamp(0, 100) as usize] = stage as u8;
+        t.cat[t.sel_track.clamp(0, 103) as usize] = stage as u8;
         music_write(l);
     }
 }
@@ -690,7 +690,7 @@ pub unsafe fn music_mode(l: &Layer, stage: i32) {
     if t.play_order == 3 {
         t.sel_track = t.locked_track;
     } else if t.play_order == 4 {
-        let sel = t.sel_track.clamp(0, 100) as usize;
+        let sel = t.sel_track.clamp(0, 103) as usize;
         if let Some(i) = gui::find_exact(l, b"TRACKTYPE") {
             gui::gad(l, i).stage = t.cat[sel] as i32;
             t.cat[sel] = gui::gad(l, i).stage as u8;
@@ -788,7 +788,8 @@ unsafe fn restore_music() {
     let t = d();
     t.play_order = t.b_order;
     // the categories are restored one place off (D-Q4): track 0's is never put back
-    for k in 0..100 {
+    // tracks 1 to N only (4.7): nothing is written when N is 0
+    for k in 0..crate::music::tracks().min(103) as usize {
         t.cat[k + 1] = t.b_cat[k];
     }
     crate::music::undo(t.b_order, t.b_cd, t.b_locked, t.b_mvol);

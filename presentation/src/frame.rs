@@ -114,6 +114,13 @@ pub unsafe fn frame_time() -> i32 {
 
 static mut LIVE: bool = false;
 
+/// Takes the frame's time in, before the frame's music clock.
+pub unsafe fn note_time() {
+    if frame_time() != 0 {
+        LIVE = true;
+    }
+}
+
 /// A person plays this run: some frame of it had a time, which no frame of a test-mode run has.
 pub unsafe fn live() -> bool {
     LIVE
@@ -158,9 +165,6 @@ pub unsafe fn run() {
     let tick = gg.tick;
     let base = gg.base;
     let mut nev = event_count();
-    if frame_time() != 0 {
-        LIVE = true;
-    }
 
     load_stage(view, nev);
 

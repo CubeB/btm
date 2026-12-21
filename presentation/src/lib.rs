@@ -1661,6 +1661,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
+    frame::note_time();
     music::frame_start();
 
     if match_event == 1 && mem::g().tables != 0 {

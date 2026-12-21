@@ -40,7 +40,6 @@ struct M {
     last_mood: i32,
     clock: u32,
     /// 1 from the session's first frame with a `frameTime` above 0 (the music clock's latch, 4.8).
-    live: i32,
     active: i32,
     start_frame: i32,
     ended: i32,
@@ -93,7 +92,8 @@ pub unsafe fn current_track() -> i32 {
 pub unsafe fn load(at_menus: bool) {
     zero(R_MUSIC, core::mem::size_of::<M>());
     let s = m();
-    s.n = raw::TrackCount().max(0);
+    // the category table has 104 entries (tracks 0 to 103): a larger answer is held to 103 (NONCONFORMANT.md)
+    s.n = raw::TrackCount().clamp(0, 103);
     s.cur = (s.n > 0) as i32;
     s.cat = 0;
     s.order = 4;
@@ -357,7 +357,7 @@ pub unsafe fn disc(name: &[u8]) -> bool {
     } else {
         return false;
     }
-    n > 0
+    true
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -414,10 +414,7 @@ pub unsafe fn frame_start() {
     let s = m();
     let f = g().frame;
     let ft = frame::frame_time();
-    if ft > 0 {
-        s.live = 1;
-    }
-    s.clock = if s.live != 0 {
+    s.clock = if frame::live() {
         s.clock.wrapping_add(ft as u32)
     } else {
         (33u32.wrapping_mul((f as u32).wrapping_sub(1)).wrapping_mul(30)) / 1000

@@ -143,7 +143,7 @@ pub unsafe fn rec_quad(a: [i32; 8], b: [i32; 8], c: i32) {
 #[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
     if matches!(op, PLAY | PLAYFILE | STOPALL | MUS_CAT..=MUS_NARR) {
-        // the names are those of the sound table or literals of the module, which stay
+        // the names are those of the sound table or literals of the module, which stay (a narration's path is in the music state's one buffer, rewritten by each request)
         if st().sn as usize >= SND_MAX {
             // a full buffer is made now, in order
             replay_sound();

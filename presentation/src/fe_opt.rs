@@ -278,7 +278,8 @@ unsafe fn restore_sound() {
 unsafe fn undo_music() {
     let t = s();
     set_play_order(t.bk.order);
-    for k in 0..100 {
+    // tracks 1 to N only (4.7): nothing is written when N is 0
+    for k in 0..crate::music::tracks().min(103) as usize {
         dlg::d().cat[k + 1] = t.bk.cat[k];
     }
     crate::music::undo(t.bk.order, t.bk.cd, t.bk.locked, t.bk.mvol);
