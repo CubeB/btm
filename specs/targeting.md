@@ -421,8 +421,12 @@ fallback with the lowest distance, or null. Between equal distances the earlier 
 **The `CanTarget` hook.** In a build with the `mods` feature, the search makes the test of `specs/hooks.md`, section 4.1,
 for `CanTarget`, with the slot's weapon ID as the subject, after the candidate list is filled and before pick 1: the
 hook-active word, then the weapon's bit of the interest bitset. When both are set, it raises
-`CanTarget` there once (`specs/hooks.md`, section 4.9), with *u*'s unit number, *w*, the ID of the slot's weapon and
-the whole candidate list in the list's order, every answer word 1. A candidate whose result is refused is not eligible,
+`CanTarget` there over the whole candidate list in the list's order, in chunks of at most 64 candidates: the first 64,
+then the next 64, and so on, each chunk a raise of its own (`specs/hooks.md`, section 4.9) with *u*'s unit number, *w*,
+the ID of the slot's weapon and the chunk's candidates, every answer word 1. A chunk's argument list (3 + 64 words) and
+answer words (64 words), 524 bytes, are on the module's stack, which has room for them beside the slot's other use of
+it (section 2), and a chunk never reaches `Raise`'s limit of 8192 items. Handlers are called once per chunk, and a
+candidate's result is its answer word as its chunk's `Raise` wrote it back. A candidate whose result is refused is not eligible,
 as if a sixth condition above failed: its pick still draws its index and makes the reach import as above, and draws no
 distance. With the base set, a word of 0 or the weapon's bit 0, the search is exactly as above: it raises nothing and makes no import,
 draw or write more.

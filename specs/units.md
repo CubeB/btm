@@ -296,7 +296,8 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   first, last and end words without their offsets. Section 3 states the layout the engine slots read.
 - **K8, the reload of a type.** RELOAD_TYPE reloads the type's definition through the load-class engine slot
   `ReloadUnitType`, which no import reaches; the module does the kills and not the reload. The case is
-  unrecorded and load class.
+  unrecorded and load class. The reload leaves the custom keys as the match load made them (section 4, "The custom
+  keys").
 - **K9, raising a hook.** The kit gives no way for a module to raise a hook (section 2, "Hooks"); the `hooks` group
   that the hooking build imports is btm's own (`specs/hooks.md`).
 - **K10, the table of category names.** `UnitTypeSetAddTypeOrCategory` (the console's and `ai.LoadProfiles`' lookup of a
@@ -399,7 +400,7 @@ match loads, and the tick slots read them:
   `player`, `playerIndex` and `group`; in each `Player` its slice (`unitsBegin`, `unitsEnd`, `firstIndex`,
   `lastIndex`).
 - **The custom keys**, with the `mods` feature and a mod set other than the base set: the unit custom-key table,
-  the custom-key lists and their texts in the load region, and the mod region's word `unitCustomKeys` (section 4, "The
+  the custom-key lists and their texts in the custom-key area of the mod region, and the mod region's word `unitCustomKeys` (section 4, "The
   custom keys").
 - **The module's own tables**, outside the block, which no other subsystem reads: the table of category names
   (below, "The category names"), the copies of the files the load reads (freed by no one), and the names of the
@@ -915,7 +916,8 @@ null `target` has no defined result in the reference, and the module answers 0 (
 test of `specs/hooks.md`, section 4.1, for `AllowReclaim`, with *u*'s type as the subject, at the end of the call. When
 the hook-active word and the type's bit are both set, it raises `AllowReclaim` once (`specs/hooks.md`, section 4.9),
 with `unit`'s and `target`'s unit numbers and `unit`'s `unitDefIndex`, and one answer word, the engine's answer: 0
-when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000; otherwise 1. The slot returns the raise's result, 1 or 0, in place of its row above, so a handler's yes can
+when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000; otherwise 1. The slot returns
+the answer word `Raise` wrote back, 1 allowed or 0 refused, in place of its row above, so a handler's yes can
 let a unit reclaim what the row's first or last condition forbids, and nothing lets it reclaim a unit that
 `t.flags & 3` = 2 rules out. That raise is the slot's only import. With the base set, a word of 0, the type's bit 0 or
 a null `target`, the answer is the row's.
@@ -1262,8 +1264,9 @@ Bits 22 and 23 of `flags1` and bit 16 of `flags2` stay as they were; bit 16 of `
 31 (`gui`) by the gui files; bit 23 is the "kept" mark that step 2 reads and the load leaves set.
 
 **The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
-other than the base set (`specs/mods.md`). With the base set the load keeps no custom key, makes no allocation for one
-and writes no word of the mod region, whatever the files hold. A *custom key* of a type is a field of its `UNITINFO`
+that has a custom-key area (`specs/mods.md`, section 3.4: a mod of the set has `data_keys`). Otherwise, the base set
+included, the load keeps no custom key, makes no allocation for one and writes no word of the mod region, whatever the
+files hold. A *custom key* of a type is a field of its `UNITINFO`
 section *r* (not of a section nested in it) whose key, without regard to case, is none of the keys this section names:
 the keys of the FBI rules' table and of the flags table, `selfdestructcountdown`, `category`, `soundcategory`, `corpse`,
 `movementclass`, `Weapon1`, `Weapon2`, `Weapon3`, `explodeas`, `selfdestructas`, `YardMap`, and the eight keys of the
@@ -1277,29 +1280,26 @@ key. For each type whose FBI is read, the load keeps its custom keys, each as a 
 - a name that comes more than once in *r* is kept once, with the value of the last field of that name in the file,
   the one a lookup finds.
 
-**A custom-key list** is one `services.LoadAlloc` allocation: a 32-bit count *n*, then *n* entries of 16 bytes, each four
+**A custom-key list** is one allocation from the custom-key area (`specs/mods.md`, section 3.4), never from the load
+region: a 32-bit count *n*, then *n* entries of 16 bytes, each four
 32-bit words: the address of the name, the name's length in bytes, the address of the value, and the value's length.
 The entries are in ascending order of name, compared byte by byte as unsigned bytes, a name that is the start of a
-longer one coming first. Each name and each value is a copy in `LoadAlloc` memory followed by a NUL byte that its
-length does not count. Every address is a linear address of the load region (ABI 7.1) and every word is
-little-endian. A type with no custom key has no list.
+longer one coming first. Each name and each value is a copy, allocated from the area, followed by a NUL byte that its
+length does not count. Every address is a linear address of the shared memory and every word is little-endian. A type with no custom key has no list.
 
-**The unit custom-key table** is one `LoadAlloc` allocation of 4 + 4 × `unitDefCount` bytes, made after step 2: the
+**The unit custom-key table** is one allocation from the area of 4 + 4 × `unitDefCount` bytes, made after step 2: the
 word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type
 whose FBI is not read and a type with no custom key). Its address is the mod region's word `unitCustomKeys`
 (`specs/mods.md`, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
-runs as a reload, during which `services.LoadAlloc` is legal (`specs/engine-core-transition.md`, `LoadAlloc`): it
-reads the type's custom keys again by the same rule, makes the new list with `LoadAlloc` in the load region, and
-writes its address, or 0, in the type's word of the table. The old list stays where it was (the load region frees
-nothing), the table and `unitCustomKeys` keep their addresses, and a reader that reads the type's word after the
-reload finds the new list. The reload writes no other word of the table.
+is the engine's `ReloadUnitType`, which this module doesn't run, and it doesn't touch the custom keys: the table, the
+lists and `unitCustomKeys` keep what the match load made, so a reloaded type keeps the custom keys of its first load.
 
 **Reading them.** A module, and the Lua runtime (`specs/lua.md`, which gives the Lua view), reads a type's custom keys only
 through this table, reading a type's word each time it looks the type up, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
 a key, the reader maps its name as above and looks for an entry whose name equals it byte for byte; the order of the
-entries allows a binary search. The table, the lists and their texts are load region data: no trace, recording or
-sync hash covers them, and the `LoadAlloc` calls that make them are not lines of a load recording (ABI 18.4), so the
-recordings are the same whether the unit files hold custom keys or not. The mod-set digest covers the bytes of every
+entries allows a binary search. The table, the lists and their texts are in the custom-key area of the mod region: no trace,
+recording or sync hash covers them, and making them calls no `services.LoadAlloc`, so every address of the load region,
+and every recording, is the same whether the unit files hold custom keys or not. The mod-set digest covers the bytes of every
 data file (`specs/mods.md`), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a

@@ -255,7 +255,7 @@ copy.
   contract. `InitExplosions` allocates the arena and installs the first chunk (section 4); the
   engine frees it when the match ends.
 - **The custom keys**, with the `mods` feature and a mod set other than the base set: the weapon custom-key
-  table, its custom-key lists and their texts in the load region, and the mod region's word `weaponCustomKeys`
+  table, its custom-key lists and their texts in the custom-key area of the mod region, and the mod region's word `weaponCustomKeys`
   (section 4, "The custom keys"). No field of `WeaponDef` names them.
 - **The weapon definitions** in `Game.weapons`, 256 `WeaponDef` records of 277 bytes, are load-time
   data (`kit:layout.json`'s `weapon` role): `LoadWeaponTypes` fills them from the weapon TDF files
@@ -1271,8 +1271,9 @@ record writes the 31 bits and nothing else of the word, so the recording's word 
 and `commandfire` is 0x04000100.
 
 **The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
-other than the base set (`specs/mods.md`). With the base set the load keeps no custom key, makes no allocation for one
-and writes no word of the mod region, whatever the files hold. A *custom key* of a record is a field of the record's
+that has a custom-key area (`specs/mods.md`, section 3.4: a mod of the set has `data_keys`). Otherwise, the base set
+included, the load keeps no custom key, makes no allocation for one and writes no word of the mod region, whatever the
+files hold. A *custom key* of a record is a field of the record's
 section (not of a section nested in it, such as `DAMAGE`) whose key, without regard to case, is none of the keys this
 section names: `ID`, the keys of the record's table above, the 31 keys of the `flags` word, `explosiongaf`, `explosionart`,
 `lavaexplosiongaf`, `lavaexplosionart`, `waterexplosiongaf`, `waterexplosionart`, `soundstart`, `soundhit` and
@@ -1283,14 +1284,15 @@ as `specs/units.md` gives it. **A second record with the same `ID` replaces the 
 definition keeps the later record's list, or none when the later record has no custom key, and none of the first
 record's custom keys remains.
 
-**The weapon custom-key table** is one `LoadAlloc` allocation of 4 + 4 × 256 bytes, made by this slot: the word 256,
+**The weapon custom-key table** is one allocation of 4 + 4 × 256 bytes from the custom-key area (`specs/mods.md`,
+section 3.4), made by this slot, as are its lists and their texts: the word 256,
 then for each definition *i* from 0 to 255 (the weapon ID, `Game.weapons[i]`) the address of its list, or 0 when it has
 none. Its address is the mod region's word `weaponCustomKeys` (`specs/mods.md`, "The mod region"), which this slot
 writes and nothing writes after the load. A module, and the Lua runtime (`specs/lua.md`), reads a weapon's custom keys
 only through this table, as `specs/units.md`, "Reading them", says, and never writes it. The table, the lists and
-their texts are load region data, which no trace, recording or sync hash covers, and the `LoadAlloc` calls that make
-them are not lines of a load recording (`kit:docs/module-abi.md`, section 18.4), so the recordings are the same whether
-a weapon file holds custom keys or not.
+their texts are in the custom-key area, which no trace, recording or sync hash covers, and making them calls no
+`services.LoadAlloc`, so every address of the load region, and every recording, is the same whether a weapon file holds
+custom keys or not. This slot's allocations come before units' in the area (`specs/mods.md`, section 3.4).
 
 **The explosions.** `explosionSeq` is 0 and `splash` is 0, and then:
 
