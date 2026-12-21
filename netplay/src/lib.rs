@@ -2066,6 +2066,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     let mut held: Option<portmap::Mapping> = None;
     let (sock, role, secret, raw, delay, hash_every, nonce);
     let (mut shared, mut slot): (String, u8);
+    #[cfg(feature = "mods")]
+    let mut guest_session: Option<engine_core::mods::session::Session> = None;
     if a.host {
         // first, so that the rest of stdin is the host's terminal
         let stdin_secret = if a.secret_stdin { Some(read_secret(&mut std::io::stdin().lock()).map_err(|e| format!("netplay: {e}"))?) } else { None };
@@ -2322,17 +2324,21 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             }
             return Ok(Start::Failed(msg));
         }
+        // every refusal of the guest's mods comes before it loads, so that it leaves as section 4.11 says
         #[cfg(feature = "mods")]
-        if let Err(why) = engine_core::mods::session::guest_check(&a.mods, &j.text) {
-            eprintln!("{why}");
-            write_reason(&a.out, &format!("lockstep: ended before tick 1: {why}"));
-            let mut g = j.guest;
-            for _ in 0..3 {
-                for (to, d) in g.bye() {
-                    let _ = sock.send_to(&d, to);
+        match engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)) {
+            Ok(s) => guest_session = Some(s),
+            Err(why) => {
+                eprintln!("{why}");
+                write_reason(&a.out, &format!("lockstep: ended before tick 1: {why}"));
+                let mut g = j.guest;
+                for _ in 0..3 {
+                    for (to, d) in g.bye() {
+                        let _ = sock.send_to(&d, to);
+                    }
                 }
+                return Ok(Start::Failed(why));
             }
-            return Ok(Start::Failed(why));
         }
         shared = j.text;
         secret = key.to_vec();
@@ -2389,7 +2395,11 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     {
         use engine_core::mods::session;
         session::set_launch(a.mods.clone());
-        session::activate(Some(session::start(&a.mods, Some(&shared), None)?));
+        let s = match guest_session.take() {
+            Some(s) => s,
+            None => session::start(&a.mods, Some(&shared), None)?,
+        };
+        session::activate(Some(s));
         session::note_game_data_of(std::path::Path::new(&a.game))?;
     }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;

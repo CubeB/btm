@@ -217,7 +217,7 @@ fn a_guest_compares_its_set_with_the_hosts() {
     assert_eq!(guest_check(&args(&[], &[]), "ticks 9\n"), Ok(()));
     let host = format!("ticks 9\nmod {mh}\nmod_setting 1 bonus 25\n");
     assert_eq!(guest_check(&args(&[m], &["1:bonus=25"]), &host), Ok(()));
-    assert_eq!(guest_check(&args(&[m], &[]), &host), Err(format!("mods: the host's mod set differs at mod 1: the host has Notes 0.1 ({ms}), this player has Notes 0.1 ({ms})")));
+    assert_eq!(guest_check(&args(&[m], &[]), &host), Err(format!("mods: the host's mod set differs at mod 1, Notes 0.1 ({ms}): setting bonus: host 25, this player 0")));
     assert_eq!(
         guest_check(&args(&[m, k], &["1:bonus=25"]), &host),
         Err(format!("mods: the host's mod set differs at mod 2: the host has no mod, this player has Keys 0.1 ({})", short(&k)))
@@ -225,6 +225,21 @@ fn a_guest_compares_its_set_with_the_hosts() {
     assert_eq!(guest_check(&args(&[m], &[]), "ticks 9\n"), Err(format!("mods: the host's mod set differs at mod 1: the host has no mod, this player has Notes 0.1 ({ms})")));
     let wrong = format!("{host}mod_set {}\n", "00".repeat(32));
     assert_eq!(guest_check(&args(&[m], &["1:bonus=25"]), &wrong), Err("mods: the host's base modules differ from this player's".to_string()));
+    let lua = t.put(b"-- nothing");
+    let c = t.put((manifest("Look", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "look", "synced": false}}"#, hex(&lua))) + "}").as_bytes());
+    let with_client = |d: Digest| {
+        let mut a = args(&[m], &["1:bonus=25"]);
+        a.take("--client-mod", Some(&hex(&d))).unwrap();
+        a
+    };
+    assert_eq!(guest_check(&with_client(c), &host), Ok(()));
+    assert_eq!(guest_check(&with_client(c), &format!("{host}client_mod_policy none\n")), Err(format!("mods: client mod Look 0.1 ({}) is not allowed by the host", short(&c))));
+    assert_eq!(guest_check(&with_client(k), &host), Err(format!("mods: Keys 0.1 ({}) is not a client mod", short(&k))));
+    let gone = sha256(b"gone");
+    assert_eq!(guest_check(&with_client(gone), &host), Err(format!("mods: {}: the manifest {} is not in the store", short(&gone), hex(&gone))));
+    let mut base_only = args(&[], &[]);
+    base_only.take("--client-mod", Some(&hex(&gone))).unwrap();
+    assert!(guest_check(&base_only, "ticks 9\n").is_err());
     let other = TestStore::new("guest-empty");
     let mut a = LaunchArgs::default();
     a.take("--mod-store", Some(other.dir.to_str().unwrap())).unwrap();

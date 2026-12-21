@@ -1,6 +1,6 @@
 //! The mod set of a session: resolved once from the launch arguments, the match text or a record, before the shared memory is
 //! made (`specs/mods.md`, sections 4.1, 4.3 and 4.16).
-use super::input::{match_keys, LaunchArgs, MatchKeys};
+use super::input::{match_keys, LaunchArgs, MatchKeys, Policy};
 use super::manifest::Manifest;
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
@@ -175,21 +175,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         }
     }
     let set = sets.into_iter().next().map(|(_, r)| r).filter(|r| !r.is_base());
-    let mut client_mods: Vec<(Digest, Manifest)> = Vec::new();
-    for d in &args.client_mods {
-        let (m, _) = read_mod(&store, d)?;
-        let who = label(d, Some((&m.name, &m.version)));
-        if !m.is_client_mod() {
-            return Err(format!("mods: {who} is not a client mod"));
-        }
-        if set.as_ref().is_some_and(|s| s.mods.iter().any(|x| x.digest == *d)) {
-            return Err(format!("mods: client mod {who} is in the mod set"));
-        }
-        if !keys.policy.allows(d) {
-            return Err(format!("mods: client mod {who} is not allowed by the host"));
-        }
-        client_mods.push((*d, m));
-    }
+    let client_mods = check_client_mods(args, set.as_ref(), &keys.policy, &store)?;
     if let Some(s) = &set {
         runnable(s)?;
     }
@@ -218,26 +204,55 @@ pub fn client_mod_lines(args: &LaunchArgs, slot: u8) -> String {
 /// A guest's check of the host's match text against its own launch arguments (section 4.11), before it loads.
 pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
     let keys = match_keys(host_text)?;
-    if !keys_name_mods(&keys) && args.mod_set.is_none() {
-        return Ok(());
-    }
     let store = Store::locate(args.store.as_deref());
+    if !keys_name_mods(&keys) && args.mod_set.is_none() {
+        return check_client_mods(args, None, &keys.policy, &store).map(|_| ());
+    }
     let base = build_base();
     let host = resolve(&keys.list, &store, &base, None)?;
     let own = resolve(&args.list()?, &store, &base, None)?;
     if let Some(n) = first_difference(&host, &own) {
-        return Err(format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(&host, n), at(&own, n)));
+        return Err(difference(&host, &own, n));
     }
     if keys.mod_set.is_some_and(|d| d != host.digest) {
         return Err("mods: the host's base modules differ from this player's".to_string());
     }
+    check_client_mods(args, Some(&host).filter(|h| !h.is_base()), &keys.policy, &store)?;
+    Ok(())
+}
+
+/// The player's client mods, read and checked in the order of its list (section 4.16): each in the store, a client mod,
+/// not in the set's list, and allowed by the host's policy.
+fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest)>, String> {
+    let mut out = Vec::new();
     for d in &args.client_mods {
-        if !keys.policy.allows(d) {
-            let who = read_mod(&store, d).map(|(m, _)| label(d, Some((&m.name, &m.version)))).unwrap_or_else(|_| short(d));
+        let (m, _) = read_mod(store, d)?;
+        let who = label(d, Some((&m.name, &m.version)));
+        if !m.is_client_mod() {
+            return Err(format!("mods: {who} is not a client mod"));
+        }
+        if set.is_some_and(|s| s.mods.iter().any(|x| x.digest == *d)) {
+            return Err(format!("mods: client mod {who} is in the mod set"));
+        }
+        if !policy.allows(d) {
             return Err(format!("mods: client mod {who} is not allowed by the host"));
         }
+        out.push((*d, m));
     }
-    Ok(())
+    Ok(out)
+}
+
+/// How a guest names the first difference of the host's set and its own (section 4.11): the mod, and when the digests
+/// are equal the first setting that differs.
+fn difference(host: &Resolved, own: &Resolved, n: usize) -> String {
+    if let (Some(h), Some(o)) = (host.mods.get(n - 1), own.mods.get(n - 1)) {
+        if h.digest == o.digest {
+            if let Some(((s, hv), ov)) = h.manifest.settings.iter().zip(&h.values).zip(&o.values).find(|((_, hv), ov)| hv != ov) {
+                return format!("mods: the host's mod set differs at mod {n}, {}: setting {}: host {}, this player {}", h.label(), s.name, hv.text(), ov.text());
+            }
+        }
+    }
+    format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(host, n), at(own, n))
 }
 
 /// Refuses a set this build can't run yet: one with a handler module, a replacement module or the Lua runtime, whose loading
