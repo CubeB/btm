@@ -110,7 +110,8 @@ window. It is built position-independent, as `wasm-ld --experimental-pic -shared
 imports `env.__memory_base`, an immutable `i32` that the engine sets to its window's address (`specs/mods.md`,
 section 3.4). It may also import:
 
-- `env.__stack_pointer`, a mutable `i32`, which starts at the window's end;
+- `env.__stack_pointer`, a mutable `i32`, which the engine sets to the window's end before every call of the module
+  (each handler call and each relocation call below), so a trap that leaves it lowered costs nothing later;
 - `env.__table_base`, an immutable `i32`, which is 0;
 - `env.__indirect_function_table`, a `funcref` table of at most 1024 slots, which the engine creates for this module
   alone and never shares;
@@ -153,15 +154,16 @@ The loader refuses a handler module (`specs/mods.md`, section 4.14) that, checke
    that doesn't lie wholly inside its window measured from `__memory_base`; or an element segment that targets a table
    other than its own, whose offset is not a constant or `__table_base` plus a constant, or that runs past the
    table's size;
-6. has a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); or a
-   start function;
+6. has a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); a
+   start function; or a mutable global it defines other than its fuel counter, since the engine can neither reset nor
+   save such a global, so state outside the window and the stores would persist across matches and escape saves;
 7. has fuel metering other than rule version 1's (ABI section 11): `__fuel_get` and `__fuel_set` must be exactly a
    read and a write of one mutable `i64` global that the module defines; every other function must take the rule's
    step at its entry and at the top of every loop; and no other instruction may write that global.
 
 But for item 1, the line names the mod, the part and the first such item: `mods: <mod>: module <part> has <item>, which
 its entry doesn't allow`, where *item* is `export <name>`, `data word <name>`, `import <module>.<name>`, `data segment
-<index>`, `element segment <index>`, `memory.grow in function <index>`, `table write in function <index>`, `a start
+<index>`, `element segment <index>`, `memory.grow in function <index>`, `mutable global <index>`, `table write in function <index>`, `a start
 function`, or `fuel metering in function <index>`, function indices counted as the module's function index space
 counts them. The `__wasm_apply_data_relocs` and `__wasm_call_ctors` calls come after these checks.
 
