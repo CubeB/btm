@@ -618,6 +618,7 @@ The causes, in the order of section 4.3:
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
 | a handler module that breaks the rules of specs/hooks.md, section 2: an export, a data word or an import its entry doesn't list (the shared table among them), a data or element segment outside its own window or table or at a computed offset, `memory.grow`, a table write, a start function, or fuel metering that isn't rule version 1's | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
+| a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
 | a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
@@ -635,7 +636,9 @@ file holds. Those warnings are deferred.
 
 - **Synced parts** run in their mod's arena in the region, at the same calls on every machine: they may answer hooks,
   send effects and write their mod's store (specs/hooks.md, specs/lua.md), and their state is saved and hashed as
-  section 3.5 says.
+  section 3.5 says. The host hands a synced part's name and file to the Lua runtime's `Load` in its scratch area (the
+  manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`, section 2.1; specs/lua.md, section 4.2),
+  so a synced `lua` part whose name and file together are more than 327664 bytes refuses the set (section 4.14).
 - **Unsynced parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
   3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
   (specs/hooks.md). They act on the match only through the player's own input, as the player's commands do. This
