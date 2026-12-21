@@ -790,7 +790,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
   `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"). The sounds of a run's last pass, which draws no frame,
-  are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
+  are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
+  table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
+  judges the engine's own log; the music lines are judged with it, so a `music_category` line stored at tick 21510 and
+  stamped by a core with its frame's tick 21511 is equal (`skirmish4-long`, the tick before the frame's). The stored files stamp each request with the engine's tick counter when it was made and keep the last
   pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
   (`kit:docs/core-gate.md`, "The sound log"):
   - a stamp may differ from the stored one on a line that is otherwise equal when both are the tick of a frame or the tick

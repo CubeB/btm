@@ -117,8 +117,9 @@ and the decisions are listed again in the pull request that adds this spec.
 5. **The name the sound log gives a narration.** The kit's `narration` line holds "the file name without its directory"
    (`kit:docs/sound-log.md`, "Kinds"), and says neither which separators end the directory nor how a host takes the name
    from a path. The module builds the path with `\`, as 3.1c does (section 4.10), and a key's value may hold a `\` or a
-   `/` of its own. The host that wrote the stored sound logs takes the name as the text after the path's last `\` or `/`;
-   for a value with a separator of its own no stored line shows it, and the kit does not state it.
+   `/` of its own. No stored name holds a separator, so the stored logs do not show how the name is taken; the core takes the text
+   after the path's last `\` or `/` (Decision, `specs/engine-play.md`, 4.10), and ozgb/byte-tactics-moddable#1900 asks the
+   kit to say it.
 6. **What no stored output judges.** The sound log's `music_category` line holds the category and not the `fade` argument,
    and no log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`, "Kinds"; `TrackCount` and
    `Playing` leave no line, section 4). So section 4.3's choice of `fade`, and the reads of `TrackCount` (section 4.2) and
@@ -140,7 +141,8 @@ and the decisions are listed again in the pull request that adds this spec.
    gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade
    before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop. The module ends its
    fade in progress there too (section 4.3), so a later change can ask for a fade while the host's earlier fade or gap
-   still runs, where the kit's words give `fade` 0. The kit does not say which rule holds. Its one end for a fade and its
+   still runs, where the kit's words give `fade` 0. Read literally, the kit's text holds the fade to the input; the module's early end departs from it, as a Decision
+   (section 4.3), and ozgb/byte-tactics-moddable#1906 asks the kit to say which rule holds. Its one end for a fade and its
    gap has no counterpart in a test-mode run, as the gate's host sends no end: there the module's rule gives the
    alternation of section 4.3, a module that held the fade in progress until the input would ask `fade` 0 at every change
    after the session's first fade, and what 3.1c asks is not judged. No stored output tells them apart: the stored mood
@@ -162,7 +164,7 @@ a trace row.
 | the player's order | 1 play all, 2 random, 3 repeat, 4 custom | 4 |
 | the player's switch | off, on | on |
 | the locked track | 0 and up | 1 |
-| the category table | one entry for each track 0 to N, and for track 1 when N is 0; each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1, Battle; every other track: 0, Building (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/scenario-format.md`, section 3.5). Track 0 is never played. No track above N is picked. The music page shows one track above N, track 1 when N is 0: the locked track starts at 1 whatever N is, and the page shows it with the play order 3 until its next frame's comparison returns to the current track (`ui-options-music-page`, frame 53: track 1 at Building with N 0; the frontend spec's 4.D.5). Nothing writes the entry of a track above N: the page writes the selected track's entry only with the play order 4 (its opening, `TRACKTYPE` and `TRACKMODE`; the frontend spec's 4.D.5), when the selected track is 0 to N, and `UNDO` writes tracks 1 to N only (section 4.7) |
+| the category table | one entry for each track 0 to N, and for track 1 when N is 0, whatever N is (Decision: the kit sets no upper bound on `TrackCount`, so the table grows with N and has no cap); each 0 to 4 (0 Building, 1 Battle, 2 Victory, 3 Defeat, 4 Unused) | track 0: 1, Battle; every other track: 0, Building (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/scenario-format.md`, section 3.5). Track 0 is never played. No track above N is picked. The music page shows one track above N, track 1 when N is 0: the locked track starts at 1 whatever N is, and the page shows it with the play order 3 until its next frame's comparison returns to the current track (`ui-options-music-page`, frame 53: track 1 at Building with N 0; the frontend spec's 4.D.5). Nothing writes the entry of a track above N: the page writes the selected track's entry only with the play order 4 (its opening, `TRACKTYPE` and `TRACKMODE`; the frontend spec's 4.D.5), when the selected track is 0 to N, and `UNDO` writes tracks 1 to N only (section 4.7) |
 | a fade in progress | no, yes | no |
 
 The category table, the locked track and the selected track are the ones the frontend spec's music page shows and changes
@@ -256,10 +258,14 @@ A change to category c, with o the player's category before it:
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
    and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier at
-   a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5), as 3.1c's fade
-   ends there. The module cannot end the host's fade (kit gap 1), so the host's fade or gap may run on: a later change then
-   finds no fade in progress and asks for a new fade (`fade` 1) while it runs, where the kit's words give `fade` 0 to a
-   change made before the earlier fade's end has come (Unrecorded, kit gap 8). On the gate's host, which sends no end, this
+   a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5). This early end
+   is a Decision that departs from the kit's literal text, which gives `fade` 0 to every change made before the earlier
+   fade's `PRESENTATION_INPUT_TRACK_END` has come (`kit:interfaces/presentation.h`, `SetCategory`; kit gap 8,
+   ozgb/byte-tactics-moddable#1906). The reason: 3.1c's fade ends by itself within seconds, and at once at such a change or
+   a stop, so at a later change 3.1c fades; read literally on a host that sends no end, the kit's text would make the
+   module ask `fade` 0 and pick at once at every change after the session's first fade. The module cannot end the host's
+   fade (kit gap 1), so the host's fade or gap may run on, and a later change then asks for a new fade (`fade` 1) while it
+   runs (`specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row). On the gate's host, which sends no end, this
    rule gives the module the alternation in the table above, and a module that held the fade in progress to the end would
    ask `fade` 0 at every change after the session's first fade; neither is recorded (kit gap 6). 3.1c differs in
    the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
@@ -322,7 +328,9 @@ lets a faded track play on would answer 1. Hosts may differ here, and only the g
 | otherwise | the play state := playing; `PlayTrack(k)`; the current track := k |
 
 The gate's host answers `Playing()` 0, so a track 1 to N played with the switch on is always asked for (`kit:docs/sound-log.md`: a request for
-the track that already plays is not logged).
+the track that already plays is not logged). Two plays of the same track in a row are therefore two `PlayTrack` calls and two
+`music_track` lines: the module decides by the row above whether to call, and the core writes a line for every call
+(`specs/engine-play.md`, 4.10), so neither drops a repeat (Unrecorded: no stored log has the same track twice in a row).
 
 **A stop:** the current track := 1 when N is above 0, else 0; the play state := stopped; a fade in progress := no. No call
 (kit gap 1).
@@ -386,7 +394,7 @@ spec's 4.D.2, "The backup", and 4.D.3, the panel's opening, step 6), not one of 
 | `CDNEXT` | the selected track goes up by 1, becoming 1 when it is above N; then it becomes the result of a selection of it (section 4.5) |
 | `CDPREV` | the selected track goes down by 1, becoming N when it is below 1; then it becomes the result of a selection of it |
 | `CDSTOP` | a stop; then the selected track becomes the result of a selection of track 1 |
-| music page `UNDO` | in this order: the category table from the panel's backup, shifted one place (the frontend spec's D-Q4): tracks 1 to N only are written, track i taking the backup's entry for track i − 1, so from the backup's track 0 upward, and nothing at all is written when N is 0; the player's order := the backup's play order; when the option "CD music" differs from the backup's, the pick; the option "CD music" := the backup's; last, the locked track := the backup's (set as section 4.5 says). With a restored play order 3, the pick compares against the locked track as it was before the restore. The player's switch is not changed (quirk Q3) |
+| music page `UNDO` | in this order: the category table from the panel's backup, shifted one place (the frontend spec's D-Q4): tracks 1 to N only are written, track i taking the backup's entry for track i − 1, so from the backup's track 0 upward, and nothing at all is written when N is 0 (Decision: an entry above N is never read, since no pick names a track above N and the page shows none but track 1 with N 0, whose entry no stored run shows after an `UNDO`, so which of them `UNDO` writes is not observable); the player's order := the backup's play order; when the option "CD music" differs from the backup's, the pick; the option "CD music" := the backup's; last, the locked track := the backup's (set as section 4.5 says). With a restored play order 3, the pick compares against the locked track as it was before the restore. The player's switch is not changed (quirk Q3) |
 | music page `RESTORE` | when the option "CD music" is off it becomes on and the pick follows. The player's order and the player's switch are not changed (quirk Q3) |
 | panel `CANCEL` | as music page `UNDO`, for the music options |
 | the page's close, in the menus | a stop (quirk Q4) |
@@ -426,7 +434,7 @@ menus, from a saved game or by a scenario's own start. The stored runs show it i
 a module that samples there and one that does not. For a campaign mission or a multiplayer match started from the menus,
 and a match from a saved game, nothing recorded shows it. The view does not carry the flags 3.1c reads to decide whether to
 sample (`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table, which names them and does not
-decide the rule), so the module samples in every match (Decision; 3.1c's own match starts all set those flags).
+decide the rule), so the module samples in every match (Decision: no stored run shows a campaign or multiplayer match from the menus, or a match from a saved game).
 
 **When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
 `PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, both included, or to the frame
@@ -434,7 +442,10 @@ before a leave's; and in no other frame. In such a frame, when C(f) is above the
 takes a sample, after the frame's controls and before its sim events (section 4.1, step 4), with the frame's view. As in
 3.1c, the frame of the exit question's `Yes` takes no sample, since the leave comes before the sampler and ends the match's
 sampling (Unrecorded: the two stored leave frames, `ui-exit-to-menu` frame 38 and `ui-dialogs` frame 124, fall between
-samples). The module never restarts a match (section 4.6, row "The restart dialog's restart"), so after a click on the
+samples). In a match the menus start, the first frame with a view comes one frame before the load's change of category (section
+4.6, row "The match loads"), so it samples with the category still 4: its sample counts (the sample count rises) and
+changes no mood (`frontend-skirmish` frame 276, whose load changes the category in frame 277; no stored run has a mood
+change in a match the menus start). The module never restarts a match (section 4.6, row "The restart dialog's restart"), so after a click on the
 restart dialog's `RESTART` the match goes on and the sampler samples it as in any other frame, a mood change included.
 
 Each sample:
@@ -515,13 +526,12 @@ request, whether or not a file of that name opens later (section 2, kit gap 5, f
 
 **The name.** For the briefing, the mission's narration file of the frontend spec's 4.B.4.3 (the key `narration` of its
 `GlobalHeader`); for the glamour screen, its glamour sound file (the key `glamoursound`). 3.1c builds both paths the same
-way: `camps\briefs\`, then the key's value, spelled as the file gives it, with its extension replaced by `.WAV` (with the
-language directory of the frontend spec's chapter 4.B rule when one applies, its U-B6, Unrecorded). The separator is `\`,
+way: `camps\briefs\`, then the key's value, spelled as the file gives it, with its extension replaced by `.WAV`. Languages are not specified: the stored data and the kit are English, and the
+frontend spec states only the English forms, with no language directory and no key prefix (its 4.B.4, "Languages", and
+U-B6, Unrecorded); the module builds those. The separator is `\`,
 the one the files layer reads between directory names (`kit:docs/module-abi.md`, section 17, "What a search reads"). A key
 that is empty or missing gives no file, and then nothing is asked. The glamour sound's path is built as the briefing's
-(Unrecorded: the one recorded glamour screen's mission has no `glamoursound`); only the key differs in one way: 3.1c reads
-`narration` with the language's key prefix first, as the frontend spec's U-B6 names it, and `glamoursound` without one
-(Unrecorded, as U-B6 is).
+(Unrecorded: the one recorded glamour screen's mission has no `glamoursound`).
 
 The value's edge cases follow 3.1c, and none of them is in a stored mission (Unrecorded):
 
@@ -537,7 +547,7 @@ The value's edge cases follow 3.1c, and none of them is in a stored mission (Unr
   either way: the path with the `/`, as 3.1c passes it. The sound log's name is then what follows the path's last `\` or `/` (section 2, kit
   gap 5).
 - **A key whose file does not exist.** The module asks for the path all the same, and the line is logged; the host then
-  streams nothing (`specs/host-display.md`, 4.8, "The narration"). With a language directory, the path is that directory's only when a file of that name opens there.
+  streams nothing (`specs/host-display.md`, 4.8, "The narration").
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
   to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
   The 255 bytes are the kit's limit. For such a path the module makes no `StartNarration` call and the narration does not
@@ -554,7 +564,7 @@ The value's edge cases follow 3.1c, and none of them is in a stored mission (Unr
 
 | Occasion | Request | Recorded |
 | --- | --- | --- |
-| the campaign briefing opens (the frontend spec's 4.B.6.2, step 7, in the opener's second frame) | `StartNarration` of the mission's narration file | `frontend-cc-mission` frame 208, `frontend-endmission` frame 98 (the briefing from the new game screen) and frame 326 (the briefing the end mission screen's `Start` opens, after a match), each the frame's only sound |
+| the campaign briefing opens (the frontend spec's 4.B.6.2, step 7, in the opener's second frame), whether or not the mission has briefing text (the frontend spec's 4.B.7.1: with no text only the text's steps are left out) | `StartNarration` of the mission's narration file | `frontend-cc-mission` frame 208, `frontend-endmission` frame 98 (the briefing from the new game screen) and frame 326 (the briefing the end mission screen's `Start` opens, after a match), each the frame's only sound |
 | `SHUTUP` is clicked and its stage is now 1 (the frontend spec's 4.B.6.4) | `StartNarration` of the mission's narration file, after `OPTIONS` and before `SMALLBUTTON` | Unrecorded |
 | the glamour screen's first done frame (the frontend spec's 4.F.6, end state 6, step 1, where the glamour sound starts) | `StartNarration` of the mission's glamour sound file | Unrecorded: the one recorded glamour screen's mission has no `glamoursound` (`frontend-endmission`, frames 227 on, ask nothing) |
 
@@ -578,7 +588,10 @@ during a fade in a session that starts at the menus, every `PRESENTATION_INPUT_T
   214013 + 2531011) mod 2^32`, the value `(state >> 16) & 0x7fff`, 0 to 32767. It counts into the next `View` record like
   every draw (the battle spec's 4.D.2.1 and 4.E.15). A pick with the player's order 4, or the category 2 or 3, draws once;
   with order 2 it draws once when `Playing()` answers 0 and not at all otherwise; with orders 1 and 3 it never draws; a pick
-  that stops at step 1, 2 or 3 of section 4.4 never draws.
+  that stops at step 1, 2 or 3 of section 4.4 never draws. This part draws at a pick only: in the stored sessions the
+  menus start, its draws are the two picks of the load (example 1), as no stored session has a track's end, a mood change
+  in such a match or a pick in category 0 to 3 from the music page, and the `View` records' later draws are the other
+  parts' (the battle spec's 4.D.2).
 - **The walk.** r is `d & 15`, 0 to 15; r 0 and r 1 both play the first track with the category.
 - **Random order.** `d mod N` with d 0 to 32767 and N above 0, then + 1.
 - **The menu clock and the sample's test.** T(f) is computed in unsigned 32-bit integers, `33 × (f − 1) × 30` and then divided
@@ -659,7 +672,9 @@ nothing). `endgame-army` frame 34 holds six lines: `music_category 4`, then five
 **Example 6: the music page in a match** (`ui-options-music-page`, a session that starts in a match: N 0, the current track
 0, the play state stopped, the category 0, the player's order 4, the switch on, the locked track 1, the selected track 0;
 each frame named is the one that holds the control's sound). No line of this part is logged, and nothing draws, as the
-stored sound log has it; the walk shows why each control asks for nothing.
+stored sound log has it; the walk shows why each control asks for nothing. The presentation gate judges the run
+(`kit:docs/presentation-gate.md`, "The four scopes"): its `sound` scope holds no music line, its `View` counts no draw of
+this part, and the page's track and category are in the display list, as the frontend spec's 4.D.5 gives them.
 
 - Visit 1 (tick 4). The in-match options menu opens in frame 7: a pause, nothing (stopped). The panel opens in frame 11
   and takes its backup (the play order 4, CD music on, the locked track 1). Frame 14, `MUSIC`: the page opens.

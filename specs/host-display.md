@@ -1464,10 +1464,11 @@ The host refuses a category outside 0 to 4 and a track outside 1 to `TrackCount`
 
 **The fade.** The music line's volume `v` is the music volume setting's ("Master volumes"); the interface has no call that sets
 it (`specs/presentation-music.md`, kit gap 3), so `v` is the default setting's, 32 × 1024 = 32768 (Decision). The fade lowers
-the line in equal steps: the step is `v` divided by 18 (integer division), and every 2 units of the clock the line is lowered
-by it with one `host_mixer_set` of the CD line (the step works on the 16-bit volume, and each call passes the new volume in both halves of
+the line in 18 steps of 2 units of the clock (`kit:docs/presentation-interface.md`, section 4, "`music`"): at each of the
+first 17 the line is lowered by `v` divided by 18 (integer division; Decision), and the 18th sets it to 0, each with one
+`host_mixer_set` of the CD line (the step works on the 16-bit volume, and each call passes the new volume in both halves of
 the packed value, as "Master volumes" says; every `host_mixer_set` of the player passes the line `HOST_MIXER_CD` and,
-as the device, the answer of `host_mixer_cd_device()`, read once when the player starts (Decision); the native host answers 0, `specs/host-window.md`, section 4.7), until the value is 0 or below: 19 steps from 32768 (Decision: the kit gives 18 steps of 2 units, `kit:docs/presentation-interface.md`, section 4, "`music`"; the integer step gives 18 only for a volume that is a multiple of 18, and the fade is judged by ear only). Then the line is set to 0 and `host_music_stop` ends the track that played (Decision: the module cannot ask for a stop,
+as the device, the answer of `host_mixer_cd_device()`, read once when the player starts (Decision); the native host answers 0, `specs/host-window.md`, section 4.7). After the 18th step `host_music_stop` ends the track that played (Decision: the module cannot ask for a stop,
 `specs/presentation-music.md`, kit gap 1, so a faded track kept playing would be heard again after a match's end. The
 consequence: after a fade on this host `Playing` answers 0, so the module's rule that keeps a playing track of its category,
 `specs/presentation-music.md`, 4.4 step 5, does not apply after a fade; it still applies to a track started outside a fade,
