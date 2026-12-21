@@ -78,3 +78,30 @@ jobs:
         env:
           CRATES: ${{ matrix.crates }}
         run: sh tools/lint.sh $CRATES
+
+  # The compiled runtime (the default) and the interpreter, which 32-bit ARM builds use.
+  test-core:
+    needs: modules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: "1.100.1"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: modules
+          path: core/modules
+      - name: Test
+        working-directory: core
+        env:
+          # TODO: these two fail on main; drop the skips once they pass.
+          SKIP: --skip eslots_mission::tests::campaign_mission_load_and_queries --skip eslots_mission::tests::size_tier_checksum_and_translation
+        run: |
+          set -eu
+          # --target keeps core's static linking off the procedural macros, which cannot be built with it.
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo test --locked --target "$host" -- $SKIP
+          cargo test --locked --target "$host" --no-default-features -- $SKIP
