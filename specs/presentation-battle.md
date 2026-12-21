@@ -4377,7 +4377,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 
 Kit `interfaces-v180` and `reference-traces-v91`.
 
-The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v245` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The two frames that scroll by 0 (4.E.6, "Edge and arrow scrolling", and E-U5) are stated at `interfaces-v245`. The pin above holds for the rest of this spec.
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v246` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The two frames that scroll by 0 (4.E.6, "Edge and arrow scrolling", and E-U5) are stated at `interfaces-v246`. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.

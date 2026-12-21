@@ -902,7 +902,7 @@ second, in 64 bits, from a clock that does not wrap), read at each `Frame` call 
 pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
-(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v245`; `specs/presentation-music.md`, 4.8, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v246`; `specs/presentation-music.md`, 4.8, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
@@ -958,9 +958,9 @@ the module made them, and handed over before the frame is presented:
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
   **A refused call.** The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
-  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17). What a
-  refusal does is stated once in section 4 of the presentation interface document by game pull request
-  ozgb/byte-tactics-moddable#1913, which closes kit issue #1912 (pending: docs only, open, not merged, no tag yet): every
+  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17;
+  `kit:docs/presentation-interface.md`, section 4, "`music`"). What a refusal does is the kit's rule (`kit:docs/presentation-interface.md`,
+  section 4, "What a refused call does"): every
   refusal of a call ends the run, the call does not return to the module, and the host's refusal is one line,
   `import <name>: <text>`, which the gate answers as `refused`. The one exception is `StartMatch`'s refusal of a setup, which
   returns 1, changes nothing and lets the run go on (4.7); a `StartMatch` whose record, or a name in it, lies outside the
@@ -1082,4 +1082,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v245` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v246` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.

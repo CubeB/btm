@@ -2369,7 +2369,7 @@ A scenario's `screen` line came after this pin (`kit:docs/scenario-format.md`, s
 its own size, `PresentationLoad.width` and `height`. The pointer's space (section Input, "The mouse") and the edges of section 9,
 "Edge and key scroll", are stated with that line.
 
-The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v245` and `reference-traces-v118`, presentation 1.19, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
+The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v246` and `reference-traces-v118`, presentation 1.19, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 

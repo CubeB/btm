@@ -93,8 +93,8 @@ None. A presentation module records no sim event.
 
 ### Kit gaps
 
-The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves two others unjudged
-or unsaid (gaps 2 and 3). The module does what section 4 says, and the decisions are listed again in the pull request that
+The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves one other unjudged
+(gap 2). The module does what section 4 says, and the decisions are listed again in the pull request that
 adds this spec. Since presentation 1.19 the kit holds three things this list once gave as gaps: the calls that stop, pause
 and resume the music and the one that sets its volume (`kit:interfaces/presentation.h`, `MusicCalls`; sections 4.5 to 4.7),
 and what a module does where 3.1c asks for play all's track after the last (`kit:docs/presentation-interface.md`, section 4, "`music`", "Play all's track after the last"; section 4.5).
@@ -104,6 +104,7 @@ earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When
 Since `interfaces-v245` it holds one more: what a live host passes in `frameTime` at the session's first `Frame` call and
 after it, with the parts of a unit carried into a later frame, and the two frames at which the module scrolls by 0 while
 its music clock counts their frame time (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"; section 4.8).
+Since `interfaces-v246` it holds one more: what a refusal of a host call does, a music call's included (`kit:docs/presentation-interface.md`, section 4, "What a refused call does"; sections 4.3 to 4.10 never make one).
 
 1. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
    kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
@@ -123,15 +124,6 @@ its music clock counts their frame time (`kit:docs/presentation-interface.md`, s
    fades and the gaps between tracks are judged by ear by the music play-test (`kit:docs/presentation-gate.md`, "The known
    gaps of the view", the `sound` table's paragraph), a tool the kit names and does not hold. The module does what section 4
    says.
-3. **What a refused music call does.** The kit says the host refuses a category outside 0 to 4, a track outside 1 to
-   `TrackCount`, a volume outside 0 to 64 and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e
-   (`kit:docs/module-abi.md`, section 17, and `kit:interfaces/presentation.h`, `MusicCalls`), and not yet what a refusal
-   does. Game pull request ozgb/byte-tactics-moddable#1913, which closes kit issue #1912 (stated there, pending: docs only,
-   open, not merged, no tag yet), puts into section 4 of the presentation interface document that every refusal of a call ends
-   the run with `import <name>: <text>` and that the gate answers `refused`, with `StartMatch`'s refusal of a setup as the one
-   exception; of the music calls, `TrackCount`, `Playing`, `StopMusic`, `PauseMusic` and `ResumeMusic` are never refused, and
-   `SetMusicVolume` refuses a volume outside 0 to 64. The module never makes a refused call (sections 4.3 to 4.10), so nothing
-   here depends on it; the core's side is in `specs/engine-play.md`, 4.12, "A refused call".
 
 ## 3. State
 
@@ -610,7 +602,7 @@ The value's edge cases, none of them in a stored mission (Unrecorded), are these
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
   to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
   The 255 bytes are the kit's limit. For such a path the module makes no `StartNarration` call and the narration does not
-  play (Decision); for any other path it asks with the whole path. A key's value has at most 255 characters (`specs/mission.md`, section 4, "File names", states the 255 for a mission's paths), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (256 bytes from 239 such characters). A value with no `.` builds one from 239 characters, so one of 239 to 255 characters does; a value with a `.` builds one only by the part before its last `.`, however long the value (a 250-character value whose only `.` is its sixth character builds 22 bytes). For such a path the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e gets the same: no request. (Unrecorded: no stored mission has such a path.)
+  play (Decision); for any other path it asks with the whole path. A key's value has at most 255 characters (`specs/mission.md`, "Loading the mission": a text key is read into 256 bytes, the last for the end of the text), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (256 bytes from 239 such characters). A value with no `.` builds one from 239 characters, so one of 239 to 255 characters does; a value with a `.` builds one only by the part before its last `.`, however long the value (a 250-character value whose only `.` is its sixth character builds 22 bytes). For such a path the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e in the built path gets the same: no request (a byte after the last `.` is cut with the extension and does not count). (Unrecorded: no stored mission has such a path.)
 
 `frontend-endmission`'s first mission has `narration=arm01`, so the path is
 `camps\briefs\arm01.WAV` and the line `narration arm01.WAV`; `frontend-cc-mission`'s has `narration=Exp1ccn01`, the line
@@ -773,7 +765,7 @@ cases of section 4.10.
 
 ## 8. Kit version
 
-Kit `interfaces-v245` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
+Kit `interfaces-v246` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
 1.19. Every statement of this spec is checked against that pair: the 14 sound logs of `kit:reference/sounds/` with
 `music_category`, `music_track` or `narration` lines, the 170 sound logs with their `music_volume` lines and the 9 with
 `music_stop` lines, and the `scopes.txt` of their recordings in `kit:reference/presentation/` (the frames and counts of
