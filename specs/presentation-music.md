@@ -133,16 +133,16 @@ and the decisions are listed again in the pull request that adds this spec.
    `PresentationFrameInput`) "the clock units since its last `Frame` call" (`kit:docs/presentation-interface.md`, section 2).
    The kit says neither what the session's first `Frame` call passes, which has no call before it, nor whether the parts of
    a unit that a frame leaves are dropped or carried into a later frame's count. The sampling clock of section 4.8 follows
-   `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The core
-   decides it (`specs/engine-play.md`, 4.11, "Scrolling": 0 at the first call, then the change of the core's clock reading
-   in thirtieths of a second, so the parts carry over). No stored run judges it: every test-mode frame has `frameTime` 0.
+   `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The maintainer decided on ozgb/byte-tactics-moddable#1905 that `frameTime` is 0 at the first `Frame` call and that the
+   parts carry over, which that issue puts into the kit; `specs/engine-play.md`, 4.11, "Scrolling", states it for the core
+   (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it: every test-mode frame has `frameTime` 0.
 8. **A fade that ends before its input.** The kit gives `fade` 0 where "an earlier fade has not ended (its
    `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and treats a fade and its
    gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade
    before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop. The module ends its
    fade in progress there too (section 4.3), so a later change can ask for a fade while the host's earlier fade or gap
-   still runs, where the kit's words give `fade` 0. Read literally, the kit's text holds the fade to the input; the module's early end departs from it, as a Decision
-   (section 4.3), and ozgb/byte-tactics-moddable#1906 asks the kit to say which rule holds. Its one end for a fade and its
+   still runs, where the kit's words give `fade` 0. The maintainer decided on ozgb/byte-tactics-moddable#1906 that the module's fade ends where 3.1c ends its own, and that
+   issue puts the rule into the kit; the module follows it (section 4.3). Its one end for a fade and its
    gap has no counterpart in a test-mode run, as the gate's host sends no end: there the module's rule gives the
    alternation of section 4.3, a module that held the fade in progress until the input would ask `fade` 0 at every change
    after the session's first fade, and what 3.1c asks is not judged. No stored output tells them apart: the stored mood
@@ -259,11 +259,9 @@ A change to category c, with o the player's category before it:
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
    and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier at
    a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5). This early end
-   is a Decision that departs from the kit's literal text, which gives `fade` 0 to every change made before the earlier
-   fade's `PRESENTATION_INPUT_TRACK_END` has come (`kit:interfaces/presentation.h`, `SetCategory`; kit gap 8,
-   ozgb/byte-tactics-moddable#1906). The reason: 3.1c's fade ends by itself within seconds, and at once at such a change or
-   a stop, so at a later change 3.1c fades; read literally on a host that sends no end, the kit's text would make the
-   module ask `fade` 0 and pick at once at every change after the session's first fade. The module cannot end the host's
+   is the rule that ozgb/byte-tactics-moddable#1906 puts into the kit, as the maintainer decided there: a fade also ends
+   without the input where 3.1c ends its own (kit gap 8; the kit's present text, `kit:interfaces/presentation.h`,
+   `SetCategory`, gives `fade` 0 until the earlier fade's `PRESENTATION_INPUT_TRACK_END` has come). The module cannot end the host's
    fade (kit gap 1), so the host's fade or gap may run on, and a later change then asks for a new fade (`fade` 1) while it
    runs (`specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row). On the gate's host, which sends no end, this
    rule gives the module the alternation in the table above, and a module that held the fade in progress to the end would

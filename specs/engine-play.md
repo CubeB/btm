@@ -898,8 +898,9 @@ second, in 64 bits, from a clock that does not wrap), read at each `Frame` call 
 pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
-(Decision: the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
-parts of a unit, `specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+(the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
+parts of a unit; the maintainer decided both on ozgb/byte-tactics-moddable#1905, which puts them into the kit:
+`specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
