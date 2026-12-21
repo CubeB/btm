@@ -155,7 +155,7 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
     let mut weapons: Vec<(Vec<u8>, [u32; 8])> = Vec::new();
     let mut diag_units: Vec<(String, u32, [u32; 8])> = Vec::new();
     let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();
-    for e in wl.iter().filter(|e| !e.is_dir() && matches!(e.source, files::vfs::FindSource::Archive(_))) {
+    for e in wl.iter().filter(|e| !e.is_dir() && !matches!(e.source, files::vfs::FindSource::Disk)) {
         let mut path = b"Weapons\\".to_vec();
         path.extend_from_slice(&e.name);
         match h.files.as_ref().map(|f| f.load(&path)) {

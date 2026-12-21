@@ -13,12 +13,21 @@ pub struct Args {
     pub game: String,
     pub scenario: String,
     pub out: String,
+    #[cfg(feature = "mods")]
+    pub mods: crate::mods::input::LaunchArgs,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let (mut game, mut scenario, mut out) = (None, None, None);
+    #[cfg(feature = "mods")]
+    let mut mods = crate::mods::input::LaunchArgs::default();
     let mut i = 0;
     while i < args.len() {
+        #[cfg(feature = "mods")]
+        if mods.take(&args[i], args.get(i + 1).map(String::as_str))? {
+            i += 2;
+            continue;
+        }
         match args[i].as_str() {
             "--game" => {
                 game = args.get(i + 1).cloned();
@@ -34,7 +43,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             }
         }
     }
-    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")? })
+    Ok(Args {
+        game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?,
+        scenario: scenario.ok_or("no scenario")?,
+        out: out.ok_or("no --out")?,
+        #[cfg(feature = "mods")]
+        mods,
+    })
 }
 
 struct Files {
@@ -100,6 +115,12 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
     let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
     let sc = scenario::parse(&a.scenario, &text)?;
+    #[cfg(feature = "mods")]
+    {
+        use crate::mods::session;
+        session::set_launch(a.mods.clone());
+        session::activate(Some(session::start(&a.mods, Some(&text), None)?));
+    }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
     let mut m = Machine::new_with(use_pres)?;
     {
@@ -146,6 +167,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     {
         let mut files = files::vfs::GameFiles::new(&a.game);
         files.mount();
+        #[cfg(feature = "mods")]
+        crate::mods::session::layer(&mut files);
         host(store).files = Some(files);
         host(store).rng.main = sc.crt_seed;
         host(store).gw16(L::Game::uiOptionFlags, 0x000c);

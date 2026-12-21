@@ -8,6 +8,7 @@ mod host;
 mod linkcheck;
 mod loader;
 #[cfg(feature = "mods")]
+#[allow(dead_code)]
 mod mods;
 mod nan;
 mod play;

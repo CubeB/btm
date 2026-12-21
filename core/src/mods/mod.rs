@@ -1,8 +1,15 @@
 //! Mods (`specs/mods.md`): the manifest, the local store, resolving a list of mods into the resolved mod set, its digest,
 //! the mod region and the sync hash with mods. Everything here is behind the `mods` feature.
+pub mod gamedata;
+pub mod input;
 pub mod json;
 pub mod manifest;
+pub mod resolve;
+pub mod session;
 pub mod store;
+
+#[cfg(test)]
+mod resolve_test;
 
 pub type Digest = [u8; 32];
 
