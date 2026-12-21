@@ -177,7 +177,7 @@ otherwise.
    `music_category 4`, then `MessageArrived`; `endgame-army` frame 34 holds `music_stop`, `music_category 4`, then the
    removal's sounds.
 2. **An end with no fade in progress**: the frame's `PRESENTATION_INPUT_TRACK_END` inputs when no fade is in progress when the frame's
-   first requests (step 1) have been made (section 4.9), before the controls and the sampler (Unrecorded as to the place: no stored end makes a request).
+   first requests (step 1) have been made (section 4.9), before the controls and the sampler, and so before the console's music commands of step 3, though the kit puts an end last among a frame's inputs (Unrecorded as to the place: no stored end makes a request, and no stored frame holds both an end and a console command).
 3. **The controls of the open screen**, at the place of the control that causes them, in the order the other parts give:
    the exit question's `Yes` (the leave), the briefing's `SHUTUP` (its narration), the in-match options menu's opening and close (the pause and the
    resume), the music page's controls, the options' sliders, `UNDO` and `RESTORE` and the panel's `CANCEL` (sections 4.6,
@@ -668,8 +668,7 @@ module's part is the kit's (`kit:docs/presentation-interface.md`, section 4, "Th
 So a session with no tracks asks for no track at a `cdplay`: with N 0 every `a` from 1 up is out of range, and `a` 0 picks nothing
 (section 4.4, step 1). The condition of the `PRESENTATION_INPUT_MUSIC_PLAY` row is the player's switch, as section 4.5 gives it for every play.
 The kit words it as "while the options' CD music is on" (`kit:docs/presentation-interface.md`, section 4, "The console's music commands"),
-which differs from the switch only where quirk Q3 separates the option from the switch, and the module follows the switch (Decision: the
-switch is what the picks of the module follow everywhere else; Unrecorded: no stored scenario separates the two, and `frontend-console-music` has both on). A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
+which differs from the switch only where quirk Q3 separates the option from the switch, and the module follows the switch, which is 3.1c's own behaviour: the kit's wording is a loose form of it (Unrecorded: no stored scenario separates the two, and `frontend-console-music` has both on). A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
 "Music" row), so the drop of any other value is Unrecorded. The commands are taken in the order the frame lists its inputs, before the frame's
 own draws of the view stream: the draw of a pick they make is the first of the frame (example 7).
 
@@ -803,7 +802,7 @@ nothing; and the pause and resume of the in-match options menu (frames 8 and 32)
 session's start is `SetMusicVolume(32)` at the sound page's opening in frame 15 (section 4.7).
 
 **Example 7: the console's music commands** (`frontend-console-music`, `view_seed` 3889: the skirmish the menus start, as
-`frontend-skirmish`, then six console lines; N 16, the order 4, the category table Building for tracks 1 to 16, the player's switch and the option "CD music" on).
+`frontend-skirmish`, then seven console lines, in six frames (frame 825 holds two); N 16, the order 4, the category table Building for tracks 1 to 16, the player's switch and the option "CD music" on).
 Its `1 view` is 967, so the load's two picks are the draws 968 and 969 (r 1 and 11: the log's `music_track 2`, then `13`, the current
 track 13). The inputs are in the frame of the line, and each pick's draw is the first of its frame:
 
