@@ -83,9 +83,14 @@ jobs:
           set -eu
           out=dist/btm-playtest-pi-$(git rev-parse --short=7 HEAD)
           mkdir -p "$out"
-          # No instruction of the crypto extension may be left in the binary (see the build step).
-          if objdump -d playtest/target/release/btm-playtest | grep -m 5 -E '\s(aes[ed]|aesi?mc|pmull2?|sha1[cmhpsu0-9]+|sha256[hsu0-9]+)\s'; then
-            echo "crypto-extension instructions found: the Pi Zero 2 W cannot run them"; exit 1
+          # Crypto-extension instructions may only be in code that checks the processor at run time before it is called
+          # (crc32fast's PMULL path); anywhere else the Pi Zero 2 W would die with SIGILL (see the build step).
+          objdump -d --no-show-raw-insn playtest/target/release/btm-playtest | awk '
+            /^[0-9a-f]+ <.*>:$/ { fn = $2 }
+            $2 ~ /^(aes[ed]|aesi?mc|pmull2?|sha1[cmhpsu0-9]+|sha256[hsu0-9]+)$/ { print fn }' | sort -u > crypto-fns.txt
+          cat crypto-fns.txt
+          if grep -v 'crc32fast.*specialized' crypto-fns.txt; then
+            echo "crypto-extension instructions outside crc32fast's run-time-checked path: the Pi Zero 2 W cannot run them"; exit 1
           fi
           cp LICENSE files/LICENSE-nanolathe docs/performance.md playtest/target/release/btm-playtest "$out/"
           # The game's data stays off public runners: this checks only that the program starts.
