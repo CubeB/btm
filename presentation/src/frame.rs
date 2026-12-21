@@ -114,6 +114,11 @@ pub unsafe fn frame_time() -> i32 {
 
 static mut LIVE: bool = false;
 
+/// A session's `Load` clears the latch.
+pub unsafe fn reset_live() {
+    LIVE = false;
+}
+
 /// Takes the frame's time in, before the frame's music clock.
 pub unsafe fn note_time() {
     if frame_time() != 0 {

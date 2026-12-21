@@ -39,7 +39,6 @@ struct M {
     count: i32,
     last_mood: i32,
     clock: u32,
-    /// 1 from the session's first frame with a `frameTime` above 0 (the music clock's latch, 4.8).
     active: i32,
     start_frame: i32,
     ended: i32,
@@ -91,6 +90,8 @@ pub unsafe fn current_track() -> i32 {
 /// `Load` (4.2): the player's first values and the mood sampler's.
 pub unsafe fn load(at_menus: bool) {
     zero(R_MUSIC, core::mem::size_of::<M>());
+    // the clock's latch (4.8) is the frame part's: a frame with a `frameTime` above 0 sets it
+    frame::reset_live();
     let s = m();
     // the category table has 104 entries (tracks 0 to 103): a larger answer is held to 103 (NONCONFORMANT.md)
     s.n = raw::TrackCount().clamp(0, 103);
