@@ -1987,3 +1987,31 @@ Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (aft
 ### Left-out scenarios
 
 None. Unclear: the spec says the frame in which the close request is handled is the module's choice; the kit has no `wasm_nan.py` where `build.sh` looks by default.
+
+## Music part (`specs/presentation-music.md`, kit `interfaces-v249`, presentation 1.20)
+
+### What I built
+
+- `src/music.rs`: the music player (N from `TrackCount` at `Load`, the current track, the play state, the category, the player's order and switch, the fade flag), the category change (4.3), the pick (4.4), plays, stops, pauses and selections (4.5), the music page's controls (4.7), the mood sampler (4.8), the ends of tracks and fades (4.9), the narration path (4.10) and the console's music commands (4.12). Its state is in the last 64 KiB of the presentation memory (`mem::R_MUSIC`). The category table, the locked track, the selected track and the options stay the options part's (`dlg::D`), which the music page shares.
+- `lib.rs`: the `music` import group (nine calls, kept by `keep_all`), and the hooks `music::load`, `frame_start` (clock, frame 1's `SetMusicVolume`, the requests of a match's load and end, ends with no fade in progress, the console's commands), `ends_late` (after the speech step), `frame_end` (what the next frame starts with, the controller's unit count), `shutdown` (the desktop leave's stop). `frame.rs`: the sampler after the pass before step 1, and each `SIM_EVENT_CD_ACTIVITY` into the meter. `cap.rs`: the music requests of a control's pass are kept with its sounds (`MUS_*`).
+- The other parts call it where the spec says and nowhere else: `fe_main` (the main menu's opening), `fe.rs` (`StartMatch` accepted: the meter is reset and sampling begins), `fe_camp` (the briefing's narration, `SHUTUP`, the glamour sound; the narration and glamour name buffers are 256 bytes), `fe_opt` and `dlg` (the options panel and its pages: volume calls, `NOTRAK`, `TRACKMODE`, the disc buttons, `UNDO`, `RESTORE`, `CANCEL`, the page's close; the in-match options menu's pause and resume; the exit question's `Yes`). The old `fe::first_view_draws` (two draws counted at a match's first view) is gone: the draws are now the picks of the match's load.
+- `manifest.json` has the `music` major and group (same imports and majors as the kit's entry: checked by a script against `/data/wasm/modules.json`); `core/src/play/manifest.json` was regenerated with `tools/manifest.py combine`.
+- `tools/harness2.js` hosts the `music` group (the gate host's `TrackCount`: 16 at the menus, 0 in a match; `Playing` 0) and puts the frame input's arrays after its 14 ints (`frameTime` 0), as the gate does.
+
+### Verdicts, in order
+
+The first requests went out while the long local scenarios ran on the same machine, and failed in the host (`the game exited with code 53` in many scenarios, and requests with no usable result): the local runs and the host share the machine, so I ran no local scenario while a request was out afterwards.
+
+1. req1, req2 (`tier`, the first full module): `error`, "the gate wrote no usable result (exit 1)" (the machine was busy with my local runs).
+2. req3 (`tier`, the module of the branch's base: no `music` imports): `error`, `no-run` (as expected: it lacks the group).
+3. req4, req5, req6 (`tier`, probes of my own module: music calls made no-ops; the base plus the imports; frame 1's `music_volume` only): `no-run`, `no-run`, then `differs` with 45 scenarios `the game exited with code 53` while the machine was busy. They were probes of my own module's state only.
+4. req7 (`tier`, the full module): `equal` in battle, display, frontend, interface and sound.
+5. req8 (`all`, the module of the final source, sha256 `b68a740e...`): see below.
+
+### Left-out scenarios
+
+None so far (every difference of the local harness comes from its fake game data: the picks' tracks, the narration names).
+
+### Where the spec or kit was unclear
+
+SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (the sampler and a captured control's request). The kit's `wasm/modules.json` has `signatures.music`, which `core/manifest.json` lacks; I did not touch the core's host side.
