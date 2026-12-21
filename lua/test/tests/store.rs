@@ -158,3 +158,35 @@ fn errors<R: Runtime>(t: T<R>) {
     );
 }
 both!(store_errors, mods(), errors);
+
+fn finalizers<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    t.script(1, "X = {} for i = 1, 100 do X[i] = i end");
+    let other = t.l.arena(1);
+    // Finalizers that grow the saved table are pending when the save starts: the collector stays stopped for the
+    // whole save, so the stored value is the table as it was, and none of them runs before the save returns.
+    let r = t.probe(0, "
+        T = {}
+        for i = 1, 400 do T[i] = string.rep('v', 50) .. i end
+        for j = 1, 300 do
+          setmetatable({}, {__gc = function() for k = 1, 40 do T[#T + 1] = string.rep('g', 60) end end})
+        end
+        local before = #T
+        local ok = Store.save(T)
+        local after_save = #T
+        local w = Store.load()
+        local running = collectgarbage('isrunning')
+        collectgarbage() collectgarbage()
+        return ok, before, #w, after_save, running, #T > before");
+    assert_eq!(r, "true 400 400 400 true true");
+    assert!(t.l.arena(1) == other, "another mod's arena changed");
+    // Whether the collector runs is restored on every exit, an error's included.
+    assert_eq!(
+        t.probe(0, "collectgarbage('stop') Store.save(1) local a = collectgarbage('isrunning') collectgarbage('restart')
+                    pcall(Store.save, function() end) local b = collectgarbage('isrunning')
+                    collectgarbage('stop') pcall(Store.save, function() end) local c = collectgarbage('isrunning')
+                    collectgarbage('restart') return a, b, c"),
+        "false true false"
+    );
+}
+both!(store_save_with_finalizers, mods(), finalizers);

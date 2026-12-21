@@ -35,11 +35,14 @@ struct enc {
   lua_State *L;
   int cache, visiting;
   unsigned char *out;
-  size_t len;
+  size_t len, cap;
 };
 
 static void put(struct enc *e, const void *p, size_t n) {
-  if (e->out) memcpy(e->out + e->len, p, n);
+  if (e->out) {
+    if (n > e->cap - e->len) luaL_error(e->L, "Store.save: the value changed while it was saved");
+    memcpy(e->out + e->len, p, n);
+  }
   e->len += n;
 }
 
@@ -175,20 +178,36 @@ static void encode(struct enc *e, int i, int depth) {
   }
 }
 
-int store_save(lua_State *L) {
+static int save_body(lua_State *L) {
   lua_settop(L, 1);
   lua_newtable(L);
   lua_newtable(L);
-  struct enc e = {L, 2, 3, NULL, 0};
+  struct enc e = {L, 2, 3, NULL, 0, 0};
   encode(&e, 1, 1);
   int32_t have = hooks_store_size(book_of(L)->index);
   if (have < 4 || e.len > (size_t)have - 4) return luaL_error(L, "store full");
   size_t total = 4 + e.len;
   e.out = lua_newuserdatauv(L, total, 0);
+  e.cap = total;
   e.len = 0;
   put_u32(&e, (uint32_t)(total - 4));
   encode(&e, 1, 1);
+  if (e.len != total) return luaL_error(L, "Store.save: the value changed while it was saved");
   hooks_store_write(0, e.out, (int32_t)total);
+  return 0;
+}
+
+/* The collector is stopped for the whole save, so that no finalizer, which is script code, runs between the two
+ * passes; whether it was running is restored on every exit. */
+int store_save(lua_State *L) {
+  int running = lua_gc(L, LUA_GCISRUNNING);
+  lua_gc(L, LUA_GCSTOP);
+  lua_settop(L, 1);
+  lua_pushcfunction(L, save_body);
+  lua_insert(L, 1);
+  int st = lua_pcall(L, 1, 0, 0);
+  if (running) lua_gc(L, LUA_GCRESTART);
+  if (st != LUA_OK) return lua_error(L);
   lua_pushboolean(L, 1);
   return 1;
 }
