@@ -71,7 +71,7 @@ at the host is `kit:interfaces/presentation.h`, `MusicCalls`, and `kit:docs/pres
 | `PlayTrack(track)` | a track of the player, counted from 1 (section 4.5) |
 | `StartNarration(name)` | the path of a narration file of the game's data, a NUL-terminated string of the module's memory (section 4.10) |
 | `StopMusic()` | a stop that the module asks for: where sections 4.6 and 4.7 say (section 4.5) |
-| `PauseMusic()`, `ResumeMusic()` | the in-match options menu's opening and close, while the player's switch is on and the play state is not stopped (sections 4.5 and 4.6) |
+| `PauseMusic()`, `ResumeMusic()` | the in-match options menu's opening and close, while the player's switch is on and the play state is not stopped (sections 4.5 and 4.6; `kit:docs/sound-log.md`, "Kinds", the `music_pause` row, and `kit:docs/presentation-interface.md`, section 4, "The player's switch") |
 | `SetMusicVolume(volume)` | the options' music volume, 0 to 64, at the session's start and where the options apply their volumes (section 4.7) |
 
 ### The input this part reads
@@ -105,6 +105,7 @@ after it, with the parts of a unit carried into a later frame, and the two frame
 its music clock counts their frame time (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"; section 4.8).
 Since `interfaces-v246` it holds one more: what a refusal of a host call does, a music call's included (`kit:docs/presentation-interface.md`, section 4, "What a refused call does"; sections 4.3 to 4.10 never make one).
 Since `interfaces-v247` (presentation 1.20, `reference-traces-v119`) it holds three more: the console's music commands as the input events `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`kit:interfaces/presentation.h`; `kit:docs/presentation-interface.md`, section 4, "The console's music commands"; section 4.12), the `fade` of each `music_category` request in the sound log's `volume` field (`kit:docs/sound-log.md`, "Kinds"; section 4.3), and the gate host's end of each fade, in the recordings, 38 frames after a fade and 159 after a fade to category 0 (`kit:docs/presentation-gate.md`, "The music's fades"; section 4.9). The console's music commands, which the first gap of this list once was, are gone with them.
+Since `interfaces-v248` (the same traces) it holds the player's switch as the condition of the console's `CDPlay`, the pause and the resume, with the cases where the options' CD music setting and the switch differ and the host's two resyncs of the switch, at the window's focus and at a disc's arrival (`kit:docs/presentation-interface.md`, section 4, "The player's switch" and "The console's music commands"; `kit:docs/sound-log.md`, "Kinds", the `music_pause` row; sections 4.5, 4.6 and 4.12).
 
 1. **What no stored output judges.** No log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`,
    "Kinds"; `TrackCount` and `Playing` leave no line, section 4). So the reads of `TrackCount` (section 4.2) and `Playing`
@@ -680,13 +681,15 @@ module's part is the kit's (`kit:docs/presentation-interface.md`, section 4, "Th
 
 So a session with no tracks asks for no track at a `cdplay`: with N 0 every `a` from 1 up is out of range, and `a` 0 picks nothing
 (section 4.4, step 1). The condition of the `PRESENTATION_INPUT_MUSIC_PLAY` row is the player's switch, as section 4.5 gives it for every play.
-The `interfaces-v247` text words the condition as "while the options' CD music is on" (`kit:docs/presentation-interface.md`, section 4,
-"The console's music commands"), a loose form of the switch: the two differ only after quirk Q3's cases, in which the music page's `UNDO`
-and `RESTORE` and the panel's `CANCEL` set the option and leave the switch as it was (a session that turns the option off on the music page
-and then presses `UNDO` has the option on and the switch off). The text pending in the game repository (ozgb/byte-tactics-moddable#1917, open: not kit text
-until it is tagged) states the switch as the condition, with the same cases, and with the switch off the command does nothing for every `a`
-and in particular makes no draw. The module follows the switch, which is 3.1c's own behaviour (Unrecorded: no stored scenario gives the command with the two
-apart, and `frontend-console-music` has both on). The switch takes the option's value at the session's start and at each `NOTRAK`; the module is told of nothing else that sets it (3.1c also sets it from the option each time it reopens its music device, as the window regains the focus and when a disc arrives in the drive; the module is told of neither, and the game repository's pending text, ozgb/byte-tactics-moddable#1917, says the same: Unrecorded). A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
+The kit gives the same condition: while the player's switch is on, with the switch off the module does nothing for every value, 0 included (no request, no
+change to the player's state and no pick, so no draw), and the condition is the switch and not the options' CD music setting, which differs from it after
+the cases of "The player's switch" (`kit:docs/presentation-interface.md`, section 4, "The console's music commands" and "The player's switch"; `kit:docs/sound-log.md`,
+"Kinds", the `music_pause` row, names the switch for the pause too). Those cases are quirk Q3's: the music page's `UNDO` and `RESTORE` and the panel's `CANCEL` change
+the option and leave the switch as it was (a session that turns the option off on the music page and then presses `UNDO` has the option on and the switch off). The switch takes
+the option's value at the session's start and each time the music page's CD music option is turned (`NOTRAK`); 3.1c also sets it from the option each time it reopens its
+music device, as the window regains the focus and when a disc arrives in the drive, both the host's, and no input tells the module of either (the same section, "The player's switch", and
+"The window's focus and the music device are the host's"; Unrecorded: no test-mode run changes the focus or the device). Unrecorded too: no stored scenario gives the command with the switch off
+(the kit says so as well), and `frontend-console-music` has both on. A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
 "Music" row), so the drop of any other value is Unrecorded. The commands are taken in the order the frame lists its inputs, before the frame's
 own draws of the view stream: the draw of a pick they make is the first of the frame (example 7).
 
@@ -725,7 +728,7 @@ own draws of the view stream: the draw of a pick they make is the first of the f
   (section 4.9), as it would after a track, and the in-match options menu's pause and resume act, and make their calls, as if a
   track played (section 4.5). The current track is 1 after such a pick (a stop sets it), so the next walk starts at track 2 and counts track 1 last (section 4.4, step 5).
 - **Q3. Some controls change what the page shows and not what the picks follow.** The music page's `UNDO`, `RESTORE` and the
-  panel's `CANCEL` set the option "CD music" and leave the player's switch as it was, and `RESTORE` sets the option "play
+  panel's `CANCEL` set the option "CD music" and leave the player's switch as it was (`UNDO` and `CANCEL` put back its saved value, `RESTORE` turns it on: `kit:docs/presentation-interface.md`, section 4, "The player's switch"), and `RESTORE` sets the option "play
   order" to 4 and leaves the player's order as it was. The page then shows the option, and the picks and plays follow the
   player's switch and order until `NOTRAK` or `TRACKMODE` sets them to the option.
 - **Q4. The frontend music page's close stops the music.** Closing the page in the menus is a stop; in a match it is a pick.
@@ -841,7 +844,7 @@ cases of section 4.10.
 
 ## 8. Kit version
 
-Kit `interfaces-v247` and `reference-traces-v119`. The presentation interface is `kit:interfaces/presentation.h`, version
+Kit `interfaces-v248` and `reference-traces-v119`. The presentation interface is `kit:interfaces/presentation.h`, version
 1.20. Every statement of this spec is checked against that pair: the 15 sound logs of `kit:reference/sounds/` with
 `music_category`, `music_track` or `narration` lines (their 35 `music_category` lines hold `fade` in the `volume` field), the 171 sound logs with their `music_volume` lines and the 10 with
 `music_stop` lines, and the `scopes.txt` of their recordings in `kit:reference/presentation/` (the frames and counts of
