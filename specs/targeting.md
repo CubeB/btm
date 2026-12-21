@@ -423,10 +423,15 @@ for `CanTarget`, with the slot's weapon ID as the subject, after the candidate l
 hook-active word, then the weapon's bit of the interest bitset. When both are set, it raises
 `CanTarget` there over the whole candidate list in the list's order, in chunks of at most 64 candidates: the first 64,
 then the next 64, and so on, each chunk a raise of its own (`specs/hooks.md`, section 4.9) with *u*'s unit number, *w*,
-the ID of the slot's weapon and the chunk's candidates, every answer word 1. A chunk's argument list (3 + 64 words) and
-answer words (64 words), 524 bytes, are on the module's stack, which has room for them beside the slot's other use of
-it (section 2), and a chunk never reaches `Raise`'s limit of 8192 items. Handlers are called once per chunk, and a
-candidate's result is its answer word as its chunk's `Raise` wrote it back. A candidate whose result is refused is not eligible,
+the ID of the slot's weapon and the chunk's candidates, every answer word 1. The list holds block offsets and the hook's
+items are unit numbers, so a candidate at block offset *o* is the item (*o* − `Game.units`) / 280, and a chunk's
+item *j* is the candidate at position 64 *c* + *j* of the list for chunk *c* (both from 0). A chunk's argument list
+(3 + 64 words) and answer words (64 words), 524 bytes, are in a **chunk area** of 524 bytes in the module's statics,
+not on its stack, so the candidate buffer's room on the 4096-byte stack (section 2) is what it is without mods; the
+window has room for it beside the data words and the stack. After each chunk's raise, once its answers are read, the
+module writes the whole area back to 0, so it holds the same bytes at the end of every tick (ABI section 12). A chunk
+never reaches `Raise`'s limit of 8192 items. Handlers are called once per chunk, and the candidate at position
+64 *c* + *j* takes as its result answer word *j* as chunk *c*'s `Raise` wrote it back. A candidate whose result is refused is not eligible,
 as if a sixth condition above failed: its pick still draws its index and makes the reach import as above, and draws no
 distance. With the base set, a word of 0 or the weapon's bit 0, the search is exactly as above: it raises nothing and makes no import,
 draw or write more.
