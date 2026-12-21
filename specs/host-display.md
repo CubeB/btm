@@ -151,7 +151,7 @@ host that cannot place a sound plays every placed request unplaced at -585. A ho
 
 #### Input
 
-A host that has another window size, a scaled window or a touch screen maps its pointer to the 640 by 480 space of the game before it
+A host that has another window size, a scaled window or a touch screen maps its pointer to the game's screen space (640 by 480 unless the scenario has a `screen` line: `kit:docs/scenario-format.md`, section 3.7) before it
 makes an event, rounding down; the rules above hold in that space. A host without a right button, an Alt key or a Ctrl key gives the game the
 same events by whatever input it has instead: the rules above are about the events and the key state the game sees. A host that has no key
 auto-repeat of its own sends no repeats, and the game does not notice.
@@ -1577,12 +1577,13 @@ by the screen edge never moves the camera in a stored run: no stored scenario sh
 #### The mouse
 
 - **Position.** `x` and `y` are the pointer's position in the game's window, in pixels from the window's top left corner, in the
-  640 by 480 display of the stored runs: `x` from 0 to 639 and `y` from 0 to 479. The pointer cannot leave the window in a
+  game's screen, which is 640 by 480 unless the scenario has a `screen` line (`kit:docs/scenario-format.md`, section 3.7): `x` from 0 to the width less 1 and `y` from 0 to the height less 1 (639 and 479 at
+  640 by 480). The pointer cannot leave the window in a
   full-screen display; a position outside it is whatever the platform reports (16-bit values, taken unsigned).
 - **The pointer the game reads.** The game also asks the host for the pointer's current position (`host_cursor_get`) to draw
   the cursor and to scroll at the screen edge, and moves the pointer (`host_cursor_set`) when it scrolls by dragging
   ("Modifiers"). Both are in the screen's coordinates, whereas the `x y` of an event are measured from the window's top left corner;
-  a host maps both to the 640 by 480 display's space. In a test-mode run the host's own pointer never reaches the game: the mouse is the harness's, it starts at
+  a host maps both to the screen's space (the size of "Position"). In a test-mode run the host's own pointer never reaches the game: the mouse is the harness's, it starts at
   320 240 (`kit:docs/display-log.md`, "The display list") and each mouse event of the scenario moves it to the event's `x y`. A move
   made by the game takes effect at once.
 - **`buttons`.** Bit 0x01 (`HOST_BUTTON_LEFT`): the left button is held. 0x02 (`RIGHT`): the right button is held. 0x04
@@ -2348,6 +2349,11 @@ Where a tick has several frames in the list (a dialog open), the stored frame is
 
 Kit `interfaces-v202` and `reference-traces-v103`.
 
+A scenario's `screen` line came after this pin (`kit:docs/scenario-format.md`, section 3.7): every stored run at `interfaces-v202` is
+640 by 480, and where a passage stated at this pin says 640 by 480 of the stored runs, a later scenario with a `screen` line has
+its own size, `PresentationLoad.width` and `height`. The pointer's space (section Input, "The mouse") and the edges of section 9,
+"Edge and key scroll", are stated with that line.
+
 The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v241` and `reference-traces-v117`, presentation 1.18, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
@@ -2451,4 +2457,4 @@ Every place the game's interface reads a modifier or another key state is in the
 
 #### Edge and key scroll
 
-The host's part is the pointer position and the arrow keys' events of section Input. In each frame, the camera moves by `min(scroll_speed * frameTime, 128)` pixels in each direction asked (`kit:docs/presentation-interface.md`, section 2, `frameTime`), where `frameTime` is the frame time the core passes (`specs/engine-play.md`, 4.11, "Scrolling") and `scroll_speed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key that is held (and no chat) or by the pointer at the edge of the screen: `x` = 0 and `y` above the bottom row of the screen for left, `x` one less than the screen's width for right, `y` = 0 and `x` inside the screen's width for up, `y` one less than the screen's height for down (the screen is 640 by 480 in the stored runs). Left wins over right and up over down. A camera moved this way stops following a unit. A pointer outside the 640 by 480 space reaches the module as the platform reports it, mapped into that space ("The mouse"); no stored run has one, since a scenario's pointer is `x` 0 to 639 and `y` 0 to 479 (`kit:docs/ui-log.md`), so what the module makes of it is not judged (Unrecorded).
+The host's part is the pointer position and the arrow keys' events of section Input. In each frame, the camera moves by `min(scroll_speed * frameTime, 128)` pixels in each direction asked (`kit:docs/presentation-interface.md`, section 2, `frameTime`), where `frameTime` is the frame time the core passes (`specs/engine-play.md`, 4.11, "Scrolling") and `scroll_speed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key that is held (and no chat) or by the pointer at the edge of the screen: `x` = 0 and `y` above the bottom row of the screen for left, `x` one less than the screen's width for right, `y` = 0 and `x` inside the screen's width for up, `y` one less than the screen's height for down (the screen is 640 by 480 unless the scenario has a `screen` line, `kit:docs/scenario-format.md`, section 3.7; at another size the edges are the module's choice, Unrecorded, `specs/presentation-battle.md`, "Edge and arrow scrolling"). Left wins over right and up over down. A camera moved this way stops following a unit. A pointer outside the screen reaches the module as the platform reports it, mapped into the screen's space ("The mouse"); no stored pointer lies outside the scenario's screen (`kit:docs/ui-log.md`; `kit:docs/scenario-format.md`, section 3.7), so what the module makes of one is not judged (Unrecorded).
