@@ -1281,11 +1281,14 @@ key. For each type whose FBI is read, the load keeps its custom keys, each as a 
   the one a lookup finds.
 
 **A custom-key list** is one allocation from the custom-key area (`specs/mods.md`, section 3.4), never from the load
-region: a 32-bit count *n*, then *n* entries of 16 bytes, each four
+region, made when the load reads the type's FBI, after the table and before the copies of its keys: a 32-bit count *n*, then *n* entries of 16 bytes, each four
 32-bit words: the address of the name, the name's length in bytes, the address of the value, and the value's length.
 The entries are in ascending order of name, compared byte by byte as unsigned bytes, a name that is the start of a
 longer one coming first. Each name and each value is a copy, allocated from the area, followed by a NUL byte that its
-length does not count. Every address is a linear address of the shared memory and every word is little-endian. A type with no custom key has no list.
+length does not count. The copies are allocated after the list, key by key, the name's copy and then the value's, in
+the order of the fields that give the kept values in the file (for a name that comes more than once, the place of its
+last field); the types' lists and copies come in the order the load reads their FBI files. An allocation that doesn't
+fit in the area traps (`specs/mods.md`, section 3.4, gives the core's message). Every address is a linear address of the shared memory and every word is little-endian. A type with no custom key has no list.
 
 **The unit custom-key table** is one allocation from the area of 4 + 4 × `unitDefCount` bytes, made after step 2: the
 word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type

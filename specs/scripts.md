@@ -720,7 +720,7 @@ second arguments.
 
 **The value sets** (#201). In a build with the `mods` feature, the mod set's options record (`specs/mods.md`, "The
 options record") has two toggles for unit values: *set 1*, the values mods use, and *set 2*, a wider read-only set.
-Both are off in the base set. With a toggle off, every number of its set reads as any other number does: 0, with
+Both are off in the base set. The module reads only the two toggle words, never `optionsVersion`. With a toggle off, every number of its set reads as any other number does: 0, with
 nothing else read and no import made, unless a mod answers `CobGetValue`. With it on, a read of a number of the set
 gives the result of the set's table. Values 1 to 20 give the results of the table above whatever the mod set: no set replaces them, and no hook
 answers them (`specs/hooks.md`, `CobGetValue`). Setting a value is unchanged by either set.
@@ -742,7 +742,7 @@ Set 1:
 | 71 | none | `u.id` |
 | 72 | *a*, a unit | its `playerIndex` (0 to 9) |
 | 73 | *a*, a unit, 0 for this one | 0 when its `buildLeft` is 0.0 (either sign); otherwise 1 − `bx_ftol(buildLeft * −99.0)`, as value 17 computes it |
-| 74 | *a*, a unit *t* | 1 when `u.player`'s `allied[t.playerIndex]` is not 0, else 0: whether *u*'s player is allied with *t*'s, in that direction only |
+| 74 | *a*, a unit *t* | 1 when `u.player`'s `allied[t.playerIndex]` is not 0, else 0: whether *u*'s player is allied with *t*'s, in that direction only; 0 when `u.player` is null. `t.playerIndex` indexes `allied` as it is, with no range check |
 | 75 | *a*, a unit, 0 for this one | 1: every machine simulates every unit |
 
 Set 2 (the values only read; none of them changes anything):
@@ -753,7 +753,7 @@ Set 2 (the values only read; none of them changes anything):
 | 82 | *a*, a unit, 0 for this one | the `id` of the unit its `carrier` holds; 0 when it is null |
 | 83 | *a*, a unit, 0 for this one | the `id` of the unit its `cargo` holds, the first unit it carries; 0 when it is null |
 | 90 | *a*, a player | 1 when its `active` is not 0, else 0 |
-| 92 | *a*, a player | its side, `info.side` (a byte) |
+| 92 | *a*, a player | its side, `info.side` (a byte); 0 when its `info` is null |
 | 93 | *a*, a player | its `kills` (signed 16-bit) |
 | 110 | *a*, a unit, 0 for this one | bit 2 of its `activateFlags` (`activate_bit2`, cloaked) |
 | 270 | none | `Game.seaLevel` (unsigned 8-bit) << 16, the sea level as a height in the units of value 16 |

@@ -1282,10 +1282,14 @@ lower case, the value as raw text without its leading and trailing blanks, and a
 once, with the value of the field a lookup finds (the one that arrived last in the file). They make a custom-key list,
 as `specs/units.md` gives it. **A second record with the same `ID` replaces the definition's custom keys whole**: the
 definition keeps the later record's list, or none when the later record has no custom key, and none of the first
-record's custom keys remains.
+record's custom keys remains (the first list and its copies stay in the area, unused). A record's custom keys are
+among the fields the TDF reading above keeps for it, which are at most 2048: once a record holds 2048 fields every later field of it is dropped, so a custom key past that is lost.
 
 **The weapon custom-key table** is one allocation of 4 + 4 × 256 bytes from the custom-key area (`specs/mods.md`,
-section 3.4), made by this slot, as are its lists and their texts: the word 256,
+section 3.4), made by this slot at its start, before any list, as are its lists and their texts. Each record's list is
+allocated when the slot reads the record, then for each of its custom keys, in the order the reading keeps the
+record's fields (sorted by name without regard to case), a copy of the name and then of the value; an allocation that
+doesn't fit traps (`specs/mods.md`, section 3.4, gives the core's message). The table holds the word 256,
 then for each definition *i* from 0 to 255 (the weapon ID, `Game.weapons[i]`) the address of its list, or 0 when it has
 none. Its address is the mod region's word `weaponCustomKeys` (`specs/mods.md`, "The mod region"), which this slot
 writes and nothing writes after the load. A module, and the Lua runtime (`specs/lua.md`), reads a weapon's custom keys
