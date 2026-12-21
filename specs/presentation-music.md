@@ -126,7 +126,11 @@ earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When
    a unit that a frame leaves are dropped or carried into a later frame's count. The sampling clock of section 4.8 follows
    `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The
    maintainer decided on ozgb/byte-tactics-moddable#1905 that `frameTime` is 0 at the first `Frame` call and that the
-   parts carry over, which that issue puts into the kit; `specs/engine-play.md`, 4.11, "Scrolling", states it for the core
+   parts carry over, which game pull request ozgb/byte-tactics-moddable#1910 puts into the kit; it is not merged at this pin, and its text at
+   head a49ed50070b1 (the presentation interface document, section 2, the `frameTime` row; section 4, "`interface`") also has
+   the module scroll by 0 at the first battle frame of each match and at the frame after each screenshot it takes, while
+   the music clock still counts the frame time of both frames (section 4.8; `specs/presentation-battle.md`, 4.E.6,
+   "Edge and arrow scrolling"); `specs/engine-play.md`, 4.11, "Scrolling", states the host's rule for the core
    (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it:
    every test-mode frame has `frameTime` 0.
 ## 3. State
@@ -350,7 +354,7 @@ current track is given back; otherwise the current track := k and k is given bac
 | **The match loads** | a change of category to 0; then `Playing()`, and when it answers 0, the pick | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_LOADED` (frame 277 of `frontend-skirmish`, where frame 276 has the event; frame 164 of `frontend-endmission`, frame 262 of `frontend-cc-mission`). In a session that starts in a match the category is 0 already and N is 0: nothing |
 | **The match ends by play** | a stop with `StopMusic`; then a change of category to 4 | first in the frame after the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`: `frontend-endgame` frame 306 (`music_stop`, `music_category 4`, then `MessageArrived`), `frontend-endmission` frame 193, `view-victory`, `view-defeat` and `endgame-army` frame 34. A session without `after_end` draws no such frame, and its request falls in the tail (`kit:docs/presentation-gate.md`, "Known gaps of the recording") |
 | **The exit question's `Yes`**, either intent (the interface spec's 4.8.4) | right after its `EXIT` sound: a change of category to 4; then a stop with `StopMusic`, in the same frame with the main-menu intent; with the desktop intent `Frame` returns 1 in that frame (the interface spec's 4.8.4) and the module makes the stop at `Shutdown`, after the last frame, where 3.1c makes it after its own last frame (Decision: the kit lists a quit among the ends that stop the music, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume", and a request in that frame would be counted there) | in the frame of the click: `ui-exit-to-menu` frame 38 (`EXIT`, `music_category 4`, `music_stop`, `xplomed2`, `MessageArrived`, `MessageArrived`), `ui-dialogs` frame 124 (`EXIT`, `music_category 4`; its `music_stop` is the first request after its last frame, which the gate does not compare: `kit:docs/presentation-gate.md`, "Known gaps of the recording") |
-| **The restart dialog's restart** (the interface spec's 4.8.4) | nothing: the module never restarts a match, since the interface has no call that restarts one (the interface spec's 4.8.4: `RESTART` plays `OPTIONS` and closes the dialog, and the match goes on), so it makes no request, no `StopMusic` included, and the sampler goes on sampling the running match (section 4.8) | `ui-restart-dialog`'s sound log holds no music line |
+| **The restart dialog's restart** (the interface spec's 4.8.4) | nothing (Decision: the kit lists a restart among the ends that stop the music, `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume", and this row is the one place where the module's stops differ from that list): the module never restarts a match, since the interface has no call that restarts one (the interface spec's 4.8.4: `RESTART` plays `OPTIONS` and closes the dialog, and the match goes on), so it makes no request, no `StopMusic` included, and the sampler goes on sampling the running match (section 4.8) | `ui-restart-dialog`'s sound log holds no music line |
 | **The end-of-game screens close to the menus** (the frontend spec's 4.F) | a change of category to 4 (the category is 4 already after a match, so nothing is asked) | |
 | **The mood sampler** (section 4.8) | a change of category to its new mood | after the frame's controls, before its sim events (section 4.1, step 4) |
 | **The in-match options menu opens, and closes** (the interface spec's 4.8.2, `ARMOPT.GUI`) | a pause at the opening; a resume at its close (section 4.5: `PauseMusic` and `ResumeMusic` while the player's switch is on and the play state is not stopped) | at the menu's opening and close: `ui-options-music-page` frames 7 and 97 (section 7, example 6), where with N 0 both do nothing; with a track playing, Unrecorded |
@@ -465,7 +469,9 @@ test-mode run C(f) = T(f) throughout, which is how the kit says such a run sampl
 test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second, and a live
 frame's `frameTime` counts those units since the frame before; the core passes 0 at the first `Frame` call and carries the
 parts of a unit into a later frame (`specs/engine-play.md`, 4.11, "Scrolling"; section 2, kit gap 3), so from the first
-frame with time C(f) follows the host's clock at any frame rate. The module cannot tell a test-mode frame from a live frame
+frame with time C(f) follows the host's clock at any frame rate. The frames at which the module's scroll takes no frame time, a
+match's first battle frame and the frame after a screenshot the module takes (`specs/presentation-battle.md`, 4.E.6, "Edge and
+arrow scrolling"), add their `frameTime` to C(f) as any other frame does (pending kit text ozgb/byte-tactics-moddable#1910, section 2, kit gap 3; Unrecorded). The module cannot tell a test-mode frame from a live frame
 of 0 units, which is why the menu clock stops counting at the first frame with time.)
 
 **Which matches.** The sampler runs in every match: a skirmish, a campaign mission or a multiplayer match, started from the

@@ -900,8 +900,8 @@ pause or a dialog that stops the ticks does not hold it back (a frame drawn whil
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
 (the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
-parts of a unit; the maintainer decided both on ozgb/byte-tactics-moddable#1905, which puts them into the kit:
-`specs/presentation-music.md`, section 2, kit gap 3, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+parts of a unit; the maintainer decided both on ozgb/byte-tactics-moddable#1905, and game pull request ozgb/byte-tactics-moddable#1910, not merged at this pin, puts them into the kit:
+`specs/presentation-music.md`, section 2, kit gap 3, where the music's sampling clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 

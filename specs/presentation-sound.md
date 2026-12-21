@@ -385,11 +385,11 @@ This spec states only the frame of each request; which control the input hits is
   match is started (`frontend-skirmish`: the last click, a release, is in frame 273, `StopAll` is counted in frame 274,
   `matchEvent` 1 is in frame 276; `frontend-endgame`: `StopAll` in frame 274 too). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
   speech queue, the cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such
-  stop: every stored scenario holds exactly one `stop_all`, at the match load. It is the first line of each log except in
+  stop: every stored scenario holds exactly one `stop_all`, at the match load. It is the first line of each log after the music part's `0 music_volume 32` (`specs/presentation-music.md`, 4.7) except in
   `frontend-skirmish` and `frontend-endgame` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
   tick).
 - **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
-  in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log, counted in frame 3; since interface 1.18 the music
+  in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log after the music part's `music_volume 32` of frame 1, counted in frame 3; since interface 1.18 the music
   part's `music_category 4` follows it in the same frame, `specs/presentation-music.md`, 4.6). A session that
   starts in a match makes none. The load record's `map` is what tells the two kinds of session apart: frames 1 to 3
   of both carry no view, no input, steps 0 and `matchEvent` 0, and differ only in that frame 2 of a session that starts
@@ -425,7 +425,7 @@ of the music rules that this section held then is withdrawn: where it differs fr
   run's last tick or ticks, which no frame carries: the last frame of `conditions-dark-side` is tick 3199 and its
   sound is stamped 3200. The gate compares the tail (`kit:docs/presentation-gate.md`, "The four
   scopes"), and the frame input has nothing from which a module asks for them; no stored data says how a module
-  is told. The module asks for nothing after its last frame. (`ui-dialogs` has three more sounds, at tick 61, that the tail row does not count; the gate leaves them out.)
+  is told. The sound part asks for nothing after its last frame. (`ui-dialogs` has four more lines at tick 61 that the tail row does not count: the music part's `music_stop`, which the module makes at `Shutdown` (`specs/presentation-music.md`, 4.6), then three sounds; the gate leaves them out.)
 - **The unit definition of an index.** `ViewUnit.unitDefIndex` names a definition of the game's `units/*.fbi` files:
   index 0 is a placeholder named "None", and the definitions the game keeps are numbered from 1 in ascending order
   of their `UnitName` field, compared after lower-casing both names. Which definitions are kept (a check of the
@@ -554,7 +554,7 @@ Each is recomputed from this spec's definitions against the stored recording `ki
    88473600, 174300536, 1) asks for nothing, though it is off screen at the scroll (4784, 1936): the stored log has no line at tick 84.
 6. **A named sound, `mission-victory`.** A `SIM_EVENT_SOUND` (`args` 0, 0) at tick 210 looks up "Victory Condition" and
    asks for `Play` with that name, volume -585: the log has `210 play Victory Condition -585 - - -`.
-7. **The match start.** The match load asks for one `StopAll`: `0 stop_all - - - - -` is the first line of almost every stored
+7. **The match start.** The match load asks for one `StopAll`: `0 stop_all - - - - -` follows the music part's `0 music_volume 32` as the second line of almost every stored
    log (`load-midgame` has `900 stop_all`, `load-targets` has `150 stop_all`).
 8. **Frontend clicks, `frontend-skirmish`.** The sound requests are made at frames 3 (`Loop` `BGM`), 23
    (`BIGBUTTON`), 73 (`SKIRMISH`), 123 (`SKIRMISH`), 193 (`SMALLBUTTON`), 223 (`SKIRMISH`), 273
