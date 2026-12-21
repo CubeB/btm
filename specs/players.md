@@ -18,24 +18,24 @@ computer players. It reads no file and keeps nothing in the load region.
 
 ## 2. Interface
 
-### Slots (`interfaces/players.h`, version 5.5)
+### Slots (`kit:interfaces/players.h`, version 5.5)
 
 | Slot | When the engine calls it |
 | --- | --- |
-| `Apply` | for each event of players' inbox: before each run below, at each phase boundary, and at once for a synchronous route or an event published outside the tick (`docs/schedule.md`, "Routes"; `data/routes.csv`) |
+| `Apply` | for each event of players' inbox: before each run below, at each phase boundary, and at once for a synchronous route or an event published outside the tick (`kit:docs/schedule.md`, "Routes"; `kit:data/routes.csv`) |
 | `UpdatePlayerHead` | in the players phase, for each player slot 0 to 9 in order (inside `UpdatePlayers`, section 4) |
 | `UpdatePlayerBody` | in the same player's turn, when its head returned 1, after the other subsystems' work of the turn (inside `UpdatePlayers`, section 4) |
 | `UpdatePlayerTail` | in the same turn, when the body returned 1 or 2, after economy's settlement and the viewed player's radar passes (inside `UpdatePlayers`, section 4) |
 | `UpdatePlayersFinish` | once per tick, after the tenth player's turn (inside `UpdatePlayers`, section 4) |
-| `UpdatePlayers`, `UpdatePlayersOnStream` | the whole players pass: `UpdatePlayers` once a tick in the players phase (`docs/schedule.md`, the phase `players`), and `UpdatePlayersOnStream` with the load stream at the load of a match (`docs/schedule.md`, "The load") |
+| `UpdatePlayers`, `UpdatePlayersOnStream` | the whole players pass: `UpdatePlayers` once a tick in the players phase (`kit:docs/schedule.md`, the phase `players`), and `UpdatePlayersOnStream` with the load stream at the load of a match (`kit:docs/schedule.md`, "The load") |
 | `DeactivateConditions` | when a unit command stops the conditions of the mission |
 | `RegionSize`, `Init` | once per match, at its load, before any event and before the first tick |
-| `InitPlayers` | a load slot (`docs/module-abi.md`, section 18.1): once per match, while it loads, at step 25 of `docs/schedule.md`, "The load", after `Init` and before the first tick; never in a tick |
+| `InitPlayers` | a load slot (`kit:docs/module-abi.md`, section 18.1): once per match, while it loads, at step 25 of `kit:docs/schedule.md`, "The load", after `Init` and before the first tick; never in a tick |
 | `Shutdown` | once per match, when it is unloaded |
 
 ### The engine's slots
 
-The kit's entry (`wasm/modules.json`, `modules`, the entry named `players`) names 16 slots under `engine`. By
+The kit's entry (`kit:wasm/modules.json`, `modules`, the entry named `players`) names 16 slots under `engine`. By
 ABI section 6, "Engine slots", each stays in the engine: the host calls the engine's native slot, the module
 doesn't export it, and the native slot reads and writes the module's state in the block, the region included
 (section 3). They are 14 slots of the engine's setting up and tearing down of a match (`LoadDefaultAIScript`,
@@ -44,7 +44,7 @@ doesn't export it, and the native slot reads and writes the module's state in th
 `FreeConditions`, `DeleteConditions`, `NewConditions`), `UpdateBlink` (presentation) and `WriteState` (a dump
 query, ABI 9.3, "What stays in the engine"). `InitPlayers` is the module's own load slot. Of the others, `InitPlayerResources` gives each player its starting resources, after the
 steps of the load, and no module runs it: a module's load takes the branch of no saved game and `InitPlayers`
-reads nothing of the resources (`docs/schedule.md`, "The load", "What the steps promise").
+reads nothing of the resources (`kit:docs/schedule.md`, "The load", "What the steps promise").
 This spec describes only what the engine's slots leave in the block that the module's slots read (section 3).
 
 ### The manifest entry
@@ -124,44 +124,50 @@ The kit's entry for players is the module's entry, and this spec follows it exac
   128 (`LOS_RADAR_UPDATE_UNIT`, 8), 133 (`LOS_RADAR_RECALCULATE`, 8), 208 (`PLAYERS_EFFECT_KILL_UNIT`, 12), 209
   (`PLAYERS_EFFECT_SEND_UNIT`, 12), 210 (`PLAYERS_EFFECT_CAPTURE_UNIT`, 48). The module's slots publish 0 (only
   `InitPlayers`), 4, 133, 208, 209 and 210; 128 is published only by an engine slot. Every route of these kinds
-  is synchronous except economy's two (`data/routes.csv`), so an effect to units or los_radar has been applied
+  is synchronous except economy's two (`kit:data/routes.csv`), so an effect to units or los_radar has been applied
   when `Emit` returns, and its writes are in the block for what the module reads after it. Economy's routes
   are queued, and an effect published outside a tick, as the load's is, is delivered at once like a synchronous
-  one (`docs/schedule.md`, "Routes"), so the record economy resets for kind 0 is reset when `Emit` returns.
+  one (`kit:docs/schedule.md`, "Routes"), so the record economy resets for kind 0 is reset when `Emit` returns.
 - `blocked`: true. By ABI 4.2 an entry with `blocked` has no `.wasm` of the repository's own build, and the host
   runs the native default for every slot unless a clean-room module is beside the exe; the gate judges a module of
-  it on the recordings of `tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
-  2147483647 and `size_budget` 19600 (ABI 11.3), which are provisional for a blocked entry: the gate does not judge them. A
+  it on the recordings of `kit:tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
+  2147483647 and `size_budget` 40000 (ABI 11.3; at `interfaces-v237`), which are provisional for a blocked entry: the gate does not judge them. A
   module built from this spec still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
-- Hooks: every slot of `interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
+- Hooks: every slot of `kit:interfaces/players.h` says "Hooks: none"; the event kind `PLAYERS_GIVE_UNIT` names
   `UnitTransfer`, whose point is the `Apply` of a `PLAYERS_GIVE_UNIT` (ABI 6, "Hook points"). The kit defines no
   way to raise a hook and the import list has none, so the module raises none; no recording shows one.
 
 ### Routes and the recordings
 
-The load recording is `skirmish2` (`tests/replay/loads.json`): it opens with the calls of `RegionSize`, `Init` and
+The load recording is `skirmish2` (`kit:tests/replay/loads.json`): it opens with the calls of `RegionSize`, `Init` and
 `InitPlayers` at tick 0, before the first tick call, and the gate judges the block writes, the imports in order, the
-`Emit` payload and the results of each (`docs/replay-format.md`, "Load slots"). Its `InitPlayers` call shows the
+`Emit` payload and the results of each (`kit:docs/replay-format.md`, "Load slots"). Its `InitPlayers` call shows the
 `SimAlloc` calls compared by size and order (`alloc#N` names the result), the `Emit` of kind 0 as
 `i services.Emit (0,<player>,null) 12`, the imports of other subsystems as `i ai.CreateSquads Player#<p>` and the
 like, and one `f "ai\\default.txt"` line, which is the file `ai.LoadProfiles` read and not a read of the module. No
 other recording holds the load: they start after it, and the `r` lines of their first call show what it left.
 
 A recording shows the module's `Emit` as `i services.Emit (<payload>) <size>`, the payload written as the
-value of the payload struct of its kind (`docs/replay-format.md`, "Services", the `effect` form): INCOME as
+value of the payload struct of its kind (`kit:docs/replay-format.md`, "Services", the `effect` form): INCOME as
 `(4,1,null,2,f32:0x00000000,f32:0x424c0000)` (`null` for `unit` 0), KILL_UNIT as `(208,Unit#251,0)`,
 CAPTURE_UNIT as `(210,Unit#282,0,0,0,0,0,0,0,0,0,0)`. The replayer compares every field of the payload and the
 size, so each field this spec gives an effect or event is judged. Its `economy.Spend` is recorded as
 `i services.ScheduleEconomySpend` (the spend's fields are not on the line), and its
 `map.CanPlaceUnitFootprint` as `i services.ScheduleMapCanPlaceUnitFootprint`.
 An `o rng.seed` line after a publish or an import of the pass is what the synchronous delivery of the effect, or
-the import, changed in the game, which the replayer sets from the line (`docs/replay-format.md`, "A random draw
+the import, changed in the game, which the replayer sets from the line (`kit:docs/replay-format.md`, "A random draw
 inside an import"); an `o Game.<field>` line after an import of the pass is the same for a `Game` field
-(`docs/replay-format.md`, "The phase driver"). The replayer makes no delivery, so no recording shows an
+(`kit:docs/replay-format.md`, "The phase driver"). The replayer makes no delivery, so no recording shows an
 effect's own writes. The `w Game.playerIndex`
 and `w Game.localPlayer` lines of the first `Apply` of a file are fields of the slot's write set that have no
-known value yet (`docs/replay-format.md`, "Lines"), not writes of the module; their values are the ones
+known value yet (`kit:docs/replay-format.md`, "Lines"), not writes of the module; their values are the ones
 already in the block. A field the recorded write set leaves out (the `active` of `PLAYERS_DEACTIVATE_CONDITIONS`)
 has no `w` line, and a later call's `r` line shows its value. A `c` line under `map.UnitsInRange` doesn't occur:
 the module takes ids, not a callback. The recordings name some fields by other spellings of the same bytes: a radius condition's `pos` as `posX`,
@@ -172,7 +178,7 @@ which a recording writes `Unit#n`.
 
 ### Arguments outside the block
 
-- **The event** of `Apply` is the payload struct of its kind in `interfaces/players.h`, laid out with no
+- **The event** of `Apply` is the payload struct of its kind in `kit:interfaces/players.h`, laid out with no
   padding (ABI 6.1): `PlayersEventHeader` (8 bytes: `kind`, `unit` as a block offset), then the kind's fields.
   Sizes: `PLAYERS_GIVE_UNIT` 48, `PLAYERS_KILL_UNITS` 12, `PLAYERS_TRANSFER` 28, `PLAYERS_SET_STORE` 24,
   `PLAYERS_SET_TYPE` 16, `PLAYERS_END_GAME` 12, `PLAYERS_SET_CHEATS` 16, `PLAYERS_SET_CONTROL` and
@@ -195,7 +201,7 @@ which a recording writes `Unit#n`.
 ### Events
 
 The module's slots record these kinds through `services.RecordSimEvent`, with flags 0; the kit's
-`docs/sim-events.md` gives their arguments and phases:
+`kit:docs/sim-events.md` gives their arguments and phases:
 
 - `SIM_EVENT_SOUND` (kind 2), arguments `[0, 0]` (sound name 0, the victory condition sound, and play flag 0): when a
   victory condition is satisfied for the first time, in the cases of section 4, "Conditions" (it is recorded
@@ -210,7 +216,7 @@ The module's slots record these kinds through `services.RecordSimEvent`, with fl
 `InitPlayers` records no sim event.
 
 The terms "unit flag 0x10000000", "unit flag 0x4000", "map flag 1", "map flag 2" and "info flag 0x40" are
-those of `docs/sim-events.md`, Terms.
+those of `kit:docs/sim-events.md`, Terms.
 
 ### Kit gaps
 
@@ -271,9 +277,9 @@ allocates; `explored` is a `Ref` to a byte array of `exploredSize` bytes that no
 `MissionConditions` (140 bytes): `victory` and `defeat` (16 `Ref<MissionCondition>` each), `victoryCount`,
 `defeatCount` (at most 16) and `active`. Each condition starts with its class word, then `satisfied` and
 `celebrated` at 4 and 8. The class word is a copy of an entry of the class word table (ABI section 7.1, "The
-class word table starts the `load_data` region"; `class_words` of `layout.json`): entry *i* is the 32-bit word
+class word table starts the `load_data` region"; `class_words` of `kit:layout.json`): entry *i* is the 32-bit word
 at 0x10100000 + 4·*i*. A condition's class is the class of the entry (with no `base`) whose word equals its
-first word. The classes, their entry, by their `layout.json` record, and the fields the module writes:
+first word. The classes, their entry, by their `kit:layout.json` record, and the fields the module writes:
 
 | Class | Entry | List | Fields after `celebrated` |
 | --- | --- | --- | --- |
@@ -315,7 +321,7 @@ the marker 0x12345678 until the centre is put on the ground (section 4).
   (ints), `seaLevel` (unsigned byte), `units` and `defs` (`Ref`s to the unit table, 280 bytes a unit, and the
   unit types, 585 bytes a type), `sideDefs` (`SideDef[5]`, 562 bytes each; its `commander` is the name of the
   side's commander type), `field_1df2` (16 bits at 7666, the same word as `Game.players[1].unitCount`),
-  `SimGlobals.g_quirks.rankCompactionPerTick` (`interfaces/quirks.h`; 0 in every recording).
+  `SimGlobals.g_quirks.rankCompactionPerTick` (`kit:interfaces/quirks.h`; 0 in every recording).
 - `Player`: `active` (int), `type`, `index`, `rejectReason` (bytes), `info`, `unitsBegin`, `unitsEnd` (`Ref`s),
   `unitCount` (unsigned 16 bits), `unitsCreated` (int), `allied`, `alliedBy` (11 bytes each, indexed by player).
 - `PlayerInfo`: `side` (byte), `host` (bit 0 of `flags_97`), `bit6` (info flag 0x40, watch mode), `watching`
@@ -386,7 +392,7 @@ For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot 
 `type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). Any other value of `type` sets the slot up (a
 player plays only with 1 to 3, section 3). After the tenth
 slot, whether or not any was set up, the last import is `ai.LoadProfiles()`: the mission's AI script and the weight
-scripts of the active computer players (`docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
+scripts of the active computer players (`kit:docs/schedule.md`, step 25) are the work of `ai` behind it, not of this module. The module writes no field of the player's record other than those named below. The set-up of *p*, with
 *t* = `Game.ticks` (32 bits, read when the set-up of *p* starts), makes these imports in this order, each of its other
 reads taken when its step runs (`Game.width` and `Game.height` before step 3). The record of *p* that an import takes is its
 address in the shared memory (the value of `g_game` plus 7011 plus 331·*p*), and the allocation that `SimAlloc` returns is a linear
@@ -652,9 +658,9 @@ The `active` of the given object becomes 0; a null object changes nothing. No im
 
 ### `UpdatePlayers()`, `UpdatePlayersOnStream(stream)`
 
-The players pass of `docs/schedule.md` (the phase `players`), with *stream* 0 (the main stream) for
+The players pass of `kit:docs/schedule.md` (the phase `players`), with *stream* 0 (the main stream) for
 `UpdatePlayers` and the argument for `UpdatePlayersOnStream`. *Deliver m* is the import
-`services.SchedPassDeliver(m)`, with the scheduler module ids of `docs/replay-format.md`, "The phase driver"
+`services.SchedPassDeliver(m)`, with the scheduler module ids of `kit:docs/replay-format.md`, "The phase driver"
 (economy 1, units 2, players 4, ai 10, los_radar 11). A delivery to players (4) runs the events queued for
 players through this module's `Apply`, inside the import, in the order they were published; a recording shows
 each as a `c players.Apply` line under the import's `i` line (no stored recording has one). The pass's head,
@@ -717,14 +723,14 @@ in the order: the recordings set what those calls changed from their `o` lines.
   `numLeftToKill`, `numUnits` and `count` are signed 32-bit; `numLeftToKill` of `DefeatUnitTypeKilled` can go
   below 0.
 - **Ids:** `units.FindUnitTypeId` returns an unsigned 16-bit value (ABI 7: zero-extended), 0 for a name with no
-  type (`interfaces/units.h`), which the module uses as it is; `id` stores its low 16
+  type (`kit:interfaces/units.h`), which the module uses as it is; `id` stores its low 16
   bits, and a unit's `unitDefIndex` is compared with `id` as 16-bit values.
 - **`buildLeft`** is compared with 0.0 as a float: −0.0 counts as 0, a NaN does not.
 
 ## 6. Quirks
 
 - **Q1.** `network.SendShareMetal` announces a transfer of energy and `network.SendShareEnergy` one of metal,
-  as `interfaces/network.h` names its resource kinds.
+  as `kit:interfaces/network.h` names its resource kinds.
 - **Q2.** The rank pass looks at each place once, so a run of gaps or a rank past `numPlayers` takes more than
   one pass to close; one `PLAYERS_COMPACT_RANKS` is one pass.
 - **Q3.** `DefeatUnitTypeKilled` counts the deaths of matching units of any player, and its `numLeftToKill`
@@ -743,7 +749,7 @@ in the order: the recordings set what those calls changed from their `o` lines.
 
 Each is taken from the kit's recordings and recomputed from this spec's definitions.
 
-1. `tests/replay/players/console-economy.txt`, call at tick 10 of `Apply`: `PLAYERS_SET_STORE`, player 0,
+1. `kit:tests/replay/players/console-economy.txt`, call at tick 10 of `Apply`: `PLAYERS_SET_STORE`, player 0,
    resource 0, `add` 1, `amount` f32:0x447a0000 (1000.0), size 24; `Player#0.energy` is f32:0x447a0000.
    *S* + `amount` = 2000.0: `w Player#0.energy f32:0x44fa0000`, result 1, no import.
 2. The same file, tick 40, `PLAYERS_TRANSFER` from 0 to 1, resource 1 (metal), `amount` f32:0x42c80000
@@ -752,34 +758,34 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    and `metal` 51.0 (`i services.Emit (4,1,null,2,f32:0x00000000,f32:0x424c0000) 24`), then
    `i network.SendShareEnergy 0 1 f32:0x424c0000`; result 1. At tick 50, resource 0 with `Player#0.energy`
    1000.0 keeps 100.0 and sends `network.SendShareMetal 0 1 f32:0x42c80000`.
-3. `tests/replay/players/mission-defeat-all-units.txt`, tick 360, `UpdatePlayerBody(0)`: game type 1, clock 360
+3. `kit:tests/replay/players/mission-defeat-all-units.txt`, tick 360, `UpdatePlayerBody(0)`: game type 1, clock 360
    (not above the tick), countdown 0, `active` 1. The clock becomes 390 (`4:86`, 0x186). *V*: one
    `GetGameType`, `VictoryDestroyAllUnits` not met (`Game.field_1df2` is not 0). *D*: one `GetGameType`;
    `DefeatAllUnitsKilled` finds no unit of player 0 that can be counted, so it is met. The countdown goes from 0
    to −1 (`0:ffff`) and the match ends with 0: `endGameFlags` 0 → 68 (bits 2 and 6). Three `GetGameType` in all;
    result 1, since bit 2 is now set.
-4. `tests/replay/players/allied-victory.txt`, tick 330, `UpdatePlayerBody(0)`, game type 3, countdown 1: *D* is
+4. `kit:tests/replay/players/allied-victory.txt`, tick 330, `UpdatePlayerBody(0)`, game type 3, countdown 1: *D* is
    0 (player 0's `unitCount` is not 0), *V* (the allied victory) is 1, so the countdown becomes 0 (`0:00`); clock
    330 → 360 (`4:68`, 0x168); result 1. `UpdatePlayerTail(0)` then: `GetGameType` 3, `g_economyPacketTick` 11 →
    12, whose low two bits are 0, so `network.BroadcastPlayerEconomy Player#0`. At tick 360 the countdown goes
    from 0 to −1 and the match ends with 1: `endGameFlags` 36 (bits 2 and 5), `endGameVictory` 1.
-5. `tests/replay/players/mission-capture.txt`, tick 499, `Apply` of `PLAYERS_GIVE_UNIT`, `Unit#282` to player
+5. `kit:tests/replay/players/mission-capture.txt`, tick 499, `Apply` of `PLAYERS_GIVE_UNIT`, `Unit#282` to player
    0, size 48. *o* is `Player#1` (active, `type` 2) and *r* `Player#0` (active, `type` 1); the unit is alive
    (`flags` 0x30280321, bit 28 set, bit 14 clear). The captured notice: `VictoryCaptureUnitType#1` (`name`
    "CORGEO") matches `UnitDef#123` "CORGEO" and `playerIndex` 1, so `satisfied` and `celebrated` become 1 with
    `i services.RecordSimEvent 2 0 [0,0] 2`; then `Emit` CAPTURE_UNIT, 48 bytes, with *r* 0 and the event's nine
    `record` words, all 0 (`i services.Emit (210,Unit#282,0,0,0,0,0,0,0,0,0,0) 48`); result 1. The `UNIT_DIED` of `Unit#282` in the same tick runs `DefeatAllUnitsKilledOfType#1`:
    `units.FindUnitTypeId "CORGEO" = 123`, `id` 123, and the scans give `count` 2.
-6. `tests/replay/players/skirmish2.txt`, tick 29 and 30, `UpdatePlayerHead`: players 0 and 1 (`active` 1,
+6. `kit:tests/replay/players/skirmish2.txt`, tick 29 and 30, `UpdatePlayerHead`: players 0 and 1 (`active` 1,
    `type` 2, `index` 0 and 1) give 1, players 2 to 9 (`active` 0) give 0. At tick 30 the bodies of players 0 and 1 (clock 30)
    both give 2; for player 0: it is still in, `type` 2, `endGameFlags` bit 2 clear, countdown −1.
-7. `tests/replay/players/mission-defeat-passes-x.txt`, tick 0, `UpdatePlayerBody(0)`: the
+7. `kit:tests/replay/players/mission-defeat-passes-x.txt`, tick 0, `UpdatePlayerBody(0)`: the
    `VictoryMoveUnitToRadius#1` centre (8000, 4700) has the marker y, so
    `los_radar.ClampWorldPosToTerrain 8000 4700` writes (524288000, 5505024, 310771712) to `pos`; one
    `map.UnitsInRange` with skip 0 and capacity 256 answers 14, under 256, so it is the only one; none of the 14
    units meets the condition.
 
-8. `tests/replay/players/orders-move-attack.txt`, `UpdatePlayers` at tick 180: `pathfinding.Step`, then one
+8. `kit:tests/replay/players/orders-move-attack.txt`, `UpdatePlayers` at tick 180: `pathfinding.Step`, then one
    `pathfinding.Poll` answering 0 (below 20), so no path event. Player 0 (`Game.playerIndex` 0, `localPlayer`
    0): deliver 4, the head gives 1; deliver 10, `ai.UpdateSquads 0`, deliver 11, `los_radar.RefreshUnitIndex 0`,
    deliver 2, `units.RefreshFactoryIndex 0`, deliver 10, `ai.UpdatePlayerAI 0`; its one live unit, deliver 11,
@@ -795,11 +801,11 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    event with its four waypoints, size 28), then 0; each body gives 0, as each clock, 210, is above 181, so
    neither turn goes past its body.
 
-9. `tests/replay/players/skirmish2.txt`, `InitPlayers` at tick 0 (the load): the game is 224 by 102, players 0 and 1
+9. `kit:tests/replay/players/skirmish2.txt`, `InitPlayers` at tick 0 (the load): the game is 224 by 102, players 0 and 1
    are `active` 1, `type` 2, `index` 0 and 1, with `econ` and `explored` null, and players 2 to 9 have `type` 0, so
    they are left as they are. Player 0: *t* is 0, so the clocks and `displayTimer` stay 0 (the region has no write
    line, the clocks being 0 already; `displayTimer` is outside the recorded write set), and the figures are 0. `econ` is null, so `i services.SimAlloc 52 = alloc#1`
-   and the player's `econ` is `UnitResources#1` (a state object is numbered by first appearance in the recording, not by allocation, `docs/replay-format.md`, "Objects": player 1's is `UnitResources#2`); then `i services.Emit (0,0,null) 12`. *w* is 112 and *h* 51, so
+   and the player's `econ` is `UnitResources#1` (a state object is numbered by first appearance in the recording, not by allocation, `kit:docs/replay-format.md`, "Objects": player 1's is `UnitResources#2`); then `i services.Emit (0,0,null) 12`. *w* is 112 and *h* 51, so
    `exploredWidth` 112, `exploredHeight` 51, `exploredSize` (51·112 + 7) with its low three bits cleared, 5712 (it is
    already a multiple of 8), and `i services.SimAlloc 5712 = alloc#2` gives `explored` (`w Player#0.explored [5712]`,
    every byte 0). The player is active with `type` 2, so after `i ai.CreateSquads Player#0` come
@@ -809,10 +815,10 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
    "Routes and the recordings"; the module draws nothing and ignores it). The call ends with `i ai.LoadProfiles`
    and its `f` line. The `w` lines show `kills`, `losses`, `commanderKills` and `commanderLosses` 0 and the
    figures 0 for every slot 0 to 9: a field of the write set with no known value counts as different
-   (`docs/replay-format.md`, "Lines"), so the slots 2 to 9, which the module leaves as they are, show those fields too,
+   (`kit:docs/replay-format.md`, "Lines"), so the slots 2 to 9, which the module leaves as they are, show those fields too,
    and `w Player#N.exploredWidth 0` and `exploredHeight 0` are theirs.
 
-10. `tests/replay/players/commander-respawn.txt`, tick 360, `UpdatePlayerBody(0)`: game type 3, `commanderDeath` 2,
+10. `kit:tests/replay/players/commander-respawn.txt`, tick 360, `UpdatePlayerBody(0)`: game type 3, `commanderDeath` 2,
     countdown 0, so after *D* (the second `GetGameType`) the respawn runs. `Game.sideDefs[0].commander` is "ARMCOM":
     `units.FindUnitTypeId "ARMCOM" = 34`. `baseX` and `baseY` are 4096, so *cx* and *cz* are 409 and the ranges are
     4096 − 818 = 3278 (`i services.RandomInt 3278 = 206`, then `= 3198`). *P* is ((206 + 409)·65536, 0,
@@ -850,15 +856,18 @@ lines give 0 after the call, and the block holds 0 there. The halving of an odd 
 
 ## 8. Kit version
 
-Kit `interfaces-v209` and `reference-traces-v106`, with players at `interfaces/players.h` version 5.5, whose entry
+Kit `interfaces-v209` and `reference-traces-v106`, with players at `kit:interfaces/players.h` version 5.5, whose entry
 exports the load slot `InitPlayers`, lists the imports of other subsystems and `services.LoadAlloc` for it (section 2) and
-gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`tests/replay/loads.json`),
-and the other recordings of `tests/replay/players/` start after the load; `commander-respawn` is the recording of the
+gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`kit:tests/replay/loads.json`),
+and the other recordings of `kit:tests/replay/players/` start after the load; `commander-respawn` is the recording of the
 respawn (section 7, example 10).
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 What `interfaces-v209` settles, which this spec relies on:
 
 - `InitPlayerResources` is an engine slot that no module runs, and a module's load takes the branch of no saved game
-  (`docs/schedule.md`, "What the steps promise"), so `InitPlayers` reads and writes nothing of the starting resources;
+  (`kit:docs/schedule.md`, "What the steps promise"), so `InitPlayers` reads and writes nothing of the starting resources;
 - the replayer compares `services.SimAlloc` calls in order by size, and answers a load publish at once
-  (`docs/replay-format.md`, "The imports of a load", "The calls of a load into other subsystems").
+  (`kit:docs/replay-format.md`, "The imports of a load", "The calls of a load into other subsystems").

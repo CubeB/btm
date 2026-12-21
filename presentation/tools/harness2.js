@@ -8,12 +8,12 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables', '--gametype'].includes(args[i - 1])));
+const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--out', '--frames', '--picsizes', '--fonts', '--replay-list', '--dump-view', '--dump-tables', '--gametype', '--close-at', '--graphics-too-old'].includes(args[i - 1])));
 const [wasmPath, binPath, gameDir] = pos;
 function opt(name) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; }
 const flag = (n) => args.includes(n);
 if (!args.includes('--replay-list') && (!wasmPath || !binPath || !gameDir)) {
-  console.error('usage: harness2.js MODULE.wasm BIN GAMEDIR [--out PREFIX] [--frames A-B] [--dump-input] [--no-pictures] [--quiet]');
+  console.error('usage: harness2.js MODULE.wasm BIN GAMEDIR [--out PREFIX] [--frames A-B] [--dump-input] [--no-pictures] [--quiet] [--close-at FRAME] [--graphics-too-old 0|1]');
   process.exit(2);
 }
 const outPrefix = opt('--out');
@@ -113,11 +113,12 @@ function findTarget(raw, what) {
   for (let i = targets.length - 1; i >= 0; i--) if (targets[i].raw === raw) return targets[i];
   throw new Error(`${what}: no surface called "${raw}" (frame ${curFrame})`);
 }
-function resetTargets() { targets = []; cur = mkTarget('screen', DISPLAY_W, DISPLAY_H); }
+function resetTargets() { targets = []; cur = mkTarget('screen', 640, 480); } // the host's screen starts at 640 by 480 and only grows (presentation-gate.md, "The names of surfaces")
 resetTargets();
 
 function emitLine(s) { put(O.display, s); }
-function inBattle(c) { return c[0] >= 128 && c[1] >= 32 && c[2] <= 640 && c[3] <= 448; }
+function scrSize() { const t = targets.find((x) => x.raw === 'screen'); return t ? [t.w, t.h] : [640, 480]; }
+function inBattle(c) { const [W, H] = scrSize(); return c[0] >= 128 && c[1] >= 32 && c[2] <= W && c[3] <= H - 32; }
 function needFrame(what) { if (!inFrame) throw new Error(`${what} outside a frame (frame ${curFrame})`); }
 
 // an item: kind, area [x0,y0,x1,y1] already cut (or null for unknown), fields text
@@ -210,7 +211,7 @@ const display = {
   },
   FrameEnd: () => { needFrame('FrameEnd'); inFrame = false; sawEnd = true; },
   Palette: (p) => { lastPalette = Buffer.from(M8.subarray(p, p + 1024)); },
-  TargetCreate: (n, w, h) => { mkTarget(cstr(n), w, h); },
+  TargetCreate: (n, w, h) => { const nm = cstr(n); if (nm === 'screen') { const t = targets.find((x) => x.raw === 'screen'); t.w = Math.max(t.w, w); t.h = Math.max(t.h, h); return; } mkTarget(nm, w, h); },
   TargetFree: (n) => { const t = findTarget(cstr(n), 'TargetFree'); if (t.used) freedNames.add(t.disp); targets.splice(targets.indexOf(t), 1); if (cur === t) cur = targets.find((x) => x.raw === 'screen'); },
   Target: (n) => { cur = findTarget(cstr(n), 'Target'); },
   Clip: (x0, y0, x1, y1) => { cur.clip = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, cur.w), Math.min(y1, cur.h)]; },
@@ -328,6 +329,8 @@ const iface = {
   Groupsel: (n, c, p) => put(O.ui, `${curTick} groupsel ${n} ${unitList(c, p)}`),
   Speed: (n) => put(O.ui, `${curTick} speed ${n}`),
   RestoreSpeed: (n) => {},
+  LeaveMatch: () => { put(O.cmd, `${curTick} leavematch`); },
+  GraphicsRuntimeTooOld: () => (opt('--graphics-too-old') === '0' ? 0 : 1),
   Pause: (p) => put(O.cmd, `${curTick} pause ${p}`),
   Console: (p) => put(O.cmd, `${curTick} console ${cstr(p)}`),
   StartMatch: (p) => { put(O.cmd, `${curTick} startmatch ${p}`); return 1; },
@@ -452,7 +455,7 @@ function runReplay(file) {
     if (k === 'cursor') { display.Cursor(p[1] === '-' ? 0 : str(unesc(p[1]).replace(/^(.*:)(-?\d+),(-?\d+)$/, '$1$2,$3')), p[2] === '-' ? 0 : +p[2], p[3] === '-' ? 0 : +p[3]); continue; }
     const a = p.slice(2, 6).map(toI);
     const t = select(p[1], ['clear', 'blit', 'fade', 'gray'].includes(k) ? [a[2], a[3]] : null);
-    if (t.raw === 'screen' && a[0] >= 128 && a[1] >= 32 && a[2] <= 640 && a[3] <= 448) t.clip = [128, 32, 640, 448];
+    if (t.raw === 'screen' && inBattle(a)) t.clip = [128, 32, t.w, t.h - 32];
     const f = p.slice(6);
     const pic = (x) => str(unescPic(x));
     const unescPic = (x) => { const m = /^(.*:)(-?\d+,-?\d+)$/.exec(x); return m ? unesc(m[1]) + m[2] : unesc(x); };
@@ -652,10 +655,14 @@ const t0 = Date.now();
 let nframes = 0, ended = false;
 const frameStats = [];
 while (bo < bin.length && !ended) {
-  const [frame, tick, steps, me, hasView, nin, nev, nrad, nposes, nruns] = Array.from({ length: 10 }, (_, i) => bin.readUInt32LE(bo + 4 * i)); bo += 40;
+  let [frame, tick, steps, me, hasView, nin, nev, nrad, nposes, nruns] = Array.from({ length: 10 }, (_, i) => bin.readUInt32LE(bo + 4 * i)); bo += 40;
   // the arrays, one after the other from the base of the scratch area (laid out as the gate does)
   let at = SCR + 52;
-  const inA = at; M8.set(bin.subarray(bo, bo + 12 * nin), inA); at += 12 * nin; bo += 12 * nin;
+  // --close-at F: the window's close request (input kind 11, a and b 0) is added to the inputs of frame F
+  const closeIn = opt('--close-at') !== null && frame === +opt('--close-at') ? 1 : 0;
+  const inA = at; M8.set(bin.subarray(bo, bo + 12 * nin), inA); bo += 12 * nin;
+  if (closeIn) { DV.setInt32(inA + 12 * nin, 11, true); DV.setInt32(inA + 12 * nin + 4, 0, true); DV.setInt32(inA + 12 * nin + 8, 0, true); }
+  nin += closeIn; at += 12 * nin;
   const evA = at; M8.set(bin.subarray(bo, bo + 32 * nev), evA); at += 32 * nev; bo += 32 * nev;
   const radA = at; at += 16 * nrad;
   for (let i = 0; i < nrad; i++) {

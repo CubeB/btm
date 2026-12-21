@@ -10,7 +10,7 @@ weapon a unit fires first, and searches the enemies los_radar lists for a unit, 
 
 ## 2. Interface
 
-### Slots (`interfaces/targeting.h`, version 4.0)
+### Slots (`kit:interfaces/targeting.h`, version 4.0)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -25,13 +25,13 @@ weapon a unit fires first, and searches the enemies los_radar lists for a unit, 
 The events are those of `TargetingEventKind` in the header: `TARGETING_SET_UNIT` (96), `TARGETING_SET_POS`
 (97), `TARGETING_CLEAR` (98), `TARGETING_RESET` (99) and `TARGETING_LOAD` (100), called SET_UNIT, SET_POS,
 CLEAR, RESET and LOAD below.
-Other modules publish them, and the route table (`data/routes.csv`; `docs/schedule.md`, "Routes") says
+Other modules publish them, and the route table (`kit:data/routes.csv`; `kit:docs/schedule.md`, "Routes") says
 which and how: SET_UNIT and CLEAR from orders and from ai, SET_POS from orders and CLEAR from weapons are
 *synchronous*, delivered through `Apply` before the publish returns (after what targeting's inbox holds);
 SET_POS from ai, and RESET and LOAD from units, are *queued* in targeting's inbox, or delivered at once when
 published outside the tick. The engine holds the inbox and delivers it, through `Apply`, before each call of
 `GetWeaponTargetUnit`, `GetWeaponTargetPos`, `FindWeaponTarget` and `FindBestTargetIfFireAtWill`, and at
-the end of each phase and of the tick (the header; `docs/schedule.md` lists `targeting.Apply` once in every
+the end of each phase and of the tick (the header; `kit:docs/schedule.md` lists `targeting.Apply` once in every
 phase and in the work after the phases). Each `Apply` takes effect at once: an event's changes are all made
 in its `Apply`.
 
@@ -39,12 +39,13 @@ in its `Apply`.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has an entry for targeting, which `tools/wasm_glue.py` writes from the
+The kit's manifest (`kit:wasm/modules.json`) has an entry for targeting, which the oracle's build writes from the
 interface header, the replay schema and the recordings (ABI section 4.2), and its `signatures` give the kinds
 of every slot and import below (ABI section 10.1). The entry is `blocked` (`true` in the kit: the default does
-not build to WASM yet), so it has no `fuel_budget` or `size_budget`, and the gate judges a module of it on its
+not build to WASM yet). At this spec's pin it has no `fuel_budget` or `size_budget`; at `interfaces-v237` it has
+`fuel_budget` 11420 and `size_budget` 13000, which the gate does not judge for a blocked entry. The gate judges a module of it on its
 recordings alone: ABI section 15, the `recordings` route, one replay of each recording below
-`tests/replay/targeting/` against the module, with `scenarios` and `budgets` not judged. The module must match
+`kit:tests/replay/targeting/` against the module, with `scenarios` and `budgets` not judged. The module must match
 the entry:
 
 - `name` and `interface`: `targeting`.
@@ -59,8 +60,8 @@ the entry:
   `targeting` 4, and for its import groups `map` 9, `scripts` 4, `weapons` 4, `los_radar` 5, `services` 4.
 - `publishes`: `{"112": 12}` (ABI section 4.2): the one kind the module publishes through `services.Emit`,
   CLEARED (`TARGETING_EFFECT_CLEARED`, 112), with its payload size, 12 bytes, the size of
-  `TargetingEventHeader` in `interfaces/targeting.h` (an `int`, an `unsigned int` and an `int`). The route
-  table has one row for it: targeting to scripts, synchronous (`data/routes.csv`).
+  `TargetingEventHeader` in `kit:interfaces/targeting.h` (an `int`, an `unsigned int` and an `int`). The route
+  table has one row for it: targeting to scripts, synchronous (`kit:data/routes.csv`).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -77,7 +78,7 @@ the entry:
 
 | Import | Kinds | Used for |
 | --- | --- | --- |
-| `map.GetGroundHeight` | `[linear] -> int` | the height of a ground target (`interfaces/map.h`, version 9.2) |
+| `map.GetGroundHeight` | `[linear] -> int` | the height of a ground target (`kit:interfaces/map.h`, version 9.2) |
 | `scripts.GetSweetSpot` | `[linear, linear] -> void` | the point to aim at on a target unit, given as its address |
 | `weapons.GetWeaponRange` | `[block, int] -> int` | the search radius |
 | `weapons.WeaponCanReachUnit` | `[block, block, int] -> int` | whether a candidate can be hit |
@@ -87,9 +88,15 @@ the entry:
 
   The kinds of the services imports are those of ABI section 9.3.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The entry, being `blocked`, has no budgets: the gate replays the module with the largest fuel
+  `__fuel_get`. The entry, being `blocked`, has no judged budgets: the gate replays the module with the largest fuel
   budget of ABI section 11.3, 2147483647 a tick, and does not judge its size (ABI section 15, "A blocked entry
   is judged without budgets"). Its stack is the manifest's `stack_size`, 4096 bytes (ABI sections 2.2 and 4.1).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Hooks: the header names the hook `FilterTargets` for `FindWeaponTarget` and
   `FindBestTargetIfFireAtWill`, and `VeterancyLevel` for `GetWeaponTargetPos`; every other slot has
   `Hooks: none`. ABI section 6 ("Hook points") says such a line fixes only where a hook runs, and that
@@ -100,7 +107,7 @@ the entry:
 
 - **The event** of `Apply` is at a `linear` address the engine gives (ABI section 7), and `size`, the second
   argument, is its size in bytes, an `int` kind read as unsigned 32-bit. The module reads the event and does
-  not write it. Every event starts with the header `TargetingEventHeader` (`interfaces/targeting.h`), 12
+  not write it. Every event starts with the header `TargetingEventHeader` (`kit:interfaces/targeting.h`), 12
   bytes, and the payload of its kind (ABI section 6.1, the struct the header names for the kind) adds the
   rest:
 
@@ -118,7 +125,7 @@ the entry:
   header alone, 12. The recordings write `size` after the fields, as `a size 16`, and every recorded event
   has exactly its kind's payload size. `unit` and `target` are stored pointers, so they are offsets from the
   block's base (ABI section 7.1; the recordings write them as `Unit#N` or `null`, the `ref` field kind of
-  `docs/replay-format.md`). The unit is at `g_blockBase` plus the offset. The module reads no byte of the
+  `kit:docs/replay-format.md`). The unit is at `g_blockBase` plus the offset. The module reads no byte of the
   event at or past `size`. The in-repo host copies at most the largest payload of targeting's inbox kinds,
   24 bytes (SET_POS), and passes the smaller of that and the size it was given (ABI section 6), so a module
   there is never given a `size` above 24.
@@ -129,13 +136,13 @@ the entry:
   *w*. The host puts it in targeting's outbox, the one of the manifest entry's `interface`, and refuses, as
   an import error, a kind outside the entry's `publishes` table, a size other than 12, and the other faults
   ABI section 9.3 lists for `Emit`. The engine delivers it as the route table says: to scripts, synchronous,
-  so before `services.Emit` returns (`data/routes.csv`).
+  so before `services.Emit` returns (`kit:data/routes.csv`).
   The recordings show each publication as `i services.Emit (112,Unit#3,0) 12`: the effect's value (`kind`,
-  `unit` as a `Unit#N` ref, `weapon`) and its size, both compared (`docs/replay-format.md`, the `Emit`
+  `unit` as a `Unit#N` ref, `weapon`) and its size, both compared (`kit:docs/replay-format.md`, the `Emit`
   service). The header says what the subscribers do with it: the unit's script runs its TargetCleared
   function with the weapon's number.
 - **Recording the effect**: `services.Emit` also records the effect for the dump's events, in the same call
-  (ABI section 9.3, "Who records the dump's events"; `docs/trace-format.md`, section 8.26 for targeting's),
+  (ABI section 9.3, "Who records the dump's events"; `kit:docs/trace-format.md`, section 8.26 for targeting's),
   so the module calls nothing else to publish CLEARED. The engine records the events it delivers to
   `Apply`, so the module records nothing for them, and no trace row hashes the dump's events.
 - **`pos`** (`GetWeaponTargetPos`) is a `Vec3` in the caller's memory, written only when the slot returns 1.
@@ -145,7 +152,7 @@ the entry:
   `GetWeaponTargetPos`) the caller's `pos`. `map.GetGroundHeight` reads only `x` and `z`;
   `scripts.GetSweetSpot` writes all three.
   What `map.GetGroundHeight` is given for *y* is not compared: the replay compares only *x* and *z* of that
-  argument (a `pos=(x,z)` form in the recordings, `docs/replay-format.md`, the `vec3` mode with `"axes":
+  argument (a `pos=(x,z)` form in the recordings, `kit:docs/replay-format.md`, the `vec3` mode with `"axes":
   "xz"`), as in `i map.GetGroundHeight pos=(42467328,17301504) = 1`. The module may pass any *y*.
 - **The candidate list** of a search is what `los_radar.GetVisibleEnemiesInRadius` writes to the buffer
   the module gives it (ABI section 7.3): its arguments are the player, a position, a radius, flags (0), the
@@ -154,7 +161,7 @@ the entry:
   recordings' `o out` line lists them. The list holds each unit once, and ABI section 7.3 says a caller
   sizes the buffer for the most the list can hold: a buffer of one entry per slot of the unit pool never
   gets a count above its capacity. How the replay answers the import is informative here, not part of the
-  module's behaviour (`docs/replay-format.md`, "Not recorded", the entry for this import): it answers a
+  module's behaviour (`kit:docs/replay-format.md`, "Not recorded", the entry for this import): it answers a
   call from the next recorded line with the same player, position, radius and flags, writes the first
   `capacity` units of the recorded list, in order, and returns the recorded count. What binds the
   module: after a count above the capacity it may repeat the call with the same arguments and a larger
@@ -175,7 +182,7 @@ the entry:
   The recordings show the import as one line, `i los_radar.GetVisibleEnemiesInRadius`, whose arguments are
   the player index, `pos` written as `pos=(x,y,z)` (the three 32-bit coordinates), the radius and the flags,
   as in `i los_radar.GetVisibleEnemiesInRadius 1 pos=(221249536,65536,92274688) 200 0`. It has no buffer and
-  no capacity (the `units-buffer` mode of `docs/replay-format.md`). The line `o out [...]` follows it and
+  no capacity (the `units-buffer` mode of `kit:docs/replay-format.md`). The line `o out [...]` follows it and
   holds the whole list; its length is the import's count (the line has no `= n`). After that line come
   `o Unit#N.*` lines (for example `o Unit#2.flags 0x90240321`) and `o UnitDef#N.flags1` lines (10 in the
   recordings, for example `o UnitDef#208.flags1 0x0084008a` in `skirmish4-long` at tick 25768), giving the
@@ -185,7 +192,7 @@ the entry:
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`). The CLEARED
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`). The CLEARED
 effect is published to the module's outbox (section 2), not recorded as a sim event.
 
 ## 3. State
@@ -207,18 +214,18 @@ A slot holds:
 - *no target* when TargetX = 0 and TargetZ = −32768;
 - a *unit target* when TargetZ = −32768 and TargetX ≠ 0: the unit at index
   TargetX (read as signed 16-bit) of `Game.units`: its address is `g_blockBase` plus the block offset
-  `Game.units` (below) plus the index times 280, the size of `Unit` in `layout.json` (the unit stride
-  0x118 of `docs/replay-format.md`). A unit's `id` equals its index, and the unit that a SET_UNIT stored
+  `Game.units` (below) plus the index times 280, the size of `Unit` in `kit:layout.json` (the unit stride
+  0x118 of `kit:docs/replay-format.md`). A unit's `id` equals its index, and the unit that a SET_UNIT stored
   by `id` is the one read back;
 - a *ground target* when TargetZ ≠ −32768, at (TargetX × 65536, TargetZ × 65536) in position units. A slot
   whose TargetX and TargetZ are both 0 is a ground target at (0, 0), not *no target*.
 
-**`Unit.netDirtyFlags`** (16-bit; in `layout.json` its bits are `unknown_ba` (bits 0 and 1), `dirty` (bit 2)
+**`Unit.netDirtyFlags`** (16-bit; in `kit:layout.json` its bits are `unknown_ba` (bits 0 and 1), `dirty` (bit 2)
 and `short` (bits 3 to 15)): every SET_UNIT and SET_POS applied clears bits 10 to 14 of it, which are bits 7
 to 11 of `short` (it becomes `netDirtyFlags` AND 0x83ff). Bits 0 to 9 (`unknown_ba`, `dirty` and bits 0 to 6
 of `short`) and bit 15 (bit 12 of `short`) are kept. A LOAD leaves it as it was.
 
-**Pointers in the block.** Every pointer field the module reads from the block is a `Ref` in `layout.json`,
+**Pointers in the block.** Every pointer field the module reads from the block is a `Ref` in `kit:layout.json`,
 and so a block offset (ABI section 7.1: 32 bits, 0 for null): `Game.units`, `Unit.def`, `Unit.motion`,
 `Unit.player`, the slot's `weapon` (`weapon{w}Def`), `UnitDef.categories` and `UnitDef.weaponCategories`
 (three offsets). The record it names is at `g_blockBase` plus the offset, and a *null* field in this spec
@@ -259,12 +266,12 @@ A player is *computer-controlled* when `active` ≠ 0 and `type` = 2.
 
 Nothing outside the fields above. The module keeps no event between calls: the inbox is the engine's, and
 each `Apply` has applied its event when it returns. The recordings show `r rng.main`, `r rng.load` and
-`w rng.seed` around the search slots: `docs/replay-format.md` says `rng.main`, `rng.load` and `rng.seed` are
+`w rng.seed` around the search slots: `kit:docs/replay-format.md` says `rng.main`, `rng.load` and `rng.seed` are
 the generator words of the block (in the kit's words, "the two generator streams of the block head and
 `g_randomSeed`") and are in the sets of the slots that draw; the nine recordings hold 409 `r rng.seed`
 lines. `rng.seed` is the generator of `services.RandomInt` (ABI section 9.3, not `rng.main`), which that
 import, answered by the host, advances: a draw returns the recorded result and the stream words advance as
-the game's do, and `rng.*` is checked like any field (`docs/replay-format.md`), so `w rng.seed` is compared.
+the game's do, and `rng.*` is checked like any field (`kit:docs/replay-format.md`), so `w rng.seed` is compared.
 This module reads and writes none of the three itself, and never draws except through
 `services.RandomInt`.
 
@@ -323,11 +330,11 @@ and no result depends on it.
 **The limits of each kind** (ozgb/btm#25). An event outside the limits below changes nothing, writes nothing,
 publishes nothing and does not trap, and its outcome is 0.
 A block offset is *a unit* when it is not 0 and equals `Game.units` + 280 *k* for a slot 0 ≤ *k* <
-`Game.poolCount` (`Game.poolCount` is unsigned 16-bit; 280 is the size of `Unit`, `layout.json`), whether or
+`Game.poolCount` (`Game.poolCount` is unsigned 16-bit; 280 is the size of `Unit`, `kit:layout.json`), whether or
 not the slot's unit is alive or holds a unit type. The module reads `Game.poolCount` and stores nothing:
 every targeting slot reads it, and each recording's first call records it as `r Game.poolCount 2501`
-(`docs/replay-format.md`, the paragraph on the recordings of targeting). The pool's last slot, `Game.unitsEnd`
-(`docs/replay-format.md`, the paragraph on `Game.unitsEnd`), is then slot 2500 of 2501.
+(`kit:docs/replay-format.md`, the paragraph on the recordings of targeting). The pool's last slot, `Game.unitsEnd`
+(`kit:docs/replay-format.md`, the paragraph on `Game.unitsEnd`), is then slot 2500 of 2501.
 
 | Kind | `size` at least | `unit` | `weapon` | The payload |
 | --- | --- | --- | --- | --- |
@@ -419,7 +426,7 @@ no imports. No writes.
 
 The index of the first slot (0, 1, 2) that has a weapon, or 0 when none has (Q4). A slot has a weapon
 when value 2 of its `flags` is set, and nothing else of the slot is read: the kit's "empty" slot and
-"a weapon of ID 0" (`docs/replay-format.md`, "Not recorded") are the data that leaves that bit clear. No
+"a weapon of ID 0" (`kit:docs/replay-format.md`, "Not recorded") are the data that leaves that bit clear. No
 imports, no writes.
 
 ### `SavedTargetPair(u, w)`
@@ -430,7 +437,7 @@ same pair back. A slot with no target gives 0x80000000 (−2147483648 as a signe
 imports, no writes. The engine calls it outside the tick, while a game is saved; `save-targets` records
 12 calls, weapons 0 to 2 of four units (example 8). While the entry is `blocked` the gate judges only
 those recorded calls (section 2); a gate run on the scenarios also judges the saved game
-(`docs/reference-traces.md`: the reference's saves of `save-midgame` and `save-targets` are stored, a save
+(`kit:docs/reference-traces.md`: the reference's saves of `save-midgame` and `save-targets` are stored, a save
 is compared with the reference's by decoded contents, and `load-midgame` and `load-targets` play on from the
 saves `save-midgame` and `save-targets` make in the same run).
 
@@ -495,16 +502,16 @@ saves `save-midgame` and `save-targets` make in the same run).
 
 ## 7. Examples
 
-1. **`tests/replay/targeting/orders-guard-attacked.txt`, the second `Apply` at tick 20: a SET_UNIT.**
+1. **`kit:tests/replay/targeting/orders-guard-attacked.txt`, the second `Apply` at tick 20: a SET_UNIT.**
    `event.kind` 96, `event.unit` `Unit#2`, `event.weapon` 0, `event.target` `Unit#251`, `size` 16.
    `Unit#251.id` is 251, so `Unit#2.weapon0TargetX` becomes 251. TargetZ is already −32768 and
    `netDirtyFlags` is 0, so neither changes. No imports, `o result 1`.
-2. **`tests/replay/targeting/orders-tier2-spider.txt`, the SET_POS at tick 20 and the call at tick 21 for
+2. **`kit:tests/replay/targeting/orders-tier2-spider.txt`, the SET_POS at tick 20 and the call at tick 21 for
    `Unit#3`, weapon 0.** The `Apply` with `event.kind` 97, `pos` = (42467328, 65536, 17301504) and `size`
    24 stores TargetX = 42467328 >> 16 = 648 and TargetZ = 17301504 >> 16 = 264, outcome 1. At tick 21,
    `GetWeaponTargetPos` asks for the ground height at (42467328, 17301504) and gets 1, which is above
    `Game.seaLevel` (0), so it asks again and gets 1: `pos` = (42467328, 65536, 17301504), result 1.
-3. **`tests/replay/targeting/skirmish4-long.txt`, the call at tick 25755 of
+3. **`kit:tests/replay/targeting/skirmish4-long.txt`, the call at tick 25755 of
    `GetWeaponTargetPos(Unit#37, pos, 0)`: a lead.** The slot holds the unit target `Unit#775`.
    `weapon0Flags` is 18 (value 2 set), the weapon `weapondef#16` has `flags` 0x00080a01 and `speed`
    655360, `Unit#775.motion` is `UnitMotion#36`, and `Unit#37.killCount` is 7. `scripts.GetSweetSpot`
@@ -513,7 +520,7 @@ saves `save-midgame` and `save-targets` make in the same run).
    - *T* = 19199130 × 65536 / 655360 = 1919913, *T*′ = 1919913 × 0xcccc >> 16 = 1535906;
    - the velocity (−414900, 119718, −130073) adds (−9723624, 2805718, −3048400);
    - `pos` = (170502831, 20246762, 100663484), result 1.
-4. **`tests/replay/targeting/orders-guard-attacked.txt`, the second `FindWeaponTarget` call of
+4. **`kit:tests/replay/targeting/orders-guard-attacked.txt`, the second `FindWeaponTarget` call of
    tick 138, `FindWeaponTarget(Unit#251, 0, 1)`.** `weapons.GetWeaponRange` gives 200, and the list is
    [`Unit#2`, `Unit#3`, `Unit#4`]. `Unit#251`'s player is computer-controlled, its def has `flags1` bit 28
    clear (so the reach import is made), and its weapon has `paralyzer` clear. All three candidates have
@@ -528,22 +535,22 @@ saves `save-midgame` and `save-targets` make in the same run).
 
    Each pick's reach import returns 1. The result is `Unit#3`, and the SET_UNIT that follows at the same
    tick stores 3 in `Unit#251.weapon0TargetX`.
-5. **`tests/replay/targeting/orders-tier2-spider.txt`, the four `Apply` calls of tick 120 for `Unit#3`: CLEAR.**
+5. **`kit:tests/replay/targeting/orders-tier2-spider.txt`, the four `Apply` calls of tick 120 for `Unit#3`: CLEAR.**
    The first clears weapon 0, which holds a target: the recorded import `i services.Emit (112,Unit#3,0) 12`
    (publishing CLEARED for `Unit#3` and weapon 0), TargetX becomes 0 and TargetZ −32768, `o result 1`. The
    second clears weapon 0 again, which now holds no target: no import, no write, `o result 0`. The third
    clears weapon 1, which holds a target: `i services.Emit (112,Unit#3,1) 12`, TargetX 0, TargetZ −32768,
    `o result 1`. The fourth clears weapon 2, which holds no target: no import, no write,
    `o result 0`.
-6. **`tests/replay/targeting/orders-tier2-spider.txt`, the first `Apply` at tick 0: a RESET of a new unit.**
+6. **`kit:tests/replay/targeting/orders-tier2-spider.txt`, the first `Apply` at tick 0: a RESET of a new unit.**
    `Unit#1.weapon0TargetX` and `weapon0TargetZ` are both 0, a ground target at (0, 0), so the slot holds a
    target: TargetZ becomes −32768 (TargetX is already 0) with no import, `o result 1`. A RESET of a slot with
    no target has outcome 0, as at tick 160 of `console-units` (`Unit#251`, weapon 0).
-7. **`tests/replay/targeting/console-units.txt`, the call at tick 140 of
+7. **`kit:tests/replay/targeting/console-units.txt`, the call at tick 140 of
    `GetWeaponTargetPos(Unit#252, pos, 0)`.** The slot holds the unit target `Unit#2`, whose `unitDefIndex`
    is 0: the recorded import `i services.Emit (112,Unit#252,0) 12` (publishing CLEARED for `Unit#252` and
    weapon 0), TargetX becomes 0 (TargetZ is already −32768), `o result 0`, and `pos` is not written.
-8. **`tests/replay/targeting/save-targets.txt` and `load-targets.txt`, tick 150: a saved and a loaded
+8. **`kit:tests/replay/targeting/save-targets.txt` and `load-targets.txt`, tick 150: a saved and a loaded
    target pair.** In `save-targets`, `Unit#3`'s weapon 0 holds the ground target TargetX = 3140, TargetZ =
    1180, so `SavedTargetPair(Unit#3, 0)` is 1180 × 65536 + 3140 = 0x049c0c44, `o result 77335620`; weapon 1
    holds the same pair and gives the same word. `Unit#2`'s weapon 0 holds the unit target `Unit#251`
@@ -567,7 +574,7 @@ Recorded, with counts over the nine recordings:
 
 The outcomes of the next two lists are defined, where at all, by this spec alone: no recording checks them.
 
-Not recorded in the kit's recordings, and reached by no scenario (`docs/replay-format.md`, "Not recorded"),
+Not recorded in the kit's recordings, and reached by no scenario (`kit:docs/replay-format.md`, "Not recorded"),
 each with the kit's reason:
 
 - `ChooseWeapon` with no slot that has a weapon (it returns 0), and with slot 1 or 2 deciding the result:
@@ -610,7 +617,7 @@ Not recorded, and the kit gives no reason and does not say whether a scenario re
   10, 12, 13 and 14, so the kept and cleared rule for the others is checked by no recording.
 - `GetWeaponTargetUnit` on a dead or recycled target.
 
-Recorded, in `orders-immediate` and `edges-targeting-lead` (the kit's `docs/replay-format.md` lists both):
+Recorded, in `orders-immediate` and `edges-targeting-lead` (the kit's `kit:docs/replay-format.md` lists both):
 
 - `FindBestTargetIfFireAtWill` with a fire order of 1: the call at tick 752 of `orders-immediate`
   (`Unit#1.flags` 0x90d00321), which returns null with no import. Fire order 0 is recorded in 8 calls, and
@@ -627,7 +634,7 @@ Recorded, in `orders-immediate` and `edges-targeting-lead` (the kit's `docs/repl
   79 calls: one with 6 kills (`Unit#2` at tick 1072 of `edges-targeting-lead`, with the velocity of
   `UnitMotion#8`) and 78 with 7 (62 in `edges-targeting-lead`, and the 16 of `skirmish4-long`, among them
   example 3). In the others the velocity adds nothing. The kit says the target moves in the calls with 4
-  and 5 kills (`docs/replay-format.md`, the list of `edges-targeting-lead`).
+  and 5 kills (`kit:docs/replay-format.md`, the list of `edges-targeting-lead`).
 
 Recorded once, so a single recorded call or search checks it:
 
@@ -642,23 +649,26 @@ Gaps in the kit, which this spec does not fill:
 - The candidate list's maximum: ABI section 7.3 bounds it by the slots of the unit pool, but the kit gives
   no fixed number of them that a module must hold, against the 4096-byte stack of ABI section 2.2
   (section 2).
-- The update rule of the `rng.seed` generator: `docs/replay-format.md` says a draw returns the recorded
+- The update rule of the `rng.seed` generator: `kit:docs/replay-format.md` says a draw returns the recorded
   result and the stream words advance as the game's do, and ABI section 9.3 gives the range-below-2 case,
   but neither states how the generator is updated. The `w rng.seed` lines are the recorded result.
 
 The `FilterTargets` and `VeterancyLevel` hooks are not gate rules: no recording, schema, glue or import of
-the kit names them, and `docs/module-abi.md` (section 6, "Hook points") fixes only where a hook runs, leaving
+the kit names them, and `kit:docs/module-abi.md` (section 6, "Hook points") fixes only where a hook runs, leaving
 how a module calls one to Milestone 3 (this repository's issue #1). So a module raises none, and the gate
 judges `FindWeaponTarget`, `FindBestTargetIfFireAtWill` and `GetWeaponTargetPos` as it does any other slot.
 
-No rule of the candidate tests names a kamikaze unit: the one that `docs/replay-format.md` mentions among
+No rule of the candidate tests names a kamikaze unit: the one that `kit:docs/replay-format.md` mentions among
 the recorded candidates is judged like any other candidate.
 
 The layout has unaligned fields, such as `Unit.pos` at byte 106 and `UnitDef.flags1` at byte 577
-(`layout.json`): the module reads and writes each at its offset, and `docs/module-abi.md` says nothing
+(`kit:layout.json`): the module reads and writes each at its offset, and `kit:docs/module-abi.md` says nothing
 else of alignment.
 
 ## 8. Kit version
 
 Kit `interfaces-v75` and `reference-traces-v58`, the versions the gate judges against. Interface
 `targeting` 4.0.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

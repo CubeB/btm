@@ -263,6 +263,8 @@ import_group!(interface, "interface", {
     StartMatch(a) -> i32;
     Speed(a);
     RestoreSpeed(a);
+    LeaveMatch();
+    GraphicsRuntimeTooOld() -> i32;
 });
 
 import_group!(commands, "commands", {
@@ -366,6 +368,8 @@ pub(crate) static mut OPT_MODE: i32 = 1;
 pub(crate) static mut OPT_SPEECH: i32 = 1;
 pub(crate) static mut OPT_CHAT: i32 = 10;
 pub(crate) static mut OPT_TEXT: i32 = 5;
+/// The swapped digits option (interface 4.7): off at `Load`, turned on by the chat line `+switchalt`.
+pub(crate) static mut SWITCHALT: bool = false;
 
 static mut RNG: u32 = 0;
 
@@ -884,6 +888,14 @@ pub(crate) unsafe fn request_named(name: &[u8], vol: i32) {
     }
 }
 
+/// A sound asked for by its name as the table holds it: a logical name, else a file's (the weapons' and the explosions' sounds have no
+/// logical name in the sound spec's table).
+pub(crate) unsafe fn request_file_named(name: &[u8], vol: i32) {
+    if let Some(i) = find_logical(name).or_else(|| find_file(name)) {
+        request(i, vol, 0, 0, 0, 0);
+    }
+}
+
 unsafe fn sound_at(idx: u32, args: u32) {
     let viewer = rd8(VIEW + VIEW_VIEWER);
     if idx == NO_SOUND || idx as usize >= N_ENT || !gates() {
@@ -897,7 +909,7 @@ unsafe fn sound_at(idx: u32, args: u32) {
     let py = (rd32(args + 8) as i32) >> 16;
     let pz = (rd32(args + 12) as i32) >> 16;
     if OPT_MODE == 2 {
-        request(idx as usize, -585, 1, px - e::scroll_x() - screen::vw() / 2, 0, e::scroll_y() + screen::vh() / 2 + (py >> 1) - pz);
+        request(idx as usize, -585, 1, px - e::scroll_x() - screen::vw() / 16 / 2 * 16, 0, e::scroll_y() + screen::vh() / 16 / 2 * 16 + (py >> 1) - pz);
     } else {
         let (sx, sz) = (e::scroll_x(), e::scroll_y());
         let off = sx > px || sz > pz || sx + screen::vw() < px || sz + screen::vh() < pz;
@@ -1503,7 +1515,7 @@ unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
     let (w, h) = fe_opt::display_size();
-    screen::set(w, h);
+    screen::set_logical(w, h);
     gg.tables = 0;
     gg.in_match = 0;
     mem::perm_reset(mem::R_ARENA);
@@ -1552,6 +1564,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_SPEECH = 1;
     OPT_CHAT = 10;
     OPT_TEXT = 5;
+    SWITCHALT = false;
     RNG = *load;
     mem::zero(mem::R_G, 0x1_0000);
     {
@@ -1599,6 +1612,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     e::load();
     build_named();
     fe::load();
+    if !AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H) {
+        screen::loading_size();
+    }
     0
 }
 
@@ -1607,9 +1623,11 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let p = inp as u32;
     let frame = rd32(p);
     let tick = rd32(p + 4);
-    let steps = rd32(p + 8);
-    let view = rd32(p + 28);
-    let match_event = rd32(p + 32);
+    // after a leave the module is in the menus' state: the view, the match event and the events of the frames are ignored (4.F.1)
+    let left = mem::g().left != 0;
+    let steps = if left { 0 } else { rd32(p + 8) };
+    let view = if left { 0 } else { rd32(p + 28) };
+    let match_event = if left { 0 } else { rd32(p + 32) };
     {
         let gg = mem::g();
         gg.frame = frame as i32;
@@ -1638,7 +1656,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     if match_event == 1 {
         fe::first_view_draws();
     }
-    if view != 0 {
+    if view != 0 && mem::g().left == 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
     }

@@ -266,7 +266,8 @@ pub unsafe fn handle_code(code: u32) {
         }
         197..=205 => make_group(code as i32 - 196),
         49..=57 => {
-            if s.alt != 0 {
+            // the swapped digits option (`+switchalt`, interface 4.7): Alt+digit recalls the group, or the plain digit when it is on
+            if (s.alt != 0) != crate::SWITCHALT {
                 recall_group(code as i32 - 48);
             } else {
                 side::page_key(code);

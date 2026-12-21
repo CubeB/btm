@@ -817,7 +817,7 @@ fn the_messages_of_a_recorded_view_are_the_message_kind_events_of_its_last_tick(
 }
 
 #[test]
-fn moved_weapon_build_order_target_and_resources_of_the_viewers_units() {
+#[allow(clippy::erasing_op)] fn moved_weapon_build_order_target_and_resources_of_the_viewers_units() {
     let mut w = World::basic(10);
     let m = w.m();
     let vis = BLOCK_BASE + m.r32(w.game + G::Game::visibilityMask);

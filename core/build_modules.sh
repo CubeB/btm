@@ -15,5 +15,7 @@ m=presentation
 python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mp.json" "$m/.manifest-mp.json"
 python3 -I tools/manifest.py embed "$m/.manifest-mp.json" "$m/module.wasm"
 rm -f "$m/.manifest-mp.json"
+# The file as it ships (docs/module-abi.md, section 3.3): the manifest was embedded after build.sh checked its own.
+python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "presentation_mp breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" core/modules/presentation_mp.wasm
 ls -l core/modules

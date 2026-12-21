@@ -2,9 +2,13 @@
 
 Plays the engine core, its WASM modules and the presentation module in a window, by hand.
 
-    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools and wasm-ld; KIT=$PWD uses this repository's own fuel pass
-    cd playtest && cargo build --release
+    sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools 1.262.0 and wasm-ld
+    cd playtest && cargo build --release --features jit
     target/release/btm-playtest --game ~/.ta --size native --fullscreen
+
+`--features jit` runs the modules compiled (wasmtime) rather than interpreted (wasmi), as the releases do: a large battle's ticks
+take several times less time, and the game plays the same. The compiled code is kept in the user's cache directory (`BTM_CACHE`,
+`core/src/wasm/cache.rs`), so only the first start of a build compiles. Without the feature the build is the interpreter's.
 
 `--size WxH` (640x480 to 3840x2160, default 640x480) is the size matches are shown at, and `--size native` the monitor's; the menus are
 always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter
@@ -32,12 +36,12 @@ The modules are built into the binary: build them again before the crate when on
 
 The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain and Python 3 installed:
 
-    rustup toolchain install 1.99.1 --profile minimal -t wasm32-unknown-unknown
+    rustup toolchain install 1.100.1 --profile minimal -t wasm32-unknown-unknown
     cargo install wasm-tools --version 1.262.0 --locked
     T=~/.local/share/btm-playtest-tools/bin && mkdir -p "$T"
-    cp "$(rustc +1.99.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
+    cp "$(rustc +1.100.1 --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe" "$T/wasm-ld.exe"
     printf '#!/bin/sh\nexec python "$@"\n' > "$T/python3"   # only where python3 is the Microsoft Store's stub
-    KIT=$PWD sh playtest/build-modules.sh
+    sh playtest/build-modules.sh
     cd playtest && cargo build --release
     target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"
 

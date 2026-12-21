@@ -12,11 +12,11 @@ routes for its goals and reports an order's progress back to orders.
 
 ## 2. Interface
 
-### Slots (`interfaces/movement.h`, version 5.0)
+### Slots (`kit:interfaces/movement.h`, version 5.0)
 
 | Slot | When the engine calls it |
 | --- | --- |
-| `Apply` | for each event of movement's inbox, in the order it was published (`docs/schedule.md`, "Routes") |
+| `Apply` | for each event of movement's inbox, in the order it was published (`kit:docs/schedule.md`, "Routes") |
 | `UpdateMotion` | once a tick for each unit that has a motion, in the unit's update, after its orders |
 | `ApplyPathEvent` | in the players phase, for each event pathfinding's `Poll` gives, with the waypoints it copied |
 | `HasNetState` | when the network sends unit states (a query) |
@@ -28,19 +28,20 @@ routes for its goals and reports an order's progress back to orders.
 The six engine slots are the entry's `engine` slots: the module does not export them, and the host calls the
 engine's native slot, which reads and writes the module's records in the block as section 3 lays them out (ABI
 section 6, "Engine slots", and section 9.3, "What stays in the engine"). So the module's records must be exactly
-the `layout.json` records of section 3, at the offsets it gives, for those slots to read.
+the `kit:layout.json` records of section 3, at the offsets it gives, for those slots to read.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `movement`, and the module must match it exactly (ABI 4.2
+The kit's manifest (`kit:wasm/modules.json`) has the entry `movement`, and the module must match it exactly (ABI 4.2
 and 9.1):
 
 - `name` and `interface`: `movement`.
 - `majors`: `movement` 5, `units` 7, `map` 9, `scripts` 4, `pathfinding` 4, `services` 4.
 - `data_base` 622592 (0x98000) and `table_base` 464: the module's window of `window` (32768) bytes and its
   `table_slots` (32) table entries (ABI 2.2 and 2.3).
-- `blocked`: `true` in the kit's manifest. A blocked entry has no `fuel_budget` and no `size_budget` (ABI 4.2),
-  and the gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI section 15).
+- `blocked`: `true` in the kit's manifest (ABI 4.2). At this spec's pin the entry has no `fuel_budget` and no
+  `size_budget`; at `interfaces-v237` it has `fuel_budget` 258980 and `size_budget` 76000. The gate judges a module of
+  a blocked entry on the recordings route, with `budgets: not_judged` (ABI section 15).
 - `exports`, in this order: `Apply`, `UpdateMotion`, `ApplyPathEvent`, `HasNetState`, `NewPathOrderAt`,
   `NewPathOrderToUnit`, `NewPathOrderToUnitAt`, `NewPathOrderToUnitAtAngle`, `NewAirManeuverOrder`,
   `NewApproachRadius`, `NewRingApproach`, `NewPointMarker`, `TargetType`, `UnitTarget`.
@@ -51,8 +52,14 @@ and 9.1):
 - `publishes`: `{"128": 8, "160": 8, "161": 8, "336": 16, "337": 12, "338": 16, "339": 20, "340": 20, "341": 12,
   "342": 32, "343": 12, "344": 24, "345": 16, "346": 8, "347": 12}`: los_radar's UPDATE_UNIT (`LosRadarUnit`), map's
   ADD_UNIT and REMOVE_UNIT (a `MapEventHeader` alone), and movement's own twelve effects (section 4, "Effects").
-  The route table (`data/routes.csv`) carries each from movement's outbox.
+  The route table (`kit:data/routes.csv`) carries each from movement's outbox.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -94,7 +101,7 @@ below any payload's size.
 
 The recordings carry `map.CanPlaceUnitFootprint` as `services.ScheduleMapCanPlaceUnitFootprint` (ABI 9.3, "Routes
 in the recordings"), and each `Emit` as `i services.Emit (<payload>) <size>`: the payload written as the value of its
-kind's payload struct, in field order, from the first `size` bytes (`docs/replay-format.md`, the `effect` row of the
+kind's payload struct, in field order, from the first `size` bytes (`kit:docs/replay-format.md`, the `effect` row of the
 argument kinds' table, and "Event arguments"). The
 replay compares the payload byte for byte, so every field of section 4, "Effects", is judged. A block offset in a
 payload is written as the object's name (`(336,Unit#1,Order#3,128)`). A named object's `services.SimFree` carries the
@@ -103,7 +110,7 @@ is freed by its `alloc#N` name.
 `units.UnitRefSetUnit` is in the entry because the engine slot `LoadTarget` uses it; the module imports it (ABI
 9.1: every listed import is imported) and never calls it.
 
-- Hooks: every slot of `interfaces/movement.h` says "Hooks: none", and the module raises none.
+- Hooks: every slot of `kit:interfaces/movement.h` says "Hooks: none", and the module raises none.
 
 ### Arguments outside the block
 
@@ -130,7 +137,7 @@ All in the caller's memory (`linear`), little-endian, read in place:
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`). What the effects
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`). What the effects
 start in other modules (a script, map's and los_radar's updates) records its own.
 
 ## 3. State
@@ -138,7 +145,7 @@ start in other modules (a script, map's and los_radar's updates) records its own
 ### Owned
 
 Movement owns three families of records, all allocated with `services.SimAlloc` (zeroed) of exactly the record's
-`layout.json` size and freed with `services.SimFree`. Each `Ref<...>` field is a block offset (0 for none). The
+`kit:layout.json` size and freed with `services.SimFree`. Each `Ref<...>` field is a block offset (0 for none). The
 replay names are the recordings' field names.
 
 **`UnitMotion`** (47 bytes), one per unit that moves, its offset in `Unit.motion`:
@@ -188,9 +195,9 @@ position `posX`, `posY`, `posZ`.
 **`Unit.motion`** is written by movement only (NEW and DESTROY).
 
 **Class words.** Word 0 of a goal and of a target says its class, and is what the recordings name an object by
-(`LiteGoal#1`, `ApproachRadius#2`: `docs/replay-format.md`, "Polymorphic objects") and what the engine slots read
+(`LiteGoal#1`, `ApproachRadius#2`: `kit:docs/replay-format.md`, "Polymorphic objects") and what the engine slots read
 to know the class. The words are the class word table at the `load_data` base (ABI 7.1, "The class word table starts
-the `load_data` region"; `class_words` of `layout.json`): the module copies the table's entry for a class into word 0
+the `load_data` region"; `class_words` of `kit:layout.json`): the module copies the table's entry for a class into word 0
 of each object of that class it builds, and learns an object's class by comparing its word 0 with the entries. The
 entries movement uses, by `class`: `AiSearchGoal`, `LiteGoal`, `PatrolGoal` and `PackedPosGoal` for the goals;
 `PathOrder`, `AirManeuverOrder`, `ApproachRadius`, `RingApproach` and `PointMarker` for the targets (each at `offset`
@@ -225,14 +232,14 @@ A goal keeps the target offset it was given until it is given another; freeing a
 
 Within one call, only the order of import calls is observable. The block writes are compared at the end of the
 call, so the order they are listed in carries no meaning. Several effects are delivered before `Emit` returns
-(`data/routes.csv`, synchronous): a read listed after such an effect sees what its subscriber wrote. Where it
+(`kit:data/routes.csv`, synchronous): a read listed after such an effect sees what its subscriber wrote. Where it
 matters below, a read says "as the block now holds it".
 
 ### Definitions
 
 The arithmetic is in section 5. For a unit *u*, *d* is `u.def`, and *M* is `u.motion`.
 
-- **S(a, s), C(a, s)**: the scaled sine and cosine of the kit's runtime (`runtime/vectors/README.md`, "Scaled sine
+- **S(a, s), C(a, s)**: the scaled sine and cosine of the kit's runtime (`kit:runtime/vectors/README.md`, "Scaled sine
   and cosine"), a 16-bit angle *a* and a scale *s*. **Step(a, s)** = (−S(a, s), 0, −C(a, s)): a step of length *s*
   along heading *a*.
 - **A(x, z)**: the angle of a vector (README, "Angle of a vector"), kept as its low 16 bits, signed.
@@ -288,7 +295,7 @@ not 0; no other.
 else `heading` when it has 0x40, else `ref.owner`'s `heading`; a move target with 0x40 otherwise gives `heading`; an
 air maneuver gives Head(`self`'s `pos`, `target`) (unsigned); every other gives none.
 
-**Its area, Area(t)**, a `PathGoalArea` (`interfaces/pathfinding.h`): a disc gives kind 1 (`PATH_GOAL_CIRCLE`),
+**Its area, Area(t)**, a `PathGoalArea` (`kit:interfaces/pathfinding.h`): a disc gives kind 1 (`PATH_GOAL_CIRCLE`),
 `centre` `pos`, `radius[0]` `radius`; a ring kind 2, `centre` `pos`, `radius[0]` `inner`, `radius[1]` `outer`; a
 footprint marker kind 3, `left` `x1`, `right` `x2`, `top` `y1`, `bottom` `y2`; every field not named is 0, and a
 move or air maneuver target gives all zeros (kind 0).
@@ -579,7 +586,7 @@ three words and a cell as its two: `(342,Unit#5,66402231,22347776,21576404,62,20
 
 From the kit's recordings. Each was recomputed from this spec's definitions.
 
-- **NEW, an aircraft**: `tests/replay/movement/orders-air-fights.txt`, call at tick 10 of `Apply` (line 118), kind
+- **NEW, an aircraft**: `kit:tests/replay/movement/orders-air-fights.txt`, call at tick 10 of `Apply` (line 118), kind
   320 for `Unit#2` (an aircraft of player 0, type 1): `SimAlloc 47` then `SimAlloc 40`; `Unit#2.motion` becomes
   `UnitMotion#3`, whose `obj` is `LiteGoal#1`, `flags` 1, `movementClass` null; the goal's `pos` is the unit's
   (39321600, 65536, 19660800), `heading` −32768, `netDirtyFlags` 1. Outcome 1.
@@ -652,8 +659,8 @@ SET_FLIGHT_MODE to mode 1 (tick 1230).
 
 ### Gaps in the kit
 
-- **A blocked entry.** The entry is `blocked`, with no budgets (ABI 4.2); the gate's recordings route judges a module
-  without them (ABI section 15).
+- **A blocked entry.** The entry is `blocked` (ABI 4.2); the gate's recordings route judges a module without budgets
+  (ABI section 15).
 - **An unset position.** When Reached asks a followed move target whose unit is gone or off the map, the reference
   compares with a position it never set. No recording reaches it; this spec answers no (ozgb/btm#25).
 - **`Unit.pitch`.** The recordings carry `pitch` from −3563 to 3356, so the slope index of the cap is −2 to 1 in
@@ -661,9 +668,12 @@ SET_FLIGHT_MODE to mode 1 (tick 1230).
 - **The flying roundings.** No recording separates the float and double steps of section 5 (Q8 included): a module
   that rounds them otherwise still replays the recordings equal. Only scenarios, or a kit vector, would judge them.
 - **New objects in the recordings.** Which fields a recording lists as `w` lines for a newly made object follows the
-  recorder's rules (`docs/replay-format.md`), not this spec: a name reused after a `SimFree` lists fields that are 0.
+  recorder's rules (`kit:docs/replay-format.md`), not this spec: a name reused after a `SimFree` lists fields that are 0.
 
 ## 8. Kit version
 
 Kit `interfaces-v112` and `reference-traces-v65`, the versions the gate judges against. Interface `movement` 5.0.
 The imports are against `units` 7, `map` 9, `scripts` 4, `pathfinding` 4 and `services` 4.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

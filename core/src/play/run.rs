@@ -291,7 +291,6 @@ fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_typ
     // a hook another program installed (btm-netplay)
     if let Some((mut hook, opts)) = ls::take_installed() {
         let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, hook.as_mut(), &opts)?;
-        use ls::Lockstep;
         let status = hook.status();
         return Ok((if status.is_empty() { msg } else { format!("{msg}; {status}") }, trace));
     }
@@ -501,8 +500,8 @@ pub(crate) fn print_profile(store: &mut Store<Host>) {
     }
 }
 
-/// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
-/// returns as the first differing line; the batch of units depends on the scenario.
+// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
+// returns as the first differing line; the batch of units depends on the scenario.
 thread_local! {
     /// Diagnostic: the `tick` and `view` rows of tick 1, as a line.
     pub static ROW_DIAG: std::cell::RefCell<String> = Default::default();

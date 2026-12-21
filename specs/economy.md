@@ -18,14 +18,14 @@ allied remote players.
 
 ## 2. Interface
 
-### Slots (`interfaces/economy.h`, version 5.0)
+### Slots (`kit:interfaces/economy.h`, version 5.0)
 
 | Slot | When the engine calls it |
 | --- | --- |
 | `RegionSize` | at match load, before `Init`, to size the region |
 | `Init` | once per match, before the first tick and before any event, with the region the engine allocated |
 | `Shutdown` | at match end; the engine frees the region it returns |
-| `Apply` | for each event of economy's inbox, when the inbox is delivered (`docs/schedule.md`, "Routes") |
+| `Apply` | for each event of economy's inbox, when the inbox is delivered (`kit:docs/schedule.md`, "Routes") |
 | `Spend` | synchronously, when a weapon fires with a cost or a player gives resources away; the engine delivers the inbox first |
 | `UpdatePlayerEconomy` | in the players phase, every 30 ticks, once for each player taking part |
 | `UpdateMetalExtraction` | synchronously, when a unit is created or loaded; the engine delivers the inbox first |
@@ -42,7 +42,7 @@ module must keep.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signatures
+The kit's manifest (`kit:wasm/modules.json`) has the entry `economy`, and the signatures
 `signatures.economy` and `signatures.econworld`. The module must have that entry, which is:
 
 - `name` and `interface`: `economy`.
@@ -61,9 +61,9 @@ The kit's manifest (`wasm/modules.json`) has the entry `economy`, and the signat
 - `publishes`: `{"16": 16, "17": 16, "18": 28}`, the effects CLOAK, EXTRACTOR and SHARE with their
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
-  The entry carries `fuel_budget` 136740 and `size_budget` 11100 (ABI section 11.3), the manifest's
-  values. The game gives a module of the entry those budgets when it loads it, and the module is at
-  most 11100 bytes. The gate on the recordings judges it without
+  The entry carries `fuel_budget` 136740 and `size_budget` 23000 (ABI section 11.3), the manifest's
+  values at `interfaces-v237`. The game gives a module of the entry those budgets when it loads it, and the module is at
+  most 23000 bytes. The gate on the recordings judges it without
   them (ABI section 15, "A blocked entry is judged without budgets"): its size is not judged there, and
   it runs with the largest fuel budget of ABI section 11.3.
 - Slot kinds (`signatures.economy`):
@@ -112,13 +112,19 @@ to the world view, and follows (adding `g_blockBase`) only to write `Unit.extrac
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`. The budget is 136740 units a tick for all of the module's slot calls together, the load
   window metered apart under the same budget (ABI section 11.3).
-- Hooks: `interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
+- Hooks: `kit:interfaces/economy.h` names `AllowCloak`, `ResourceIncome` and `StatsAccumulate` on
   `UpdatePlayerEconomy` and `ResourceIncome` on the event kind INCOME; every other slot says "Hooks:
   none". The kit defines no hook in the module ABI and the import list above has none, so the module
   raises none; no recording shows one.
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
-  the module on every recording of `tests/replay/economy/` through the generated glue
-  (`docs/replay-format.md`, "Against the WASM module"). Its result has `scope` `recordings`, `scenarios`
+  the module on every recording of `kit:tests/replay/economy/` through the generated glue
+  (`kit:docs/replay-format.md`, "Against the WASM module"). Its result has `scope` `recordings`, `scenarios`
   `not_judged` and `budgets` `not_judged`, and `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -166,7 +172,7 @@ field 4 bytes (a signed 32-bit int unless it says unsigned or float):
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`), and the
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`), and the
 module never calls `services.RecordSimEvent`, which its manifest entry lists. The events of this spec
 are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffectKind`).
 
@@ -175,7 +181,7 @@ are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffe
 ### Owned
 
 - **The region**, every byte of it, compared byte for byte at the end of every recorded call (the
-  pseudo-field `region` of `docs/replay-format.md`, "A module's region and world view"). It is zero when
+  pseudo-field `region` of `kit:docs/replay-format.md`, "A module's region and world view"). It is zero when
   `Init` starts. It is `unitSlots` accounts of 48 bytes, one per unit slot, with nothing before, between
   or after them: the account of slot *k* is the `EconAccount` at byte 48 *k* of the region, energy at 48
   *k* and metal at 48 *k* + 24. *The account of a unit u* is the account of slot `econworld.UnitSlot(u)`.
@@ -189,7 +195,7 @@ are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffe
   `totalEnergyProduced`, `totalMetalProduced`, `totalEnergyConsumed`, `totalMetalConsumed`,
   `energyWasted`, `metalWasted` (64-bit floats).
 - **`Unit.extraction`**: a 32-bit float stored in the 4 bytes the layout types as `int` (byte 88 of
-  `Unit`), the figure `interfaces/economy.h` calls the metal an extractor makes per tick. Each settlement
+  `Unit`), the figure `kit:interfaces/economy.h` calls the metal an extractor makes per tick. Each settlement
   in which the extractor is funded adds it once, with the handicap, to its account's `metal.make`
   (section 4).
 
@@ -205,7 +211,7 @@ are economy's own inbox kinds and effect kinds (`EconomyEventKind`, `EconomyEffe
 ### Layout
 
 Element *p* of `Game.players` is at byte 7011 + 331 *p* of `Game` (the address in the data word
-`g_game`). The `Player` fields are at their `layout.json` offsets in it: `energy` 140, `energyIncome`
+`g_game`). The `Player` fields are at their `kit:layout.json` offsets in it: `energy` 140, `energyIncome`
 144, `energyUsage` 148, `metal` 152, `metalIncome` 156, `metalUsage` 160, `energyCapacity` 164,
 `metalCapacity` 168, `totalEnergyProduced` 172, `totalMetalProduced` 180, `totalEnergyConsumed` 188,
 `totalMetalConsumed` 196, `energyWasted` 204, `metalWasted` 212, `energyStorageBonus` 220,
@@ -350,7 +356,7 @@ Otherwise:
 - When *u*.`hasScript` ≠ 0, imports `econworld.Emit` of an EXTRACTOR, after the last `CellMetal`:
   `kind` 17, `player` *u*.`player`, `unit` `unit`, `metal` *W* (sign-extended to 32 bits), size 16.
   The `Unit.extraction` write is made before this `Emit`, not after: the engine delivers an EXTRACTOR to
-  its subscriber, the scripts, inside the import (`docs/schedule.md`, "Routes", a synchronous route), so
+  its subscriber, the scripts, inside the import (`kit:docs/schedule.md`, "Routes", a synchronous route), so
   the block holds the write when the subscriber runs. The module is not re-entered inside this `Emit`
   either (ABI sections 9.3 and 13).
 
@@ -421,7 +427,7 @@ A row that matches excludes the rows after it, whether or not its effect happens
 
    The payment of the last row (the writes to *o*.`energy` and *a*.`energy.use`) is made before the
    `Emit`, and a unit's account has had its steps 1 and 2 written before its `Emit` too: the engine
-   delivers a CLOAK to its subscriber, the units, inside the import (`docs/schedule.md`, "Routes", a
+   delivers a CLOAK to its subscriber, the units, inside the import (`kit:docs/schedule.md`, "Routes", a
    synchronous route), so the block and the region hold those writes when it runs. The player's own
    writes (the income, usage, totals and stock of "The player" below, and the accounts of
    "Settlement") come after the first walk and so after every `Emit` of the call. The capacity is the
@@ -549,7 +555,7 @@ float field or argument is a 32-bit float unless section 3 says 64.
 - **The new stall of an account:** with *s* = `stall` and *q* = `usePaid` (both 32-bit), the 64-bit
   values *x* = f64(*s* − f64(*rs* × *s*)) and *y* = f64(*q* − f64(*rp* × *q*)), and the new `stall` is
   f32(f64(*x* + *y*)).
-- **ftol, the cloak cost** (the kit's `ftol`, `runtime/vectors/README.md`; `runtime/ftol.c`): the 32-bit float is widened to 64 bits (exactly). A NaN, an infinity or a
+- **ftol, the cloak cost** (the kit's `ftol`, `kit:runtime/vectors/README.md`; `kit:runtime/ftol.c`): the 32-bit float is widened to 64 bits (exactly). A NaN, an infinity or a
   magnitude of 2^63 or more gives 0. Otherwise the value is truncated toward zero to an exact integer *t*,
   and the result is *t* mod 2^32, read as a signed 32-bit integer. Within the int range this is plain
   truncation; outside it the value wraps: 2147483648.0 gives −2147483648, 2147483649.0 gives
@@ -568,10 +574,12 @@ float field or argument is a 32-bit float unless section 3 says 64.
 - **`RegionSize`:** `unitSlots` × 48 modulo 2^32.
 - **NaN (not recorded):** a NaN reaches a field only from a NaN or an infinity that the world view or an
   event gives, or when a negative income exceeds the stock with no stall owed (*S* = 0, *A* < 0: then
-  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). The kit's ABI (section 3.2)
-  lets the engine canonicalise NaNs, and a module must not let a result depend on a NaN's bit pattern, so
-  this spec fixes no pattern. The rules above that say "or either is a NaN" state what a NaN does in each
-  test; everything else about a NaN is outside the contract.
+  *rs* is −∞ and the new `stall` of an account with `stall` = 0 is a NaN). A NaN that one of the rule's float
+  operations returns (the arithmetic, and the conversions between f32 and f64) is the canonical one, 0x7fc00000 as
+  an f32, by the rule of section 2 ("NaNs", ABI section 3.3), and so is a field written from such a result. A NaN
+  the module copies from the world view or an event through no such operation keeps the bits it came with. A module must not let a result depend on a NaN's bit pattern (ABI section 3.2). The rules
+  above that say "or either is a NaN" state what a NaN does in each test. Beyond those tests and the bits stated
+  here, nothing about a NaN is part of the contract.
 
 The roundings above state results: an implementation may compute them in any way that gives the same
 bits.
@@ -602,7 +610,7 @@ bits.
 
 Values are given as decimals, with the 32-bit pattern where the rounding matters.
 
-1. **`tests/replay/economy/duel-shore-to-shore.txt`, the call at tick 600 of
+1. **`kit:tests/replay/economy/duel-shore-to-shore.txt`, the call at tick 600 of
    `UpdatePlayerEconomy(0)`.** *pinfo* has `active` 1, `controller` 2 and `storage` 1: a computer player, and
    `econworld.Difficulty` returns 0, so *h* = 0.5 for every unit of player 0. In play: `Unit#1` (type 34:
    not a structure, active, finished, `energyMake` 25, `metalMake` 1, `energyUse` 0) and `Unit#2` (type
@@ -619,7 +627,7 @@ Values are given as decimals, with the 32-bit pattern where the rounding matters
      f32(*M*\* + 0x459ad40f) = 0x459ae01f. `totalMetalProduced` becomes 0x4029083128000000.
    - Settlement: `Unit#2`'s `energy.usePrev` is 3 (region bytes 116 to 119: slot 2 at 96, plus 20);
      every `make`, `use`, `usePaid` and `stall` is 0.
-2. **`tests/replay/economy/console-economy.txt`, the call at tick 40 of `Apply`**: an INCOME (kind 4) of
+2. **`kit:tests/replay/economy/console-economy.txt`, the call at tick 40 of `Apply`**: an INCOME (kind 4) of
    player 1, `unit` 0, `resources` 2, `metal` 51 (0x424c0000), size 24. `econworld.PlayerInfo(1)` gives
    (1,2,1,...) and `econworld.Difficulty` 1: *h* = *h7*. Player 1's account (`UnitResources#2`) has
    `metalMake` 0, and it becomes f32(f64(0 + f64(51 × *h7*))) = 0x420ecccd (35.7). Outcome 1.
@@ -630,12 +638,12 @@ Values are given as decimals, with the 32-bit pattern where the rounding matters
    `energy` 0x4051456b, `metal` 0x3f15675a. The account's stalls are 0, so `use` and `usePaid` of both
    resources become those amounts: the region's bytes 12052 to 12059 (slot 251 at 12048, `energy.use` and
    `energy.usePaid`) are `6b4551406b455140`, and bytes 12076 to 12083 `5a67153f5a67153f`. Outcome 1.
-5. **`tests/replay/economy/console-edge.txt`, the calls at tick 1321 of `RequestGranted(Unit#1, 3)` and
+5. **`kit:tests/replay/economy/console-edge.txt`, the calls at tick 1321 of `RequestGranted(Unit#1, 3)` and
    `Apply`.** The settlement at tick 1320 left `Unit#1`'s `energy.stall` at 0x421518e1 (37.27), above 0:
    `RequestGranted` returns 0, and the REQUEST that follows (`resources` 3, `energy` 0x40393e93,
    `metal` 0x3e8e38e3) writes only `energy.use` and `metal.use` (region bytes 52 and 76) and has
    outcome 0.
-6. **`tests/replay/economy/edges-economy-targeting.txt`, the call at tick 5 of
+6. **`kit:tests/replay/economy/edges-economy-targeting.txt`, the call at tick 5 of
    `UpdateMetalExtraction(Unit#2)`.** *u*: cell (−1,−1), footprint (3,3), `hasScript` 1; type 78,
    `extractsMetal` 0x3a83126f. The nine `CellMetal` imports are (−1,−1), (0,−1), (1,−1), (−1,0), (0,0),
    (1,0), (−1,1), (0,1), (1,1); the five off the map give −1, and the four others 3, so *W* = 4 × 4 = 16.
@@ -648,16 +656,16 @@ Values are given as decimals, with the 32-bit pattern where the rounding matters
    `workTime` 0 is not above it), and `Emit (16,0,Unit#3,1) 16`: player 0's `energy` pays 7, and the account's
    `energy.use` is 7, which the settlement moves to `energy.usePrev` (region bytes 164 to 167,
    0x40e00000).
-8. **`tests/replay/economy/console-iwin.txt`, a call at tick 0 of `GetEnergyUse(135)`**: `energyUse` 0
+8. **`kit:tests/replay/economy/console-iwin.txt`, a call at tick 0 of `GetEnergyUse(135)`**: `energyUse` 0
    and `windGenerator` 30, so `econworld.Wind` is imported; it returns +0.0, and the result is
    −(0 × 30) = −0.0, `f64:0x8000000000000000`.
-9. **`tests/replay/economy/load-midgame.txt`, the first call at tick 900 of `Apply`**: a LOAD of
+9. **`kit:tests/replay/economy/load-midgame.txt`, the first call at tick 900 of `Apply`**: a LOAD of
    `Unit#1` (slot 1), size 60, with `energy.makePrev` 0x418c0000 (17.5) and `metal.makePrev` 0x3f333333
    (0.7) and every other float 0: the region's bytes 64 to 67 and 88 to 91 take those patterns. Outcome 1.
-10. **`tests/replay/economy/console-iwin.txt`, the first call at tick 0 of `Apply`**: a RESET of player 0
+10. **`kit:tests/replay/economy/console-iwin.txt`, the first call at tick 0 of `Apply`**: a RESET of player 0
     with `unit` 0. `Player#0.econ` is `UnitResources#1` and `Player#0.index` is 0, so the account's
     floats stay 0 and its `player` becomes the offset of `Player#0`. Outcome 1, no imports.
-11. **`tests/replay/economy/share-all.txt`, the call at tick 900 of `UpdateResourceSharing(0)`.**
+11. **`kit:tests/replay/economy/share-all.txt`, the call at tick 900 of `UpdateResourceSharing(0)`.**
     `SharingEnabled` 1; *me* is (1,1,0,1,1,1,1,1,1): index 0, sharing metal, energy and the map. `Tick`
     gives 900, a multiple of 60 and of 450. `Player#0.metal` is 0x43e017bd (448.19) and its `shareMetal`
     100; of the ten players only player 1 is a partner (active, `controller` 3, `index` 1, `human` 1, `inGame` 1; `Allied 0 1` = 1; and its
@@ -668,7 +676,7 @@ Values are given as decimals, with the 32-bit pattern where the rounding matters
     the ten `PlayerInfo`s, `Allied 0 1`, and `network.SendShareMapInfo 0 1` right after it. At ticks 899
     and 901 the call makes only `SharingEnabled`, `PlayerInfo 0` and the two `Tick`s.
 
-**Not recorded in the kit's recordings** (`docs/replay-format.md`, "Not recorded"), with this spec as the
+**Not recorded in the kit's recordings** (`kit:docs/replay-format.md`, "Not recorded"), with this spec as the
 authority for each:
 
 - The block and the region inside an `Emit`: a recording keeps the writes of a call at its end, so the
@@ -704,5 +712,9 @@ authority for each:
 
 Kit `interfaces-v124` and `reference-traces-v68`, the versions the gate judges against. Interface
 `economy` 5.0. The imports are against `econworld` 5, `network` 2 and `services` 4.
+
+The NaNs rule and the manifest entry's budgets of section 2, and the NaN paragraph of section 5 that refers to the
+rule, are stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3). The pin above
+holds for the rest of this spec.
 
 The kit's manifest entry is `blocked` and carries the `fuel_budget` and `size_budget` of section 2.

@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         if: hashFiles('gate.toml') != ''
         with:
-          toolchain: "1.99.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
       - name: Cache wasm-tools
         id: wasm-tools
@@ -28,6 +28,10 @@ jobs:
       - name: Install wasm-tools
         if: hashFiles('gate.toml') != '' && steps.wasm-tools.outputs.cache-hit != 'true'
         run: cargo install wasm-tools --version 1.262.0 --locked
+      - name: Check the wasm-tools version
+        if: hashFiles('gate.toml') != ''
+        # tools/wasm_nan.py reads the text of wasm-tools 1.262.0, the version tools.wasm-tools of the module manifest pins.
+        run: wasm-tools --version | grep -qE '^wasm-tools 1\.262\.0( |$)'
       - name: Read gate.toml
         id: gate
         if: hashFiles('gate.toml') != ''
@@ -63,8 +67,11 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           set -- target/wasm32-unknown-unknown/release/*.wasm
           [ "$#" -eq 1 ] || { echo "expected exactly one .wasm" >&2; exit 1; }
-          python3 "$GITHUB_WORKSPACE/tools/meter.py" "$1" "$GITHUB_WORKSPACE/out/module.wasm"
+          # The canonical-NaN pass, then the fuel pass, and the check last on the file that ships (specs/TEMPLATE.md, the NaNs item).
+          python3 -I "$GITHUB_WORKSPACE/tools/wasm_nan.py" "$1" -o "$RUNNER_TEMP/nan.wasm"
+          python3 "$GITHUB_WORKSPACE/tools/meter.py" "$RUNNER_TEMP/nan.wasm" "$GITHUB_WORKSPACE/out/module.wasm"
           python3 "$GITHUB_WORKSPACE/tools/manifest.py" embed manifest.json "$GITHUB_WORKSPACE/out/module.wasm"
+          python3 -I "$GITHUB_WORKSPACE/tools/wasm_nan.py" "$GITHUB_WORKSPACE/out/module.wasm" --check
           printf '%s\n' "$SUBSYSTEM" > "$GITHUB_WORKSPACE/out/subsystem"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: hashFiles('gate.toml') != ''

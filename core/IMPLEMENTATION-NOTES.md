@@ -28,9 +28,8 @@ full recordings of `tests/replay/wind_meteors/`.
 - `wasmi` 2.0.3 (features `std`, `validate`, `stable`): the WebAssembly runtime that hosts the module and the loader's
   fixtures. Pure Rust, links statically with musl, and reports trap codes, which the gate's error classes need.
   Engine fuel is off: metering is the module's own (`__fuel_set`, `__fuel_get`).
-- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` rewrites a module
-  before it is compiled so that every f32/f64 arithmetic result (add, sub, mul, div, sqrt, min, max, rounding, abs, neg,
-  demote, promote) that is a NaN becomes the canonical one (ABI 3.2, vector `nan_canonical`); wasmi leaves the hardware's NaN.
+- `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` once rewrote a module at load (removed, see "Canonical NaNs at build time" below);
+  it now only scans code, and the crates are still used by `linkcheck.rs` and `play/fastimports.rs`.
 - `serde_json` 1: the manifest (a number with a fraction or an exponent, or above 2147483647, is refused as invalid
   JSON) and nothing else.
 
@@ -361,3 +360,123 @@ second region is full too, the message is the same and the standard error names 
 the manifest's layout in its own bounds (reads below the view base, load-data writes inside the first region) and was changed with it
 (`weapons/IMPLEMENTATION-NOTES.md`); a search of the other module crates found no other bound taken from the layout (`units` checks
 against `memory.size`, which includes the second region).
+
+
+# Canonical NaNs at build time (interfaces-v237, reference-traces-v116)
+
+**Baseline (that session's req1, main's core and wind_meteors unchanged, full set): `failed`.** `commands` equal (9), `console` equal (19),
+`events` equal (19), `fuel` equal (12), `hash` equal (9), `host` equal (64), `rand` equal (34), `runtime` equal (41); `loader` differs
+(152 equal; differ: nan_refused_unwrapped, nan_refused_partial, nan_refused_negative, nan_refused_payload, nan_refused_local,
+nan_refused_typed_select, nan_refused_split, nan_refused_dead, nan_refused_vector, nan_order_instantiate, nan_order_start, nan_order_export);
+`play` 862 equal, 81 differ, 14 failed (`commands` and `setup` equal; `display`, `sound`, `ui` differ; `events`, `trace` failed); `files` (52),
+`raster` (62) and `raster-made` (46) failed on every vector with `exit status 2`. Every play vector equal there must stay equal.
+
+**What changed.** `core/src/nan.rs` no longer rewrites a module: `nan::refusal` reads every function body as the file holds it (imported
+functions numbered first) and names the first operation of the 24 not followed at once by the six-instruction wrap (`local.tee L`,
+the canonical constant, `local.get L` twice, `eq`, untyped `select`), or the first vector float operation. `loader.rs` calls it after the
+validation that is `compile` and before wasmi compiles, links and instantiates (so before a start function runs), giving `nan_unwrapped`;
+`play/machine.rs` calls it too and loads the bytes as they are. Every `build.sh` (all 16 crates) checks `wasm-tools --version` for 1.262.0,
+runs `${NAN_PASS:-/data/tools/wasm_nan.py}` on the linked module, then the crate's fuel pass, and ends with `--check` on the shipped
+file; `core/build_modules.sh` and `playtest/build-modules.sh` repeat the check on the presentation file after the multiplayer manifest is
+embedded (playtest exports NAN_PASS from `$KIT/tools/wasm_nan.py`).
+
+**For CI.** A job that runs a build.sh needs `wasm-tools` 1.262.0 on PATH and `NAN_PASS` set to `/work/tools/wasm_nan.py` (the checkout's
+copy; presentation.yml sets it, and the playtest jobs reach it through `KIT`). Crates whose fuel pass is `/data/tools/wasm_fuel.py` need
+that path or an edit, as before.
+
+**Local checks.** Local gate (`core/tools/gate.py`): `loader` 164, `fuel` 12, `host` 64, `hash` 9, `rand` 34, `events` 19, `commands` 9, `console` 19 all
+equal. Clippy (`cargo clippy --release` in core/): no warnings; the other crates' sources are unchanged and were not linted. Static
+check: `readelf -d` shows no dynamic section, no interpreter (musl host).
+
+**Builds.** Every `sh build.sh` exits 0 (wind_meteors, economy, features, ai, pathfinding, weapons, targeting, los_radar, orders, units,
+players, map, scripts, movement, mission, presentation); last lines: crates with the kit fuel pass end `metered target/nan.wasm: A -> B bytes`
+as the check prints nothing when it passes, wind_meteors `wrapped .../raw.wasm: ...`, presentation `worst stack depth 1344`.
+`core/build_modules.sh` exits 0 (last line `-rw-r--r-- ... wind_meteors.wasm`). Every module is within its `size_budget` once wrapped.
+
+**Unclear.** The specs do not say whether the shipped-file check must also run in each build.sh for the multiplayer presentation
+(it does here, as the build.sh of the crate) beside the re-embedded one; nothing blocked.
+
+**Verdicts in order.** Baseline (req1 of the earlier session), above. req2 (this change): `failed` only through groups that are not equal on main:
+`commands` 9, `console` 19, `events` 19, `fuel` 12, `hash` 9, `host` 64, `loader` 164 (all equal, the new vectors included), `rand` 34,
+`runtime` 41 equal; `play` 862 equal, 81 differ, 14 failed (the same counts and kinds as the baseline: `commands`, `setup` equal; `display`,
+`sound`, `ui` differ; `events`, `trace` failed on 7 scenarios each); `files`, `raster`, `raster-made` failed on every vector as before. req3 (the
+core after the review fixes): the same status on all 1488 vectors as req2.
+
+**Answers to the code review of the change (`/code-review high`).**
+1. `.github/workflows/module.yml` builds wind_meteors with `tools/meter.py` and no NaN pass: not changed, because the task forbids edits under
+   `.github/`; the job needs the NaN pass and `--check` added (NAN_PASS=`tools/wasm_nan.py`) by whoever owns CI.
+2. `vector_float` formatted every operator with `Debug`: now an explicit match on the 34 variants. The `Vec` of a body's operators is kept
+   (the wrap check looks six operators ahead; the cost is one allocation per function).
+3. NONCONFORMANT.md: the older items now sit under their own heading, `## Earlier decisions`.
+4. Order against wasmi's compile: kept and listed in NONCONFORMANT.md; the spec's `compile` step is the validation, and wasmi lacks vector
+   instructions, so scanning first is the only way for `nan_refused_vector` to be `nan_unwrapped`.
+5. `refusal` now fails closed (an unreadable body is refused). 6. Notes: the stale bullet is rewritten and the verdicts are filled in.
+7. scripts/build.sh usage comment names NAN_PASS. 8. A shared script for the 16 copies: not done; the task asks each build.sh to carry the steps.
+9. `wrapped` does not compare local types: documented in its comment (validation runs first in the loader; in the play machine the
+   wasmi compile validates the module).
+
+## Canonical NaNs at build time: second review (`/srv/inbox/review.md`) and the merge of main
+
+`main` was merged into `impl/engine-nan` first (core's `src/play/manifest.json` and the presentation crate changed; no conflict).
+
+**The version step checks the wasm-tools that runs (review 1).** Every build.sh now starts with `WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS`
+and checks `"$WASM_TOOLS" --version`; the pass, the fuel pass, `meter.py`, the check and the scripts' own `wasm-tools print`/`strip` all use
+that program (`playtest/build-modules.sh` runs the same files through sed and passes `WASM_TOOLS` on in the environment).
+**The check of that rule**: `core/tests/version_step.rs`, run by `cargo test --release --test version_step` in `core/`. It puts a fake program
+(prints `wasm-tools 1.100.0`, `wasm-tools 1.262.01`, `wasm-tools 1.262` or `not wasm-tools`) in `WASM_TOOLS` while the real 1.262.0 stays on PATH,
+runs each of the 16 `build.sh` and `playtest/build-modules.sh` (`KIT` the repository checkout, whose `tools/` holds copies of the kit passes), and requires a non-zero exit and `wasm-tools 1.262.0 is required` on
+the error stream; a second test sets `WASM_TOOLS=` (empty) with a fake 1.100.0 first on PATH and requires the same. Printed: `test result: ok.
+2 passed; 0 failed` (about 0.2 s: the step is before any compile). Not covered: `--wasm-tools`, which no script passes.
+
+**Other review items.** 2 fixed: `nan::scan` streams a body through a window of seven operators (O(1) memory). 3 fixed: the play machine validates
+(wasmparser, all features) before it scans. 4: `.github/` is outside this change (the task forbids editing it); `module.yml` still needs the NaN pass
+and `--check` (`NAN_PASS=tools/wasm_nan.py`) and `WASM_TOOLS` there must be 1.262.0. 5: kept and listed in NONCONFORMANT.md: a module with a vector
+float operation that wasmi cannot compile must still be `nan_unwrapped`, and telling that case from other wasmi limits would need a second scan
+for what the spec does not ask. 6: the name of the operation is printed outside the gate by the play machine (the only caller outside the gate);
+`Loader` is reached only by the gate's `load`, so it stays under `CORE_DEBUG`. 7 fixed: `python3 -I` in scripts/build.sh.
+
+**CI.** A job that runs a build.sh needs wasm-tools 1.262.0 on PATH (or `WASM_TOOLS` naming it) and `NAN_PASS`.
+
+**Checks.** Local gate: `loader` 164, `fuel` 12, `host` 64 equal. `cargo clippy --release` in core/: no warnings (no other crate's source changed, so none
+linted). Static: `readelf -d` no dynamic section, no INTERP. Every `sh build.sh` exits 0 (last lines: `wrapped ...` for wind_meteors, `metered target/nan.wasm: A -> B bytes`
+for the kit-fuel crates, `worst stack depth 1344` for presentation; the check prints nothing on success); `core/build_modules.sh` and
+`KIT=/data sh playtest/build-modules.sh` exit 0.
+
+**Answers to the review of this session's diff (`/code-review high`).** 1 (`module.yml`): as above, `.github/` is outside the change; wiring
+`cargo test --release --test version_step` into a workflow belongs there too. 2: fixed (the test uses the checkout as `KIT`, no `/data`).
+3 (scan after the linker is set up): the `manifest` refusal of an adapted import (step 4) needs the linker's definitions and must precede
+`compile`, so the linker is built before the scan; the only failures in that setup are a duplicate definition, which `allow_shadowing` rules out,
+and the host's `define`, which does not fail for any module of the kit; the scan is before instantiation and before any start function, as the
+vectors judge. Not restructured. 4: `docs/engine-in-wasm.md` section 3.7 still describes the load-time rewrite; `docs/` is outside this change's
+scope (core, build scripts and what they need), so it is left for whoever owns the docs. 5 (start-up cost): the play machine validates once more
+before the scan so that `compile` comes first; the modules are embedded and the cost is one parse each; kept. 6: fixed, `make_contiguous` only
+when an operation of the list is met. 7 (one helper for the 16 scripts): not done, the task asks each build.sh to carry the steps (the scripts
+already differ). 8: the second check on the presentation file is the one the task asks for (the manifest is embedded after build.sh's own).
+
+**The merge broke play (req1 of this session).** req1 of the first submission: every group but `play` and the three failed ones was equal (`loader` 164, `fuel` 12, ...);
+`play` was `not_judged` ("the core wrote no trace.txt or events.txt"): `main`'s presentation module imports `interface.LeaveMatch` and
+`interface.GraphicsRuntimeTooOld`, which the core did not provide (`presentation: nothing provides interface.GraphicsRuntimeTooOld`). Fixed in the core: both
+signatures are in `manifest.json` (combined into `src/play/manifest.json` with `tools/manifest.py combine`), `GraphicsRuntimeTooOld` answers 1 and `LeaveMatch` is a
+no-op (the gate's host does not end the match, engine-play.md 4.9). `tools/manifest.py compare /data/wasm/modules.json` still reports one difference, the kit's
+`nan` entry, which the core ignores. No game directory is in this machine, so play itself could not be run locally past the link.
+
+**Verdicts in order (this session).** Baseline: as in the section above (play 862 equal, 81 differ, 14 failed; loader 152 of 164). req1 (before the two interface imports):
+every group but `play` as the baseline with `loader` 164 equal; `play` `not_judged`. req2 (with them): `commands` 9, `console` 19, `events` 19, `fuel` 12, `hash` 9, `host` 64,
+`loader` 164, `rand` 34, `runtime` 41 equal; `play` 869 equal, 79 differ, 12 failed (kit v239 adds three scenarios' vectors; no per-vector baseline file is here to
+compare line by line); `files` (52), `raster` (62), `raster-made` (46) failed on every vector, as the baseline.
+
+## Canonical NaNs at build time: third review (`/srv/inbox/review.md`)
+
+Main had no commits the branch lacked (merge: already up to date).
+
+**Answers (numbered as in the review).**
+1. `module.yml`: unchanged; `.github/` is outside this change by the task's rules. The CI module job needs the NaN pass, `wasm_nan.py --check` last and a wasm-tools 1.262.0 step (`NAN_PASS=tools/wasm_nan.py`), added by whoever owns CI.
+2. Fixed: `wind_meteors/fuel.py` and `presentation/tools/stack_depth.py` run `$WASM_TOOLS` (else `wasm-tools`), which each build.sh has checked and exported. `core/tests/version_step.rs` still covers only the version step.
+3. Fixed: `nan::is_core_module`; a binary whose first payload is not a core-module version (a component) is `compile` in the loader and the play machine, before the scan, so nested modules are never walked.
+4. `LeaveMatch` and `GraphicsRuntimeTooOld` stay as the gate's host behaves (the maintainer's decision): the live behaviour belongs to the engine-play work and is filed as ozgb/btm#275; the item in NONCONFORMANT.md names it. Nothing else changed for it.
+5. Fixed the `ETXTBSY` risk: the fake program is written with its mode at creation (no separate `chmod`). Not changed: the test runs the real playtest script (it fails at the version step, but `mkdir -p core/modules` may touch the tree) and the crate list stays a copy of the scripts' lists.
+6. Fixed: `wind_meteors/build.sh` removes its temporary directory on exit (`trap`).
+
+**Answers to the review of this diff (`/code-review high`).** (1) `module.yml`: as above, `.github/` is outside this change. (2) `LeaveMatch` / `GraphicsRuntimeTooOld`: kept as the gate's host behaves, by the maintainer's decision; the live behaviour is ozgb/btm#275 (NONCONFORMANT.md names it). (3) `docs/engine-in-wasm.md` 3.7: `docs/` is outside this change; left for its owner. (4) `ETXTBSY`: the file is created with its mode and closed before the exec; the residual fork race of parallel tests is not closed and the test only needs the version message, so it is kept. (5) The extra parse of `is_core_module` is a header read (it stops at the first payload), not a full parse; start-up cost is negligible. (6) The unused temp directories of ai, weapons, scripts, movement predate this change and are out of scope; the 16 copies are by the task's design. (7) The version string is not read from the manifest (listed in NONCONFORMANT.md).
+
+**Verdicts in order (this session).** Baseline: loader 152 of 164 equal; play 862 equal, 81 differ, 14 failed; files, raster, raster-made failed on every vector. Previous req2 (c320496): loader 164, play 869 equal, 79 differ, 12 failed. This session's req1 (the core of this branch): `failed` only through groups not equal on main; commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 164, rand 34, runtime 41 equal; play 869 equal, 79 differ, 12 failed (same counts as req2); files (52), raster (62), raster-made (46) failed as in the baseline. 1240 equal, 79 differ, 172 failed in all. Builds: every `sh build.sh` and `core/build_modules.sh` exit 0 (last lines as in the earlier section; wind_meteors `wrapped ...: 7956 -> 7578 bytes`, presentation `worst stack depth 1344`). Clippy on core: no warnings; other crates' Rust sources unchanged, not linted.

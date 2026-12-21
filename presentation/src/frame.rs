@@ -57,6 +57,9 @@ pub unsafe fn input_u32(off: usize) -> u32 {
 }
 
 pub unsafe fn event_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_EVENT_COUNT) as usize
 }
 /// The address of event `i` (a `PresentationEvent`: tick at 0, then the 28 bytes of a `ViewMessage`).
@@ -94,6 +97,9 @@ pub unsafe fn input_at(i: usize) -> usize {
 }
 
 pub unsafe fn pose_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_POSE_COUNT) as usize
 }
 /// The address of pose `i`: tick (i32), unit (i32), bank, heading, pitch, dropped (i16 each).
@@ -114,6 +120,9 @@ pub unsafe fn live() -> bool {
 }
 
 pub unsafe fn radar_count() -> usize {
+    if g().left != 0 {
+        return 0;
+    }
     input_u32(FI_RADAR_COUNT) as usize
 }
 /// The address of radar snapshot `i`: tick (i32), kind (i32), size (i32), bytes (address).
@@ -144,10 +153,10 @@ unsafe fn dispatch(ev: usize, tick: i32) {
 pub unsafe fn run() {
     let gg = g();
     let view = gg.view;
-    let steps = gg.steps;
+    let mut steps = gg.steps;
     let tick = gg.tick;
     let base = gg.base;
-    let nev = event_count();
+    let mut nev = event_count();
     if frame_time() != 0 {
         LIVE = true;
     }
@@ -156,12 +165,20 @@ pub unsafe fn run() {
 
     // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
     crate::ui::frame_begin();
+    // a leave in this frame's pass: the match is gone, the frame's events and ticks are not acted on (4.F.1)
+    let left = gg.left != 0;
+    if left {
+        nev = 0;
+        steps = 0;
+    }
 
     let i = events_before(nev, base);
     inputs_stage(view);
     let i = ticks_stage(i, nev, base, tick, steps);
     events_left(i, nev);
-    steps_stage();
+    if !(left && view != 0) {
+        steps_stage();
+    }
     draw_stage(view);
     end_stage(view);
 }
@@ -272,11 +289,11 @@ unsafe fn draw_stage(view: usize) {
         crate::fe::frame();
     }
     if view != 0 {
-        if !crate::ui::quitting() {
+        if !crate::ui::quitting() && !crate::ui::leaving() {
             a::draw_frame();
             crate::ui::after_draw();
         } else {
-            // 4.8.4: the yes of the exit question to the desktop blanks the screen; the frame has no draw of its own
+            // 4.8.4: the yes of the exit question blanks the screen (to the desktop; a leave: 4.F.1); the frame has no draw of its own
             crate::gui::target_screen();
             crate::display::Clear(0);
         }
@@ -286,16 +303,14 @@ unsafe fn draw_stage(view: usize) {
 #[inline(never)]
 unsafe fn end_stage(view: usize) {
     let gg = g();
-    a::frame_end();
     crate::ui::cursor_line();
     // The match's end (4.D.1): the frame that ends it is drawn like any other; the frame after it (no view) holds the events of the
     // removal of the match's units, and after those events every system of the match is dropped.
     if gg.ending != 0 && view == 0 {
         d::match_end();
-        a::match_end();
         gg.ending = 0;
     }
-    if gg.match_event == 2 {
+    if gg.match_event == 2 && gg.left == 0 {
         gg.ending = 1;
         crate::fe_end::ended();
     }

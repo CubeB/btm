@@ -597,6 +597,13 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
     })
 }
 
+#[cfg(feature = "guest-profile")]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        crate::wasm::guestprof::write();
+    }
+}
+
 impl Machine {
     pub fn new() -> Result<Machine, String> {
         Machine::new_with(false)
@@ -617,6 +624,8 @@ impl Machine {
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
+        #[cfg(feature = "guest-profile")]
+        crate::wasm::guestprof::attach(&engine, &mut store);
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
@@ -689,8 +698,15 @@ impl Machine {
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
             let wasm = module_bytes(&name, mp);
-            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
-            let wm = crate::wasm::module(&self.engine, &name, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
+            // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
+            wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
+            if !crate::nan::is_core_module(wasm) {
+                return Err(format!("{name}: compile: not a core module"));
+            }
+            if let Some(why) = crate::nan::refusal(wasm) {
+                return Err(format!("{name}: nan_unwrapped: {why}"));
+            }
+            let wm = crate::wasm::module(&self.engine, &name, wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());

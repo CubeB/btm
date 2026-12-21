@@ -1813,7 +1813,7 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
   1920x1080 the rule as written leaves it inside the view, where hidden ground showed. The far edge copy is put on the tile that stands
   over the map's edge when the view is not whole tiles or is larger than the map.
 - A view larger than the map does not scroll, and is black past the map.
-- The side panel's picture repeats on a screen higher than 480.
+- (Superseded by the section "Screen sizes: the amended rules" below: the side panel's picture is drawn once.)
 - The owner's logo in the unit panel (4.5) moves down by yOffset like the panel's other items; the spec gives its area only for yOffset 0.
 
 ## The build site in a live run
@@ -1822,3 +1822,168 @@ The specs give the view's formulas, and recordings only at 640 by 480. Chosen he
 which is the one after the draw of the frame before, so the box is a frame behind the pointer. In a live run `ui::placement` makes the
 site values again for the pointer as it is, right before the box is drawn. A run is live once a frame of it has had a frame time
 (`frame::live`); a test-mode run's is always 0, so its frames are as the spec says.
+
+## Screen sizes: the amended rules (interface 4.11, battle 4.A.10, 4.B.6, sound 4.5; swapped digits, interface 4.7)
+
+Work of this change, on the published `main` (23fa657). The module already took W and H from `PresentationLoad` (section above); the
+amended specs fix what the four size recordings show, and these are the places where the module differed:
+
+| Change | Where | Spec |
+| --- | --- | --- |
+| The side panel's picture (`PANELSIDE`) is drawn once, at (0, 0), in frame 3 at every size (it was repeated every 480 rows) | `fe.rs` `light_bars` | interface 4.11, "The first frames" |
+| The options panel's light bar has its bottom corners at row 479 at every size (they were at H - 1), and `BKUPSURFACE` is 300 by 480 (it was 300 by H): the panel drew over the whole height on a tall window (2100 by 900) | `dlg.rs` `light_bar`, `open_panel` | interface 4.8.3, 4.11 "The side panel" |
+| A layer's negative `ypos` adds the real height of the screen when the layer opens, at every size (second session; was 480 at every size). Rule: interface 4.3.3 "Position"; `TALK.GUI` at 735 on 768 high | `gui.rs` `place_panel` | interface 4.3.3 "Position" |
+| A page's own button for another page (`SPEEDS`, `VISUALS`, `SOUND`, `MUSIC` pressed on an open page) sets the menu's radio button, which releases and draws the menu's button of the page that closed, before the new page opens (`screen-options-*` frames 19 and 23) | `dlg.rs` `prefs_button` (uses `gui_in::set_status_release`) | interface 4.11, "The frames of the options and dialog scenarios" |
+| The loading screens are 640 by 480 at every size. `Load` of a session that starts in a match at another size makes the host's `screen` 640 by 480 (`TargetCreate` of `screen`, outside a frame; no call at 640 by 480) and keeps the module's own screen size at 640 by 480 (`fe_opt::load`; the match's size is `fe_opt::display_size`); frame 2's state takes the match's size without a host call (`screen::set_logical`); frame 3 (`light_bars`) makes the host's `screen` the match's size before its clear (`screen::set`); the clip of a screen item is the size the host's `screen` has been given (`screen::host_size`). Before, the match's size was the module's from `Load` on and the host was never told, so the first frames cleared a screen of the match's size, not 640 by 480 (the host's `screen` starts at the recording's size and `TargetCreate` only grows it, `docs/presentation-gate.md`, \"The names of surfaces\"; the call at `Load` is what made frame 1 equal: req2 and req3, with the call in frame 1 and a 640 clip, did not) | `lib.rs` `Load`, `fe_opt.rs` `load`, `fe.rs` `light_bars`, `screen.rs`, `gui.rs` `target_screen` | interface 4.11 \"The first frames\" |
+| The minimap's view rectangle uses `VW` and `VH` as they are (they were cut to whole cells; the same at the sizes of the recordings) | `radar.rs` `panel_items` | battle 4.E.13, 4.A.10 |
+| The positional sound's half view is `VW / 16 / 2 * 16` and `VH / 16 / 2 * 16` (it was the plain half; the camera keeps the plain half) | `lib.rs` `sound_at` | sound 4.5, battle 4.A.10 "The sounds" (Unrecorded: no stored sound is positional) |
+| The unit panel's target is the target of the first order, `ViewOrder.target` of the row at `firstOrder` (an id plus one), for every order kind, in the snapshot and in the panel item 6 (it was `ViewUnit.orderTarget`): the plant of `screen-hover-1600` frame 74 draws its builder's row | `panels.rs` `first_order_target` | interface 4.5, "The change test" and item 6 |
+| The swapped digits option: `+switchalt` in a chat line turns it on (it is off at `Load`; a second line leaves it on, it does not toggle); with it on a plain digit 1 to 9 recalls the group and Alt+digit does what the plain digit did (the build menu page, which needs a focus unit). Ctrl+digit and Shift+digit are not changed | `a.rs` `console_line`, `ui_keys.rs` `handle_code`, `lib.rs` `SWITCHALT` | interface 4.7 "The swapped digits option" |
+
+Rules that the module already followed and were checked against the amended text, unchanged: `HR = VH / 16 + 32` and `WS = VW / 16 + 12`
+(`a.rs` `unit_rows`, `row_slots`); the fog's `NX` and `NY` (`b.rs` `tiles_over`: `ceil(V / 32) + 2` is `V / 32 + 2` for a multiple of 32 and
+`V / 32 + 3` otherwise, the spec's rule for every size, so 800 by 600 gives 23 by 19); the pointer's bounds `W - 1` and `H - 33`; the unit list's
+limits; the start camera with the plain half view; the scroll limits `MapW - VW`; the top and bottom tiles to W; yOffset = H - baseheight;
+the unit information dialog centred with W and H; the pause picture at `((W + 128) / 2, H / 2)`.
+
+Unrecorded points where the module does what the spec says and nothing more (or has its own choice): the score panel's place and every dialog
+but the unit information one at another size (they use W and H as 4.3.3 centres them); the chat line and `TALK.GUI` (at `H - 33` by the 4.3.3 rule); `Weapon` at a nonzero yOffset (placed at the table's y plus yOffset, as the other texts); the overlay's bound (the screen's
+height); the lag hourglass (the 640 place); the keys and the camera at 800 by 600 and 1280 by 1024; the edges of the window's scroll.
+A view larger than the map: as in the section above.
+
+Local checks: `tools/run_scenario.sh` with the fake game directory (`SW` and `SH` name the size for `cmplist.py`): the four scenarios give the
+items of the stored lists in frames 3 and 4 and the unit panel, but for what the fake files can't give (feature heights, texts' widths, the unit
+information dialog); `ui-groups-switchalt` and `ui-chat-right-click` agree in sound, UI and commands. The new module's outputs equal the old
+one's on 640 by 480 scenarios (`tools/oldnew.sh`). The harness and the fake panels' widths (513, as the spec's second tile at 642) were
+changed to follow the screen's size.
+
+### Verdicts of this change, in order (all `all` requests)
+
+1. **req1** (the unmodified `main`, to see what differs): differs. Goal scenarios: `screen-hover-1600`, `screen-options-1024`, `screen-panels-1024` differ in display and frontend at frame 1 (`digest line 3`, `ordered`), `screen-hover-1600` in interface at frame 74 (count), `screen-options-1024` in interface at frame 12 (ordered); `screen-options-1600` could not run (`the game exited with code 3`); `ui-groups-switchalt` differs in battle, interface, sound and display at frame 74 (tick 71). `ui-chat-right-click` was equal. Other scenarios that differ on `main`, not in the goal and not touched: `mission-cc-skeeters` (battle, interface, display, frontend, sound: frame 4 / frame 2 / tick 70), `mission-core-tanks` (frame 4 / frame 2 / tick 95), `ui-exit-to-menu` (frame 38, tick 11: battle, interface, sound, display), `ui-unit-info-picture` (frame 54, tick 51: battle `set`, interface, display) and `frontend-cc-mission` (frame 96: display, frontend).
+2. **req2** (the first set of changes above, with a `TargetCreate` of `screen` at 640 by 480 in frame 1): the four size scenarios are equal in battle, interface and sound, `screen-options-1600` runs; display and frontend still differ at frame 1; `ui-groups-switchalt` and `ui-chat-right-click` equal; the other differences are those of req1.
+3. **req3** (no call in frame 1, the clip of the loading frames 640 by 480): the same as req2.
+4. **req4** (the call at `Load`, the module of the last commit): `equal` in every scope for the four size scenarios, `ui-groups-switchalt` and `ui-chat-right-click`, and for every scenario that was equal; the remaining differences are the five scenarios named in req1 (unchanged: first frame, tick and item as in req1).
+
+Left out of the goal, not mine: `mission-cc-skeeters`, `mission-core-tanks`, `ui-exit-to-menu`, `ui-unit-info-picture`, `frontend-cc-mission`, with the first difference as in req1 (scope, frame, tick, item): they differ on the published `main` and are not among the scenarios of this change; the reasons were not looked into (the leave and the missions' loading are other parts' work).
+
+`build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717728), `wasm-tools validate` passes; `git merge-base --is-ancestor 23fa657 impl/presentation-screen` succeeds.
+
+### Where the spec or the kit was unclear (this change)
+
+See `SPEC-QUESTIONS.md`, "Screen sizes and swapped digits": S-Q1 (the host's `screen` before the module asks: answered by req4: the module has to make it 640 by 480 at `Load`), S-Q2 (which button the page switch releases), S-Q3 (the side panel's `ypos`). Also: a second `+switchalt` (the module turns the option on and leaves it on), Alt+digit with the option on (the build menu page, as the plain digit did; it needs a focus unit), whether the option outlives the match (the module resets it at `Load` only), (the chat line's place at another size is now stated by 4.3.3 and followed).
+
+## Second session (specs of `main` b90d583)
+
+Merged `main` (`git merge main`, the specs of main kept). Spec diff read (`git diff 23fa657 main -- specs/`): the pathfinding `Seen` text (not this module), 4.3.3's negative `ypos` rule and the page's top (126), 4.11's "The screen of a module at another size" (`TargetCreate` of `screen` in `Load`, only grows), the first frames' cursor lines and the page-switch release (frame 19 closes `SOUND`, frame 23 `MUSIC`, not `PREV`; `VISUALS`, `SPEEDS`, `CANCEL` Unrecorded). S-Q1 to S-Q3 are marked answered in SPEC-QUESTIONS.md.
+
+Answers to the review (`/srv/inbox/review.md`, 0 bug, 2 risk, 3 nit):
+1. risk, negative `ypos`: fixed. `place_panel` adds `screen::h()` (the match's height, the real height of the screen when the layer opens). 640 by 480 is unchanged (447, 51).
+2. risk, `Load` and the host's size: answered by 4.11 (no `screen` exists at `Load`; a `TargetCreate` there gives it that size; it only grows). The code says so at `screen::loading_size`. `screen::apply` now follows the "only grows" rule (calls the host only when a request is bigger on an axis, and `scr_w`, `scr_h` take the larger of each axis), so they agree with the host's `screen`; before, `state5` reset them to 640 by 480 though the host's surface stayed grown.
+3. nit: `dlg.rs` 480 and 479 use `screen::MENU_H`. Fixed.
+4. nit: `first_order_target` bounds `firstOrder` against `V_ORDER_COUNT`; `U_ORDER_TARGET` removed. Fixed.
+5. nit: the `TRACECALLS` hook is removed from `tools/harness2.js`; `tools/cmplist.py` needs `SW` and `SH` (no default). Fixed.
+
+### `/code-review high` of this session's changes (10 findings, none changed; the module is the one of the verdict)
+
+- `light_bars` is the only place that grows the host's `screen` (fe.rs; `set_logical`/`fe_opt::load`; `scr_w`/`scr_h` initial values): this is the order 4.11 records (640 by 480 in `Load`, the match's size before frame 3's `clear`); a view before frame 3 does not occur in the stored sessions. Kept.
+- `set_logical` has no equality guard: the cursor clamp is idempotent for a cursor inside the screen, and the recorded scenarios (cursor at (320, 240)) are unaffected. Kept.
+- `target_screen` clips to the host's size and some menu clips use the logical size: after a match the menus are drawn 640 by 480 on a grown surface, and the spec says `clear` takes the surface's real size and the clip is not the surface's. Not recorded at a size other than 640 by 480 (Unrecorded); kept.
+- The page-switch release for `VISUALS` and `SPEEDS` and the one-way `+switchalt`: Unrecorded choices, listed in NONCONFORMANT.md.
+- The `cmplist.py` KeyError is intended (no silent default, review nit 5); the `harness2.js` `TargetCreate` null check and the minimap rectangle at sizes that are not a multiple of 16 (battle 4.E.13 gives `VW` and `VH` as they are) concern tools and an Unrecorded size.
+
+### Verdicts of the second session (all `all` requests)
+
+1. **req1** (the module of the code commit aa7248b, source unchanged since): `differs` only in the five scenarios that differ on `main` and are not the goal (`mission-cc-skeeters`, `mission-core-tanks`, `frontend-cc-mission`, `ui-exit-to-menu`, `ui-unit-info-picture`; first frames, ticks and items as in the first session's req1). Every goal scenario (`screen-hover-1600`, `screen-options-1024`, `screen-options-1600`, `screen-panels-1024`, `screen-chat-1024`, `ui-groups-switchalt`, `ui-chat-right-click`, and all those equal on `main`) is `equal` in every scope.
+
+`build.sh` exit status 0, last line `worst stack depth 1600` (`__stack_pointer` 717760); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-screen` succeeds. No scenario is newly left out of the goal.
+
+## Third session: leaving a match, nested unit information dialogs (main d03c32b)
+
+### What changed
+
+- **Imports**: `LeaveMatch` and `GraphicsRuntimeTooOld` join the `interface` group (`lib.rs`, `manifest.json`: the kit's entry lists both and ABI 9.1 wants equal sets). `core/manifest.json` and the combined manifest are not touched (`tools/manifest.py check` was already out of step with the kit's signatures; that is the core's file and the kit's change).
+- **The leave** (4.8.4, frontend 4.F.1 "Leaving a match early"): `CHOICE1` with the main-menu intent plays `EXIT` (as before), sets `leave_req` and lets the kit close the question. `ui::leave_check` runs after the pass that took the click (and, for a click an end-of-frame pass took, right after the replay of that pass's output at the next frame's start): it closes every layer from the top (the options menu's close draws the panel's redraw, the panel's own close puts its background back), forgets the pause request without calling `Pause`, then `fe::leave` asks for `xplomed2`, `MessageArrived`, `MessageArrived`, counts a game type 1 mission as lost, calls `LeaveMatch`, drops the battle's particle state, sets `G.left` and the frontend to the menus' state (`ST_MM_BLANK`, colour table kept). `draw_stage` gives the frame the blank instead of the battle's draw, as for the desktop intent. While `G.left` is set `Frame` reads the view, match event and steps as 0 and `frame::event_count`, `radar_count` and `pose_count` are 0; `StartMatch` clears it.
+- **The opening after a leave**: frames 39 to 41 are the main menu's opening frames (stages `ST_MM_BLANK`, `ST_MM_FULL`, `ST_MM_PIC`). The first opening after a leave in a run that started in a match calls `GraphicsRuntimeTooOld` (`fe_main::check_graphics`) and, on 1, asks for the DirectX box (wrap 200, shown, fit). A box asked for in `mm_pic` opens before that frame's update (`menus_frame`), so the frame holds the box's update and no second redraw of the menu.
+- **Unit information dialogs** (4.8.8): F1 no longer does nothing while a dialog is open. The picture target's name is kept per layer (`D.uinfo_pic[layer]`, 64 bytes each), freed at its layer's close; a dialog over another dialog names its own layer target `UNITINFOx.GUI#n` itself (`gui::nest_name`), because the host takes a name ending in `#n` as given and reads a plain name as the newest live surface (`docs/presentation-gate.md`, "The names of surfaces"), so the final blit of the lower dialog and its own draws would otherwise reach the upper one.
+- `tools/harness2.js` has the two new imports (the host answers 1 to `GraphicsRuntimeTooOld`). Over all 170 recordings the local host's output is unchanged against `main`'s module but for `ui-exit-to-menu`.
+
+### Verdicts, in order (all `all` requests)
+
+1. **req1** (commit 3d57aab): `differs`: the three scenarios that are not the goal, and `ui-exit-to-menu` in `sound` (frame 38, `count`: `xplomed2` is not a logical name of the sound table, the leave asked for it by logical name and it was never played) and `ui-unit-info-picture` in `display` and `interface` (frame 54, `ordered`: the lower dialog's final blit reached the newest `UNITINFOx.GUI`). The battle and frontend scopes of both goals were equal.
+2. **req2** (commit of the two fixes: `xplomed2` by the table's file name, the nested layer names): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `ui-exit-to-menu`, `ui-unit-info-picture` and every scenario that was equal on `main` are `equal` in every scope.
+3. **req3** (the module of the last commit's source, after the review's fixes): the same verdict as req2.
+
+### Answers to `/code-review high`
+
+1. The leave inside the captured end-of-frame pass: fixed. It no longer runs there; `leave_check` runs after the replay of the output of that pass at the next frame's start, so the closing items come after the question's. That case is Unrecorded (no recording takes the click at a frame with steps).
+2. Stale `nev`, `steps` and `view` after a leave in `frame_begin`: fixed. `frame::run` zeroes the events and steps after `frame_begin` when `left` is set and skips `steps_stage` in the leave's frame.
+3. 40 bytes for a picture's name: 64 now (the old 160 held one name; there are up to eight layers).
+4. The leave's `pause_req := 0` without `Pause(0)`: kept, as the spec says the leave sends no `Pause`; in NONCONFORMANT.md. The host's pause state after the match is the core's.
+5. A shared picture target name for one type twice: kept (Unrecorded, in NONCONFORMANT.md); layers close from the top, so each `TargetFree` of the name frees the newest.
+6. Two boxes in one opening (DirectX and version): the later is on top; Unrecorded, in NONCONFORMANT.md.
+7. The harness's `GraphicsRuntimeTooOld` always answers 1: as the gate's host does; the 0 path draws no box.
+
+### Left-out scenarios
+
+None: both goal scenarios are `equal`. The three scenarios that differ on `main` stay as they were.
+
+### Build
+
+`presentation/build.sh` with `FUEL_PASS=/data/tools/wasm_fuel.py`: exit status 0, last line `worst stack depth 1344` (`__stack_pointer` 714128); `wasm-tools validate` passes; `git merge-base --is-ancestor main impl/presentation-ui` succeeds.
+
+### Where the spec or the kit was unclear
+
+- Frontend 4.A.3.1 / 4.F.1 say a run that starts in a match asks `GraphicsRuntimeTooOld` at its first main-menu opening however the match ended, but `frontend-endgame` frame 424 has no box (SPEC-QUESTIONS.md, "Which run asks for the graphics runtime").
+- The kit's notes say a module never spells a log suffix, yet the lower of two same-named layers can only be addressed by a `#n` name the host takes as given (the gate doc's last sentences of "The names of surfaces"). The module spells the suffix for the unit information dialog only.
+- The sound table: `xplomed2` is a file name and has no logical name, which the leave's text does not say.
+
+## Answers to the review of the leave
+
+Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (after either `leave_check`), and `Frame` calls neither `new_build_orders` nor `save_prev_units` in that frame (`left` is set); (2) `leave_req` and `leave_frame` are cleared in `ui::match_start` and in `fe::start_match` (before `StartMatch`), and `leave_check` drops a request when the module holds no view; (7) the dead `a::match_end()` call in `fe::leave` is removed.
+
+3. Two F1 dialogs of one type share the picture target's plain name. The order is the host's: a `TargetFree` of a name frees the newest surface of that name (gate doc, "The names of surfaces"). Layers only close from the top (`gui::close_top`, which calls `ui::on_close` and so `uinfo::on_close`, freeing that layer's own picture) or at `gui::match_start`, which calls `uinfo::on_close` for every `LK_UINFO` layer before the stack is emptied, from the lowest up. In the first path the top layer is the newest, so the order holds. In the second the lowest is freed first, which frees the newest surface of the name, but every one is freed and the names are equal, so the set of surfaces left is the same (none). No path drops a layer without `uinfo::on_close`. Left as it is (Unrecorded, NONCONFORMANT.md).
+4. The leave drops `pause_req` without `Pause(0)` because 4.F.1 says the leave sends no `Pause`; the next `StartMatch` is the core's to reset. No change.
+5. `check_graphics` sets its once-per-run flag at the reopening after an end by the rules without asking (the spec lists that reopening as Unrecorded), so in such a run a later leave never asks `GraphicsRuntimeTooOld`. Consequence accepted: `frontend-endgame` frame 424 has no box (SPEC-QUESTIONS.md).
+6. `fe_msg::flush()` runs on every `ST_MM_PIC`, so the version warning opens before the frame's update, like the DirectX box; the order of the two checks within the frame is open in 4.F.1 and I kept the DirectX box first (the later is on top).
+8. `tools/harness2.js` answers `GraphicsRuntimeTooOld` with 1 always, so the answer 0 (no box) has no local test; I did not add a switch (the task asks for nothing more, and the gate's host answers 1).
+
+### Verdict and build of the second session
+
+4. **req1** (second session, the module of the commit that holds the review's fixes): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `ui-exit-to-menu`, `ui-unit-info-picture` and every scenario that was equal on `main` are `equal` in every scope.
+
+`presentation/build.sh` with `FUEL_PASS=/data/tools/wasm_fuel.py`: exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+## Fourth session: the pause rule, leave and end in one frame, the close request (main 9a958f0)
+
+### What changed
+
+1. **Pause rule**: `fe::start_match` (the only `StartMatch` call) calls `ui::unpause_for_match` first: `pause_req := 0` and `Pause(0)`, in the same frame, whatever the request was. `ui::match_start` no longer clears `pause_req` silently (the load frame comes after `StartMatch`; a session that starts in a match has no request). The leave still sets `pause_req := 0` *before* it closes the layers, which is what makes the options menu's close (`set_pause(false)`) send no `Pause`. In NONCONFORMANT.md.
+2. **A leave and the match's end in one frame**: `end_stage` runs the end-of-match step only when `left` is 0, so a frame that left (and every frame after it until `start_match` clears `left`) builds no end screen and scores no mission; the leave's own mission loss stays the only one.
+3. **Nits**: the leave request is now cleared only in `leave_check`, which consumes it each time (needed: it runs in every `frame_begin`, so a request is never stale, and the `view == 0` drop is the case of a request with no match). `ui::match_start`'s clear and `clear_leave` are removed: `leave_req` is zeroed at `ui::load`, `leave_check` consumes a request in the frame after the one that sets it, and `leave_frame` is compared with the frame number, which only grows, so a stale value never equals a later frame. `a::match_end` and `a::frame_end` and their calls are removed. `tools/harness2.js`: `--graphics-too-old 0|1` (default 1) switches the answer of `GraphicsRuntimeTooOld`.
+4. **The close request (kind 11)**: the module did not handle it (`intake` ignored kind 11). Now `intake` counts them and `frame_begin`, after the pass before step 1 and only with a view and not in the leave state, calls `dlg::close_request` once for each: desktop intent, no menu, no sound, no pause change. The intent is kept per layer (`Layer::intent`, the unused `dialog` field renamed) so a second request over an open question leaves the first with its own intent; `yesno_open` follows the questions still open. `harness2.js --close-at FRAME` adds the input to that frame. Checked locally on `ui-dialogs` (frame 20): the question's items open, no sound; Yes/No and the nested case not run (NONCONFORMANT.md).
+
+`core/` is not touched; no manifest change.
+
+### Verdicts
+
+1. **req1** (`all`): `differs` only in `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission` (the scenarios that differ on `main`; not the goal). Every other scenario is `equal` in every scope.
+
+2. **req2** (`all`, the module of the final source, after the review's fixes): the same verdict as req1.
+
+### Answers to `/code-review high`
+
+- A question open when a match ends was dropped without its close rule (`yesno_open` stuck): fixed, `ui::match_start` clears `yesno_open` and `close_n`.
+- Close requests were lost in frames that return early: fixed, `close_n` now accumulates until a frame handles it; the leave and the match start clear it.
+- Many requests fill the layer stack: kept; the spec lets a second question open over the first, and `gui::open` stops at 8 layers.
+- `unpause_for_match` writes `pause_req` and calls `Pause(0)` itself: kept, since the spec wants the call even when the request is already 0 (`set_pause` calls only on a change).
+- `leave_req` and `leave_frame` after the removal of `clear_leave`: `leave_frame` is -1 from `ui::load`; `leave_req` is consumed by `leave_check` at every `frame_begin`, before any `StartMatch` can follow (a match starts only from the menus' frames, after the leave's frame). Kept.
+- The two scans of `yesno_open`: one helper, `question_open`.
+- The harness's `--close-at` parsing per frame: kept (a tool, small).
+
+### Build
+
+`presentation/build.sh` (FUEL_PASS=/data/tools/wasm_fuel.py, NAN_PASS=/work/tools/wasm_nan.py, since /data/tools has no `wasm_nan.py`): exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+### Left-out scenarios
+
+None. Unclear: the spec says the frame in which the close request is handled is the module's choice; the kit has no `wasm_nan.py` where `build.sh` looks by default.

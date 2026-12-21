@@ -68,8 +68,8 @@ pub struct D {
     /// The names of the share dialog's list: ten rows of 32 bytes, made again at each opening.
     pub share_rows: [u8; 320],
     pub init: i32,
-    /// The unit information dialog's picture target (NUL ended, empty for none).
-    pub uinfo_pic: [u8; 160],
+    /// The picture target of the unit information dialog at each stack index (NUL ended, empty for none).
+    pub uinfo_pic: [[u8; 64]; gui::MAX_LAYERS],
 }
 
 #[inline(always)]
@@ -228,14 +228,17 @@ pub unsafe fn on_close(idx: usize) {
                     u().share_open = 0;
                     d().share_n = 0;
                 }
-                LK_YESNO => u().yesno_open = 0,
+                LK_YESNO => {
+                    // another question (a close request over one) may still be open
+                    u().yesno_open = question_open(idx) as i32;
+                }
                 _ => {}
             }
         }
         LK_TALK => {
             u().chat_open = 0;
         }
-        gui::LK_UINFO => crate::uinfo::on_close(),
+        gui::LK_UINFO => crate::uinfo::on_close(idx),
         _ => {}
     }
 }
@@ -319,7 +322,7 @@ unsafe fn open_panel() {
     display::Target(cs(b"FLIPSURFACE"));
     display::Pixels(0, 0, cs(b"FLIPSURFACE"));
     // 2. BKUPSURFACE takes the screen
-    display::TargetCreate(cs(b"BKUPSURFACE"), 300, crate::screen::h());
+    display::TargetCreate(cs(b"BKUPSURFACE"), 300, crate::screen::MENU_H);
     display::Target(cs(b"BKUPSURFACE"));
     display::Blit(cs(b"screen"), 0, 0);
     // 3. the light bar starts
@@ -390,7 +393,7 @@ pub unsafe fn light_bar() {
     }
     display::Target(cs(b"screen"));
     let (x, l, y, a) = (t.lb_x, t.lb_l, t.lb_y, t.lb_a);
-    let yb = crate::screen::h() - 1;
+    let yb = crate::screen::MENU_H - 1;
     let corners: [i32; 8] = if x <= l {
         [x, y - a, 127, y, 127, yb, x, yb]
     } else {
@@ -841,7 +844,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         LK_OPT => opt_button(name),
         LK_PREFS => prefs_button(l, gi, name),
         LK_EXIT => exit_button(name),
-        LK_YESNO => yesno_button(name),
+        LK_YESNO => yesno_button(l.intent, name),
         LK_WATCH => watch_button(name),
         LK_TAB => tab_button(name),
         LK_SHARE => share_button(l, gi, name),
@@ -1078,7 +1081,16 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             // the page closes, then the panel acts on that button
             gui::close_top();
             let stays = match gui::top() {
-                Some(p) if p.is(b"PREFS.GUI") => panel_button(name),
+                Some(p) if p.is(b"PREFS.GUI") => {
+                    // a page's own button for another page: the menu's radio button takes the press, which releases (and draws) the
+                    // one of the page that closed (interface 4.11, `screen-options-1024` frames 19 and 23)
+                    if matches!(name, b"SPEEDS" | b"VISUALS" | b"SOUND" | b"MUSIC") {
+                        if let Some(i) = gui::find_exact(p, name) {
+                            crate::gui_in::set_status_release(p, i, 1);
+                        }
+                    }
+                    panel_button(name)
+                }
                 _ => true,
             };
             if !stays {
@@ -1146,9 +1158,27 @@ unsafe fn open_question() {
     } else {
         b"Surrender this battle and exit to Windows?"
     };
-    if !question_layer(M_VIEWCENTRED, LK_YESNO, t, false) {
-        u().yesno_open = 0;
+    if question_layer(M_VIEWCENTRED, LK_YESNO, t, false) {
+        if let Some(l) = gui::top() {
+            l.intent = d().exit_intent;
+        }
+    } else {
+        // `yesno_open` stays as an open question left it
+        u().yesno_open = question_open(usize::MAX) as i32;
     }
+}
+
+/// True when a question layer other than the one at stack index `except` is open.
+unsafe fn question_open(except: usize) -> bool {
+    (0..gui::count()).any(|i| i != except && gui::layer(i).owner == LK_YESNO)
+}
+
+/// The window's close request (4.8.4, input kind 11): the question opens with the desktop intent over whatever is open, with no
+/// exit menu, no sound and no pause change. Each question keeps the intent it opened with.
+#[inline(never)]
+pub unsafe fn close_request() {
+    d().exit_intent = 1;
+    open_question();
 }
 
 /// `YESORNO.GUI` with `Yes`, `No` and the title (4.8.4, 4.8.7); `CHOICE2` is the Escape gadget and, with `enter2`, the Enter gadget
@@ -1193,15 +1223,19 @@ unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> b
 }
 
 #[inline(never)]
-unsafe fn yesno_button(name: &[u8]) -> bool {
+unsafe fn yesno_button(intent: i32, name: &[u8]) -> bool {
     play(b"EXIT");
     match name {
         b"CHOICE1" => {
-            if d().exit_intent == 1 {
+            if intent == 1 {
                 send::header(send::PLAYERS_LEAVE_GAME, None);
                 u().quit = 1;
+                true
+            } else {
+                // the main-menu intent: the question closes and the leave follows the pass (`ui::leave_check`)
+                u().leave_req = 1;
+                false
             }
-            true
         }
         b"CHOICE2" => false,
         _ => true,

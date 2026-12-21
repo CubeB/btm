@@ -230,9 +230,6 @@ pub unsafe fn was_anchored(x: i32, y: i32, mw: i32, mh: i32) -> bool {
     r8(s.anch as usize + c / 8) & (1 << (c % 8)) != 0
 }
 
-/// The match has ended.
-pub unsafe fn match_end() {}
-
 /// The debug overlay's mode (4.A.4, 4.C.9): 0 to 4; while it is not 0 every model item says `cloak` 1.
 pub unsafe fn overlay_mode() -> i32 {
     st().overlay as i32
@@ -517,6 +514,8 @@ unsafe fn console_line(line: &[u8]) {
     let s = st();
     if eq_ci(word, b"dither") {
         b::set_dither(!b::dither());
+    } else if eq_ci(word, b"switchalt") {
+        crate::SWITCHALT = true;
     } else if eq_ci(word, b"showranges") {
         s.show_ranges ^= 1;
     } else if eq_ci(word, b"clock") {
@@ -571,9 +570,6 @@ pub unsafe fn expire_messages() {
         s.speed_line = 0;
     }
 }
-
-/// After the frame's drawing.
-pub unsafe fn frame_end() {}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The visible list and the unit rows (4.A.2.1).

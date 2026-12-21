@@ -12,13 +12,13 @@ module's inbox. The meteor state is kept in saved games.
 
 ## 2. Interface
 
-### Slots (`interfaces/wind_meteors.h`, version 3.1)
+### Slots (`kit:interfaces/wind_meteors.h`, version 3.1)
 
 | Slot | When the engine calls it |
 | --- | --- |
 | `UpdateWind` | every game tick, in the wind phase, with the main stream; and once at match load, with the load stream |
 | `UpdateMeteors` | every game tick, in the meteors phase |
-| `Apply` | for each event of the module's inbox, in the order it was published (`docs/schedule.md`, "Routes") |
+| `Apply` | for each event of the module's inbox, in the order it was published (`kit:docs/schedule.md`, "Routes") |
 | `InitMeteors` | at match load, after the map's meteor parameters are applied and the weapon types are loaded |
 | `EmptyShutdownPreCleanup` | when a match shuts down |
 | `LoadMeteorDefaults` | when a map's meteor parameters are missing or incomplete |
@@ -26,7 +26,7 @@ module's inbox. The meteor state is kept in saved games.
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the module's entry, and the module must match it exactly (ABI 9.1). In full:
+The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and the module must match it exactly (ABI 9.1). In full:
 
 - `name` and `interface`: `wind_meteors`.
 - `exports`, in this order (the header's): `UpdateWind`, `UpdateMeteors`, `Apply`, `InitMeteors`,
@@ -34,7 +34,8 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
 - `majors`: `wind_meteors` 3, `weapons` 4, `services` 4.
 - `publishes`: `{"80": 36}`, the SPAWN effect (`WindMeteorsSpawn`, 36 bytes).
-- `data_base` 196608, `table_base` 48, `fuel_budget` 250, `size_budget` 13100 (ABI 2, 11.3 and 16).
+- `data_base` 196608, `table_base` 48, `fuel_budget` 920, `size_budget` 27000 (the bases: ABI 2 and 16; the budgets: the entry of `kit:wasm/modules.json`
+  at `interfaces-v237`, whose appendix in ABI section 16 still gives 250 and 13100, the values of this spec's pin).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -67,13 +68,19 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 | `services.Emit` | `[linear, int] -> void` | publishing a meteor (SPAWN) |
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
-  `__fuel_get`. The budget is 250 units per tick for all of the module's slot calls together (ABI section
-  11.3, and the appendix in section 16).
+  `__fuel_get`. The budget is 920 units per tick for all of the module's slot calls together (ABI section
+  11.3, and the entry of `kit:wasm/modules.json`).
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 
 ### Arguments outside the block
 
 - **The event** (`Apply`'s two arguments): the address of a `WindMeteorsEventHeader`, and the size in bytes of
-  the whole event, payload included (ABI 6.1, `docs/replay-format.md`, "Event arguments"). The payload of each
+  the whole event, payload included (ABI 6.1, `kit:docs/replay-format.md`, "Event arguments"). The payload of each
   kind is the struct the interface header names for it, laid out in declaration order with no padding:
   - `WindMeteorsParams`, 52 bytes: `kind` (0), `weapon` (4, 32 bytes, a NUL-terminated weapon name), `radius`
     (36, int), `density` (40), `duration` (44), `interval` (48), each of the last three a 32-bit float.
@@ -82,7 +89,7 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 - **The effect** (`Emit`'s two arguments): the address of a `WindMeteorsSpawn` in the module's memory and its
   size, 36. Its layout: `kind` (0, 80), `weapon` (4), `pos` (8, three ints: x, y, z), `vel` (20, three ints),
   `announce` (32).
-- **`MeteorShowerParams`** (`layout.json` record `MeteorShowerParams`, 48 bytes): `weapon` (32 bytes, a
+- **`MeteorShowerParams`** (`kit:layout.json` record `MeteorShowerParams`, 48 bytes): `weapon` (32 bytes, a
   NUL-terminated weapon name), `radius` (int), `density`, `duration`, `interval` (each a 32-bit float). It is
   owned by the caller, and `LoadMeteorDefaults` writes it in place.
 - **The `TdfFile`** (ABI 8.1) is three 32-bit words in the module's memory: the root record handle, the
@@ -93,7 +100,7 @@ The kit's manifest (`wasm/modules.json`) has the module's entry, and the module 
 
 ### Events
 
-None. No slot of this module records a sim event (kinds are listed in `docs/sim-events.md`).
+None. No slot of this module records a sim event (kinds are listed in `kit:docs/sim-events.md`).
 
 ## 3. State
 
@@ -104,7 +111,7 @@ None. No slot of this module records a sim event (kinds are listed in `docs/sim-
 | `g_meteorsEnabled` | int | showers are switched on (1) or off (0) |
 | `g_meteorActive` | int | a shower is in progress |
 | `g_meteorWeaponName` | char[32] | the meteor weapon's name, from the map |
-| `g_meteorWeapon` | `Ref<WeaponDef>` | the meteor weapon, a block offset (`docs/module-abi.md` section 7.1) |
+| `g_meteorWeapon` | `Ref<WeaponDef>` | the meteor weapon, a block offset (`kit:docs/module-abi.md` section 7.1) |
 | `g_meteorSpawnMagnitude` | int | the spread of a shower's meteors around its origin |
 | `g_meteorSpawnInterval` | int | ticks between two meteors of a shower |
 | `g_meteorShowerDuration` | int | ticks a shower lasts |
@@ -128,9 +135,9 @@ short, a 16-bit angle: 0x10000 is a full turn), `windX`, `windZ` (int), `windStr
 target), `Game.weapons` (the weapon table, `WeaponDef[256]`, each entry 277 bytes), `WeaponDef.flags`,
 and the random streams through the services.
 
-`WeaponDef.flags` bit 5 (mask 0x20, `meteor` in `layout.json`) is set on a weapon that may be a meteor.
+`WeaponDef.flags` bit 5 (mask 0x20, `meteor` in `kit:layout.json`) is set on a weapon that may be a meteor.
 
-Every offset is the one `layout.json` gives for the record and field. Some `Game` fields lie at offsets
+Every offset is the one `kit:layout.json` gives for the record and field. Some `Game` fields lie at offsets
 that aren't multiples of their size (`windSpeed` at 229082, `windStrength` at 229086, `windEnabled` at 229090): they are read and
 written in place at those offsets, each with its own width, so a write of the 2-byte `windDirection`
 changes those 2 bytes only.
@@ -208,7 +215,7 @@ toward zero to an int (section 5). The parameters are in seconds and the fields 
   or the weapon's `meteor` bit is clear, `g_meteorWeapon` becomes the first entry of `Game.weapons`.
   Otherwise it becomes the weapon found. Either way it's stored as a block offset: the weapon's address
   minus `g_blockBase`. For the first entry of `Game.weapons`, that's the game record's address (the value the
-  data word `g_game` holds, ABI 8.2) plus the field's offset in `layout.json` (11507), minus `g_blockBase`.
+  data word `g_game` holds, ABI 8.2) plus the field's offset in `kit:layout.json` (11507), minus `g_blockBase`.
 
 ### `EmptyShutdownPreCleanup()`
 
@@ -244,7 +251,7 @@ What follows depends on the outcome:
   after the `!`). It doesn't return: the import returns an error, the call unwinds as a trap does, and the game ends with
   the message (ABI 13). No import follows it, and nothing the slot would have done after it happens.
 - **`TdfRecord_GetFieldString`'s arguments** are, in order: the record, the destination (`params.weapon`),
-  the key, the size and the default (`interfaces/services.h`).
+  the key, the size and the default (`kit:interfaces/services.h`).
 
 The block is not written.
 
@@ -286,7 +293,7 @@ Let *t* be `Game.ticks`. All comparisons with *t* are unsigned 32-bit.
 - `Emit(effect, 36)`, with the `WindMeteorsSpawn` effect: `kind` 80, `weapon` the meteor weapon's slot in
   `Game.weapons`, `pos` the position, `vel` the velocity, and `announce` 1. The slot is the weapon's address
   (`g_blockBase` plus `g_meteorWeapon`) minus the address of `Game.weapons`, divided by 277; it is −1 when
-  `g_meteorWeapon` is 0. The host accepts −1 (a spawn with no weapon, `docs/replay-format.md`) and refuses, as an
+  `g_meteorWeapon` is 0. The host accepts −1 (a spawn with no weapon, `kit:docs/replay-format.md`) and refuses, as an
   import error (ABI 13), a `weapon` below −1 or above 255, which this module never publishes. In a match
   `g_meteorWeapon` is never 0 when a meteor falls: `InitMeteors` stores a weapon before the first tick.
 
@@ -335,7 +342,7 @@ The weapon, its name and the timing parameters aren't saved. They come from the 
 - **The weapon's slot.** The difference of the two addresses is a multiple of 277 for every weapon
   `InitMeteors` stores, so the division is exact.
 - **Float to int.** The double truncated toward zero to a 64-bit integer, keeping its low 32 bits as a
-  signed int (as in `docs/files-gate.md`). A NaN, an infinity
+  signed int (as in `kit:docs/files-gate.md`). A NaN, an infinity
   or a magnitude of 2^63 or more gives 0. No value traps: a `density` of 0.0 gives 30 / 0 = +∞, so
   `g_meteorSpawnInterval` 0, and a `density` of f32:0x3089705f (about 1e-9) gives 30000000848.45…,
   truncated to 30000000848, whose low 32 bits are −64770224.
@@ -366,7 +373,7 @@ The weapon, its name and the timing parameters aren't saved. They come from the 
 
 ## 7. Examples
 
-From `tests/replay/wind_meteors/` of the kit.
+From `kit:tests/replay/wind_meteors/` of the kit.
 
 **Wind**, `meteors-earthquake.txt`, call at tick 1 of `UpdateWind` (`a stream main`). `windCounter` 0 < 1, with
 `windSpeedMin` 1000, `windSpeedMax` 2000 and `windSpeedDenominator` 5000.
@@ -418,3 +425,6 @@ meteor with no weapon stored (`weapon` −1). Only the scenario traces check the
 
 Kit `interfaces-v59` and `reference-traces-v53`, the versions the gate judges against. Interface
 `wind_meteors` 3.1. The imports are against `weapons` 4.0 and `services` 4.0.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.

@@ -1,6 +1,6 @@
 [package]
 name = "wind_meteors"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 
 [lib]
@@ -12,3 +12,7 @@ opt-level = 3
 lto = true
 codegen-units = 1
 debug = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+manual_c_str_literals = "allow"

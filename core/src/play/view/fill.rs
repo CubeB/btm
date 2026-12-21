@@ -871,7 +871,7 @@ impl ViewCtl {
         crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());
         for d in 0..n_debris {
             let e = g + G::Game::debris + d as u32 * G::Debris::SIZE;
-            let (r1, ob) = (rd.r32(e + G::Debris::ref1 + 8), rd.r32(e + G::Debris::obj));
+            let (r1, _ob) = (rd.r32(e + G::Debris::ref1 + 8), rd.r32(e + G::Debris::obj));
             if r1 != 0 && dd.len() < 190 {
                 dd.push_str(&format!(" s{}f{}t{}l{}n{}", sprites.get(&r1).copied().unwrap_or(0xfff), rd.r16(e + G::Debris::ref1), rd.r16(e + G::Debris::ref1 + 2), rd.r8(e + G::Debris::ref1 + 4), rd.r16(r1)));
                 crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());

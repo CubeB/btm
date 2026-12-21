@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "btm-files"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "btm-net"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "blake3",
  "x25519-dalek",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "btm-netplay"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "blake3",
  "btm-files",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "engine-core"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "btm-files",
  "serde_json",
