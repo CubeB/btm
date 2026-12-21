@@ -202,6 +202,13 @@ pub fn pre<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, a: &[
                 h.gw16(L::Game::viewDirtyFlags_142f1, f & !4);
                 Pre::Skip
             }
+            // The map changed flag cannot follow the seat: sights move mostly while another player or nobody is viewed, and the other
+            // players' turns clear it. Raised here, the seat's 30-tick update always takes its snapshot, and the slot clears it as before.
+            (Module::LosRadar, "RecordRadarMapped") if s.in_pass => {
+                let f = h.g16(L::Game::viewDirtyFlags_142f1);
+                h.gw16(L::Game::viewDirtyFlags_142f1, f | 4);
+                Pre::Go
+            }
             (Module::LosRadar, "IsUnitVisibleToPlayer") => {
                 let caller = h.stack.last().map(|(mm, _)| *mm);
                 if caller == Some(Module::Scripts) {
