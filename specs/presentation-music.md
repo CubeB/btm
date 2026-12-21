@@ -121,8 +121,8 @@ Since `interfaces-v246` it holds one more: what a refusal of a host call does, a
    `TrackCount` other than 16 or 0 (the native host's 18 included), no play order 1 to 3 at a pick, no second match in one
    session, no `SHUTUP` or glamour narration, and no `music_pause` or `music_resume` line, as no stored session opens the
    in-match options menu while the play state is playing or paused (sections 4.5, 4.11 and 7). The host's play itself, the
-   fades and the gaps between tracks are judged by ear by the music play-test (`kit:docs/presentation-gate.md`, "The known
-   gaps of the view", the `sound` table's paragraph), a tool the kit names and does not hold. The module does what section 4
+   fades and the gaps between tracks are judged by ear, by this repository's music play-test, which is not part of the kit (`kit:docs/presentation-gate.md`, "The known
+   gaps of the view", the `sound` table's paragraph). The module does what section 4
    says.
 
 ## 3. State
@@ -602,7 +602,7 @@ The value's edge cases, none of them in a stored mission (Unrecorded), are these
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
   to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
   The 255 bytes are the kit's limit. For such a path the module makes no `StartNarration` call and the narration does not
-  play (Decision); for any other path it asks with the whole path. A key's value has at most 255 characters (`specs/mission.md`, "Loading the mission": a text key is read into 256 bytes, the last for the end of the text), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (256 bytes from 239 such characters). A value with no `.` builds one from 239 characters, so one of 239 to 255 characters does; a value with a `.` builds one only by the part before its last `.`, however long the value (a 250-character value whose only `.` is its sixth character builds 22 bytes). For such a path the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e in the built path gets the same: no request (a byte after the last `.` is cut with the extension and does not count). (Unrecorded: no stored mission has such a path.)
+  play (Decision); for any other path it asks with the whole path. A key's value is taken as at most 255 characters (Decision: no spec or kit text states the size of a localised key's value, and 255 is the limit that `specs/mission.md`, "File names", gives a path), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (256 bytes from 239 such characters). A value with no `.` builds one from 239 characters, so one of 239 to 255 characters does; a value with a `.` builds one only by the part before its last `.`, however long the value (a 250-character value whose only `.` is its sixth character builds 22 bytes). For such a path the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e in the built path gets the same: no request (a byte after the last `.` is cut with the extension and does not count). (Unrecorded: no stored mission has such a path.)
 
 `frontend-endmission`'s first mission has `narration=arm01`, so the path is
 `camps\briefs\arm01.WAV` and the line `narration arm01.WAV`; `frontend-cc-mission`'s has `narration=Exp1ccn01`, the line
