@@ -251,17 +251,18 @@ Both are written by the engine at the **mods' load point** of the match load: af
 custom keys (`weapons.LoadWeaponTypes` in row 5 and `units.LoadUnitTypes` in row 7), and no row before it reaches a
 hook point. When the set has the Lua module, the Lua runtime's `Start` and `Load` calls (specs/lua.md) run there
 first, and both are written after the last of them. The engine writes bytes 0 to 7 of every record and the whole
-record of each WASM handler. For each Lua handler of the manifest, in the hook handler order, it calls the Lua
-runtime's `Filter` export (specs/lua.md), which writes the record's bytes 8 on, filling a key filter's subject bits from
+record of each WASM handler. For each Lua handler of the manifest whose mod is not dropped (its hook state record's `status` is 0), in the hook
+handler order, it calls the Lua runtime's `Filter` export (specs/lua.md), which writes the record's bytes 8 on, filling a key filter's subject bits from
 the custom-key tables, and returns 0; when `Filter` returns 1 it has written nothing, and the engine writes `kind` 1
-with every `subjects` bit 0 (below). The bitsets are written last, from the records. So the units the match load creates, the start units of row 14
+with every `subjects` bit 0 (below). For a Lua handler of a dropped mod (`status` 1) it doesn't call `Filter`, and
+writes `kind` 1 with every `subjects` bit 0 itself. The bitsets are written last, from the records. So the units the match load creates, the start units of row 14
 and a mission's units of row 16, raise `UnitCreated` as a unit created during a tick does. Custom keys don't change after the match load, a reload of a unit type included (`specs/units.md`, K8), so neither do
 the handler filters and the interest bitsets. A dropped mod's handlers stay in them, as in the hook-active words. They follow from the
 resolved set and the game's data, so the sync hash doesn't read them (`specs/mods.md`, section 3.5).
 
 A Lua handler of the manifest whose script never registers it with `Mod.on` (the script doesn't, or stops at an error
-before it does, or its mod is dropped during its `Start` or a `Load`), for which `Filter` returns 1, has the empty set
-as its filter: its record has
+before it does), for which `Filter` returns 1, and a Lua handler of a dropped mod, for which the engine doesn't call
+`Filter`, have the empty set as their filter: each one's record has
 `kind` 1 with every `subjects` bit 0, it adds no bit to the hook's bitset, and it is never called.
 
 ## 4. Behaviour
