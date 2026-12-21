@@ -125,7 +125,7 @@ Since `interfaces-v248` (the same traces) it holds the player's switch as the co
 3. **The music's clock when a live host passes time.** The kit says that the module's music clock counts the frame time of a match's
    first battle frame and of the frame after a screenshot: in `kit:interfaces/presentation.h` (`PresentationFrameInput`, `frameTime`:
    "whose frame time the music clock still counts"), in the `frameTime` row of `kit:docs/presentation-interface.md`, section 2 ("Its music clock
-   (section 4, `music`) still counts the frame time of both frames"), and in its section 4, "`interface`" ("the module's music clock counts it:
+   (section 4, "`music`") still counts the frame time of both frames"), and in its section 4, "`interface`" ("the module's music clock counts it:
    3.1c samples the music's activity on its clock's raw reading, which counts the load and the screenshots"). It says the sampler runs on the
    frame clock in a test-mode run (section 4, "`music`", and `kit:docs/scenario-format.md`, "The music's mood"). It states no
    rule for what the clock of a live session reads from `frameTime`: section 4, "`music`", which the row points to, holds the test-mode frame clock and 3.1c's wall clock
@@ -276,7 +276,7 @@ A change to category c, with o the player's category before it:
    the recordings hold the gate host's end of each fade: at the frame 38 frames after the frame of the call, and 159 frames
    after one to category 0, as the last input of that frame (`kit:docs/presentation-gate.md`, "The music's fades"). The
    rule above reproduces all 35 stored `music_category` lines of the 15 logs that hold them, 27 with `fade` 1 and 8 with `fade` 0
-   (scripted over the v247 export). Each of the 11 stored mood changes finds its earlier fade ended, since the end came 38 or 159
+   (scripted over the v248 export). Each of the 11 stored mood changes finds its earlier fade ended, since the end came 38 or 159
    frames after it and the next change is more than 2000 frames later, so each takes the last row with `fade` 1: for example
    `long-great-divide-2p` changes at 29874 (1), 35104 (0), 37609 (1), 41867 (0), 44560 (1) and 50384 (0), each with `fade` 1, and its ends come at
    frames 29912, 35263, 37647, 42026, 44598 and 50543. The menus' changes: the main menu's opening changes the category from 0 to 4 with `fade` 1 (frame 3), its end comes
