@@ -195,6 +195,7 @@ pub unsafe fn open_options() {
     if gt == 1 || gt == 2 {
         set_pause(true);
     }
+    crate::music::pause();
 }
 
 /// The owner's close rule of the layer at stack index `idx` (4.3.4).
@@ -210,11 +211,15 @@ pub unsafe fn on_close(idx: usize) {
                 set_pause(false);
             }
             u().options_flag = 0;
+            crate::music::resume();
         }
         LK_PREFS => {
             if !l.is(b"PREFS.GUI") {
                 // a page closes: the options flag turns off (QD1)
                 u().options_flag = 0;
+            }
+            if l.is(b"MUSICRT.GUI") {
+                crate::music::page_close(false);
             }
             lightbar_stop(true);
         }
@@ -605,11 +610,7 @@ unsafe fn music_gadgets(l: &Layer) {
 /// The music player's facts (frontend spec 4.D.2, "The music player's tracks"): its number of tracks and its current track. A run that
 /// starts in the menus has 16 and 1 from its first frame, through its matches; a run that starts in a match has 0 and 0.
 pub unsafe fn music_player() -> (i32, i32) {
-    if g().at_menus != 0 {
-        (16, 1)
-    } else {
-        (0, 0)
-    }
+    (crate::music::tracks(), crate::music::current_track())
 }
 
 /// The page's write (frontend spec 4.D.5): `TRACKTYPE`'s stage := the category of the selected track, `TRACKNUM` := `NO DISC` for 0 and else
@@ -685,6 +686,7 @@ pub unsafe fn music_type(l: &Layer, stage: i32) {
 pub unsafe fn music_mode(l: &Layer, stage: i32) {
     let t = d();
     t.play_order = stage + 1;
+    crate::music::set_order(t.play_order);
     if t.play_order == 3 {
         t.sel_track = t.locked_track;
     } else if t.play_order == 4 {
@@ -718,10 +720,13 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
         a.text_scroll = v;
     } else if name == b"GAMMA" {
         t.gamma = v;
+        crate::music::set_volume();
     } else if name == b"FXVOL" {
         crate::OPT_EFFECTS = v;
+        crate::music::set_volume();
     } else if name == b"MUSICVOL" {
         t.music_vol = v;
+        crate::music::set_volume();
     } else if name == b"METAL" || name == b"ENERGY" {
         share_slider(l, i);
     }
@@ -743,6 +748,7 @@ unsafe fn game_speed_rule(v: i32) {
 
 #[inline(never)]
 unsafe fn restore_backup() {
+    crate::music::set_volume();
     let t = d();
     let a = crate::a::st();
     a.text_lines = t.b_lines;
@@ -761,6 +767,7 @@ unsafe fn restore_backup() {
     t.gamma = t.b_gamma;
     t.fog_dither = t.b_fog;
     apply_visuals();
+    crate::music::set_volume();
 }
 
 /// The sound part of Cancel and of the sound page's `UNDO` (frontend spec 4.D.6; no `StopAll`, no `Loop`): the speech switch takes
@@ -779,16 +786,12 @@ unsafe fn restore_sound() {
 #[inline(never)]
 unsafe fn restore_music() {
     let t = d();
-    t.music_vol = t.b_mvol;
     t.play_order = t.b_order;
-    t.cd_music = t.b_cd;
-    if t.b_locked <= music_player().0 {
-        t.locked_track = t.b_locked;
-    }
     // the categories are restored one place off (D-Q4): track 0's is never put back
     for k in 0..100 {
         t.cat[k + 1] = t.b_cat[k];
     }
+    crate::music::undo(t.b_order, t.b_cd, t.b_locked, t.b_mvol);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -924,8 +927,11 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
     // a page
     match name {
         b"UNDO" => {
-            play(b"OPTIONS");
             let page = page_of(l);
+            // the sound page's `OPTIONS` is the reopened page's (`ui-options-sound-pages`, frames 57, 98 and 102); the other pages play it first
+            if page != 2 {
+                play(b"OPTIONS");
+            }
             let t = d();
             let a = crate::a::st();
             match page {
@@ -938,7 +944,10 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
                     crate::OPT_CHAT = t.b_uc;
                     crate::OPT_TEXT = t.b_uct;
                 }
-                2 => restore_sound(),
+                2 => {
+                    restore_sound();
+                    crate::music::set_volume();
+                }
                 3 => restore_music(),
                 _ => {
                     t.shading = t.b_shading;
@@ -949,6 +958,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
                     t.gamma = t.b_gamma;
                     t.fog_dither = t.b_fog;
                     apply_visuals();
+                    crate::music::set_volume();
                 }
             }
             gui::close_top();
@@ -957,11 +967,17 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
                 // 4.D.4: in watch mode the reopened slider asks nothing; the backup's speed is put back once
                 interface::RestoreSpeed(t.b_speed);
             }
+            if page == 2 {
+                play(b"OPTIONS");
+            }
             true
         }
         b"RESTORE" => {
-            play(b"OPTIONS");
             let page = page_of(l);
+            // the sound page's `OPTIONS` is the reopened page's (`ui-options-sound-pages`, frames 57, 98 and 102); the other pages play it first
+            if page != 2 {
+                play(b"OPTIONS");
+            }
             let t = d();
             match page {
                 0 => {
@@ -981,11 +997,11 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
                     crate::OPT_SPEECH = 1;
                     crate::OPT_MODE = 1;
                     crate::OPT_CHAT = 10;
+                    crate::music::set_volume();
                 }
                 3 => {
-                    t.music_vol = 32;
                     t.play_order = 4;
-                    t.cd_music = 1;
+                    crate::music::restore();
                 }
                 _ => {
                     t.shading = 1;
@@ -995,12 +1011,16 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
                     t.feature_shadows = 1;
                     t.gamma = 12;
                     apply_visuals();
+                    crate::music::set_volume();
                 }
             }
             gui::close_top();
             open_page(PAGE_FILES[page]);
             if page == 0 && crate::a::page_watching() {
                 interface::RestoreSpeed(10);
+            }
+            if page == 2 {
+                play(b"OPTIONS");
             }
             true
         }
@@ -1029,6 +1049,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
         b"NOTRAK" => {
             play(b"OPTIONS");
             d().cd_music = gui::gad(l, gi).stage;
+            crate::music::notrak();
             music_gadgets(l);
             true
         }
@@ -1045,6 +1066,9 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
         }
         b"CDPREV" | b"CDSTOP" | b"CDPLAY" | b"CDNEXT" => {
             play(b"OPTIONS");
+            if crate::music::disc(name) {
+                music_write(l);
+            }
             true
         }
         b"LEFTCLICK" => {
@@ -1227,6 +1251,7 @@ unsafe fn yesno_button(intent: i32, name: &[u8]) -> bool {
     play(b"EXIT");
     match name {
         b"CHOICE1" => {
+            crate::music::leave_yes(intent == 1);
             if intent == 1 {
                 send::header(send::PLAYERS_LEAVE_GAME, None);
                 u().quit = 1;

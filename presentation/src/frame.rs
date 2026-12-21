@@ -137,6 +137,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     }
     a::EVENT_TICK = tick;
     crate::sound_event(ev);
+    crate::music::event(ev);
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
@@ -165,6 +166,7 @@ pub unsafe fn run() {
 
     // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
     crate::ui::frame_begin();
+    crate::music::sample();
     // a leave in this frame's pass: the match is gone, the frame's events and ticks are not acted on (4.F.1)
     let left = gg.left != 0;
     if left {

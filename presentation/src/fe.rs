@@ -472,24 +472,6 @@ pub unsafe fn match_frame() {
     }
 }
 
-/// The music's draws of a match the menus started (4.A.6.4), after everything the first frame with a view draws.
-#[inline(never)]
-pub unsafe fn first_view_draws() {
-    let f = fe();
-    if f.menus_match == 0 {
-        return;
-    }
-    f.menus_match = 0;
-    let n = match f.play_order {
-        4 => 2,
-        2 => 1,
-        _ => 0,
-    };
-    for _ in 0..n {
-        crate::draw();
-    }
-}
-
 /// `Frame` returns 1 in the frame of the main menu's EXIT (4.A.1.6).
 pub fn quitting() -> bool {
     unsafe { fe().quit != 0 }
@@ -943,6 +925,7 @@ pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
     crate::ui::unpause_for_match();
     interface::StartMatch(rec as i32);
+    crate::music::match_started();
     // the menus' state of a leave ends at this call (4.F.1)
     g().left = 0;
 }
