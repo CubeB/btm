@@ -1,0 +1,57 @@
+# Performance
+
+What makes the game run faster than the default build, and how to measure it. Nothing here changes what the game
+computes: a run of either build writes the same trace, events and display files.
+
+## Compiled modules (`jit`)
+
+By default the core interprets the modules (wasmi). With the feature `jit` a play session compiles them to machine code
+(wasmtime, Cranelift) and keeps the interpreter only for the gate groups (`host`, `loader`, `runtime`):
+
+    cargo build --release --manifest-path core/Cargo.toml --features jit
+    cd playtest && cargo build --release --features jit
+
+`core/src/wasm.rs` names the runtime in use and holds the calls in which the two differ. The compiled code of each module is
+kept in a cache directory (`core/src/wasm/cache.rs`: `BTM_CACHE`, else the user's cache directory), so only the first start
+of a build compiles.
+
+The compiled runtime has no 32-bit ARM back end: a 32-bit system keeps the interpreter.
+
+## Measuring
+
+`bench/duel.txt` is two computer players on Painted Desert for 9000 ticks (five minutes of play):
+
+    CORE_TIMES=1 core play --game DIR bench/duel.txt --out OUT               # with the presentation module
+    CORE_NOPRES=1 CORE_TIMES=1 core play --game DIR bench/duel.txt --out OUT  # the simulation alone
+
+`CORE_TIMES` prints the session's time without the per-call clock of `CORE_PROFILE`, which costs more than a short engine
+call does. On the desktop the work was measured on, per tick, without the state hash of the trace:
+
+| | interpreter | compiled |
+| --- | ---: | ---: |
+| simulation alone | 0.83 ms | 0.27 ms |
+| with the presentation module | 2.17 ms | 0.87 ms |
+
+Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt`.
+
+`bench/battle.txt` is a large fight instead: 40 ARMSTUMP against 40 CORRAID spawned on Painted Desert and ordered into
+each other, 1800 ticks. It is the case a player notices (btm#222), and where the modules' own maths costs most.
+
+## Where the modules' time goes
+
+`CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which
+function inside it. The feature `guest-profile` (it implies `jit`) samples the modules' wasm stacks instead:
+
+    cargo build --release --manifest-path core/Cargo.toml --features guest-profile
+    BTM_GUEST_PROFILE=prof.txt CORE_NOPRES=1 core play --game DIR bench/battle.txt --out OUT
+
+Every `BTM_GUEST_PROFILE_US` microseconds (default 50) of the modules' own code, the stack is taken; `prof.txt` lists each
+function with the samples where it was the innermost frame (self) and those where it was anywhere on the stack
+(inclusive), by self. A tick that comes while the host runs (an engine call, or the host between module calls) is
+dropped, so the samples are module time only. The clock is a thread that spins, so the run takes a core of its own while
+it lasts. The game computes the same: the trace of a profiled run is that of an unprofiled one. The engine it makes
+differs from the `jit` one (it checks the clock), and the compiled-code cache keeps the two apart.
+
+A module whose build strips its function names (`units` and `weapons` today) shows as `?:#<index>`; the index is that
+of the function in the module's own `target/wasm32-unknown-unknown/release/<module>.wasm`, whose name section is
+whole (`wasm-tools print` lists the functions with their indices).

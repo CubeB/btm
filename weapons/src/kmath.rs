@@ -154,7 +154,7 @@ fn esqrt(a: Ext) -> Ext {
     Ext { m, e }
 }
 
-pub fn hypot(x: f64, y: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
     if x.is_infinite() || y.is_infinite() {
         return f64::INFINITY;
     }
@@ -369,7 +369,7 @@ fn dd_to_x87_double(v: Dd) -> f64 {
 }
 
 /// The arccosine of the kit's rule: the arctangent of s over x with s = sqrt((1 + x)(1 - x)).
-pub fn acos(x: f64) -> f64 {
+#[allow(clippy::eq_op)] pub fn acos(x: f64) -> f64 {
     if x != x {
         return x;
     }

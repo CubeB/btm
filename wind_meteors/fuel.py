@@ -2,7 +2,7 @@
 import os, re, subprocess, sys, tempfile
 
 src, dst = sys.argv[1], sys.argv[2]
-text = subprocess.run(["wasm-tools", "print", src], check=True, capture_output=True, text=True).stdout
+text = subprocess.run([os.environ.get("WASM_TOOLS", "wasm-tools"), "print", src], check=True, capture_output=True, text=True).stdout
 lines = text.split("\n")
 ni = sum(1 for l in lines if re.match(r"\s*\(import .*\(global", l))
 assert ni == 0
@@ -36,4 +36,4 @@ out[idx:idx] = extra
 with tempfile.TemporaryDirectory() as d:
     w = os.path.join(d, "fuel.wat")
     open(w, "w").write("\n".join(out))
-    subprocess.run(["wasm-tools", "parse", w, "-o", dst], check=True)
+    subprocess.run([os.environ.get("WASM_TOOLS", "wasm-tools"), "parse", w, "-o", dst], check=True)

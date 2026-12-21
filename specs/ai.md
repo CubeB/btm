@@ -11,7 +11,7 @@ commands that the console and the AI profile scripts set.
 
 ## 2. Interface
 
-### Slots (`interfaces/ai.h`, version 6.1)
+### Slots (`kit:interfaces/ai.h`, version 6.1)
 
 The header's slots, in its order. The engine slots (see the manifest entry) stay in the engine: the host calls
 their native default, and the module does not export them.
@@ -40,7 +40,7 @@ active and of type 3 (an inactive player of type 3, a player of type 1 and an in
 
 ### The manifest entry
 
-The kit's manifest (`wasm/modules.json`) has the module's entry, and a module must match it exactly (ABI 9.1).
+The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and a module must match it exactly (ABI 9.1).
 In full:
 
 - `name` and `interface`: `ai`.
@@ -57,7 +57,8 @@ In full:
 - `publishes`: `{"96": 16, "97": 24, "98": 12, "240": 44, "241": 16, "243": 12, "245": 16, "246": 16}`, the
   targeting intents SET_UNIT, SET_POS and CLEAR, and the effects ADD_ORDER, QUEUE_BUILD, STOP, ACTIVATE and
   SET_STATES (below, "Effects and intents").
-- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 59800 (ABI 2, 11.3 and 16).
+- `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 120000 (the bases: ABI 2 and 16; the budgets: ABI 11.3 and the entry of
+  `kit:wasm/modules.json` at `interfaces-v237`).
 - Slot kinds:
 
 | Slot | Kinds |
@@ -95,32 +96,38 @@ A recording shows a publish (`services.Emit`) as a line with the effect's fields
 bytes, and carries the scheduler's own names for some of the other calls: `services.ScheduleTargetingTargetUnit` is
 `targeting.GetWeaponTargetUnit`, `services.ScheduleTargetingFind` is `targeting.FindWeaponTarget`,
 `services.ScheduleMapCanBuildAt` is `map.CanBuildAt` and `services.ScheduleMapCanPlaceUnitFootprint` is
-`map.CanPlaceUnitFootprint` (`docs/module-abi.md`, "Routes in the recordings").
+`map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
   The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
-  gives the load window, and the appendix in section 16). The entry is not `blocked`: the game loads the module,
+  gives the load window, and the entry of `kit:wasm/modules.json`). The entry is not `blocked`: the game loads the module,
   so the gate judges it in the game's scenarios as well as on its recordings.
+- NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
+  build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
+  fuel pass, and last the kit pass's `--check` on the module as it ships, which must exit 0 (`specs/TEMPLATE.md`,
+  section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
+  module that breaks the rule, and the module cannot count on the engine to rewrite it at load
+  (`specs/engine-core.md`, section 4.9).
 
 ### Arguments outside the block
 
 - **The event** (`Apply`'s two arguments): the address of an `AiEventHeader` in the module's memory, and the
   size in bytes of the whole event, payload included. The header is `kind` (int, offset 0) and `unit` (unsigned
   int, offset 4, a unit as its block offset, 0 for none). The payload of each kind follows at offset 8, the
-  struct `interfaces/ai.h` names for it, declared fields laid out at their natural offsets (no packing): all are
+  struct `kit:interfaces/ai.h` names for it, declared fields laid out at their natural offsets (no packing): all are
   four-byte fields but for WEIGHT's and LIMIT's `types[16]`, a 64-byte array of 16 words.
 - **The effects** (the module's outbox): the same header followed by the payload of the kind, as section 4,
   "Effects", gives each one. The effect kinds and their sizes are the manifest's `publishes`.
 - **The `StateWriter`** (`WriteState`): the engine's record writer; the slot calls it with `Begin`, `Int`,
-  `Bytes` and `Handle`, whose names and field order `docs/trace-format.md`, section 8.30, fixes.
+  `Bytes` and `Handle`, whose names and field order `kit:docs/trace-format.md`, section 8.30, fixes.
 - **The `Player`** (`CreateSquads`, `FreeSquads`, `CreateSquadManager`, `FreeSquadManager`) is a block offset to
   the player's record, `Player`, the same address the recording names `Player#n`.
 
 ### Events
 
 `SIM_EVENT_BUILD_QUEUE_SOUND`: recorded when the build timer queues a build at a factory, once per unit type
-queued. Its arguments, flags and phase are `docs/sim-events.md`, and its terms are that page's Terms section
-(`docs/sim-events.md`, Terms). The module records it through `services.RecordSimEvent`, which the kit's manifest
+queued. Its arguments, flags and phase are `kit:docs/sim-events.md`, and its terms are that page's Terms section
+(`kit:docs/sim-events.md`, Terms). The module records it through `services.RecordSimEvent`, which the kit's manifest
 entry lists.
 
 ### Effects and intents
@@ -196,8 +203,8 @@ index). The extra fields of each class are `AssaultTimer`: `minimum` 3, `maximum
 `attacking`; `EscortTimer`: `other`; `SpatialTimer`: `best`, `probe` and `step` (`Vec3`) and `bestRating`.
 
 The first word of every timer, at offset 0, holds the class word of the timer's class: the entry of the kit's
-`class_words` table (`layout.json`) whose `class` is the class's name, read from the table that starts the
-`load_data` region (`docs/module-abi.md`, "The class word table"). The slot 5 timer's class is `PlainTimer`. The
+`class_words` table (`kit:layout.json`) whose `class` is the class's name, read from the table that starts the
+`load_data` region (`kit:docs/module-abi.md`, "The class word table"). The slot 5 timer's class is `PlainTimer`. The
 manager, the squads and the player's record have no class word.
 
 ### Read
@@ -225,7 +232,7 @@ manager, the squads and the player's record have no class word.
   record the map's build tests leave); `Cell.feature`; `Feature.metal`, `Feature.flags16`.
 - The recording's `rng.seed`, the generator `RandomInt` advances.
 
-The flag bits read are the ones `layout.json` names: `Unit.selectable` (0x20), `Unit.immobile` (0x20000000),
+The flag bits read are the ones `kit:layout.json` names: `Unit.selectable` (0x20), `Unit.immobile` (0x20000000),
 `Unit.armed` (0x80000000), `Unit.alive` (0x10000000), `Unit.killPending` (0x4000), `Unit.fireOrder` (bits 20
 and 21, value 2 for fire at will), `Unit.mode` (bits 0 and 1), `UnitDef.downloadable` (flags1 bit 5), `UnitDef.canbuild` (bit 6),
 `UnitDef.flying` (bit 11), `UnitDef.c08` (flags2 bit 8), `UnitDef.c04` (flags2 bit 4), `UnitDef.capture`
@@ -301,7 +308,7 @@ past the last type change nothing.
 An engine slot, from the console's AI dump command: the engine keeps its native default, which writes the
 player's report to the open file. The module does not export it and no import gives it a file to write, so
 nothing in this spec describes the report. The `DumpPlayerAI` calls of `ai-react.txt` are the engine's own: the
-replay runs the entry's engine slots natively (`docs/replay-format.md`, "Against the WASM module").
+replay runs the entry's engine slots natively (`kit:docs/replay-format.md`, "Against the WASM module").
 
 ### `ResetAIPlayers()`
 
@@ -661,7 +668,7 @@ explored width and height, and the byte at the row times the width plus the colu
 ### WriteState(writer)
 
 The engine slot the harness calls once per dump. It writes record 43, never hashed, as
-`docs/trace-format.md`, section 8.30, gives it, with these orders:
+`kit:docs/trace-format.md`, section 8.30, gives it, with these orders:
 
 - the `commandsEnabled` line, then the `count` line, then each squad manager's `player`, `countdown`,
   `nextAction` and the ten timers' next ticks, over player slots 0 to 10 inclusive (the count line counts the
@@ -674,8 +681,8 @@ The engine slot the harness calls once per dump. It writes record 43, never hash
   fields;
 - then, for each player 0 to 9 with squads, each squad's fields and its unit vector.
 
-The field names, their order and the timer classes are the kit's: `data/trace_schema.json`'s `PlayerAI`,
-`SquadManager`, `Squad`, `SquadTimer` and each timer class, and `docs/trace-format.md`, section 8.14, for the
+The field names, their order and the timer classes are the kit's: `kit:data/trace_schema.json`'s `PlayerAI`,
+`SquadManager`, `Squad`, `SquadTimer` and each timer class, and `kit:docs/trace-format.md`, section 8.14, for the
 classes.
 
 ### Definitions the slots share
@@ -823,10 +830,10 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   32-bit value; a fixed-point quotient of *a* by *b* is *a* shifted left 16 in 64 bits, divided by *b* and
   truncated toward zero, kept as a signed 32-bit value. A length is
   `bx_ftol(bx_sqrt(x × x + y × y + z × z))` with the three coordinates widened to double, each product and each
-  addition a double operation in that order, and `bx_sqrt` the correctly rounded square root (`runtime/bitexact.h`).
+  addition a double operation in that order, and `bx_sqrt` the correctly rounded square root (`kit:runtime/bitexact.h`).
   A unit's whole position is the high half of each coordinate.
 - **Floating point.** `bx_ftol` truncates a double toward zero to a 64-bit integer and keeps its low 32 bits; a
-  NaN, an infinity or a magnitude of 2^63 or more gives 0 (`runtime/bitexact.h`). Where a value is a 32-bit
+  NaN, an infinity or a magnitude of 2^63 or more gives 0 (`kit:runtime/bitexact.h`). Where a value is a 32-bit
   float, each operation is rounded to 32 bits: the unit-list refresh's four sums, the base weights' `cost` and
   the `b` and `c` ratings, and the build rating's capacity terms. A double operation is correctly rounded to 53
   bits. A float converted to an integer is widened to double first.
@@ -837,7 +844,7 @@ handlers, and its targeting intents through targeting's. The state it writes is 
   the limit: when *m* is at least *L* the result is the destination; otherwise `d` is scaled by
   (`m << 16`) / *L* (a fixed-point quotient) and added to the start.
 - **The sine and cosine.** S and C are the scaled sine and cosine of
-  `runtime/vectors/README.md`, "Scaled sine and cosine": the entry of the 512-entry table is
+  `kit:runtime/vectors/README.md`, "Scaled sine and cosine": the entry of the 512-entry table is
   `((angle + 32) >> 7) & 511` for the sine and `((angle + 0x4020) >> 7) & 511` for the cosine, the angle taken as
   an unsigned 16-bit value, and the result is `(entry × scale + 4096) >> 13`, computed in 64 bits and kept as its
   low 32 bits. The table itself is that page's "Sine table".
@@ -861,7 +868,7 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 - **Cell coordinates.** A world position's cell is its x minus the type's `origin.x` shifted left 19, plus
   0x80000, shifted right 20 (arithmetic), and its z minus `origin.y` shifted left 19, plus 0x80000, shifted
   right 20; each is a signed 16-bit value, so a value outside that range wraps. `UnitDef.origin` shares its two
-  words with `footprintx` and `footprintz` (`layout.json` gives them the same offset), so the origin a cell is
+  words with `footprintx` and `footprintz` (`kit:layout.json` gives them the same offset), so the origin a cell is
   measured from is the unit type's footprint. A cell becomes a world position with x = (`origin.x` + 2 × cell x)
   shifted left 19 and z = the same with cell y; its y is not written.
 - **The visit order of equal keys.** The feature placement search visits its kept cells by a max-heap on their
@@ -923,12 +930,12 @@ handlers, and its targeting intents through targeting's. The state it writes is 
 
 ## 7. Examples
 
-From `tests/replay/ai/` of the kit. Calls are given by tick and slot; the arguments and the recorded results
+From `kit:tests/replay/ai/` of the kit. Calls are given by tick and slot; the arguments and the recorded results
 are quoted exactly.
 
 The replay gate compares each call's imports (their order, arguments and results), the slot's own arguments and
-result, and the fields `data/replay_schema.json` lists in that slot's read and write sets
-(`docs/replay-format.md`); a field the schema does not list for a slot is not compared, and an effect only as the
+result, and the fields `kit:data/replay_schema.json` lists in that slot's read and write sets
+(`kit:docs/replay-format.md`); a field the schema does not list for a slot is not compared, and an effect only as the
 publish's outbox and size. So the examples below are what the gate can see.
 
 **The squads**, `console-sight.txt`, call at tick 0 of `CreateSquads` (`a player Player#0`):
@@ -1046,6 +1053,9 @@ these.
 Kit `interfaces-v123` and `reference-traces-v68`, the versions the gate judges against. Interface `ai` 6.1. The
 imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
 `services` 4.
+
+The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
+canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
 
 The kit's manifest entry is not `blocked`: it has a `fuel_budget` and a `size_budget` (section 2), and the game loads
 the module. `DumpPlayerAI` is an engine slot of the entry, and the module does not export it. One gap is left, and

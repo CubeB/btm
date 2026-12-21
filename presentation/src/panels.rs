@@ -686,7 +686,7 @@ unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
             }
             s.make = [r32(u + U_METAL_MAKE), r32(u + U_METAL_USE), r32(u + U_ENERGY_MAKE), r32(u + U_ENERGY_USE)];
             if r8(u + U_OWNER) == viewer {
-                let t = r16(u + U_ORDER_TARGET);
+                let t = first_order_target(v, u);
                 s.target = t;
                 if t != 0 {
                     if let Some(tr) = find_unit(v, t - 1) {
@@ -845,7 +845,7 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
     // 3. the owner's logo
     if owner < 10 {
         let r = sd.r[LOGO2];
-        logo(rd_color(v + V_PLAYERS + owner as usize * P_SIZE), r[0], r[1], r[2], r[3], false);
+        logo(rd_color(v + V_PLAYERS + owner as usize * P_SIZE), r[0], r[1].wrapping_add(c.yo), r[2], r[3].wrapping_add(c.yo), false);
     }
     // 4. the unit's own figures
     if owner == viewer || ui::debug_mode() {
@@ -880,8 +880,8 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
         }
         return;
     }
-    // 6. the order's target
-    let t = r16(u + U_ORDER_TARGET);
+    // 6. the target of the first order (4.5, item 6 of the snapshot: read from the order table, every order kind)
+    let t = first_order_target(v, u);
     if t != 0 {
         let tr = match find_unit(v, t - 1) {
             Some(r) => v + V_UNITS + r * U_SIZE,
@@ -896,6 +896,16 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
             unit_bar(sd, c, DAMAGEBAR2, ri16(tr + U_HEALTH), dint(td, b"maxdamage"));
         }
     }
+}
+
+/// The target of a unit's first order, an id plus one, 0 for none: `ViewOrder.target` of the order at `firstOrder`, whatever
+/// `ViewUnit.orderTarget` holds (4.5, "The change test").
+unsafe fn first_order_target(v: usize, u: usize) -> u32 {
+    let fo = r32(u + U_FIRST_ORDER) as usize;
+    if r32(u + U_ORDER_COUNT) == 0 || fo >= r32(v + V_ORDER_COUNT) as usize {
+        return 0;
+    }
+    r16(v + V_ORDERS + fo * O_SIZE + O_TARGET)
 }
 
 /// The debug panel (4.5, "The debug panel"): the tiles and eight texts in `comix`.

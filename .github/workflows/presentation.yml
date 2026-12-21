@@ -5,6 +5,9 @@ on:
     paths:
       - "presentation/**"
       - "tools/meter.py"
+      - "tools/wasm_fuel.py"
+      - "tools/manifest.py"
+      - "tools/wasm_nan.py"
       - ".github/workflows/presentation.yml"
 
 permissions:
@@ -16,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ["1.99.1"]
+        toolchain: ["1.100.1"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -34,6 +37,9 @@ jobs:
       - name: Install wasm-tools
         if: steps.wasm-tools.outputs.cache-hit != 'true'
         run: cargo install wasm-tools --version 1.262.0 --locked
+      - name: Check the wasm-tools version
+        # tools/wasm_nan.py reads the text of wasm-tools 1.262.0, the version tools.wasm-tools of the module manifest pins.
+        run: wasm-tools --version | grep -qE '^wasm-tools 1\.262\.0( |$)'
       - name: Install the linker
         run: |
           sudo apt-get update
@@ -42,10 +48,4 @@ jobs:
       - name: Build the module and run build.sh's checks
         run: |
           set -eu
-          # build.sh calls "$FUEL_PASS raw.wasm -o module.wasm" (the kit's pass, which the runner does not have):
-          # this stand-in applies the repository's own fuel pass, tools/meter.py IN OUT, which the checks do not depend on.
-          cat > "$RUNNER_TEMP/fuel.py" <<'PY'
-          import os, subprocess, sys
-          sys.exit(subprocess.call([sys.executable, "-I", os.path.join(os.environ["GITHUB_WORKSPACE"], "tools", "meter.py"), sys.argv[1], sys.argv[3]]))
-          PY
-          FUEL_PASS="$RUNNER_TEMP/fuel.py" CARGO_FLAGS=--locked sh presentation/build.sh
+          CARGO_FLAGS=--locked sh presentation/build.sh

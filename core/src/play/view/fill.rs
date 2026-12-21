@@ -5,7 +5,7 @@
 use super::layout::{self as lay, PlayerView as PV};
 use super::rd::{Rd, Wr};
 use super::ViewCtl;
-use crate::play::host::{BLOCK_BASE, VIEW_BASE};
+use crate::play::host::{BLOCK_BASE, LOAD_MORE_BASE, VIEW_BASE};
 use crate::play::layout_gen as G;
 use std::collections::HashMap;
 
@@ -192,8 +192,10 @@ impl ViewCtl {
         if all.len() < VIEW_BASE as usize {
             return;
         }
-        let (lo, hi) = all.split_at_mut(VIEW_BASE as usize);
-        let rd = Rd { b: lo };
+        let (lo, above) = all.split_at_mut(VIEW_BASE as usize);
+        // the view and the presentation memory are written; the load data's second region above them is only read
+        let (hi, more) = above.split_at_mut(above.len().min((LOAD_MORE_BASE - VIEW_BASE) as usize));
+        let rd = Rd { b: lo, more };
         let mut w = Wr { b: hi };
         let g = env.game;
         let mut truncated: u16 = 0;
@@ -869,7 +871,7 @@ impl ViewCtl {
         crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());
         for d in 0..n_debris {
             let e = g + G::Game::debris + d as u32 * G::Debris::SIZE;
-            let (r1, ob) = (rd.r32(e + G::Debris::ref1 + 8), rd.r32(e + G::Debris::obj));
+            let (r1, _ob) = (rd.r32(e + G::Debris::ref1 + 8), rd.r32(e + G::Debris::obj));
             if r1 != 0 && dd.len() < 190 {
                 dd.push_str(&format!(" s{}f{}t{}l{}n{}", sprites.get(&r1).copied().unwrap_or(0xfff), rd.r16(e + G::Debris::ref1), rd.r16(e + G::Debris::ref1 + 2), rd.r8(e + G::Debris::ref1 + 4), rd.r16(r1)));
                 crate::play::present::display::DEBRIS_DIAG.with(|x| *x.borrow_mut() = dd.clone());

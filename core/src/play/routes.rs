@@ -4,7 +4,9 @@
 #![allow(dead_code)]
 
 use super::routes_gen as gen;
-pub use super::routes_gen::{field, fields_of, kind, payload_size};
+pub use super::routes_gen::{field, kind, payload_size};
+#[cfg(test)]
+pub use super::routes_gen::fields_of;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Module {

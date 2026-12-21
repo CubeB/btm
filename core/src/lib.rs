@@ -7,12 +7,14 @@ pub mod console;
 pub mod events;
 pub mod hash;
 pub mod host;
+pub mod linkcheck;
 pub mod loader;
 pub mod nan;
 pub mod play;
 pub mod rand;
 pub mod runtime;
 pub mod statehash;
+pub mod wasm;
 
 /// One call of a vector: the name and its tab separated arguments.
 pub struct Call {

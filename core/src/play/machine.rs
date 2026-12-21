@@ -5,9 +5,9 @@ use super::routes::{self, Built, Module, Target};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, MemoryType, Module as WModule, Ref, RefType, Store, Table, TableType, Val, ValType};
+use crate::wasm::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, Store, Table, Val, ValType};
 
-const MANIFEST: &str = include_str!("manifest.json");
+const MANIFEST: &str = include_str!("../../manifest.json");
 
 macro_rules! wasm_bytes {
     ($n:expr) => {
@@ -15,7 +15,34 @@ macro_rules! wasm_bytes {
     };
 }
 
-fn module_bytes(name: &str) -> &'static [u8] {
+/// The module binaries built into this program, by name: what two machines must have alike to play one match
+/// (docs/multiplayer-implementation.md, section 7, the build digest).
+pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
+    let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().skip(1).map(|n| (*n, plain_module_bytes(n))).collect();
+    // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
+    // the digest too
+    v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
+    v
+}
+
+/// Whether the machines this process makes load the multiplayer build of the presentation module. Off unless the host program asks
+/// (`btm-playtest` does); `core play` and every judged path never do.
+static PRESENTATION_MP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes every machine made after it load the multiplayer build of the presentation module (`on`), or the plain one.
+pub fn use_presentation_mp(on: bool) {
+    PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module.
+fn module_bytes(name: &str, mp: bool) -> &'static [u8] {
+    if name == "presentation" && mp {
+        return wasm_bytes!("presentation_mp");
+    }
+    plain_module_bytes(name)
+}
+
+fn plain_module_bytes(name: &str) -> &'static [u8] {
     match name {
         "wind_meteors" => wasm_bytes!("wind_meteors"),
         "economy" => wasm_bytes!("economy"),
@@ -37,7 +64,7 @@ fn module_bytes(name: &str) -> &'static [u8] {
     }
 }
 
-pub type Native = fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> Result<(), wasmi::Error>;
+pub type Native = fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> Result<(), crate::wasm::Error>;
 
 /// A signature of the manifest: the kinds of the arguments and the result.
 #[derive(Clone, Debug)]
@@ -60,12 +87,12 @@ fn parse_sig(v: &Value) -> Sig {
     Sig { args, ret: if r == "void" { None } else { Some(val_type(r)) } }
 }
 
-pub fn err(msg: impl Into<String>) -> wasmi::Error {
-    wasmi::Error::new(msg.into())
+pub fn err(msg: impl Into<String>) -> crate::wasm::Error {
+    crate::wasm::error(msg.into())
 }
 
 /// Records the message as the fatal error of the run (the first wins) and returns the error that unwinds the call.
-pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T, wasmi::Error> {
+pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T, crate::wasm::Error> {
     let h = host(c);
     if h.fatal.is_none() {
         h.fatal = Some(msg.clone());
@@ -84,6 +111,7 @@ pub struct Machine {
     pub store: Store<Host>,
     pub engine: Engine,
     pub memory: Memory,
+    /// the core's own manifest
     pub manifest: Value,
     pub with_presentation: bool,
 }
@@ -124,8 +152,8 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
 }
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
-pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
-    if calllog() && (host(c).tick == 0 || std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all")) {
+pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    if calllog() && (host(c).tick == 0 || calllog_mode() == "all") {
         eprintln!("CALLLOG {}.{}", m.name(), slot);
     }
     if !host(c).mods[m as usize].funcs.contains_key(slot) {
@@ -147,7 +175,13 @@ pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     if pre_deliver(m, slot) {
         deliver_inbox(c, m)?;
     }
+    // a multiplayer match: the viewed player follows the player the call computes for (viewer.rs)
+    let vw = if super::viewer::on() { super::viewer::pre(c, m, slot, args, results) } else { super::viewer::Pre::Go };
+    if let super::viewer::Pre::Skip = vw {
+        return Ok(());
+    }
     let r = invoke_raw(c, m, slot, args, results);
+    super::viewer::post(c, vw);
     if m == Module::Scripts && slot == "PoseUnitModel" {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
@@ -200,7 +234,7 @@ fn pose_inputs_key(h: &Host, unit: u32) -> u64 {
 /// `scripts.GetSweetSpot(unit, out)`: poses the model and runs a query script, which costs far more than every other piece query. The answer
 /// is a function of the unit's record, script, statics and model state, so a call that finds them as the last call (or the last pose) left
 /// them repeats that call's answer and leaves the posed points as they are (`CORE_MEMOCHECK=1` makes the real call too and compares).
-fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (unit, out) = match (args.first(), args.get(1)) {
         (Some(Val::I32(u)), Some(Val::I32(o))) => (*u as u32, *o as u32),
         _ => return real_sweet(c, args, results),
@@ -214,7 +248,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     if let Some(bytes) = hit {
         h.sweet_hits += 1;
-        if std::env::var_os("CORE_MEMOCHECK").is_some() {
+        if memocheck() {
             let before = h.mem.read(out, 12);
             h.mem.write(out, &[0u8; 12]);
             real_sweet(c, args, results)?;
@@ -238,7 +272,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     Ok(())
 }
 
-fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     if pre_deliver(Module::Scripts, "GetSweetSpot") {
         deliver_inbox(c, Module::Scripts)?;
     }
@@ -251,7 +285,20 @@ fn calllog() -> bool {
     *ON.get_or_init(|| std::env::var_os("CORE_CALLLOG").is_some())
 }
 
-pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), wasmi::Error> {
+/// The value of `CORE_CALLLOG` (`all`: every call, `pub`: the effects and inbox events too), read once: a lookup of
+/// the environment at each publish, event and import was a fair part of their cost.
+fn calllog_mode() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| std::env::var("CORE_CALLLOG").unwrap_or_default())
+}
+
+/// `CORE_MEMOCHECK`, read once.
+fn memocheck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CORE_MEMOCHECK").is_some())
+}
+
+pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let func = match h.mods[m as usize].funcs.get(slot).copied() {
         Some(f) => f,
@@ -347,7 +394,7 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     r
 }
 
-pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<i32, crate::wasm::Error> {
     let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     let mut r = [Val::I32(0)];
     invoke(c, m, slot, &a, &mut r)?;
@@ -357,13 +404,13 @@ pub fn call_i<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, ar
     })
 }
 
-pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<(), wasmi::Error> {
+pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[i32]) -> Result<(), crate::wasm::Error> {
     let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
     invoke(c, m, slot, &a, &mut [])
 }
 
 /// Hands the subscriber an event: through its `Apply` (or the engine's own handler for a module with none).
-pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, wasmi::Error> {
+pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     if m == Module::Pathfinding {
         return pathfinding_event(c, ev);
     }
@@ -383,7 +430,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
     let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         let kind = u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]);
         eprintln!("CALLLOG apply {}.Apply(kind {}, {} bytes) = {:?} tick {}", m.name(), kind, ev.len(), r[0], host(c).tick);
     }
@@ -395,7 +442,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
 }
 
 /// The engine's handler of pathfinding's inbox: PATHFINDING_SET_SEARCH (`steps`, `hasScale`, `scale`).
-fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, wasmi::Error> {
+fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     let kind = ev.get(0..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
     if kind != routes::kind::PATHFINDING_SET_SEARCH {
         return Ok(0);
@@ -409,7 +456,7 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
 }
 
 /// Delivers the inbox of one module in full, in the order it was filled.
-pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Result<(), wasmi::Error> {
+pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Result<(), crate::wasm::Error> {
     loop {
         let ev = host(c).inbox[m as usize].pop_front();
         match ev {
@@ -422,7 +469,7 @@ pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Resu
 }
 
 /// Every inbox is delivered: in the inbox order, each in full, again from the first while any holds an effect.
-pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi::Error> {
+pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     loop {
         for m in Module::INBOX_ORDER {
             if m != Module::Engine {
@@ -437,16 +484,19 @@ pub fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), wasmi:
 }
 
 /// Publishes an effect from `publisher`'s outbox: each row of the route table, in order.
-pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), wasmi::Error> {
+pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effect: &[u8]) -> Result<(), crate::wasm::Error> {
     if effect.len() < 4 {
         return fatal(c, "an effect has no kind".to_string());
     }
     let kind = u32::from_le_bytes([effect[0], effect[1], effect[2], effect[3]]);
-    if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all" || v == "pub") {
+    if matches!(calllog_mode(), "all" | "pub") {
         eprintln!("CALLLOG publish {}: kind {} ({} bytes) tick {}", publisher.name(), kind, effect.len(), host(c).tick);
     }
     if let Some(log) = host(c).emit_log.as_mut() {
         log.push((publisher, effect.to_vec()));
+    }
+    if super::viewer::on() {
+        super::viewer::published(c, publisher, effect)?;
     }
     for row in routes::routes_for(publisher, kind) {
         let built = {
@@ -482,8 +532,8 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
 
 fn ret_val(t: ValType) -> Val {
     match t {
-        ValType::F32 => Val::F32(0.0f32.into()),
-        ValType::F64 => Val::F64(0.0f64.into()),
+        ValType::F32 => crate::wasm::val_f32(0.0f32),
+        ValType::F64 => crate::wasm::val_f64(0.0f64),
         _ => Val::I32(0),
     }
 }
@@ -496,10 +546,15 @@ enum Target2 {
     Native(Native),
 }
 
-fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &ImportDesc, target: Target2) -> Result<(), wasmi::Error> {
+fn sig_type(engine: &Engine, sig: &crate::linkcheck::Sig) -> FuncType {
+    let ret = (sig.1 != "void").then(|| val_type(&sig.1));
+    crate::wasm::func_type(engine, sig.0.iter().map(|k| val_type(k)).collect(), ret.into_iter().collect())
+}
+
+fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Func {
     let ty = imp.ty.clone();
     let iname = format!("import {}.{}", imp.group, imp.name);
-    let f = Func::new(&mut *store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
+    crate::wasm::host_func(store, ty, move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
         match &target {
             Target2::Native(n) => {
                 if host(&mut caller).prof.is_none() {
@@ -523,7 +578,7 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
             }
             Target2::Slot(m, slot, _) => {
                 let r = invoke(&mut caller, *m, slot, params, results);
-                if std::env::var("CORE_CALLLOG").is_ok_and(|v| v == "all") {
+                if calllog_mode() == "all" {
                     eprintln!("CALLLOG   -> {}.{}({:?}) = {:?}", m.name(), slot, params, results);
                     if slot == "CanPlaceUnitFootprint" || slot == "CanBuildAt" {
                         if let Some(Val::I32(a)) = params.get(2) {
@@ -539,9 +594,14 @@ fn define_import(store: &mut Store<Host>, linker: &mut Linker<Host>, imp: &Impor
                 r
             }
         }
-    });
-    linker.define(&imp.group, &imp.name, f)?;
-    Ok(())
+    })
+}
+
+#[cfg(feature = "guest-profile")]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        crate::wasm::guestprof::write();
+    }
 }
 
 impl Machine {
@@ -551,23 +611,31 @@ impl Machine {
 
     /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
     pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
-        let manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
-        let mut cfg = wasmi::Config::default();
-        cfg.ignore_custom_sections(true);
-        let engine = Engine::new(&cfg);
+        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// `mp`: the presentation module is its multiplayer build, and the core's manifest declares the group that build imports.
+    fn build(with_presentation: bool, mp: bool) -> Result<Machine, String> {
+        let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
+        if mp {
+            super::netlobby::declare(&mut manifest);
+        }
+        let engine = crate::wasm::engine();
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
         let _ = &mut dummy_host;
         let mut store = Store::new(&engine, dummy_host);
-        let pages = MEMORY_PAGES;
-        let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages))).map_err(|e| format!("memory: {e}"))?;
+        #[cfg(feature = "guest-profile")]
+        crate::wasm::guestprof::attach(&engine, &mut store);
+        let pages = HOST_PAGES;
+        let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
         let len = memory.data_size(&store);
         store.data_mut().mem = Mem::new(ptr, len);
         let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
-        let table = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
-        let ptable = Table::new(&mut store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null)).map_err(|e| format!("table: {e}"))?;
+        let table = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
+        let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
-        m.load_modules(table, ptable)?;
+        m.load_modules(table, ptable, mp)?;
         Ok(m)
     }
 
@@ -594,28 +662,30 @@ impl Machine {
         h.load_mark = h.load_top;
     }
 
-    fn load_modules(&mut self, table: Table, ptable: Table) -> Result<(), String> {
-        let entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
+    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
+        let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
+        entries.retain(|e| self.with_presentation || e["name"] != "presentation");
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp))).collect();
+        let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
         // host data: one ModInfo per Module index
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
         let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
-        let mut instances: Vec<(Module, wasmi::Instance, Vec<String>, Vec<String>)> = Vec::new();
-        for e in &entries {
+        let mut instances: Vec<(Module, crate::wasm::Instance, Vec<String>, Vec<String>)> = Vec::new();
+        // the unit walk of the world views, module to module (fastimports.rs); `CORE_HOST_WALK=1` keeps the host functions
+        let walk = if std::env::var_os("CORE_HOST_WALK").is_none() { super::fastimports::instantiate(&self.engine, &mut self.store, self.memory)? } else { Vec::new() };
+        for (e, own) in entries.iter().zip(&checked) {
             let name = e["name"].as_str().unwrap_or("").to_string();
-            if name == "presentation" && !self.with_presentation {
-                continue;
-            }
             let module = match Module::from_name(&name) {
                 Some(m) => m,
                 None => return Err(format!("unknown module {name}")),
             };
             let data_base = e["data_base"].as_u64().unwrap_or(0) as u32;
             let table_base = e["table_base"].as_u64().unwrap_or(0) as u32;
-            let exports: Vec<String> = e["exports"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            let data: Vec<String> = e["data"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            let publishes: HashMap<u32, u32> = e["publishes"]
+            let exports: Vec<String> = own.manifest["exports"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let data: Vec<String> = own.manifest["data"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let publishes: HashMap<u32, u32> = own.manifest["publishes"]
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()? as u32))).collect())
                 .unwrap_or_default();
@@ -624,27 +694,49 @@ impl Machine {
             mem.fill(data_base, window, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);
             linker.allow_shadowing(true);
-            linker.define("env", "memory", self.memory).map_err(|e| e.to_string())?;
+            crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
-            linker.define("env", "__indirect_function_table", t).map_err(|e| e.to_string())?;
-            let wasm = module_bytes(&name);
-            let canon = crate::nan::canonicalize(wasm).ok_or_else(|| format!("{name}: nan rewrite"))?;
-            let wm = WModule::new(&self.engine, &canon[..]).map_err(|e| format!("{name}: compile: {e}"))?;
+            crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
+            let wasm = module_bytes(&name, mp);
+            // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
+            wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
+            if !crate::nan::is_core_module(wasm) {
+                return Err(format!("{name}: compile: not a core module"));
+            }
+            if let Some(why) = crate::nan::refusal(wasm) {
+                return Err(format!("{name}: nan_unwrapped: {why}"));
+            }
+            let wm = crate::wasm::module(&self.engine, &name, wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             // the imports are those of the binary, with its own types
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 if group == "env" {
                     continue;
                 }
-                let Some(fty) = imp.ty().func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
-                let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
+                let ety = imp.ty();
+                let Some(fty) = ety.func() else { return Err(format!("{name}: import {group}.{n} is not a function")) };
+                let adapted = own.adapted.get(&(group.to_string(), n.to_string()));
+                if adapted.is_none() && super::fastimports::answers(group, n) && crate::wasm::is_i32_to_i32(fty) {
+                    if let Some((_, f)) = walk.iter().find(|(k, _)| *k == n) {
+                        crate::wasm::define(&mut linker, &self.store, group, n, *f).map_err(|e| format!("{name}: {e}"))?;
+                        continue;
+                    }
+                }
+                let mut d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty.clone() };
                 let target = resolve_import(&d, &mut once)?;
-                define_import(&mut self.store, &mut linker, &d, target).map_err(|e| format!("{name}: {e}"))?;
+                if let Some((_, _, provider)) = adapted {
+                    d.ty = sig_type(&self.engine, provider);
+                }
+                let mut f = import_func(&mut self.store, &d, target);
+                if let Some((ad, importer, provider)) = adapted {
+                    f = crate::linkcheck::adapted_play_import(&mut self.store, ad.clone(), importer, provider, f);
+                }
+                crate::wasm::define(&mut linker, &self.store, group, n, f).map_err(|e| format!("{name}: {e}"))?;
             }
-            let instance = linker.instantiate_and_start(&mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
+            let instance = crate::wasm::instantiate(&linker, &mut self.store, &wm).map_err(|e| format!("{name}: instantiate: {e}"))?;
             let mut funcs = HashMap::new();
             for ex in &exports {
-                match instance.get_export(&self.store, ex) {
+                match instance.get_export(&mut self.store, ex) {
                     Some(Extern::Func(f)) => {
                         funcs.insert(ex.clone(), f);
                     }
@@ -653,9 +745,9 @@ impl Machine {
             }
             let mut data_words = Vec::new();
             for d in &data {
-                match instance.get_export(&self.store, d) {
+                match instance.get_export(&mut self.store, d) {
                     Some(Extern::Global(g)) => {
-                        if let Val::I32(a) = g.get(&self.store) {
+                        if let Val::I32(a) = g.get(&mut self.store) {
                             data_words.push((d.clone(), a as u32));
                         }
                     }
@@ -668,13 +760,13 @@ impl Machine {
                     break;
                 }
                 let idx = (table_base as u64) + i as u64;
-                if let Some(r) = t.get(&self.store, idx) {
+                if let Some(r) = t.get(&mut self.store, idx) {
                     if r.is_null() {
-                        let _ = t.set(&mut self.store, idx, Ref::Func(wasmi::Nullable::Val(funcs[ex])));
+                        let _ = t.set(&mut self.store, idx, crate::wasm::func_ref(funcs[ex]));
                     }
                 }
             }
-            let fuel_set = match instance.get_export(&self.store, "__fuel_set") {
+            let fuel_set = match instance.get_export(&mut self.store, "__fuel_set") {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
@@ -744,7 +836,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "interface" | "commands" | "netlobby" => None,
         g => Module::from_name(g),
     }
 }
@@ -766,6 +858,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
         "display" | "sound" | "interface" | "commands" => super::present::resolve(g, n),
+        // only the multiplayer build of the presentation module imports it
+        "netlobby" => super::netlobby::resolve(n),
         _ => None,
     };
     match native {
@@ -786,8 +880,8 @@ pub fn au32(p: &[Val], i: usize) -> u32 {
 }
 pub fn af64(p: &[Val], i: usize) -> f64 {
     match p.get(i) {
-        Some(Val::F64(v)) => f64::from(*v),
-        _ => 0.0,
+        Some(v) => crate::wasm::f64_of(v).unwrap_or(0.0),
+        None => 0.0,
     }
 }
 pub fn ret_i32(r: &mut [Val], v: i32) {
@@ -796,3 +890,54 @@ pub fn ret_i32(r: &mut [Val], v: i32) {
     }
 }
 pub fn _unused(_: &impl AsContext) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_modules_fit() {
+        for with_presentation in [false, true] {
+            Machine::new_with(with_presentation).map(|_| ()).unwrap();
+        }
+    }
+
+    /// The multiplayer build of the presentation module fits with the core's manifest and netlobby's declaration, and the plain build
+    /// does not import the group. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
+    #[test]
+    fn the_multiplayer_presentation_fits() {
+        Machine::build(true, true).map(|_| ()).unwrap();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
+        super::super::netlobby::declare(&mut core);
+        for slot in core["signatures"]["netlobby"].as_object().unwrap().keys() {
+            let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
+            assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
+        }
+    }
+
+    #[test]
+    fn the_core_lists_its_native_slots() {
+        use crate::play::{eslots_ai, eslots_misc, eslots_mission, eslots_players};
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let listed = |m: Module, slot: &str| core["modules"].as_array().unwrap().iter().any(|p| p["name"] == m.name() && p["engine"].get(slot).is_some());
+        let native = [eslots_ai::NATIVE, eslots_misc::NATIVE, eslots_mission::NATIVE, eslots_players::NATIVE].concat();
+        let missing: Vec<String> = native.iter().filter(|(m, s)| !listed(*m, s)).map(|(m, s)| format!("{}.{s}", m.name())).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn the_core_provides_what_it_declares() {
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        for (group, slots) in core["signatures"].as_object().unwrap() {
+            for slot in slots.as_object().unwrap().keys() {
+                let d = ImportDesc { group: group.clone(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
+                let target = resolve_import(&d, &mut HashMap::new());
+                assert!(matches!(target, Ok(Target2::Native(_))), "{group}.{slot}");
+            }
+        }
+    }
+}

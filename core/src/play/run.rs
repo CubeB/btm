@@ -7,7 +7,7 @@ use super::routes::Module;
 use super::scenario::{self, Scenario};
 use super::{cmds, load, setup, tick};
 use std::io::Write;
-use wasmi::{AsContextMut, Store};
+use crate::wasm::{AsContextMut, Store};
 
 pub struct Args {
     pub game: String,
@@ -187,6 +187,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     // the match setup (4.2)
+    let t_session = std::time::Instant::now();
     let mut st = setup::setup_match(store, &sc, sides)?;
     dbg_phase("setup_game_record");
     setup_game_record(store, &sc, &mut st).map_err(|e| { dbg_phase(&format!("setup_game_record failed: {e}")); e })?;
@@ -199,8 +200,10 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             host(store).prof = Some(Default::default());
         }
         let msg = super::session::play(store, &sc, &st, &mut digest, &mut trace)?;
+        super::syncdiag::finish();
         eprintln!("{msg}");
         print_profile(store);
+        print_times(store, t_session, sc.ticks);
         write_out(&a.out, "trace.txt", trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
         let logs = super::present::texts(host(store).present.as_ref().ok_or("no presentation state")?);
@@ -224,6 +227,18 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
         sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
     ));
+    // a match under a lockstep hook with no network (lockstep_hook.rs): `CORE_LOCKSTEP=record:FILE` or `replay:FILE`
+    if std::env::var_os("CORE_LOCKSTEP").is_some() || super::lockstep_hook::installed() {
+        let mode = std::env::var("CORE_LOCKSTEP").unwrap_or_default();
+        let (msg, trace) = lockstep_run(store, &sc, st.game_type, &mut digest, &mode, &text)?;
+        eprintln!("{msg}");
+        files.trace.push_str(&trace);
+        write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
+        write_out(&a.out, "events.txt", digest.text().as_bytes())?;
+        write_out(&a.out, "lockstep.txt", format!("{msg}
+").as_bytes())?;
+        return Ok(());
+    }
     let mut last_msg = String::new();
     let dump_every: Option<u32> = std::env::var("CORE_DUMP").ok().and_then(|v| v.parse().ok());
     for n in 1..=sc.ticks {
@@ -239,11 +254,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         tick::drain(store, &mut digest, "sharing");
         let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
-        if host(store).prof.is_some() {
-            host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
-            host(store).prof_hash_ns += t_h.elapsed().as_nanos() as u64;
-        }
+        host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
+        super::syncdiag::after_tick(store, n);
         if let Some(k) = dump_every {
             if k > 0 && (n % k == 0 || n == 1) {
                 dump_state(store, n);
@@ -257,11 +270,54 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             last_msg = format!("testmode: reached tick {}", sc.ticks);
         }
     }
+    super::syncdiag::finish();
     eprintln!("{last_msg}");
     print_profile(store);
+    print_times(store, t_session, sc.ticks);
     write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
     write_out(&a.out, "events.txt", digest.text().as_bytes())?;
     Ok(())
+}
+
+/// A headless match under one of the two lockstep hooks that need no network. `record:FILE` gives every player's scripted orders as
+/// commands, delayed by `CORE_LOCKSTEP_DELAY` ticks (2), and writes the record; `replay:FILE` plays a record and compares its sync
+/// hashes (every `CORE_LOCKSTEP_HASH` ticks, 30). `CORE_LOCKSTEP_POKE=TICK` changes a byte of the state after that tick.
+fn lockstep_run<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, game_type: u32, digest: &mut Digest, mode: &str, text: &str) -> Result<(String, String), String> {
+    use super::lockstep_hook as ls;
+    let num = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(d);
+    let poke = std::env::var("CORE_LOCKSTEP_POKE").ok().and_then(|v| v.parse::<u32>().ok());
+    // `CORE_LOCKSTEP_END=1`: the match stops when it is decided
+    let end_when_over = std::env::var_os("CORE_LOCKSTEP_END").is_some();
+    // a hook another program installed (btm-netplay)
+    if let Some((mut hook, opts)) = ls::take_installed() {
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, hook.as_mut(), &opts)?;
+        let status = hook.status();
+        return Ok((if status.is_empty() { msg } else { format!("{msg}; {status}") }, trace));
+    }
+    let shared = ls::shared_scenario(text);
+    let seat = sc.local_player.unwrap_or(0).min(9) as u8;
+    if let Some(path) = mode.strip_prefix("record:") {
+        let (delay, every) = (num("CORE_LOCKSTEP_DELAY", 2), num("CORE_LOCKSTEP_HASH", 30).max(1));
+        let w = ls::RecordWriter::create(path, seat, delay, every, &shared)?;
+        let mut hook = ls::Local::new(delay, Some(w));
+        let (msg, last, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::All, hash_every: every, poke, dump_dir: None, end_when_over })?;
+        if let Some(r) = hook.record.as_mut() {
+            r.end(last);
+        }
+        return Ok((msg, trace));
+    }
+    if let Some(path) = mode.strip_prefix("replay:") {
+        let rec = ls::read_record(path)?;
+        if rec.scenario != shared {
+            return Err("lockstep: the record is of another scenario".to_string());
+        }
+        let every = rec.hash_every;
+        let mut hook = ls::Replay::new(rec);
+        let (msg, _, trace) = ls::play_headless(c, sc, game_type, digest, &mut hook, &ls::HeadlessOpts { originate: ls::Originate::Nobody, hash_every: every, poke, dump_dir: None, end_when_over })?;
+        use ls::Lockstep;
+        return Ok((format!("{msg}; {}", hook.status()), trace));
+    }
+    Err("lockstep: CORE_LOCKSTEP is record:FILE or replay:FILE".to_string())
 }
 
 /// `CORE_DUMP=N`: every N ticks, the alive units and the players' stores on stderr (debug aid).
@@ -405,8 +461,23 @@ fn dump_state<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
     }
 }
 
+/// `CORE_TIMES=1`: the time of the run on stderr, without the per-call clock of `CORE_PROFILE` (which costs more than a short
+/// engine call does): the whole session from the match setup, the ticks' logic, and the state hash rows of the trace.
+fn print_times(store: &mut Store<Host>, start: std::time::Instant, ticks: u32) {
+    if std::env::var_os("CORE_TIMES").is_none() {
+        return;
+    }
+    let (h, all) = (host(store), start.elapsed().as_secs_f64() * 1e3);
+    let (logic, hash) = (h.prof_logic_ns as f64 / 1e6, h.prof_hash_ns as f64 / 1e6);
+    eprintln!("TIMES runtime {}", crate::wasm::NAME);
+    eprintln!("TIMES session {all:.1} ms, without the state hash {:.1} ms ({:.3} ms a tick over {ticks} ticks)", all - hash, (all - hash) / ticks.max(1) as f64);
+    if logic > 0.0 {
+        eprintln!("TIMES tick logic {logic:.1} ms ({:.3} ms a tick)", logic / ticks.max(1) as f64);
+    }
+}
+
 /// `CORE_PROFILE=1`: where the time went, by module slot (self time = the module's own code and the engine's services).
-fn print_profile(store: &mut Store<Host>) {
+pub(crate) fn print_profile(store: &mut Store<Host>) {
     if let Some(p) = host(store).prof.take() {
         let mut v: Vec<_> = p.into_iter().collect();
         v.sort_by_key(|(_, e)| std::cmp::Reverse(e.2));
@@ -429,8 +500,8 @@ fn print_profile(store: &mut Store<Host>) {
     }
 }
 
-/// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
-/// returns as the first differing line; the batch of units depends on the scenario.
+// Diagnostic (this submission only): a line of the unit table's checksums as the first record of ui.txt after its header, which the verdict
+// returns as the first differing line; the batch of units depends on the scenario.
 thread_local! {
     /// Diagnostic: the `tick` and `view` rows of tick 1, as a line.
     pub static ROW_DIAG: std::cell::RefCell<String> = Default::default();
@@ -801,6 +872,7 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     em::set_mission_type(host(c), st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote);
+    setup::put_player_names(host(c), sc, st.game_type);
     let map = st.map.clone();
     let campaign = st.campaign.clone();
     match em::load_match_mission(c, st.game_type, campaign.as_deref().map(|s| s.as_bytes()), map.as_bytes(), st.difficulty) {

@@ -1013,7 +1013,7 @@ fn load_model(path: u32) -> u32 {
 
 // ---- the table of types ----
 
-fn load_type(name: u32) -> i32 {
+#[allow(clippy::eq_op)] fn load_type(name: u32) -> i32 {
     let nm = cstr(name);
     let rec = match find_record(nm) {
         Some(r) => r,
@@ -1311,7 +1311,7 @@ pub extern "C" fn PlaceMissionFeatures() {
 }
 
 #[no_mangle]
-pub extern "C" fn StampFeatureMetal() {
+#[allow(clippy::eq_op)] pub extern "C" fn StampFeatureMetal() {
     let w = width();
     let h = height();
     let total = w.wrapping_mul(h);

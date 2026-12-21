@@ -96,8 +96,13 @@ pub struct U {
     pub tab_open: i32,
     pub share_open: i32,
     pub yesno_open: i32,
+    /// Close requests (input kind 11) not yet opened as questions: a frame that cannot open one keeps it for the next.
+    pub close_n: i32,
     pub quit: i32,
     pub quit_frame: i32,
+    /// The exit question's Yes with the main-menu intent asked for a leave (4.8.4); `leave_frame` is the frame that made it.
+    pub leave_req: i32,
+    pub leave_frame: i32,
     pub draw_set: i32,
     pub main_open: i32,
     pub lb_start: i32,
@@ -129,6 +134,7 @@ pub unsafe fn load() {
     let gg = g();
     s.itype = gg.interface_type;
     s.debug_keys = gg.debug_keys;
+    s.leave_frame = -1;
     s.omode = 1;
     s.cmode = 20;
     s.pic = 20;
@@ -161,9 +167,11 @@ pub unsafe fn match_start() {
     s.main_open = 0;
     s.sq_n = 0;
     s.options_flag = 0;
-    s.pause_req = 0;
     s.chat_open = 0;
     s.tab_open = 0;
+    // the layers of a match that ended are dropped with no close rule
+    s.yesno_open = 0;
+    s.close_n = 0;
     cap::match_start();
     crate::a::hull_cache_clear();
     gui::match_start();
@@ -490,6 +498,7 @@ unsafe fn intake() {
             }
             9 => s.itype = a,
             10 => s.debug_keys = a,
+            11 => s.close_n += 1,
             _ => {}
         }
         // a key release and a key press that no held state could turn into a code take no slot
@@ -774,6 +783,12 @@ pub unsafe fn frame_begin() {
     intake();
     resolve_deferred();
     cap::replay();
+    // a Yes that an end-of-frame pass took (its closing of the question has just been replayed): the leave follows it in this frame
+    leave_check();
+    if gg.left != 0 && u().leave_frame == gg.frame {
+        // the frame of the leave is the menus' state's: the battle goes on no further (4.F.1)
+        return;
+    }
     u().lb_start = crate::dlg::d().lb_on;
     if gg.view == 0 || gg.tables == 0 {
         return;
@@ -797,12 +812,60 @@ pub unsafe fn frame_begin() {
     };
     if before {
         pass(true, gg.frame - 1, gg.tick - gg.steps);
+        leave_check();
+        if gg.left != 0 && s.leave_frame == gg.frame {
+            return;
+        }
         sync_battle_state();
+    }
+    // the window's close request (4.8.4): the question opens over whatever is open, once for each request the frame lists
+    while s.close_n > 0 {
+        s.close_n -= 1;
+        if s.quit == 0 {
+            crate::dlg::close_request();
+        }
     }
     if s.quit != 0 {
         // the yes of the exit question (4.8.4): the screen is blanked and the module is done
         s.quit_frame = gg.frame;
     }
+}
+
+/// The exit question's Yes with the main-menu intent (4.8.4; the frontend spec's 4.F.1, "Leaving a match early"), after the pass that
+/// handled it: every layer open above the battle's own screen closes and the in-game panel's own layer too, the removal's sounds are
+/// asked for, the match is left and the module is in the menus' state. The blank is the frame's own draw (`draw_stage`).
+#[inline(never)]
+pub unsafe fn leave_check() {
+    let s = u();
+    if s.leave_req == 0 {
+        return;
+    }
+    s.leave_req = 0;
+    if g().view == 0 {
+        // a request left over from a match that is gone: nothing to leave
+        return;
+    }
+    s.leave_frame = g().frame;
+    s.close_n = 0;
+    // the leave sends no `Pause` and no `Speed` call: the pause the options menu took is not given back
+    s.pause_req = 0;
+    while gui::count() > 0 {
+        gui::close_top();
+    }
+    gui::w().key_commands = 0;
+    fe_clear_input();
+    crate::fe::leave();
+}
+
+/// A match starts unpaused (interface spec, "Words used here"): `Pause(0)` is called before `StartMatch` whatever the request was.
+pub unsafe fn unpause_for_match() {
+    u().pause_req = 0;
+    crate::interface::Pause(0);
+}
+
+/// True in the frame of the leave (4.F.1): the frame has no draw of its own and ends with the blank.
+pub fn leaving() -> bool {
+    u().leave_frame == g().frame && g().left != 0
 }
 
 /// Steps 2 to 4, the refresh and the visible list (4.1).

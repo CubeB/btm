@@ -1,0 +1,13 @@
+{
+  "majors": {
+    "netlobby": 1
+  },
+  "imports": {
+    "netlobby": {
+      "State": [["linear", "int"], "int"],
+      "Act": [["int", "int", "int", "linear", "int"], "int"],
+      "ClipboardGet": [["linear", "int"], "int"],
+      "ClipboardSet": [["linear", "int"], "int"]
+    }
+  }
+}

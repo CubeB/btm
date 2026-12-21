@@ -83,7 +83,26 @@ pub unsafe fn mm_pic() {
     }
     key_clear();
     crate::request_loop_named(b"BGM", -585);
+    check_graphics();
     check_version();
+}
+
+/// The check of the platform's graphics runtime (4.F.1, "Which run asks"): a run that starts in a match asks at its first opening of the
+/// main menu when a leave led to it, and a 1 opens the DirectX warning. A run that starts at the menus never asks.
+#[inline(never)]
+unsafe fn check_graphics() {
+    let f = fe();
+    let ask = f.gfx_pending != 0;
+    f.gfx_pending = 0;
+    f.gfx_done = 1;
+    if ask && crate::interface::GraphicsRuntimeTooOld() == 1 {
+        crate::fe_msg::open(
+            crate::text!("Warning! The currently installed version of Microsoft\nDirectX may not function properly with Total Annihilation.\nPlease install the version of DirectX included on the\nTotal Annihilation setup CD."),
+            200,
+            true,
+            true,
+        );
+    }
 }
 
 /// The check of the game data's version (4.A.3.1), made once at the first opening: a message box when `gamedata/version.tdf` does not
@@ -184,7 +203,7 @@ pub unsafe fn sparks_step(l: &mut Layer) {
 // The handlers (4.A.3.4).
 
 #[inline(never)]
-pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
+#[cfg_attr(feature = "mp", allow(unreachable_code))] pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
     let f = fe();
     let n = gad(l, gi).name();
     if n == b"SINGLE" {
@@ -192,7 +211,7 @@ pub unsafe fn mm_selected(l: &mut Layer, gi: usize) -> bool {
         crate::fe::release_cursor();
         f.pend = P_OPEN_SINGLE;
         false
-    } else if n == b"MULTI" {
+    } else if n == b"MULTI" { #[cfg(feature = "mp")] return crate::fe_net::multi_clicked();
         play(b"BIGBUTTON");
         set_cursor(20);
         if crate::fs::exists(b"maps/multiplay.tdf") {

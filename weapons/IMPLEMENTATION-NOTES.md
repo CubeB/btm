@@ -322,3 +322,16 @@ Open (non-blocking) spec notes: Q-D, Q-H in SPEC-QUESTIONS.md.
 - Stale statements fixed above: the module is 87,727 bytes of 87,800; twelve slots (nine tick, three load).
 - Verdict: req1 `equal` on all 10 recordings (module 87,727 bytes, sha256 cbbc949f...214486c).
 - build.sh: exit status 0, last line `metered /tmp/tmp.DgCjKL/raw.wasm: 93247 -> 93117 bytes`.
+
+## The host's second load data region (btm#181)
+The btm host continues the load data in a second region once the manifest's 64 MiB are full: 256 MiB at 421,134,336, above the view and
+the presentation memory (`core/src/play/host.rs`, `LOAD_MORE_BASE`). The stored scenarios never reach it. Two bounds of this module
+stopped at the manifest's layout and are changed:
+- Reads (`MEM_LIMIT`, used by `r8`/`r16`/`r32`, `copy`, `inmem`, `sl` and `lcopy`'s source) now reach the end of the second region
+  (689,569,792), so the models, weapon data and pictures that the load put there are read. The view and the presentation memory between
+  the regions can now be read too (a stray pointer there reads what is there, not 0). Checking the two ranges separately in the inlined
+  `r8`/`r16`/`r32` made the module about 101,700 bytes, past the 87,800 of `size_budget`; a single raised bound keeps it at one test.
+- Writes to the load data (`lw8`/`lw16`/`lw32`, `lcopy`, `fill_frame`) are checked against each region separately (`ldok`): the
+  manifest region after the class word table, or the second region, never the memory between them. The three writes go through one
+  out-of-line `lw`, which costs one fuel unit per load-data write (load slots only) and keeps the module at 87,326 bytes.
+- Writes outside the load data (`wok`: the block and the module's window) are unchanged.

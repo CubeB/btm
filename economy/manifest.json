@@ -1,0 +1,57 @@
+{
+  "name": "economy",
+  "interface": "economy",
+  "majors": {"economy": 5, "econworld": 5, "network": 2, "services": 4},
+  "layout": 1,
+  "fuel_budget": 136740,
+  "size_budget": 23000,
+  "exports": [
+    "RegionSize",
+    "Init",
+    "Shutdown",
+    "Apply",
+    "Spend",
+    "UpdatePlayerEconomy",
+    "UpdateMetalExtraction",
+    "UpdateResourceSharing",
+    "RequestGranted",
+    "GetEnergyUse",
+    "UnitAccount"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_region"],
+  "slots": {
+    "RegionSize": [["linear"], "int"],
+    "Init": [["linear", "linear", "block", "int"], "void"],
+    "Shutdown": [[], "block"],
+    "Apply": [["linear", "int"], "int"],
+    "Spend": [["linear"], "int"],
+    "UpdatePlayerEconomy": [["int"], "void"],
+    "UpdateMetalExtraction": [["int"], "void"],
+    "UpdateResourceSharing": [["int"], "void"],
+    "RequestGranted": [["int", "int"], "int"],
+    "GetEnergyUse": [["int"], "f64"],
+    "UnitAccount": [["int", "linear"], "void"]
+  },
+  "imports": {
+    "econworld": {
+      "Tick": [[], "int"],
+      "Difficulty": [[], "int"],
+      "SharingEnabled": [[], "int"],
+      "Wind": [[], "f32"],
+      "Tide": [[], "f32"],
+      "PlayerInfo": [["int", "linear"], "void"],
+      "Allied": [["int", "int"], "int"],
+      "FirstUnit": [["int"], "int"],
+      "LastUnit": [["int"], "int"],
+      "NextUnit": [["int"], "int"],
+      "UnitSlot": [["int"], "int"],
+      "UnitInfo": [["int", "linear"], "int"],
+      "TypeInfo": [["int", "linear"], "void"],
+      "CellMetal": [["int", "int"], "int"],
+      "Emit": [["linear", "int"], "void"]
+    },
+    "network": {"SendShareMapInfo": [["int", "int"], "void"]},
+    "services": {"RecordSimEvent": [["int", "int", "linear", "int"], "void"]}
+  },
+  "publishes": {"ECONOMY_EFFECT_CLOAK": 16, "ECONOMY_EFFECT_EXTRACTOR": 16, "ECONOMY_EFFECT_SHARE": 28}
+}

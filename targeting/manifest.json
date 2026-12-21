@@ -1,0 +1,38 @@
+{
+  "name": "targeting",
+  "interface": "targeting",
+  "majors": {"targeting": 4, "los_radar": 5, "weapons": 4, "map": 9, "scripts": 4, "services": 4},
+  "layout": 1,
+  "fuel_budget": 11420,
+  "size_budget": 13000,
+  "exports": [
+    "Apply",
+    "GetWeaponTargetUnit",
+    "GetWeaponTargetPos",
+    "FindWeaponTarget",
+    "FindBestTargetIfFireAtWill",
+    "ChooseWeapon",
+    "SavedTargetPair"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "GetWeaponTargetUnit": [["block", "int"], "block"],
+    "GetWeaponTargetPos": [["block", "linear", "int"], "int"],
+    "FindWeaponTarget": [["block", "int", "int"], "block"],
+    "FindBestTargetIfFireAtWill": [["block"], "block"],
+    "ChooseWeapon": [["block"], "int"],
+    "SavedTargetPair": [["block", "int"], "int"]
+  },
+  "imports": {
+    "los_radar": {"GetVisibleEnemiesInRadius": [["int", "linear", "int", "int", "linear", "int"], "int"]},
+    "weapons": {
+      "GetWeaponRange": [["block", "int"], "int"],
+      "WeaponCanReachUnit": [["block", "block", "int"], "int"]
+    },
+    "map": {"GetGroundHeight": [["linear"], "int"]},
+    "scripts": {"GetSweetSpot": [["linear", "linear"], "void"]},
+    "services": {"RandomInt": [["int"], "int"], "Emit": [["linear", "int"], "void"]}
+  },
+  "publishes": {"TARGETING_EFFECT_CLEARED": 12}
+}

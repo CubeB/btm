@@ -8,4 +8,14 @@ for m in wind_meteors economy features ai pathfinding weapons targeting los_rada
   (cd "$m" && sh ./build.sh >/dev/null 2>&1) || { echo "build of $m failed" >&2; (cd "$m" && sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
   if [ -f "$m/module.wasm" ]; then cp "$m/module.wasm" "core/modules/$m.wasm"; else cp "$m/$m.wasm" "core/modules/$m.wasm"; fi
 done
+# The multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2), which the core embeds beside the
+# plain one: the same source with the feature mp, and the plain manifest with presentation/manifest_mp.json's additions.
+m=presentation
+(cd "$m" && CARGO_FLAGS="--features mp" sh ./build.sh >/dev/null 2>&1) || { echo "build of presentation_mp failed" >&2; (cd "$m" && CARGO_FLAGS="--features mp" sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
+python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mp.json" "$m/.manifest-mp.json"
+python3 -I tools/manifest.py embed "$m/.manifest-mp.json" "$m/module.wasm"
+rm -f "$m/.manifest-mp.json"
+# The file as it ships (docs/module-abi.md, section 3.3): the manifest was embedded after build.sh checked its own.
+python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "presentation_mp breaks the canonical-NaN rule" >&2; exit 1; }
+cp "$m/module.wasm" core/modules/presentation_mp.wasm
 ls -l core/modules

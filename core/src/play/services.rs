@@ -3,21 +3,21 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
-use wasmi::{Caller, Val};
+use crate::wasm::{Caller, Val};
 
-fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, wasmi::Error> {
+fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, crate::wasm::Error> {
     fatal(c, format!("import {name}: {cause}"))
 }
 
 /// Checks that `n` bytes at `a` are inside the memory.
-fn check(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32, n: usize) -> Result<(), wasmi::Error> {
+fn check(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32, n: usize) -> Result<(), crate::wasm::Error> {
     if !host(c).mem.ok(a, n) {
         return refuse(c, name, &format!("pointer argument {arg} is outside the module memory"));
     }
     Ok(())
 }
 
-fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Vec<u8>, wasmi::Error> {
+fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Vec<u8>, crate::wasm::Error> {
     check(c, name, arg, a, 1)?;
     match host(c).mem.cstr(a, 65536) {
         Some(s) => Ok(s),
@@ -73,7 +73,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (rec, key, def) = (au32(p, 0), au32(p, 1), af64(p, 2));
             let key = string(c, "TdfRecord_GetFieldDouble", 1, key)?;
             let v = tdf_section(c, "TdfRecord_GetFieldDouble", rec)?.map(|s| s.float_value(&key, def)).unwrap_or(def);
-            r[0] = Val::F64(v.into());
+            r[0] = crate::wasm::val_f64(v);
             Ok(())
         },
         "TdfRecord_GetFieldString" => |c, p, r| {
@@ -150,7 +150,16 @@ pub fn resolve(name: &str) -> Option<Native> {
                     ret_i32(r, a as i32);
                     Ok(())
                 }
-                Err(m) => fatal(c, m),
+                Err(m) => {
+                    // the message is the spec's; what did not fit goes to the standard error
+                    let by = h.stack.last().map(|(m, f)| format!("{m:?}.{f}")).unwrap_or_default();
+                    eprintln!(
+                        "load_data: {by} asked for {n} bytes with {} MiB of the load data's {} MiB in use",
+                        h.load_in_use() >> 20,
+                        (LOAD_SIZE as u64 + LOAD_MORE_SIZE as u64) >> 20
+                    );
+                    fatal(c, m)
+                }
             }
         },
         "RecordSimEvent" => record_sim_event,
@@ -285,7 +294,7 @@ fn slot_dpid(h: &Host, slot: i32) -> i32 {
     h.mem.r32(p + L::Player::id) as i32
 }
 
-fn alloc(c: &mut Caller<'_, Host>, _name: &str, n: u32, r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn alloc(c: &mut Caller<'_, Host>, _name: &str, n: u32, r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     match host(c).sim_alloc(n) {
         Ok(a) => {
             ret_i32(r, a as i32);
@@ -295,7 +304,7 @@ fn alloc(c: &mut Caller<'_, Host>, _name: &str, n: u32, r: &mut [Val]) -> Result
     }
 }
 
-fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (buf, dir, name, ext) = (au32(p, 0), au32(p, 1), au32(p, 2), au32(p, 3));
     let dir = string(c, "BuildDataPath", 1, dir)?;
     let name = string(c, "BuildDataPath", 2, name)?;
@@ -313,7 +322,7 @@ fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result
     Ok(())
 }
 
-fn tdf_load(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn tdf_load(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (file, path) = (au32(p, 0), au32(p, 1));
     check(c, "TdfFile_LoadFile", 0, file, 12)?;
     let path = string(c, "TdfFile_LoadFile", 1, path)?;
@@ -340,7 +349,7 @@ fn tdf_load(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), wa
     }
 }
 
-fn tdf_select(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn tdf_select(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (file, name) = (au32(p, 0), au32(p, 1));
     check(c, "TdfFile_SelectRecord", 0, file, 12)?;
     let name = string(c, "TdfFile_SelectRecord", 1, name)?;
@@ -380,7 +389,7 @@ fn tdf_select(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), 
     Ok(())
 }
 
-fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Option<&'a files::tdf::Section>, wasmi::Error> {
+fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Option<&'a files::tdf::Section>, crate::wasm::Error> {
     if rec == 0 {
         return refuse(c, name, "null handle");
     }
@@ -401,7 +410,7 @@ fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Opt
     Ok(Some(sec))
 }
 
-fn record_sim_event(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn record_sim_event(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (kind, flags, args, count) = (ai32(p, 0) as u32, ai32(p, 1) as u32, au32(p, 2), ai32(p, 3));
     if !(1..=35).contains(&kind) || (args == 0 && count > 0) || count < 0 {
         return Ok(());
@@ -422,7 +431,7 @@ fn record_sim_event(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Resu
     Ok(())
 }
 
-fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), wasmi::Error> {
+fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (ptr, size) = (au32(p, 0), ai32(p, 1));
     check(c, "Emit", 0, ptr, 1)?;
     if !(4..=128).contains(&size) {

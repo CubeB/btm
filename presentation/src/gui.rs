@@ -152,7 +152,8 @@ pub struct Layer {
     pub gads: u32,
     /// The panel archive's file name stem (the layer name without its extension), lower case.
     pub stem: [u8; 20],
-    pub dialog: i32,
+    /// The exit question's intent (`LK_YESNO`): 0 to the main menu, 1 to the desktop; each question keeps its own.
+    pub intent: i32,
     pub crdef: [u8; 20],
     pub escdef: [u8; 20],
     pub deffocus: [u8; 20],
@@ -627,7 +628,8 @@ unsafe fn target_of(l: &Layer) {
 
 pub unsafe fn target_screen() {
     display::Target(cs(b"screen"));
-    display::Clip(0, 0, crate::screen::w(), crate::screen::h());
+    let (w, h) = crate::screen::host_size();
+    display::Clip(0, 0, w, h);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -647,8 +649,10 @@ pub unsafe fn load() {
 pub unsafe fn match_start() {
     let ww = w();
     // a unit info dialog open at the change is closed with the stack: its picture is freed (4.3.4)
-    if (0..count()).any(|i| layer(i).owner == LK_UINFO) {
-        crate::uinfo::on_close();
+    for i in 0..count() {
+        if layer(i).owner == LK_UINFO {
+            crate::uinfo::on_close(i);
+        }
     }
     ww.n = 0;
     ww.pool = [0; MAX_LAYERS];
@@ -708,6 +712,27 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
     }
 }
 
+/// A unit information dialog opened over another one of the same name names its target `<name>#<n>` itself (the host takes a name that
+/// ends in `#n` as given: a plain name means the newest live surface of it, and each dialog's own draws and final blit need their own).
+#[inline(never)]
+unsafe fn nest_name(idx: usize) {
+    let ww = w();
+    let n = ww.layers[idx].nlen as usize;
+    let mut live = 0;
+    for i in 0..idx {
+        let o = &ww.layers[i];
+        if o.owner == LK_UINFO && o.name().len() >= n && o.name()[..n] == ww.layers[idx].name()[..n] {
+            live += 1;
+        }
+    }
+    if live > 0 && n + 2 < ww.layers[idx].name.len() {
+        let l = &mut ww.layers[idx];
+        l.name[n] = b'#';
+        l.name[n + 1] = b'1' + live as u8;
+        l.nlen += 2;
+    }
+}
+
 /// The panel's position (4.3.3, "Position").
 #[inline(never)]
 unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
@@ -729,6 +754,7 @@ unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
         y = (sh - ph) / 2;
     }
     if y < 0 {
+        // a negative `ypos` adds the real height of the screen at every size (4.3.3, "Position")
         y += sh;
     }
     l.x = x;
@@ -775,6 +801,9 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     l.kbmode = 0;
     l.dirty = 1;
     set_names(l, file);
+    if owner == LK_UINFO {
+        nest_name(idx);
+    }
     ww.n += 1;
     ww.focus = -1;
     let n = read_file(l, file, 0).unwrap_or(0);
