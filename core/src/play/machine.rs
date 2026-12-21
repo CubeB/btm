@@ -835,8 +835,21 @@ impl Machine {
     /// Loads the computer-player mod that was chosen for the run, if one was (`aimod`): a module with a window and a table
     /// of its own, and the imports any module may have.
     fn load_ai_mod(&mut self, once: &mut HashMap<(Module, String), Arc<OnceLock<Func>>>) -> Result<(), String> {
-        use super::aimod::{AiMod, MOD_BASE, MOD_SIZE, MOD_TABLE};
+        use super::aimod::{Rival, MOD_BASE, MOD_SIZE};
         let Some((wasm, players)) = super::aimod::chosen() else { return Ok(()) };
+        let first = self.load_one_ai_mod(once, wasm, players)?;
+        self.store.data_mut().ai_mod = Some(first);
+        // A second mod: the first's window is parked, and the second is loaded into the same place.
+        if let Some((wasm, players)) = super::aimod::chosen_rival() {
+            let parked = self.store.data().mem.read(MOD_BASE, MOD_SIZE as usize);
+            let m = self.load_one_ai_mod(once, wasm, players)?;
+            self.store.data_mut().ai_rival = Some(Rival { m, parked, live: true });
+        }
+        Ok(())
+    }
+
+    fn load_one_ai_mod(&mut self, once: &mut HashMap<(Module, String), Arc<OnceLock<Func>>>, wasm: Vec<u8>, players: u16) -> Result<super::aimod::AiMod, String> {
+        use super::aimod::{AiMod, MOD_BASE, MOD_SIZE, MOD_TABLE};
         self.store.data().mem.fill(MOD_BASE, MOD_SIZE as usize, 0);
         let table = crate::wasm::func_table(&mut self.store, MOD_TABLE).map_err(|e| format!("AI mod: table: {e}"))?;
         let mut linker = <Linker<Host>>::new(&self.engine);
@@ -889,8 +902,7 @@ impl Machine {
             },
             _ => None,
         };
-        self.store.data_mut().ai_mod = Some(AiMod { create, update, destroy, data_words, players, debug });
-        Ok(())
+        Ok(AiMod { create, update, destroy, data_words, players, debug })
     }
 }
 

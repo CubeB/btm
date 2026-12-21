@@ -38,6 +38,8 @@ struct Choice {
 }
 
 static CHOICE: Mutex<Option<Choice>> = Mutex::new(None);
+/// A second mod, for matches of one mod against another (`--ai-mod2`): it plays for its slots in place of the first.
+static RIVAL: Mutex<Option<Choice>> = Mutex::new(None);
 
 /// Names the mod of the runs to come: the bytes of its module, and the slots it plays for (`None`: every computer player).
 pub fn choose(wasm: Vec<u8>, players: Option<u16>) {
@@ -46,6 +48,20 @@ pub fn choose(wasm: Vec<u8>, players: Option<u16>) {
 
 /// Reads `--ai-mod FILE` and `--ai-mod-players N,N,...` values as `choose` takes them.
 pub fn choose_file(file: &str, players: Option<&str>) -> Result<(), String> {
+    let (wasm, mask) = read_choice(file, players)?;
+    choose(wasm, mask);
+    Ok(())
+}
+
+/// Names the second mod of the runs to come, as `choose_file` names the first. It needs its slots named.
+pub fn choose_rival_file(file: &str, players: Option<&str>) -> Result<(), String> {
+    let (wasm, mask) = read_choice(file, players)?;
+    let players = mask.ok_or("--ai-mod2 needs --ai-mod2-players")?;
+    *RIVAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Choice { wasm, players });
+    Ok(())
+}
+
+fn read_choice(file: &str, players: Option<&str>) -> Result<(Vec<u8>, Option<u16>), String> {
     let wasm = std::fs::read(file).map_err(|e| format!("cannot read the AI mod {file}: {e}"))?;
     let mask = match players {
         None => None,
@@ -60,8 +76,12 @@ pub fn choose_file(file: &str, players: Option<&str>) -> Result<(), String> {
             Some(mask)
         }
     };
-    choose(wasm, mask);
-    Ok(())
+    Ok((wasm, mask))
+}
+
+/// The bytes and the players of the second mod, if one was chosen.
+pub fn chosen_rival() -> Option<(Vec<u8>, u16)> {
+    RIVAL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| (c.wasm.clone(), c.players))
 }
 
 /// The bytes and the players of the mod that was chosen, if one was.
@@ -82,18 +102,45 @@ pub struct AiMod {
 
 pub const DEBUG_WORDS: u32 = 16;
 
+/// The second mod of a match of two. Both are linked at `MOD_BASE`, so one window is in memory at a time and the other
+/// is kept in `parked`; `live` says that the window in memory is this mod's.
+pub struct Rival {
+    pub m: AiMod,
+    pub parked: Vec<u8>,
+    pub live: bool,
+}
+
+/// Puts the window of the first mod (`rival` false) or the second in memory, when there are two.
+fn make_live(h: &mut Host, rival: bool) {
+    let Some(r) = h.ai_rival.as_mut() else { return };
+    if r.live != rival {
+        let (a, n) = (MOD_BASE as usize, MOD_SIZE as usize);
+        h.mem.all_mut()[a..a + n].swap_with_slice(&mut r.parked);
+        r.live = rival;
+    }
+}
+
 fn player_record(h: &Host, slot: u32) -> u32 {
     h.game + L::Game::players + slot * L::Player::SIZE
 }
 
-/// Whether the mod plays for the slot: a slot it was given, held by an active computer player.
-fn plays(h: &Host, slot: u32) -> bool {
-    let Some(m) = h.ai_mod.as_ref() else { return false };
-    if slot >= 10 || m.players & (1 << slot) == 0 {
-        return false;
+/// Whether a mod plays for the slot, a slot it was given that an active computer player holds, and whether it is the
+/// second mod (which has the slots that both were given).
+fn whose(h: &Host, slot: u32) -> Option<bool> {
+    let m = h.ai_mod.as_ref()?;
+    if slot >= 10 {
+        return None;
+    }
+    let rival = h.ai_rival.as_ref().is_some_and(|r| r.m.players & (1 << slot) != 0);
+    if !rival && m.players & (1 << slot) == 0 {
+        return None;
     }
     let p = player_record(h, slot);
-    h.mem.r32(p + L::Player::active) != 0 && h.mem.r8(p + L::Player::type_) == PLAYER_COMPUTER
+    (h.mem.r32(p + L::Player::active) != 0 && h.mem.r8(p + L::Player::type_) == PLAYER_COMPUTER).then_some(rival)
+}
+
+fn plays(h: &Host, slot: u32) -> bool {
+    whose(h, slot).is_some()
 }
 
 fn slot_arg(args: &[Val]) -> Option<u32> {
@@ -107,7 +154,9 @@ fn slot_arg(args: &[Val]) -> Option<u32> {
 /// what it publishes is `ai`'s.
 fn call<C: AsContextMut<Data = Host>>(c: &mut C, name: &str, pick: fn(&AiMod) -> Func, slot: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
-    let Some(m) = h.ai_mod.as_ref() else { return Ok(()) };
+    let rival = whose(h, slot) == Some(true);
+    make_live(h, rival);
+    let Some(m) = (if rival { h.ai_rival.as_ref().map(|r| &r.m) } else { h.ai_mod.as_ref() }) else { return Ok(()) };
     let func = pick(m);
     if h.stack.len() >= CALL_CAP {
         return fatal(c, format!("slot {name}: called past the cap of {CALL_CAP} module calls on the stack"));
@@ -198,9 +247,20 @@ pub fn report(h: &Host, tick: u32) -> String {
         }
     }
     let mut out = String::new();
-    if let Some(at) = h.ai_mod.as_ref().and_then(|m| m.debug) {
-        let words: Vec<String> = (0..DEBUG_WORDS).map(|i| (h.mem.r32(at + 4 * i) as i32).to_string()).collect();
-        out += &format!("report tick {tick} mod debug {}\n", words.join(" "));
+    let live_rival = h.ai_rival.as_ref().is_some_and(|r| r.live);
+    let mods = [(false, "mod", h.ai_mod.as_ref()), (true, "mod2", h.ai_rival.as_ref().map(|r| &r.m))];
+    for (rival, label, m) in mods {
+        let Some(at) = m.and_then(|m| m.debug) else { continue };
+        // the words of the mod whose window is in memory, or of the one that is parked
+        let word = |i: u32| match h.ai_rival.as_ref() {
+            Some(r) if rival != live_rival => {
+                let o = (at - MOD_BASE + 4 * i) as usize;
+                r.parked.get(o..o + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            }
+            _ => h.mem.r32(at + 4 * i),
+        };
+        let words: Vec<String> = (0..DEBUG_WORDS).map(|i| (word(i) as i32).to_string()).collect();
+        out += &format!("report tick {tick} {label} debug {}\n", words.join(" "));
     }
     for slot in 0..10u32 {
         let p = player_record(h, slot);
@@ -208,6 +268,7 @@ pub fn report(h: &Host, tick: u32) -> String {
             continue;
         }
         let who = match h.mem.r8(p + L::Player::type_) {
+            PLAYER_COMPUTER if whose(h, slot) == Some(true) => "mod2",
             PLAYER_COMPUTER if plays(h, slot) => "mod",
             PLAYER_COMPUTER => "ai",
             PLAYER_HUMAN => "human",
@@ -228,6 +289,87 @@ pub fn report(h: &Host, tick: u32) -> String {
         );
         let has: Vec<String> = roster[slot as usize].iter().map(|(name, n)| format!("{name} {n}")).collect();
         out += &format!("report tick {tick} player {slot} has {}", has.join(", "));
+        out.push(char::from(10u8));
+    }
+    out
+}
+
+/// A line for each unit type the game has loaded (`--defs`): what it costs, what it is, its weapons and what it builds,
+/// for working out which units are worth their metal.
+pub fn defs(h: &Host) -> String {
+    use L::{UnitDef as U, WeaponDef as W};
+    let m = &h.mem;
+    let base = h.blk(h.g32(L::Game::defs));
+    let count = h.g32(L::Game::unitDefCount);
+    let text = |at: u32, n: usize| String::from_utf8_lossy(&m.field_str(at, n)).into_owned();
+    let def_at = |kind: u32| base + U::SIZE * kind;
+    let mut out = format!(
+        "map wind {} to {} of {} tidal {} sea {}\n",
+        h.g32(L::Game::windSpeedMin) as i32,
+        h.g32(L::Game::windSpeedMax) as i32,
+        h.g32(L::Game::windSpeedDenominator) as i32,
+        h.g32(L::Game::tidal) as i32,
+        h.g8(L::Game::seaLevel),
+    );
+    for kind in 1..=count {
+        let d = def_at(kind);
+        let name = text(d + U::unitname, 32);
+        if name.is_empty() {
+            continue;
+        }
+        out += &format!(
+            "def {kind} {name} side {} metal {:.0} energy {:.0} buildtime {} health {} speed {} mobile {} flags1 {:#x} flags2 {:#x} class {} workertime {} sight {} radar {} extracts {:.4} emake {:.1} euse {:.1} mmake {:.2} makesmetal {} estore {:.0} mstore {:.0} wind {:.1} tidal {:.1} builddist {} name \"{}\"",
+            text(d + U::side, 30).replace(' ', "_"),
+            m.rf32(d + U::metalCost),
+            m.rf32(d + U::energyCost),
+            m.r32(d + U::buildtime),
+            m.r32(d + U::maxHealth),
+            m.r32(d + U::maxvelocity) as i32,
+            m.r8(d + U::mobile),
+            m.r32(d + U::flags1),
+            m.r32(d + U::flags2),
+            m.r32(d + U::movementclass),
+            m.r16(d + U::buildRate),
+            m.r16(d + U::range),
+            m.r16(d + U::radardistance),
+            m.rf32(d + U::extractsMetal),
+            m.rf32(d + U::energymake),
+            m.rf32(d + U::energyuse),
+            m.rf32(d + U::metalmake),
+            m.r8(d + U::makesMetal),
+            m.rf32(d + U::energystorage),
+            m.rf32(d + U::metalstorage),
+            m.rf32(d + U::windgenerator),
+            m.rf32(d + U::tidalgenerator),
+            m.r16(d + U::buildRange),
+            text(d + U::name, 32),
+        );
+        for slot in 0..3 {
+            let w = h.blk(m.r32(d + U::weapons + 4 * slot));
+            if w != 0 && m.r16(w + W::damage) != 0 {
+                out += &format!(
+                    " weapon {} damage {} reload {} range {} aoe {} edge {:#x} burst {} burstrate {} eshot {:.0} mshot {:.0} speed {} kind {} flags {:#x}",
+                    text(w + W::name, 32).replace(' ', "_"),
+                    m.r16(w + W::damage),
+                    m.r16(w + W::reloadTime),
+                    m.r32(w + W::range),
+                    m.r16(w + W::areaOfEffect),
+                    m.r32(w + W::edgeDamage),
+                    m.r16(w + W::burst),
+                    m.r16(w + W::burstRate),
+                    m.rf32(w + W::energyPerShot),
+                    m.rf32(w + W::metalPerShot),
+                    m.r32(w + W::speed),
+                    m.r8(w + W::shotKind),
+                    m.r32(w + W::flags),
+                );
+            }
+        }
+        let (n, ids) = (m.r32(d + U::count), h.blk(m.r32(d + U::ids)));
+        if n != 0 && ids != 0 {
+            let made: Vec<String> = (0..n.min(256)).map(|i| text(def_at(m.r16(ids + 2 * i) as u32) + U::unitname, 32)).collect();
+            out += &format!(" builds {}", made.join(","));
+        }
         out.push(char::from(10u8));
     }
     out

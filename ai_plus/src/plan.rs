@@ -6,6 +6,7 @@
 
 use crate::army::World;
 use crate::game::{self, Cell, Def, Player, Unit};
+use crate::knob::knob;
 use crate::terrain;
 
 /// What a builder may be asked for.
@@ -144,6 +145,8 @@ struct Census {
     constructors: u32,
     /// Fighting units that cannot cross water.
     land_fighters: u32,
+    /// Fighting units of every kind.
+    fighters: u32,
     commander: Option<Unit>,
     idle_builders: Some8,
     idle_factories: Some8,
@@ -160,6 +163,7 @@ fn census(player: Player) -> Census {
         towers: 0,
         constructors: 0,
         land_fighters: 0,
+        fighters: 0,
         commander: None,
         idle_builders: Some8::NONE,
         idle_factories: Some8::NONE,
@@ -187,8 +191,11 @@ fn census(player: Player) -> Census {
                 if !unit.unfinished() && unit.free() {
                     c.idle_builders.add(unit);
                 }
-            } else if is_fighter(def) && !terrain::crosses(def) {
-                c.land_fighters += 1;
+            } else if is_fighter(def) {
+                c.fighters += 1;
+                if !terrain::crosses(def) {
+                    c.land_fighters += 1;
+                }
             }
             continue;
         }
@@ -222,17 +229,17 @@ fn census(player: Player) -> Census {
 }
 
 /// The opening: this many extractors and energy buildings before the first factory.
-const OPENING_EXTRACTORS: u32 = 2;
-const OPENING_ENERGY: u32 = 2;
+const OPENING_EXTRACTORS: u32 = knob!("OPENING_EXTRACTORS", 2) as u32;
+const OPENING_ENERGY: u32 = knob!("OPENING_ENERGY", 2) as u32;
 /// The energy buildings a player may have beyond its extractors before more extractors come first.
-const ENERGY_LEAD: u32 = 1;
+const ENERGY_LEAD: u32 = knob!("ENERGY_LEAD", 1) as u32;
 /// More factories are built while metal piles up, to this many.
-const FACTORIES: u32 = 5;
+const FACTORIES: u32 = knob!("FACTORIES", 5) as u32;
 /// The gun towers of a base: this many for each factory, and no more than `TOWERS_MOST`.
-const TOWERS_EACH: u32 = 1;
-const TOWERS_MOST: u32 = 4;
+const TOWERS_EACH: u32 = knob!("TOWERS_EACH", 1) as u32;
+const TOWERS_MOST: u32 = knob!("TOWERS_MOST", 4) as u32;
 /// Metal makers are built while energy is to spare, to this many.
-const MAKERS: u32 = 4;
+const MAKERS: u32 = knob!("MAKERS", 4) as u32;
 /// The energy that must be coming in beyond what is used before a metal maker is built.
 const MAKER_SPARE: f32 = 60.0;
 
@@ -240,6 +247,11 @@ const MAKER_SPARE: f32 = 60.0;
 fn metal_rich(player: Player) -> bool {
     player.metal() >= 0.6 * player.metal_capacity()
 }
+
+/// Whether the first factory is chosen by what its best unit is worth, not by its own cost; only among factories
+/// that cost no more than `FACTORY_DEAR`.
+const FACTORY_BY_WORTH: bool = knob!("FACTORY_BY_WORTH", 0) != 0.0;
+const FACTORY_DEAR: f32 = knob!("FACTORY_DEAR", 1000);
 
 const WANTS: usize = 6;
 
@@ -346,7 +358,15 @@ fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
         Want::Factory => {
             // Another of a cheap factory before the first of a dear one.
             let useful = def.builds().any(|k| is_wanted_fighter(Def::of_kind(k), world));
-            -cost * (1 + owned(kind)) as f32 + if useful { 1_000_000.0 } else { 0.0 }
+            let by_cost = -cost * (1 + owned(kind)) as f32 + if useful { 1_000_000.0 } else { 0.0 };
+            if FACTORY_BY_WORTH && useful {
+                // The factory whose best unit is worth most for its metal, among those of the first tier's cost.
+                let best = def.builds().map(Def::of_kind).filter(|&d| is_wanted_fighter(d, world)).map(worth).fold(0.0, f32::max);
+                if cost <= FACTORY_DEAR {
+                    return 1_000_000.0 + 1000.0 * best / (1 + owned(kind)) as f32;
+                }
+            }
+            by_cost
         }
     }
 }
@@ -615,10 +635,13 @@ fn worth(def: Def) -> f32 {
 }
 
 /// A type worth less than this share of the best a factory makes is not made (a scout).
-const WORTH_MADE: f32 = 0.4;
+const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.4);
 /// The constructors a player keeps: two, and another while metal piles up. (In the arena two did better than one
 /// followed by a second after the first fighting units.)
-const CONSTRUCTORS: u32 = 2;
+const CONSTRUCTORS: u32 = knob!("CONSTRUCTORS", 2) as u32;
+/// The constructors made before the first fighting units, and the fighting units that come before the rest.
+const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 2) as u32;
+const FIGHTERS_FIRST: u32 = knob!("FIGHTERS_FIRST", 3) as u32;
 /// The ground units kept at home where the land is split by water and they cannot reach the enemy.
 const HOME_GUARD: u32 = 4;
 
@@ -640,7 +663,9 @@ fn best_of(factory: Unit, test: impl Fn(Def) -> bool, rating: impl Fn(u32, Def) 
 /// What an idle factory makes next: a constructor while the player is short of them, then of the fighting units worth
 /// making the one the player has fewest of for its worth.
 fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u32> {
-    if c.constructors < CONSTRUCTORS + metal_rich(player) as u32 {
+    // The first constructors come before any fighting unit, the rest once some stand.
+    let constructors = if c.fighters < FIGHTERS_FIRST { EARLY_CONSTRUCTORS.min(CONSTRUCTORS) } else { CONSTRUCTORS };
+    if c.constructors < constructors + metal_rich(player) as u32 {
         if let Some(kind) = best_of(factory, |d| is_constructor(d) && !d.flies(), |_, d| -d.metal_cost()) {
             return Some(kind);
         }

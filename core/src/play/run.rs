@@ -16,6 +16,11 @@ pub struct Args {
     /// `--ai-mod FILE`: a computer-player mod (`aimod`), and `--ai-mod-players N,N`: the slots it plays for (all, without it).
     pub ai: Option<String>,
     pub ai_players: Option<String>,
+    /// `--ai-mod2 FILE` and `--ai-mod2-players N,N`: a second mod, for a match of one against another.
+    pub ai2: Option<String>,
+    pub ai2_players: Option<String>,
+    /// `--defs`: a line for each unit type the game has loaded, on stderr, before the first tick.
+    pub defs: bool,
     /// `--report N`: a line for each player every N ticks and at the end, on stderr.
     pub report: Option<u32>,
 }
@@ -23,6 +28,7 @@ pub struct Args {
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let (mut game, mut scenario, mut out) = (None, None, None);
     let (mut ai, mut ai_players, mut report) = (None, None, None);
+    let (mut ai2, mut ai2_players, mut defs) = (None, None, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -42,6 +48,18 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                 ai_players = args.get(i + 1).cloned();
                 i += 2;
             }
+            "--ai-mod2" => {
+                ai2 = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--ai-mod2-players" => {
+                ai2_players = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--defs" => {
+                defs = true;
+                i += 1;
+            }
             "--report" => {
                 report = args.get(i + 1).and_then(|v| v.parse().ok());
                 i += 2;
@@ -52,7 +70,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             }
         }
     }
-    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")?, ai, ai_players, report })
+    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")?, ai, ai_players, ai2, ai2_players, defs, report })
 }
 
 struct Files {
@@ -121,6 +139,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
     if let Some(file) = &a.ai {
         super::aimod::choose_file(file, a.ai_players.as_deref())?;
+    }
+    if let Some(file) = &a.ai2 {
+        super::aimod::choose_rival_file(file, a.ai2_players.as_deref())?;
     }
     let mut m = Machine::new_with(use_pres)?;
     {
@@ -262,6 +283,9 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     }
     let mut last_msg = String::new();
     let dump_every: Option<u32> = std::env::var("CORE_DUMP").ok().and_then(|v| v.parse().ok());
+    if a.defs {
+        eprint!("{}", super::aimod::defs(host(store)));
+    }
     for n in 1..=sc.ticks {
         host(store).set_game_tick(n);
         host(store).in_tick = false;

@@ -15,3 +15,5 @@ __pycache__/
 core/modules/
 core/tools/statehash-test/target/
 core/src/play/refcalls.txt
+ai_plus/results/
+core/target-jit/

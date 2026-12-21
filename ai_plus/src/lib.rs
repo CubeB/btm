@@ -7,6 +7,7 @@
 
 mod army;
 mod game;
+mod knob;
 mod plan;
 mod terrain;
 

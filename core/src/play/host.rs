@@ -100,6 +100,7 @@ pub struct Host {
     pub stack: Vec<(Module, String)>,
     /// The computer-player mod of the run, when one was chosen (`aimod`).
     pub ai_mod: Option<super::aimod::AiMod>,
+    pub ai_rival: Option<super::aimod::Rival>,
     pub scratch_top: u32,
     // files
     pub files: Option<files::vfs::GameFiles>,
@@ -154,6 +155,7 @@ impl Host {
             delivering: false,
             stack: Vec::new(),
             ai_mod: None,
+            ai_rival: None,
             scratch_top: SCRATCH_BASE,
             files: None,
             searches: (0..16).map(|_| None).collect(),

@@ -335,6 +335,10 @@ impl Unit {
     }
 }
 
+/// Whether a wind generator counts as an energy building, by what the map's wind gives.
+const WIND: bool = crate::knob::knob!("WIND", 0) != 0.0;
+/// Whether a burst's shots are all counted in a weapon's firepower.
+const BURST: bool = crate::knob::knob!("BURST", 0) != 0.0;
 const DEF_COMMANDER: u32 = 0x1000;
 const DEF_FLYING: u32 = 0x800;
 
@@ -384,7 +388,19 @@ impl Def {
     pub fn energy_out(self) -> f32 {
         let made = rf(self.0 + L::UnitDef::energymake);
         let used = rf(self.0 + L::UnitDef::energyuse);
-        made + if used < 0.0 { -used } else { 0.0 }
+        made + if used < 0.0 { -used } else { 0.0 } + if WIND { self.wind_out() } else { 0.0 }
+    }
+
+    /// The energy a wind generator gives in the map's middling wind: the wind's strength is its speed over the
+    /// game's denominator, and the speed moves between the map's two limits.
+    fn wind_out(self) -> f32 {
+        let per = rf(self.0 + L::UnitDef::windgenerator);
+        if per <= 0.0 {
+            return 0.0;
+        }
+        let (low, high) = (r32(game() + L::Game::windSpeedMin) as i32, r32(game() + L::Game::windSpeedMax) as i32);
+        let over = (r32(game() + L::Game::windSpeedDenominator) as i32).max(1);
+        per * (low + high) as f32 / (2 * over) as f32
     }
 
     pub fn max_health(self) -> u32 {
@@ -409,7 +425,9 @@ impl Def {
             let weapon = address(r32(self.0 + L::UnitDef::weapons + 4 * slot));
             let costs = |w: u32| r32(w + L::WeaponDef::energyPerShot) != 0 || r32(w + L::WeaponDef::metalPerShot) != 0;
             if weapon != 0 && !(free_only && costs(weapon)) {
-                let power = ru16(weapon + L::WeaponDef::damage) as f32 / ru16(weapon + L::WeaponDef::reloadTime).max(1) as f32;
+                // A weapon that fires a burst fires that many shots each time it reloads.
+                let shots = if BURST { ru16(weapon + L::WeaponDef::burst).max(1) } else { 1 };
+                let power = (ru16(weapon + L::WeaponDef::damage) * shots) as f32 / ru16(weapon + L::WeaponDef::reloadTime).max(1) as f32;
                 best = best.max(power);
             }
         }
