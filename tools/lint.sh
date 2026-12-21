@@ -35,7 +35,7 @@ for crate; do
     presentation) lint $args --features mp ;;
     scripts | units | weapons) lint $args --features mods ;;
     # --target keeps core's static linking off the procedural macros, which cannot be built with it.
-    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')"; lint $args --features mods ;;
+    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')"; lint $args --features mods --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
     playtest) lint $args --features jit; lint $args --features mods ;;
     host) lint $args --features testhooks ;;
   esac
