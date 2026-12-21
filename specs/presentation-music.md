@@ -488,9 +488,10 @@ A track that ends during a fade brings two inputs on a host that reports both (t
 4.8, "The fade"): the track's end, which finds the fade in progress (the first row: the fade ends and the pick is made), and
 later the fade's own end (unless the pick's `PlayTrack` ended the fade at the host), which finds no fade in progress (the
 second or third row). 3.1c
-also picks at both, and differs in two ways (Unrecorded): its fade goes on after the pick at the track's end unless that pick
-was a stop, and the pick at the fade's end is made whatever the play state and whatever `Playing()` answers before it (only
-a pause stops it, section 4.4, step 3). The kit's one input and the module's single fade state give the module's rule.
+picks at both too, and differs in three ways (Unrecorded): it picks at the track's end only when its play state is playing
+and `Playing()` answers 0, so a track that ends while the play state is stopped brings no pick, where the first row picks;
+its fade goes on after the pick at the track's end unless that pick was a stop; and the pick at the fade's end is made
+whatever the play state and whatever `Playing()` answers before it (only a pause stops it, section 4.4, step 3). The kit's one input and the module's single fade state give the module's rule.
 
 ### 4.10 The narration
 
@@ -526,8 +527,7 @@ The value's edge cases follow 3.1c, and none of them is in a stored mission (Unr
   either way: the path with the `/`, as 3.1c passes it. The sound log's name is then what follows the path's last `\` or `/` (section 2, kit
   gap 5).
 - **A key whose file does not exist.** The module asks for the path all the same, and the line is logged; the host then
-  streams nothing, as 3.1c's stream of a file that does not open plays nothing (`specs/host-display.md`, 4.8, "The
-  narration"). With a language directory, the path is that directory's only when a file of that name opens there.
+  streams nothing (`specs/host-display.md`, 4.8, "The narration"). With a language directory, the path is that directory's only when a file of that name opens there.
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
   to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
   The 255 bytes are the kit's limit. For such a path the module makes no `StartNarration` call and the narration does not

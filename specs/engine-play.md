@@ -896,7 +896,8 @@ pause or a dialog that stops the ticks does not hold it back (a frame drawn whil
 a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
 (Decision: the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
-parts of a unit, `specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+parts of a unit, `specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). How 3.1c's own factor follows a pause or a dialog is not the core's to
+follow: no stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
