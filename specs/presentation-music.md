@@ -93,11 +93,14 @@ None. A presentation module records no sim event.
 
 ### Kit gaps
 
-The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves others unsaid or
-unjudged (gaps 2 to 5). The module does what section 4 says, and the decisions are listed again in the pull request that
+The kit gives the module no way to do one thing that 3.1c does with its music (gap 1), and leaves two others unjudged
+or unsaid (gaps 2 and 3). The module does what section 4 says, and the decisions are listed again in the pull request that
 adds this spec. Since presentation 1.19 the kit holds three things this list once gave as gaps: the calls that stop, pause
 and resume the music and the one that sets its volume (`kit:interfaces/presentation.h`, `MusicCalls`; sections 4.5 to 4.7),
 and what a module does where 3.1c asks for play all's track after the last (`kit:docs/presentation-interface.md`, section 4, "`music`", "Play all's track after the last"; section 4.5).
+Since `interfaces-v244` it holds two more: the name the sound log takes from a narration's path (`kit:docs/sound-log.md`, "Format", the `name` row; section
+4.10), and where the module's fade ends before its input, with what the host does when a new fade is asked for while its
+earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"; `kit:interfaces/presentation.h`, `SetCategory`; section 4.3).
 
 1. **The console's music commands.** 3.1c has console commands that set the category to a value the console line gives (the
    kit names 2 and 3 as that command's values, and 3.1c does not check the value), play a track and stop the music. A console
@@ -106,13 +109,7 @@ and what a module does where 3.1c asks for play all's track after the last (`kit
    For the input the kit may add for these commands (ozgb/byte-tactics-moddable#1889), the module asks for a category from a
    console line only when it is 0 to 4 and drops any other value with no request, where 3.1c would take it (section 4.3).
    Until that input exists the rule has nothing to act on.
-2. **The name the sound log gives a narration.** The kit's `narration` line holds "the file name without its directory"
-   (`kit:docs/sound-log.md`, "Kinds"), and says neither which separators end the directory nor how a host takes the name
-   from a path. The module builds the path with `\`, as 3.1c does (section 4.10), and a key's value may hold a `\` or a
-   `/` of its own. No stored name holds a separator, so the stored logs do not show how the name is taken; the core takes the
-   text after the path's last `\` or `/` (Decision, `specs/engine-play.md`, 4.10). ozgb/byte-tactics-moddable#1900 asks the
-   kit to say it, and its pull request, ozgb/byte-tactics-moddable#1908, which states the rule, is not yet merged.
-3. **What no stored output judges.** The sound log's `music_category` line holds the category and not the `fade` argument,
+2. **What no stored output judges.** The sound log's `music_category` line holds the category and not the `fade` argument,
    and no log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`, "Kinds"; `TrackCount` and
    `Playing` leave no line, section 4). So section 4.3's choice of `fade`, and the reads of `TrackCount` (section 4.2) and
    `Playing` (sections 4.4, 4.5 and 4.9), are judged by no stored output: a module that passed the other `fade` or skipped a
@@ -123,7 +120,7 @@ and what a module does where 3.1c asks for play all's track after the last (`kit
    fades and the gaps between tracks are judged by ear by the music play-test (`kit:docs/presentation-gate.md`, "The known
    gaps of the view", the `sound` table's paragraph), a tool the kit names and does not hold. The module does what section 4
    says.
-4. **The frame time of a live session's first frame.** A live host passes in `frameTime` (`kit:interfaces/presentation.h`,
+3. **The frame time of a live session's first frame.** A live host passes in `frameTime` (`kit:interfaces/presentation.h`,
    `PresentationFrameInput`) "the clock units since its last `Frame` call" (`kit:docs/presentation-interface.md`, section 2).
    The kit says neither what the session's first `Frame` call passes, which has no call before it, nor whether the parts of
    a unit that a frame leaves are dropped or carried into a later frame's count. The sampling clock of section 4.8 follows
@@ -132,18 +129,6 @@ and what a module does where 3.1c asks for play all's track after the last (`kit
    parts carry over, which that issue puts into the kit; `specs/engine-play.md`, 4.11, "Scrolling", states it for the core
    (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it:
    every test-mode frame has `frameTime` 0.
-5. **A fade that ends before its input.** At this pin the kit gives `fade` 0 where "an earlier fade has not ended (its
-   `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and does not say that the
-   module's fade also ends, with no input, where 3.1c ends its own fade and gap: at a change that gives `fade` 0 and picks
-   at once, and at a stop. The maintainer decided on ozgb/byte-tactics-moddable#1906 that it does, and
-   ozgb/byte-tactics-moddable#1909, not yet merged, puts it into the kit (`kit:docs/presentation-interface.md`, section 4, "When a fade ends", and `kit:interfaces/presentation.h`,
-   `SetCategory`), with what the host does when a new fade is asked for while its earlier fade or gap runs (the new fade
-   replaces it) and that every host sends each fade's end, the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"). The module follows
-   that text (section 4.3), and this gap leaves the list at the kit tag that holds it. A stop that the module asks for is
-   `StopMusic`, which ends the host's fade at this pin already (`kit:interfaces/presentation.h`, `StopMusic`). The gate's
-   host sends no fade's end until ozgb/byte-tactics-moddable#1889 (its task 5), and `fade` is in no log yet (gap 3; that
-   issue logs it), so no stored run judges any of this.
-
 ## 3. State
 
 The module keeps all of this in its own memory. No field of the state block is read or written. Nothing here is hashed by
@@ -249,26 +234,25 @@ A change to category c, with o the player's category before it:
    | --- | --- | --- |
    | not faded | 0 | nothing more: the host changes nothing it plays |
    | faded, o is 4 | 0 | a fade in progress := no; the pick (section 4.4) at once |
-   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (on the gate's host, which sends no end, the module's rule makes a session's mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. So the module takes this row at frames 35104, 41867 and 50384 of `long-great-divide-2p` and the next at 29874, 37609 and 44560, and this row at 40489 and 52921 of `long-greenhaven-8p` and the next at 33538 and 50040. This is the module's result on a host that sends no end, Unrecorded until ozgb/byte-tactics-moddable#1889 lands: `fade` is in no log yet (kit gap 3; that issue logs it), and once the gate's host sends a fade's end (its task 5) the changes take these rows by that input instead (kit gap 5). Those sessions start in a match, so the pick does nothing. In a session that starts at the menus the pick draws and plays: Unrecorded) |
+   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (on the gate's host, which sends no end, the module's rule makes a session's mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. So the module takes this row at frames 35104, 41867 and 50384 of `long-great-divide-2p` and the next at 29874, 37609 and 44560, and this row at 40489 and 52921 of `long-greenhaven-8p` and the next at 33538 and 50040. This is the module's result on a host that sends no end, Unrecorded until ozgb/byte-tactics-moddable#1889 lands: `fade` is in no log yet (kit gap 2; that issue logs it), and once the gate's host sends a fade's end (its task 5) the changes take these rows by that input instead (`kit:docs/presentation-gate.md`, "The music's fades"). Those sessions start in a match, so the pick does nothing. In a session that starts at the menus the pick draws and plays: Unrecorded) |
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
 
    The module calls `SetCategory(c, fade)`, sets the player's category to c, and then does what the row says. The two rows
    with `fade` 0 and a pick at once are the kit's two cases where 3.1c starts no fade (`kit:docs/presentation-interface.md`,
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
-   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier,
+   and its gap as one span, so a change anywhere in it is one made during the fade (the same section, "When a fade ends"). It ends earlier,
    with no input, at a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5:
-   a `StopMusic`, or a pick that stops the player), where 3.1c ends its own fade and gap (`kit:docs/presentation-interface.md`, section 4, "When a fade ends", which
-   ozgb/byte-tactics-moddable#1909 adds, closing #1906 as the maintainer decided there; kit gap 5). A `StopMusic` ends the
+   a `StopMusic`, or a pick that stops the player), where 3.1c ends its own fade and gap (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"). A `StopMusic` ends the
    host's fade or gap too, and no input follows it (`kit:interfaces/presentation.h`, `StopMusic`). A change with `fade` 0
    does not end the host's fade, so the host's fade or gap may run on; a later change then asks for a new fade (`fade` 1)
    while it runs, and the host drops the earlier one and sends only the new fade's end (the same section;
    `specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row). Every host sends the end of each fade it is asked for,
-   the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades", from the same pull request): once ozgb/byte-tactics-moddable#1889
+   the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"): once ozgb/byte-tactics-moddable#1889
    lands (its task 5) the gate's host sends it, and a module that ends its fade at that input asks for 3.1c's `fade`.
    Until then the gate's host sends no end, this rule gives the module the alternation in the table above, and a module
    that held the fade in progress to the end would ask `fade` 0 at every change after the session's first fade. Neither
-   is recorded: no log holds `fade` yet (kit gap 3; ozgb/byte-tactics-moddable#1889 logs it), so the `fade` of the stored
+   is recorded: no log holds `fade` yet (kit gap 2; ozgb/byte-tactics-moddable#1889 logs it), so the `fade` of the stored
    changes and the module's alternation are Unrecorded until that issue lands.
 
    Two differences from 3.1c follow from the kit's one input for a fade and its gap; the same kit section states both,
@@ -480,7 +464,7 @@ nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h
 test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision: the kit states only the
 test-mode clock, and no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second, and a live
 frame's `frameTime` counts those units since the frame before; the core passes 0 at the first `Frame` call and carries the
-parts of a unit into a later frame (`specs/engine-play.md`, 4.11, "Scrolling"; section 2, kit gap 4), so from the first
+parts of a unit into a later frame (`specs/engine-play.md`, 4.11, "Scrolling"; section 2, kit gap 3), so from the first
 frame with time C(f) follows the host's clock at any frame rate. The module cannot tell a test-mode frame from a live frame
 of 0 units, which is why the menu clock stops counting at the first frame with time.)
 
@@ -578,7 +562,7 @@ the glamour screen's key, its 4.F.6) also end the narration (`kit:docs/presentat
 host logs only the file name without its directory (`kit:docs/sound-log.md`, "Kinds"), whole and in the case the path gives
 it: the 32-character limit of the field `name` is a sound table's names', and a file from disk is logged by its file name,
 extension included (the same page, "Format"; recorded: `narration Exp1ccn01.WAV`, example 2). The line is written at the
-request, whether or not a file of that name opens later (section 2, kit gap 2, for the separators).
+request, whether or not a file of that name opens later; its name is the text after the path's last `\` or `/` (`kit:docs/sound-log.md`, "Format", the `name` row).
 
 **The name.** For the briefing, the mission's narration file of the frontend spec's 4.B.4.3 (the key `narration` of its
 `GlobalHeader`); for the glamour screen, its glamour sound file (the key `glamoursound`). 3.1c builds both paths the same
@@ -600,8 +584,7 @@ The value's edge cases follow 3.1c, and none of them is in a stored mission (Unr
   `camps\briefs\`. A `/` is an ordinary character of the name in an archive, where only `\` separates directory names
   (`kit:docs/module-abi.md`, section 17, "What a search reads"), so in an archive the path names a file of `camps\briefs\`
   whose name holds the `/`; on the disk what a `/` names is the host's listing and open. The module's request is the same
-  either way: the path with the `/`, as 3.1c passes it. The sound log's name is then what follows the path's last `\` or `/` (section 2, kit
-  gap 2).
+  either way: the path with the `/`, as 3.1c passes it. The sound log's name is then what follows the path's last `\` or `/` (`kit:docs/sound-log.md`, "Format", the `name` row).
 - **A key whose file does not exist.** The module asks for the path all the same, and the line is logged; the host then
   streams nothing (`specs/host-display.md`, 4.8, "The narration").
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
@@ -767,12 +750,12 @@ session's start is `SetMusicVolume(32)` at the sound page's opening in frame 15 
 
 **Not covered by any recording:** section 4.11's list; a `TrackCount` answer other than 16 in a session that starts at the
 menus; a host whose `Playing` answers 1; the `fade` argument of every `SetCategory` and every `TrackCount` and `Playing`
-call, which no stored output holds (section 2, kit gap 3); a `music_pause` or `music_resume` line; the narration names' edge
+call, which no stored output holds (section 2, kit gap 2); a `music_pause` or `music_resume` line; the narration names' edge
 cases of section 4.10.
 
 ## 8. Kit version
 
-Kit `interfaces-v243` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
+Kit `interfaces-v244` and `reference-traces-v118`. The presentation interface is `kit:interfaces/presentation.h`, version
 1.19. Every statement of this spec is checked against that pair: the 14 sound logs of `kit:reference/sounds/` with
 `music_category`, `music_track` or `narration` lines, the 170 sound logs with their `music_volume` lines and the 9 with
 `music_stop` lines, and the `scopes.txt` of their recordings in `kit:reference/presentation/` (the frames and counts of

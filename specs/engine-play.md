@@ -782,8 +782,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
   logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
-  takes the text after the path's last `\` or `/`: Decision, as the kit does not say which
-  separators end the directory, `specs/presentation-music.md`, section 2, kit gap 2), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+  takes the text after the path's last `\` or `/`, and writes `-` when that text is empty: `kit:docs/sound-log.md`, "Format", the `name` row), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
@@ -902,7 +901,7 @@ a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
 (the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
 parts of a unit; the maintainer decided both on ozgb/byte-tactics-moddable#1905, which puts them into the kit:
-`specs/presentation-music.md`, section 2, kit gap 4, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+`specs/presentation-music.md`, section 2, kit gap 3, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
@@ -1067,4 +1066,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v243` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v244` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.

@@ -1432,9 +1432,8 @@ lines (`specs/presentation-music.md`, example 2).
 `StartNarration(name)`, and since 1.19 `StopMusic`, `PauseMusic`, `ResumeMusic` and `SetMusicVolume(volume)`, and it is told of each end of the music by one input, `PRESENTATION_INPUT_TRACK_END` (kind 12). Like
 the sound requests they are not slots of `kit:interfaces/host.h`: the core hands them over in the order the module made them
 and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **music player** that runs on a clock of 30
-units a second (Decision: the kit counts the fade and its gap in "timer units" and gives them no rate,
-`kit:docs/presentation-interface.md`, section 4, "`music`"; this spec takes them as the clock units of 1/30 s in which the
-same page's section 2 gives `frameTime`): it answers the two questions at once, plays tracks on the music device of the
+units a second (`kit:docs/presentation-interface.md`, section 4, "`music`": the fade and its gap are counted in timer
+units, a timer unit being a thirtieth of a second): it answers the two questions at once, plays tracks on the music device of the
 `host_music_*` slots, fades the music line with `host_mixer_set`, times the gap after a fade and the delay of a narration, and
 reports each end. None of this reads or moves the game clock. The requests are the module's and are judged in its sound log;
 what the player does with them is judged by listening only (section 2.5). Each rule of the player below either follows
@@ -1457,7 +1456,7 @@ device, `music/<k-1>.mp3`, so the module's track 1 is `music/0.mp3` (`specs/host
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise (Decision: the kit gives the meaning, 1 while a track the module asked for still plays, `kit:interfaces/presentation.h`, `Playing`; taking it from the device's playing state is this spec's choice). |
 | `PlayTrack(k)` | Ends a fade or a gap that runs and reports its one end at once, with the track that was faded out, or 0 when none played, as the fade's end below does (the kit's one end for each fade, `kit:interfaces/presentation.h`, `SetCategory`; Decision: the kit does not say what a `PlayTrack` does to a fade that runs, and a fade that ran on would lower and stop the track just asked for); sets the music line to the music volume (Decision); plays the module's track k from its start (`kit:interfaces/presentation.h`, `PlayTrack`: track 1 is the host's first audio track): it calls `host_music_play_tracks(first + k - 1, first + k)`, and when `first + k` is above `host_music_track_count()`, the device's count (k is then `TrackCount()`), it calls `host_music_play_tracks(first + k - 1, 0)` instead, whose `last` 0 plays to the end of the device (`kit:interfaces/host.h`, `host_music_play_tracks`). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1: the kit leaves an event's `a` and `b` to the platform, and `specs/host-window.md`, section 4.7, gives this one for the native device), the player reports an end with the track `k` (the same call, and `PRESENTATION_INPUT_TRACK_END`). A play that does not start (the slot returns 0) reports no end (Decision). |
 | `SetCategory(category, 0)` | Nothing: what plays goes on (`kit:interfaces/presentation.h`, `SetCategory`). |
-| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. The module can ask for a fade while an earlier one or its gap still runs here, after a change of category with `fade` 0 has ended its own fade in progress before the end came (`specs/presentation-music.md`, 4.3 and kit gap 5); `kit:docs/presentation-interface.md`, section 4, "When a fade ends", and `kit:interfaces/presentation.h`, `SetCategory`, give the replacement since ozgb/byte-tactics-moddable#1909, which is not in this pin's kit, where it is the spec's choice (Decision). |
+| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. The module can ask for a fade while an earlier one or its gap still runs here, after a change of category with `fade` 0 has ended its own fade in progress before the end came (`specs/presentation-music.md`, 4.3); the new fade replaces it (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"; `kit:interfaces/presentation.h`, `SetCategory`). |
 | `StartNarration(name)` | The narration below. |
 | `StopMusic()` | Stops the track that plays, if any, with `host_music_stop`, and ends a fade or a gap that runs, with no end reported for either; then plays nothing, a fade or a gap included, until the next `PlayTrack` (`kit:interfaces/presentation.h`, `StopMusic`; `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume"). The line goes back to `v` (Decision: the kit does not say where a fade it ends leaves the line). |
 | `PauseMusic()` | Pauses the track that plays where it is, with `host_music_pause` when `host_music_playing()` returns 1 (a play the focus has paused stays paused, "The focus and a device change"); no end comes while it is paused (`kit:interfaces/presentation.h`, `PauseMusic`). A fade or a gap that runs goes on (Decision: the kit says what the pause does to the track only). |
@@ -1473,8 +1472,7 @@ call `v` is the default setting's, 32 × 1024 = 32768 (Decision). A fade starts 
 (`kit:interfaces/presentation.h`, `SetMusicVolume`). The fade lowers
 the line every 2 units of the clock by a step of `v` divided by 18, rounded down, `v` being the line's volume when the
 fade starts, until it reaches 0 or below, when it is set to 0: 19 steps, about 1.3 seconds, but 18 when the music volume
-setting is a multiple of 9 above 0, and one when it is 0 (`kit:docs/presentation-interface.md`, section 4, "`music`", as
-ozgb/byte-tactics-moddable#1909 corrects it; this pin's kit says 18 steps). Each step is one
+setting is a multiple of 9 above 0, and one when it is 0 (`kit:docs/presentation-interface.md`, section 4, "`music`"). Each step is one
 `host_mixer_set` of the CD line (the step works on the 16-bit volume, and each call passes the new volume in both halves of
 the packed value, as "Master volumes" says; every `host_mixer_set` of the player passes the line `HOST_MIXER_CD` and,
 as the device, the answer of `host_mixer_cd_device()`, read once when the player starts (Decision); the native host answers 0, `specs/host-window.md`, section 4.7). After the last step `host_music_stop` ends the track that played (Decision: the kit says that the fade lowers the
@@ -1526,7 +1524,7 @@ and `TrackCount`'s answer does not change.
 in one that starts in a match, and `Playing` 0, and plays nothing (`kit:interfaces/presentation.h`, `TrackCount` and `Playing`;
 `kit:docs/module-abi.md`, section 17, "What the host does with a call"); it makes no mixer set and reports no end, as no
 stored recording holds an end (`kit:docs/presentation-interface.md`, section 2), until ozgb/byte-tactics-moddable#1889
-gives it each fade's end on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades", since ozgb/byte-tactics-moddable#1909); it refuses a volume outside 0 to 64 and writes the `music_category`, `music_track`, `narration`, `music_stop`,
+gives it each fade's end on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"); it refuses a volume outside 0 to 64 and writes the `music_category`, `music_track`, `narration`, `music_stop`,
 `music_pause`, `music_resume` and `music_volume` lines of the sound log from the calls (`kit:docs/module-abi.md`,
 section 17, "What the host does with a call"; `specs/engine-play.md`, 4.10). The draws the module makes from the view random stream for its picks depend on these
 answers: `Playing` decides whether a pick is made, and `TrackCount`'s answer which track a pick names
@@ -2371,7 +2369,7 @@ A scenario's `screen` line came after this pin (`kit:docs/scenario-format.md`, s
 its own size, `PresentationLoad.width` and `height`. The pointer's space (section Input, "The mouse") and the edges of section 9,
 "Edge and key scroll", are stated with that line.
 
-The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v243` and `reference-traces-v118`, presentation 1.19, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
+The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v244` and `reference-traces-v118`, presentation 1.19, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
 
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
