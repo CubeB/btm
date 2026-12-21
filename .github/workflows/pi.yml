@@ -5,7 +5,7 @@ name: pi
 
 on:
   push:
-    branches: [pi-perf]
+    branches: [pi-perf, pi-zero2w]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         with:
-          toolchain: "1.99.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
       - name: Cache wasm-tools
         id: wasm-tools
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
         with:
-          toolchain: "1.99.1"
+          toolchain: "1.100.1"
       - name: Install the alsa headers
         run: |
           sudo apt-get update
@@ -72,15 +72,21 @@ jobs:
           cargo test --release --locked --manifest-path core/Cargo.toml --lib --features jit -- $skip
       - name: Build btm-playtest
         working-directory: playtest
-        # Cortex-A53: the Pi Zero 2 W's cores, and those of the Pi 3
+        # Cortex-A53: the Pi Zero 2 W's cores, and those of the Pi 3. Their SoCs (BCM2710A1, BCM2837) leave out the optional
+        # crypto extension (/proc/cpuinfo: fp asimd evtstrm crc32 cpuid), which target-cpu=cortex-a53 assumes: crc32fast's
+        # PMULL path then dies with SIGILL on the board.
         env:
-          RUSTFLAGS: -C target-cpu=cortex-a53
+          RUSTFLAGS: -C target-cpu=cortex-a53 -C target-feature=-aes,-sha2
         run: cargo build --release --locked --features jit
       - name: Package
         run: |
           set -eu
           out=dist/btm-playtest-pi-$(git rev-parse --short=7 HEAD)
           mkdir -p "$out"
+          # No instruction of the crypto extension may be left in the binary (see the build step).
+          if objdump -d playtest/target/release/btm-playtest | grep -m 5 -E '\s(aes[ed]|aesi?mc|pmull2?|sha1[cmhpsu0-9]+|sha256[hsu0-9]+)\s'; then
+            echo "crypto-extension instructions found: the Pi Zero 2 W cannot run them"; exit 1
+          fi
           cp LICENSE files/LICENSE-nanolathe docs/performance.md playtest/target/release/btm-playtest "$out/"
           # The game's data stays off public runners: this checks only that the program starts.
           said=$("$out/btm-playtest" --game no-such-directory 2>&1) && exit 1
