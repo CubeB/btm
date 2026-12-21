@@ -140,7 +140,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
   `memory_pages` × 65536 + 268435456; with the manifest of this btm (`memory_pages` 6426) at 689569792. The memory has
   `memory_pages` + 4096 + the region's size / 65536 pages, and the module
   table has 32 slots more than the manifest's `table_size` for each handler module, and 32 more when the set has the
-  Lua module (section 3.4).
+  Lua module, that is, when any mod of the set has a synced `lua` part (section 3.4).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
 - **With the base set** the region is empty: its size is 0, the memory is what it is without mods (the manifest's
@@ -252,7 +252,7 @@ declaration order (section 4.7).
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
 The module's `data_base` is the window's address. Its `table_base` is the manifest's `table_size` plus 32 × (*j* + *L*),
-*j* counting the handler modules from 0 in the same order, and *L* 1 when the set has the Lua module and 0 otherwise.
+*j* counting the handler modules from 0 in the same order, and *L* 1 when any mod of the set has a synced `lua` part, which is when the set has the Lua module, and 0 otherwise.
 
 **The Lua module's window** (id 4) is present when any mod has a synced part: 3145728 bytes (3 MiB), the Lua runtime
 module's static data and stack. The module's `data_base` is its address and its `table_base` the manifest's
@@ -449,8 +449,9 @@ The module set is every module that plays the logic or answers hooks, each by na
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
   checks it as it checks the base module. A `replaces` that names no base module, and two parts of the set that replace
   the same module, refuse the set;
-- the Lua runtime module, named `lua`, when any mod of the set has a `lua` part, with the digest of the file the build
-  carries (specs/lua.md);
+- the Lua runtime module, named `lua`, when any mod of the set has a synced `lua` part, with the digest of the file
+  the build carries (specs/lua.md). A set whose `lua` parts are all unsynced doesn't have it, nor its window, its
+  arenas or its table slots, and its digest doesn't name it;
 - each handler module (a `module` part without `replaces`), named `mod<i>.<name>`, with *i* its mod's index in load
   order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one specs/hooks.md, section 2,
   states, with the `exports` its mod's handlers name, the `imports` and `fuel_budget` of its part, and the `data_base`
