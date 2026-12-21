@@ -1128,10 +1128,19 @@ third space when it is below, `s - 10` as a decimal, and a newline (byte 10, whi
 
 **The speed held** is the game speed as far as the module knows it, which a view can lag. The match's first view gives it,
 with no line; each `Speed` or `RestoreSpeed` call of the module makes it the speed given. In a later frame of steps above 0,
-a view whose `gameSpeed` is neither the speed held when the frame begins nor one given to `Speed` or `RestoreSpeed` in that
-frame is a change the module did not ask for,
+a view whose `gameSpeed` is neither the speed held when the frame begins, nor one given to `Speed` or `RestoreSpeed` in that
+frame, nor one the views hold while they lag its requests (below) is a change the module did not ask for,
 as after another machine's in a network match: the module takes it as the speed held and adds its speed line
-(`kit:docs/presentation-interface.md`, section 2). The view of a frame of 0 steps is an earlier tick's and is not compared.
+(`kit:docs/presentation-interface.md`, section 2). **Views that lag the requests**: a network match carries a request to
+the ticks only after the input delay and the link, and applies the requests in the order made. So the module keeps its
+`Speed` and `RestoreSpeed` calls that no view of a frame of steps above 0 has shown yet, oldest first. The calls of one frame reach
+the same tick, so a call replaces the one kept from the same frame, and also the newest kept when 64 are kept; a call is not kept
+when it gives the speed of the call kept before it or, with none kept, the `gameSpeed` of the last such view. While any are
+kept, such a view that holds the `gameSpeed` of the last such view is not compared until the view's `tick` is more than 300
+ticks after the module's last call (the views passed over the kept calls within one frame's steps, or a call never reached
+the ticks): then none is kept, and the view is compared as when none is kept; one that holds the speed of a kept call shows that call applied, with every older one,
+and they are no longer kept; any other speed is a change the module did not ask for, and none is kept after it. So one press of a speed key adds one line, not one for the older speed
+of the lagging views and another when the request arrives. The view of a frame of 0 steps is an earlier tick's and is not compared.
 The comparison comes after what the options menu does in the frame and before its speed key. (Gap, A-U13) 3.1c adds that
 line when the change arrives, ahead of a tick's events or while the ticks are stopped, and the view does not say when that
 was: the module adds it at the place 4.A.7 gives, with the tick `tick - steps + 1`. A change that arrives while a network

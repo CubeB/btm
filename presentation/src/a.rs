@@ -59,9 +59,18 @@ pub struct A {
     pub speed_first: u8,
     pub speed_use_held: u8,
     pub speed_line: i32,
+    // the speed of the last view of a frame of ticks, and the module's requests that no view has shown yet, oldest first
+    pub speed_seen: i32,
+    pub speed_pending: [i32; SPEED_PENDING],
+    pub speed_n: usize,
+    pub speed_push_frame: i32,
+    pub speed_ask_tick: i32,
     // the watch flag (frontend spec 4.D.4, "Watch mode on the speed page"): the controller is in watch mode
     pub watch: u8,
 }
+
+const SPEED_PENDING: usize = 64;
+const SPEED_STALE_TICKS: i32 = 300;
 
 const MAX_ROWS: usize = ((crate::screen::MAX_H - 64) / 16 + 32) as usize;
 const MAX_SLOTS: usize = ((crate::screen::MAX_W - 128) / 16 + 12) as usize;
@@ -114,6 +123,8 @@ pub unsafe fn match_start() {
     s.speed_first = 0;
     s.speed_use_held = 0;
     s.speed_line = 0;
+    s.speed_n = 0;
+    s.speed_push_frame = -1;
     s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
     s.metal = 0;
     s.anch = 0;
@@ -421,13 +432,38 @@ unsafe fn speed_key(up: bool) {
     }
     let new = if up { held + 1 } else { held - 1 };
     crate::interface::Speed(new);
-    s.speed_held = new;
+    speed_asked(new);
     s.speed_use_held = 1;
     s.speed_line = new;
 }
 
-/// The start of a frame that has a view (4.A.8, "The speed held"): the first view gives the speed held, a later frame of ticks
-/// whose view holds another speed than the one held takes it and adds its line.
+/// A `Speed` or `RestoreSpeed` request the module has made: `sp` becomes the speed held. Until the request reaches the ticks
+/// (a network match carries it there only after the input delay and the link), the views hold an older speed.
+pub unsafe fn speed_asked(sp: i32) {
+    let s = st();
+    let gg = g();
+    s.speed_held = sp;
+    s.speed_ask_tick = gg.tick;
+    // the requests of one frame reach the same tick, so no view shows any but the last; past the cap the newest is replaced, as
+    // dropping an older one would make its arrival look like a change the module did not ask for
+    let mut n = s.speed_n;
+    if n > 0 && (s.speed_push_frame == gg.frame || n == SPEED_PENDING) {
+        n -= 1;
+        s.speed_push_frame = -1;
+    }
+    let prev = if n > 0 { s.speed_pending[n - 1] } else { s.speed_seen };
+    if sp != prev {
+        s.speed_pending[n] = sp;
+        n += 1;
+        s.speed_push_frame = gg.frame;
+    }
+    s.speed_n = n;
+}
+
+/// The start of a frame that has a view (4.A.8, "The speed held"): the first view gives the speed held. A later frame of ticks
+/// whose view still holds the speed of the last view while requests are on their way waits for them; one that holds a request's
+/// speed has had it and those before it applied; any other speed than the one held is a change the module did not ask for,
+/// which it takes and adds its line.
 #[inline(never)]
 pub unsafe fn speed_frame_start() {
     let s = st();
@@ -439,14 +475,37 @@ pub unsafe fn speed_frame_start() {
     if s.speed_first == 0 {
         s.speed_first = 1;
         s.speed_held = sp;
+        s.speed_seen = sp;
+        s.speed_n = 0;
+        s.speed_push_frame = -1;
         return;
     }
     if gg.steps > 0 {
         s.speed_use_held = 0;
-        if sp != s.speed_held {
-            s.speed_held = sp;
-            a_msg::speed_line(sp, gg.tick - gg.steps + 1);
+        let n = s.speed_n;
+        if n > 0 {
+            if sp == s.speed_seen {
+                // the views passed over the kept requests within one frame's steps, or a request never reached the ticks
+                if gg.tick - s.speed_ask_tick <= SPEED_STALE_TICKS {
+                    return;
+                }
+                s.speed_n = 0;
+            } else if let Some(k) = s.speed_pending[..n].iter().position(|&p| p == sp) {
+                s.speed_pending.copy_within(k + 1..n, 0);
+                s.speed_n = n - k - 1;
+                s.speed_seen = sp;
+                s.speed_push_frame = -1;
+                return;
+            }
         }
+        if s.speed_n == 0 && sp == s.speed_held {
+            s.speed_seen = sp;
+            return;
+        }
+        s.speed_held = sp;
+        s.speed_seen = sp;
+        s.speed_n = 0;
+        a_msg::speed_line(sp, gg.tick - gg.steps + 1);
     }
 }
 

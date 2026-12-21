@@ -730,11 +730,10 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
 
 #[inline(never)]
 unsafe fn game_speed_rule(v: i32) {
-    let a = crate::a::st();
     {
         let s = v.max(1).min(20);
         interface::Speed(s);
-        a.speed_held = s;
+        crate::a::speed_asked(s);
         if v >= 21 {
             a_msg::speed_line(20, u().pass_tick);
         }
@@ -807,7 +806,7 @@ unsafe fn panel_button(name: &[u8]) -> bool {
         restore_backup();
         let t = d();
         interface::RestoreSpeed(t.b_speed);
-        crate::a::st().speed_held = t.b_speed;
+        crate::a::speed_asked(t.b_speed);
         return false;
     }
     if name == b"SPEEDS" {
@@ -956,6 +955,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             if page == 0 && crate::a::page_watching() {
                 // 4.D.4: in watch mode the reopened slider asks nothing; the backup's speed is put back once
                 interface::RestoreSpeed(t.b_speed);
+                crate::a::speed_asked(t.b_speed);
             }
             true
         }
@@ -1001,6 +1001,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             open_page(PAGE_FILES[page]);
             if page == 0 && crate::a::page_watching() {
                 interface::RestoreSpeed(10);
+                crate::a::speed_asked(10);
             }
             true
         }
