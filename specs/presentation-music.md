@@ -132,24 +132,17 @@ and what a module does where 3.1c asks for play all's track after the last (`kit
    parts carry over, which that issue puts into the kit; `specs/engine-play.md`, 4.11, "Scrolling", states it for the core
    (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it:
    every test-mode frame has `frameTime` 0.
-5. **A fade that ends before its input.** The kit gives `fade` 0 where "an earlier fade has not ended (its
-   `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and treats a fade and its
-   gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade before any end at a faded change (section 4.3: the
-   player's order 4, or the new category 2 or 3) from category 4 or made while its fade itself runs (not the gap after it,
-   where it starts a new fade and ends nothing, section 4.3), and at a stop; a change from category 4 that is not faded
-   leaves it. A stop that the module asks for is `StopMusic`, which ends the host's fade or gap with no input after it
-   (`kit:interfaces/presentation.h`, `StopMusic`), so the kit holds that case since 1.19. The module, which cannot tell the
-   host's fade from its gap, takes the kit's second case over the whole span, and ends its fade in progress at the two rows
-   of section 4.3 with `fade` 0 and a pick at once and at every stop, so after such a change a later change can ask for a
-   fade while the host's earlier fade or gap still runs, where the kit's words give `fade` 0. The maintainer decided on
-   ozgb/byte-tactics-moddable#1906 that the module's fade ends where 3.1c ends its own; that issue's kit text, not yet
-   merged, says that a fade ends at its input, or earlier at a change with `fade` 0 or a stop, and that a new fade replaces
-   an earlier one. The module follows it (section 4.3). The input the kit sends for a fade and its gap,
-   `PRESENTATION_INPUT_TRACK_END`, is never sent by the gate's host in a test-mode run until ozgb/byte-tactics-moddable#1889
-   makes it send one (its task 5): until then the module's rule gives the alternation of section 4.3, a module that held
-   the fade in progress until the input would ask `fade` 0 at every change after the session's first fade, and what 3.1c
-   asks is not judged. No stored output tells them apart: the stored mood changes are in sessions that start in a match,
-   where the pick does nothing, and `fade` is in no log yet (gap 3; ozgb/byte-tactics-moddable#1889 logs it).
+5. **A fade that ends before its input.** At this pin the kit gives `fade` 0 where "an earlier fade has not ended (its
+   `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and does not say that the
+   module's fade also ends, with no input, where 3.1c ends its own fade and gap: at a change that gives `fade` 0 and picks
+   at once, and at a stop. The maintainer decided on ozgb/byte-tactics-moddable#1906 that it does, and
+   ozgb/byte-tactics-moddable#1909, not yet merged, puts it into the kit (`kit:docs/presentation-interface.md`, section 4, "When a fade ends", and `kit:interfaces/presentation.h`,
+   `SetCategory`), with what the host does when a new fade is asked for while its earlier fade or gap runs (the new fade
+   replaces it) and that every host sends each fade's end, the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades"). The module follows
+   that text (section 4.3), and this gap leaves the list at the kit tag that holds it. A stop that the module asks for is
+   `StopMusic`, which ends the host's fade at this pin already (`kit:interfaces/presentation.h`, `StopMusic`). The gate's
+   host sends no fade's end until ozgb/byte-tactics-moddable#1889 (its task 5), and `fade` is in no log yet (gap 3; that
+   issue logs it), so no stored run judges any of this.
 
 ## 3. State
 
@@ -263,24 +256,27 @@ A change to category c, with o the player's category before it:
    with `fade` 0 and a pick at once are the kit's two cases where 3.1c starts no fade (`kit:docs/presentation-interface.md`,
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
-   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier at
-   a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5), where 3.1c ends
-   its own (kit gap 5). This is the rule of ozgb/byte-tactics-moddable#1906, as the maintainer decided there: that issue's
-   kit text, not yet merged, says that a fade ends at its input, or earlier at a change with `fade` 0 or a stop, and that a
-   new fade replaces an earlier one (the kit's present text, `kit:interfaces/presentation.h`, `SetCategory`, gives `fade` 0
-   until the earlier fade's `PRESENTATION_INPUT_TRACK_END` has come). A stop that the module asks for with `StopMusic`
-   ends the host's fade or gap too, and no input follows it (`kit:interfaces/presentation.h`, `StopMusic`). A change with
-   `fade` 0 does not end the host's fade, so the host's fade or gap may run on, and a later change then asks for a new
-   fade (`fade` 1) while it runs, which replaces it (`specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row).
-   Once ozgb/byte-tactics-moddable#1889 lands, the gate's host sends that input for each fade and its gap (its task 5).
+   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier,
+   with no input, at a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5:
+   a `StopMusic`, or a pick that stops the player), where 3.1c ends its own fade and gap (`kit:docs/presentation-interface.md`, section 4, "When a fade ends", which
+   ozgb/byte-tactics-moddable#1909 adds, closing #1906 as the maintainer decided there; kit gap 5). A `StopMusic` ends the
+   host's fade or gap too, and no input follows it (`kit:interfaces/presentation.h`, `StopMusic`). A change with `fade` 0
+   does not end the host's fade, so the host's fade or gap may run on; a later change then asks for a new fade (`fade` 1)
+   while it runs, and the host drops the earlier one and sends only the new fade's end (the same section;
+   `specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row). Every host sends the end of each fade it is asked for,
+   the gate's host on its frame clock (`kit:docs/presentation-gate.md`, "The music's fades", from the same pull request): once ozgb/byte-tactics-moddable#1889
+   lands (its task 5) the gate's host sends it, and a module that ends its fade at that input asks for 3.1c's `fade`.
    Until then the gate's host sends no end, this rule gives the module the alternation in the table above, and a module
    that held the fade in progress to the end would ask `fade` 0 at every change after the session's first fade. Neither
    is recorded: no log holds `fade` yet (kit gap 3; ozgb/byte-tactics-moddable#1889 logs it), so the `fade` of the stored
-   changes and the module's alternation are Unrecorded until that issue lands. 3.1c differs in
-   the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
-   and still picks when it runs out, unless a pick that is a stop ends it first, where the kit's
-   rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
-   (the same section).
+   changes and the module's alternation are Unrecorded until that issue lands.
+
+   Two differences from 3.1c follow from the kit's one input for a fade and its gap; the same kit section states both,
+   and they are Unrecorded, as no stored run changes the category in a fade's gap or ends the module's fade early while
+   the host's fade runs on. A host fade that runs on after a change with `fade` 0 ended the module's fade still sends its
+   end, which the module takes as a track's end (section 4.9), where 3.1c, having ended its fade, makes no pick for it.
+   And a change in the gap after a fade to category 0 gives `fade` 1 in 3.1c, which starts a new fade there, where the
+   module's one span gives `fade` 0 and the pick at once.
 
 `frontend-skirmish`: the main menu's opening changes the category from 0 to 4 (frame 3: `SetCategory(4, 1)`, the order being
 4 and o 0; a fade in progress from then on, the gate's host sending no track end), and the match's load from 4 to 0 (frame
@@ -313,7 +309,10 @@ current track only within the pick that plays it, which sets it back to 1 before
 no lookup of the category table starts from track N + 1.
 
 In every case that reaches step 4 or 5, the play state is playing at the end of the pick: the exits with "nothing more"
-included, and after a stop included (quirk Q2).
+included, and after a stop included (quirk Q2). Only the pick of step 2 leaves the player stopped; steps 1 and 3 leave its
+play state as it was. The player's order is 1 to 4 for the whole session: it starts at 4, and only `TRACKMODE`, `UNDO`
+and the panel's `CANCEL` set it, each to 1 to 4 (section 4.7). A pick with any other order, which 3.1c takes only from a
+saved setting that the module never has, is not covered by this spec, nor by any stored run.
 
 The player's switch changes nothing of the pick but its play requests. With the switch off the pick runs as above: the draw
 is made, so the number of draws does not depend on the switch (the frontend spec's 4.A.6.4); play all's current track goes
