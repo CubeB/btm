@@ -17,7 +17,8 @@ them for the whole match: the data namespace, the module set, the order of hook 
 mod region. Every player of a match plays the same set, identified by one 32-byte **mod-set digest**. btm reads mods
 only from a local store, by digest, and never fetches one; finding and fetching mods, keeping mod presets and choosing
 the order are the lobby program's (#237). The base game is a mod set too, the **base set**, and with it btm plays and
-records exactly as it does without mods.
+records exactly as it does without mods. Beside the set, each player may use **client mods**, unsynced Lua of its own
+that is not part of the set; each player's list of them is declared to every peer and recorded (section 4.16).
 
 ## 2. Interface
 
@@ -29,6 +30,7 @@ records exactly as it does without mods.
 | The store | a folder of files named by digest (section 4.2) |
 | A mod | its manifest file, in the store under its digest, and the parts it lists, each in the store under its digest (section 2, "The mod manifest") |
 | The base modules | the modules this build of btm carries, each identified by the digest of its file |
+| The player's client mods, and its switches of match mods' unsynced parts | the launch arguments (sections 4.16 and 4.17) |
 | The game's data | the archives of the game directory, mounted as `specs/files.md` states; the mods' data is layered over it (section 4.4) |
 
 ### Outputs
@@ -40,13 +42,19 @@ records exactly as it does without mods.
 | The match text's mod keys, the record's mod lines and a saved game's mod set | 4.8, 4.9 |
 | The sync hash of a tick, with a set other than the base set | 4.10, 5.3 |
 | A refusal naming a mod, when the set can't be resolved or two players' sets differ | 4.11, 4.14 |
+| Each player's declared client mods, in the match text and the record, and the host's check of them | 4.8, 4.16 |
 
 ### Digests
 
-A **digest** is the 32-byte BLAKE3 hash (https://github.com/BLAKE3-team/BLAKE3-specs) of a byte string, in its default
-hash mode with 32 bytes of output. Written as text it is 64 lower-case hexadecimal digits, first byte first. A file's
+A **digest** is the 32-byte SHA-256 hash of a byte string, as FIPS 180-4 defines it
+(https://csrc.nist.gov/pubs/fips/180-4/upd1/final). SHA-256 is the content hash that Nostr, through which mods are to
+be published, uses natively. Written as text it is 64 lower-case hexadecimal digits, first byte first. A file's
 digest is the digest of its bytes, and nothing else: not its name, its path, its times or the host. The **short form**
 of a digest is its first 12 hexadecimal digits.
+
+The **sync hash function** `H_sync` is SHA-256, as above, with 32 bytes of output. It is the one function the sync
+hash uses (sections 3.5 and 5.3), defined here alone so that it can change without the rest of this spec; digests
+that name content (files, manifests, mods, the mod set, the game data) are always SHA-256.
 
 ### The mod manifest
 
@@ -86,9 +94,10 @@ top-level object:
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (specs/hooks.md, section 4.6) |
 | `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (specs/hooks.md, section 2) |
+| `synced` | `lua`, optional | `true` or `false`: whether the script is synced; `true` when left out (section 4.16) |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
-of a synced Lua script (specs/lua.md). A `module` part is a WebAssembly module: a handler module that answers hooks
+of a Lua script (specs/lua.md): a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
 (specs/hooks.md), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused.
@@ -108,9 +117,12 @@ mod refused, with a message naming the mod, the key and the version it needs (se
 **A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of specs/hooks.md; `part`,
 the `name` of one of the mod's `lua` or `module` parts; and, for a `module` part only, `export`, the name of the
 module's function export that answers (1 to 64 bytes of ASCII letters, digits and `_`). A hook name the catalogue
-doesn't have, a part the mod doesn't have, a `module` handler without `export` and a `lua` handler with one make the
-mod refused. A part may answer several hooks, and a hook may have several handlers in one mod. How a Lua part's code is
-reached for a hook is specs/lua.md.
+doesn't have, a part the mod doesn't have, a handler on an unsynced part, a `module` handler without `export` and a
+`lua` handler with one make the mod refused. A part may answer several hooks, and a hook may have several handlers
+in one mod. How a Lua part's code is reached for a hook is specs/lua.md. A `module` handler may also have `filter`, an
+object with exactly one of `subjects`, an array of at most 4096 integers, or `key`, a custom key name (1 to 64 bytes of
+ASCII letters, digits and `_`): the subjects it is called for (specs/hooks.md, section 3.5). A `lua` handler with
+`filter` is refused: a script gives its filter when it registers (specs/lua.md).
 
 ## 3. State
 
@@ -145,7 +157,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
 the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (5 at version
-1.0, specs/hooks.md, section 3.1), and *P* is 4 × (1 + *N*) rounded up to a multiple of 64.
+1.0, specs/hooks.md, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -159,7 +171,7 @@ the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` vers
 | 56 | 4 | section count | the number *K* of entries of the directory | at the resolution |
 | 60 | 4 | directory | the directory's offset: 128 + *P* | at the resolution |
 | 64 | 64 | options record | section 3.3 | at the resolution |
-| 128 | *P* | hook-active words | word 0 is *N*, and word *h*, for *h* from 1 to *N*, the number of handlers of the set on the hook whose id is *h*; the rest of the *P* bytes is 0 (specs/hooks.md, section 3.1) | at the resolution |
+| 128 | *P* | hook-active words | word 0 is *N*; word *h*, for *h* from 1 to *N*, the number of handlers of the set on the hook whose id is *h*; word *N* + *h* the address of that hook's interest bitset, or 0; the rest of the *P* bytes is 0 (specs/hooks.md, section 3.1) | at the resolution |
 | 128 + *P* | 16 × *K* | directory | one entry per section, in increasing order of id | at the resolution |
 
 Nothing in the header, the options record, the hook-active words or the directory changes during the match, but the two
@@ -173,7 +185,8 @@ and how the loaders fill them are `specs/units.md` and `specs/weapons.md` (#196)
 match load and never after it; a word stays 0 when its loader keeps no custom key.
 
 **A directory entry** is four words: the section's id, its offset from the region's start, its length in bytes, and its
-flags. Flag bit 0 (0x1) is **hashed** (section 3.5); every other bit is 0. A section of length 0 has no entry. The
+flags. Flag bit 0 (0x1) is **hashed** and flag bit 1 (0x2) **hashed every 30th tick** (section 3.5); every other bit
+is 0. A section of length 0 has no entry. The
 sections lie in the order of the directory, each at the first offset at or after the end of the one before (the first,
 at or after the end of the directory) that is a multiple of its alignment. Section ids:
 
@@ -185,7 +198,9 @@ at or after the end of the directory) that is a multiple of its alignment. Secti
 | 4 | the Lua module's window | 65536 | no | the memory of the Lua runtime module |
 | 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (specs/hooks.md, section 3.2) |
 | 17 | the stores | 64 | yes | each mod's store (specs/hooks.md, section 3.3) |
-| 32 | the Lua arenas | 65536 | no | each Lua arena (specs/lua.md) |
+| 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (specs/hooks.md, section 3.5) |
+| 19 | the handler filters | 64 | no | one record of 80 + range / 8 bytes per handler, in the hook handler order, each at a multiple of 64 (specs/hooks.md, section 3.5) |
+| 32 | the Lua arenas | 65536 | every 30th tick | each Lua arena (specs/lua.md) |
 
 Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for specs/hooks.md and 33 to 47
 for specs/lua.md, each of which states the layout, alignment and hashed flag of any it uses. An id that no spec
@@ -233,7 +248,7 @@ within a mod in the order of its `parts`, the module's window: the manifest's `w
 The module's `data_base` is the window's address. Its `table_base` is the manifest's `table_size` plus 32 × (*j* + *L*),
 *j* counting the handler modules from 0 in the same order, and *L* 1 when the set has the Lua module and 0 otherwise.
 
-**The Lua module's window** (id 4) is present when any mod has a `lua` part: 3145728 bytes (3 MiB), the Lua runtime
+**The Lua module's window** (id 4) is present when any mod has a synced part: 3145728 bytes (3 MiB), the Lua runtime
 module's static data and stack. The module's `data_base` is its address and its `table_base` the manifest's
 `table_size`. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
 replace the manifest's `window` and `stack_size` for that entry only (specs/lua.md); the loader checks its window
@@ -245,10 +260,10 @@ offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, se
 **The stores** (id 17) are each mod's store, in load order, each at a multiple of 64, of the size its `store` gives. A
 store of size 0 takes no space, and its offset in the mod table is 0.
 
-**The Lua arenas** (id 32) are one arena per mod with a `lua` part, in load order, each at a multiple of 65536, of the
+**The Lua arenas** (id 32) are one arena per mod with a synced part, in load order, each at a multiple of 65536, of the
 size its `lua_memory` gives: a multiple of 65536 from 1048576 (1 MiB) to 67108864 (64 MiB), 4194304 (4 MiB) when
 left out. A `lua_memory`
-for a mod with no `lua` part makes the mod refused. What an arena holds is specs/lua.md.
+for a mod with no synced part makes the mod refused. An unsynced part has no arena in the region (section 3.5). What an arena holds is specs/lua.md.
 
 **The region's size** is the end of its last section, or the end of the directory when it has none, rounded up to a
 multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 GiB) is refused (section 4.14).
@@ -257,16 +272,29 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 
 - **Saved and captured:** the whole region. A capture between two ticks (`specs/engine-core.md`, section 4.6) and a
   saved game (section 4.9) hold every byte of it, and restoring them gives the same later ticks.
-- **Hashed:** the **hashed bytes** of the region are the bytes of every section whose hashed flag is set, in directory
-  order: every mod's hook state record and store. They enter the sync hash (section 5.3). The Lua arenas are not
-  hashed: a Lua state changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and
-  drops reach hashed state, so the arenas are saved and captured whole but not read for each sync hash.
+- **Hashed:** the **hashed bytes** of the region are, for every section whose hashed flag is set, in directory order:
+  for the hook state records, every byte of the section; for the stores, for each mod in load order whose store has a
+  size above 0, `H_sync` of its store's bytes as they are at that tick (32 bytes). They enter the sync hash of
+  every tick (section 5.3). Only `StoreWrite` writes a store (specs/hooks.md, section 4.8), so an implementation may
+  keep each store's `H_sync` and compute it again only after a write to that store; the hashed bytes are the
+  same either way. A mod keeps the state of the match that its scripts own in its store, which is hashed every tick (specs/lua.md).
+- **Hashed every 30th tick:** the **periodic bytes** are, for each mod in load order that has an arena and whose hook
+  state record's `status` is 0 (not dropped), `H_sync` of its whole arena (32 bytes), as the mod table gives its offset and
+  size. They enter
+  the sync hash of a tick whose counter is a multiple of 30, tick 0 included (section 5.3). A dropped mod's arena is
+  left out: none of its code runs again, and what it did reached the hashed bytes. Between those ticks a Lua state
+  changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops reach the
+  hashed bytes.
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the handler windows and the
-  Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); and the custom-key words and tables, which are derived
+  Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); the interest bitsets and the
+  handler filters, which follow from the resolved set and the data (specs/hooks.md, section 3.5, rebuilds them alike
+  on every machine after a unit type's reload); and the custom-key words and tables, which are derived
   from data files that the mod-set digest covers: the words don't change after the load, and a list that a type's
   reload rebuilds (`specs/units.md`, K8) is rebuilt alike on every machine.
 - Nothing in the region depends on the host, a clock, or an address that differs between machines.
+- **Unsynced state** (section 4.16) is not in the region: it lives in the client's presentation memory, outside the match
+  state, and is never hashed, saved, captured or recorded.
 
 ## 4. Behaviour
 
@@ -279,7 +307,10 @@ that mod's settings). It comes from one of:
   core's `play` and `live`):
   - `--mod-set D1,D2,...`: the mod digests in load order, separated by commas, each 64 hexadecimal digits (either case);
   - `--mod-setting N:NAME=VALUE`, any number of times: setting `NAME` of the `N`th mod of `--mod-set`, counted from 1;
-  - `--mod-store DIR`: the store (section 4.2).
+  - `--mod-store DIR`: the store (section 4.2);
+  - `--client-mod D`, any number of times: the player's client mods, in order (section 4.16);
+  - `--mod-unsynced-off N`, any number of times: switches off the unsynced parts of the `N`th mod of `--mod-set`
+    for this player (section 4.17).
 
   A `--mod-setting` without `--mod-set`, or one whose `N` is not a position of the list, is an argument error.
 - **The match text's keys**, in the scenario format (`kit:docs/scenario-format.md`): `mod D`, one line per mod, in load
@@ -412,10 +443,15 @@ settings words, through its entry of the mod table: a handler module through its
 - **The match text** of a match with a set other than the base set holds its `mod` lines, a `mod_setting` line for each
   setting whose value is not its default, and its `mod_set` line. With the base set it holds none of them, and is what
   it is without mods.
-- **The record** (`btmrec`) of a match with a set other than the base set starts `btmrec 2` and has, right after its
+- **Client mods.** The match text also holds, with any set, a `client_mod P D` line for each client mod that player
+  `P` declared, in the order of that player's list, and the host's `client_mod_policy` line when it is not `any`
+  (section 4.16).
+- **The record** (`btmrec`) of a match with a set other than the base set, or in which any player declared a client
+  mod, starts `btmrec 2` and has, right after its
   `scenario` line, two more lines: `mod_set <hex>`, the canonical encoding of the set (section 5.1) in lower-case
-  hexadecimal, and `game_data <D>`, the game data digest (section 5.2). Every other line is as in version 1. A record of
-  the base set is `btmrec 1`, with neither line, as without mods.
+  hexadecimal, and `game_data <D>`, the game data digest (section 5.2). After them comes a `client_mod P D` line for each
+  client mod a player declared, as in the match text. Every other line is as in version 1. A record of the base set
+  with no client mod is `btmrec 1`, with none of these lines, as without mods. Replaying a record runs no client mod.
 - A record and a match text carry digests, never the bytes of a mod, a part or a module.
 - **Replaying** a version 2 record resolves the set from its `mod_set` line: each module by its digest (the build's, else
   the store's), and each mod from the store with the settings the encoding gives. A file that isn't there refuses the
@@ -436,7 +472,8 @@ set saves and loads the same way.
 ### 4.10 The sync hash
 
 With a set other than the base set, the sync hash that peers compare and records keep is section 5.3's, from tick 0
-on: it covers the mod-set digest and the hashed bytes of the region as well as the state. With the base set the sync
+on: it covers the mod-set digest and the hashed bytes of the region as well as the state, and every 30th tick the
+periodic bytes too. Client mods and unsynced parts never enter it. With the base set the sync
 hash is the one without mods. The `tick` row of `trace.txt` stays the judged state hash of `specs/engine-core.md`,
 section 3, with any set.
 
@@ -456,14 +493,15 @@ A mod of the host's list missing from the guest's store, which the guest needs t
 naming that mod (section 4.14). When the sets' mods and settings are equal, a resolved digest that differs from the match text's `mod_set` (the base modules differ: another build of
 btm) makes it leave with `mods: the host's base modules differ from this player's`. The host's room shows that the
 player left. A guest that leaves this way exits with status 2, the match never started. With the base set on both sides
-nothing is compared, and the room is as it is without mods. The join protocol doesn't change.
+nothing is compared. The client mods each player declares, and the host's check of them, are section 4.16's; apart
+from carrying the declared lists, the join protocol doesn't change.
 
 ### 4.12 The `mods` feature
 
 Behind the `mods` cargo feature, and absent from a build without it:
 
-- the launch arguments `--mod-set`, `--mod-setting` and `--mod-store`, and the match text's keys `mod`, `mod_setting` and
-  `mod_set`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod` and `--mod-unsynced-off`, and the
+  match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -499,10 +537,13 @@ The causes, in the order of section 4.3:
 | an option this btm doesn't support | the mod and the option |
 | a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (specs/hooks.md, section 4.10) | the mod and the hook |
 | a setting that section 4.7 refuses | the mod and the setting |
+| a handler's `filter` that section 2 or specs/hooks.md, section 4.10, refuses | the mod and the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
 | a region larger than 1 GiB | the size |
+| a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
+| a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
 
 Dependencies and conflicts between mods other than these are not btm's: a mod can't require or exclude another, and
@@ -513,6 +554,48 @@ the lobby program decides what goes in a set.
 A custom key that a mod's `data` part holds, and that no mod of the set names in its `data_keys`, gives one warning line
 on the error stream, once per key and file: `mods: <path>: key <KEY> is read by no mod of the set`. A warning changes
 nothing else. Keys in the game's own files give no warning.
+
+### 4.16 Synced and unsynced code, and client mods
+
+- **Synced parts** run in their mod's arena in the region, at the same calls on every machine: they may answer hooks,
+  send effects and write their mod's store (specs/hooks.md, specs/lua.md), and their state is saved and hashed as
+  section 3.5 says.
+- **Unsynced parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
+  3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
+  (specs/hooks.md). They act on the match only through the player's own input, as the player's commands do. This
+  version of btm runs no unsynced part: it reads, checks and records them as this section says, and the issue "Mods:
+  Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
+- **A client mod** is a mod whose `parts` has at least one part and only unsynced `lua` parts, and whose manifest has
+  none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `settings`. Its scripts are text, so
+  any player can read what it does. A client mod is never in the mod set: it is not in the set's list, the canonical
+  encoding or the mod-set digest, so players with different client mods play together.
+- **The player's list.** A player's client mods are the `--client-mod` digests, in order, at most 16, no digest twice.
+  Each is read from the store and checked as section 4.3, step 1, checks a mod; a mod that is not a client mod, and a
+  client mod in the mod set's list, are refused (section 4.14).
+- **Declaring it.** Each player's list is declared, whether or not its client mods run. A guest sends its list to the
+  host in the battle room; the host sends every player's list to every peer with the room's state, and the room shows
+  each player's client mods with that player, by name, version and short digest, or by short digest for one not in the
+  viewer's store. The match text and the record carry every player's list as `client_mod P D` lines (section 4.8),
+  `P` the player's index in the match text (0 to 9) and *D* the mod digest, one line per mod in the order of that
+  player's list. A peer may run another player's declared client mods on its own client to see what they do; the
+  lists are there for that.
+- **The host's policy** is the match text's `client_mod_policy` line: `any`, every client mod is allowed; `none`, no
+  client mod is; or `only D1,D2,...`, only the client mods of those digests (at least one, separated by commas). With
+  no line it is `any`. Before it loads, each player checks its own declared list against the policy, in the order of
+  the list; at the first client mod the policy doesn't allow, the match doesn't start for it: a guest leaves as section
+  4.11 says, and any other program refuses as section 4.14 says, with a line naming the mod.
+- **What a declaration is.** It is transparency, not a sandbox. Every lockstep peer holds the whole state of the match,
+  so a modified btm can show a player what it likes whatever it declares, and even the hashed state tells a mod
+  everything there is to know. btm gives unsynced code no read access that synced code lacks and limits none of what it
+  reads; what keeps a mod honest is that the others can see that a player uses it and try it themselves.
+
+### 4.17 Switching off a match mod's unsynced parts
+
+A mod of the set may have unsynced parts, which every player has, since the manifest lists them. Each player may switch
+off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
+switch is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
+record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced part runs
+either way (section 4.16).
 
 ## 5. Exactness
 
@@ -535,7 +618,9 @@ Every setting is encoded with its value, whether the input gave it or it is the 
 change the encoding. The **mod-set digest** is the digest of the canonical encoding. It depends only on the resolved set:
 no path, file time, store location, host, or order of the launch arguments enters it. The data namespace, the hook
 handler order and the region's layout are not encoded: they follow from the mods' manifests, which the mod digests
-cover, by the rules of this spec.
+cover, by the rules of this spec. A mod digest covers the whole manifest, so the digests of a mod's unsynced parts too;
+what is not encoded is anything of the client mods (section 4.16) and each player's switch of a mod's unsynced parts
+(section 4.17).
 
 ### 5.2 The game data digest
 
@@ -548,9 +633,10 @@ carries it (section 4.8); the battle room's check of the game data doesn't chang
 ### 5.3 The sync hash with mods
 
 With a set other than the base set, the sync hash of a tick is the first 8 bytes, read as a 64-bit little-endian integer,
-of the digest of: the 10 ASCII bytes `btm sync 1`; the mod-set digest (32 bytes); the sync hash the tick has without mods,
-as a 64-bit integer (8 bytes); and the region's hashed bytes (section 3.5). It is computed at every tick at which the sync
-hash is computed, tick 0 included.
+of `H_sync` (section 2, "Digests") of these bytes, in order: the 10 ASCII bytes `btm sync 1`; the mod-set
+digest (32 bytes); the sync hash the tick has without mods, as a 64-bit integer (8 bytes); the region's hashed bytes (section 3.5); and, when the tick counter *t*
+(`specs/engine-core.md`, section 4.2) is a multiple of 30 (*t* mod 30 = 0, so ticks 0, 30, 60 and on), the periodic
+bytes (section 3.5). It is computed at every tick at which the sync hash is computed, tick 0 included.
 
 ## 6. Quirks
 
@@ -563,21 +649,24 @@ None.
    `wind_meteors`): `62 74 6d 20 6d 6f 64 20 73 65 74` (`btm mod set`), `01 00 00 00`, `0f 00 00 00`, then
    `02 00 00 00 61 69` (`ai`) and its 32-byte digest, and so on up to `wind_meteors`; then `00 00 00 00` (no mod); then
    `01 00 00 00` and 60 bytes of 0 (the options record). The digest depends on the build's module files, so it isn't
-   given here. To check a BLAKE3 implementation: the digest of no bytes is
-   `af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262`.
+   given here. To check a SHA-256 implementation: the digest of no bytes is
+   `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
 2. **A setting.** A mod whose one setting is `{"name": "range_bonus", "type": "int", "default": 0, "min": 0, "max": 100}`,
    given `--mod-setting 1:range_bonus=25`, has after its digest `01 00 00 00`, `0b 00 00 00`, the 11 bytes `range_bonus`,
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
-3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module, at
-   catalogue version 1.0 (*N* = 5, so *P* = 64): the hook-active words are at 128, and the directory at 192 has *K* = 5
-   entries (ids 1, 2, 3, 16 and 17; 80 bytes), ending at 272. The mod table is at 320 (64 bytes), the settings at 384 (4
-   bytes), the handler window at 65536 (32768 bytes), the hook state record at 98304 (1048 bytes) and the store at
-   99392, ending at 100392. The size is 131072, two pages, so with this btm's manifest the memory has 10524 pages (6426,
-   then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
-   is 689635328 and its `table_base` 560. The mod
+3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
+   handler, on `CanTarget` with no filter, at catalogue version 1.0 (*N* = 5, so *P* = 64): the hook-active words are at
+   128, and the directory at 192 has *K* = 7 entries (ids 1, 2, 3, 16, 17, 18 and 19; 112 bytes), ending at 304. The
+   mod table is at 320 (64 bytes), the settings at 384 (4 bytes), the handler window at 65536 (32768 bytes), the hook state record at 98304 (1048 bytes) and the store at
+   99392, ending at 100392; `CanTarget`'s interest bitset is at 100416 (32 bytes), and the one handler filter record at
+   100480 (112 bytes), ending at 100592. The size is 131072, two pages, so with this btm's manifest the memory has
+   10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
+   is 689635328 and its `table_base` 560. Hook-active word 6 is 689670208, the bitset's address. The mod
    table's entry has the settings offset 384 and count 1, the record offset 98304, the store offset 99392 and size 1000,
-   and 0 for the arena. The hashed bytes are the 1048 bytes of the record, then the 1000 of the store.
+   and 0 for the arena. The hashed bytes are the 1048 bytes of the record, then `H_sync` of the store. While the
+   store is still 1000 zero bytes, that is, with `H_sync` SHA-256,
+   `541b3e9daa09b20bf85fa273e5cbd3e80185aa4ec298e765db87742b70138a53`.
 4. **Layering.** Mod 1 has `units/ARMX.FBI` and mod 2 has `units/armx.fbi`: a lookup of `UNITS\armx.fbi` gives mod 2's
    file, and a search of `units\*.fbi` gives mod 2's `armx.fbi` first, then the game's files, with neither mod 1's file nor
    an `ARMX.FBI` of the game's archives in it.
@@ -605,6 +694,14 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   saved campaign game records the set (section 4.9).
 - **The build:** section 4.12.
 - **The store:** section 4.2.
+- **Synced and unsynced code:** section 4.16. Synced Lua runs in the region and is saved; its store is hashed every
+  tick and its arena every 30th tick (sections 3.5 and 5.3). Unsynced Lua lives outside the region and is never hashed or
+  saved.
+- **Client mods:** section 4.16. Unsynced Lua only, chosen per player and outside the mod set, so players with
+  different client mods play together; every player's list is declared to the peers and recorded, and the host's
+  `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
+- **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
 - **Deferred:** the table sizes of #200 (reserved words of the options record; `sizes` is refused), behaviour options of
-  #1 other than the COB value sets, removing a file, unsynced (interface) scripts, and the bytes of a saved game's file,
-  which wait for btm to write saved games.
+  #1 other than the COB value sets, removing a file, running unsynced parts and client mods (the issue "Mods: Unsynced
+  Lua and client mods"), client mods' settings, and the bytes of a saved game's file, which wait for btm to write
+  saved games.
