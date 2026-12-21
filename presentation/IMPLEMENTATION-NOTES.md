@@ -2000,18 +2000,31 @@ None. Unclear: the spec says the frame in which the close request is handled is 
 
 ### Verdicts, in order
 
-The first requests went out while the long local scenarios ran on the same machine, and failed in the host (`the game exited with code 53` in many scenarios, and requests with no usable result): the local runs and the host share the machine, so I ran no local scenario while a request was out afterwards.
+The first requests went out while long local scenarios ran on the same machine, and failed in the host (`the game exited with code 53` in many scenarios, requests with no usable result): the host and my local runs share the machine, so I ran no local scenario while a request was out afterwards.
 
 1. req1, req2 (`tier`, the first full module): `error`, "the gate wrote no usable result (exit 1)" (the machine was busy with my local runs).
-2. req3 (`tier`, the module of the branch's base: no `music` imports): `error`, `no-run` (as expected: it lacks the group).
-3. req4, req5, req6 (`tier`, probes of my own module: music calls made no-ops; the base plus the imports; frame 1's `music_volume` only): `no-run`, `no-run`, then `differs` with 45 scenarios `the game exited with code 53` while the machine was busy. They were probes of my own module's state only.
-4. req7 (`tier`, the full module): `equal` in battle, display, frontend, interface and sound.
-5. req8 (`all`, the module of the final source, sha256 `b68a740e...`): see below.
+2. req3 (`tier`, the module of the branch's base, no `music` imports): `error`, `no-run`.
+3. req4, req5, req6 (`tier`, probes of the module's own state: my module with its music calls made no-ops; the base plus the imports; frame 1's `music_volume` only): `no-run`, `no-run`, then `differs` with 45 scenarios `the game exited with code 53` (the machine busy). Probes only; their code is not in the branch.
+4. req7 (`tier`, the full module, nothing else running): `equal` in battle, display, frontend, interface and sound.
+5. req8, req9 (`all`, the module with the music state in the last 64 KiB of the presentation memory, sha256 `b68a740e...`): `differs`: `mission-cc-skeeters` (battle, interface: frame 4, tick 1, `count`; display: frame 2, `digest line 4`; frontend: frame 2, `count`; sound: frame 73, tick 70, `line 6`, the unit speech `play_file`), `mission-core-tanks` (battle frame 4 `count`, interface frame 4 `ordered`, display frame 2 `digest line 4`, frontend frame 2 `count`, sound frame 98, tick 95, `line 4`), `frontend-cc-mission` (display frame 96 `digest line 98`, frontend frame 96 `count`; its sound is equal), and `failed`: `quad-king-of-the-hill` and `ten-ring-atoll`, `the game exited with code 2`.
+6. req10 (`all`, the module of the last commit, sha256 `6d0dc690...`, the music state at `R_G + 0x1000`): `differs` in the same three scenarios (and 121 scenarios `the host could not run the scenario`, the host failing late in the request, not the module: req11 ran them all).
+7. req11 (`all`, the same bytes): `differs` as req8: battle, display, frontend, interface and sound `equal` on every scenario but `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `failed`: `quad-king-of-the-hill` and `ten-ring-atoll` (`the game exited with code 2`). The module of this verdict is the module of the last commit's source (rebuilt, identical bytes).
+8. req12 (`all`, probe: the full module's code with every music request but frame 1's `music_volume` turned off) and req13 (`all`, probe: the branch's base source plus the `music` imports, frame 1's `SetMusicVolume` and `TrackCount` at `Load`, nothing else): the same differences and the same two `failed` scenarios as req11 (and the `sound` count differences of the missing music lines). So those five scenarios are not caused by this part: req13 has none of its code.
 
 ### Left-out scenarios
 
-None so far (every difference of the local harness comes from its fake game data: the picks' tracks, the narration names).
+All of these differ identically with the branch's base source (req13), and none is a rule of the music spec; none is marked `(Unrecorded)` or `(Decision)` there, so they are not a permitted exclusion and are not claimed as one: they are left unfixed because the cause lies in other parts and I could not find it without the game's data.
+
+- `mission-cc-skeeters`: first differences battle/interface frame 4, tick 1, `count`; display frame 2, `digest line 4`; frontend frame 2, `count`; sound frame 73, tick 70, `line 6` (stored: `play_file sharmmov.WAV`, a unit speech). Reason unknown; they are the first differences listed for this scenario by every earlier session of the crate (the campaign missions' loading).
+- `mission-core-tanks`: battle frame 4 `count`, interface frame 4 `ordered`, display frame 2 `digest line 4`, frontend frame 2 `count`, sound frame 98, tick 95, `line 4`. Same.
+- `frontend-cc-mission`: display frame 96 `digest line 98`, frontend frame 96 `count`. Its sound scope is `equal` (the narration line at frame 208 included).
+- `quad-king-of-the-hill`, `ten-ring-atoll`: the host cannot run them (`the game exited with code 2`), so no scope is judged; the unmodified base fails them the same way (req13). They have the two largest maps of the recordings (526 by 532 and 664 by 670) and the most features after the long ones; the cause could not be found without their data (the local harness runs them to the end on its fake game).
 
 ### Where the spec or kit was unclear
 
 SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (the sampler and a captured control's request). The kit's `wasm/modules.json` has `signatures.music`, which `core/manifest.json` lacks; I did not touch the core's host side.
+
+### Build
+
+`presentation/build.sh` (`FUEL_PASS=/data/tools/wasm_fuel.py`) on the last commit: exit status 0, last line `worst stack depth 1376`; `wasm-tools validate` and `wasm_fuel.py --check` pass; the imports and exports of `module.wasm` equal the kit's entry (checked with a script against `/data/wasm/modules.json`), `__stack_pointer` 714144 (inside the window).
+`/code-review high` on the changes: eight findings, answered in the commit "Fix: Answer the review of the music part" (the narration goes through the kept requests; the dead `fe().play_order` and the sticky `menus_match` are gone; `match_started` only after an accepted `StartMatch`; comments; the combined manifest regenerated); the core's missing host side of the `music` group and the kit manifests of earlier pins are not this change's (see NONCONFORMANT.md).
