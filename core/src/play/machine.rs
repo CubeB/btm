@@ -272,6 +272,11 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     let h = host(c);
     h.sweet_calls += 1;
+    // the query script can read or set a value a handler answers, and every raise must happen as the script makes it
+    #[cfg(feature = "mods")]
+    if h.mod_region.as_ref().is_some_and(|r| h.mem.r32(r.hook_words() + 8) != 0 || h.mem.r32(r.hook_words() + 12) != 0) {
+        return real_sweet(c, args, results);
+    }
     let k = pose_inputs_key(h, unit);
     let hit = match (h.sweet_memo.get(&unit), h.pose_key.get(&unit)) {
         (Some((mk, bytes)), Some(pk)) if *mk == k && *pk == k => Some(*bytes),

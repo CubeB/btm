@@ -8,11 +8,13 @@ use crate::play::routes::Module;
 use crate::wasm::{AsContextMut, Caller, Func, Val};
 use std::collections::VecDeque;
 
-/// The hook buffer (section 4.3): engine-owned, outside the block and every module's window, between the zero area and the
-/// first window. It holds the argument list, then `current` and `out`, each sized for `Raise`'s 8192 items.
+/// The hook buffer (section 4.3): the argument list, then `current` and `out`, each sized for `Raise`'s 8192 items.
 pub const HOOK_BUFFER: u32 = 69632;
-const CURRENT: u32 = HOOK_BUFFER + 33024;
-const OUT: u32 = CURRENT + 32768;
+const CURRENT: u32 = HOOK_BUFFER + 4 * (6 + MAX_ITEMS);
+const OUT: u32 = CURRENT + 4 * MAX_ITEMS;
+/// The first module window's `data_base` in the manifest: the buffer's 98328 bytes in use end before it.
+const FIRST_WINDOW: u32 = 196608;
+const _: () = assert!(OUT + 4 * MAX_ITEMS <= FIRST_WINDOW);
 const MAX_ITEMS: u32 = 8192;
 /// The sends a mod may make in one tick (section 4.5).
 const SENDS_PER_TICK: u32 = 1024;
@@ -433,10 +435,12 @@ fn random(c: &mut Caller<'_, Host>, _: &[Val], r: &mut [Val]) -> Result<(), crat
     Ok(())
 }
 
-/// The module whose `Apply` handles an inbox kind: the interface its name starts with, for a kind that is not an effect.
+/// The kind's module (section 4.5), whose `Apply` takes it: the interface its name starts with, for a kind that is not an
+/// effect. Orders' group kinds are `ExpandGroupCommand`'s, and its `Apply` refuses them.
 fn apply_target(kind: u32) -> Option<Module> {
+    use crate::play::routes::kind;
     let name = crate::play::routes_gen::kind_name(kind)?;
-    if name.contains("_EFFECT_") {
+    if name.contains("_EFFECT_") || kind == kind::ORDERS_GROUP_COMMAND || kind == kind::ORDERS_GROUP_BUILD {
         return None;
     }
     ["wind_meteors", "los_radar", "economy", "features", "targeting", "map", "players", "ai", "weapons", "orders", "movement", "units", "scripts", "pathfinding"]

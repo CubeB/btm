@@ -498,21 +498,34 @@ fn a_store_survives_a_region_round_trip_with_an_equal_hash() {
     let set_ = resolve_set(&ts, &[notes()]);
     let mut a = machine(&set_);
     set(&mut a, 5000, 7);
+    crate::play::lockstep::end_of_tick(&mut a.store, 8).unwrap();
     let bytes = region_bytes(&a);
     let mut b = machine(&set_);
+    set(&mut b, 5000, 9);
     {
         let h = b.store.data();
         h.mem.write(h.mod_region.as_ref().unwrap().base, &bytes);
-        h.mod_region.as_ref().unwrap().restored();
     }
     crate::play::lockstep::end_of_tick(&mut a.store, 9).unwrap();
     crate::play::lockstep::end_of_tick(&mut b.store, 9).unwrap();
-    let ha = a.store.data().mod_sync.unwrap();
-    assert_eq!(ha, b.store.data().mod_sync.unwrap());
+    let sync = |m: &mut Machine| crate::play::lockstep::sync_hash(&mut m.store).unwrap();
+    let ha = sync(&mut a);
+    assert_eq!(ha, sync(&mut b), "the saved digests and marks stand, and a write before the restore marks nothing");
     assert_eq!(store_bytes(&b, 0, 4), 7u32.to_le_bytes());
     let mut c = machine(&set_);
     crate::play::lockstep::end_of_tick(&mut c.store, 9).unwrap();
-    assert_ne!(c.store.data().mod_sync.unwrap(), ha, "the store's digest is in the hash");
+    assert_ne!(sync(&mut c), ha, "the store's digest is in the hash");
+    set(&mut a, 5000, 7);
+    crate::play::lockstep::end_of_tick(&mut a.store, 10).unwrap();
+    crate::play::lockstep::end_of_tick(&mut c.store, 10).unwrap();
+    let h = c.store.data();
+    let r = h.mod_region.as_ref().unwrap();
+    h.mem.write(r.base + r.layout.mods[0].store, &7u32.to_le_bytes());
+    crate::play::lockstep::end_of_tick(&mut c.store, 11).unwrap();
+    let h = c.store.data();
+    let r = h.mod_region.as_ref().unwrap();
+    let a0 = r.layout.mods[0];
+    assert_eq!(h.mem.read(r.base + a0.store_digest, 32), crate::mods::h_sync(&vec![0; a0.store_size as usize]), "a direct write to a store is not hashed");
 }
 
 #[test]
@@ -522,4 +535,42 @@ fn a_handler_module_imports_only_what_its_part_lists() {
     let wasm = handler_module(0, &["Send"], &[("h", |_| vec![Instruction::I32Const(0)])]);
     assert!(hooks::check_module(&wasm, &["Send".to_string()], &["h".to_string()], 0, 32768).is_ok());
     assert!(hooks::check_module(&wasm, &[], &["h".to_string()], 0, 32768).is_err(), "an import its part doesn't list");
+}
+const N_IMPORTS: &[&str] = &["Send", "StoreWrite"];
+
+#[test]
+fn a_send_of_a_kind_its_modules_apply_does_not_take_is_refused() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-group");
+    let spec = Spec {
+        name: "Grouper",
+        imports: N_IMPORTS,
+        handlers: vec![("CobSetValue", "group", "", |base| {
+            let (e, o) = ((base + 64) as i32, (base + 256) as i32);
+            vec![
+                Instruction::I32Const(e),
+                Instruction::I32Const(297),
+                Instruction::I32Store(MEM),
+                Instruction::I32Const(o),
+                Instruction::I32Const(e),
+                Instruction::I32Const(112),
+                Instruction::Call(imp(N_IMPORTS, "Send")),
+                Instruction::I32Const(1),
+                Instruction::I32Add,
+                Instruction::I32Store(MEM),
+                Instruction::I32Const(0),
+                Instruction::I32Const(o),
+                Instruction::I32Const(4),
+                Instruction::Call(imp(N_IMPORTS, "StoreWrite")),
+                Instruction::Drop,
+                Instruction::I32Const(0),
+            ]
+        })],
+        sends: "297",
+        store: 4,
+    };
+    let mut m = machine(&resolve_set(&ts, &[spec]));
+    set(&mut m, 5000, 1);
+    assert_eq!(store_bytes(&m, 0, 4), 1u32.to_le_bytes(), "Send gave 0: ORDERS_GROUP_COMMAND is ExpandGroupCommand's");
+    assert_eq!(m.store.data().mem.r32(record(&m, 0) + 4), 0, "no ticket");
 }
