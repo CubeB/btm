@@ -89,6 +89,8 @@ pub struct Memory {
     gave_up_at: Option<u32>,
     /// When the strike began.
     struck_at: u32,
+    /// The wave has gathered short of its target and gone in.
+    staged: bool,
     /// When the wave left, and the most units it has had.
     left_at: u32,
     peak: u32,
@@ -108,6 +110,7 @@ pub const NO_MEMORY: Memory = Memory {
     low_at: 0,
     gave_up_at: None,
     struck_at: 0,
+    staged: false,
     left_at: 0,
     peak: 0,
     regroup: false,
@@ -223,6 +226,24 @@ pub struct World {
     /// The chance, 0 to 1, that the player wins, from the metal of its finished units and its enemies' (`chance`):
     /// above 0.6 it is ahead, below 0.3 it is losing.
     pub chance: f32,
+}
+
+/// Whether a wave gathers `STAGE_OUT` cells short of its target before it attacks: until `STAGE_SHARE` tenths of it
+/// stand within `STAGE_NEAR` cells of the place, or `STAGE_WAIT` ticks after it left. A target nearer the base than
+/// that is attacked at once.
+const STAGE: bool = crate::knob::knob!("STAGE", 0) != 0.0;
+const STAGE_OUT: i32 = crate::knob::knob!("STAGE_OUT", 32) as i32;
+const STAGE_NEAR: i32 = crate::knob::knob!("STAGE_NEAR", 8) as i32;
+const STAGE_SHARE: u32 = crate::knob::knob!("STAGE_SHARE", 7) as u32;
+const STAGE_WAIT: u32 = crate::knob::knob!("STAGE_WAIT", 2700) as u32;
+
+/// Where a wave from `home` gathers before it attacks `target`: on the way, `STAGE_OUT` cells short of it.
+fn stage_point(home: Cell, target: Cell) -> Option<Cell> {
+    let far = distance(home, target);
+    if far <= STAGE_OUT + RALLY_OUT {
+        return None;
+    }
+    Some(Cell { x: target.x + (home.x - target.x) * STAGE_OUT / far, y: target.y + (home.y - target.y) * STAGE_OUT / far })
 }
 
 /// Whether a strike's clock waits for the wave to arrive, for at most `STRIKE_WALK` ticks, and whether units made after
@@ -480,7 +501,31 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     memory.striking = (memory.striking || begins) && !gives_up && world.commander.is_some();
     let target = world.commander.filter(|_| memory.striking).unwrap_or(target);
     // The wave is sent afresh when it turns to the commander or away from it.
-    let turns = begins || gives_up;
+    let mut turns = begins || gives_up;
+    // A wave gathers short of its target before it attacks, so that it arrives together and not strung out by its
+    // units' speeds. It attacks when most of it is there, or after a while.
+    let stage = stage_point(world.home, target.cell());
+    if memory.striking {
+        memory.staged = true;
+    }
+    let mut staging = STAGE && memory.attacking && !memory.staged;
+    if staging {
+        let there = stage.map_or(0, |at| army().filter(|u| memory.in_wave(*u) && distance(u.cell(), at) <= STAGE_NEAR).count() as u32);
+        let gathered = wave > 0 && 10 * there >= STAGE_SHARE * wave;
+        if stage.is_none() || gathered || now.wrapping_sub(memory.left_at) >= STAGE_WAIT {
+            memory.staged = true;
+            staging = false;
+            turns = true;
+        }
+    }
+    let send = |unit: Unit| match stage {
+        Some(at) if staging => {
+            if distance(unit.cell(), at) > STAGE_NEAR {
+                game::order_move(unit, world_pos(at));
+            }
+        }
+        _ => strike(unit, target),
+    };
     game::mark(12, strength as i32);
     game::mark(13, world.guard_commander as i32);
     game::mark(14, world.guard_target as i32);
@@ -503,7 +548,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         }
         if goes && joining && !memory.in_wave(unit) {
             memory.join(unit);
-            strike(unit, target);
+            send(unit);
             continue;
         }
         // A unit with an order it was given is left to it: an order is given once, but for a wave that turns.
@@ -515,7 +560,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             continue;
         }
         if goes && memory.in_wave(unit) {
-            strike(unit, target);
+            send(unit);
         } else if let Some(intruder) = world.intruder {
             strike(unit, intruder);
         } else if distance(unit.cell(), rally) > RALLY_NEAR {

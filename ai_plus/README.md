@@ -320,29 +320,50 @@ was ordered to D-gun 43 times and killed two units, which shows that the order w
 
 ## Plan
 
-Not built, in the order of what should gain most:
+The aim is the player that is hardest to beat while seeing and having no more than a person does. What a strong
+player of this game does that the mod does not, from the unit table and from reading its matches against itself
+(124 player-matches, 2026-12-21), in the order of what should gain most. Each item is built behind a knob and kept
+when it beats the build without it.
 
-1. **Finishing a beaten enemy.** Of 72 land matches 18 still reach the end. Two things hold them, from the traces: an
-   opening that waits on metal (on Painted Desert the first fighting unit comes at six and a half minutes, after four
-   solar collectors on one extractor), and waves of six to nine that do the commander less harm than it repairs. The
-   fix for the first must not leave the energy short later (see what was tried); for the second, a strike might wait
-   for a bigger wave, or go first for the builders that repair the commander.
-2. **Ships and sea economy.** On water maps the mod crosses by air and hover only. Shipyards, ships, and extractors and
-   energy built on the sea are not used (every water-only type is skipped).
-3. **Seeing only what it has seen.** Built, behind `FOG`. Left: focus fire and the D-gun from the memory as well, a
-   scout of one unit in place of the whole army, radar contacts matched to the nearest remembered unit (as a player
-   tracks a blip), and measuring it against people, where it matters most.
-4. **Counter production.** Leaning the mix to the enemy's: towers met, aircraft seen (anti-air units and towers).
-5. **A better stuck test.** Proving in a minute, not five, that the ground units cannot arrive (The Pass), and trying
-   another way round before giving up on the ground.
-6. **Spending by what is committed.** Counting the metal that work in hand will take before starting more, and saving up
-   for a dear building in place of starting cheap ones.
-7. **Commander in battle.** Its D-gun is built, behind `DGUN`, but the commander is seldom where it would fire it.
-   Staying out of reach of what can kill it, not only going home when hurt, is not built.
-8. **Builders kept safe**, and buildings lost rebuilt first.
-9. **The second tier**: advanced factories and their units, when the first tier's income allows.
-10. **Help between builders that is shown to work.** The order to help finish a building is given, but its effect has not
-    been measured.
+1. **Putting the metal into an army.** At ten minutes the mod has 8 metal a second coming in and 7 fighting units; its
+   first comes at five minutes. One factory at work could have made thirty. A factory waits for metal to spare, and
+   the builders, with extractors and energy always wanted, take it first; 99 of 124 players never build a second
+   factory, because the rule for one is a store 60% full. To do: the factory shares the metal (`PRODUCE_GATE`), a
+   factory for each so much income (`FACTORY_INCOME`), fewer constructors before the first fighting units, and then
+   spending by plan: so much of the income to the army, the rest to growth, shifted by who is ahead.
+2. **Waves that arrive together and finish.** In 11 of 17 matches that did not end, a strike took the commander low
+   and lost it: the wave arrives strung out by its units' speeds and dies in turn (37% of all fighting units lost die
+   while their wave is hurting the commander). In 9 a wave of 16 to 23 never went in: the strike's clock ran while it
+   walked, and it was given up before it arrived. In 12 the units made later stayed home. To do: gather short of the
+   target (`STAGE`), the clock from arrival (`STRIKE_ARRIVE`), joining by number (`JOIN_ANY`), and odds looked at
+   again on arrival, with the wave pulled back when what guards the target has grown.
+3. **Faults.** A factory lost and not rebuilt with the metal store full (17 of 124 players go a minute and more with
+   none), and a factory that stands and makes nothing. Being traced.
+4. **The right unit.** Flashes alone beat the mix of Flashes and Stumpies, and a kbot lab loses to a vehicle plant,
+   whatever the square law says of Peewees. But nothing in these matches fights back from a distance: against a tower
+   (reach 300) or a commander that fires its D-gun (240), the units to send are those that outrange it. To do:
+   counter production by what the enemy has: range against towers and a commander that fights, anti-air only when
+   aircraft are seen, and area weapons against a swarm.
+5. **Raids, and guarding against them.** An extractor has 170 health and pays for itself in a minute. Two or three
+   fast units sent at the extractors nobody guards, from the second minute, and kept away from towers and the
+   commander; and the mod's own outlying buildings defended (`DEFEND_ALL`), with a tower where a raid has been.
+6. **A bigger economy.** Wind in place of solar where the map's wind is worth it (`WIND`: no gain yet as measured,
+   to be tried again once the metal is the limit); energy built by what the factories will take, not by a stall;
+   constructors by the sites left; and the second tier when the sites are used up: moho mines first (three times the
+   metal of a site), then fusion.
+7. **The commander.** It builds three times as fast as a factory: helping the factory while at home, building the
+   dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
+8. **Fair play by default.** Seeing only what it has seen (`FOG`) costs almost nothing against itself (0.48). To
+   do: turn it on once scouting with one fast unit, and focus fire and the D-gun from the memory, are in.
+9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies.
+10. **Ships and sea economy.** On water maps the mod crosses by air and hover only.
+11. **A better stuck test** (The Pass): proving in a minute that the ground units cannot arrive.
+12. **Levels of difficulty** made of the knobs: an easier player by what it does, not by what it is given.
+
+How it is kept honest: every change is played against the last kept build on the sixteen maps; a kept build is
+played now and then against a league (`arena.py league`) of the earlier kept builds, `ai`, and sparring builds made
+from the knobs that each play one way to its end (an early rush, towers, a greedy economy), so that a build that only
+beats its own last self is found out; and the matches that do not end are read again for what stops them.
 
 ## Where the design comes from
 

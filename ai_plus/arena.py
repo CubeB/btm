@@ -6,6 +6,7 @@
     python ai_plus/arena.py cmp NAME NAME      the two runs' totals, the matches that changed, and a sign test
     python ai_plus/arena.py show NAME [MAP SEED SEAT]   the totals, or one match minute by minute
     python ai_plus/arena.py list               every kept run's totals
+    python ai_plus/arena.py league NAME --mod A [--against B,C,ai]   the build against each of a list of opponents
 
 `run` plays the mod against the game's own computer player, or with `--vs` against a second mod (the mod in each seat
 in turn). `--mod` and `--vs` name a file or a kept build; `--knobs` builds the mod first, with the knobs of
@@ -179,6 +180,31 @@ def run(a):
     with open(os.path.join(out, "about.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write(f"mod {a.mod}\nvs {a.vs or 'ai'}\nticks {a.ticks}\n")
     print(totals(a.name, rows))
+    return rows
+
+
+def league(a):
+    """The build against each opponent of a list, one line each: the kept builds named in results/league.txt, or
+    `--against A,B`. An opponent called `ai` is the game's own computer player."""
+    if a.against:
+        opponents = a.against.split(",")
+    else:
+        with open(os.path.join(RESULTS, "league.txt"), encoding="utf-8") as f:
+            opponents = [line.split()[0] for line in f if line.strip() and not line.startswith("#")]
+    lines = []
+    for opponent in opponents:
+        b = argparse.Namespace(**vars(a))
+        b.name, b.vs, b.knobs = f"{a.name}@{opponent}", (None if opponent == "ai" else opponent), None
+        with open(os.devnull, "w") as quiet:
+            keep, sys.stdout = sys.stdout, quiet
+            try:
+                rows = run(b)
+            finally:
+                sys.stdout = keep
+        count = {k: sum(1 for r in rows if r["result"] == k) for k in "WLTDF"}
+        score = sum(POINTS[r["result"]] for r in rows) / max(len(rows), 1)
+        lines.append(f"  {opponent:<12} score {score:.3f}  won {count['W']:>2} lost {count['L']:>2} not ended {count['T']:>2}" + (f" FAILED {count['F']}" if count["F"] else ""))
+        print(lines[-1], flush=True)
 
 
 def load(name):
@@ -307,6 +333,18 @@ def main():
     s.add_argument("match", nargs="*")
     s.add_argument("--units", action="store_true")
     s.set_defaults(fn=show)
+    g = sub.add_parser("league")
+    g.add_argument("name")
+    g.add_argument("--mod", default="ai_plus/ai_plus.wasm")
+    g.add_argument("--against")
+    g.add_argument("--maps", default=MAPS)
+    g.add_argument("--seeds", default="1")
+    g.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
+    g.add_argument("--ticks", type=int, default=30000)
+    g.add_argument("--report", type=int, default=1800)
+    g.add_argument("--game")
+    g.add_argument("--core")
+    g.set_defaults(fn=league)
     l = sub.add_parser("list")
     l.set_defaults(fn=list_runs)
     a = p.parse_args()
