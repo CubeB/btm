@@ -881,11 +881,11 @@ Create(*player*, *typeId*, `pos`, *finished*, *mode*, *id*), with the arguments'
 is the unit's block address, or 0. A *player* above 10 or a *typeId* at or above `Game.unitDefCount` has no
 defined result in the reference; the module returns 0 with nothing written (ozgb/btm#25).
 
-**The `UnitCreated` hook.** In a build with the `mods` feature, when `CreateUnit` returns a unit (not 0), it reads the
-hook-active word of `UnitCreated` (`specs/hooks.md`, section 4.1) after every other import and write of the call. When
-the word is not 0, it raises `UnitCreated` once (`specs/hooks.md`, section 4.9), with the new unit's unit number, its
-`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. With the base set, or a
-word of 0, `CreateUnit` is exactly as above.
+**The `UnitCreated` hook.** In a build with the `mods` feature, when `CreateUnit` returns a unit (not 0), it makes the
+test of `specs/hooks.md`, section 4.1, for `UnitCreated`, with the new unit's type as the subject, after every other
+import and write of the call. When the hook-active word and the type's bit are both set, it raises `UnitCreated` once (`specs/hooks.md`, section 4.9), with the new unit's unit number, its
+`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. With the base set, a word
+of 0 or the type's bit 0, `CreateUnit` is exactly as above.
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`
 
@@ -911,14 +911,14 @@ when every condition of its row holds, else 0:
 *Y* is `t.pos.y`'s high 16 bits, signed. `CanLoad` and `CanReclaim` read *t* without testing it for null; a
 null `target` has no defined result in the reference, and the module answers 0 (ozgb/btm#25).
 
-**The `AllowReclaim` hook.** In a build with the `mods` feature, when `target` is not null, `CanReclaim` reads the
-hook-active word of `AllowReclaim` (`specs/hooks.md`, section 4.1) at the end of the call. When the word is not 0, it
-raises `AllowReclaim` once (`specs/hooks.md`, section 4.9), with `unit`'s and `target`'s unit numbers and one answer
-word, the engine's answer: 0 when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has
-0x1000; otherwise 1. The slot returns the raise's result, 1 or 0, in place of its row above, so a handler's yes can
+**The `AllowReclaim` hook.** In a build with the `mods` feature, when `target` is not null, `CanReclaim` makes the
+test of `specs/hooks.md`, section 4.1, for `AllowReclaim`, with *u*'s type as the subject, at the end of the call. When
+the hook-active word and the type's bit are both set, it raises `AllowReclaim` once (`specs/hooks.md`, section 4.9),
+with `unit`'s and `target`'s unit numbers and `unit`'s `unitDefIndex`, and one answer word, the engine's answer: 0
+when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000; otherwise 1. The slot returns the raise's result, 1 or 0, in place of its row above, so a handler's yes can
 let a unit reclaim what the row's first or last condition forbids, and nothing lets it reclaim a unit that
-`t.flags & 3` = 2 rules out. That raise is the slot's only import. With the base set, a word of 0 or a null `target`,
-the answer is the row's.
+`t.flags & 3` = 2 rules out. That raise is the slot's only import. With the base set, a word of 0, the type's bit 0 or
+a null `target`, the answer is the row's.
 
 ### The references
 

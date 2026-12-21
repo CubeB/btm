@@ -124,6 +124,8 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   `g_hookWords`, for the options record. Its hooking build (`specs/hooks.md`, section 2) raises `CobGetValue` and
   `CobSetValue`, as `specs/hooks.md`, section 4.9, defines them, and its entry differs from the one above in these only:
   `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["CobGetValue", "CobSetValue"]`.
+  Before either raise it makes the test of `specs/hooks.md`, section 4.1, with the value number as the subject: the
+  hook-active word, then the number's bit of the interest bitset, or no bit for a number outside 0 to 65535.
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
