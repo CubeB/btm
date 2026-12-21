@@ -952,13 +952,18 @@ impl Machine {
             self.store.data().mem.fill(base, window as usize, 0);
             let mut linker = <Linker<Host>>::new(&self.engine);
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
+            let mut stack = None;
             for imp in wm.imports() {
                 let (group, n) = (imp.module(), imp.name());
                 let ext: Extern = match (group, n) {
                     ("env", "memory") => continue,
                     ("env", "__memory_base") => crate::wasm::global_i32(&mut self.store, base as i32, false)?.into(),
                     ("env", "__table_base") => crate::wasm::global_i32(&mut self.store, 0, false)?.into(),
-                    ("env", "__stack_pointer") => crate::wasm::global_i32(&mut self.store, (base + window) as i32, true)?.into(),
+                    ("env", "__stack_pointer") => {
+                        let g = crate::wasm::global_i32(&mut self.store, (base + window) as i32, true)?;
+                        stack = Some((g, base + window));
+                        g.into()
+                    }
                     ("env", "__indirect_function_table") => crate::wasm::func_table(&mut self.store, shape.table.unwrap_or(0))?.into(),
                     ("GOT.mem", w) => {
                         let mutable = imp.ty().global().is_some_and(|g| matches!(g.mutability(), crate::wasm::Mutability::Var));
@@ -990,6 +995,9 @@ impl Machine {
             };
             for call in crate::mods::handler_module::LOAD_CALLS {
                 let Some(Extern::Func(f)) = instance.get_export(&mut self.store, call) else { continue };
+                if let Some((g, top)) = stack {
+                    crate::wasm::set_global_i32(&mut self.store, &g, top as i32)?;
+                }
                 let budget = [Val::I64(*fuel_budget as i64)];
                 let run = match fuel_set {
                     Some(fs) => fs.call(&mut self.store, &budget, &mut []).and_then(|_| f.call(&mut self.store, &[], &mut [])),
@@ -997,7 +1005,7 @@ impl Machine {
                 };
                 run.map_err(|e| format!("{who} traps in {call}: {e}"))?;
             }
-            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64 });
+            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64, stack });
             loaded.push((mod_index, part, funcs));
         }
         let mut handlers = Vec::new();

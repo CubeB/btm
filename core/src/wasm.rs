@@ -46,6 +46,11 @@ mod imp {
     }
 
     #[cfg(feature = "mods")]
+    pub fn set_global_i32(ctx: impl AsContextMut, g: &Global, value: i32) -> Result<(), String> {
+        g.set(ctx, Val::I32(value)).map_err(|e| e.to_string())
+    }
+
+    #[cfg(feature = "mods")]
     pub fn global_i32<T>(store: &mut Store<T>, value: i32, mutable: bool) -> Result<Global, String> {
         Ok(Global::new(store, Val::I32(value), if mutable { Mutability::Var } else { Mutability::Const }))
     }
@@ -142,6 +147,11 @@ mod imp {
 
     pub fn func_ref(f: Func) -> Ref {
         Ref::Func(Some(f))
+    }
+
+    #[cfg(feature = "mods")]
+    pub fn set_global_i32(ctx: impl AsContextMut, g: &Global, value: i32) -> Result<(), String> {
+        g.set(ctx, Val::I32(value)).map_err(|e| e.to_string())
     }
 
     #[cfg(feature = "mods")]

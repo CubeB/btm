@@ -97,6 +97,8 @@ pub struct HandlerModule {
     pub data_words: Vec<(String, u32)>,
     pub fuel_set: Option<Func>,
     pub fuel_budget: i64,
+    /// Its imported `__stack_pointer` and the window's end, to which it is set before every call: a trap leaves it lowered.
+    pub stack: Option<(crate::wasm::Global, u32)>,
 }
 
 /// The mod whose handler (or Lua load call) is running, and the tickets its sends were given in the call.
@@ -317,9 +319,9 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
         Answer::Lua => return Ok(None),
     };
     k.running = Some(Running { mod_index: m, may_send: true, tickets: Vec::new() });
-    let (words, fuel_set, budget) = {
+    let (words, fuel_set, budget, stack) = {
         let hm = &k.modules[module];
-        (hm.data_words.clone(), hm.fuel_set, hm.fuel_budget)
+        (hm.data_words.clone(), hm.fuel_set, hm.fuel_budget, hm.stack)
     };
     for (n, a) in &words {
         let v = match n.as_str() {
@@ -331,6 +333,9 @@ fn call(c: &mut Caller<'_, Host>, i: usize, hook: u32, count: u32, cur: u32, out
             _ => 0,
         };
         h.mem.w32(*a, v);
+    }
+    if let Some((g, top)) = stack {
+        crate::wasm::set_global_i32(&mut *c, &g, top as i32).map_err(crate::wasm::error)?;
     }
     let mut res = [Val::I32(0)];
     let called = match fuel_set {

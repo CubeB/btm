@@ -268,7 +268,10 @@ pub fn check(wasm: &[u8], e: &Entry) -> Result<Shape, String> {
     if let Some(w) = DATA_WORDS.iter().find(|w| !words.iter().any(|(x, _)| x == *w)) {
         return Err(format!("doesn't export the data word {w}"));
     }
-    fuel(&p, imported, fs, fg).map_err(|f| not_allowed("fuel metering in function", f))?;
+    let counter = fuel(&p, imported, fs, fg).map_err(|f| not_allowed("fuel metering in function", f))?;
+    if let Some(g) = (p.imported_globals..p.globals.len() as u32).find(|g| *g != counter && p.globals[*g as usize].1) {
+        return Err(not_allowed("mutable global", g));
+    }
     Ok(Shape { words, table })
 }
 
@@ -300,8 +303,8 @@ fn operators<'a>(body: &wasmparser::FunctionBody<'a>) -> Result<(u32, Vec<O<'a>>
 
 /// Fuel rule v1 (`kit:docs/module-abi.md`, section 11.1), as `tools/meter.py` applies it: a mutable i64 global of the module's
 /// own that only `__fuel_set` and the steps write, `__fuel_get` reads, and a step at every function entry and every loop
-/// top. The error is the index of the first function that breaks it.
-fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<(), u32> {
+/// top. It gives the counter's index; the error is the index of the first function that breaks it.
+fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<u32, u32> {
     let ops = |f: u32| f.checked_sub(imported).and_then(|i| p.bodies.get(i as usize)).and_then(|b| operators(b).ok()).ok_or(f);
     let g = match ops(fg)? {
         (0, get) => match get.as_slice() {
@@ -338,5 +341,5 @@ fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<(), u32> {
             }
         }
     }
-    Ok(())
+    Ok(g)
 }

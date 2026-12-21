@@ -67,6 +67,8 @@ struct Extra {
     relocs: Option<(u32, u32)>,
     /// It imports `GOT.mem.g_modRegion`.
     got: bool,
+    /// It defines a mutable i32 global of its own, after its data words.
+    own_global: bool,
 }
 
 fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
@@ -109,6 +111,9 @@ fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
     for (i, w) in hooks::DATA_WORDS.iter().enumerate() {
         globals.global(GlobalType { val_type: ValType::I32, mutable: false, shared: false }, &ConstExpr::i32_const(4 * i as i32));
         exports.export(w, ExportKind::Global, fuel + 1 + i as u32);
+    }
+    if x.own_global {
+        globals.global(GlobalType { val_type: ValType::I32, mutable: true, shared: false }, &ConstExpr::i32_const(0));
     }
     let step = [
         Instruction::GlobalGet(fuel),
@@ -657,6 +662,7 @@ fn a_handler_module_imports_places_and_meters_only_as_its_entry_and_the_fuel_rul
     assert_eq!(checked(&handler_module(&[], &[("h", spin)]), &[]).unwrap_err(), "has fuel metering in function 2, which its entry doesn't allow");
     let refuel: Body = || vec![Instruction::I64Const(1000), Instruction::GlobalSet(FUEL), Instruction::I32Const(0)];
     assert_eq!(checked(&handler_module(&[], &[("h", refuel)]), &[]).unwrap_err(), "has fuel metering in function 2, which its entry doesn't allow");
+    assert_eq!(checked(&with(Extra { own_global: true, ..Default::default() }), &[]).unwrap_err(), "has mutable global 8, which its entry doesn't allow", "a stack pointer of its own could not be reset");
     let grow: Body = || vec![Instruction::I32Const(1), Instruction::MemoryGrow(0)];
     assert_eq!(checked(&handler_module(&[], &[("h", grow)]), &[]).unwrap_err(), "has memory.grow in function 2, which its entry doesn't allow");
 }
@@ -794,4 +800,48 @@ fn one_handler_module_answers_from_any_window() {
     assert_eq!(seen[0].0, seen[1].0, "one module, one digest");
     assert_eq!((seen[0].1, seen[1].1), (0, 1), "the first handler module of one set and the second of the other");
     assert_ne!(seen[0].2, seen[1].2, "two windows");
+}
+
+/// Lowers __stack_pointer by 16 and traps for value 5001; otherwise answers the lowered value and raises it again.
+fn lower_then_trap() -> Vec<Instruction<'static>> {
+    vec![
+        Instruction::GlobalGet(STACK_POINTER),
+        Instruction::I32Const(16),
+        Instruction::I32Sub,
+        Instruction::GlobalSet(STACK_POINTER),
+        Instruction::LocalGet(1),
+        Instruction::I32Load(at(4)),
+        Instruction::I32Const(5001),
+        Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::Unreachable,
+        Instruction::End,
+        Instruction::LocalGet(4),
+        Instruction::GlobalGet(STACK_POINTER),
+        Instruction::I32Store(MEM),
+        Instruction::GlobalGet(STACK_POINTER),
+        Instruction::I32Const(16),
+        Instruction::I32Add,
+        Instruction::GlobalSet(STACK_POINTER),
+        Instruction::I32Const(0),
+    ]
+}
+
+#[test]
+fn a_trap_with_the_stack_lowered_leaves_the_next_match_its_whole_stack() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-stack");
+    let set_ = resolve_set(&ts, &[Spec { name: "Deep", imports: &[], handlers: vec![("CobGetValue", "on_get", "", lower_then_trap)], sends: "", store: 0 }]);
+    let mut m = machine(&set_);
+    let top = m.store.data().mod_region.as_deref().unwrap().handler_base(0) + 32768;
+    assert_eq!(get(&mut m, 5002), (top - 16) as i32);
+    get(&mut m, 5001);
+    assert_eq!(m.store.data().mem.r32(record(&m, 0)), 1, "dropped");
+    {
+        let h = m.store.data();
+        h.mod_region.as_ref().unwrap().start_match(&h.mem, 7);
+    }
+    hooks::load_point(&mut m.store);
+    assert_eq!(m.store.data().mem.r32(record(&m, 0)), 0, "running again in the next match");
+    assert_eq!(get(&mut m, 5002), (top - 16) as i32, "the stack starts at the window's end again");
 }
