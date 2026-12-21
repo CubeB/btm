@@ -22,6 +22,8 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
     // the digest too
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
+    #[cfg(feature = "mods")]
+    v.push(("scripts_mods", wasm_bytes!("scripts_mods")));
     v
 }
 
@@ -917,6 +919,31 @@ mod tests {
             let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
             assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
+    }
+
+    /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission
+    /// module included, and the plain build neither imports it nor reads the mod region.
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_mods_scripts_fits() {
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let set: Vec<(&str, &[u8])> = core["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["name"].as_str())
+            .filter(|n| *n != "presentation")
+            .map(|n| (n, if n == "scripts" { wasm_bytes!("scripts_mods") } else { plain_module_bytes(n) }))
+            .collect();
+        let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
+        let scripts = checked.iter().find(|c| c.manifest["name"] == "scripts").unwrap();
+        assert!(scripts.manifest["data"].as_array().unwrap().iter().any(|d| d == "g_modRegion"));
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "mission").count();
+        assert_eq!(imports(wasm_bytes!("scripts_mods")), 1);
+        assert_eq!(imports(wasm_bytes!("scripts")), 0);
+        assert!(!crate::linkcheck::Binary::read(wasm_bytes!("scripts")).globals.contains_key("g_modRegion"));
+        let d = ImportDesc { group: "mission".into(), name: "GetMissionParams".into(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
+        assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
     #[test]

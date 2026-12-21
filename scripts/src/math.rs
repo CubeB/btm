@@ -740,6 +740,17 @@ impl Rot3 {
     }
 }
 
+/// COB's DIV, `b / a`: 0 for a divisor of 0, and the most negative value over -1 wraps to itself, so a faulty script runs
+/// on alike on every machine (specs/scripts.md, section 5).
+#[inline(always)]
+pub fn cob_div(b: i32, a: i32) -> i32 {
+    if a == 0 {
+        0
+    } else {
+        b.wrapping_div(a)
+    }
+}
+
 pub fn ftol(d: f64) -> i32 {
     bx_ftol(d.to_bits())
 }

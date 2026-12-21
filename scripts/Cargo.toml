@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The value sets of specs/scripts.md, read through the mod region (specs/mods.md); the plain build has none of it.
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3

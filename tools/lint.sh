@@ -32,6 +32,7 @@ for crate; do
   case "$crate" in
     files) lint --target wasm32-unknown-unknown --no-default-features ;;
     presentation) lint $args --features mp ;;
+    scripts) lint $args --features mods ;;
     # --target keeps core's static linking off the procedural macros, which cannot be built with it.
     core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
     playtest) lint $args --features jit ;;

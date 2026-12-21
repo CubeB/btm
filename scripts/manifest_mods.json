@@ -1,0 +1,18 @@
+{
+  "majors": {
+    "mission": 2
+  },
+  "imports": {
+    "mission": {
+      "GetMissionParams": [
+        [
+          "linear"
+        ],
+        "void"
+      ]
+    }
+  },
+  "data": [
+    "g_modRegion"
+  ]
+}
