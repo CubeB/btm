@@ -1430,8 +1430,10 @@ lines (`specs/presentation-music.md`, example 2).
 (`specs/presentation-music.md`, section 2): `TrackCount`, `Playing`, `SetCategory(category, fade)`, `PlayTrack(track)` and
 `StartNarration(name)`, and it is told of each end of the music by one input, `PRESENTATION_INPUT_TRACK_END` (kind 12). Like
 the sound requests they are not slots of `kit:interfaces/host.h`: the core hands them over in the order the module made them
-and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **music player** that runs on the host's clock of 30
-units a second (section Input, "The frame time"): it answers the two questions at once, plays tracks on the music device of the
+and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **music player** that runs on a clock of 30
+units a second (Decision: the kit counts the fade and its gap in "timer units" and gives them no rate,
+`kit:docs/presentation-interface.md`, section 4, "`music`"; this spec takes them as the clock units of 1/30 s in which the
+same page's section 2 gives `frameTime`): it answers the two questions at once, plays tracks on the music device of the
 `host_music_*` slots, fades the music line with `host_mixer_set`, times the gap after a fade and the delay of a narration, and
 reports each end. None of this reads or moves the game clock. The requests are the module's and are judged in its sound log;
 what the player does with them is judged by listening only (section 2.5). Each rule of the player below either follows
@@ -1440,7 +1442,8 @@ this spec's choice where the kit leaves the host free, and carries a Decision la
 
 **The device.** The music device is the numbered-track device of the `host_music_*` slots; the native host's is
 `specs/host-window.md`, section 4.7 (the retail directory's `music/0.mp3` to `music/17.mp3`, 18 tracks, every one audio). The
-player calls `host_music_open` once, before the module's `Load`, and uses the slots only as the table below and "The focus and
+player calls `host_music_open` once, before the module's `Load` (Decision: the kit does not say when the device opens; the
+module asks `TrackCount` at `Load`), and uses the slots only as the table below and "The focus and
 a device change" say: it never calls the disc and CD player window slots (Decision). The module's tracks start at the device's first audio
 track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
 `host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
@@ -1451,7 +1454,7 @@ device, `music/<k-1>.mp3`, so the module's track 1 is `music/0.mp3` (`specs/host
 | --- | --- |
 | `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it. Otherwise it answers the number of tracks from the first audio track, `host_music_track_count() - first + 1`, when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise, as no music plays then. The same answer for the whole run, a device change included (`kit:interfaces/presentation.h`, `TrackCount`; `kit:docs/presentation-interface.md`, section 4, "`music`"). With the native device it answers 18. |
 | `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise (Decision: the kit gives the meaning, 1 while a track the module asked for still plays, `kit:interfaces/presentation.h`, `Playing`; taking it from the device's playing state is this spec's choice). |
-| `PlayTrack(k)` | Ends a fade or a gap that runs, with no end reported for it (Decision); sets the music line to the music volume (Decision); calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count), which plays the module's track k from its start (`kit:interfaces/presentation.h`, `PlayTrack`: track 1 is the host's first audio track). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k` (the same call, and `PRESENTATION_INPUT_TRACK_END`). A play that does not start (the slot returns 0) reports no end (Decision). |
+| `PlayTrack(k)` | Ends a fade or a gap that runs and reports its one end at once, with the track that was faded out, or 0 when none played, as the fade's end below does (the kit's one end for each fade, `kit:interfaces/presentation.h`, `SetCategory`; Decision: the kit does not say what a `PlayTrack` does to a fade that runs, and a fade that ran on would lower and stop the track just asked for); sets the music line to the music volume (Decision); calls `host_music_play_tracks(first + k - 1, first + k)` (to the end of the last track when `first + k` is above the count), which plays the module's track k from its start (`kit:interfaces/presentation.h`, `PlayTrack`: track 1 is the host's first audio track). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1), the player reports an end with the track `k` (the same call, and `PRESENTATION_INPUT_TRACK_END`). A play that does not start (the slot returns 0) reports no end (Decision). |
 | `SetCategory(category, 0)` | Nothing: what plays goes on (`kit:interfaces/presentation.h`, `SetCategory`). |
 | `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. (Decision: the module asks for no fade while a fade or its gap runs, `specs/presentation-music.md`, 4.3, so this case is the host's to keep or not.) |
 | `StartNarration(name)` | The narration below. |
@@ -1474,7 +1477,7 @@ kit gap 1). When the new category is 0 the player then waits 120 units more (`ki
 category 0). Then it sets the line back to `v` (Decision) and reports one end for the fade and its gap, with the track that
 was faded out, or 0 when none played; a fade runs, and reports its end, whether or not a track plays (`kit:interfaces/presentation.h`, `SetCategory` and
 `PRESENTATION_INPUT_TRACK_END`). A track that ends by itself while a fade or its gap runs reports its end at once, and the
-fade goes on, unless a `PlayTrack` ends it (the Decision of its row), and reports its own end too: the kit's end of a track
+fade goes on, unless a `PlayTrack` ends it (its row), and reports its own end too: the kit's end of a track
 and its end of a fade are two ends (`kit:interfaces/presentation.h`, `PlayTrack` and `SetCategory`).
 
 **The narration.** `StartNarration` starts a timer of 60 units, two seconds (Decision: the kit says only "the host's own
@@ -1514,7 +1517,8 @@ answers: `Playing` decides whether a pick is made, and the track count which tra
 lines, so a host that is judged on the stored logs gives the gate's host's answers.
 
 **What the player does not do.** The interface has no request that stops, pauses or resumes the music or sets its volume
-(`specs/presentation-music.md`, kit gaps 1 and 3), and the player does none of these for the module.
+(`specs/presentation-music.md`, kit gaps 1 and 3), and the player does none of these for the module beyond its rules above
+(the stop at a fade's end, the pause while the window lacks the focus).
 
 ### 4.9 Input
 
@@ -1547,7 +1551,7 @@ each frame, in the order they arrived, and handles all of them at once.
 | `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events (unless a game flag keeps it running). Since interface 1.18 the music player pauses its play while the focus is lost and resumes it after ("Music", "The focus and a device change"). |
 | `HOST_EVENT_CLOSE` | none | The player asked to close the window: the game's own close handler runs, or the window closes. |
 | `HOST_EVENT_DESTROY` | none | The game quits. |
-| `HOST_EVENT_DEVICE_CHANGE`, `HOST_EVENT_MEDIA_NOTIFY` | `a b` | Taken by the music player ("Music"): a `MEDIA_NOTIFY` with `a` 1 is the end of the track it started; a `DEVICE_CHANGE` is ignored. |
+| `HOST_EVENT_DEVICE_CHANGE`, `HOST_EVENT_MEDIA_NOTIFY` | `a b` | Taken by the music player ("Music"): a `MEDIA_NOTIFY` with `a` 1 is the end of the track it started; a `DEVICE_CHANGE` is ignored (Decision, "The focus and a device change"). |
 | `HOST_EVENT_PALETTE_QUERY`, `HOST_EVENT_PALETTE_CHANGED` | `a` | The game realises its palette again, except when `a` is nonzero on a `PALETTE_CHANGED`. |
 | `HOST_EVENT_MBUTTON_DOWN`, `HOST_EVENT_MBUTTON_UP`, `HOST_EVENT_WHEEL` | | **Ignored.** The game uses no wheel and no middle button, and every other event type is ignored. |
 
@@ -1563,15 +1567,14 @@ the game reads.
 
 **The frame time.** The presentation's frame time is, in a stored run, the frame's steps, "the number of game ticks run
 since the frame before it" (`kit:docs/display-log.md`, "Frames"): the particles, camera and picture animation advance one step
-for each tick. Everything else the game reads of time it reads from the host's clock: the tick counter of
-30 a second (`host_time_ms() * 30 / 1000`, unsigned 32 bits) for its timers (the 2-tick steps of the music fade, the
-60-tick delay of the stream, the 120-tick delay between tracks: since interface 1.18 the music player's, section Audio, "Music"), for the decay of the score panel's kill and loss flashes (once
-for each tick) and for the number of ticks that passed since the previous frame, which
-is the factor of the camera's scroll by the keys and the screen edge (section 9, "Edge and key scroll"); and the millisecond clock
+for each tick. Everything else the game reads of time comes from the clock: the units of 1/30 s for the decay of the score panel's kill
+and loss flashes (once for each unit) and for the number of units that passed since the previous frame, which
+is the factor of the camera's scroll by the keys and the screen edge (section 9, "Edge and key scroll"; the module's
+`frameTime`, which the core passes, `specs/engine-play.md`, 4.11); and the millisecond clock
 for the slide of the status panel (a step at most every 15 ms; the score panel steps in every frame it is drawn). A test-mode run does not read
 the clock for the frame rate and the animated cursor: it advances a clock by 33 ms for each frame it draws
 (`kit:docs/display-log.md`), so the animated cursor of the menus is the same picture at a given frame on every run. In a test-mode run
-the number of ticks since the previous frame is 0, so the scroll by the keys and
+the number of units since the previous frame is 0 (`kit:docs/presentation-interface.md`, section 2, `frameTime`), so the scroll by the keys and
 by the screen edge never moves the camera in a stored run: no stored scenario shows it (Unreached).
 
 #### The mouse

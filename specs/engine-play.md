@@ -782,7 +782,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
   logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
-  takes the text after the path's last `\` or `/`, as the host that wrote the stored logs does; the kit does not say which
+  takes the text after the path's last `\` or `/`: Decision, as the kit does not say which
   separators end the directory, `specs/presentation-music.md`, section 2, kit gap 5), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
@@ -943,8 +943,8 @@ the module made them, and handed over before the frame is presented:
 - **The music.** Since interface 1.18 the module asks for its music with `MusicCalls` (`specs/presentation-music.md`, section 2),
   taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
   once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
-  section 4.8, "Music", which plays them on the host's clock through the `host_music_*` slots and `host_mixer_set` of the CD
-  line, and opens the music device before the module's `Load`. Each end the player reports (a track's end, or a fade's with the gap
+  section 4.8, "Music", which plays them on the `host_music_*` and `host_mixer_*` slots as that section says (its own choices
+  carry their labels there), and opens the music device before the module's `Load` (Decision, that section's "The device"). Each end the player reports (a track's end, or a fade's with the gap
   that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
   an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
   The kit says only that the host sends the input; three rules are this spec's (Decision): each end is one input, in the

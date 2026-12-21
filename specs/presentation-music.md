@@ -480,7 +480,7 @@ the fade and picks, and the second finds no fade and picks again only by the sec
 
 A track that ends during a fade brings two inputs on a host that reports both (the native host does, `specs/host-display.md`,
 4.8, "The fade"): the track's end, which finds the fade in progress (the first row: the fade ends and the pick is made), and
-later the fade's own end (unless the pick's `PlayTrack` ended the fade at the host), which finds no fade in progress (the
+later the fade's own end (at once when the pick's `PlayTrack` ended the fade at the host), which finds no fade in progress (the
 second or third row). 3.1c
 picks at both too, and differs in three ways (Unrecorded): it picks at the track's end only when its play state is playing
 and `Playing()` answers 0, so a track that ends while the play state is stopped brings no pick, where the first row picks;
