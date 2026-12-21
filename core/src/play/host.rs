@@ -120,6 +120,12 @@ pub struct Host {
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
     pub collect: bool,
     pub collected: Vec<(crate::events::Rec, Vec<u8>)>,
+    /// The mod region of the match (`specs/mods.md`, section 3): none with the base set.
+    #[cfg(feature = "mods")]
+    pub mod_region: Option<Box<crate::mods::region::Region>>,
+    /// The sync hash with mods of the tick whose sync step ran last.
+    #[cfg(feature = "mods")]
+    pub mod_sync: Option<(u32, u64)>,
 }
 
 impl Host {
@@ -167,6 +173,10 @@ impl Host {
             present: None,
             collect: false,
             collected: Vec::new(),
+            #[cfg(feature = "mods")]
+            mod_region: None,
+            #[cfg(feature = "mods")]
+            mod_sync: None,
         }
     }
 

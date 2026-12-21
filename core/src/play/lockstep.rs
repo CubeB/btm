@@ -13,6 +13,38 @@ use crate::wasm::AsContextMut;
 /// The fields are put to fixed values in place, the judged hash is computed unchanged, and the fields are put back, so no judged output
 /// is affected and the walk of the hash stays the one the gate judges.
 pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
+    #[cfg(feature = "mods")]
+    if host(c).mod_region.is_some() {
+        let t = host(c).tick;
+        return match host(c).mod_sync {
+            Some((at, v)) if at == t => Ok(v),
+            _ => mods_sync_step(c, t),
+        };
+    }
+    base_sync_hash(c)
+}
+
+/// The sync step at the end of every tick (`specs/mods.md`, section 3.5): nothing with the base set.
+pub fn end_of_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    if host(c).mod_region.is_some() {
+        mods_sync_step(c, tick)?;
+    }
+    let _ = (c, tick);
+    Ok(())
+}
+
+#[cfg(feature = "mods")]
+fn mods_sync_step<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) -> Result<u64, String> {
+    let without = base_sync_hash(c)?;
+    let h = host(c);
+    let v = h.mod_region.as_ref().map_or(without, |r| r.sync_step(&h.mem, tick, without));
+    h.mod_sync = Some((tick, v));
+    Ok(v)
+}
+
+/// The sync hash without mods.
+fn base_sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
     let h = host(c);
     let saved = mask_viewer(h);
     crate::statehash::set_split_classes(true);

@@ -275,6 +275,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let t_l = std::time::Instant::now();
         tick::logic(store, &mut digest).map_err(|e| host(store).fatal.clone().unwrap_or_else(|| e.to_string()))?;
         tick::drain(store, &mut digest, "sharing");
+        super::lockstep::end_of_tick(store, n)?;
         let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
         host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;

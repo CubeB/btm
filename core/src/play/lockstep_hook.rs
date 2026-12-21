@@ -668,6 +668,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             let a = h.game + L::Game::players + L::Player::kills;
             h.mem.w8(a, h.mem.r8(a) ^ 1);
         }
+        super::lockstep::end_of_tick(c, n)?;
         super::syncdiag::after_tick(c, n);
         if n <= 1 || n % opts.hash_every.max(1) == 0 {
             let v = sync_hash(c)?;

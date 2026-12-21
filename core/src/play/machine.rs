@@ -153,6 +153,10 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
         "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
         "g_blockBase" => BLOCK_BASE,
         "g_region" => mi.region,
+        #[cfg(feature = "mods")]
+        "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
+        #[cfg(feature = "mods")]
+        "g_hookWords" => h.mod_region.as_ref().map_or(crate::mods::region::ZERO_AREA, |r| r.hook_words()),
         _ => 0,
     }
 }
@@ -632,13 +636,33 @@ impl Machine {
         let mut store = Store::new(&engine, dummy_host);
         #[cfg(feature = "guest-profile")]
         crate::wasm::guestprof::attach(&engine, &mut store);
+        let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
+        #[cfg(feature = "mods")]
+        let (region, table_extra) = match crate::mods::session::active() {
+            Some(r) => {
+                let window = manifest["window"].as_u64().unwrap_or(32768) as u32;
+                let region = crate::mods::region::Region::new(&r, HOST_PAGES * 65536, window, tsize)?;
+                let extra = 32 * (r.handler_modules().len() as u32 + r.has_lua as u32);
+                (Some((region, r.options)), extra)
+            }
+            None => (None, 0),
+        };
+        #[cfg(not(feature = "mods"))]
+        let table_extra = 0;
+        #[cfg(feature = "mods")]
+        let pages = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        #[cfg(not(feature = "mods"))]
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
         let len = memory.data_size(&store);
         store.data_mut().mem = Mem::new(ptr, len);
-        let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
-        let table = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
+        #[cfg(feature = "mods")]
+        if let Some((r, options)) = region {
+            r.write(&store.data().mem, &options);
+            store.data_mut().mod_region = Some(Box::new(r));
+        }
+        let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
         m.load_modules(table, ptable, mp)?;

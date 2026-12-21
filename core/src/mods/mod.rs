@@ -4,10 +4,13 @@ pub mod gamedata;
 pub mod input;
 pub mod json;
 pub mod manifest;
+pub mod region;
 pub mod resolve;
 pub mod session;
 pub mod store;
 
+#[cfg(test)]
+mod machine_test;
 #[cfg(test)]
 mod resolve_test;
 

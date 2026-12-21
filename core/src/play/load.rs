@@ -735,6 +735,19 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
 
 /// The whole load, rows 1 to 21.
 pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    {
+        let h = host(c);
+        if let Some(r) = &h.mod_region {
+            r.start_match(&h.mem, sc.game_seed);
+        }
+        h.mod_sync = None;
+    }
+    load_steps(c, sc, st, digest)?;
+    super::lockstep::end_of_tick(c, 0)
+}
+
+fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
     {
         let h = host(c);
         h.rng.seed_int(sc.game_seed);

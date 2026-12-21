@@ -279,6 +279,7 @@ impl<F: Front> Live<'_, F> {
                 tick::before_step(c, sc, st.game_type, n);
                 tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
                 tick::drain(c, &mut digest, "sharing");
+                crate::play::lockstep::end_of_tick(c, n)?;
                 let (recs, radar) = take_collected(c);
                 let i = Cell::new(0usize);
                 s.view.end_of_tick(c, n, &recs, &|_, _| {
@@ -550,6 +551,7 @@ impl<F: Front> Live<'_, F> {
                 }
                 tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
                 tick::drain(c, &mut digest, "sharing");
+                crate::play::lockstep::end_of_tick(c, n)?;
                 let (recs, radar) = take_collected(c);
                 let i = Cell::new(0usize);
                 s.view.end_of_tick(c, n, &recs, &|_, _| {
