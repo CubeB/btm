@@ -139,8 +139,10 @@ and the decisions are listed again in the pull request that adds this spec.
 8. **A fade that ends before its input.** The kit gives `fade` 0 where "an earlier fade has not ended (its
    `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and treats a fade and its
    gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade
-   before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop. The module ends its
-   fade in progress there too (section 4.3), so a later change can ask for a fade while the host's earlier fade or gap
+   before any end at a change from category 4, at a change made while its fade itself runs (not the gap after it, where it
+   starts a new fade and ends nothing, section 4.3), and at a stop. The module, which cannot tell the host's fade from its
+   gap, takes the kit's second case over the whole span, and ends its fade in progress at the two rows of section 4.3 with
+   `fade` 0 and a pick at once and at a stop, so a later change can ask for a fade while the host's earlier fade or gap
    still runs, where the kit's words give `fade` 0. The maintainer decided on ozgb/byte-tactics-moddable#1906 that the module's fade ends where 3.1c ends its own, and that
    issue puts the rule into the kit; the module follows it (section 4.3). Its one end for a fade and its
    gap has no counterpart in a test-mode run, as the gate's host sends no end: there the module's rule gives the
@@ -250,7 +252,7 @@ A change to category c, with o the player's category before it:
    | --- | --- | --- |
    | not faded | 0 | nothing more: the host changes nothing it plays |
    | faded, o is 4 | 0 | a fade in progress := no; the pick (section 4.4) at once |
-   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (on the gate's host, which sends no end, the module's rule makes a session's mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. So the module takes this row at frames 35104, 41867 and 50384 of `long-great-divide-2p` and the next at 29874, 37609 and 44560, and this row at 40489 and 52921 of `long-greenhaven-8p` and the next at 33538 and 50040. This is the module's result, Unrecorded: `fade` is in no log, kit gap 6, and what 3.1c asks there is not judged, kit gap 8. Those sessions start in a match, so the pick does nothing. In a session that starts at the menus the pick draws and plays: Unrecorded) |
+   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (on the gate's host, which sends no end, the module's rule makes a session's mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. So the module takes this row at frames 35104, 41867 and 50384 of `long-great-divide-2p` and the next at 29874, 37609 and 44560, and this row at 40489 and 52921 of `long-greenhaven-8p` and the next at 33538 and 50040. This is the module's result on a host that sends no end, Unrecorded: `fade` is in no log yet (kit gap 6; ozgb/byte-tactics-moddable#1889 logs it), so what the stored runs will show of 3.1c's `fade` is not yet recorded, and the alternation may be replaced when the gate's host sends a fade's end (kit gap 8). Those sessions start in a match, so the pick does nothing. In a session that starts at the menus the pick draws and plays: Unrecorded) |
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
 
    The module calls `SetCategory(c, fade)`, sets the player's category to c, and then does what the row says. The two rows
@@ -265,7 +267,9 @@ A change to category c, with o the player's category before it:
    fade (kit gap 1), so the host's fade or gap may run on, and a later change then asks for a new fade (`fade` 1) while it
    runs (`specs/host-display.md`, 4.8, the `SetCategory(category, 1)` row). On the gate's host, which sends no end, this
    rule gives the module the alternation in the table above, and a module that held the fade in progress to the end would
-   ask `fade` 0 at every change after the session's first fade; neither is recorded (kit gap 6). 3.1c differs in
+   ask `fade` 0 at every change after the session's first fade. Neither is recorded: no log holds `fade` yet (kit gap 6;
+   ozgb/byte-tactics-moddable#1889 logs it), so what the stored runs will show of 3.1c's `fade` is not known, and the
+   module's alternation on the gate's host is its own result, which may be replaced when the gate's host sends a fade's end. 3.1c differs in
    the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
    and still picks when it runs out, unless a pick that is a stop ends it first, where the kit's
    rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
@@ -562,7 +566,7 @@ The value's edge cases follow 3.1c, and none of them is in a stored mission (Unr
 
 | Occasion | Request | Recorded |
 | --- | --- | --- |
-| the campaign briefing opens (the frontend spec's 4.B.6.2, step 7, in the opener's second frame), whether or not the mission has briefing text (the frontend spec's 4.B.7.1: with no text only the text's steps are left out) | `StartNarration` of the mission's narration file | `frontend-cc-mission` frame 208, `frontend-endmission` frame 98 (the briefing from the new game screen) and frame 326 (the briefing the end mission screen's `Start` opens, after a match), each the frame's only sound |
+| the campaign briefing opens (the frontend spec's 4.B.6.2, step 7, in the opener's second frame), whether or not the mission has briefing text (the frontend spec's 4.B.7.1: with no text only the text's steps are left out; Unrecorded for a mission without briefing text, as every stored briefing has text) | `StartNarration` of the mission's narration file | `frontend-cc-mission` frame 208, `frontend-endmission` frame 98 (the briefing from the new game screen) and frame 326 (the briefing the end mission screen's `Start` opens, after a match), each the frame's only sound |
 | `SHUTUP` is clicked and its stage is now 1 (the frontend spec's 4.B.6.4) | `StartNarration` of the mission's narration file, after `OPTIONS` and before `SMALLBUTTON` | Unrecorded |
 | the glamour screen's first done frame (the frontend spec's 4.F.6, end state 6, step 1, where the glamour sound starts) | `StartNarration` of the mission's glamour sound file | Unrecorded: the one recorded glamour screen's mission has no `glamoursound` (`frontend-endmission`, frames 227 on, ask nothing) |
 
