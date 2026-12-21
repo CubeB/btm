@@ -121,11 +121,13 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
   among its majors), for unit value 271 of set 2 (section 4, "The value sets"); it makes the call only while set 2 is
   on. The kit's entry does not list it: the entry must add it before such a module can be judged against the kit.
   Its entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after the four words above, and before
-  `g_hookWords`, for the options record. Its hooking build (`specs/hooks.md`, section 2) raises `CobGetValue` and
+  `g_hookWords`, for the options record. Its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
+  section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CobGetValue` and
   `CobSetValue`, as `specs/hooks.md`, section 4.9, defines them, and its entry differs from the one above in these only:
   `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["CobGetValue", "CobSetValue"]`.
   Before either raise it makes the test of `specs/hooks.md`, section 4.1, with the value number as the subject: the
-  hook-active word, then the number's bit of the interest bitset, or no bit for a number outside 0 to 65535.
+  hook-active word, then the number's bit of the interest bitset, or no bit for a number outside 0 to 65535. The
+  raise's unit number is the script's unit's, or −1 when the script runs for no unit (a feature's script).
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").

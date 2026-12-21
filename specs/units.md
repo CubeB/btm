@@ -200,8 +200,9 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 (UnitDestroyed) and CAPTURE (UnitCreated). Milestone 3 decides how a module raises a hook. In a build without the
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
-With the `mods` feature its hooking build (`specs/hooks.md`, section 2) raises two hooks, as `specs/hooks.md`, section
-4.9, defines them, and no other: `UnitCreated` in `CreateUnit` (section 4, "The `UnitCreated` hook") and
+With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises two hooks, as `specs/hooks.md`, section
+4.9, defines them, and no other: `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
 `AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). CAPTURE
 changes a unit's owner and raises nothing. The hooking build's entry differs from the one above in these only:
 `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim"]`.
@@ -885,8 +886,10 @@ defined result in the reference; the module returns 0 with nothing written (ozgb
 **The `UnitCreated` hook.** In a build with the `mods` feature, when `CreateUnit` returns a unit (not 0), it makes the
 test of `specs/hooks.md`, section 4.1, for `UnitCreated`, with the new unit's type as the subject, after every other
 import and write of the call. When the hook-active word and the type's bit are both set, it raises `UnitCreated` once (`specs/hooks.md`, section 4.9), with the new unit's unit number, its
-`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. With the base set, a word
-of 0 or the type's bit 0, `CreateUnit` is exactly as above.
+`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. `Apply` does the same
+for a CREATE event whose Create gives a unit (not 0): the same test and raise, for the new unit, after every other
+import and write of the event, and the raise changes nothing the event's outcome or writes. With the base set, a word
+of 0 or the type's bit 0, `CreateUnit` and CREATE are exactly as above.
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`
 
