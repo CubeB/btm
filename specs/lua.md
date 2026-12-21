@@ -38,6 +38,7 @@ Terms used below:
 | `Load` | right after a mod's `Start`, once for each of its scripts, in the manifest's order (section 4.2) |
 | `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
+| `Filter` | at the mods' load point, after the last `Load`, once for each Lua handler of the manifest, in the hook handler order (section 4.9) |
 
 `Start` and the `Load` calls of every mod run at the mods' load point of the match load (`specs/hooks.md`, section
 3.5): after row 13 of the load's table in `specs/engine-play.md`, section 4.3, so after the load slots that write the
@@ -51,7 +52,7 @@ to scripts that have loaded. A Lua handler that its script never registers is ne
 The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.json`. Its entry in btm's game manifest:
 
 - `name` and `interface`: `lua`, interface version 1.0 (btm's own; the kit has no `lua` header).
-- `exports`, in this order: `Start`, `Load`, `Event`, `Allow`, `Value`, `Message`.
+- `exports`, in this order: `Start`, `Load`, `Event`, `Allow`, `Value`, `Message`, `Filter`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI section 8.2), then `g_modRegion`, the
   address of the mod region (`specs/mods.md`), which the engine writes before each call as it writes the others.
 - `majors`: `lua` 1, `hooks` 1.
@@ -60,7 +61,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
   `stack_size` 1048576 for this entry. These two replace the game manifest's `window` and `stack_size` for this
   entry only. `data_base` and `table_base` are placed by `specs/mods.md`, in the mod region, outside every other
   module's window and the block.
-- `fuel_budget` 110000000: the fuel of one `Event`, `Allow`, `Value` or `Message` call (section 4.4). A
+- `fuel_budget` 110000000: the fuel of one `Event`, `Allow`, `Value`, `Message` or `Filter` call (section 4.4). A
   `Start` or `Load` call gets ten times as much, 1100000000. `size_budget` 600000.
 - Slot kinds:
 
@@ -70,6 +71,7 @@ The Lua runtime is btm's own module; it is not in the kit's `kit:wasm/modules.js
 | `Load` | `[linear, int, linear, int, linear, int] -> int` | the arena, the script's number, its name and the name's length, its text and the text's length |
 | `Event`, `Allow`, `Value` | `[linear, int, int, linear, int, linear, linear] -> int` | the arena, the script's number, then `hook`, `args`, `count`, `current` and `out` as `specs/hooks.md`, section 4.3, gives them |
 | `Message` | `[linear, linear, int] -> int` | the arena, a buffer and its size |
+| `Filter` | `[linear, int, int, linear] -> int` | the arena, the script's number, the hook's id, and the address of byte 8 of the handler's filter record |
 
 - Imports, every one listed and nothing else: the shared memory and table, as every module (ABI section 2), and these
   of the `hooks` group (`specs/hooks.md`, section 2), with the kinds that spec gives:
@@ -128,7 +130,8 @@ on.
 
 The arena holds the mod's whole Lua state: every Lua object, the allocator's own records, and the mod's position in
 the runtime's bookkeeping (its index, whether its scripts have loaded, its last error). Its first 64 bytes are its
-**header**: word 0 is its in-use mark (below), and words 1 to 15 are the runtime's own. What the other bytes mean is the
+**header**: word 0 is its in-use mark (below); words 1 to 4 are reserved for the module, what they hold fixed by its
+digest (section 5); words 5 to 15 are 0. What the other bytes mean is the
 runtime's own; no other module reads or writes an arena, and btm reads only its bytes below the in-use mark, to hash
 them (`specs/mods.md`, section 3.5).
 
@@ -240,7 +243,8 @@ with the instruction limit of a handler call (section 4.4).
 | Value | `nil`: the word keeps its value; a number: the word becomes it | `nil`: every word keeps its value; a table: item *i*'s word from the value at key *i*, as the cell to the left |
 
 A number given for a Value word must be an integer from −2147483648 to 2147483647, or a float whose value is one;
-the word becomes that value's 32 bits. In a table, keys other than 1 to `count` are ignored.
+the word becomes that value's 32 bits. In a table, keys other than 1 to `count` are ignored. An answer table is read
+raw (`rawget`), with no metamethod: an `__index` doesn't supply a missing key.
 
 **The result:**
 
@@ -249,7 +253,8 @@ the word becomes that value's 32 bits. In a table, keys other than 1 to `count` 
 | the function returns, and its answer has only the values above | written as above | 0: the handler succeeds |
 | the answer has any other value (a string, a Value number with no 32-bit integer value, an Allow value other than `true`, `false`, `nil`, a first result that is neither `nil` nor a table for a batched hook) | unchanged | 1: the handler fails |
 | the function raises an error it does not catch, or reaches its instruction limit | unchanged | 1: the handler fails, and the error becomes the mod's last error |
-| the script registered no function for the hook, or the mod's scripts have not all loaded | unchanged | 1: the handler fails |
+| the mod has been dropped, or the script registered no function for the hook | unchanged | 1: the handler fails |
+| the export called is not the one of the hook's kind (`Event` for an Event hook, and so on) | unchanged | 1: the handler fails, and nothing runs |
 
 A handler that fails gives no opinion and no value, and the effects it sent are discarded (`specs/hooks.md`, section
 4.3). What it did to its Lua state and its store stays. The mod runs on.
@@ -276,13 +281,17 @@ fuel bounds them.
 raises the error `not enough memory` after one full collection, which a script can catch.
 
 **Fuel.** Before each call of the module the engine sets its fuel, through `__fuel_set`, to 1100000000 for `Start`
-and `Load` and to 110000000 for the other exports. These are at least four times the fuel of the costliest Lua
-instructions the runtime's build was measured with, at the call's instruction limit, so a script that stays within its
-limit doesn't run out of fuel. Running out is a trap (section 4.6).
+and `Load` and to 110000000 for the other exports. Fuel is a backstop for work the instruction limit doesn't count, not
+a bound a script within its limit always stays under: code heavy in C functions can run out of fuel before the
+instruction limit. In the runtime's measurements, within a handler call's 1,000,000 instructions, `table.unpack(t, 1,
+200)` in a loop burnt 61,000,000 of the 110,000,000 and string concatenation 51,000,000. Running out is a trap, and the
+mod is dropped as for any trap (section 4.6).
 
 **The C stack.** `LUAI_MAXCCALLS` is 100: nested C calls and nested syntax in a chunk raise the error `C stack overflow`
 past it, as Lua 5.4.9 does, well before the runtime's frame limit (section 5). The Lua stack's limit is Lua's default,
-1000000 slots, past which Lua raises `stack overflow`.
+1000000 slots, past which Lua raises `stack overflow`. A deep recursion may run out of its arena first, since even a
+64 MiB arena runs out before 1000000 slots of simple recursion: either error, `not enough memory` or `stack overflow`,
+may come first, and a script can catch both.
 
 ### 4.5 The libraries
 
@@ -367,6 +376,10 @@ Either raises the error `bad unit number` when *u* is not an integer, or is not 
 
 A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an error.
 
+**Integer arguments.** Where a function of this section takes an integer (a mod, an offset, a size, a unit number, a
+subject), it accepts a Lua integer or a float whose value is an integer, and not a string, even one that reads as a
+number. An integer outside the 32-bit signed range that is passed on to an import is passed as −1.
+
 **`Store.save(value)`** writes *value*'s **store encoding** at offset 0 of the mod's own store, with one
 `hooks.StoreWrite`, and returns `true`. **`Store.load([mod])`** reads the encoding at offset 0 of mod *mod*'s store
 (`Mod.index` when absent) and returns a new value equal to the one saved. State of the match that a mod's scripts own
@@ -387,9 +400,10 @@ belongs in its store, which the sync hash reads every tick; the arena is hashed 
 - **Errors**, raised by `Store.save` before anything is written: a function, userdata or thread anywhere in the tree; a
   table used as a key; a cycle (a table inside itself); tables nested more than 100 deep; and an encoding whose 4 + *L*
   bytes don't fit in the store (`store full`).
-- `Store.load` gives `nil` when *L* is 0, as in a store never saved to. It raises the error `bad store encoding` when
+- `Store.load` gives `nil` when the store is smaller than 4 bytes, and when *L* is 0, as in a store never saved to. It raises the error `bad store encoding` when
   4 + *L* is past the store's size, the bytes run out, a tag is unknown, a key is `nil` or a table, the keys of a table
-  are not in the order above or repeat, or bytes are left over after the value: so only a canonical encoding loads.
+  are not in the order above or repeat, tables are nested more than 100 deep, or bytes are left over after the value: so
+only a canonical encoding loads.
 
 **`Mod`**:
 
@@ -408,7 +422,7 @@ belongs in its store, which the sync hash reads every tick; the arena is hashed 
   subject. These two are the only filters that mean every subject;
 - `{subjects = {s1, s2, ...}}`: the handler is called only for those subjects. Each is an integer in the hook's range
   (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type), at most 4096 of them, at keys 1 to *n* with
-  no other key;
+  no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
   for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (specs/units.md and
   specs/weapons.md, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
@@ -422,8 +436,8 @@ above; and a `key` on `CobGetValue` or `CobSetValue`, whose subject, a value num
 
 ### 4.8 `Message(arena, buffer, size)`
 
-Copies the mod's last error text to *buffer*: at most *size* bytes, no NUL. Returns the text's whole length, 0 when
-there is none. It runs no Lua, calls no metamethod, allocates nothing and writes nothing in the arena.
+Copies the mod's last error text to *buffer*: at most *size* bytes, no NUL. Returns the length of the kept text (at most
+1024, below), 0 when there is none. It runs no Lua, calls no metamethod, allocates nothing and writes nothing in the arena.
 
 **The last error text** is made when the error ends a `Load`, `Event`, `Allow` or `Value` call, inside that synced
 call, by a fixed rule that runs no Lua code: a string error object gives its bytes; an integer, its decimal digits as
@@ -431,6 +445,20 @@ call, by a fixed rule that runs no Lua code: a string error object gives its byt
 `(error object is a <type> value)` with *type* the name Lua's `type` gives it. The text is kept in a fixed record of
 1024 bytes in the arena's bookkeeping, its first 1024 bytes when it is longer, so making it needs no allocation; each
 such error replaces the record.
+
+### 4.9 `Filter(arena, script, hook, out)`
+
+Writes the filter that script number *script* of the mod registered with `Mod.on` for the hook whose id is *hook*
+(section 4.7) as bytes 8 on of that handler's filter record (`specs/hooks.md`, section 3.5), *out* being the address of
+byte 8: `kind` (0 every subject, 1 listed subjects, 2 a key), `keyLength` (the key's length for kind 2, else 0),
+the 64 bytes of `key` (the key in lower case, then 0 bytes; all 0 but for kind 2), and the *R* / 8 bytes of
+`subjects`, *R* the hook's range: the listed subjects' bits for kind 1; for kind 2 the bits of every subject whose
+custom-key list holds the key, read from the custom-key tables (the weapon table for `CanTarget`, the unit table for
+`UnitCreated` and `AllowReclaim`), none when the table's word is 0; every bit 0 for kind 0. It returns 0.
+
+When that script registered nothing for that hook, or the mod has been dropped (its `Start` or a `Load` failed or
+trapped), it writes nothing and returns 1, and the engine writes `kind` 1 with every `subjects` bit 0, the empty set.
+It runs no Lua function and makes no import.
 
 ## 5. Exactness
 
@@ -520,8 +548,10 @@ No recording of the kit runs Lua. These follow from this spec's definitions; the
    For a weapon whose `custom` has no `nottoair`, it returns `nil` and `out` stays 0, 0, 0.
 2. **A bad answer.** The same function returning `{"no"}` makes `Allow` return 1 with `out` unchanged: the handler fails,
    gives no opinion, and the mod runs on.
-3. **The `pairs` order.** `t = {}` then `t.alpha, t.beta, t.gamma, t.delta = true, true, true, true`, in that order:
-   `pairs(t)` walks `beta`, `delta`, `gamma`, `alpha`, on every machine.
+3. **The `pairs` order.** `t = {}`, then the four statements `t.alpha = true`, `t.beta = true`, `t.gamma = true` and
+   `t.delta = true`, in that order: `pairs(t)` walks `beta`, `delta`, `gamma`, `alpha`, on every machine. (A
+   multiple assignment `t.alpha, t.beta, t.gamma, t.delta = ...` assigns from right to left in Lua 5.4.9, so it inserts
+   the keys in another order, and the walk differs.)
 4. **Numbers.** `tostring(2^63)` is `9.2233720368548e+18`, `tostring(1e100)` is `1e+100`, `tostring(3/2)` is `1.5`,
    `tostring(10//3)` is `3`, `tostring(1/3)` is `0.33333333333333`, and `string.format("%a", 1.0)` is `0x1p+0`.
 5. **A binary chunk.** `load(string.dump(function() end), "x", "b")` gives `nil` and
