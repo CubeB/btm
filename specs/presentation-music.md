@@ -138,11 +138,13 @@ and the decisions are listed again in the pull request that adds this spec.
 8. **A fade that ends before its input.** The kit gives `fade` 0 where "an earlier fade has not ended (its
    `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and treats a fade and its
    gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade
-   before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop, and the gate's host
-   sends no end, so on it 3.1c asks for a fade at every other change (section 4.3). A module that held the fade in progress
-   until the input would ask `fade` 0 at every change after the session's first fade, and pick at once at each. The kit
-   does not say which rule holds. The module follows 3.1c (section 4.3). No stored output tells the two apart: the stored
-   mood changes are in sessions that start in a match, where the pick does nothing, and `fade` is in no log (gap 6).
+   before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop. The module ends its
+   fade in progress there too (section 4.3), so a later change can ask for a fade while the host's earlier fade or gap
+   still runs, where the kit's words give `fade` 0. The kit does not say which rule holds. Its one end for a fade and its
+   gap has no counterpart in a test-mode run, as the gate's host sends no end: there the module's rule gives the
+   alternation of section 4.3, a module that held the fade in progress until the input would ask `fade` 0 at every change
+   after the session's first fade, and what 3.1c asks is not judged. No stored output tells them apart: the stored mood
+   changes are in sessions that start in a match, where the pick does nothing, and `fade` is in no log (gap 6).
 
 ## 3. State
 
@@ -246,7 +248,7 @@ A change to category c, with o the player's category before it:
    | --- | --- | --- |
    | not faded | 0 | nothing more: the host changes nothing it plays |
    | faded, o is 4 | 0 | a fade in progress := no; the pick (section 4.4) at once |
-   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (the gate's host sends no end, so the stored mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. `long-great-divide-2p` takes this row at frames 35104, 41867 and 50384 and the next at 29874, 37609 and 44560; `long-greenhaven-8p` takes this row at 40489 and 52921 and the next at 33538 and 50040. Those sessions start in a match, so the pick does nothing, and `fade` is in no log, kit gap 6. In a session that starts at the menus the pick draws and plays: Unrecorded) |
+   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (on the gate's host, which sends no end, the module's rule makes a session's mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. So the module takes this row at frames 35104, 41867 and 50384 of `long-great-divide-2p` and the next at 29874, 37609 and 44560, and this row at 40489 and 52921 of `long-greenhaven-8p` and the next at 33538 and 50040. This is the module's result, Unrecorded: `fade` is in no log, kit gap 6, and what 3.1c asks there is not judged, kit gap 8. Those sessions start in a match, so the pick does nothing. In a session that starts at the menus the pick draws and plays: Unrecorded) |
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
 
    The module calls `SetCategory(c, fade)`, sets the player's category to c, and then does what the row says. The two rows
@@ -258,8 +260,8 @@ A change to category c, with o the player's category before it:
    ends there. The module cannot end the host's fade (kit gap 1), so the host's fade or gap may run on: a later change then
    finds no fade in progress and asks for a new fade (`fade` 1) while it runs, where the kit's words give `fade` 0 to a
    change made before the earlier fade's end has come (Unrecorded, kit gap 8). On the gate's host, which sends no end, this
-   rule gives the alternation of the stored mood changes in the table above; a module that held the fade in progress to
-   the end would ask `fade` 0 at every change after the session's first fade, which no stored output tells apart (kit gap 6). 3.1c differs in
+   rule gives the module the alternation in the table above, and a module that held the fade in progress to the end would
+   ask `fade` 0 at every change after the session's first fade; neither is recorded (kit gap 6). 3.1c differs in
    the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
    and still picks when it runs out, unless a pick that is a stop ends it first, where the kit's
    rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
