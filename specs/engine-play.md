@@ -783,12 +783,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
   logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
   takes the text after the path's last `\` or `/`: Decision, as the kit does not say which
-  separators end the directory, `specs/presentation-music.md`, section 2, kit gap 5), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+  separators end the directory, `specs/presentation-music.md`, section 2, kit gap 2), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
   its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
-  (the track in decimal) and `narration` (the name without its directory), stamped and compared as the sound calls are
+  (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
+  `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
+  `music_volume` (the volume in decimal; `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
-  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers no `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"). The sounds of a run's last pass, which draws no frame,
   are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
   table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
@@ -900,7 +902,7 @@ a pass shorter than one unit gives 0 and the part carries into a
 later pass, and the session's first `Frame` call gives 0
 (the kit gives the units since the last call and says neither what the first call passes nor what becomes of the
 parts of a unit; the maintainer decided both on ozgb/byte-tactics-moddable#1905, which puts them into the kit:
-`specs/presentation-music.md`, section 2, kit gap 7, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+`specs/presentation-music.md`, section 2, kit gap 4, where the music's sampling clock reads it). No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
@@ -945,7 +947,8 @@ the module made them, and handed over before the frame is presented:
   path of `StartNarration`, which the module builds, `specs/presentation-music.md`, 4.10). The host plays them as that section says; the core reads no sound file.
 - **The music.** Since interface 1.18 the module asks for its music with `MusicCalls` (`specs/presentation-music.md`, section 2),
   taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
-  once, and `SetCategory`, `PlayTrack` and `StartNarration` are handed over, by the music player of `specs/host-display.md`,
+  once, and `SetCategory`, `PlayTrack`, `StartNarration` and, since 1.19, `StopMusic`, `PauseMusic`, `ResumeMusic` and
+  `SetMusicVolume` are handed over, by the music player of `specs/host-display.md`,
   section 4.8, "Music", which plays them on the `host_music_*` and `host_mixer_*` slots as that section says (its own choices
   carry their labels there), and opens the music device before the module's `Load` (Decision, that section's "The device"). Each end the player reports (a track's end, or a fade's with the gap
   that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
@@ -1064,4 +1067,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v241` and `reference-traces-v117`, presentation 1.18, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v243` and `reference-traces-v118`, presentation 1.19, which gives the module `MusicCalls` and the input `PRESENTATION_INPUT_TRACK_END` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The pin above holds for the rest of this spec.

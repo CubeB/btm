@@ -58,7 +58,7 @@ section 4.8.4). The frontend spec says when else it returns 1.
 
 The kit's entry (`kit:wasm/modules.json`, the entry named `presentation`) is the module's entry, and this spec follows it
 exactly; `kit:docs/module-abi.md`, section 17, states it in full. The battle spec's section 2, "The manifest entry", lists
-the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group; 1.18 adds the group `music`, its `majors` entry `music` 1 and its five calls, which `specs/presentation-music.md`, section 2, "The manifest entry", states, making six groups and 80 calls):
+the imports with their kinds at `kit:interfaces/presentation.h` 1.9; version 1.10 adds two (versions 1.11 to 1.14 add no call; 1.14 adds a command kind, section 2, "Commands"; 1.15 adds the frame's `frameTime`; 1.16 adds `LeaveMatch` and 1.17 `GraphicsRuntimeTooOld`, the last two calls of the `interface` group; 1.18 adds the group `music`, its `majors` entry `music` 1 and its five calls, making six groups and 80 calls, and 1.19 four more calls of that group, making 84, which `specs/presentation-music.md`, section 2, "The manifest entry", states):
 `display.PictureFromTarget`, `[linear linear int int int int] -> void`, the 41st display call, and
 `interface.RestoreSpeed`, `[int] -> void`, the tenth interface call:
 
@@ -4432,7 +4432,7 @@ Every rule that turns on a player in watch mode is also unrecorded, except the s
 
 Kit `interfaces-v236` and `reference-traces-v115`.
 
-The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.18, and the draws of its picks) are stated at `interfaces-v241` and `reference-traces-v117` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.19, and the draws of its picks) are stated at `interfaces-v243` and `reference-traces-v118` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.
