@@ -48,4 +48,19 @@ python3 -I tools/manifest.py embed "$m/.playtest-manifest-mods.json" "$m/module.
 rm -f "$m/.playtest-manifest-mods.json"
 python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "scripts_mods breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" "core/modules/scripts_mods.wasm"
+# The mods builds of units and weapons (specs/mods.md, the custom keys of #196), as core/build_modules.sh builds them: the feature mods,
+# and the plain manifest with <module>/manifest_mods.json's data word. Core embeds them with its feature mods; nothing loads them yet.
+for m in units weapons; do
+  sed "$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
+  [ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
+  if ! (cd "$m" && CARGO_FLAGS="--features mods" sh ./.playtest-build.sh) > "core/modules/${m}_mods.log" 2>&1; then
+    rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"; echo "build of ${m}_mods failed" >&2; tail -20 "core/modules/${m}_mods.log" >&2; exit 1
+  fi
+  rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"
+  python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mods.json" "$m/.playtest-manifest-mods.json"
+  python3 -I tools/manifest.py embed "$m/.playtest-manifest-mods.json" "$m/module.wasm"
+  rm -f "$m/.playtest-manifest-mods.json"
+  python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "${m}_mods breaks the canonical-NaN rule" >&2; exit 1; }
+  cp "$m/module.wasm" "core/modules/${m}_mods.wasm"
+done
 ls -l core/modules/*.wasm
