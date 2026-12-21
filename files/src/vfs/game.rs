@@ -535,7 +535,9 @@ impl GameFiles {
             Some(Handle::Loose { size, .. }) => i64::try_from(*size).unwrap_or(-1),
             Some(Handle::Archived { record, .. }) => i64::try_from(record.size).unwrap_or(-1),
             #[cfg(feature = "mods")]
-            Some(Handle::Mod { index, .. }) => i64::try_from(self.mods.len_of(*index)).unwrap_or(-1),
+            Some(Handle::Mod { index, .. }) => {
+                i64::try_from(self.mods.len_of(*index)).unwrap_or(-1)
+            }
             None => 0,
         }
     }
@@ -714,7 +716,9 @@ impl GameFiles {
     pub fn find(&self, path: &[u8], state: i64, recursive: i64) -> Vec<FindEntry> {
         #[cfg(feature = "mods")]
         if !self.mods.is_empty() {
-            return self.mods.layer_search(path, state < 0, self.game_find(path, state, recursive));
+            return self
+                .mods
+                .layer_search(path, state < 0, self.game_find(path, state, recursive));
         }
         self.game_find(path, state, recursive)
     }
@@ -895,7 +899,11 @@ impl GameFiles {
             self.find(&search, state, recursive)
         } else {
             let first_visit = self.mods.visit(path);
-            self.mods.layer_search(&search, first_visit, self.game_find(&search, state, recursive))
+            self.mods.layer_search(
+                &search,
+                first_visit,
+                self.game_find(&search, state, recursive),
+            )
         };
         #[cfg(not(feature = "mods"))]
         let entries = self.find(&search, state, recursive);

@@ -27,7 +27,13 @@ pub(super) struct Layer {
 /// A name folded for comparison.
 pub(super) fn fold(name: &[u8]) -> Vec<u8> {
     name.iter()
-        .map(|&b| if b == b'\\' { b'/' } else { b.to_ascii_uppercase() })
+        .map(|&b| {
+            if b == b'\\' {
+                b'/'
+            } else {
+                b.to_ascii_uppercase()
+            }
+        })
         .collect()
 }
 
@@ -50,25 +56,44 @@ impl Layer {
         let Some(e) = self.entries.get(index) else {
             return Vec::new();
         };
-        let start = usize::try_from(from).unwrap_or(usize::MAX).min(e.bytes.len());
+        let start = usize::try_from(from)
+            .unwrap_or(usize::MAX)
+            .min(e.bytes.len());
         let end = start.saturating_add(want).min(e.bytes.len());
-        e.bytes.get(start..end).map(<[u8]>::to_vec).unwrap_or_default()
+        e.bytes
+            .get(start..end)
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default()
     }
 
     pub(super) fn forget_visits(&self) {
-        self.visited.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.visited
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     /// Whether this walk lists the mods' files of `dir` now: true the first time.
     pub(super) fn visit(&self, dir: &[u8]) -> bool {
-        self.visited.lock().unwrap_or_else(|e| e.into_inner()).insert(fold(dir))
+        self.visited
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(fold(dir))
     }
 
     /// A search of `path` (a directory and a pattern): with `with_mods`, the mods' files of the directory that match, then the
     /// directories only the mods' paths imply, then `game`; and from `game`, every file a mod's file hides.
-    pub(super) fn layer_search(&self, path: &[u8], with_mods: bool, game: Vec<FindEntry>) -> Vec<FindEntry> {
+    pub(super) fn layer_search(
+        &self,
+        path: &[u8],
+        with_mods: bool,
+        game: Vec<FindEntry>,
+    ) -> Vec<FindEntry> {
         let (dir, pattern) = match path.iter().rposition(|&b| b == b'\\' || b == b'/') {
-            Some(at) => (fold(path.get(..at).unwrap_or(&[])), path.get(at + 1..).unwrap_or(&[])),
+            Some(at) => (
+                fold(path.get(..at).unwrap_or(&[])),
+                path.get(at + 1..).unwrap_or(&[]),
+            ),
             None => (Vec::new(), path),
         };
         let pattern: &[u8] = if pattern == b"*.*" { b"*" } else { pattern };
@@ -139,7 +164,11 @@ impl GameFiles {
             if entries.iter().any(|e| e.folded == folded) {
                 continue;
             }
-            entries.push(Entry { path, folded, bytes });
+            entries.push(Entry {
+                path,
+                folded,
+                bytes,
+            });
         }
         self.mods = Layer {
             entries,
