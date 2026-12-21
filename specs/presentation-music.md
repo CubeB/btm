@@ -105,8 +105,8 @@ after it, with the parts of a unit carried into a later frame, and the two frame
 its music clock counts their frame time (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"; section 4.8).
 Since `interfaces-v246` it holds one more: what a refusal of a host call does, a music call's included (`kit:docs/presentation-interface.md`, section 4, "What a refused call does"; sections 4.3 to 4.10 never make one).
 Since `interfaces-v247` (presentation 1.20, `reference-traces-v119`) it holds three more: the console's music commands as the input events `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`kit:interfaces/presentation.h`; `kit:docs/presentation-interface.md`, section 4, "The console's music commands"; section 4.12), the `fade` of each `music_category` request in the sound log's `volume` field (`kit:docs/sound-log.md`, "Kinds"; section 4.3), and the gate host's end of each fade, in the recordings, 38 frames after a fade and 159 after a fade to category 0 (`kit:docs/presentation-gate.md`, "The music's fades"; section 4.9). The console's music commands, which the first gap of this list once was, are gone with them.
-Since `interfaces-v249` it holds the rule of the battle's mood (`kit:docs/presentation-interface.md`, section 4, "`music`", "The battle's mood"; section 4.8): the music clock, the frames that can sample, the sampling step, the meter, the sample count across matches, the thresholds and the last mood. This list once gave the clock of a live session and the matches the mood is sampled in as its gaps 3 and 4.
 Since `interfaces-v248` (the same traces) it holds the player's switch as the condition of the console's `CDPlay`, the pause and the resume, with the cases where the options' CD music setting and the switch differ and the host's two resyncs of the switch, at the window's focus and at a disc's arrival (`kit:docs/presentation-interface.md`, section 4, "The player's switch" and "The console's music commands"; `kit:docs/sound-log.md`, "Kinds", the `music_pause` row; sections 4.5, 4.6 and 4.12).
+Since `interfaces-v249` it holds the rule of the battle's mood (`kit:docs/presentation-interface.md`, section 4, "`music`", "The battle's mood"; section 4.8): the music clock, the frames that can sample, the sampling step, the meter, the sample count across matches, the thresholds and the last mood. This list once gave the clock of a live session and the matches the mood is sampled in as its gaps 3 and 4.
 
 1. **What no stored output judges.** No log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`,
    "Kinds"; `TrackCount` and `Playing` leave no line, section 4). So the reads of `TrackCount` (section 4.2) and `Playing`
@@ -174,7 +174,7 @@ otherwise.
 
 1. **First in the frame**: in frame 1, the session's `SetMusicVolume`, before any other request (section 4.6); then the
    requests of the match's load (section 4.6, row "The match loads") and of the match's end by
-   play (row "The match ends by play"), each in the frame after the one whose `matchEvent` reports it, in that order when a
+   play (row "The match ends by play"), each in the frame after the one whose `matchEvent` reports it (the match's end in the multiplayer rules' game type: Unrecorded, section 4.8), in that order when a
    frame has both (Unrecorded: no stored frame has two). Stored frames: `frontend-skirmish` frame 277 holds
    `music_category 0`, `music_track 9`, `music_track 16` and nothing else; `view-victory` frame 34 holds `music_stop`,
    `music_category 4`, then `MessageArrived`; `endgame-army` frame 34 holds `music_stop`, `music_category 4`, then the
@@ -504,8 +504,7 @@ Unrecorded: the frames between a menu start and the match's first view (in `fron
 only a sample changes it, not a match's load or end. So a test-mode run that begins in a match takes its first sample at frame 33 (T(33) = 31 is the first reading above 0 + 30) and the next ones 31 or 32 frames apart, and the first match a session's menus start
 samples at its first frame that can, since the clock has passed 30 in the menus. In the frame the sample is taken after the frame's controls and before its sim events (section 4.1, step 4), so a frame's events count toward the next sample.
 
-**The meter.** Each `SIM_EVENT_CD_ACTIVITY` of a frame's events whose argument 1 or argument 2 is `PlayerView.controller` adds its argument 0 (1 for a hit, 5 for a kill: `kit:docs/sim-events.md`) to the meter's current amount, in every frame, whether it samples or not; a frame's events reach the module only
-when either of the event's players is the controller (`kit:docs/view.md`, "Messages"), and every other event of the kind adds nothing. A frame's events count after the frame's sample, toward the next one. Each match's load sets the 30 amounts to 0 and makes the first the current one, before the first frame drawn after the load, so
+**The meter.** Each `SIM_EVENT_CD_ACTIVITY` of a frame's events adds its argument 0 (1 for a hit, 5 for a kill: `kit:docs/sim-events.md`) to the meter's current amount, in every frame, whether it samples or not; a frame's events reach the module only when either of the event's players is the controller (`kit:docs/view.md`, "Messages"), so the events that count are those that involve the controller. A frame's events count after the frame's sample, toward the next one. Each match's load sets the 30 amounts to 0 and makes the first the current one, before the first frame drawn after the load, so
 the load's own events, which come with that frame, count from 0 (for a session that begins in a match the load is before its first frame). The events of the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED` count toward the next sample: in game types 1 and 2 that frame is the last that can sample, so no sample of the match follows them and the next match starts from 0, and in the multiplayer rules' game type the frames after it that can sample take their samples with those events counted (Unrecorded: no stored run has that game type with `after_end`).
 
 **A sample.**
@@ -698,10 +697,7 @@ own draws of the view stream: the draw of a pick they make is the first of the f
   order" to 4 and leaves the player's order as it was. The page then shows the option, and the picks and plays follow the
   player's switch and order until `NOTRAK` or `TRACKMODE` sets them to the option.
 - **Q4. The frontend music page's close stops the music.** Closing the page in the menus is a stop; in a match it is a pick.
-- **Q5. After a match that ends in the busy mood, the session's later matches never turn busy.** Each later match starts
-  calm (category 0), but the sampler still holds the busy mood as its last one (section 3), so a busy sample asks for
-  nothing and a calm sample needs the busy category to change: the music keeps the calm category for the rest of the
-  session, however hard the battle. (Unrecorded.)
+- **Q5. The last mood is kept across matches.** A match's load sets the category to 0 but leaves the last mood as it was (section 4.8), so after a match whose last mood was 1, no later match of the session turns busy, since the new mood 1 is then the last mood, unless a console line sets category 1 and a sample turns it calm: a later match starts calm (category 0), a busy sample's new mood 1 equals the last mood and asks for nothing, and a calm sample needs category 1 to change. (Unrecorded: no stored session has a second match.)
 
 ## 7. Examples
 
