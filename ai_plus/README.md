@@ -164,6 +164,23 @@ commander repaired itself (one fell to 11% and was back at 17%). Kept on the com
 against 28), waves won those matches but lost others, where a commander at its base stood at full health for ten minutes while the wave was killed
 around it, and turning to the buildings had won. Kept only while the strike gains, it wins both kinds more often.
 
+Behind switches in `src/army.rs`, all off, on 72 matches as above:
+
+| Build | Won early | Lost | Units lost: mod | Units lost: `ai` | Units left: `ai` |
+| --- | --- | --- | --- | --- | --- |
+| as it was | 54 | 0 | 721 | 2190 | 556 |
+| a wave out a minute and worn to 30% of its most comes home and joins the next (`WORN_ON`) | 54 | 0 | 721 | 2190 | 556 |
+| a strike also needs the wave's metal three times the commander's, a commander counted at 800 (`STRIKE_METAL`) | 46 | 0 | 835 | 2430 | 436 |
+| home below a chance of winning of 0.3, a strike by six above 0.6 (`RETREAT_ON`, `AHEAD_ON`) | 51 | 0 | 731 | 2095 | 577 |
+
+The worn wave never came home: later batches keep a wave up, and one that is worn goes below three before it is below
+30% of its most. A commander's type costs some thirty thousand metal, so that it cannot be built; counted at that, the
+metal rule would never let a strike begin, and the chance of winning would be the commanders' alone. Both count it at
+800. A wave of eight or nine is some 1100 metal, short of 2400: fewer strikes, more units killed and lost, fewer
+matches won. `World::chance` (the logistic of the differences of the logarithms of armed metal, weight 1.5, and of all
+metal, weight 0.5) is worked out either way, for the plan to use. Not measured: a worn-out wave of fewer than three
+called home as well (`SPENT_HOME`), and the retreat without the strike by six.
+
 Tried and not kept: an extractor first while metal has run out as well as energy (24 and 25 won early of 36, against
 27). On Painted Desert the opening builds four solar collectors on one extractor, and this fixed that match, but metal
 runs out through most of a match and the rule left the energy short elsewhere, even when kept to a player with more
