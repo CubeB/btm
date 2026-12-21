@@ -250,8 +250,8 @@ fn check(v: &Json) -> Result<Manifest, String> {
         }
     }
     if let Some(s) = o.get("sends") {
-        for n in o.arr_of("sends", s, usize::MAX)? {
-            let k = o.int_of("sends", n, i32::MIN as i64, i32::MAX as i64)? as i32;
+        for n in o.arr_of("sends", s, 1024)? {
+            let k = o.int_of("sends", n, 0, i32::MAX as i64)? as i32;
             if m.sends.contains(&k) {
                 return Err(format!("key sends repeats the kind {k}"));
             }
@@ -410,8 +410,8 @@ fn setting(at: &str, v: &Json) -> Result<Setting, String> {
             }
             for c in list {
                 let s = o.str_of("choices", c)?;
-                if !(1..=64).contains(&s.len()) || !s.bytes().all(|b| (0x20..=0x7e).contains(&b)) || choices.iter().any(|e| e == s) {
-                    return Err(format!("key {at}.choices holds {s:?}, which is not a distinct text of 1 to 64 bytes from 0x20 to 0x7e"));
+                if !(1..=64).contains(&s.len()) || !s.bytes().all(|b| (0x20..=0x7e).contains(&b)) || s.ends_with(' ') || choices.iter().any(|e| e == s) {
+                    return Err(format!("key {at}.choices holds {s:?}, which is not a distinct text of 1 to 64 bytes from 0x20 to 0x7e that doesn't end with a space"));
                 }
                 choices.push(s.to_string());
             }
@@ -565,6 +565,12 @@ mod tests {
         assert_eq!(bad(&base(r#", "store": 1048577"#)), "key store is not an integer from 0 to 1048576");
         assert_eq!(bad(r#"{"format": 2, "name": "x", "version": "1", "parts": []}"#), "key format is not 1");
         assert_eq!(bad("[]"), "the manifest is not a JSON object");
+        let many: Vec<String> = (0..1025).map(|i| i.to_string()).collect();
+        assert_eq!(bad(&base(&format!(r#", "sends": [{}]"#, many.join(",")))), "key sends has more than 1024 entries");
+        assert_eq!(ok(&base(&format!(r#", "sends": [{}]"#, many[..1024].join(",")))).sends.len(), 1024);
+        assert!(bad(&base(r#", "sends": [-1]"#)).contains("sends"));
+        assert!(ok(&base("")).sends.is_empty());
+        assert!(bad(&base(r#", "settings": [{"name": "m", "type": "choice", "default": "a", "choices": ["a", "b "]}]"#)).contains("doesn't end with a space"));
         assert!(bad(&base(r#", "settings": [{"name": "a", "type": "bool", "default": true, "min": 0}]"#)).contains("settings[0].min"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "replaces": "units", "fuel_budget": 5}}]}}"#)).contains("parts[0].fuel_budget"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "fuel_budget": 5, "imports": ["Raise"]}}]}}"#)).contains("imports"));

@@ -177,6 +177,16 @@ fn a_set_with_custom_keys_and_value_set_1_reaches_the_mods_builds() {
     let with_note: Vec<_> = lists.iter().filter(|(_, k)| k.iter().any(|(n, v)| n == "btmnote" && v == "hello btm")).collect();
     assert_eq!(with_note.len(), 1, "one type has the key: {lists:?}");
 
+    let mut huge = fbi[..=open].to_vec();
+    huge.extend_from_slice(b"\r\n\tbtmhuge=");
+    huge.extend(std::iter::repeat_n(b'x', 4194304));
+    huge.extend_from_slice(b";");
+    huge.extend_from_slice(&fbi[open + 1..]);
+    let huge_data = put(&store, &huge);
+    let full = put(&store, format!(r#"{{"format": 1, "name": "Huge", "version": "0.1", "parts": [{{"kind": "data", "digest": "{huge_data}", "path": "units/ARMCOM.FBI"}}]}}"#).as_bytes());
+    let overflow = play(&core, &game, &dir, "full", "", &args(&[&full, &keys]));
+    assert!(overflow.said.contains("mods: the custom-key area is full"), "{}", overflow.said);
+
     let dump1 = dir.join("values.region");
     let valued = play_env(&core, &game, &dir, "values", "", &args(&[&notes, &keys, &values]), &[("CORE_MOD_REGION_DUMP", dump1.display().to_string())]);
     assert!(valued.said.contains("reached tick 300"), "{}", valued.said);

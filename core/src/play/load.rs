@@ -10,6 +10,17 @@ use super::setup::Setup;
 use super::tick::drain;
 use crate::wasm::{AsContextMut, Val};
 
+/// A trap of `weapons.LoadWeaponTypes` or `units.LoadUnitTypes` in a set with a custom-key area reads as the area being
+/// full, whatever its cause (`specs/mods.md`, section 3.4).
+fn key_area_full<C: AsContextMut<Data = Host>, T, E>(c: &mut C, loaded: &Result<T, E>) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    if loaded.is_err() && host(c).mod_region.as_ref().is_some_and(|r| r.layout.custom_keys != 0) {
+        return Err("mods: the custom-key area is full".to_string());
+    }
+    let _ = (c, loaded);
+    Ok(())
+}
+
 fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
@@ -776,11 +787,15 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
     step!(c, call_void(c, Module::Units, "InitUnitCategories", &[]));
     step!(c, call_void(c, Module::Features, "NopAfterFeatureEnum", &[]));
     step!(c, call_void(c, Module::Weapons, "AllocWeaponArray", &[]));
-    step!(c, call_void(c, Module::Weapons, "LoadWeaponTypes", &[]));
+    let loaded = call_void(c, Module::Weapons, "LoadWeaponTypes", &[]);
+    key_area_full(c, &loaded)?;
+    step!(c, loaded);
     // 6
     step!(c, call_void(c, Module::LosRadar, "LoadTntMap", &[]));
     // 7 to 13
-    step!(c, call_void(c, Module::Units, "LoadUnitTypes", &[]));
+    let loaded = call_void(c, Module::Units, "LoadUnitTypes", &[]);
+    key_area_full(c, &loaded)?;
+    step!(c, loaded);
     super::gaf_tables::bind_models(c)?;
     step!(c, call_void(c, Module::Units, "LoadDownloadMenus", &[]));
     step!(c, call_void(c, Module::Units, "AllocateUnitMemory", &[]));
