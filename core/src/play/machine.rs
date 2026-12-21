@@ -40,12 +40,29 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module.
-fn module_bytes(name: &str, mp: bool) -> &'static [u8] {
+/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module; `mods`, the
+/// mods build of a module that has one (a set other than the base set).
+fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
     if name == "presentation" && mp {
         return wasm_bytes!("presentation_mp");
     }
+    #[cfg(feature = "mods")]
+    if let Some(b) = mods_build(name).filter(|_| mods) {
+        return b;
+    }
+    let _ = mods;
     plain_module_bytes(name)
+}
+
+/// The mods build of a module, for the modules that have one.
+#[cfg(feature = "mods")]
+pub fn mods_build(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "scripts" => Some(wasm_bytes!("scripts_mods")),
+        "units" => Some(wasm_bytes!("units_mods")),
+        "weapons" => Some(wasm_bytes!("weapons_mods")),
+        _ => None,
+    }
 }
 
 fn plain_module_bytes(name: &str) -> &'static [u8] {
@@ -697,7 +714,11 @@ impl Machine {
     fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp))).collect();
+        #[cfg(feature = "mods")]
+        let mods = self.store.data().mod_region.is_some();
+        #[cfg(not(feature = "mods"))]
+        let mods = false;
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp, mods))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -729,7 +750,7 @@ impl Machine {
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
-            let wasm = module_bytes(&name, mp);
+            let wasm = module_bytes(&name, mp, mods);
             // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {

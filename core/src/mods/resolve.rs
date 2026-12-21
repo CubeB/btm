@@ -77,11 +77,13 @@ pub struct HandlerRef {
     pub hook: u32,
 }
 
-/// A base module of the build: its name, the digest of its file and the hooks its manifest entry raises.
+/// A base module of the build: its name, the digest of its file, the digest of its mods build when it has one (the file
+/// a set other than the base set loads) and the hooks its manifest entry raises.
 #[derive(Clone, Debug)]
 pub struct Base {
     pub name: String,
     pub digest: Digest,
+    pub mods_digest: Option<Digest>,
     pub raises: Vec<String>,
 }
 
@@ -276,7 +278,8 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
 }
 
 fn module_set(mods: &[Mod], base: &[Base]) -> Result<Vec<Module>, String> {
-    let mut out: Vec<Module> = base.iter().map(|b| Module { name: b.name.clone(), digest: b.digest, source: Source::Base }).collect();
+    let digest = |b: &Base| if mods.is_empty() { b.digest } else { b.mods_digest.unwrap_or(b.digest) };
+    let mut out: Vec<Module> = base.iter().map(|b| Module { name: b.name.clone(), digest: digest(b), source: Source::Base }).collect();
     let mut replaced: Vec<(String, usize)> = Vec::new();
     let mut j = 0;
     for (i, m) in mods.iter().enumerate() {
@@ -440,7 +443,7 @@ pub fn build_base() -> Vec<Base> {
     };
     crate::play::machine::builtin_modules()
         .into_iter()
-        .filter(|(n, _)| !n.starts_with("presentation"))
-        .map(|(n, b)| Base { name: n.to_string(), digest: sha256(b), raises: raises(n) })
+        .filter(|(n, _)| !n.starts_with("presentation") && !n.ends_with("_mods"))
+        .map(|(n, b)| Base { name: n.to_string(), digest: sha256(b), mods_digest: crate::play::machine::mods_build(n).map(sha256), raises: raises(n) })
         .collect()
 }

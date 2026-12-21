@@ -250,6 +250,14 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     dbg_phase("load_match");
     // the load (4.3)
     load::load_match(store, &sc, &st, &mut digest)?;
+    // `CORE_MOD_REGION_DUMP=FILE`: the mod region's bytes after the match load, for the tests that read it back
+    #[cfg(feature = "mods")]
+    if let Some(path) = std::env::var_os("CORE_MOD_REGION_DUMP") {
+        let h = host(store);
+        if let Some(r) = &h.mod_region {
+            std::fs::write(&path, h.mem.read(r.base, r.layout.size as usize)).map_err(|e| format!("mods: cannot write the region: {e}"))?;
+        }
+    }
     let mut files = Files { trace: String::new() };
     files.trace.push_str(&format!(
         "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",

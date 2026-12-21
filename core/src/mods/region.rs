@@ -345,13 +345,18 @@ impl Region {
     }
 
     /// The match load's part (`specs/hooks.md`, section 4.7): every hook state record, store, digest and arena back to 0, the
-    /// prefix's sync hash 0, and each mod's script stream seeded from `game_seed` and the mod-set digest.
+    /// prefix's sync hash 0, and each mod's script stream seeded from `game_seed` and the mod-set digest; the custom-key
+    /// area zero-filled but its first free offset, 64, and the custom-key words 0 (section 3.4).
     pub fn start_match(&self, mem: &dyn Memory, game_seed: u32) {
         let (b, l) = (self.base, &self.layout);
-        for id in [6, 16, 17, 32] {
+        for id in [5, 6, 16, 17, 32] {
             if let Some(s) = l.section(id) {
                 mem.fill(b + s.off, s.len as usize, 0);
             }
+        }
+        mem.write(b + 48, &[0; 8]);
+        if l.custom_keys != 0 {
+            mem.w32(b + l.custom_keys, 64);
         }
         let prefix = b + l.section(15).map_or(0, |s| s.off);
         mem.write(prefix + 48, &[0; 8]);

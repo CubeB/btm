@@ -9,7 +9,7 @@ const NAMES: [&str; 15] = ["ai", "economy", "features", "los_radar", "map", "mis
 fn base(raises: &[(&str, &str)]) -> Vec<Base> {
     NAMES
         .iter()
-        .map(|n| Base { name: n.to_string(), digest: sha256(n.as_bytes()), raises: raises.iter().filter(|(m, _)| m == n).map(|(_, h)| h.to_string()).collect() })
+        .map(|n| Base { name: n.to_string(), digest: sha256(n.as_bytes()), mods_digest: None, raises: raises.iter().filter(|(m, _)| m == n).map(|(_, h)| h.to_string()).collect() })
         .collect()
 }
 
@@ -179,6 +179,20 @@ fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
     assert_eq!(lines, format!("mod {}\nmod_setting 1 mode b c\nmod_set {}\n", hex(&m), hex(&r.digest)));
     let k = super::input::match_keys(&lines).unwrap();
     assert_eq!(resolve(&k.list, &t.store(), &b, k.mod_set.as_ref()).unwrap().digest, r.digest);
+}
+
+#[test]
+fn a_set_other_than_the_base_set_names_the_mods_builds() {
+    let t = TestStore::new("mods-builds");
+    let m = t.put((manifest("Notes", "") + "}").as_bytes());
+    let mut b = base(&[]);
+    let units = b.iter().position(|x| x.name == "units").unwrap();
+    b[units].mods_digest = Some(sha256(b"units_mods"));
+    let plain = resolve(&[], &t.store(), &b, None).unwrap();
+    assert_eq!(plain.modules.iter().find(|x| x.name == "units").unwrap().digest, sha256(b"units"));
+    let with = resolve(&[entry(m)], &t.store(), &b, None).unwrap();
+    assert_eq!(with.modules.iter().find(|x| x.name == "units").unwrap().digest, sha256(b"units_mods"));
+    assert_eq!(with.modules.iter().find(|x| x.name == "ai").unwrap().digest, sha256(b"ai"));
 }
 
 #[test]
