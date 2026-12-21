@@ -15,11 +15,16 @@ use crate::wasm::AsContextMut;
 pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
     #[cfg(feature = "mods")]
     if host(c).mod_region.is_some() {
-        let t = host(c).tick;
-        return match host(c).mod_sync {
-            Some((at, v)) if at == t => Ok(v),
-            _ => mods_sync_step(c, t),
-        };
+        let h = host(c);
+        let t = h.tick;
+        return Ok(match h.mod_sync {
+            Some((at, v)) if at == t => v,
+            // the step runs from end_of_tick alone, once a tick: running it here could hash an arena out of its turn
+            _ => {
+                debug_assert!(false, "mods: the sync hash of tick {t} was asked before its sync step");
+                h.mod_region.as_ref().map_or(0, |r| r.sync_hash(&h.mem))
+            }
+        });
     }
     base_sync_hash(c)
 }
