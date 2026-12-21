@@ -133,8 +133,8 @@ and the decisions are listed again in the pull request that adds this spec.
    The kit says neither what the session's first `Frame` call passes, which has no call before it, nor whether the parts of
    a unit that a frame leaves are dropped or carried into a later frame's count. The sampling clock of section 4.8 follows
    `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The core
-   decides it (`specs/engine-play.md`, 4.11, "Scrolling": 0 at the first call, then the change of the host's clock count,
-   so the parts carry over). No stored run judges it: every test-mode frame has `frameTime` 0.
+   decides it (`specs/engine-play.md`, 4.11, "Scrolling": 0 at the first call, then the change of the core's clock reading
+   in thirtieths of a second, so the parts carry over). No stored run judges it: every test-mode frame has `frameTime` 0.
 
 ## 3. State
 
@@ -239,7 +239,7 @@ A change to category c, with o the player's category before it:
    | --- | --- | --- |
    | not faded | 0 | nothing more: the host changes nothing it plays |
    | faded, o is 4 | 0 | a fade in progress := no; the pick (section 4.4) at once |
-   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (the stored mood changes after a session's first, `long-great-divide-2p` frames 35104 to 50384 and `long-greenhaven-8p` frames 40489 to 52921, take this row: the gate's host sends no end, so the first change's fade is still in progress; those sessions start in a match, so the pick does nothing, and `fade` is in no log, kit gap 6. In a session that starts at the menus the pick draws and plays: Unrecorded) |
+   | faded, o is not 4, a fade in progress | 0 | a fade in progress := no; the pick at once (the gate's host sends no end, so the stored mood changes alternate between this row and the next: a change that finds no fade in progress starts one, and the next change finds it and takes this row, which ends it. `long-great-divide-2p` takes this row at frames 35104, 41867 and 50384 and the next at 29874, 37609 and 44560; `long-greenhaven-8p` takes this row at 40489 and 52921 and the next at 33538 and 50040. Those sessions start in a match, so the pick does nothing, and `fade` is in no log, kit gap 6. In a session that starts at the menus the pick draws and plays: Unrecorded) |
    | faded, o is not 4, no fade in progress | 1 | a fade in progress := yes; the pick comes with the fade's end (section 4.9) |
 
    The module calls `SetCategory(c, fade)`, sets the player's category to c, and then does what the row says. The two rows

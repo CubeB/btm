@@ -1480,7 +1480,7 @@ goes on unless a `PlayTrack` ends it, and reports its own end too.
 
 **The narration.** `StartNarration` starts a timer of 60 units (two seconds); when it runs out the player makes the stream
 request of "The stream" with the name as the module gave it. When no file of that name opens, the request plays nothing
-and leaves a stream that plays alone, as 3.1c does. A `stop_stream` before then cancels the timer, and no stream
+and leaves a stream that is playing as it is, as 3.1c does. A `stop_stream` before then cancels the timer, and no stream
 request is made. A second `StartNarration` while the timer runs does not start it again: when the first timer runs out the stream request is
 made with the newest name, as 3.1c does.
 
