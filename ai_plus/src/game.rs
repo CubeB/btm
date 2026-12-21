@@ -263,6 +263,11 @@ const UNIT_ALIVE: u32 = 0x1000_0000;
 const ORDER_IDLE: u32 = 0x2_0000;
 /// The kind of the order a unit made by a factory is given to leave the pad (`Park`).
 const ORDER_PARK: u32 = 28;
+/// The kind of the order to go to a place over the ground (`Move_Ground`).
+const ORDER_MOVE: u32 = 26;
+/// The mark the game puts on an order whose run failed and is left to be tried again (result 9 of `RunOrders`): on an
+/// order to go to a place, that the unit found no way there.
+const ORDER_TRIED_AGAIN: u32 = 0x80_0000;
 const UNIT_KILL_PENDING: u32 = 1 << 14;
 
 impl Iterator for Units {
@@ -312,6 +317,13 @@ impl Unit {
     pub fn free(self) -> bool {
         let order = address(r32(self.0 + L::Unit::list));
         order == 0 || r32(order + L::Order::flags_42) & ORDER_IDLE != 0 || r8(order + L::Order::kind) == ORDER_PARK
+    }
+
+    /// Has an order to go to a place it has found no way to: one under a building or wreckage, or shut in by them. The
+    /// game tries such an order again for good, so it never ends, and the unit stands where the way stopped.
+    pub fn stranded(self) -> bool {
+        let order = address(r32(self.0 + L::Unit::list));
+        order != 0 && r8(order + L::Order::kind) == ORDER_MOVE && r32(order + L::Order::flags_42) & ORDER_TRIED_AGAIN != 0
     }
 
     /// Where the unit is in the world: x, height and z in 16.16.

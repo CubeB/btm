@@ -20,7 +20,9 @@ load, the state hash and the human players' groups read. For a player the mod pl
 | `ai.UpdateSquads` | `ai`'s own with the player shown as a human for the length of the call: the weapons' retargeting pass runs, the squad timers do not |
 | `ai.DestroyPlayerAI` | the mod's `AiModDestroy(player)`, then `ai`'s own |
 
-Every other call, and every event of `ai`'s inbox, is `ai`'s as before.
+Every other call, and every event of `ai`'s inbox, is `ai`'s as before. One of those events works against the mod:
+on `REACT_TO_ATTACK` (`specs/ai.md`) `ai` publishes `STOP` for a computer player's commander, so each hit on the
+commander ends the order the mod gave it, and under fire it neither builds nor walks home.
 
 A mod is a WASM module linked at base 65536 with a window of 131072 bytes and a function table of its own. It exports the
 three functions above and, if it wants them written before each call, the data words `g_game`, `g_simGlobals`, `g_extTdf`
@@ -78,7 +80,9 @@ either side and added units work.
   stalled, two extractors and two energy buildings for the opening, the first factory, gun towers in front of the base
   (one a factory, to four), more factories while metal piles up (to five, a second of a cheap one before the first of a
   dear one), and otherwise another extractor, without limit; with no site left for one, a metal maker while energy is to
-  spare. A builder with nothing to build helps finish the nearest unfinished building.
+  spare. A builder with nothing to build helps finish the nearest unfinished building. A builder that found no way to
+  where it was sent counts as idle: the game tries an order to go to a place again for good, and one to a place under
+  wreckage never ends.
 - **Sites.** An extractor goes where the most metal lies under its footprint for the distance, near the builder first and
   far when nothing is near, never on a deposit that has one already, and never over water the builder cannot cross. Other buildings go on the nearest
   free site around the base that leaves three clear cells to every other building. A factory also keeps eight cells of
@@ -92,7 +96,9 @@ either side and added units work.
 - **Metal makers** go off when the energy store falls below a quarter and on above 70%. What they take is not counted
   as a need for more energy.
 - **The commander** builds, but looks for extractor sites near it only, and goes home when it is hurt (below 60% health),
-  an enemy fighting unit is near the base, or the enemy commander is near it.
+  an enemy fighting unit is near the base, or the enemy commander is near it. It is home within ten cells of the
+  base; with `HOME_RAIDED` (not measured) within that many while it is not hurt and the enemy near it is no commander,
+  so that raiders do not call it back from a site farther out each time it sets off for it.
 - **Army** (`src/army.rs`). Fighting units gather in front of the base, leave together as a wave of six (three after two
   minutes) for the nearest enemy building, and are followed by later units in batches of three. A unit is ordered to
   attack the target itself, which takes it there and ends when the target is dead; a unit that cannot attack it goes
