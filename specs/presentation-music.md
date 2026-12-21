@@ -93,7 +93,7 @@ None. A presentation module records no sim event.
 
 ### Kit gaps
 
-The kit leaves four things about the music unjudged or unsaid (gaps 1 to 4). The module does what section 4 says, and the decisions are listed again in the pull request that
+The kit leaves two things about the music unjudged or unsaid (gaps 1 and 2). The module does what section 4 says, and the decisions are listed again in the pull request that
 adds this spec. Since presentation 1.19 the kit holds three things this list once gave as gaps: the calls that stop, pause
 and resume the music and the one that sets its volume (`kit:interfaces/presentation.h`, `MusicCalls`; sections 4.5 to 4.7),
 and what a module does where 3.1c asks for play all's track after the last (`kit:docs/presentation-interface.md`, section 4, "`music`", "Play all's track after the last"; section 4.5).
@@ -105,6 +105,7 @@ after it, with the parts of a unit carried into a later frame, and the two frame
 its music clock counts their frame time (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"; section 4.8).
 Since `interfaces-v246` it holds one more: what a refusal of a host call does, a music call's included (`kit:docs/presentation-interface.md`, section 4, "What a refused call does"; sections 4.3 to 4.10 never make one).
 Since `interfaces-v247` (presentation 1.20, `reference-traces-v119`) it holds three more: the console's music commands as the input events `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`kit:interfaces/presentation.h`; `kit:docs/presentation-interface.md`, section 4, "The console's music commands"; section 4.12), the `fade` of each `music_category` request in the sound log's `volume` field (`kit:docs/sound-log.md`, "Kinds"; section 4.3), and the gate host's end of each fade, in the recordings, 38 frames after a fade and 159 after a fade to category 0 (`kit:docs/presentation-gate.md`, "The music's fades"; section 4.9). The console's music commands, which the first gap of this list once was, are gone with them.
+Since `interfaces-v249` it holds the rule of the battle's mood (`kit:docs/presentation-interface.md`, section 4, "`music`", "The battle's mood"; section 4.8): the music clock, the frames that can sample, the sampling step, the meter, the sample count across matches, the thresholds and the last mood. This list once gave the clock of a live session and the matches the mood is sampled in as its gaps 3 and 4.
 Since `interfaces-v248` (the same traces) it holds the player's switch as the condition of the console's `CDPlay`, the pause and the resume, with the cases where the options' CD music setting and the switch differ and the host's two resyncs of the switch, at the window's focus and at a disc's arrival (`kit:docs/presentation-interface.md`, section 4, "The player's switch" and "The console's music commands"; `kit:docs/sound-log.md`, "Kinds", the `music_pause` row; sections 4.5, 4.6 and 4.12).
 
 1. **What no stored output judges.** No log, digest or record holds a `TrackCount` or `Playing` call (`kit:docs/sound-log.md`,
@@ -122,19 +123,6 @@ Since `interfaces-v248` (the same traces) it holds the player's switch as the co
    sound log holds only the file name, with the `.WAV` the module builds (`narration arm01.WAV`), so no stored output shows the directory. The kit
    holds the directory of neither: in every stored mission-load record the narration slot and the glamour sound slot are empty (the only path under `camps\briefs` is the brief's text file), and the one recorded glamour screen has no `glamoursound`. The module builds
    the briefing's path for both (section 4.10; Unrecorded).
-3. **The music's clock when a live host passes time.** The kit says that the module's music clock counts the frame time of a match's
-   first battle frame and of the frame after a screenshot: in `kit:interfaces/presentation.h` (`PresentationFrameInput`, `frameTime`:
-   "whose frame time the music clock still counts"), in the `frameTime` row of `kit:docs/presentation-interface.md`, section 2 ("Its music clock
-   (section 4, "`music`") still counts the frame time of both frames"), and in its section 4, "`interface`" ("the module's music clock counts it:
-   3.1c samples the music's activity on its clock's raw reading, which counts the load and the screenshots"). It says the sampler runs on the
-   frame clock in a test-mode run (section 4, "`music`", and `kit:docs/scenario-format.md`, "The music's mood"). It states no
-   rule for what the clock of a live session reads from `frameTime`: section 4, "`music`", which the row points to, holds the test-mode frame clock and 3.1c's wall clock
-   and nothing on the clock's reading. Section 4.8 states one (C(g) = T(g - 1) + `frameTime` at the first frame with time, then each frame adds its
-   `frameTime`) as a Decision; no stored run has a `frameTime` above 0 (gap 1).
-4. **Which matches the mood is sampled in.** The kit names the activity flags that 3.1c reads (`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table: `bits_2a44` and `flags_38d75`), and gives no rule for
-   the matches in which 3.1c samples, and the view does not carry the flags. The stored runs show the sampler in skirmish
-   matches that a scenario starts, and a campaign mission that a scenario starts asks for no mood. Section 4.8 samples in every match (Decision; Unrecorded for a campaign
-   mission or a multiplayer match started from the menus, and for a match from a saved game).
 
 ## 3. State
 
@@ -162,12 +150,13 @@ track" and "number of tracks" the music page reads.
 
 **The mood sampler** (section 4.8):
 
-| Field | Values | At `Load` | At each match's first frame with a view |
+| Field | Values | At `Load` | At each match's load |
 | --- | --- | --- | --- |
-| the activities a0 to a29 of the match's samples (section 4.8) | 30 whole numbers, signed 32-bit | all 0 | all 0 |
-| the last sample time | unsigned 32-bit | 0 | kept |
+| the meter's 30 amounts (section 4.8) | 30 whole numbers, signed 32-bit | all 0 | all 0 |
+| the meter's current amount | 0 to 29 | 0 | 0 |
+| the last sample's reading of the music clock | unsigned 32-bit | 0 | kept |
 | the sample count | signed 32-bit | 0 | kept |
-| the last mood | -1, 0 or 1 | -1 | kept |
+| the last mood | neither 0 nor 1 (-1), 0 or 1 | -1 | kept |
 
 ## 4. Behaviour
 
@@ -483,79 +472,56 @@ page plays (the frontend spec's 4.D.6).
 
 ### 4.8 The busy and calm moods
 
-The **menu clock** at frame f is T(f) = floor(33 × (f − 1) × 30 / 1000), unsigned 32-bit (the frontend spec's 4.B.1;
-`kit:docs/display-log.md`, the paragraph on the three timers of the interface; `kit:docs/scenario-format.md`, section 2, "The
-music's mood"). f counts every frame of the session from 1, with or without a view.
+The kit states the rule that turns the category to 1 (busy) or 0 (calm), as 3.1c does (`kit:docs/presentation-interface.md`, section 4, "`music`",
+"The battle's mood"; the pointers to it are the `frameTime` row of its section 2, its section 4, "`interface`" and "`music`", `kit:interfaces/presentation.h`,
+`PresentationFrameInput`, `frameTime`, `kit:docs/presentation-gate.md`, "The known gaps of the view", the rows `bits_2a44` and `flags_38d75`, and
+`kit:docs/scenario-format.md`, "The music's mood"). This section states it in this spec's words, with where the module takes each part in a frame.
+Five values last the whole session: the music clock's reading at the last sample (0 at the session's start), the sample count (0), the last
+mood (neither 0 nor 1 at the session's start), the meter's 30 amounts and which of them is the current one. Only the meter is reset, at each match's load;
+the other three keep their values across matches (section 3).
 
-The **sampling clock** C(f) is what the sampler reads, in unsigned 32 bits. Until the session's first frame whose `frameTime`
-is above 0, C(f) = T(f). At that first frame g, C(g) = T(g − 1) + its `frameTime`, with T(0) taken as 0 (so C(1) is frame 1's
-`frameTime` when the first frame already has time): the clock goes on from the frame before, not from the frame's own menu
-clock. From then on each frame adds its `frameTime`, and a frame whose `frameTime` is 0 adds
-nothing. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so in a
-test-mode run C(f) = T(f) throughout, which is how the kit says such a run samples. (Decision, kit gap 3 of section 2: the kit states the
-test-mode clock and that the music clock counts the frame time of two frames, and no rule for what the live clock reads; no stored run judges the live rule. 3.1c samples by the wall clock in 30ths of a second, and a live
-frame's `frameTime` counts those units since the frame before; the host passes 0 at the first `Frame` call and carries the
-parts of a unit into a later frame (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `specs/engine-play.md`, 4.11, "Scrolling"), so from the first
-frame with time C(f) follows the host's clock at any frame rate. The frames at which the module's scroll takes no frame time, a
-match's first battle frame and the frame after a screenshot the module takes (`specs/presentation-battle.md`, 4.E.6, "Edge and
-arrow scrolling"), add their `frameTime` to C(f) as any other frame does (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`": the music clock counts both frames; Unrecorded). The module cannot tell a test-mode frame from a live frame
-of 0 units, which is why the menu clock stops counting at the first frame with time.)
+**The music clock** counts thirtieths of a second in unsigned 32 bits. At frame f (counted from 1, with or without a view), while every frame of the session up to f has had `frameTime` 0,
+it reads T(f) = floor(33 × (f − 1) × 30 / 1000), the frame clock of the interface's three timers (the frontend spec's 4.B.1; `kit:docs/display-log.md`, the paragraph on the three timers of the interface): 0 at frame 1, 31 at
+frame 33, 990 at frame 1001. Every test-mode frame has `frameTime` 0 (`kit:interfaces/presentation.h`, `PresentationFrameInput`), so that is its reading in every frame of a test-mode run.
+From the session's first frame with `frameTime` above 0, each frame reads the clock's reading at the frame before (0 for the session's first frame) plus its own `frameTime`, so a live session's clock
+moves with the host's clock as the `frameTime` row gives it, at any frame rate, the frame time of each match's first battle frame and of the frame after a screenshot included, which the scroll
+does not take (`kit:docs/presentation-interface.md`, section 4, "`interface`"; `specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"). The module cannot tell a test-mode frame from a live frame of 0 units, which is why the frame clock
+gives way at the first frame with time. Unrecorded: the live clock (no stored frame has a `frameTime` above 0; the kit says so too).
 
-**Which matches.** The sampler runs in every match: a skirmish, a campaign mission or a multiplayer match, started from the
-menus, from a saved game or by a scenario's own start. The stored runs show it in skirmish matches that a scenario starts
-(the mood changes below). A campaign mission that a scenario starts asks for no mood (`mission-radius`, below), which fits
-a module that samples there and one that does not. For a campaign mission or a multiplayer match started from the menus,
-and a match from a saved game, nothing recorded shows it. The view does not carry the flags 3.1c reads to decide whether to
-sample (`kit:docs/presentation-gate.md`, "The known gaps of the view", the `sound` table, which names them and does not
-decide the rule), so the module samples in every match (Decision, kit gap 4 of section 2: no stored run shows a campaign or multiplayer match from the menus, or a match from a saved game).
+**The frames that sample.** A frame can sample from the frame after the one in which a match is started to the last frame before the match's units are removed (`kit:docs/presentation-interface.md`,
+section 2, "The match's end"), and no other frame can. A match the module starts is started in the frame of its accepted `StartMatch` call (`frontend-skirmish`: frame 273, `specs/engine-play.md`, section 7), so the first
+frame that can sample is the next one, the first frame drawn after the load, whose view is null (frame 274), and the frames between it and the match's first view can sample too (frames 274 and 275, before the first view in 276).
+A session that begins in a match can sample from its first frame. The last frame that can sample is the frame before the one that holds the removal's events (the frame after the `PRESENTATION_MATCH_ENDED` frame whose `steps` is 0 and whose
+`view` is null): in game types 1 and 2 that is the frame with `PRESENTATION_MATCH_ENDED` itself, and in the multiplayer rules' game type (`kit:docs/sim-events.md`, Terms) it can be a later one (Unrecorded: no stored run has that game type with `after_end`, so the frames of its end are not judged). After a leave no frame can sample, the frame
+of the `LeaveMatch` call included: the frame of the exit question's `Yes` takes no sample, since the leave comes before the sampler (section 4.1, step 4; Unrecorded: the two stored leave frames, `ui-exit-to-menu` frame 38 and `ui-dialogs` frame 124, fall between samples). A leave by the window's close request
+(`PRESENTATION_INPUT_CLOSE`) ends the sampling only through the exit question's `Yes`: the request opens the question with the desktop intent and changes nothing of the music or the sampling, and `No` closes it with the match and its sampling going on (the interface spec's 4.8.4;
+Unrecorded: no test-mode run delivers a close request). The module never restarts a match (section 4.6, row "The restart dialog's restart"), so after a click on the restart dialog's `RESTART` the match goes on and is sampled as in any other frame. 3.1c samples while a match has been started
+and is not loading, by two flags the view does not carry (`kit:docs/presentation-gate.md`, "The known gaps of the view", the rows `bits_2a44` and `flags_38d75`: the module samples from the frame after a match's start to the last frame before its units are removed instead), in every kind of match: a
+skirmish, a campaign mission or a multiplayer match, started from the menus, from a saved game or by a scenario's own start. The stored runs show it in skirmish matches that a scenario starts (the mood changes below); a campaign mission that a scenario starts asks for no mood (`mission-radius`, below).
+Unrecorded: the frames between a menu start and the match's first view (`frontend-skirmish` frames 274 and 275; a sample in them, and in the first view's frame 276, counts but changes no mood while the category is 4, and the load changes it in frame 277; no stored run has a mood change in a match the menus start), and a campaign mission or a multiplayer match started from the menus, a match from a saved game and a second match in one session.
 
-**When it samples.** In each frame from a match's first frame with a view (the frame whose `matchEvent` is
-`PRESENTATION_MATCH_LOADED`) to the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED`, both included, or to the frame
-before a leave's; and in no other frame. In such a frame, when C(f) is above the last sample time + 30, the sampler
-takes a sample, after the frame's controls and before its sim events (section 4.1, step 4), with the frame's view. As in
-3.1c, the frame of the exit question's `Yes` takes no sample, since the leave comes before the sampler and ends the match's
-sampling (Unrecorded: the two stored leave frames, `ui-exit-to-menu` frame 38 and `ui-dialogs` frame 124, fall between
-samples). In a match the menus start, the first frame with a view comes one frame before the load's change of category (section
-4.6, row "The match loads"), so it samples with the category still 4: its sample counts (the sample count rises) and
-changes no mood (`frontend-skirmish` frame 276, whose load changes the category in frame 277; no stored run has a mood
-change in a match the menus start). A leave by the window's close request (`PRESENTATION_INPUT_CLOSE`) ends the sampling only through the exit question's `Yes`: the request opens the question with the desktop intent and changes nothing of the music or the sampling, and `No` closes it with the match and its sampling going on (the interface spec's 4.8.4; Unrecorded: no test-mode run delivers a close request). The module never restarts a match (section 4.6, row "The restart dialog's restart"), so after a click on the
-restart dialog's `RESTART` the match goes on and the sampler samples it as in any other frame, a mood change included.
+**When it samples.** A frame that can sample takes a sample when the music clock reads more than the last sample's reading plus 30, both in unsigned 32 bits, and the sample makes the clock's reading the last sample's. The last sample's reading is 0 at the session's start, and
+only a sample changes it, not a match's load or end. So a test-mode run that begins in a match takes its first sample at frame 33 (T(33) = 31 is the first reading above 0 + 30) and the next ones 31 or 32 frames apart, and the first match a session's menus start
+samples at its first frame that can, since the clock has passed 30 in the menus. In the frame the sample is taken after the frame's controls and before its sim events (section 4.1, step 4), so a frame's events count toward the next sample.
 
-The ring of 30 activities and the sample count below are the mechanism the mood rule is stated through, and they are kept as the Decision they are: the 11 stored mood changes, and the 168 recordings that ask for none, depend on their exact values (section 8).
+**The meter.** Each `SIM_EVENT_CD_ACTIVITY` of a frame's events whose argument 1 or argument 2 is `PlayerView.controller` adds its argument 0 (1 for a hit, 5 for a kill: `kit:docs/sim-events.md`) to the meter's current amount, in every frame, whether it samples or not; a frame's events reach the module only
+when either of the event's players is the controller (`kit:docs/view.md`, "Messages"), and every other event of the kind adds nothing. A frame's events count after the frame's sample, toward the next one. Each match's load sets the 30 amounts to 0 and makes the first the current one, before the first frame drawn after the load, so
+the load's own events, which come with that frame, count from 0 (for a session that begins in a match the load is before its first frame). The events of the frame whose `matchEvent` is `PRESENTATION_MATCH_ENDED` count, but no sample of the match follows them, and the next match starts from 0.
 
-Each sample:
-
+**A sample.**
 1. The sample count := sample count + 1.
-2. When the sample count is above 10:
-   - total := a0 + a1 + ... + a29, the activity of this sample's interval and of the 29 before it; recent := a1 + a2 +
-     ... + a5, the activity of the five intervals before this sample's (this sample's own a0 counts in total, not in
-     recent);
-   - m := the last mood, then:
-     - when the player's category is 0, (total is above 50 or recent is above 30), and the `ViewPlayer.unitCount` of the
-       player `PlayerView.controller` names is above 30: m := 1;
-     - otherwise, when the player's category is 1, total is below 10, recent is 0 and the sample count is above 60: m := 0;
-   - when m differs from the last mood: a change of category to m (section 4.3), the sample count := 0, the last mood := m.
-3. This sample's interval ends: from here on a0 counts the next interval, from 0, and each earlier activity moves one
-   place back (the old a0 becomes a1, and so on; the old a29 is dropped).
-4. The last sample time := C(f).
+2. When the sample count is above 10: total := the sum of all 30 amounts, the current one included; recent := the sum of the five amounts that were current before the current one, the activity of the five intervals between the sixth-last sample and the last (the current amount counts in
+   total, not in recent). m := the last mood, then:
+   - when the module's category is 0, (total is above 50 or recent is above 30), and the `ViewPlayer.unitCount` of the player `PlayerView.controller` names in the view of the frame before (0 when that frame has no view) is above 30: m := 1;
+   - otherwise, when the category is 1, total is below 10, recent is 0 and the sample count is above 60: m := 0.
+   The category these read is the module's current one, whatever set it (a match's load, a console line or an earlier sample), so at 2, 3 or 4 no sample changes it. When m differs from the last mood: a change of category to m (section 4.3), the sample count := 0, the last mood := m.
+3. In every sample, whatever the count, the next of the 30 amounts in order (the first again after the 30th) becomes the current one and is set to 0.
+4. The last sample's reading := the clock's reading.
 
-**The activity.** Each `SIM_EVENT_CD_ACTIVITY` of a frame of a match whose argument 1 or argument 2 is
-`PlayerView.controller` adds its argument 0 (1 for a hit, 5 for a kill: `kit:docs/sim-events.md`) to a0, the activity of the
-current interval. The events of a frame are added after that frame's sample, so a sample's interval holds the events of the
-frames from the frame of the sample before it, that frame's events included, to the frame before its own. Every other
-event of the kind adds nothing.
+A match's load sets the category to 0 (section 4.6) but leaves the last mood as it was (quirk Q5): the mood is neither 0 nor 1 at the session's start, and after a match whose last mood was 1 no later match of the session turns busy unless a console line sets category 1 and a sample turns it calm
+(Unrecorded: no stored session has a second match, so nothing judges the carry-over; the kit says so too).
 
-At the first frame with a view of each match, before that frame's sample and its events, a0 to a29 are all 0, so an
-interval before the match's first counts 0; the last sample time, the sample count and the last mood are kept from the
-session's earlier matches (quirk Q5; Unrecorded: no stored session has a second match, so nothing validates the carry-over). The events of the first frame with a view count, and so do those of the frame whose
-`matchEvent` is `PRESENTATION_MATCH_ENDED`; those of a leave's frame come after the leave has ended the match's sampling, and the events of frames outside a match count nothing. The
-load's own events (tick 0) come with the frame after the load, which has no view (`kit:docs/presentation-interface.md`,
-section 2, "The load's frame"), so they come before the match's first frame with a view and count nothing; the events of
-the end's frame are counted, but no sample of the match follows them, and the next match starts from 0. The rule reproduces
-every stored mood change and every stored session with no change (section 8).
-
-The first sample of a session that starts in a match is at frame 33 (T(33) = 31 is the first T above 0 + 30), and the
-samples come every 31 or 32 frames after it. `long-great-divide-2p` changes the mood six times (`music_category` 1, 0, 1, 0, 1,
+The 171 stored recordings hold 11 mood changes, all in matches that begin in their scenario, and the rule gives exactly those and none in the other 168 (a sampler written from the kit's paragraph alone, over the 171 recordings, gives the 11 below). `long-great-divide-2p` changes the mood six times (`music_category` 1, 0, 1, 0, 1,
 0 in frames 29874, 35104, 37609, 41867, 44560 and 50384), `long-greenhaven-8p` four times (frames 33538, 40489, 50040 and
 52921) and `skirmish4-long` once (frame 21514, section 7, example 3); every other stored session asks for no mood. Five of
 them cross the totals in the calm mood (total above 50 or recent above 30: four cross both, `edges-targeting-lead` only the total) and ask for nothing because the controller has 30 units or fewer: `ai-react`,
@@ -659,11 +625,11 @@ span.
 ### 4.11 What no stored data decides
 
 The rules of this section run as stated where no stored scenario reaches them: a second match in one session (the kept
-sampler fields, the current track after a stop), the music page's disc buttons and `NOTRAK` with N above 0 (the stored
+sampler fields, section 4.8, the current track after a stop), the music page's disc buttons and `NOTRAK` with N above 0 (the stored
 matches click them with N 0, section 7, example 6), the play orders 1 to 3 at a pick, a pick with the category table changed in a session that starts in a match (N is 0 there), a `SHUTUP` click, a glamour
 sound, the in-match briefing, the pause and resume with a track playing, a category change
-during a fade in a session that starts at the menus, an end that finds no fade in progress or that ends a track, a console music command with a value outside the module's range or in a session that starts in a match, and a live session's
-`frameTime`.
+during a fade in a session that starts at the menus, an end that finds no fade in progress or that ends a track, a console music command with a value outside the module's range or in a session that starts in a match, a live session's
+`frameTime` and so its clock, the sampling of the frames between a menu start and the match's first view, the last frames that can sample in the multiplayer rules' game type, and a campaign mission or a multiplayer match started from the menus or a match from a saved game (section 4.8).
 
 ### 4.12 The console's music commands
 
@@ -706,9 +672,9 @@ own draws of the view stream: the draw of a pick they make is the first of the f
   parts' (the battle spec's 4.D.2).
 - **The walk.** r is `d & 15`, 0 to 15; r 0 and r 1 both play the first track with the category.
 - **Random order.** `d mod N` with d 0 to 32767 and N above 0, then + 1.
-- **The menu clock and the sample's test.** T(f) is computed in unsigned 32-bit integers, `33 × (f − 1) × 30` and then divided
-  by 1000 rounding down, and C(f) is summed in unsigned 32 bits; the test "C(f) is above the last sample time + 30" is an unsigned comparison, the sum computed in
-  unsigned 32 bits. The activities, total and recent are signed 32-bit sums; the comparisons with 50, 30, 10, 0, 60 and
+- **The music clock and the sample's test.** The frame clock is computed in unsigned 32-bit integers, `33 × (f − 1) × 30` and then divided
+  by 1000 rounding down, and the live clock is summed in unsigned 32 bits; the test "the clock reads more than the last sample's reading + 30" is an unsigned comparison, the sum computed in
+  unsigned 32 bits. The amounts, total and recent are signed 32-bit sums; the comparisons with 50, 30, 10, 0, 60 and
   10 are signed and strict as written. `ViewPlayer.unitCount` is unsigned 16-bit, compared as "above 30".
 - **The narration name.** At most 255 bytes, each from 0x20 to 0x7e (`kit:docs/presentation-interface.md`, section 4,
   "`music`"), NUL-terminated; a path that breaks either asks for nothing (section 4.10).
@@ -765,13 +731,11 @@ frame 257 `BIGBUTTON` and `stop_stream` (the briefing's `Start`), frame 259 the 
 mission's briefing, `narration=arm02`), frame 344 `stop_stream`, then `PREVIOUS`.
 
 **Example 3: a mood change** (`skirmish4-long`, frame 21514, tick 21511, controller 0, the player's category 0, the last mood
--1). T(21514) = floor(33 × 21513 × 30 / 1000) = 21297, above the last sample time 21266 (frame 21482) + 30, so the frame
-samples; it is the 687th sample since the count was last cleared, so it decides. The activities a0 to
-a29 are `10 9 9 10 5 0 0 1 0 1 0 1 1 0 1 1 0 0 0 0 0 0 0 0 1 1 1 1 1 1`: total = 55 (above 50), recent = a1 + a2 + a3 + a4 +
-a5 = 9 + 9 + 10 + 5 + 0 = 33 (above 30), and the controller's `unitCount` is 43 (above 30), so m = 1, which
-differs from -1: `SetCategory(1, 1)` (the order 4, o 0, no fade in progress), the sample count 0, the last mood 1. The line
-`21510 music_category 1` is the frame's only sound (stored stamp 21510, the tick before the frame's, which the gate accepts, section 4). Then the interval ends (a0 is 0 for
-the next one, and this one's 10 becomes a1), and the last sample time is 21297. a0 is 10 from the events of the frames from
+neither 0 nor 1). The clock reads T(21514) = floor(33 × 21513 × 30 / 1000) = 21297, above the last sample's reading 21266 (frame 21482) + 30, so the frame
+samples; it is the 687th sample since the count was last cleared, so it decides. The meter's amounts, the current one first and the earlier ones after it, are
+`10 9 9 10 5 0 0 1 0 1 0 1 1 0 1 1 0 0 0 0 0 0 0 0 1 1 1 1 1 1`: total = 55 (above 50), recent = the next five = 9 + 9 + 10 + 5 + 0 = 33 (above 30), and the controller's `unitCount` in the view of frame 21513 (the frame before) is 43 (above 30), so m = 1, which
+differs from the last mood: `SetCategory(1, 1)` (the order 4, o 0, no fade in progress), the sample count 0, the last mood 1. The line
+`21510 music_category 1` is the frame's only sound (stored stamp 21510, the tick before the frame's, which the gate accepts, section 4). Then the next amount becomes the current one, set to 0 (this one's 10 is the first of the earlier ones), and the last sample's reading is 21297. The current amount, 10, is the sum of the events of the frames from
 frame 21482, after its sample, to frame 21513: ten `SIM_EVENT_CD_ACTIVITY` of a hit (argument 0 is 1) with player 0 and player 3, two of them in
 frame 21491.
 
@@ -844,7 +808,7 @@ cases of section 4.10.
 
 ## 8. Kit version
 
-Kit `interfaces-v248` and `reference-traces-v119`. The presentation interface is `kit:interfaces/presentation.h`, version
+Kit `interfaces-v249` and `reference-traces-v119`. The presentation interface is `kit:interfaces/presentation.h`, version
 1.20. Every statement of this spec is checked against that pair: the 15 sound logs of `kit:reference/sounds/` with
 `music_category`, `music_track` or `narration` lines (their 35 `music_category` lines hold `fade` in the `volume` field), the 171 sound logs with their `music_volume` lines and the 10 with
 `music_stop` lines, and the `scopes.txt` of their recordings in `kit:reference/presentation/` (the frames and counts of
