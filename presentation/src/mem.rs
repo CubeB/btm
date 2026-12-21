@@ -23,9 +23,9 @@ pub const R_UI: usize = PM + 0xF4_0000;
 pub const R_ARENA: usize = PM + 0x100_0000; // the permanent arena (grows up), 28 MiB
 /// The frontend's own state (fe.rs and its files), which outlives the match load's reset of the arena: 4 MiB.
 pub const R_FE: usize = PM + 0x2C0_0000;
-pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to R_MUSIC), 16 MiB less the last 64 KiB
-/// The music part's state (music.rs): the last 64 KiB of the memory.
-pub const R_MUSIC: usize = PM + PM_LEN - 0x1_0000;
+pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
+/// The music part's state (music.rs): the page after the globals, below the sine table at `R_G + 0x2000`.
+pub const R_MUSIC: usize = PM + 0x1000;
 
 pub const NAME_RING: usize = 64;
 pub const NAME_SLOT: usize = 1024;
@@ -88,6 +88,8 @@ pub struct G {
     pub prev_rows: usize,
     pub prev_n: u32,
 }
+
+const _: () = assert!(core::mem::size_of::<G>() <= 0x1000);
 
 #[inline(always)]
 pub fn g() -> &'static mut G {
@@ -215,7 +217,7 @@ pub unsafe fn tmp_alloc(n: usize) -> usize {
     }
     let a = (gg.tmp_top + 7) & !7;
     gg.tmp_top = a + n;
-    if gg.tmp_top > R_MUSIC {
+    if gg.tmp_top > PM + PM_LEN {
         core::arch::wasm32::unreachable();
     }
     a

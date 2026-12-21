@@ -58,7 +58,7 @@ unsafe fn m() -> &'static mut M {
     &mut *(R_MUSIC as *mut M)
 }
 
-const _: () = assert!(core::mem::size_of::<M>() < 0x8000);
+const _: () = assert!(core::mem::size_of::<M>() <= 0x1000);
 
 /// The category table's index for track `t`: the table has 104 entries.
 #[inline(always)]
