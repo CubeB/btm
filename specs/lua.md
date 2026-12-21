@@ -39,9 +39,12 @@ Terms used below:
 | `Event`, `Allow`, `Value` | for each call of a Lua handler on a hook of that kind (`specs/hooks.md`, sections 2 and 4.3; section 4.3 here) |
 | `Message` | when the host wants the text of a mod's last error, for a player or a log; never during a module run |
 
-`Start` and the `Load` calls of every mod run after the load slots that write the custom-key tables (units'
-and weapons' loads, specs/units.md and specs/weapons.md, "The custom keys") and before the first raise of any hook. A
-Lua handler raised before its mod's scripts have loaded fails (section 4.3).
+`Start` and the `Load` calls of every mod run at the mods' load point of the match load (`specs/hooks.md`, section
+3.5): after row 13 of the load's table in `specs/engine-play.md`, section 4.3, so after the load slots that write the
+custom-key tables (units' and weapons' loads, specs/units.md and specs/weapons.md, "The custom keys"), and before
+row 14, the start units, so before the first raise of any hook. The units the match load creates raise `UnitCreated`
+to scripts that have loaded. A Lua handler that its script never registers is never called (`specs/hooks.md`, section
+3.5).
 
 ### The manifest entry
 
