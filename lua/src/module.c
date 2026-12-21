@@ -42,7 +42,7 @@ struct book *book_of(lua_State *L) {
 
 static struct book *book_at(uint32_t arena) {
   struct arena *a = (struct arena *)(uintptr_t)arena;
-  if (!a || (arena & (ARENA_ALIGN - 1)) || a->magic != ARENA_MAGIC || !a->book) return NULL;
+  if (!a || (arena & 7) || a->magic != ARENA_MAGIC || !a->book) return NULL;
   return a->book;
 }
 
@@ -165,7 +165,7 @@ int32_t Start(uint32_t arena, int32_t size) {
    * constructors and to libc's destructors. */
   __wasm_call_ctors();
   uintptr_t lo = arena, mem = (uintptr_t)__builtin_wasm_memory_size(0) * 65536;
-  if ((lo & (ARENA_ALIGN - 1)) || lo < (uintptr_t)&__heap_base || size <= 0 || (uintptr_t)size > mem ||
+  if ((lo & 7) || lo < (uintptr_t)&__heap_base || size <= 0 || (uintptr_t)size > mem ||
       lo > mem - (uintptr_t)size)
     return leave(1);
   struct arena *a = (struct arena *)lo;
