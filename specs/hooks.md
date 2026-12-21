@@ -213,7 +213,7 @@ places them in the mod region, section id 19), each at a multiple of 64:
 | --- | --- | --- |
 | 0 to 3 | `hook` | the hook's id |
 | 4 to 7 | `mod` | the handler's mod's index |
-| 8 to 11 | `kind` | 0 every subject, 1 the listed subjects, 2 a key |
+| 8 to 11 | `kind` | 0 every subject, 1 the subjects whose bits are set (none, for an empty set), 2 a key |
 | 12 to 15 | `keyLength` | the key's length in bytes for kind 2, else 0 |
 | 16 to 79 | `key` | the key, in lower case as custom-key names are, then 0 bytes |
 | 80 on | `subjects` | *R* / 8 bytes: subject *s* is in the filter when bit *s* mod 8 of byte 80 + *s* div 8 is 1; every bit 0 for kind 0 |
@@ -223,10 +223,18 @@ handler, in increasing order of id, *R* / 8 bytes at a multiple of 64: bit *s* m
 in the filter of any handler on the hook, of any mod. Hook-active word *N* + *h* is the address of hook *h*'s bitset,
 or 0 when the hook has no handler (section 3.1).
 
-Both are written by the engine after the last `Load` of the match load (specs/lua.md), or at the end of the match load
-when the set has no Lua script, and before the first raise. Custom keys don't change after the match load, a reload of a unit type included (`specs/units.md`, K8), so neither do
+Both are written by the engine at the **mods' load point** of the match load: after row 13 of the load's table in
+`specs/engine-play.md`, section 4.3, and before row 14, the start units. That is after the load slots that write the
+custom keys (`weapons.LoadWeaponTypes` in row 5 and `units.LoadUnitTypes` in row 7), and no row before it reaches a
+hook point. When the set has the Lua module, the Lua runtime's `Start` and `Load` calls (specs/lua.md) run there
+first, and both are written after the last of them. So the units the match load creates, the start units of row 14
+and a mission's units of row 16, raise `UnitCreated` as a unit created during a tick does. Custom keys don't change after the match load, a reload of a unit type included (`specs/units.md`, K8), so neither do
 the handler filters and the interest bitsets. A dropped mod's handlers stay in them, as in the hook-active words. They follow from the
 resolved set and the game's data, so the sync hash doesn't read them (`specs/mods.md`, section 3.5).
+
+A Lua handler of the manifest whose script never registers it with `Mod.on` (the script doesn't, or stops at an error
+before it does, or its mod is dropped during its `Start` or a `Load`) has the empty set as its filter: its record has
+`kind` 1 with every `subjects` bit 0, it adds no bit to the hook's bitset, and it is never called.
 
 ## 4. Behaviour
 
@@ -486,8 +494,8 @@ A unit script sets a unit value that is not built in.
 #### `UnitCreated`
 
 - **Raised** by units' `CreateUnit` when it returns a unit (not null), after every other import of the call and with
-  every write of the call made. A unit that changes owner by capture is not created, and `UnitCreated` is not raised
-  for it.
+  every write of the call made, during the match load too (section 3.5, the mods' load point). A unit that changes
+  owner by capture is not created, and `UnitCreated` is not raised for it.
 - **Up to date.** The new unit's every field that `CreateUnit` writes.
 
 #### `AllowReclaim`
