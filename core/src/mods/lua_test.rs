@@ -1,6 +1,6 @@
 //! The Lua runtime in a machine (`specs/lua.md`): Start, Load and Filter at the mods' load point, Lua handlers of each kind,
 //! a Lua error, a trap that drops only its mod, and a mod's Lua state through a region round trip.
-use super::hooks_test::{get, machine, reclaim, record, region_bytes, set, store_bytes, units};
+use super::hooks_test::{get, machine, reclaim, record, region_bytes, relocatable_entry, set, store_bytes, units};
 use super::input::Entry;
 use super::machine_test::ONE_AT_A_TIME;
 use super::resolve::{build_base, resolve, Resolved};
@@ -198,6 +198,30 @@ fn a_trap_in_message_drops_its_mod_and_another_lua_mod_runs_on() {
 
 /// The cost of one call of the nottoair handler of `specs/lua.md`, section 7, example 1, on a raise of four candidates, one in
 /// the air, through the runtime's `Allow`. `cargo test --release --features mods[,jit] -- --ignored --nocapture lua_cost`.
+#[test]
+fn one_relocatable_handler_module_answers_below_and_above_the_lua_window() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-pic");
+    let lua = lua_mod(&ts, "Beside", r#"Mod.on("CobGetValue", function(a, value) return 42 end, {subjects = {5001}})"#, &["CobGetValue"]);
+    let without = set_of(&ts, &[relocatable_entry(&ts)]);
+    let with = set_of(&ts, &[relocatable_entry(&ts), lua]);
+    let mut seen = Vec::new();
+    for set_ in [&without, &with] {
+        let hm = set_.handler_modules();
+        assert_eq!(hm.len(), 1);
+        let mut m = machine(set_);
+        let base = m.store.data().mod_region.as_deref().unwrap().handler_base(0);
+        seen.push((hm[0].digest, base));
+        assert_eq!(get(&mut m, 5000), 7001, "the handler module's answer from its window at {base}");
+        assert_eq!(m.store.data().mem.r32(base + 260), base + 256, "its pointer relocated to that window");
+        if set_.mods.len() == 2 {
+            assert_eq!(get(&mut m, 5001), 42, "and the Lua mod's");
+        }
+    }
+    assert_eq!(seen[0].0, seen[1].0, "one module, one digest");
+    assert_eq!(seen[1].1 - seen[0].1, 3 * 1024 * 1024, "the Lua window between them");
+}
+
 #[test]
 #[ignore]
 fn lua_cost_of_the_nottoair_handler() {

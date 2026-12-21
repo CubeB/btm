@@ -225,18 +225,16 @@ fn manifest(s: &Spec, digest: &str) -> String {
     )
 }
 
+fn entry(ts: &TestStore, s: &Spec, x: &Extra) -> Entry {
+    let handlers: Vec<(&str, Body)> = s.handlers.iter().map(|(_, e, _, body)| (*e, *body)).collect();
+    let d = ts.put(&build(s.imports, &handlers, x));
+    Entry { digest: ts.put(manifest(s, &hex(&d)).as_bytes()), settings: Vec::new() }
+}
+
 /// Resolves the mods through a store, mod i's module with `extras[i]` when there is one.
 fn resolve_built(ts: &TestStore, specs: &[Spec], extras: &[Extra]) -> Resolved {
     let plain = Extra::default();
-    let entries: Vec<Entry> = specs
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let handlers: Vec<(&str, Body)> = s.handlers.iter().map(|(_, e, _, body)| (*e, *body)).collect();
-            let d = ts.put(&build(s.imports, &handlers, extras.get(i).unwrap_or(&plain)));
-            Entry { digest: ts.put(manifest(s, &hex(&d)).as_bytes()), settings: Vec::new() }
-        })
-        .collect();
+    let entries: Vec<Entry> = specs.iter().enumerate().map(|(i, s)| entry(ts, s, extras.get(i).unwrap_or(&plain))).collect();
     resolve(&entries, &ts.store(), &build_base(), None).unwrap()
 }
 
@@ -775,12 +773,25 @@ fn relocatable() -> Vec<Instruction<'static>> {
     ]
 }
 
+fn relocatable_extra() -> Extra {
+    Extra { data: Some((256, &[0xe8, 3, 0, 0])), relocs: Some((260, 256)), got: true, ..Default::default() }
+}
+
+fn relocatable_spec() -> Spec {
+    Spec { name: "Anywhere", imports: &[], handlers: vec![("CobGetValue", "on_get", "", relocatable)], sends: "", store: 0 }
+}
+
+/// The mod "Anywhere": one relocatable handler module whose CobGetValue handler answers 7001 for value 5000 from any window.
+pub(super) fn relocatable_entry(ts: &TestStore) -> Entry {
+    entry(ts, &relocatable_spec(), &relocatable_extra())
+}
+
 #[test]
 fn one_handler_module_answers_from_any_window() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("hooks-pic");
-    let extra = Extra { data: Some((256, &[0xe8, 3, 0, 0])), relocs: Some((260, 256)), got: true, ..Default::default() };
-    let pic = || Spec { name: "Anywhere", imports: &[], handlers: vec![("CobGetValue", "on_get", "", relocatable)], sends: "", store: 0 };
+    let extra = relocatable_extra();
+    let pic = relocatable_spec;
     let first = resolve_built(&ts, &[pic()], std::slice::from_ref(&extra));
     let quiet = answers("Quiet", 0);
     let second = resolve_built(&ts, &[quiet, pic()], &[Extra::default(), extra]);
