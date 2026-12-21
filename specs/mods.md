@@ -140,7 +140,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
   allocation (#181); the mod region never overlaps it. The mod region starts at the first byte after it, at
   `memory_pages` × 65536 + 268435456; with the manifest of this btm (`memory_pages` 6426) at 689569792. The memory has
   `memory_pages` + 4096 + the region's size / 65536 pages, and the module
-  table has 32 slots more than the manifest's `table_size` for each handler module, and 32 more when the set has the
+  table has 32 slots more than the manifest's `table_size` for each handler module, and 256 more when the set has the
   Lua module, that is, when any mod of the set has a synced `lua` part (section 3.4).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
@@ -191,8 +191,13 @@ words written, even when no file holds a custom key (every list word is then 0);
 **A directory entry** is four words: the section's id, its offset from the region's start, its length in bytes, and its
 flags. Flag bit 0 (0x1) is **hashed**: the section is in the sync span; flag bit 1 (0x2) is **hashed in turn**: the
 digests of its arenas are (section 3.5). Every other bit is 0. A section of length 0 has no entry. The
-sections lie in the order of the directory, each at the first offset at or after the end of the one before (the first,
-at or after the end of the directory) that is a multiple of its alignment. Section ids:
+sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
+windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
+directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.0 they take at most 20864
+bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
+section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
+handler window. Section ids:
 
 | Id | Section | Alignment | Hashed | Section 3.4 gives |
 | --- | --- | --- | --- | --- |
@@ -252,12 +257,16 @@ declaration order (section 4.7).
 
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
-The module's `data_base` is the window's address. Its `table_base` is the manifest's `table_size` plus 32 × (*j* + *L*),
-*j* counting the handler modules from 0 in the same order, and *L* 1 when any mod of the set has a synced `lua` part, which is when the set has the Lua module, and 0 otherwise.
+The module's `data_base` is the window's address: the first is at offset 65536 + 3145728 = 3211264, after the Lua
+module's window, when the set has the Lua module, and at offset 65536 otherwise. Its `table_base` is the manifest's
+`table_size` plus 256 *L* + 32 *j*, *j* counting the handler modules from 0 in the same order, and *L* 1 when any mod
+of the set has a synced `lua` part, which is when the set has the Lua module, and 0 otherwise.
 
 **The Lua module's window** (id 4) is present when any mod has a synced part: 3145728 bytes (3 MiB), the Lua runtime
-module's static data and stack. The module's `data_base` is its address and its `table_base` the manifest's
-`table_size`. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
+module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
+module's `data_base` is its address, the region's start + 65536 (689635328 with this btm's manifest), and its
+`table_base` the manifest's `table_size`; it has 256 table slots, from `table_size` (560 to 815 with this btm's
+manifest), of which it uses 137. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
 replace the manifest's `window` and `stack_size` for that entry only (specs/lua.md); the loader checks its window
 against those.
 
@@ -728,7 +737,9 @@ None.
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's `data_base`
    is 689635328 and its `table_base` 560. Hook-active word 6 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 448 and count 1, the record offset 99392, the store offset 98304 and size 1000,
-   and 0 for the arena. The sync span is the 1144 bytes from 99328 to 100472: the prefix, the record and the store
+   and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
+   689635328, its `table_base` 560), the handler window at 3211264 (`data_base` 692781056, `table_base` 816), and the
+   directory would gain ids 4 and 32, with the later sections moved after them. The sync span is the 1144 bytes from 99328 to 100472: the prefix, the record and the store
    digest. While the store is still 1000 zero bytes, its digest is
    `e8d303b248309a611deca3391a7b07adfca71e98d91e216bd23dab50a4765ee3`. To check a BLAKE3 implementation: `H_sync`
    of no bytes is `af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262`.
