@@ -88,7 +88,7 @@ None. A presentation module records no sim event.
 ### Kit gaps
 
 The kit gives the module no way to do these things that 3.1c does with its music, or leaves them unsaid or unjudged
-(gaps 5 to 7). The module does what section 4 says,
+(gaps 5 to 8). The module does what section 4 says,
 and the decisions are listed again in the pull request that adds this spec.
 
 1. **No stop, pause or resume call.** 3.1c stops its music at a stop (section 4.5), pauses it while the in-match options menu
@@ -135,6 +135,14 @@ and the decisions are listed again in the pull request that adds this spec.
    `frameTime` from the first frame with time, so the rule moves a live session's samples and its mood changes. The core
    decides it (`specs/engine-play.md`, 4.11, "Scrolling": 0 at the first call, then the change of the core's clock reading
    in thirtieths of a second, so the parts carry over). No stored run judges it: every test-mode frame has `frameTime` 0.
+8. **A fade that ends before its input.** The kit gives `fade` 0 where "an earlier fade has not ended (its
+   `PRESENTATION_INPUT_TRACK_END` has not come)" (`kit:interfaces/presentation.h`, `SetCategory`), and treats a fade and its
+   gap as one span that the one input ends (`kit:docs/presentation-interface.md`, section 4, "`music`"). 3.1c ends its fade
+   before any end at a change of category that the kit's two cases of `fade` 0 cover, and at a stop, and the gate's host
+   sends no end, so on it 3.1c asks for a fade at every other change (section 4.3). A module that held the fade in progress
+   until the input would ask `fade` 0 at every change after the session's first fade, and pick at once at each. The kit
+   does not say which rule holds. The module follows 3.1c (section 4.3). No stored output tells the two apart: the stored
+   mood changes are in sessions that start in a match, where the pick does nothing, and `fade` is in no log (gap 6).
 
 ## 3. State
 
@@ -245,7 +253,13 @@ A change to category c, with o the player's category before it:
    with `fade` 0 and a pick at once are the kit's two cases where 3.1c starts no fade (`kit:docs/presentation-interface.md`,
    section 4, "`music`"; `kit:interfaces/presentation.h`, `SetCategory`). A fade in progress lasts from the call with `fade` 1
    to the `PRESENTATION_INPUT_TRACK_END` that ends it, the gap after a fade to category 0 included: the kit treats the fade
-   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). 3.1c differs in
+   and its gap as one span, so a change anywhere in it is one made during the fade (the same section). It ends earlier at
+   a change that takes one of the two rows with `fade` 0 and a pick at once, and at a stop (section 4.5), as 3.1c's fade
+   ends there. The module cannot end the host's fade (kit gap 1), so the host's fade or gap may run on: a later change then
+   finds no fade in progress and asks for a new fade (`fade` 1) while it runs, where the kit's words give `fade` 0 to a
+   change made before the earlier fade's end has come (Unrecorded, kit gap 8). On the gate's host, which sends no end, this
+   rule gives the alternation of the stored mood changes in the table above; a module that held the fade in progress to
+   the end would ask `fade` 0 at every change after the session's first fade, which no stored output tells apart (kit gap 6). 3.1c differs in
    the gap: there a change of category starts a new fade (`fade` 1, and a pick with that fade's end) while the gap runs on
    and still picks when it runs out, unless a pick that is a stop ends it first, where the kit's
    rule gives `fade` 0 and the pick at once; no test-mode run sends the input, so the kit leaves the difference unjudged
