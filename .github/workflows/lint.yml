@@ -101,7 +101,5 @@ jobs:
           SKIP: --skip eslots_mission::tests::campaign_mission_load_and_queries --skip eslots_mission::tests::size_tier_checksum_and_translation
         run: |
           set -eu
-          # --target keeps core's static linking off the procedural macros, which cannot be built with it.
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          cargo test --locked --target "$host" -- $SKIP
-          cargo test --locked --target "$host" --no-default-features -- $SKIP
+          cargo test --locked -- $SKIP
+          cargo test --locked --no-default-features -- $SKIP
