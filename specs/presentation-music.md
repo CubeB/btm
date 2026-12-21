@@ -133,6 +133,7 @@ earlier fade or gap runs (`kit:docs/presentation-interface.md`, section 4, "When
    "Edge and arrow scrolling"); `specs/engine-play.md`, 4.11, "Scrolling", states the host's rule for the core
    (0 at the first call, then the change of the core's clock reading in thirtieths of a second). No stored run judges it:
    every test-mode frame has `frameTime` 0.
+
 ## 3. State
 
 The module keeps all of this in its own memory. No field of the state block is read or written. Nothing here is hashed by

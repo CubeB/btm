@@ -142,7 +142,7 @@ display presents the last frame again and calls nothing. Game logic reads time a
 
 **The camera in live play.** The module scrolls the camera on edge and arrow input, in the module, and not the host: at the pace
 above a pass is one clock unit, so the frame call's `frameTime` is 1 and the module scrolls `scrollSpeed` pixels in a pass (at most 128; `frameTime` is the clock units since the previous `Frame`, more after a late one) while the pointer is on an edge
-of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling": the frame call's `frameTime` is 1 in a live pass; the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes, `specs/presentation-battle.md`, "Edge and arrow scrolling", which changes nothing the host does). The host delivers the pointer position in frame
+of the frame or an arrow key is held (`specs/engine-play.md`, 4.11, "Scrolling": the frame call's `frameTime` is 1 in a live pass). The host delivers the pointer position in frame
 coordinates and the key events (sections 4.5 and 4.6) and nothing else about the camera. The host asks the window system to confine the pointer to the
 window (section 4.5), so that the edge can reach the frame's edge.
 

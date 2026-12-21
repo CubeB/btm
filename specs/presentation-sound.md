@@ -385,9 +385,14 @@ This spec states only the frame of each request; which control the input hits is
   match is started (`frontend-skirmish`: the last click, a release, is in frame 273, `StopAll` is counted in frame 274,
   `matchEvent` 1 is in frame 276; `frontend-endgame`: `StopAll` in frame 274 too). A session that starts at the menus makes no `StopAll` in frame 2. At that stop the
   speech queue, the cooldowns and the last speech tick are cleared, and step 2 of 4.3 is done. This is the only such
-  stop: every stored scenario holds exactly one `stop_all`, at the match load. It is the first line of each log after the music part's `0 music_volume 32` (`specs/presentation-music.md`, 4.7) except in
-  `frontend-skirmish` and `frontend-endgame` (after the menus' sounds) and `load-midgame` and `load-targets` (stamped with the loaded
-  tick).
+  stop but one, the options screen's at the sound mode 0 (below). In the 170 stored sound logs of `reference-traces-v118`
+  the first line is the music part's `0 music_volume 32` (`specs/presentation-music.md`, 4.7), and each log holds one
+  `stop_all`, the match load's, but `ui-options-sound-pages`, which holds a second at the sound page's `MODE` click of
+  tick 5 (the frontend spec's 4.D.5). The match load's `stop_all` is the log's second line in each of the 164 sessions
+  that start in a match, stamped 0 except in the four loaded saved games, where it carries the loaded tick
+  (`load-camera` and `load-input` 100, `load-midgame` 900, `load-targets` 150); in the six that start at the menus
+  (`frontend-cc-mission`, `frontend-endgame`, `frontend-endmission`, `frontend-menu-settings`, `frontend-skirmish` and
+  `frontend-still-mouse`) it comes after the menus' requests, stamped 0.
 - **When the menus start**: in a session that starts at the menus, one `Loop` of "BGM" at -585 with no position, made
   in frame 3 under the gates of 4.2 (`frontend-skirmish`: the first line of its log after the music part's `music_volume 32` of frame 1, counted in frame 3; since interface 1.18 the music
   part's `music_category 4` follows it in the same frame, `specs/presentation-music.md`, 4.6). A session that
@@ -398,7 +403,8 @@ This spec states only the frame of each request; which control the input hits is
 - **Playing a video** asks for `StopAll` (unrecorded).
 - **The options screen** (the frontend spec owns its controls) asks for `StopAll` when the sound mode is set to 0, for
   `Loop` of "BGM" when it is set to 1 outside a network game, and, from its test button, for `PlayFile` of the file
-  `explode.wav` at -585 (a sound file played from the game's `sounds` directory); all unrecorded.
+  `explode.wav` at -585 (a sound file played from the game's `sounds` directory). The `StopAll` is recorded
+  (`ui-options-sound-pages`, tick 5: the frontend spec's 4.D.5); the other two are not.
 - **The menus' sounds** (the frontend, the campaign and multiplayer screens, the end-of-game screen, the saved-game
   screens, the options screen): each control asks for a sound of the table by name when it is used, at volume
   -585 with no position, under the gates of 4.2; which control asks for which name is the frontend spec's.
@@ -555,7 +561,8 @@ Each is recomputed from this spec's definitions against the stored recording `ki
 6. **A named sound, `mission-victory`.** A `SIM_EVENT_SOUND` (`args` 0, 0) at tick 210 looks up "Victory Condition" and
    asks for `Play` with that name, volume -585: the log has `210 play Victory Condition -585 - - -`.
 7. **The match start.** The match load asks for one `StopAll`: `0 stop_all - - - - -` follows the music part's `0 music_volume 32` as the second line of almost every stored
-   log (`load-midgame` has `900 stop_all`, `load-targets` has `150 stop_all`).
+   log (the loaded saved games stamp it with their tick: `load-camera` and `load-input` `100 stop_all`, `load-midgame`
+   `900 stop_all`, `load-targets` `150 stop_all`; the sessions that start at the menus make it after the menus' requests; 4.8).
 8. **Frontend clicks, `frontend-skirmish`.** The sound requests are made at frames 3 (`Loop` `BGM`), 23
    (`BIGBUTTON`), 73 (`SKIRMISH`), 123 (`SKIRMISH`), 193 (`SMALLBUTTON`), 223 (`SKIRMISH`), 273
    (`BIGBUTTON`) and 274 (`StopAll`): frames 23 to 273 are the frames of a left button's release
