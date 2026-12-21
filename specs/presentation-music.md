@@ -260,7 +260,7 @@ A change to category c, with o the player's category before it:
    the player's order is 4 or the new category is 2 or 3, except that `fade` is 0 and the pick comes at once when the old
    category is 4 or the module's earlier fade has not ended; in every other case `fade` is 0 and nothing more is done (the
    table above, and `kit:docs/presentation-interface.md`, section 4, "`music`"). So a change of the battle's mood, and a change to 4 from 0 or from 1 (a
-   match that ends in the busy mood), give `fade` 1 when no fade is in progress. Once the gate's host sends a
+   match that ends in the busy mood), give `fade` 1 with the player's order 4 when no fade is in progress (with the order 1, 2 or 3 they give `fade` 0 and nothing more). Once the gate's host sends a
    fade's end (ozgb/byte-tactics-moddable#1889, its task 5, which also logs `fade`), every one of the 11 stored mood changes
    finds its earlier fade ended, so each takes the last row with `fade` 1, as the kit says 3.1c does there. Today the gate's host sends no
    end, so the module's earlier fade is still in progress at the next change and that change takes the third row: a session's
@@ -356,7 +356,7 @@ play state stopped, section 7, example 6.)
 
 **A selection of track k** (the music page's disc buttons, section 4.7) gives back the selected track: when N is 0 it gives 0
 and changes nothing; otherwise k := k mod N when k is above N; when the play state is playing, track k is played and the
-current track is given back; otherwise the current track := k and k is given back. With the player's switch off the play of track k does nothing (the first row of the table above), so the current track it gives back is the one that stood before, which need not be k (Unrecorded: no stored run selects with N above 0).
+current track is given back; otherwise the current track := k and k is given back. When the play state is playing and the player's switch is off, the play of track k does nothing (the first row of the table above), so the current track given back is the one that stood before, which need not be k (Unrecorded: no stored run selects with N above 0).
 
 **Setting the locked track to k:** the locked track := k when k is not above N; otherwise nothing.
 
@@ -610,7 +610,7 @@ The value's edge cases, none of them in a stored mission (Unrecorded), are these
 - **A path the host refuses.** The host refuses a `StartNarration` path longer than 255 bytes, or with a byte outside 0x20
   to 0x7e (section 5); the 255 bytes count the whole path the module builds, `camps\briefs\` included, without its NUL.
   The 255 bytes are the kit's limit. For such a path the module makes no `StartNarration` call and the narration does not
-  play (Decision); for any other path it asks with the whole path. A key's value has at most 255 characters (`specs/mission.md`, section 4, "File names", states the 255 for a mission's paths), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (the path is 256 bytes from 239 such characters), so a value of 239 to 255 characters with no `.`, and one of 240 or more with an extension, builds one, and for it the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e gets the same: no request. (Unrecorded: no stored mission has such a path.)
+  play (Decision); for any other path it asks with the whole path. A key's value has at most 255 characters (`specs/mission.md`, section 4, "File names", states the 255 for a mission's paths), and the path adds the 13 characters of `camps\briefs\` and, in place of the extension, the 4 of `.WAV`: a value whose part before its last `.` (the whole value with no `.`) has 239 characters or more builds a path over 255 bytes (256 bytes from 239 such characters). A value with no `.` builds one from 239 characters, so one of 239 to 255 characters does; a value with a `.` builds one only by the part before its last `.`, however long the value (a 250-character value whose only `.` is its sixth character builds 22 bytes). For such a path the module asks for nothing and the narration is silently dropped (Decision: the kit's limit, labelled above; no stored mission has such a value). A byte outside 0x20 to 0x7e gets the same: no request. (Unrecorded: no stored mission has such a path.)
 
 `frontend-endmission`'s first mission has `narration=arm01`, so the path is
 `camps\briefs\arm01.WAV` and the line `narration arm01.WAV`; `frontend-cc-mission`'s has `narration=Exp1ccn01`, the line

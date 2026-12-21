@@ -965,7 +965,7 @@ the module made them, and handed over before the frame is presented:
   `import <name>: <text>`, which the gate answers as `refused`. The one exception is `StartMatch`'s refusal of a setup, which
   returns 1, changes nothing and lets the run go on (4.7); a `StartMatch` whose record, or a name in it, lies outside the
   module's memory ends the run like any other call. The name in the line is the call the host was running, but for a `Model`
-  and its `Cargo` items, which are drawn at the next display call (`FrameEnd` included), and the cursor, which is checked at
+  and its `Cargo` items, which are drawn at the next display call other than `Cargo` (`FrameEnd` included), and the cursor, which is checked at
   `FrameEnd`: a fault found there bears that call's name. Never refused are `Clip`, `Speed` (clamped to 1 to 20), `Scroll`,
   `View`, `Pause`, `RestoreSpeed`, `LeaveMatch`, `GraphicsRuntimeTooOld`, `StopAll`, `StopStream`, `TrackCount`, `Playing`,
   `StopMusic`, `PauseMusic` and `ResumeMusic`; `SetMusicVolume` refuses a volume outside 0 to 64. So a core ends the run with
