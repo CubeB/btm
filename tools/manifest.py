@@ -4,7 +4,8 @@ usage: manifest.py combine            writes core/src/play/manifest.json from co
        manifest.py check              fails when that file is stale
        manifest.py compare FILE       compares it with another combined manifest (the kit's wasm/modules.json)
        manifest.py embed MANIFEST WASM   puts MANIFEST in WASM as the custom section `btm.manifest`
-       manifest.py merge BASE EXTRA OUT  writes BASE with EXTRA's groups added to OUT; a group BASE has already fails
+       manifest.py merge BASE EXTRA OUT  writes BASE with EXTRA's groups added to OUT; a group BASE has already fails;
+                                         a list of EXTRA (the data words) is appended to BASE's, and an item it has already fails
 """
 import json
 import os
@@ -149,8 +150,13 @@ def main(args):
     elif len(args) == 4 and args[0] == "merge":
         base, extra = read(args[1]), read(args[2])
         for key, add in extra.items():
-            have = base.setdefault(key, {})
-            if not isinstance(have, dict) or have.keys() & add.keys():
+            have = base.setdefault(key, type(add)())
+            if isinstance(have, list) and isinstance(add, list):
+                if set(have) & set(add):
+                    sys.exit(f"{args[2]}: {key} overlaps {args[1]}")
+                have.extend(add)
+                continue
+            if not isinstance(have, dict) or not isinstance(add, dict) or have.keys() & add.keys():
                 sys.exit(f"{args[2]}: {key} overlaps {args[1]}")
             have.update(add)
         with open(args[3], "w", encoding="utf-8") as f:
