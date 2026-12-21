@@ -757,6 +757,88 @@ fn a_bye_tells_the_other_end_at_once() {
 }
 
 #[test]
+fn what_a_leaving_peer_still_owes_goes_before_its_bye() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    for _ in 0..30 {
+        host.close_tick();
+    }
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    for (_, d) in g.poll(2, false) {
+        host.receive(&1, &d, 2);
+    }
+    // the guest plays its last tick, gives one more order and leaves within SEND_MIN_MS of its last send, so that no poll would
+    // carry the hash and the order; the host has closed that tick but not yet played it
+    while g.take_bundle().is_some() {}
+    g.hash(30, 0xbad);
+    assert!(g.submit(cmd(1, 7)));
+    let mut out = g.leave(3);
+    assert_eq!(out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>(), [Type::Input, Type::State, Type::Bye]);
+    out.extend(g.bye());
+    out.extend(g.bye());
+    assert!(g.poll(200, true).is_empty(), "nothing but a bye after the bye");
+    for (_, d) in out {
+        host.receive(&1, &d, 4);
+    }
+    // the Byes after the first find the link closed, and are not refused datagrams
+    assert_eq!(host.rejected, 0);
+    let (_, b) = host.close_tick();
+    assert_eq!(b.0, vec![(1, cmd(1, 7)), (1, LEAVE.to_vec())]);
+    // the host that lags compares the guest's last hash when it plays that tick
+    host.hash(30, 0x900d);
+    let ev = host.take_events();
+    assert!(ev.iter().any(|e| matches!(e, Event::Desync { tick: 30, .. })), "{ev:?}");
+
+    // the host leaves: a guest is sent its last state, then the Bye, and then nothing but Byes
+    let (to_host, to_guest) = keys(2);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(2, 1002, 2, to_host, to_guest, 0);
+    let mut g = Guest::new(1002, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    while g.take_bundle().is_some() {}
+    for (_, d) in g.poll(2, false) {
+        host.receive(&2, &d, 2);
+    }
+    let out = host.leave(false, 3);
+    let kinds: Vec<Type> = out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect();
+    assert_eq!(kinds.last(), Some(&Type::Bye));
+    assert!(kinds[..kinds.len() - 1].contains(&Type::State) && !kinds[..kinds.len() - 1].contains(&Type::Bye), "{kinds:?}");
+    assert!(host.poll(500).is_empty());
+    let again: Vec<Type> = host.leave(false, 501).iter().map(|(_, d)| packet::peek(d).unwrap().0).collect();
+    assert_eq!(again, [Type::Bye]);
+    for (_, d) in out {
+        g.receive(&0, &d, 4);
+    }
+    assert_eq!((g.rejected, g.ended), (0, Some("the host ended the match")));
+
+    // a Bye forced on a guest that lacks a bundle: the bundle is still sent until the guest has it
+    let (to_host, to_guest) = keys(3);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(3, 1003, 3, to_host, to_guest, 0);
+    let mut g = Guest::new(1003, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    let lost = host.leave(true, 1);
+    assert_eq!(lost.iter().map(|(_, d)| packet::peek(d).unwrap().0).next_back(), Some(Type::Bye));
+    let resent = host.poll(200);
+    assert!(resent.iter().any(|(_, d)| packet::peek(d).unwrap().0 == Type::Bundles), "the bundle is sent again");
+    for (_, d) in resent {
+        g.receive(&0, &d, 200);
+    }
+    assert_eq!(g.take_bundle().map(|(t, _)| t), Some(1));
+    for (_, d) in g.poll(201, false) {
+        host.receive(&3, &d, 201);
+    }
+    assert!(host.poll(400).is_empty(), "nothing but Byes once it has every bundle");
+}
+
+#[test]
 fn a_guest_dropped_before_it_loaded_is_not_waited_for() {
     let mut m = Match::new(2, Net::new(41, 0, 0, 10, 0));
     m.host.drop_ms = 1_000;

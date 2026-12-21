@@ -256,6 +256,15 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   closes. A guest sends it 3 times; the host takes it as a drop "it left" at once. The host sends a `Bye` to each
   guest that has acknowledged every bundle, and after a moment to every guest, so that a guest plays what it was
   sent before it learns the match is over; the guest's match then ends with "the host ended the match".
+- Nothing of a link follows its first `Bye` but more `Bye`s. With its first `Bye` a guest first sends what it
+  would send in a pass, whatever the time since its last send: its `Input` (its commands not acknowledged and its
+  acknowledgement of the bundles) and its `State` with every sync hash not acknowledged, the hash of its last tick
+  among them. The host does the same for each guest with its first `Bye` to it: its `Bundles`, `State` and any
+  `Verdict`. A guest the host told before it had acknowledged every bundle (the `Bye` sent to every guest after a
+  moment) goes on being sent the host's passes until it has, so that a bundle lost on the way still reaches it. So
+  the last hash is compared, even when the host plays that tick after the guest has gone. A `Bye`
+  with a valid tag of a link the host has closed (a guest's second and third) changes nothing and is not counted
+  among the refused datagrams.
 - A peer lost without a `Bye` is found by the timeouts of 4.5.
 - In the lobby, a host that leaves sends each guest a `Bye` of its link every 30 ms for 150 ms; a guest shows
   "The host closed the game.". A guest that leaves the lobby sends 3 `Bye` packets and the host frees its seat.

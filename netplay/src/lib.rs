@@ -1492,7 +1492,7 @@ impl Inner {
                 if self.leaving {
                     // a guest that has every bundle is told at once; after a moment, every guest
                     self.byes += 1;
-                    for (to, d) in host.bye(self.byes > 60) {
+                    for (to, d) in host.leave(self.byes > 60, now) {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1555,7 +1555,8 @@ impl Inner {
             Role::Guest { guest } => {
                 if self.leaving && self.byes < 3 {
                     self.byes += 1;
-                    for (to, d) in guest.bye() {
+                    let out = if self.byes == 1 { guest.leave(now) } else { guest.bye() };
+                    for (to, d) in out {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1791,7 +1792,7 @@ impl Drop for NetHook {
         if let Some(r) = self.record.as_mut() {
             r.end(self.last);
         }
-        // let the last acknowledgements and hashes go out, and tell the other end, before the socket closes
+        // the last acknowledgements and hashes go out, then the `Bye`, before the socket closes
         self.inner.lock().unwrap().leaving = true;
         std::thread::sleep(Duration::from_millis(400));
         self.inner.lock().unwrap().done = true;
