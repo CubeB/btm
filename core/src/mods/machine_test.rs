@@ -7,7 +7,7 @@ use crate::play::routes::Module;
 use std::sync::{Arc, Mutex};
 
 /// The machines of these tests read the process's active set.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+pub(super) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 #[test]
 fn the_base_set_makes_the_machine_it_makes_without_mods() {

@@ -11,6 +11,8 @@ pub mod session;
 pub mod store;
 
 #[cfg(test)]
+mod hooks_test;
+#[cfg(test)]
 mod machine_test;
 #[cfg(test)]
 mod resolve_test;
