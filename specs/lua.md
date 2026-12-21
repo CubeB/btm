@@ -124,13 +124,22 @@ Lua objects in it, which `tostring` of a table or function and the order `pairs`
 on.
 
 The arena holds the mod's whole Lua state: every Lua object, the allocator's own records, and the mod's position in
-the runtime's bookkeeping (its index, whether its scripts have loaded, its last error). What its bytes mean is the
-runtime's own; no other module reads or writes an arena.
+the runtime's bookkeeping (its index, whether its scripts have loaded, its last error). Its first 64 bytes are its
+**header**: word 0 is its in-use mark (below), and words 1 to 15 are the runtime's own. What the other bytes mean is the
+runtime's own; no other module reads or writes an arena, and btm reads only its bytes below the in-use mark, to hash
+them (`specs/mods.md`, section 3.5).
 
-**The allocator.** Every allocation of the mod's Lua state is in its arena, and the allocator never grows it: a request
-that does not fit is refused, and Lua 5.4.9 then collects garbage in full and tries once more before it raises the
-error `not enough memory` (section 4.6). Which address an allocation gets is a function of the sequence of
-requests and frees alone (section 5, "What the module's digest fixes").
+**The allocator.** Every allocation of the mod's Lua state is in its arena, and the allocator never grows it. The
+arena's **in-use mark**, the 32-bit little-endian word at its offset 0, is the offset from the arena's start of the end of
+the highest byte the allocator has ever handed out, its own records included. `Start` sets it to 64, and it is never
+more than the arena's size. The allocator takes new memory only by raising the mark, as a program break: it places a
+request in a free range below the mark when one fits, and otherwise at the mark, which then becomes the end of the
+request. A free never lowers the mark, so the mark never decreases during the match. Everything the runtime keeps in
+the arena lies below the mark, and it writes no byte at or past it, so those bytes stay 0, as the region starts them.
+A request that fits neither below the mark nor between the mark and the arena's end is refused, and Lua 5.4.9 then
+collects garbage in full and tries once more before it raises the error `not enough memory` (section 4.6). Which
+address an allocation gets, and so where the mark is, is a function of the sequence of requests and frees alone
+(section 5, "What the module's digest fixes").
 
 ### 3.2 What the module keeps between calls
 
@@ -156,10 +165,11 @@ was instantiated.
 - **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
   fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
   saved.
-- **The sync hash** of every tick covers the mod-set digest, the hook state records and the stores, and that of every
-  30th tick (tick counter mod 30 = 0, tick 0 included) also every arena of a mod that is not dropped, whole
-  (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those change
-  outside the arena (answers, sent effects, store writes, draws and drops) reaches the hashed state. A script keeps the
+- **The sync hash** of every tick covers the mod-set digest, the hook state records, the store digests and the latest
+  digest of every arena. Each arena of a mod that is not dropped is hashed again once in every 30 ticks, mod *i* at the
+  ticks *t* with *t* mod 30 = *i* mod 30, tick 0 included, from its start up to its in-use mark (`specs/mods.md`,
+  sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those change outside the arena
+  (answers, sent effects, store writes, draws and drops) reaches the hashed state at once. A script keeps the
   match state it owns in its store (`Store.save`, section 4.7), so a difference there is found at the tick it happens.
 
 ## 4. Behaviour
@@ -171,7 +181,8 @@ buffer's `out` words and the stores. The bytes of an arena are compared at the e
 
 Makes the mod's Lua state in the arena, in this order:
 
-1. The arena's allocator is set up over its *size* bytes, and a new Lua state is made in it.
+1. The arena's header is written, its in-use mark 64, the allocator is set up over the bytes from 64 to *size*, and a
+   new Lua state is made in it.
 2. The libraries of section 4.5 are opened, and the names it removes are removed.
 3. `hooks.Self()` gives the mod's index, which becomes `Mod.index`.
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
@@ -356,8 +367,8 @@ A non-integer *mod*, *offset* or *size*, or a non-string *bytes*, raises an erro
 **`Store.save(value)`** writes *value*'s **store encoding** at offset 0 of the mod's own store, with one
 `hooks.StoreWrite`, and returns `true`. **`Store.load([mod])`** reads the encoding at offset 0 of mod *mod*'s store
 (`Mod.index` when absent) and returns a new value equal to the one saved. State of the match that a mod's scripts own
-belongs in its store, which the sync hash reads every tick; the rest of the arena is hashed only every 30th tick
-(section 3.4), so a desync in it is found later. The encoding is observable through `Store.read`, so it is exact:
+belongs in its store, which the sync hash reads every tick; the arena is hashed only once in every 30 ticks
+(section 3.4), so a desync in it is found up to 29 ticks later. The encoding is observable through `Store.read`, so it is exact:
 
 - The stored bytes are a 32-bit little-endian length *L*, then the *L* bytes of the value's encoding.
 - A value's encoding is a tag byte, then: nothing for `nil` (0x00), `false` (0x01) and `true` (0x02); for an integer
@@ -460,7 +471,7 @@ replay stay in sync, but this spec does not fix them, and a module rebuilt from 
 - the addresses of library functions;
 - the counts `collectgarbage("count")` gives, when the collector runs, and so the order and timing of `__gc` calls
   and the clearing of weak tables;
-- the exact point at which a growing state runs out of its arena.
+- the exact point at which a growing state runs out of its arena, and the in-use mark after each call.
 
 **Build inputs.** A replay names the module by its digest, so these matter for rebuilding it, not for playing a replay:
 
