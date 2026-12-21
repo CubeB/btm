@@ -88,7 +88,45 @@ either side and added units work.
   four for the base. A wave on the ground that for five minutes neither arrives nor fights is taken as proof that the
   land is split, whatever the survey says.
 
-It reads the enemy's units from the game's records with no test of what the player has seen, as `ai` does.
+It reads the enemy's units from the game's records with no test of what the player has seen, as `ai` does, unless
+built with the switch below.
+
+## What it has seen, and close fighting
+
+Three parts are each behind a switch in the source, so that a build can be measured with and without them.
+
+- **Contact memory** (`src/sight.rs`, `FOG`, off). A table of 1024 enemy units, for all the players the mod plays for
+  together (16 bytes each: the unit's place in the unit table, its type, the cell and the tick it was last seen at, and
+  whether it moves, is armed, is a commander, is unfinished). Each pass every enemy unit within the sight of one of the
+  player's finished units (its type's `sightdistance`, the definition's `range`) is added or brought up to date, and so
+  is every one within the reach of a radar that is switched on (`radardistance`); one shown by radar alone is a blip,
+  whose type is not known, taken as armed when it moves. A cloaked unit is not seen. A contact is forgotten when its unit
+  is dead (its place in the table is empty or holds another unit), and when the cell it was last seen at is in sight and
+  it is not there; with the table full, the contact seen longest ago makes room. A unit that moves counts for 30 seconds
+  after it was last seen; a building for as long as it is remembered. With the switch on, the army's target, the intruder,
+  the enemy commander and what guards them are taken from the memory, by where each was last seen; the orders still name
+  the unit, so a target that moves is followed. Each enemy's start is known, as a player knows it from the map: where its
+  commander stood at the first look. With nothing remembered, the fighting units gather in front of the base and, once
+  there are three, go to the nearest enemy start; a start reached with still nothing found is passed over until the others
+  have been looked at. The game's own radar marks are those of the player at the screen, not of the mod's player, so radar
+  is worked out from the player's own radar units, and jamming is not.
+- **Focus fire** (`src/fight.rs`, `FOCUS`, off). Each pass (a second), each fighting unit with an enemy within its reach
+  (with `FOCUS_ARMED_ONLY`, off and not yet measured: an armed enemy or the enemy commander, so that a unit on its way is
+  not turned to buildings that cannot fire) is ordered to attack the enemy in its reach with the least health left for the fire given
+  to it (by the units already aimed at it, and this unit), for its worth: its metal, eight times that for a commander, and
+  a twentieth for a unit that cannot fire or is not finished. An enemy that the fire already given to it kills within
+  22 ticks is passed over. A unit keeps its target unless another scores better than 70% of it. A unit's order is
+  replaced, though it has one: that is how a unit on its way to the wave's target is turned to a fight; when the enemy
+  it is turned to dies, its order ends and the army gives it the wave's target again.
+- **D-gun** (`src/fight.rs`, `DGUN`, off). The commander fires the weapon that costs energy a shot when the armed enemies it
+  sees would kill it within 10 seconds (their firepower against its health left) and the energy for a shot is stored: at
+  the enemy within its reach whose group (the armed enemies within 96 world units of it) puts most fire on it, never at the
+  enemy commander, and never while the enemy commander is within the blast of either commander's death or within the
+  D-gun's reach and a group's width. The order is the special attack (`orders.GetOrderType` mode 4, `AttackSpecial`),
+  published as `ADD_ORDER`: its run makes it an attack aimed with the third weapon.
+
+Focus fire and the D-gun read the enemies near the player's units from the records, with `FOG` on as well: what is in a
+unit's reach is, but for artillery, in its sight.
 
 ## Measured
 
@@ -169,6 +207,27 @@ Tried and not kept: an extractor first while metal has run out as well as energy
 runs out through most of a match and the rule left the energy short elsewhere, even when kept to a player with more
 energy buildings than extractors.
 
+The switches of the section on what it has seen, on 72 matches, each alone on top of the build above, from 2026-12-21:
+
+| Build | Won early | Lost | Units lost: mod | Units lost: `ai` | Units left: `ai` |
+| --- | --- | --- | --- | --- | --- |
+| all off (as above) | 54 | 0 | 721 | 2190 | 556 |
+| `FOG`: targets from what it has seen | 55 | 0 | 662 | 1960 | 565 |
+| `FOCUS`: focus fire, any enemy in reach | 52 | 0 | 686 | 2297 | 464 |
+| `DGUN`: the D-gun in danger | 54 | 0 | 721 | 2190 | 556 |
+| `FOCUS` with `FOCUS_ARMED_ONLY` | not measured |
+
+With every switch off a match's report is the same, byte for byte, as before the switches were written. Seeing only
+what it has seen costs no match against `ai`: the enemy's base is found by the first units sent to its start, and its
+buildings, which do not move, are then remembered for good. It kills fewer of `ai`'s units (1960 against 2190) and
+loses fewer of its own. `FOG` stays off all the same, as `ai` sees everything. Focus fire kills more and loses less, but
+wins two matches fewer, within what a run varies by; it is off until a test that tells the two apart says otherwise.
+Each of these changes which matches are won: some twenty of the 72 end the other way, in both directions. In the traces
+the commander, which stays at home or goes home when an enemy comes near, almost never has an armed enemy within its
+sight at a pass, so the D-gun rule did not change one match of the 72 (the totals are the same as with it off, and so is
+how every match ended): with the danger test removed, on Greenhaven seed 2 the commander
+was ordered to D-gun 43 times and killed two units, which shows that the order works.
+
 ## Plan
 
 Not built, in the order of what should gain most:
@@ -180,14 +239,16 @@ Not built, in the order of what should gain most:
    for a bigger wave, or go first for the builders that repair the commander.
 2. **Ships and sea economy.** On water maps the mod crosses by air and hover only. Shipyards, ships, and extractors and
    energy built on the sea are not used (every water-only type is skipped).
-3. **Seeing only what it has seen.** Contact memory from what the player's units see, scouting, and targets chosen from
-   it, in place of reading the enemy's records. This makes it fair, and weaker, and matters most against people.
+3. **Seeing only what it has seen.** Built, behind `FOG`. Left: focus fire and the D-gun from the memory as well, a
+   scout of one unit in place of the whole army, radar contacts matched to the nearest remembered unit (as a player
+   tracks a blip), and measuring it against people, where it matters most.
 4. **Counter production.** Leaning the mix to the enemy's: towers met, aircraft seen (anti-air units and towers).
 5. **A better stuck test.** Proving in a minute, not five, that the ground units cannot arrive (The Pass), and trying
    another way round before giving up on the ground.
 6. **Spending by what is committed.** Counting the metal that work in hand will take before starting more, and saving up
    for a dear building in place of starting cheap ones.
-7. **Commander in battle.** Its D-gun, and staying out of reach of what can kill it, not only going home when hurt.
+7. **Commander in battle.** Its D-gun is built, behind `DGUN`, but the commander is seldom where it would fire it.
+   Staying out of reach of what can kill it, not only going home when hurt, is not built.
 8. **Builders kept safe**, and buildings lost rebuilt first.
 9. **The second tier**: advanced factories and their units, when the first tier's income allows.
 10. **Help between builders that is shown to work.** The order to help finish a building is given, but its effect has not

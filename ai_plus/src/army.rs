@@ -8,16 +8,16 @@
 //! amphibious units) go in the waves, and the ground units stay to guard the base.
 //!
 //! The enemy's units are read from the game's records with no test of what the player has seen: as the game's own
-//! computer player finds its targets.
+//! computer player finds its targets; or, with `sight::FOG`, from what the player has seen.
 
 use crate::game::{self, Cell, Def, Player, Unit};
-use crate::terrain;
+use crate::{sight, terrain};
 
 /// The size of the army that leaves as a wave.
 const WAVE_SIZE: u32 = 6;
 /// After this long gathering a smaller army leaves too, in ticks (2 minutes), if it has at least `WAVE_LEAST`.
 const PATIENCE: u32 = 3600;
-const WAVE_LEAST: u32 = 3;
+pub(crate) const WAVE_LEAST: u32 = 3;
 /// A wave with fewer units left than this is over.
 const WAVE_SPENT: u32 = 3;
 /// A wave has arrived within this many cells of its target; one that for `STALLED` ticks (5 minutes) has not arrived
@@ -30,7 +30,7 @@ const ESCORT: i32 = 12;
 const STRIKE: u32 = 8;
 const ODDS: f32 = 1.5;
 /// What stands within this many cells of a unit guards it.
-const GUARD: i32 = 24;
+pub(crate) const GUARD: i32 = 24;
 /// A strike on the commander that has not brought its health lower for this long, in ticks (a minute), is given up, and
 /// none is begun again for `STRIKE_REST` (three minutes).
 const STRIKE_GAIN: u32 = 1800;
@@ -39,9 +39,9 @@ const STRIKE_REST: u32 = 5400;
 const BATCH: u32 = 3;
 /// How far in front of the base the rally point is, and how near to it a unit counts as there, in cells.
 const RALLY_OUT: i32 = 14;
-const RALLY_NEAR: i32 = 6;
+pub(crate) const RALLY_NEAR: i32 = 6;
 /// An enemy fighting unit this near the base is gone for, in cells.
-const DEFEND: i32 = 56;
+pub(crate) const DEFEND: i32 = 56;
 
 /// The units of the wave, by their place in the unit table.
 const MARKS: usize = 8192;
@@ -86,7 +86,7 @@ impl Memory {
     }
 }
 
-fn is_fighter(def: Def) -> bool {
+pub(crate) fn is_fighter(def: Def) -> bool {
     def.mobile() && def.armed() && !def.is_builder() && !def.is_commander()
 }
 
@@ -97,7 +97,7 @@ pub fn power(unit: Unit) -> f32 {
     sqrt(def.max_health() as f32 * unit.health_percent() as f32 / 100.0 * def.steady_firepower())
 }
 
-fn sqrt(x: f32) -> f32 {
+pub(crate) fn sqrt(x: f32) -> f32 {
     if x <= 0.0 {
         return 0.0;
     }
@@ -134,6 +134,9 @@ pub struct World {
 
 /// Looks at the enemy of a player whose base is at `home`. `stuck`: its waves on the ground have been found not to arrive.
 pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
+    if sight::FOG {
+        return sight::look(slot, home, stuck);
+    }
     let me = Player::of_slot(slot);
     let mut building: Option<(i32, Unit)> = None;
     let mut any: Option<(i32, Unit)> = None;
@@ -180,12 +183,9 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
             }
         }
     }
-    let towards = target.map_or(home, Unit::cell);
-    let (dx, dy) = (towards.x - home.x, towards.y - home.y);
-    let far = dx.abs().max(dy.abs()).max(1);
     World {
         home,
-        front: Cell { x: home.x + dx * RALLY_OUT / far, y: home.y + dy * RALLY_OUT / far },
+        front: front(home, target.map_or(home, Unit::cell)),
         target,
         intruder: intruder.map(|(_, u)| u),
         commander,
@@ -193,6 +193,13 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         guard_target,
         guard_commander,
     }
+}
+
+/// The rally point of a base at `home`: `RALLY_OUT` cells from it towards `towards`.
+pub(crate) fn front(home: Cell, towards: Cell) -> Cell {
+    let (dx, dy) = (towards.x - home.x, towards.y - home.y);
+    let far = dx.abs().max(dy.abs()).max(1);
+    Cell { x: home.x + dx * RALLY_OUT / far, y: home.y + dy * RALLY_OUT / far }
 }
 
 /// The middle of a cell in the world, on the ground.
