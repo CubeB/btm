@@ -1987,3 +1987,11 @@ Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (aft
 ### Left-out scenarios
 
 None. Unclear: the spec says the frame in which the close request is handled is the module's choice; the kit has no `wasm_nan.py` where `build.sh` looks by default.
+
+## Mission file by name (btm#192)
+
+Changed: `fe_camp::mission_stem_by_name` finds a `gameType` 1 mission's file stem from `PresentationLoad.map` by scanning the campaigns; `lib::battle_first_view` calls it when the match was not started by the module (`G.file_kept` is 0, set by the start branch). `map_file` then feeds the `.tnt`, `.ota` and radar picture reads.
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`.
+
+Verdicts: see below. Unclear in spec/kit: none.

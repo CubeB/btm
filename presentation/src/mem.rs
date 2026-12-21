@@ -65,6 +65,8 @@ pub struct G {
     /// The stem of the files `maps/<stem>.tnt` and `maps/<stem>.ota` the match reads: the map's name, but for a campaign match the
     /// menus started the mission's file (battle spec 4.B.2).
     pub map_file: [u8; 256],
+    /// 1 when `map_file` was kept from the menus' start branch (a campaign match the module started).
+    pub file_kept: i32,
     /// 1 when a match is loaded (set by the first frame that has a view, until the match ends).
     pub in_match: i32,
     /// The tick the match started from: `tick - steps` of the first frame with a view.

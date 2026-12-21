@@ -1540,6 +1540,13 @@ pub(crate) unsafe fn battle_first_view() {
         // a run with no frame before it that carries the load's events: the state is made now
         battle_load_frame();
     }
+    if gg.file_kept == 0 && dlg::game_type() == 1 {
+        // a campaign match the run began in: the mission is found by its name (4.B.2)
+        let name = gg.map;
+        let mut file = [0u8; 256];
+        fe_camp::mission_stem_by_name(fe_camp::cz(&name), &mut file);
+        gg.map_file = file;
+    }
     gg.tables = 1;
     gg.t0 = gg.base;
     defs::build_all();
