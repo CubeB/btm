@@ -507,7 +507,7 @@ changes no mood (`frontend-skirmish` frame 276, whose load changes the category 
 change in a match the menus start). A leave by the window's close request (`PRESENTATION_INPUT_CLOSE`) ends the sampling only through the exit question's `Yes`: the request opens the question with the desktop intent and changes nothing of the music or the sampling, and `No` closes it with the match and its sampling going on (the interface spec's 4.8.4; Unrecorded: no test-mode run delivers a close request). The module never restarts a match (section 4.6, row "The restart dialog's restart"), so after a click on the
 restart dialog's `RESTART` the match goes on and the sampler samples it as in any other frame, a mood change included.
 
-The ring of 30 activities and the sample count below are the mechanism the mood rule is stated through, and they are kept as the Decision they are: the 11 stored mood changes, and the 168 recordings that ask for none, depend on their exact values (section 8), and no simpler statement of the rule reproduces them.
+The ring of 30 activities and the sample count below are the mechanism the mood rule is stated through, and they are kept as the Decision they are: the 11 stored mood changes, and the 168 recordings that ask for none, depend on their exact values (section 8).
 
 Each sample:
 
@@ -602,7 +602,7 @@ request, whether or not a file of that name opens later; its name is the text af
 way: `camps\briefs\`, then the key's value, with its extension replaced by `.WAV`. The value is the key's value as the files service's TDF reading gives it (`kit:docs/files-gate.md`, "The TDF reading": the looked-up value of a key found without regard to case; the reading's own trimming and treatment of a quoted value, which the gate fixes only through its stored files, `specs/files.md`), and the module adds no trimming or unquoting of its own. Languages are not specified: the stored data and the kit are English, and the
 frontend spec states only the English forms, with no language directory and no key prefix (its 4.B.4, "Languages", and
 U-B6, Unrecorded); the module builds those. The separator is `\`,
-the one the files layer reads between directory names (`kit:docs/module-abi.md`, section 17, "What a search reads"). The directory is never observable in a stored output, and the log shows only the file name with its `.WAV` (section 2, kit gap 3). A key
+the one the files layer reads between directory names (`kit:docs/module-abi.md`, section 17, "What a search reads"). The directory is never observable in a stored output, and the log shows only the file name with its `.WAV` (section 2, kit gap 2). A key
 that is empty or missing gives no file, and then nothing is asked. The glamour sound's path is built as the briefing's
 (Unrecorded: the one recorded glamour screen's mission has no `glamoursound`).
 
@@ -662,13 +662,14 @@ module's part is the kit's (`kit:docs/presentation-interface.md`, section 4, "Th
 | Input | What the module does |
 | --- | --- |
 | `PRESENTATION_INPUT_MUSIC_MODE`, `a` | the change of category to `a` (section 4.3): nothing when `a` equals the player's category, and nothing, with no request, when `a` is outside 0 to 4 |
-| `PRESENTATION_INPUT_MUSIC_PLAY`, `a` | with the option "CD music" off: nothing. With it on: when `a` is 0, the play state := playing and the pick (section 4.4); when `a` is 1 to N (`TrackCount`), the play state := playing and the track `a` is played (section 4.5: `PlayTrack(a)` and the current track := `a`, except that with `Playing()` 1 and `a` the current track nothing is asked); any other value, no request and no change |
-| `PRESENTATION_INPUT_MUSIC_STOP` | `StopMusic()`, whether the option "CD music" is on or off, and a stop (section 4.5) |
+| `PRESENTATION_INPUT_MUSIC_PLAY`, `a` | with the player's switch off (section 4.5): nothing, for every `a`, 0 included: no change of the play state, no pick, no draw. With it on: when `a` is 0, the play state := playing and the pick (section 4.4); when `a` is 1 to N (`TrackCount`), the play state := playing and the track `a` is played (section 4.5: `PlayTrack(a)` and the current track := `a`, except that with `Playing()` 1 and `a` the current track nothing is asked); any other value, no request and no change |
+| `PRESENTATION_INPUT_MUSIC_STOP` | `StopMusic()`, whatever the player's switch (and the option), and a stop (section 4.5) |
 
 So a session with no tracks asks for no track at a `cdplay`: with N 0 every `a` from 1 up is out of range, and `a` 0 picks nothing
-(section 4.4, step 1). Where an option and the player's switch differ (quirk Q3), the play of track `a` follows section 4.5, whose
-first row asks for nothing with the switch off (Decision: the kit gives the condition as the option; Unrecorded, no stored scenario
-changes either). A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
+(section 4.4, step 1). The condition of the `PRESENTATION_INPUT_MUSIC_PLAY` row is the player's switch, as section 4.5 gives it for every play.
+The kit words it as "while the options' CD music is on" (`kit:docs/presentation-interface.md`, section 4, "The console's music commands"),
+which differs from the switch only where quirk Q3 separates the option from the switch, and the module follows the switch (Decision: the
+switch is what the picks of the module follow everywhere else; Unrecorded: no stored scenario separates the two, and `frontend-console-music` has both on). A command's value is in range in every stored scenario (`kit:docs/scenario-format.md`, the console table's
 "Music" row), so the drop of any other value is Unrecorded. The commands are taken in the order the frame lists its inputs, before the frame's
 own draws of the view stream: the draw of a pick they make is the first of the frame (example 7).
 
@@ -802,7 +803,7 @@ nothing; and the pause and resume of the in-match options menu (frames 8 and 32)
 session's start is `SetMusicVolume(32)` at the sound page's opening in frame 15 (section 4.7).
 
 **Example 7: the console's music commands** (`frontend-console-music`, `view_seed` 3889: the skirmish the menus start, as
-`frontend-skirmish`, then six console lines; N 16, the order 4, the category table Building for tracks 1 to 16, CD music on).
+`frontend-skirmish`, then six console lines; N 16, the order 4, the category table Building for tracks 1 to 16, the player's switch and the option "CD music" on).
 Its `1 view` is 967, so the load's two picks are the draws 968 and 969 (r 1 and 11: the log's `music_track 2`, then `13`, the current
 track 13). The inputs are in the frame of the line, and each pick's draw is the first of its frame:
 
