@@ -34,6 +34,9 @@
   (`turn_exact`) rounds each product and the sum to 53 bits and then to the nearest integer; both sums lie within
   2^-9 of the true value, so away from the midpoint of two integers they give the same integer, and near one, or for a
   coordinate of 2^26 or more, `turn_exact` runs. `valuetest/` compares the two over all angles.
+- The pose (`pose.rs`) does one piece at a time: its points are read from the object's vertices, and the visits of
+  ancestors that turn nothing are added into the pass of one that turns. `valuetest/` compares the memory it leaves
+  with the plain rule's on random models.
 - `tools/replay.js` (LEGACY, scripts 3.0 only; see review round 3) replayed the four recordings of `tests/replay/scripts/` against the module with node
   (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
   does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
