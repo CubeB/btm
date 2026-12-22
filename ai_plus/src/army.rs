@@ -444,7 +444,8 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let rally = world.front;
     // The units that go in a wave: where the land is split, those that cross the water; elsewhere those on the ground.
     let goes = |def: Def| if world.split { terrain::crosses(def) } else { !def.flies() };
-    let army = || me.units().filter(|u| is_fighter(u.def()) && !u.unfinished());
+    // Air arm: bombers and anti-air units are not the army's to order (`air::keeps`).
+    let army = || me.units().filter(|u| is_fighter(u.def()) && !u.unfinished() && !crate::air::keeps(u.def(), world));
     // What the army has to send: all of it, the wave, and the units at the rally point that are not of the wave.
     let (mut all, mut wave, mut waiting) = (0, 0, 0);
     for unit in army().filter(|u| goes(u.def())) {

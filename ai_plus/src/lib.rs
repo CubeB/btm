@@ -5,6 +5,7 @@
 //!
 //! It is not written to a behavioural spec and reproduces nothing of the original's computer player.
 
+mod air;
 mod army;
 mod audit;
 mod fight;
@@ -27,9 +28,10 @@ struct PlayerState {
     planned: u32,
     plan: plan::Memory,
     army: army::Memory,
+    air: air::Memory,
 }
 
-const NO_PLAYER: PlayerState = PlayerState { live: false, planned: 0, plan: plan::NO_MEMORY, army: army::NO_MEMORY };
+const NO_PLAYER: PlayerState = PlayerState { live: false, planned: 0, plan: plan::NO_MEMORY, army: army::NO_MEMORY, air: air::NO_MEMORY };
 static mut PLAYERS: [PlayerState; 10] = [NO_PLAYER; 10];
 
 fn state(player: i32) -> Option<&'static mut PlayerState> {
@@ -70,8 +72,10 @@ pub extern "C" fn AiModUpdate(player: i32) {
         sight::update(player as u32, now);
     }
     let world = army::look(player as u32, home, s.army.stuck());
+    air::look(player as u32, &mut s.air, &world);
     plan::pass(player as u32, &mut s.plan, &world, now);
     army::pass(player as u32, &mut s.army, &world, now);
+    air::pass(player as u32, &mut s.air, &world);
     sight::scout(player as u32, &world);
     fight::pass(player as u32, &world);
 }
