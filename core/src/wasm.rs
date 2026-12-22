@@ -59,7 +59,7 @@ mod imp {
         linker.define(group, name, item).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    pub fn instantiate<T>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+    pub fn instantiate<T>(linker: &Linker<T>, store: impl AsContextMut<Data = T>, module: &Module) -> Result<Instance, Error> {
         Ok(linker.instantiate_and_start(store, module)?)
     }
 
@@ -164,7 +164,7 @@ mod imp {
         linker.define(store, group, name, item).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    pub fn instantiate<T: 'static>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+    pub fn instantiate<T: 'static>(linker: &Linker<T>, store: impl AsContextMut<Data = T>, module: &Module) -> Result<Instance, Error> {
         linker.instantiate(store, module)
     }
 

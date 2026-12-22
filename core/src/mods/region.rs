@@ -318,14 +318,19 @@ impl Region {
         }
     }
 
-    /// Writes the handler filters and the interest bitsets (`specs/hooks.md`, section 3.5), at the mods' load point: a key
-    /// filter holds the subjects whose custom-key list has the key, read from the tables the match load made.
+    /// Writes the handler filters and the interest bitsets (`specs/hooks.md`, section 3.5), at the mods' load point.
     pub fn write_filters(&self, mem: &dyn Memory) {
+        self.write_records(mem);
+        self.write_bitsets(mem);
+    }
+
+    /// Writes every handler filter record but a Lua handler's bytes 8 on, which hold the empty set until its script's
+    /// filter is written: a key filter holds the subjects whose custom-key list has the key, read from the tables the match
+    /// load made.
+    pub fn write_records(&self, mem: &dyn Memory) {
         let (b, l) = (self.base, &self.layout);
-        for id in [18, 19] {
-            if let Some(s) = l.section(id) {
-                mem.fill(b + s.off, s.len as usize, 0);
-            }
+        if let Some(s) = l.section(19) {
+            mem.fill(b + s.off, s.len as usize, 0);
         }
         let r32 = |a: u32| u32::from_le_bytes(mem.read(a, 4).try_into().unwrap_or([0; 4]));
         for (k, (hook, m, filter)) in self.handlers.iter().enumerate() {
@@ -333,14 +338,9 @@ impl Region {
             let f = b + l.filters[k];
             mem.w32(f, *hook);
             mem.w32(f + 4, *m);
-            let bitset = l.bitsets.iter().find(|(id, _)| id == hook).map(|(_, o)| b + o);
             let mut subjects: Vec<u32> = Vec::new();
             match filter {
-                Subjects::Every => {
-                    if let Some(bs) = bitset {
-                        mem.fill(bs, r as usize / 8, 0xff);
-                    }
-                }
+                Subjects::Every => {}
                 Subjects::Listed(s) => {
                     mem.w32(f + 8, 1);
                     subjects = s.iter().filter(|x| (0..r as i64).contains(x)).map(|x| *x as u32).collect();
@@ -367,10 +367,34 @@ impl Region {
             }
             for s in subjects {
                 set_bit(mem, f + 80, s);
-                if let Some(bs) = bitset {
-                    set_bit(mem, bs, s);
-                }
             }
+        }
+    }
+
+    /// Writes a Lua handler's record as the empty set: `kind` 1 and every subject bit 0.
+    pub fn write_empty(&self, mem: &dyn Memory, k: usize) {
+        let f = self.base + self.layout.filters[k];
+        mem.fill(f + 8, 72 + range_of(self.handlers[k].0) as usize / 8, 0);
+        mem.w32(f + 8, 1);
+    }
+
+    /// Writes the interest bitsets from the handler filter records.
+    pub fn write_bitsets(&self, mem: &dyn Memory) {
+        let (b, l) = (self.base, &self.layout);
+        if let Some(s) = l.section(18) {
+            mem.fill(b + s.off, s.len as usize, 0);
+        }
+        for (k, (hook, ..)) in self.handlers.iter().enumerate() {
+            let Some(bs) = l.bitsets.iter().find(|(id, _)| id == hook).map(|(_, o)| b + o) else { continue };
+            let n = range_of(*hook) as usize / 8;
+            let f = b + l.filters[k];
+            if u32::from_le_bytes(mem.read(f + 8, 4).try_into().unwrap_or([0; 4])) == 0 {
+                mem.fill(bs, n, 0xff);
+                continue;
+            }
+            let (have, add) = (mem.read(bs, n), mem.read(f + 80, n));
+            let or: Vec<u8> = have.iter().zip(&add).map(|(a, x)| a | x).collect();
+            mem.write(bs, &or);
         }
     }
 

@@ -255,16 +255,22 @@ fn difference(host: &Resolved, own: &Resolved, n: usize) -> String {
     format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(host, n), at(own, n))
 }
 
-/// Refuses a set this build can't run yet: one with a replacement module or the Lua runtime, whose loading isn't in this
-/// build.
+/// Refuses a set this build can't run: one with a replacement module, whose loading isn't in this build, or a synced Lua
+/// script larger than the engine's buffer for `Load` (`super::lua::MAX_SCRIPT`).
 pub fn runnable(r: &Resolved) -> Result<(), String> {
     for m in &r.modules {
         let i = match m.source {
             Source::Replacement { mod_index, .. } => mod_index,
-            Source::Lua => return Err("mods: this build of btm can't run the Lua runtime module yet".to_string()),
-            Source::Base | Source::Handler { .. } => continue,
+            Source::Base | Source::Handler { .. } | Source::Lua => continue,
         };
         return Err(format!("mods: {}: module {} can't be run by this build of btm yet", r.label_of(i), m.name));
+    }
+    for m in &r.mods {
+        for (name, text) in super::lua::scripts(m) {
+            if name.len() + text.len() > super::lua::MAX_SCRIPT {
+                return Err(format!("mods: {}: script {name} is {} bytes, more than this build of btm loads ({})", m.label(), text.len(), super::lua::MAX_SCRIPT - name.len()));
+            }
+        }
     }
     Ok(())
 }

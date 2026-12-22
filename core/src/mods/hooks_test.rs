@@ -225,18 +225,16 @@ fn manifest(s: &Spec, digest: &str) -> String {
     )
 }
 
+fn entry(ts: &TestStore, s: &Spec, x: &Extra) -> Entry {
+    let handlers: Vec<(&str, Body)> = s.handlers.iter().map(|(_, e, _, body)| (*e, *body)).collect();
+    let d = ts.put(&build(s.imports, &handlers, x));
+    Entry { digest: ts.put(manifest(s, &hex(&d)).as_bytes()), settings: Vec::new() }
+}
+
 /// Resolves the mods through a store, mod i's module with `extras[i]` when there is one.
 fn resolve_built(ts: &TestStore, specs: &[Spec], extras: &[Extra]) -> Resolved {
     let plain = Extra::default();
-    let entries: Vec<Entry> = specs
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let handlers: Vec<(&str, Body)> = s.handlers.iter().map(|(_, e, _, body)| (*e, *body)).collect();
-            let d = ts.put(&build(s.imports, &handlers, extras.get(i).unwrap_or(&plain)));
-            Entry { digest: ts.put(manifest(s, &hex(&d)).as_bytes()), settings: Vec::new() }
-        })
-        .collect();
+    let entries: Vec<Entry> = specs.iter().enumerate().map(|(i, s)| entry(ts, s, extras.get(i).unwrap_or(&plain))).collect();
     resolve(&entries, &ts.store(), &build_base(), None).unwrap()
 }
 
@@ -244,7 +242,7 @@ fn resolve_set(ts: &TestStore, specs: &[Spec]) -> Resolved {
     resolve_built(ts, specs, &[])
 }
 
-fn machine(set: &Resolved) -> Machine {
+pub(super) fn machine(set: &Resolved) -> Machine {
     activate(Some(Session { set: Some(Arc::new(set.clone())), ..Default::default() }));
     let m = Machine::new();
     activate(None);
@@ -254,7 +252,7 @@ fn machine(set: &Resolved) -> Machine {
         let h = m.store.data();
         h.mod_region.as_ref().unwrap().start_match(&h.mem, 7);
     }
-    hooks::load_point(&mut m.store);
+    hooks::load_point(&mut m.store).unwrap();
     m
 }
 
@@ -291,17 +289,17 @@ const PUSH: u32 = 0x1002_1001;
 const POP_LOCAL: u32 = 0x1002_3002;
 const RETURN: u32 = 0x1006_5000;
 
-fn get(m: &mut Machine, n: u32) -> i32 {
+pub(super) fn get(m: &mut Machine, n: u32) -> i32 {
     run_cob(m, &[PUSH, n, 0x1004_2000, POP_LOCAL, 0, PUSH, 0, RETURN, 0])
 }
 
-fn set(m: &mut Machine, n: u32, v: u32) {
+pub(super) fn set(m: &mut Machine, n: u32, v: u32) {
     run_cob(m, &[PUSH, n, PUSH, v, 0x1008_2000, PUSH, 0, RETURN, 0]);
 }
 
 /// Four units in the pool, of a type without 0x400 in `flags2`, so each reclaims only by a handler's yes; unit 1's weapon
 /// slot 0 holds a target. Returns the units' addresses.
-fn units(m: &mut Machine) -> Vec<u32> {
+pub(super) fn units(m: &mut Machine) -> Vec<u32> {
     let h = m.store.data_mut();
     let pool = h.sim_alloc(4 * 280).unwrap();
     let def = h.sim_alloc(585).unwrap();
@@ -321,19 +319,19 @@ fn units(m: &mut Machine) -> Vec<u32> {
     us
 }
 
-fn store_bytes(m: &Machine, i: usize, n: usize) -> Vec<u8> {
+pub(super) fn store_bytes(m: &Machine, i: usize, n: usize) -> Vec<u8> {
     let h = m.store.data();
     let r = h.mod_region.as_ref().unwrap();
     h.mem.read(r.base + r.layout.mods[i].store, n)
 }
 
-fn record(m: &Machine, i: usize) -> u32 {
+pub(super) fn record(m: &Machine, i: usize) -> u32 {
     let h = m.store.data();
     let r = h.mod_region.as_ref().unwrap();
     r.base + r.layout.mods[i].record
 }
 
-fn region_bytes(m: &Machine) -> Vec<u8> {
+pub(super) fn region_bytes(m: &Machine) -> Vec<u8> {
     let h = m.store.data();
     let r = h.mod_region.as_ref().unwrap();
     h.mem.read(r.base, r.layout.size as usize)
@@ -343,7 +341,7 @@ fn raised(m: &Machine) -> u64 {
     m.store.data().hooks.as_ref().unwrap().raised
 }
 
-fn reclaim(m: &mut Machine, u: u32, t: u32) -> i32 {
+pub(super) fn reclaim(m: &mut Machine, u: u32, t: u32) -> i32 {
     call_i(&mut m.store, Module::Units, "CanReclaim", &[u as i32, t as i32]).unwrap()
 }
 
@@ -775,12 +773,25 @@ fn relocatable() -> Vec<Instruction<'static>> {
     ]
 }
 
+fn relocatable_extra() -> Extra {
+    Extra { data: Some((256, &[0xe8, 3, 0, 0])), relocs: Some((260, 256)), got: true, ..Default::default() }
+}
+
+fn relocatable_spec() -> Spec {
+    Spec { name: "Anywhere", imports: &[], handlers: vec![("CobGetValue", "on_get", "", relocatable)], sends: "", store: 0 }
+}
+
+/// The mod "Anywhere": one relocatable handler module whose CobGetValue handler answers 7001 for value 5000 from any window.
+pub(super) fn relocatable_entry(ts: &TestStore) -> Entry {
+    entry(ts, &relocatable_spec(), &relocatable_extra())
+}
+
 #[test]
 fn one_handler_module_answers_from_any_window() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("hooks-pic");
-    let extra = Extra { data: Some((256, &[0xe8, 3, 0, 0])), relocs: Some((260, 256)), got: true, ..Default::default() };
-    let pic = || Spec { name: "Anywhere", imports: &[], handlers: vec![("CobGetValue", "on_get", "", relocatable)], sends: "", store: 0 };
+    let extra = relocatable_extra();
+    let pic = relocatable_spec;
     let first = resolve_built(&ts, &[pic()], std::slice::from_ref(&extra));
     let quiet = answers("Quiet", 0);
     let second = resolve_built(&ts, &[quiet, pic()], &[Extra::default(), extra]);
@@ -841,7 +852,7 @@ fn a_trap_with_the_stack_lowered_leaves_the_next_match_its_whole_stack() {
         let h = m.store.data();
         h.mod_region.as_ref().unwrap().start_match(&h.mem, 7);
     }
-    hooks::load_point(&mut m.store);
+    hooks::load_point(&mut m.store).unwrap();
     assert_eq!(m.store.data().mem.r32(record(&m, 0)), 0, "running again in the next match");
     assert_eq!(get(&mut m, 5002), (top - 16) as i32, "the stack starts at the window's end again");
 }

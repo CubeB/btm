@@ -5,11 +5,9 @@
 # wasm-opt (Binaryen 133), wasm-tools 1.262.0 and python3.
 #
 # GLOBAL_BASE (required) is the module's data_base: the address of the Lua module's window in the mod region
-# (specs/mods.md, section 3.4), where its static data and then its stack go. The window is the first section
-# at a multiple of 65536 after the region's directory, mod table and settings, and after the handler windows,
-# so it depends on the mod set. For a set with no handler module whose directory, mod table (64 bytes a mod)
-# and settings (4 bytes each) end within the region's first 65536 bytes, it is the region's start plus 65536:
-# 689635328 with this btm's manifest (memory_pages 6426).
+# (specs/mods.md, section 3.4), where its static data and then its stack go. The window is fixed at the
+# region's start plus 65536, before the handler windows, so one build fits every set: 689635328 with this btm's
+# manifest (memory_pages 6426, then the host's second load region of 4096 pages; core/build_modules.sh).
 # TABLE_BASE is the module's table_base, the manifest's table_size (560).
 set -eu
 cd "$(dirname "$0")"

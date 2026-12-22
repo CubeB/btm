@@ -84,7 +84,7 @@ pub fn instantiate<T: 'static>(engine: &crate::wasm::Engine, store: &mut Store<T
     let module = crate::wasm::module(engine, "unitwalk", &bytes).map_err(|e| format!("unit walk: {e}"))?;
     let mut linker = <Linker<T>>::new(engine);
     crate::wasm::define(&mut linker, store, "env", "memory", memory)?;
-    let instance = crate::wasm::instantiate(&linker, store, &module).map_err(|e| format!("unit walk: {e}"))?;
+    let instance = crate::wasm::instantiate(&linker, &mut *store, &module).map_err(|e| format!("unit walk: {e}"))?;
     NAMES
         .iter()
         .map(|n| match instance.get_export(&mut *store, n) {

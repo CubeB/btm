@@ -34,10 +34,16 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       name: ${{ steps.name.outputs.name }}
+    env:
+      LLVM: "22.1.8"
+      LLVM_SHA256: df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384
+      BINARYEN: "133"
+      BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          submodules: true
       - name: Name the release
         id: name
         run: |
@@ -64,8 +70,34 @@ jobs:
       # Ubuntu 24.04's own lld (18) links a features module that does not validate.
       - name: Use the toolchain's wasm-ld
         run: sudo ln -sf "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" /usr/local/bin/wasm-ld
+      - name: Cache clang and Binaryen
+        id: lua-tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/lua-tools
+          key: lua-tools-llvm-${{ env.LLVM }}-binaryen-${{ env.BINARYEN }}
+      - name: Install clang and Binaryen
+        if: steps.lua-tools.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p ~/lua-tools/llvm ~/lua-tools/binaryen
+          l="LLVM-$LLVM-Linux-X64"
+          curl -sSfL -o "$RUNNER_TEMP/llvm.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM/$l.tar.xz"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C ~/lua-tools/llvm --strip-components=1 "$l/bin/clang" "$l/bin/clang-22" \
+            "$l/bin/lld" "$l/bin/wasm-ld" "$l/bin/llvm-ar" "$l/bin/llvm-ranlib" "$l/bin/llvm-nm" "$l/lib/clang/22/include"
+          rm "$RUNNER_TEMP/llvm.tar.xz"
+          b="binaryen-version_$BINARYEN"
+          curl -sSfL -o "$RUNNER_TEMP/binaryen.tar.gz" "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN/$b-x86_64-linux.tar.gz"
+          echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C ~/lua-tools/binaryen --strip-components=1 "$b/bin/wasm-opt"
+      - name: Install ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+      # The Lua runtime (lua/build.sh) only: the Rust modules keep the toolchain's wasm-ld.
       - name: Build the modules
-        run: sh playtest/build-modules.sh
+        run: LUA_TOOLS="$HOME/lua-tools/llvm/bin:$HOME/lua-tools/binaryen/bin" sh playtest/build-modules.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: modules
