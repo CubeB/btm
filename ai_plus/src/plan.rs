@@ -408,6 +408,10 @@ const FACTORY_DEAR: f32 = knob!("FACTORY_DEAR", 1000);
 /// units), and below twice it the metal makers are off. 0: none kept.
 const ENERGY_RESERVE: f32 = knob!("ENERGY_RESERVE", 0);
 const RESERVE_AFTER: u32 = knob!("RESERVE_AFTER", 4) as u32;
+/// More energy is wanted, before another extractor, while the store is below this share of what it holds and less
+/// than `ENERGY_MARGIN` times what is used comes in (0: only once building has stalled).
+const ENERGY_KEEP: f32 = knob!("ENERGY_KEEP", 0);
+const ENERGY_MARGIN: f32 = knob!("ENERGY_MARGIN", 1.25);
 /// Whether a factory waits for metal to spare before it starts a unit: without the wait it shares the metal with the
 /// builders, which otherwise take all of it first.
 const PRODUCE_GATE: bool = knob!("PRODUCE_GATE", 1) != 0.0;
@@ -459,6 +463,11 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     }
     if factories == 0 {
         add(Want::Factory);
+    }
+    // Energy before it runs out (`ENERGY_KEEP`): the store is what the commander's D-gun fires from, and with the
+    // rule above alone more energy is wanted only once the store is nearly empty.
+    if ENERGY_KEEP > 0.0 && factories > 0 && player.energy() < ENERGY_KEEP * player.energy_capacity() && income < ENERGY_MARGIN * usage {
+        add(Want::Energy);
     }
     // Second tier: the energy the advanced constructor waits for before a better extractor.
     if tier::energy_wanted(memory) {
