@@ -1624,8 +1624,10 @@ The aim is the player that is hardest to beat on any map while having no more th
 what should gain most, from what the matches show (2026-12-22):
 
 1. **Every map.** The sixteen maps of the arena were chosen as maps where the two sides meet, and the mod was made
-   strong on them. Against `ai` on all 68 maps the game has that load (both seats, 20 minutes) it loses none and
-   wins 62 of 136. On the rest it builds nothing at all (Icy Bergs, Polyp Fields, one seat of Higher Ground; six
+   strong on them. Against `ai` on all 68 maps the game has that load (both seats, 20 minutes) it lost none and
+   won 62 of 136 on 2026-12-22. Since then: sea play, 78; starts with nothing to build on, 80; a wave's target one
+   it can walk to, and twelve bombers at everything on the ground where the land is split, 99 (with 36 not ended
+   and one drawn). What follows is the list as it was first found; what is left of it is the 37. On the rest it builds nothing at all (Icy Bergs, Polyp Fields, one seat of Higher Ground; six
    units in 20 minutes on Hundred Isles), or its economy never starts (Steel Jungle, Town & Country: 270 metal by
    the sixth minute where 900 to 1800 is usual), or it has an army and never fights (Plains and Passes, The Bayou,
    Cluster Freak, Slate Gordon: nothing lost and nothing killed in 20 minutes), or it fights and never finishes

@@ -309,7 +309,7 @@ const ARMED_SEEN: usize = 128;
 /// ways (`terrain::ways_at`) and that is not under water, and the land is split only when there is none. Without it,
 /// and for a player the sea parts from its enemy (`seaborne`), the target is the nearest building of all, and the
 /// land is split when the first survey says that one is.
-const WALK_TARGET: bool = crate::knob::knob!("WALK_TARGET", 0) != 0.0;
+const WALK_TARGET: bool = crate::knob::knob!("WALK_TARGET", 1) != 0.0;
 /// The players that have had a target their ground units could walk to, those that had a navy at their last pass
 /// (`navy`), and whether the player of the pass in hand is parted from its enemy by the sea.
 static mut WALKED: [bool; 10] = [false; 10];

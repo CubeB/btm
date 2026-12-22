@@ -50,7 +50,7 @@ const AIR_LEAST: u32 = knob!("AIR_LEAST", 1) as u32;
 /// bombers are the attack: the player keeps this many (0: there the bombers are units of the waves, and the air arm
 /// keeps none), builds its first plant as soon as it has a factory, and another while metal piles up, to
 /// `AIR_PLANTS` of them. Their targets are then all the enemy has on the ground.
-const AIR_SPLIT: u32 = knob!("AIR_SPLIT", 0) as u32;
+const AIR_SPLIT: u32 = knob!("AIR_SPLIT", 12) as u32;
 const AIR_PLANTS: u32 = knob!("AIR_PLANTS", 3) as u32;
 /// The anti-air units a player makes for each armed aircraft the enemy has had at once (0: no anti-air), to
 /// `AA_MOST` of them; and the anti-air towers it builds, to `AA_TOWERS`, `AA_HOME` of them by the base.
