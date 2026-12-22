@@ -217,10 +217,10 @@ fn cursor_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<Option<(i32, 
     }
 }
 
-/// `x` (16.16) kept inside the map: at most the map's last pixel column.
+/// `x` (16.16) kept inside the map: at most the map's last pixel column (or the largest 16.16 value, on a map wider than 2048 pixels' worth of 16.16).
 fn clamp_x16(h: &Host, x: i32) -> i32 {
     let xmax = (16 * h.g32(L::Game::mapWidth) as i64 - 1).clamp(0, i32::MAX as i64) as i32;
-    x.clamp(0, xmax.wrapping_shl(16))
+    x.clamp(0, ((xmax as i64) << 16).min(i32::MAX as i64) as i32)
 }
 
 /// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` (presentation spec 4.E.8, outside the minimap): `(cx, z as 16.16, ch)`.
@@ -561,7 +561,8 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
                 create_unit_event(c, player, t, x16, z16 & !0xffff)?
             }
             None => {
-                let x16 = clamp_x16(host(c), (640i32 << 16).wrapping_add(shift));
+                let x16 = (640i32 << 16).wrapping_add(shift);
+                let x16 = if shift == 0 { x16 } else { clamp_x16(host(c), x16) };
                 create_unit_event(c, player, t, x16, 260 << 16)?
             }
         }
