@@ -6,8 +6,7 @@ The engine module answers, for the other modules, the engine services whose stat
 three random words, the allocators of the block and of the load region, the sim event queue and its radar arena,
 and the `network` group, which a lockstep engine answers with a stub. It implements no subsystem and plays no part
 of the tick of its own. The host answers every other service (`kit:docs/module-abi.md`, section 9.3, "Who answers a
-service"). The module exists so that the code that decides which random number, which address and which queued
-record a call gets is part of the module set a match names.
+service").
 
 ## 2. Interface
 
@@ -76,10 +75,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 | --- | --- | --- |
 | `engine_host.Fail` | `[linear, int] -> void` | ending the run with a message, given as an address and a length in bytes, no NUL |
 | `engine_host.Log` | `[linear, int] -> void` | a diagnostic line, given the same way; nothing a run does depends on it |
-| `engine_host.TestMode` | `[] -> int` | the mode of the run: 1 in a test-mode run, 0 in a live run, the same for the whole run |
+| `engine_host.TestMode` | `[] -> int` | the mode of the run: 1 in a test-mode run, 0 in a live run, the answer at the time of the call (`kit:interfaces/engine.h`) |
 
-  The module imports all three (ABI 9.1: the lists are exact and every listed import is imported), so it holds at
-  least one call of `Log`; what it writes and when is free, and no verdict reads it. It has no `services`, `files`,
+  The module imports all three (ABI 9.1: the lists are exact); what it writes with `Log`, and when, is free, and no verdict reads it. It has no `services`, `files`,
   clock, random source or network import.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. The
   entry has no `fuel_budget`, so the host never sets the counter (`specs/engine-core-transition.md`, section 5,
@@ -117,8 +115,9 @@ never writes them; it never seeds or resets a stream word; it neither reads nor 
 own, and a new block starts with them at 0. The three load words are the module's, and a host that loads the module keeps
 them through the drop of a match's block (section 19, "What it keeps").
 
-The word of the generator of `RandomInt` is `SimGlobals.g_randomSeed` (`kit:layout.json`, offset 48172 of the record the
-data word `g_simGlobals` addresses), not a word of the head.
+The word of the generator of `RandomInt` is `SimGlobals.g_randomSeed` (`kit:layout.json`, offset 48172 of the record whose
+address the 4-byte location of the data word `g_simGlobals` holds, `kit:docs/module-abi.md`, section 8.2), not a word of the head;
+a call of `RandomInt` with that address 0 is outside the contract.
 
 ### The queue and the arena
 
@@ -131,13 +130,13 @@ the arena"). The module never allocates, moves or frees them. While a word is 0 
   and never `head` or `reserved`.
 - **The arena** is the layout of section 19: a header of four words, `used` and `dropped` the first two, then 2097152 bytes.
   An offset `SimCaptureAlloc` writes counts from the first byte after the header. The module writes the header and the
-  snapshot bytes. The host empties the arena (section 19) by setting `used` and `dropped` to 0 at every drain.
+  snapshot bytes. The host empties the arena as section 19 says.
 
 ### The tick counter
 
 A record carries the tick counter, `Game.ticks` (`kit:layout.json`, offset 232007 of the game record, a 32-bit word at an
-odd offset): the record the data word `g_game` addresses, read at the moment of the call. When `g_game` is 0 the counter
-reads 0.
+odd offset): the record whose address the 4-byte location of the data word `g_game` holds, read at the moment of the call. When that
+address is 0 the counter reads 0.
 
 ### The load region
 
@@ -159,6 +158,9 @@ contract: an argument outside a range a slot states is outside it, and no module
 `stream` is 0 (the main stream, `RAND_STREAM_MAIN`) or 1 (the load stream). The word of the stream at the head (0x10 or
 0x14) becomes the next word of section 5, and the result is the draw of section 5.
 
+The shuffle of a range (`specs/engine-core.md`, section 5) is the core's: each of its draws is a `GameRand` draw of section 5
+of this spec, and the module has no shuffle slot.
+
 Any other `stream` is a malformed argument (`kit:docs/module-abi.md`, section 9.3): the result is 0 and no word changes.
 No module and no vector passes one.
 
@@ -175,12 +177,12 @@ block, 8-byte aligned and all 0, which no other live allocation overlaps and whi
 ticks. A size of 0 is allocated like any small size: it returns a new address that is never null, which `SimFree` takes
 back. Which free space of the block serves the call is the module's own (`specs/engine-core.md`, section 3, "Pointers are IDs").
 
-An allocation holds at least the 8 bytes of a size of 0, and the module keeps with each live allocation the size it
-was asked for (4.5).
-
-A size from 0 to the block's size is in the contract. One the block cannot hold (no free space of the block holds it) ends the
-run without a trap: `Fail` with the message of `kit:docs/module-abi.md`, section 13, "The sim block runs out", whose `size` is the
-word at 0x18 and whose `ceiling` is `block_max`.
+**Capacity.** The block's space for allocations runs from block offset 64 (the end of the head) to the block's size (the word at
+0x18). An allocation takes its size rounded up to a multiple of 8 plus 8 bytes, and at least 16 bytes in all; a request is refused
+only when no free space of the block holds that. A size from 0 to the block's size is in the contract (the placement of the first
+allocation, at offset 72, is the module's own and no vector reads it). One the block cannot hold ends the run without a trap:
+`Fail` with the message of `kit:docs/module-abi.md`, section 13, "The sim block runs out", whose `size` is the word at 0x18 and
+whose `ceiling` is `block_max` of the manifest, 268435456.
 
 ### 4.4 `SimFree(address)`
 
@@ -189,7 +191,7 @@ word at 0x18 and whose `ceiling` is `block_max`.
   returned) changes nothing and does not trap. Live is a fact about the calls the module has answered, not about the
   bytes at the address, which are the caller's.
 - An address that is not null and not inside the block (below the block's base or at or above its base plus its size) is
-  refused: `Fail` with the refusal `the pointer is outside the sim block` of `import SimFree` (`kit:docs/module-abi.md`, section 13).
+  refused: `Fail` with the text of section 13 for `SimFree`'s pointer outside the sim block, the whole text from `import SimFree: ` on.
 - Otherwise the allocation is returned to the block. Its bytes are free to be reused; the next allocation of them is zeroed
   again.
 
@@ -198,8 +200,8 @@ word at 0x18 and whose `ceiling` is `block_max`.
 | `address` | `size` | Result |
 | --- | --- | --- |
 | null | any | as `SimAlloc(size)` (4.3), a size of 0 included |
-| not null, outside the block | any | `Fail` with the refusal `the pointer is outside the sim block` of `import SimRealloc` (section 13) |
-| inside the block, not live | any | 0, and nothing changes |
+| not null, outside the block | any | `Fail` with the text of section 13 for `SimRealloc`'s pointer outside the sim block, from `import SimRealloc: ` on |
+| inside the block, not live | any | 0, and nothing changes (`kit:docs/module-abi.md`, section 9.3, "A malformed argument") |
 | live | 0 | the allocation is freed as `SimFree` frees it (4.4); the result is 0 |
 | live | above 0 | the address of the resized allocation, 8-byte aligned, which may differ from `address` |
 
@@ -212,14 +214,14 @@ holds for a later call. A size the block cannot hold ends the run as in 4.3, and
 
 The call changes nothing, and the host never sees an event, in these cases:
 
-- `kind` is not a value of `SimEventKind` in `kit:interfaces/sim_events.h`: it is above 35, or it is 24;
+- `kind` is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event, and a module that passes it gets a record like any other;
 - `count` is above 0 and `args` is null.
 
 When the word at 0x2c is 0 the block has no queue: in a test-mode run (`engine_host.TestMode`) the call ends the run with
 `Fail` and the message of section 19, "What each slot does", for a block with no queue; in a live run it returns at once and
 counts nothing.
 
-Otherwise the event is recorded as `kit:docs/sim-events.md`, "The record" and "The queue", say, and as section 5 states it:
+`count` from 0 to 12 is in the contract (an event of 12 arguments is two records). Otherwise the event is recorded as `kit:docs/sim-events.md`, "The record" and "The queue", say, and as section 5 states it:
 it needs `max(1, ceil(count / 6))` records. When the queue has room (`tail` - `head` + the records the event needs is at most
 4096) the records are written at ring indices `tail` mod 4096 and the next ones, and `tail` grows by the number of records.
 When it has not, nothing of the event is written and the call asks `engine_host.TestMode`:
@@ -236,12 +238,13 @@ module memory").
 
 `bytes` from 0 to 2097152 is in the contract.
 
-- A null `offset` gives the result 0 and writes nothing.
+- A null `offset` gives the result 0 and writes nothing; this is checked first, before the arena's word.
 - When the word at 0x30 is 0 the block has no arena: in a test-mode run the call ends the run with `Fail` and the message of
   section 19 for a block with no arena; in a live run it returns 0 and writes nothing.
 - Otherwise the size is `bytes` rounded up to a multiple of 8. When `used` plus that size is at most 2097152, the call zeroes
   the size's bytes at the arena's offset `used`, writes `used` to the word at `offset`, adds the size to `used`, and returns the
-  address of the first of those bytes.
+  address of the first of those bytes: the block's base plus the arena's block offset plus 16 plus the old `used`. The arena's
+  third and fourth header words and the head words 0x34 to 0x3c are left as they are.
 - When it does not fit, nothing is reserved and the call asks `engine_host.TestMode`: in a test-mode run it ends the run with
   `Fail` and the message section 19 gives for a full arena; in a live run it adds 1 to the arena's `dropped`, writes nothing and
   returns 0.
@@ -261,12 +264,14 @@ A size of 0 reserves nothing and returns the address at `used`.
   size is `size` rounded up to a multiple of 8, and 8 when that is 0. When the fill mark plus that size exceeds 67108864, the call ends
   the run with `Fail` and `load_data: the region is full`. Otherwise it zeroes the allocation's bytes at the region's offset equal to
   the fill mark, adds the size to the fill mark and returns the region's base plus the old fill mark. The bytes of the region the
-  module has not allocated are not touched. A `size` of 0 to 2147483647 is in the contract, and the kit's vector of 4294967295 asks
-  for more than the region holds, so it ends the run as above.
+  module has not allocated are not touched. Any `size` from 0 to 4294967295 is in the contract (the kit's vectors give 2147483647 and 4294967295, which the region
+  cannot hold): the rounded size is the size rounded up as a number of at least 33 bits, so a size near 4294967295 is full, not 0.
 
-The fill mark starts at 0, so the first allocation of a process, the class word table the host writes through this slot inside a
+Each time the outermost bracket of kind 0 closes the mark is taken again; `LoadEnd` acts on the `kind` it is given, and a `kind` different
+from its `LoadBegin`'s is outside the contract. The module reads the load words from the block at each call, so a block restored from a
+capture holds whatever those words were in the capture. The fill mark starts at 0, so the first allocation of a process, the class word table the host writes through this slot inside a
 bracket it opened before, lies at the region's base (`kit:docs/module-abi.md`, section 18.4). Brackets of different kinds nest in any
-order; only the outermost one of a match load and the outermost one of the process-start load change the marks.
+order.
 
 ## 5. Exactness
 
@@ -277,7 +282,7 @@ order; only the outermost one of a match load and the outermost one of the proce
   and the result is *t* mod `range`, both unsigned. The host seeds it with *s*: *g* = (*s* XOR 0x66e29572) OR 1.
   (`specs/engine-core.md`, section 5, "The random streams", gives the same.)
 - **Records.** An event of up to six arguments is one record; of seven to twelve, two; in general one per six arguments, at
-  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags`
+  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags`, kept as given including bit 15,
   for *r* = 0 and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
   each 0 past `count`.
 - **Ring indices** are `tail` mod 4096; the counters are 32-bit and only grow.
@@ -295,7 +300,7 @@ order; only the outermost one of a match load and the outermost one of the proce
   same generator (`specs/engine-core.md`, Q2).
 - **Q3.** `SimRealloc` zeroes the bytes past the size the allocation was last asked for, not past the space it holds: an allocation
   shrunk and grown again reads 0 where it grew.
-- **Q4.** The kinds that `RecordSimEvent` ignores are 24 (a gap in the numbering) and everything above 35; kind 0 is recorded.
+- **Q4.** The kinds that `RecordSimEvent` ignores are 24 (a gap in the numbering) and everything above 35.
 - **Q5.** A match load that opens before any process-start load has closed leaves the fill mark as it is.
 
 ## 7. Examples
@@ -318,14 +323,15 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
 6. **The mark.** `load_alloc_again`: the first match's `InitMeteors` allocates 24 and 40 bytes; the second match's load begins
    with the fill mark back at the mark, so it gets the same two addresses, in zeroed bytes.
 7. **Allocation.** `alloc_zero`: `SimAlloc(0)` is not null; `free_twice`: a second `SimFree` of an address already returned
-   does nothing. In `kit:tests/replay/features/mission-build-unit.txt`, `SimRealloc` of the block `alloc#3` to 256, 512, 768
-   and 1024 bytes in four calls keeps the allocation.
+   does nothing.
 8. **Ignored events.** `record_event_kind`: kind 36 changes nothing; `record_event_null_array`: kind 1 with a null array and
    count 3 changes nothing; `capture_null_offset`: `SimCaptureAlloc(8, 0)` returns 0.
 9. **A snapshot.** `kit:tests/replay/los_radar/ai-antinuke-intercept.txt`, `i services.SimCaptureAlloc 104 = snapshot#1` at the start
    of a drain interval: `used` is 0, so the offset is 0 and `used` becomes 104.
 
-Not covered by a recording or vector: `SimRealloc` of an address inside the block that is not live, a shrinking `SimRealloc`,
+Not covered by a recording or vector (gaps of the kit): every `SimRealloc` row but a null address, `SimFree` outside the block, the whole arena
+(only a null offset is vectored), a queue or arena that the host has not placed in either mode, allocator exhaustion, an invalid `GameRand` stream,
+`SimAllocTagged`'s size, the 22 network stubs, kinds 24 and 0, nesting and kind 2 of the brackets,
 `LoadEnd` at depth 0, a mark taken with no process-start load, a queue or arena the host has not placed, and a full arena in a live run.
 
 ## 8. Kit version
