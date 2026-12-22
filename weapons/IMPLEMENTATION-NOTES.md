@@ -335,3 +335,9 @@ stopped at the manifest's layout and are changed:
   manifest region after the class word table, or the second region, never the memory between them. The three writes go through one
   out-of-line `lw`, which costs one fuel unit per load-data write (load slots only) and keeps the module at 87,326 bytes.
 - Writes outside the load data (`wok`: the block and the module's window) are unchanged.
+
+## The speed of the maths
+- `kmath::distance`, `hypot` of two ints, was 0.5 us: each of its steps rounds to 64 bits by loops over the bits. The
+  double of a step (`/`, `sqrt`, or a product and its exact error) is the rule's own result unless the exact value lies
+  within the first rounding's reach of the midpoint of two doubles. The quick form tests that at each step and leaves
+  those cases to `hypot`. `mathtest/` compares the two.

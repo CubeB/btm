@@ -178,6 +178,61 @@ fn esqrt(a: Ext) -> Ext {
     to_f64(mul(d(esqrt(s)), bd))
 }
 
+/// `hypot` of two ints. The rule rounds each step to 64 bits and then to 53. That is the step's double, unless the exact
+/// value lies so near the midpoint of two doubles that the first rounding can reach it: then `hypot` decides.
+pub fn distance(x: i32, y: i32) -> f64 {
+    let (a, b) = (x.unsigned_abs(), y.unsigned_abs());
+    let (small, big) = if a > b { (b, a) } else { (a, b) };
+    if small == 0 {
+        return big as f64;
+    }
+    match quick_distance(small, big) {
+        Some(d) => d,
+        None => hypot(x as f64, y as f64),
+    }
+}
+
+/// `distance` for 0 < `small` <= `big`, or `None` when a step is too near a midpoint.
+#[inline(always)]
+fn quick_distance(small: u32, big: u32) -> Option<f64> {
+    const FRACTION: u64 = (1 << 52) - 1;
+    let abs = |v: f64| if v < 0.0 { -v } else { v };
+    // the ratio, `m` units of 2^-sh; `rest / big` units are missing to the exact one. The rule's other ratio is 1.
+    let d = big as f64;
+    let r = small as f64 / d;
+    let bits = r.to_bits();
+    let m = (bits & FRACTION) | (1 << 52);
+    let sh = 1075 - (bits >> 52) as u32;
+    let scaled = if sh < 64 { (small as u64) << sh } else { 0 };
+    let rest = scaled.wrapping_sub(m.wrapping_mul(big as u64)) as i64;
+    if rest != 0 && (bits & FRACTION == 0 || (2 * rest.unsigned_abs()).abs_diff(big as u64) <= (big as u64 >> 10) + 1) {
+        return None;
+    }
+    // 1 + r * r, from 1 to 2: a double's half unit there is 2^-53
+    const HALF: f64 = 1.0 / (1u64 << 53) as f64;
+    const NEAR: f64 = HALF / 256.0;
+    let (p, e) = two_prod(r, r);
+    let s0 = 1.0 + p;
+    let rest = (p - (s0 - 1.0)) + e;
+    let s = s0 + rest;
+    if abs(abs(rest - (s - s0)) - HALF) <= NEAR {
+        return None;
+    }
+    // its root, from 1 to 1.42: `rest` is twice the root times what the root misses
+    let q = unsafe { sqrt(s) };
+    let (p, e) = two_prod(q, q);
+    let rest = (s - p) - e;
+    if abs(abs(rest) - 2.0 * q * HALF) <= 4.0 * NEAR {
+        return None;
+    }
+    let (p, e) = two_prod(q, d);
+    let half = f64::from_bits(p.to_bits() & !FRACTION) * HALF;
+    if e != 0.0 && (p.to_bits() & FRACTION == 0 || abs(abs(e) - half) <= half / 256.0) {
+        return None;
+    }
+    Some(p)
+}
+
 const ATAN_SIXTEENTHS: [u32; 68] = [
     0x00000000, 0x00000000, 0x00000000, 0x00000000,
     0x3faff55b, 0xb72cfdea, 0xbc3c934d, 0x86d23f1d,

@@ -586,12 +586,9 @@ fn heading(x: i32, z: i32) -> i32 {
     }
 }
 
-fn hypot(x: f64, y: f64) -> f64 {
-    kmath::hypot(x, y)
-}
 #[inline(always)]
 fn distance(x: i32, y: i32) -> f64 {
-    hypot(x as f64, y as f64)
+    kmath::distance(x, y)
 }
 fn len3(x: i32, y: i32, z: i32) -> f64 {
     let (x, y, z) = (x as f64, y as f64, z as f64);
