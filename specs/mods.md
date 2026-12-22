@@ -55,7 +55,7 @@ of a digest is its first 12 hexadecimal digits.
 The **sync hash function** `H_sync` is BLAKE3 in its default hash mode (no key and no context string), with 32 bytes
 of output, as the BLAKE3 specification defines it (https://github.com/BLAKE3-team/BLAKE3-specs). It is the one
 function the sync hash uses (sections 3.5 and 5.3). BLAKE3 hashes the 1024-byte chunks of one input in parallel, so the
-bytes that every tick hashes lie in one span of the region (section 3.5). Digests that name content (files, manifests,
+bytes that each sync tick hashes lie in one span of the region (section 3.5). Digests that name content (files, manifests,
 mods, the mod set, the game data) are always SHA-256.
 
 ### The mod manifest
@@ -293,14 +293,15 @@ store of size 0 takes no space, and its offset in the mod table is 0.
 
 **The sync prefix** (id 15) is 64 bytes: the 10 ASCII bytes `btm sync 1`, 6 bytes of 0, the mod-set digest (32
 bytes), the sync hash the tick has without mods as a 64-bit integer (8 bytes), and 8 bytes of 0. The resolution writes
-all of it but the sync hash, which each tick's sync step writes (section 3.5), and which is 0 before tick 0's.
+all of it but that sync hash, which the engine writes at the end of each sync tick (section 3.5), and which is 0 before
+the first.
 
 **The hook state records** (id 16) are one record of 1048 bytes per mod, in load order, mod *i*'s at the section's
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
 
 **The digests** (id 17) are the **store digests**, 32 bytes for each mod in load order whose store has a size above 0,
 then the **arena digests**, 32 bytes for each mod in load order that has an arena. At the match load each store digest
-is `H_sync` of its store's zero bytes and each arena digest is 0; after that only the sync step writes them (section
+is `H_sync` of its store's zero bytes and each arena digest is 0; after that only the digest step writes them (section
 3.5). A saved game and a capture hold them, and a restored region keeps the digests it saved. A set with no store above size 0 and no arena has no
 digests section.
 
@@ -317,38 +318,47 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
 - **Saved and captured:** the whole region. A capture between two ticks (`specs/engine-core.md`, section 4.6) and a
   saved game (section 4.9) hold every byte of it, and restoring them gives the same later ticks.
 - **Hashed:** the **sync span** is the bytes from the start of the sync prefix (id 15) to the end of the digests (id
-  17), or of the hook state records when the set has no digests section, hashed every tick (section 5.3). The layout
-  leaves no gap in it: the prefix is 64 bytes at a multiple of 64, so the records start where it ends, and the
-  digests, aligned to 8, start where the records end, 1048 × *M* being a multiple of 8. With *M* mods, *S* of them with
-  a store above size 0 and *A* with an arena, its bytes are, in order:
+  17), or of the hook state records when the set has no digests section, hashed on each sync tick (below, and section
+  5.3). The layout leaves no gap in it: the prefix is 64 bytes at a multiple of 64, so the records start where it ends,
+  and the digests, aligned to 8, start where the records end, 1048 × *M* being a multiple of 8. With *M* mods, *S* of
+  them with a store above size 0 and *A* with an arena, its bytes are, in order:
 
   | Bytes | Meaning |
   | --- | --- |
   | 64 | the sync prefix (section 3.4) |
   | 1048 × *M* | the hook state records |
-  | 32 × *S* | the store digests: for each such mod in load order, `H_sync` of its store |
-  | 32 × *A* | the arena digests: for each such mod in load order, `H_sync` of its arena's in-use bytes at its last turn |
+  | 32 × *S* | the store digests: for each such mod in load order, `H_sync` of its store as it was when its digest was last made |
+  | 32 × *A* | the arena digests: for each such mod in load order, `H_sync` of its arena's in-use bytes when its digest was last made |
 
-- **The sync step** runs at the end of every tick *t* (`specs/engine-core.md`, section 4.2), tick 0 included, whether
-  or not anything reads that tick's sync hash, and before it is computed. It writes, in order:
-  1. the sync prefix's bytes 48 to 55: the sync hash the tick has without mods;
-  2. the digest of each store that `StoreWrite` (specs/hooks.md, section 4.8) wrote since the last sync step:
-     `H_sync` of its store's bytes as they are then; every other store digest keeps its value. A store's digest
-     changes only so: a byte written to a store any other way, through the address `Store` gives, is outside the
-     rules, and the sync hash doesn't see it until a later `StoreWrite` to that store;
-  3. the arena digests of the tick's turn: for each mod in load order whose **mod index** *i*, its 0-based place in the
-     mod table, counting every mod of the set whether it has an arena or not, has *i* mod 30 = *t* mod 30, and that has
-     an arena and is not dropped (its hook state record's `status` is 0), its arena digest becomes `H_sync` of the
-     arena's **in-use bytes**: the bytes from the arena's start up to its in-use mark (specs/lua.md, section 3.1),
-     which include the arena's 64-byte header and so the mark itself. Mod 0's arena is hashed at ticks 0, 30, 60 and on,
-     mod 1's at ticks 1, 31, 61 and on, and mod 30's at the same ticks as mod 0's.
+- **Sync ticks.** The sync hash is computed only on the ticks on which the game without mods computes its sync hash,
+  the **sync ticks**, and only those ticks carry one, as without mods. They come every 30 ticks; no spec in specs/
+  states yet which ticks they are (the multiplayer spec of #250 is to), and this spec needs only that they are 30
+  ticks apart. A tick's **position** is (*t* − *s*) mod 30 for any sync tick *s*: 0 on a sync tick, 1 to 29 on the
+  ticks between.
+- **On a sync tick** no mod digest is made. At its end the engine writes the sync prefix's bytes 48 to 55, the sync hash
+  the tick has without mods, and then computes the sync hash over the span with the digests as they stand.
+- **The digest step** runs at the end of every tick that is not a sync tick, tick 0 included when it is not one, after
+  the tick's last module run. In order:
+  1. each store whose hook state record's `storeMarked` is 1 (specs/hooks.md, section 3.2), in load order: its digest
+     becomes `H_sync` of its store's bytes as they are then, and `storeMarked` becomes 0. `StoreWrite` sets the
+     mark, so a store written in a tick that is not a sync tick has its digest made at that tick's end, and one written
+     on a sync tick keeps its mark until the end of the next tick. A byte written to a store any other way, through the
+     address `Store` gives, is outside the rules, and the sync hash doesn't see it until a later `StoreWrite` to that
+     store;
+  2. each arena whose turn the tick is: the arena of the mod whose **mod index** *i*, its 0-based place in the mod
+     table counting every mod of the set whether it has an arena or not, has 1 + (*i* mod 29) equal to the tick's
+     position, when the mod has an arena and is not dropped (its hook state record's `status` is 0). Its arena digest
+     becomes `H_sync` of the arena's **in-use bytes**: the bytes from the arena's start up to its in-use mark
+     (specs/lua.md, section 3.1), which include the arena's 64-byte header and so the mark itself. So mod 0's arena is
+     hashed at position 1, mod 28's at position 29, and mod 29's at position 1 again, with mod 0's.
 
-  Nothing else in the span changes at the sync step. An arena digest is 32 bytes of 0 until its mod's first turn, and a
-  dropped mod's keeps the value it last had: none of its code runs again, and what it did reached the span. So each
-  tick's sync hash covers every arena of a live mod as it was at its last turn, at most 29 ticks before. Between turns
-  a Lua state changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops
-  reach the span at once. A mod keeps the state of the match that its scripts own in its store, whose digest is made
-  every tick (specs/lua.md).
+  Nothing else in the span changes at the digest step. An arena digest is 32 bytes of 0 until its mod's first turn,
+  and a dropped mod's keeps the value it last had: none of its code runs again, and what it did reached the span. A
+  saved game and a capture hold the digests and the marks, and a restored region keeps both. So a change to an arena or
+  a store is caught at the first sync tick after its digest is next made: for an arena, at most 58 ticks, about two
+  cycles, after the change; for a store, at most 30 ticks after the write. Between its turns a Lua state changes
+  only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops reach the hook state
+  records or the stores. A mod keeps the state of the match that its scripts own in its store (specs/lua.md).
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the stores and the Lua arenas
   themselves, whose digests are in the span; the handler windows and the
@@ -542,8 +552,8 @@ set saves and loads the same way.
 ### 4.10 The sync hash
 
 With a set other than the base set, the sync hash that peers compare and records keep is section 5.3's, from tick 0
-on: it covers the mod-set digest, the hook state records, the store digests and the arena digests as well as the
-state. Client mods and unsynced parts never enter it. With the base set the sync
+on, on the sync ticks (section 3.5): it covers the mod-set digest, the hook state records, the store digests and the
+arena digests as well as the state. Client mods and unsynced parts never enter it. With the base set the sync
 hash is the one without mods. The `tick` row of `trace.txt` stays the judged state hash of `specs/engine-core.md`,
 section 3, with any set.
 
@@ -732,10 +742,10 @@ carries it (section 4.8); the battle room's check of the game data doesn't chang
 ### 5.3 The sync hash with mods
 
 With a set other than the base set, the sync hash of a tick is the first 8 bytes, read as a 64-bit little-endian integer,
-of `H_sync` (section 2, "Digests") of the sync span (section 3.5) as the tick's sync step leaves it, hashed as one
+of `H_sync` (section 2, "Digests") of the sync span (section 3.5) as it is at the end of the sync tick, hashed as one
 input: 64 + 1048 × *M* + 32 × *S* + 32 × *A* bytes, from the sync prefix's first byte to the last arena digest. The
-prefix puts `btm sync 1`, the mod-set digest and the sync hash the tick has without mods in it. It is computed at
-every tick at which the sync hash is computed, tick 0 included.
+prefix puts `btm sync 1`, the mod-set digest and the sync hash the tick has without mods in it. It is computed on the sync ticks
+of section 3.5 alone, at which the sync hash without mods is computed.
 
 ## 6. Quirks
 
@@ -798,9 +808,10 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   saved campaign game records the set (section 4.9).
 - **The build:** section 4.12.
 - **The store:** section 4.2.
-- **Synced and unsynced code:** section 4.16. Synced Lua runs in the region and is saved; its store's digest enters
-  the sync hash every tick, and so does its arena's, made again from the arena's start to its in-use mark once in every
-  30 ticks, the mods taking turns (sections 3.5 and 5.3). Unsynced Lua lives outside the region and is never hashed or
+- **Synced and unsynced code:** section 4.16. Synced Lua runs in the region and is saved; its store's digest, made again
+  after each tick that wrote it, and its arena's, made again from the arena's start to its in-use mark once in every
+  30 ticks, the mods taking turns, enter the sync hash of each sync tick, which hashes nothing more (sections 3.5 and
+  5.3). Unsynced Lua lives outside the region and is never hashed or
   saved.
 - **Client mods:** section 4.16. Unsynced Lua only, chosen per player and outside the mod set, so players with
   different client mods play together; every player's list is declared to the peers and recorded, and the host's
