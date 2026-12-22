@@ -498,6 +498,7 @@ Kept, each against the build before it:
 | three bombers from an aircraft plant (`AIR` 3), 20 minutes a match from here on | 22 | 8 | 32 | 0.61 |
 | three raiders at the enemy's extractors (`RAID` 3), armed meaning a weapon that does damage, and anti-air when the enemy flies (`AA`): against the build with the bombers | 26 | 9 | 29 | 0.63 |
 | wind by the map's wind, and six of the builders' knobs | 19 | 12 | 32 | 0.56 |
+| the commander walks to an enemy only within 30 cells of its base, and an order at an enemy gone from its reach is withdrawn (`LEASH`; 128 matches) | 43 | 17 | 68 | 0.60 |
 
 Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
 single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,

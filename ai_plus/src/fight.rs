@@ -19,7 +19,7 @@ const HUNT: i32 = crate::knob::knob!("HUNT", 400) as i32;
 const HUNT_DANGER: f32 = crate::knob::knob!("HUNT_DANGER", 450);
 /// The commander walks to an enemy only within this many cells of its base, and an order to fire at an enemy that has
 /// left its reach is withdrawn (0: neither).
-const LEASH: i32 = crate::knob::knob!("LEASH", 0) as i32;
+const LEASH: i32 = crate::knob::knob!("LEASH", 30) as i32;
 
 /// How many of the player's fighting units, and of the enemy's units near them, are looked at in a pass.
 const FIGHTERS: usize = 256;
