@@ -754,6 +754,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
   characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
   events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
+  The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"), with
+  its cell and the feature on it; the fixed world point 640 260 of `kit:docs/commands.md`, section 3, "The cursor", is the cursor of a scenario's `console` lines only.
+  A unit name typed alone creates its unit at that point, moved as `kit:docs/commands.md`, section 3, "A unit type name typed alone", says (`ui-console-unit-at-cursor`:
+  the pointer at 200 150 with the scroll at 304 32 gives the world point 376 150, and the unit is drawn at 200 150).
 - **`Send(event, size)`** publishes the event of a `PresentationCommandKind` whose payload is `size` bytes, at once, to the
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
