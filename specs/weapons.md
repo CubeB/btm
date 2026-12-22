@@ -1094,8 +1094,8 @@ states.
   *veteranPart* in the reload, and use 3 for `killCount` ÷ 12 in the turret handler's spread. The answer word is the value the
   engine reads there, and the result, held to the use's bounds, takes its place. For use 0, with *amount* the scaled base amount and above
   0, the result is also at most (14999 × 100 ÷ *amount* − 100) ÷ 6, both divisions truncating, or the engine's value when that is higher.
-- **`DamageAmount`**, in the damage rule, for a kind other than 10 and an amount given to the rule below 30000, after the
-  amount after armour is made, with the unit's type as the subject and that amount as the answer word. A result other than that
+- **`DamageAmount`**, in the damage rule, for a kind other than 10 and an amount given to the rule below 30000, when the
+  unit is alive and not dying, after the amount after armour is made, with the unit's type as the subject and that amount as the answer word. A result other than that
   amount, held to 0 to 29999, takes its place, in the application and in the announcement.
 - **`UnitDamaged`**, in the damage rule's application, for a kind other than 10, when the unit is alive and not dying, before
   MARK_DAMAGED is published, with the unit's type as the subject. REMOTE_DAMAGE, which is the application alone, raises it too.

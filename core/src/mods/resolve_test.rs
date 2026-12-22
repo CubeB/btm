@@ -269,10 +269,10 @@ fn the_data_files_are_layered_latest_first() {
 fn christmas(t: &TestStore) -> Digest {
     let part = |bytes: &[u8], rest: &str| format!(r#"{{"kind": "data", "digest": "{}", {rest}}}"#, hex(&t.put(bytes)));
     let parts = [
-        part(b"rules", r#""path": "units/tree.fbi""#),
+        part(b"rules", r#""path": "objects3d/tree.3do""#),
         part(b"bell", r#""path": "sounds/bell.wav", "synced": false"#),
         part(b"snow", r#""path": "anims/snow.gaf", "synced": false, "when": "snow""#),
-        part(b"shown", r#""path": "units/tree.fbi", "synced": false"#),
+        part(b"shown", r#""path": "objects3d/tree.3do", "synced": false"#),
     ];
     let settings = r#"[{"name": "gifts", "type": "int", "default": 1, "min": 0, "max": 9}, {"name": "snow", "type": "bool", "default": true, "scope": "client"}]"#;
     t.put(format!(r#"{}, "settings": {settings}}}"#, manifest("Christmas", &parts.join(", "))).as_bytes())
@@ -304,9 +304,9 @@ fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
     let on = start(&launch(&t, std::slice::from_ref(&set)), None, None).unwrap();
     let off = start(&launch(&t, &[set.clone(), ("--client-setting", format!("{}:snow=0", hex(&m)))]), None, None).unwrap();
     let none = start(&launch(&t, &[set.clone(), ("--mod-unsynced-off", "1".to_string())]), None, None).unwrap();
-    let rules = ("units/tree.fbi", "rules");
-    assert_eq!(texts(on.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("anims/snow.gaf", "snow"), ("units/tree.fbi", "shown"), rules]));
-    assert_eq!(texts(off.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("units/tree.fbi", "shown"), rules]));
+    let rules = ("objects3d/tree.3do", "rules");
+    assert_eq!(texts(on.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("anims/snow.gaf", "snow"), ("objects3d/tree.3do", "shown"), rules]));
+    assert_eq!(texts(off.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("objects3d/tree.3do", "shown"), rules]));
     assert_eq!(none.view, None);
     let (a, b) = (on.set.unwrap(), off.set.unwrap());
     assert_eq!(texts(a.data_files()), pairs(&[rules]));
@@ -318,7 +318,7 @@ fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
     assert!(refused(&[set.clone(), ("--mod-setting", "1:snow=0".to_string())]).contains("is each player's own"));
     assert!(refused(&[set.clone(), ("--client-setting", format!("{}:gifts=2", hex(&m)))]).contains("client setting gifts is not one of the mod's"));
     assert!(refused(&[set.clone(), ("--client-setting", format!("{}:snow=yes", hex(&m)))]).contains("can't be \"yes\""));
-    assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).contains("is not a mod of this session"));
+    assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).starts_with("mods: client setting snow is given for "));
 }
 
 #[test]

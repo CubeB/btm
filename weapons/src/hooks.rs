@@ -89,7 +89,8 @@ fn tell<const N: usize>(hook: u32, args: [i32; N]) {
 /// The damage `u` takes, after its armour. As with the armour's level, an amount of 30000 or more isn't asked about.
 pub fn damage_amount(u: u32, att: u32, amount: i32, engine: i32, kind: i32) -> i32 {
     let ty = r16u(u + U_DEFIDX);
-    if amount >= 30000 || !wanted(DAMAGE_AMOUNT, ty, 65536) {
+    let f = ru32(u + U_FLAGS);
+    if amount >= 30000 || f & UF_ALIVE == 0 || f & UF_KILL_PENDING != 0 || !wanted(DAMAGE_AMOUNT, ty, 65536) {
         return engine;
     }
     let got = ask(DAMAGE_AMOUNT, [number(u), ty, number(att), kind], engine);

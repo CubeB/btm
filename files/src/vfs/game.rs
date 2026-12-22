@@ -728,9 +728,11 @@ impl GameFiles {
     pub fn find(&self, path: &[u8], state: i64, recursive: i64) -> Vec<FindEntry> {
         #[cfg(feature = "mods")]
         if !self.layer().is_empty() {
-            return self
-                .layer()
-                .layer_search(path, state < 0, self.game_find(path, state, recursive));
+            return self.layer().layer_search(
+                path,
+                state < 0,
+                self.game_find(path, state, recursive),
+            );
         }
         self.game_find(path, state, recursive)
     }

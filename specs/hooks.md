@@ -699,7 +699,7 @@ A unit changes owner. The engine makes a new unit for the new owner, and the old
 How much health does this hit take?
 
 - **Raised** by weapons' damage rule after the unit's armour, for every damage kind but 10, and only when the amount given to
-  the rule is below 30000, as for `VeterancyLevel`'s use 1.
+  the rule is below 30000, as for `VeterancyLevel`'s use 1, and the unit is alive and not dying.
 - **The engine's answer** is the amount after the armour.
 - **The result**, when it isn't the engine's, is held to 0 to 29999. A paralysing hit (kind 2) takes no health: its amount is the
   paralysis.

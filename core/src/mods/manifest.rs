@@ -98,6 +98,13 @@ fn ident(s: &str, extra: &[u8]) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || extra.contains(&b))
 }
 
+/// Whether the path is one of `units\*.fbi`. The presentation numbers the unit types from these files, and its build orders
+/// carry the number to the simulation, so both must list the same ones.
+fn unit_definition(path: &str) -> bool {
+    let p = super::fold(path.as_bytes());
+    p.strip_prefix(b"UNITS/").is_some_and(|f| !f.contains(&b'/') && f.ends_with(b".FBI"))
+}
+
 fn data_path(s: &str) -> bool {
     (1..=255).contains(&s.len())
         && s.bytes().all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'\\' | b':' | b'*' | b'?'))
@@ -327,6 +334,9 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             let p = o.str_of("path", o.need("path")?)?;
             if !data_path(p) {
                 return Err(format!("key {at}.path is not a path of the game's namespace"));
+            }
+            if !synced && unit_definition(p) {
+                return Err(format!("key {at}.path is a unit definition, which can't be unsynced"));
             }
             PartKind::Data { path: p.to_string(), synced }
         }
@@ -605,6 +615,10 @@ mod tests {
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "replaces": "units", "fuel_budget": 5}}]}}"#)).contains("parts[0].fuel_budget"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "fuel_budget": 5, "imports": ["Raise"]}}]}}"#)).contains("imports"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "units\\a.fbi"}}]}}"#)).contains("path"));
+        let unsynced = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}", "synced": false}}]}}"#);
+        assert!(bad(&unsynced("Units/a.fbi")).contains("parts[0].path is a unit definition"));
+        ok(&unsynced("units/old/a.fbi"));
+        ok(&unsynced("objects3d/armcom.3do"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{}", "path": "a"}}]}}"#, D.to_uppercase())).contains("digest"));
     }
 

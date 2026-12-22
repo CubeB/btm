@@ -49,8 +49,8 @@ fn the_base_set_changes_nothing_and_a_set_changes_only_the_sync_hash() {
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("set.btmrec").display()), &args[..2]);
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     // unsynced data is no file of the match: every player may have its own
-    let broken = put(&store, b"[UNITINFO]{}");
-    let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "units/armcom.fbi", "synced": false}}]}}"#).as_bytes());
+    let broken = put(&store, b"no unit script");
+    let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "scripts/armcom.cob", "synced": false}}]}}"#).as_bytes());
     let look = play(&core, &game, &dir, "look", "", &[&args[..], &["--client-mod".to_string(), look]].concat());
     assert!(look.trace == base.trace && look.events == base.events, "unsynced data changed the match");
     assert_eq!(hashes(&look.record), hs);
@@ -561,12 +561,12 @@ fn a_unit_script_reads_and_sets_a_mods_own_values_through_lua() {
 
 /// Counts each event, checks what it is told against the readers, and tells the counts as the error of its last GameFrame.
 const LISTENER: &str = r#"
-local n = {[0] = 0, 0, 0, 0, 0, 0, 0}
+local n = {[0] = 0, 0, 0, 0, 0, 0, 0, 0}
 local function count(i, by) n[i] = n[i] + (by or 1) end
 Mod.on("GameFrame", function(tick, phase)
   assert(tick == Game.tick() and tick % 30 == phase)
   count(0)
-  if tick == 2970 then error("counts " .. table.concat(n, " ", 0, 6) .. " end") end
+  if tick == 2970 then error("counts " .. table.concat(n, " ", 0, 7) .. " end") end
 end, {subjects = {0}})
 Mod.on("UnitFinished", function(u, ty, player, builder)
   assert(Unit.type(u) == ty and Unit.player(u) == player and Unit.finished(u) and Unit.player(builder) == player)
@@ -583,6 +583,10 @@ end)
 Mod.on("UnitDamaged", function(u, ty, amount, attacker, kind)
   assert(Unit.type(u) == ty)
   if kind == 1 then count(4) count(5, amount) end
+end)
+Mod.on("DamageAmount", function(u, ty, attacker, kind)
+  assert(Unit.type(u) == ty)
+  if kind == 1 then count(7) end
 end)
 Mod.on("WeaponFired", function(u, slot, weapon, target)
   assert(Weapon.name(weapon) and Unit.type(u))
@@ -615,7 +619,7 @@ fn a_mod_hears_a_match_and_changes_nothing_until_it_answers() {
         let hooks: Vec<String> = hooks.iter().map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
         put(&store, format!(r#"{{"format": 1, "name": "{name}", "version": "0.1", "parts": [{{"kind": "lua", "digest": "{s}", "name": "main.lua"}}], "hooks": [{}]}}"#, hooks.join(", ")).as_bytes())
     };
-    let listener = script("Listener", LISTENER, &["GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "UnitDamaged", "WeaponFired"]);
+    let listener = script("Listener", LISTENER, &["GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "UnitDamaged", "DamageAmount", "WeaponFired"]);
     let shield = script("Shield", r#"Mod.on("DamageAmount", function(u, ty, attacker, kind, amount) return 0 end)"#, &["DamageAmount"]);
     let run = |tag: &str, list: &[&str]| {
         let args = ["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), list.join(",")];
@@ -633,6 +637,7 @@ fn a_mod_hears_a_match_and_changes_nothing_until_it_answers() {
     assert!(n[1] >= 2, "the builders finished their buildings: {n:?}");
     assert!(n[2] >= 1 && n[4] >= 2 && n[5] > 0 && n[6] >= 2, "the tanks fought: {n:?}");
     assert_eq!(n[3], 1, "the commander captured one unit: {n:?}");
+    assert_eq!(n[7], n[4], "DamageAmount is asked for the hits that damage a unit, and no others: {n:?}");
 
     let (shielded, n) = run("shielded", &[&listener, &shield]);
     assert!(shielded.trace != base.trace);

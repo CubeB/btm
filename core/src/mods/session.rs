@@ -119,7 +119,7 @@ pub fn view_files() -> Files {
 fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<Option<Files>, String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
-        return Err(format!("--client-setting: {name} is given for {}, which is not a mod of this session", short(d)));
+        return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
     let own = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>]| {
         let given: Vec<(&str, &str)> = args.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
