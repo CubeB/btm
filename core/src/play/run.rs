@@ -529,7 +529,10 @@ pub(crate) fn print_profile(store: &mut Store<Host>) {
             probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, host(store).prof_hash_ns / 1_000_000_000, host(store).prof_logic_ns / 1_000_000_000, t.join(" ")));
         }
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
-        for (k, e) in v.iter().take(70) {
+        // `CORE_PROFILE_SHOW=name,...`: those entries too, wherever they rank
+        let show = std::env::var("CORE_PROFILE_SHOW").unwrap_or_default();
+        let show: Vec<&str> = show.split(',').filter(|s| !s.is_empty()).collect();
+        for (k, e) in v.iter().enumerate().filter(|(i, (k, _))| *i < 70 || show.contains(&k.as_str())).map(|(_, x)| x) {
             eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
         }
         eprintln!("  GetSweetSpot: {} calls, {} answered from the memo", host(store).sweet_calls, host(store).sweet_hits);

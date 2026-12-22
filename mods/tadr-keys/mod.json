@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "TADR keys",
+  "version": "0.1",
+  "requires": {"hooks": 1, "lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "8f0dc6d3deca829792be03950f61986ae6a572056c6c9a2b20559fbd5af4efeb", "name": "nottoair.lua"}
+  ],
+  "data_keys": {"weapon": ["nottoair"]},
+  "hooks": [
+    {"hook": "CanTarget", "part": "nottoair.lua"}
+  ],
+  "lua_memory": 1048576
+}
