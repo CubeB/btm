@@ -21,7 +21,6 @@ static volatile int unwinding;
 #ifdef BTM_UNWIND_PEAK
 size_t btm_unwind_peak;
 #endif
-extern unsigned char __stack_high;
 
 __attribute__((noinline)) void btm_throw(void) {
   ad.cur = ubuf;
@@ -41,18 +40,11 @@ __attribute__((noinline)) int btm_try(void (*f)(void *, void *), void *L, void *
 #endif
     /* The unwound frames never ran their epilogues. */
     btm_set_sp(sp);
+    /* Statics are the same after every call as before it (kit:docs/module-abi.md, section 12). */
+    __builtin_memset(ubuf, 0, (size_t)(ad.cur - ubuf));
+    ad.cur = ad.end = NULL;
     return 1;
   }
   return 0;
 }
 
-/* Makes the instance usable after a trap, which can stop it partway through an unwind and always leaves the
- * stack pointer where the trapped frame had moved it. The states in the arenas are untouched: the one that
- * trapped can't be trusted, the others can. Left out of Asyncify's instrumentation, like btm_try. */
-__attribute__((noinline)) void btm_lua_recover(void) {
-  if (unwinding) {
-    asyncify_stop_unwind();
-    unwinding = 0;
-  }
-  btm_set_sp(&__stack_high);
-}
