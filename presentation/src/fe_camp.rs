@@ -179,7 +179,7 @@ unsafe fn sl(a: &[u8], from: usize, to: usize) -> &[u8] {
 }
 
 #[inline(always)]
-fn cz(b: &[u8]) -> &[u8] {
+pub fn cz(b: &[u8]) -> &[u8] {
     let mut n = 0;
     while n < b.len() && b[n] != 0 {
         n += 1;
@@ -281,6 +281,65 @@ unsafe fn list_camps() {
         }
         elm!(s.names, j) = v;
     }
+}
+
+/// The stem of the file of the mission named `name` (4.B.2): the first mission, in the campaigns' order, whose `missionname` equals it
+/// without regard to case (`Error -- Unnamed Mission` for a mission without the key). `dst` is empty when no campaign has it or its
+/// `missionfile` is missing or empty.
+#[inline(never)]
+pub unsafe fn mission_stem_by_name(name: &[u8], dst: &mut [u8; 256]) {
+    list_camps();
+    for i in 0..st().nc as usize {
+        let m = tmp_mark();
+        let mut p = Sb::new();
+        p.s(text!("camps/")).s(cz(&el!(st().names, i))).s(text!(".tdf"));
+        let mut found = false;
+        // a campaign file too large for the temporary arena is not read (`tdf::load_tmp` returns None)
+        if let Some(t) = tdf::load_tmp(p.bytes()) {
+            // one walk over the root's children finds `MISSION<n>` for n below 1000 (the first of each name)
+            let slots = if crate::mem::tmp_left() >= 4096 { crate::mem::tmp_alloc(4000) } else { 0 };
+            if slots != 0 {
+                crate::mem::zero(slots, 4000);
+                let mut c = t.first(0);
+                while c != 0 {
+                    if t.is_sec(c) {
+                        let nm = t.name(c);
+                        if nm.len() > 7 && nm.len() <= 10 && eq_ci(&nm[..7], text!("MISSION")) {
+                            let d = &nm[7..];
+                            if d.iter().all(|x| x.is_ascii_digit()) && (d[0] != b'0' || d.len() == 1) {
+                                let k = d.iter().fold(0usize, |a, x| a * 10 + (x - b'0') as usize);
+                                let slot = (slots + k * 4) as *mut u32;
+                                if k < 1000 && *slot == 0 {
+                                    *slot = c;
+                                }
+                            }
+                        }
+                    }
+                    c = t.next(c);
+                }
+                let mut n = 0;
+                while n < 1000 {
+                    let sec = *((slots + n * 4) as *const u32);
+                    if sec == 0 {
+                        break;
+                    }
+                    if eq_ci(t.get(sec, text!("missionname")).unwrap_or(text!("Error -- Unnamed Mission")), name) {
+                        let b = base_name(t.get(sec, text!("missionfile")).unwrap_or(b""));
+                        *dst = [0; 256];
+                        copy(dst.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+                        found = true;
+                        break;
+                    }
+                    n += 1;
+                }
+            }
+        }
+        tmp_release(m);
+        if found {
+            return;
+        }
+    }
+    *dst = [0; 256];
 }
 
 /// The campaign list for a side (4.B.4.1): `S.list` holds the indices of the names kept.
@@ -1695,6 +1754,7 @@ unsafe fn start_campaign() {
     let mi = (s.mission.max(0) as usize).min(NM - 1);
     let b = base_name(cz(&el!(s.mfile, mi)));
     copy(gg.map_file.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+    gg.file_kept = 1;
     set_game_palette();
     start_match(rec);
     blank();

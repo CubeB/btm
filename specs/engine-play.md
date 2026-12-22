@@ -552,7 +552,10 @@ at the end of the frame, after that frame's own scripted input is queued.
 
 `PresentationLoad` is built before the first frame from the setup: `viewSeed` and `crtSeed` are the scenario's `view_seed`
 and `crt_seed`; `width` 640 and `height` 480; `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
-`map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus);
+`map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus); for `game_type 1`
+that is the mission's name in the campaign (`1: Arm Arrives on Hydross` in `mission-cc-skeeters`), not its file's, and the record has no
+field for the campaign, so the core passes the name as it is and the presentation module finds the mission's file itself
+(`specs/presentation-battle.md`, 4.B.2; the stored recordings' load records hold the name);
 `interfaceType` is the setting, 0 by default; `pageBitCount` 0; `debugKeys` 1 when the scenario has `debug_keys 1` and
 otherwise the setting (0 in every stored run); `difficulty` is the setup's, and `side` is the position, in the game's side data,
 of the side of the viewed player's slot (its `side` key, else the slot's number modulo 2; for game type 1 the side the
