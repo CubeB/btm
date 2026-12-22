@@ -145,6 +145,8 @@ struct Link {
     queues: Mutex<Queues>,
     /// A new state of a match between people to show in the window's title (the outer Some: it changed).
     status: Mutex<Option<Option<String>>>,
+    /// The same state, for the match to draw (`btm_netplay::menu::MatchNotice`); empty when there is none.
+    notice: Arc<Mutex<String>>,
     /// The game stands still.
     idle: AtomicBool,
     quit: AtomicBool,
@@ -227,6 +229,7 @@ impl live::Front for Front {
         Some(Box::new(music::Music(m)))
     }
     fn status(&mut self, text: Option<&str>) {
+        *self.link.notice.lock().unwrap() = text.unwrap_or_default().to_string();
         if self.headless {
             // with no window, on the standard output, where a test can see it
             println!("status: {}", text.unwrap_or("(none)"));
@@ -701,7 +704,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 fn run(argv: Vec<String>) -> Result<i32, String> {
     let a = args(argv, config::default_path().as_deref()).map_err(|e| format!("{e}\n{USAGE}"))?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
-    // people through the network side installed here; with --host or --join the match needs no menus and none is installed
+    // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);
     #[cfg(feature = "mods")]
     {
@@ -739,6 +742,10 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     }
     let link = Arc::new(Link::default());
+    if let Some(c) = &net {
+        // no menus, but the match shows its notice ("paused by a player") as one the menus started does
+        engine_core::play::netlobby::install(Box::new(btm_netplay::menu::MatchNotice::new(&c.shared, link.notice.clone())));
+    }
     let (tx, rx) = sync_channel(1);
     let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
     let game = a.game.clone();
