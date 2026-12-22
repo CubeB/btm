@@ -32,9 +32,10 @@ struct PlayerState {
     plan: plan::Memory,
     army: army::Memory,
     air: air::Memory,
+    sea: plan::sea::Memory,
 }
 
-const NO_PLAYER: PlayerState = PlayerState { live: false, planned: 0, plan: plan::NO_MEMORY, army: army::NO_MEMORY, air: air::NO_MEMORY };
+const NO_PLAYER: PlayerState = PlayerState { live: false, planned: 0, plan: plan::NO_MEMORY, army: army::NO_MEMORY, air: air::NO_MEMORY, sea: plan::sea::NO_MEMORY };
 static mut PLAYERS: [PlayerState; 10] = [NO_PLAYER; 10];
 
 fn state(player: i32) -> Option<&'static mut PlayerState> {
@@ -78,14 +79,17 @@ pub extern "C" fn AiModUpdate(player: i32) {
     }
     let world = army::look(player as u32, home, s.army.stuck());
     air::look(player as u32, &mut s.air, &world);
+    plan::sea::look(player as u32, &mut s.sea, &world, s.army.stuck(), now);
     plan::pass(player as u32, &mut s.plan, &world, now);
     raid::pass(player as u32, &s.army, &world, now);
     army::pass(player as u32, &mut s.army, &world, now);
     air::pass(player as u32, &mut s.air, &world);
+    plan::sea::pass(player as u32, &mut s.sea, &world, now);
     sight::scout(player as u32, &world);
     fight::pass(player as u32, &world);
     sight::trace(player as u32);
     air::trace(&s.air);
+    plan::sea::trace(&s.sea, &world);
 }
 
 /// Before `ai.DestroyPlayerAI`.

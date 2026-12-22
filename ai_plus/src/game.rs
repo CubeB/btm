@@ -533,10 +533,11 @@ impl Def {
     }
 
     /// The energy the unit gives when it is on: what it makes, and what it "uses" below zero (a solar collector's).
+    /// (Sea: and what a tidal generator gives, for a player that builds on the water.)
     pub fn energy_out(self) -> f32 {
         let made = rf(self.0 + L::UnitDef::energymake);
         let used = rf(self.0 + L::UnitDef::energyuse);
-        made + if used < 0.0 { -used } else { 0.0 } + if WIND { self.wind_out() } else { 0.0 }
+        made + if used < 0.0 { -used } else { 0.0 } + if WIND { self.wind_out() } else { 0.0 } + crate::plan::sea::tide(self)
     }
 
     /// The energy a wind generator gives in the map's middling wind: the wind's strength is its speed over the
@@ -951,5 +952,92 @@ impl Def {
     /// The energy the unit adds to what the player's store holds.
     pub fn energy_storage(self) -> f32 {
         rf(self.0 + L::UnitDef::energystorage)
+    }
+}
+
+/// What the sea arm (`sea.rs`) reads of a unit and of a type.
+impl Unit {
+    /// Wholly under water: the top of its model is below the sea. Only a weapon for the water hits it
+    /// (`specs/orders.md`, the mode-3 rule; `specs/weapons.md`, `WeaponCanReachUnit`).
+    pub fn submerged(self) -> bool {
+        r16(self.def().0 + L::UnitDef::modelMaxY + 2) + r16(self.0 + L::Unit::yWhole) < sea_level()
+    }
+}
+
+impl Def {
+    /// The least water the type must have under it, in the heights of the map: a ship's draught, and how deep a
+    /// building on water stands (`minwaterdepth`; `specs/map.md`, the pass value of a cell). Below zero for a type
+    /// that needs none.
+    pub fn min_water_depth(self) -> i32 {
+        r16(self.0 + L::UnitDef::minwaterdepth)
+    }
+
+    /// The energy a tidal generator gives: the map's tide for each unit of its `tidalgenerator`
+    /// (`specs/economy.md`, the production table).
+    pub fn tide_out(self) -> f32 {
+        let per = rf(self.0 + L::UnitDef::tidalgenerator);
+        if per <= 0.0 {
+            return 0.0;
+        }
+        per * rf(game() + L::Game::tidal)
+    }
+
+    /// The type's best weapon of one of two sorts, as its reach in world units and its damage for each tick of its
+    /// reload. `wet`: the weapons that hit only what is in the water (a torpedo, a depth charge: `waterweapon`,
+    /// `specs/weapons.md`, `WeaponCanReachUnit`). Not `wet`: the others, which hit what stands on land or floats and
+    /// nothing under water, but for those that fire at aircraft only.
+    pub fn weapon_for(self, wet: bool) -> Option<(i32, f32)> {
+        let mut best: Option<(i32, f32)> = None;
+        for slot in 0..3 {
+            let weapon = address(r32(self.0 + L::UnitDef::weapons + 4 * slot));
+            if weapon == 0 {
+                continue;
+            }
+            let flags = r32(weapon + L::WeaponDef::flags);
+            if (flags & WEAPON_WATER != 0) != wet || flags & WEAPON_TO_AIR != 0 {
+                continue;
+            }
+            let power = (ru16(weapon + L::WeaponDef::damage) * ru16(weapon + L::WeaponDef::burst).max(1)) as f32 / ru16(weapon + L::WeaponDef::reloadTime).max(1) as f32;
+            if power > 0.0 && best.is_none_or(|(_, p)| power > p) {
+                best = Some((r32(weapon + L::WeaponDef::range) as i32, power));
+            }
+        }
+        best
+    }
+}
+
+/// The game's own map of where the units of a movement class can be (`specs/map.md`, the pass maps): made when the
+/// match loads, from the ground, the sea and the features, for the class's footprint.
+pub struct PassMap(u32);
+
+impl Def {
+    /// The pass map of the type's movement class, if it has one that has been made.
+    pub fn pass_map(self) -> Option<PassMap> {
+        let class = address(r32(self.0 + L::UnitDef::movementclass));
+        let table = sim() + L::SimGlobals::g_movementClasses;
+        if class < table || (class - table) % L::MovementClass::SIZE != 0 || class - table >= L::MovementClassTable::SIZE {
+            return None;
+        }
+        let map = sim() + L::SimGlobals::g_passMaps + (class - table) / L::MovementClass::SIZE * L::PassMap::SIZE;
+        (r32(map + L::PassMap::defined) != 0 && r32(map + L::PassMap::cells) != 0).then_some(PassMap(map))
+    }
+}
+
+impl PassMap {
+    /// Whether a unit of the class can be with the first cell of its footprint at a cell: not where the value of the
+    /// cell is 0, nor off the map.
+    pub fn open(&self, at: Cell) -> bool {
+        let (width, height) = (r32(self.0 + L::PassMap::width) as i32, r32(self.0 + L::PassMap::height) as i32);
+        if at.x < 0 || at.y < 0 || at.x >= width || at.y >= height {
+            return false;
+        }
+        // A word holds 16 rows of one column, two bits a row.
+        let word = r32(address(r32(self.0 + L::PassMap::cells)) + 4 * ((at.y / 16) * width + at.x) as u32);
+        (word >> (2 * (at.y % 16))) & 3 != 0
+    }
+
+    /// The class's footprint in cells.
+    pub fn footprint(&self) -> Cell {
+        Cell { x: r16(self.0 + L::PassMap::footprintX), y: r16(self.0 + L::PassMap::footprintZ) }
     }
 }

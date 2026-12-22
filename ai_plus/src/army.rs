@@ -137,7 +137,8 @@ impl Memory {
 }
 
 pub(crate) fn is_fighter(def: Def) -> bool {
-    def.mobile() && def.armed() && !def.is_builder() && !def.is_commander()
+    // Sea: a ship is the navy's to order (`plan::sea`), and none of the army's, the raiders' or the scouts'.
+    def.mobile() && def.armed() && !def.is_builder() && !def.is_commander() && !crate::plan::sea::keeps(def)
 }
 
 /// What a unit is worth in a fight: by Lanchester's square law the strength of a force is the square of the sum of
