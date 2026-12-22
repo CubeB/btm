@@ -85,6 +85,8 @@ struct Sess<'a> {
     /// The position of the last mouse event delivered and the scroll the module's `Scroll` calls last set (the cursor of a chat line's console command).
     mouse: (i32, i32),
     scroll: (i32, i32),
+    /// The scroll before the latest `draw`: a chat line sees the frames before its own (4.12).
+    scroll_prev: (i32, i32),
     /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
     pub net: Option<Vec<super::lockstep_hook::Cmd>>,
 }
@@ -222,6 +224,13 @@ impl Sess<'_> {
         }
         self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, input_ticks, parts })?;
+        // every call of the module counts, whatever the caller does with the outcome
+        self.scroll_prev = self.scroll;
+        for r in &out.requests {
+            if let Request::Scroll { x, z, .. } = r {
+                self.scroll = (*x, *z);
+            }
+        }
         if with_view {
             for &slot in &out.drawn_units {
                 self.view.note_model_drawn(c, slot);
@@ -289,12 +298,7 @@ impl Sess<'_> {
             }
             return Ok(());
         }
-        let scroll_before = self.scroll;
-        for r in &out.requests {
-            if let Request::Scroll { x, z, .. } = r {
-                self.scroll = (*x, *z);
-            }
-        }
+        let scroll_before = self.scroll_prev;
         for r in &out.requests {
             match r {
                 Request::Pause(p) => {
@@ -351,6 +355,7 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         keys_in_frame: Vec::new(),
         mouse: (0, 0),
         scroll: (0, 0),
+        scroll_prev: (0, 0),
         net: None,
     }
 }

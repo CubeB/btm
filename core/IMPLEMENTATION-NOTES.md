@@ -552,3 +552,11 @@ Answers: 2 (last mouse event of a frame): Unrecorded; the stored vector has one 
 Unclear: which width commands.md 4.2 means for a second match. No local run of the play mode is possible (no game data); the build is checked only by compiling and by the static link. Verdicts: see below.
 
 Verdicts of the second review's change: req1 (core sha256 f8c32ee4...): `console-units` failed (a panic: the map clamp's 16.16 bound overflowed `i32`), so commands 161, trace 142, events 152, sound 153, ui 152 equal; `ui-console-unit-at-cursor` equal in every kind. Fixed (the bound is made in 64 bits; the scenario path's first unit is not clamped, as before). req2: groups as the baseline (hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed, btm#318). Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 794d59b, nothing worse; `ui-console-unit-at-cursor` and `console-units` equal in every kind.
+
+## Third review of 9c725d1
+
+Fixed: 1 (`Sess::draw` records every `Scroll` of the module's outcome, so each call counts, the discarded draw at the run's first frames included; a chat line reads the scroll as it was before the frame's own draw, `scroll_prev`; nothing a frame, a load or the final frame logs changes). 2 (a later unit of a wildcard word keeps the 16.16 `z` with its fraction and the height of the whole row at its own x; the scenario `console` path is recorded in NONCONFORMANT.md).
+
+Answers: 3 (a map of 2048 or more rows): filed as a note. 4 (the two cursor values): filed as a note. 5 (the literal mouse-kind range): filed as a note. Code of 3, 4, 5 not changed.
+
+Unclear: nothing new. Verdicts: see below.

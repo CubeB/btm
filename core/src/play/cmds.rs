@@ -558,7 +558,9 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
             Some((cx, z16, ch)) if shift == 0 => create_unit_event_at(c, player, t, cx.wrapping_shl(16), z16, ch)?,
             Some((cx, z16, _)) => {
                 let x16 = clamp_x16(host(c), cx.wrapping_shl(16).wrapping_add(shift));
-                create_unit_event(c, player, t, x16, z16 & !0xffff)?
+                // x only: the 16.16 z keeps its fraction, the height is that of the whole row (4.12, 4.E.8)
+                let gh = ground_height(c, x16, z16 & !0xffff)?;
+                create_unit_event_at(c, player, t, x16, z16, gh)?
             }
             None => {
                 let x16 = (640i32 << 16).wrapping_add(shift);
