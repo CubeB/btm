@@ -92,8 +92,8 @@ struct S {
     mname: [[u8; 64]; NM],
     mfile: [[u8; 48]; NM],
     brief: [u8; 32],
-    narr: [u8; 32],
-    gsound: [u8; 32],
+    narr: [u8; 256],
+    gsound: [u8; 256],
     planet: [u8; 32],
     wmin: i32,
     wmax: i32,
@@ -379,8 +379,8 @@ unsafe fn build_list(side: i32) {
 #[inline(never)]
 unsafe fn load_campaign(name: &[u8]) -> bool {
     let s = st();
-    s.narr = [0; 32];
-    s.gsound = [0; 32];
+    s.narr = [0; 256];
+    s.gsound = [0; 256];
     s.cn = 0;
     s.cname = [0; 64];
     if name.is_empty() {
@@ -1147,6 +1147,7 @@ unsafe fn brief_pic() {
     planet_setup(l);
     s.nblink = 0;
     brief_text(l);
+    crate::music::narration(cz(&s.narr));
     l.kbmode = 1;
     gui::redraw(l, true, false);
     opening_done();
@@ -1514,7 +1515,7 @@ unsafe fn sprite_zero(l: &Layer, gf: &Gaf, e: &crate::formats::GafEntry, f: usiz
 #[inline(never)]
 unsafe fn rule_planet(l: &mut Layer) {
     let s = st();
-    // 1. the module starts no stream (4.B.10), and a mission with a narration keeps `SHUTUP` at stage 1 until a click on it (4.B.8.2); a
+    // 1. the briefing's opener has started the narration (4.B.10), and a mission with a narration keeps `SHUTUP` at stage 1 until a click on it (4.B.8.2); a
     // mission with none (Unrecorded) drops it to 0 at the first run
     if s.bi[B_SHUT] > 0 && cz(&s.narr).is_empty() {
         let g = gad(l, s.bi[B_SHUT] as usize);
@@ -1703,6 +1704,8 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
         play(text!("OPTIONS"));
         if gad(l, gi).stage == 0 {
             sound::StopStream();
+        } else {
+            crate::music::narration(cz(&s.narr));
         }
         play(text!("SMALLBUTTON"));
         return true;
@@ -2017,7 +2020,7 @@ pub unsafe fn end_state6() {
         return;
     }
     if s.started == 0 {
-        // the glamour sound has no call to start a stream (the interface has none: a gap)
+        crate::music::narration(cz(&s.gsound));
         s.started = 1;
     }
     let mut open = false;

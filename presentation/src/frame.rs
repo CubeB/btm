@@ -114,6 +114,18 @@ pub unsafe fn frame_time() -> i32 {
 
 static mut LIVE: bool = false;
 
+/// A session's `Load` clears the latch.
+pub unsafe fn reset_live() {
+    LIVE = false;
+}
+
+/// Takes the frame's time in, before the frame's music clock.
+pub unsafe fn note_time() {
+    if frame_time() != 0 {
+        LIVE = true;
+    }
+}
+
 /// A person plays this run: some frame of it had a time, which no frame of a test-mode run has.
 pub unsafe fn live() -> bool {
     LIVE
@@ -137,6 +149,7 @@ unsafe fn dispatch(ev: usize, tick: i32) {
     }
     a::EVENT_TICK = tick;
     crate::sound_event(ev);
+    crate::music::event(ev);
     a::event(ev, tick);
     d::event(ev, tick);
     e::event(ev, tick);
@@ -157,14 +170,12 @@ pub unsafe fn run() {
     let tick = gg.tick;
     let base = gg.base;
     let mut nev = event_count();
-    if frame_time() != 0 {
-        LIVE = true;
-    }
 
     load_stage(view, nev);
 
     // the frame's input, the captured output of the pass at the end of the frame before, and the pass before step 1 (4.1)
     crate::ui::frame_begin();
+    crate::music::sample();
     // a leave in this frame's pass: the match is gone, the frame's events and ticks are not acted on (4.F.1)
     let left = gg.left != 0;
     if left {

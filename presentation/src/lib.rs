@@ -44,6 +44,7 @@ mod screen;
 mod side;
 mod site;
 mod mem;
+mod music;
 mod ordercur;
 mod panels;
 mod radar;
@@ -271,6 +272,18 @@ import_group!(commands, "commands", {
     Send(a, b);
 });
 
+import_group!(musicraw, "music", {
+    TrackCount() -> i32;
+    Playing() -> i32;
+    SetCategory(a, b);
+    PlayTrack(a);
+    StartNarration(a);
+    StopMusic();
+    PauseMusic();
+    ResumeMusic();
+    SetMusicVolume(a);
+});
+
 import_group!(files, "files", {
     OpenRead(a) -> i32;
     Close(a) -> i32;
@@ -295,6 +308,7 @@ unsafe extern "C" fn keep_all() {
     sound::keep();
     interface::keep();
     commands::keep();
+    musicraw::keep();
     files::keep(); #[cfg(feature = "mp")] netlobby::keep();
 }
 
@@ -1564,6 +1578,7 @@ pub(crate) unsafe fn speech_and_inputs() {
     let steps = gg.steps as u32;
     BASE = tick.wrapping_sub(steps);
     speech_step(BASE);
+    music::ends_late();
 }
 
 #[no_mangle]
@@ -1603,6 +1618,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     // PresentationLoad.map starts at byte 28; it is empty exactly when the session starts at the menus (spec 4.8).
     AT_MENUS = *((load as *const u8).add(LOAD_MAP_OFFSET)) == 0;
     mem::g().at_menus = AT_MENUS as i32;
+    music::load(AT_MENUS);
     QLEN = 0;
     COOLDOWN = [0; 24];
     LAST_SPEECH = 0;
@@ -1655,6 +1671,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
+    frame::note_time();
+    music::frame_start();
 
     if match_event == 1 && mem::g().tables != 0 {
         LOADED = false;
@@ -1663,14 +1681,12 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         match_load();
     }
     frame::run();
-    if match_event == 1 {
-        fe::first_view_draws();
-    }
     if view != 0 && mem::g().left == 0 {
         new_build_orders(view, tick);
         save_prev_units(view);
     }
     e::menus_sync();
+    music::frame_end();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
     (ui::quitting() || fe::quitting()) as i32
@@ -1678,6 +1694,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn Shutdown() {
+    music::shutdown();
     let k = read_volatile(&KEEP);
     if k == 7 {
         keep_all();

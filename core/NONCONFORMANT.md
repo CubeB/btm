@@ -22,3 +22,5 @@
 - **A second load region** (`LOAD_MORE_BASE`, `core/src/play/host.rs`, btm#181): the manifest gives the load data 64 MiB; the host adds
   256 MiB above the manifest's memory and `LoadAlloc` continues there when the first region is full, so the memory has 4096 pages more
   than `memory_pages`. 3.1c has no fixed load region; the stored scenarios use the retail data and never reach the second region.
+
+- **The music group is the gate's host only.** The core answers the presentation module's `music` imports as the gate's host does (host-display.md 4.8, "The gate's host"): `TrackCount` 16 (0 in a session that starts in a match), `Playing` 0, nothing plays, the fade's end comes on the frame clock (38 frames, 159 to category 0), the console's `musicmode`, `cdplay` and `cdstop` reach the module as inputs 13 to 15. A live session's music player (the `host_music_*` and `host_mixer_*` slots, real track ends, the narration's delay and stream) is not built here.

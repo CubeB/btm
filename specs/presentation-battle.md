@@ -1128,10 +1128,19 @@ third space when it is below, `s - 10` as a decimal, and a newline (byte 10, whi
 
 **The speed held** is the game speed as far as the module knows it, which a view can lag. The match's first view gives it,
 with no line; each `Speed` or `RestoreSpeed` call of the module makes it the speed given. In a later frame of steps above 0,
-a view whose `gameSpeed` is neither the speed held when the frame begins nor one given to `Speed` or `RestoreSpeed` in that
-frame is a change the module did not ask for,
+a view whose `gameSpeed` is neither the speed held when the frame begins, nor one given to `Speed` or `RestoreSpeed` in that
+frame, nor one the views hold while they lag its requests (below) is a change the module did not ask for,
 as after another machine's in a network match: the module takes it as the speed held and adds its speed line
-(`kit:docs/presentation-interface.md`, section 2). The view of a frame of 0 steps is an earlier tick's and is not compared.
+(`kit:docs/presentation-interface.md`, section 2). **Views that lag the requests**: a network match carries a request to
+the ticks only after the input delay and the link, and applies the requests in the order made. So the module keeps its
+`Speed` and `RestoreSpeed` calls that no view of a frame of steps above 0 has shown yet, oldest first. The calls of one frame reach
+the same tick, so a call replaces the one kept from the same frame, and also the newest kept when 64 are kept; a call is not kept
+when it gives the speed of the call kept before it or, with none kept, the `gameSpeed` of the last such view. While any are
+kept, such a view that holds the `gameSpeed` of the last such view is not compared until the view's `tick` is more than 300
+ticks after the module's last call (the views passed over the kept calls within one frame's steps, or a call never reached
+the ticks): then none is kept, and the view is compared as when none is kept; one that holds the speed of a kept call shows that call applied, with every older one,
+and they are no longer kept; any other speed is a change the module did not ask for, and none is kept after it. So one press of a speed key adds one line, not one for the older speed
+of the lagging views and another when the request arrives. The view of a frame of 0 steps is an earlier tick's and is not compared.
 The comparison comes after what the options menu does in the frame and before its speed key. (Gap, A-U13) 3.1c adds that
 line when the change arrives, ahead of a tick's events or while the ticks are stopped, and the view does not say when that
 was: the module adds it at the place 4.A.7 gives, with the tick `tick - steps + 1`. A change that arrives while a network
@@ -2226,13 +2235,13 @@ match's start. The view stream and its count of draws are the session's and are 
 
 **[V]** for a match of game type 2, in two recordings. `frontend-endgame`: in frame 305, of tick 30, the `view` count is 869,
 with a system alive and the shake running; frame 306, with no view, holds three events, `SIM_EVENT_REMOVE_UNIT_SPEECH` of unit
-1, `SIM_EVENT_FORCES_DESTROYED` of slot 0 (the viewer) and `SIM_EVENT_POP_TO_GAME_LAYOUT`, and one request in the `sound` scope,
-the "MessageArrived" of the second; frames 307 to 431 hold no event. (The two lines
+1, `SIM_EVENT_FORCES_DESTROYED` of slot 0 (the viewer) and `SIM_EVENT_POP_TO_GAME_LAYOUT`, and three requests in the `sound` scope,
+the music part's `music_stop` and `music_category 4` of the match's end (`specs/presentation-music.md`, 4.6), then the "MessageArrived" of the second; frames 307 to 431 hold no event. (The two lines
 `30 play MessageArrived -585 - - -` of `kit:reference/sounds/frontend-endgame.txt` are frame 305's, for the event of slot 1 among
 its tick's, and frame 306's, in that order.) `endgame-army` (the console's `+iwin` at tick 30, the viewer holding four `armpw`
 besides its commander): frame 33 ends the match and frame 34 holds 87 events, among them a speech line for each `armpw`, the
 removals of the units' speech, the shake, sound and smoke events of the four `armpw`'s explosions and, last, the viewer's
-`SIM_EVENT_FORCES_DESTROYED`; the `sound` scope of frame 34 holds the four explosions' requests, of volume -585 (on screen), and
+`SIM_EVENT_FORCES_DESTROYED`; the `sound` scope of frame 34 holds the music part's `music_stop` and `music_category 4` of the match's end (`specs/presentation-music.md`, 4.6), then the four explosions' requests, of volume -585 (on screen), and
 then one "MessageArrived". The removal in a match of game type 1 or 3 is **[S]**.
 
 A run without `after_end` ends at the tick that ends the match and draws neither the ended frame nor the removal's: the module
@@ -2283,6 +2292,7 @@ areas make are listed so that the order is complete.
 | --- | --- | --- | --- |
 | a unit's speech line that plays | at the start of a frame, after the events from before its ticks and before its first tick's events (4.D.1, step 1) | 1, `scale(lines of the voice slot)` | #1290 |
 | a speech line queued onto a full queue | at the place of the event or input that queues it (4.D.1, step 1) | 1, as above, for the line that leaves the queue | #1290 |
+| a music pick (interface 1.18) | at the match's load, in the frame after its first frame with a view, and at a track's end in a match (`specs/presentation-music.md`, 4.4, 4.6 and 4.9) | as `specs/presentation-music.md`, section 5, counts them: 1 for a pick that reaches the walk (the player's order 4, or the category 2 or 3, whatever the order); 1 for a pick with order 2 when `Playing()` answers 0; else 0, a pick that stops first included (2 at the load of a match the menus start with order 4, as recorded); 0 in a session that starts in a match | `specs/presentation-music.md` |
 | smoke record: creation (frame limit) | at each emission (4.D.4.3) | 1 | D |
 | smoke record: timer reset | each tick, per record whose timer reaches 0 (4.D.4.3) | 1 | D |
 | timed plume record | as smoke (4.D.4.4) | 1 each | D |
@@ -3171,7 +3181,7 @@ open) or the current mouse event's position is on the window's edge (`x` 0, `x` 
 bottom, `y < 480`, `x < 640`; at another size these edges are the module's choice, Unrecorded, 4.A.10), left (arrow or edge) before right, up before down; when the scroll
 moved, `target = scroll` and the follow state is cleared. **A test-mode frame has no frame time (`dt` 0), so the product is 0 and the whole rule does
 nothing**: `ui-scroll-groups` holds `mouse move 639 300` (tick 60), `key down 0x28` (down, ticks 90 to 110) and `key down 0x25` (left,
-ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module takes `dt` from the frame's `frameTime`, which is 0 in every test-mode frame, so it never scrolls by these in a run; a live session's frames carry a `frameTime` of 1 (`specs/engine-play.md`, 4.11).
+ticks 120 to 135) and `key down 0x27` (right, ticks 180 to 195), and the camera does not move for any of them. The module takes `dt` from the frame's `frameTime`, which is 0 in every test-mode frame, so it never scrolls by these in a run; a live session's frames carry a `frameTime` of 1 (`specs/engine-play.md`, 4.11). **Two frames scroll by 0 whatever `frameTime` holds**: the first battle frame of each match (the first frame with a view, 4.A.1; a loaded saved game's included), so the time that ran up before it, the load's included, moves no camera, and the frame after each screenshot the module takes, so the screenshot's time moves none either. The module's music clock still counts the `frameTime` of both frames (`specs/presentation-music.md`, 4.8). The kit states both (`kit:docs/presentation-interface.md`, section 2, the `frameTime` row; `kit:docs/presentation-interface.md`, section 4, "`interface`"). The module takes no screenshot in any stored run: it writes no picture for Ctrl+F9 (the interface spec's 4.8.2), a console line reaches the core and no input tells the module of a picture command, and the film capture of code 215 is Unrecorded (the interface spec's 4.7); a module that takes screenshots of its own scrolls by 0 at the frame after each. (Unrecorded: every test-mode frame has `frameTime` 0, so no stored run judges either frame.)
 
 ### 4.E.7 The camera's operations, and what calls them
 
@@ -4328,7 +4338,7 @@ systems they make, the shake offset of the scroll that places its sounds, and th
   live host's pointer (`Cursor` says only which picture is drawn and where): every position the rules read comes from the
   inputs, except those the mouse-scroll itself put (`C`, and `start` when it ends), which a run that started in the menus
   reads back (E-U19).
-- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in clock units of 1/30 second, which the frame call carries as `frameTime` (presentation 1.15). A test-mode frame has 0 and the stored scenarios are matched by not scrolling; a live host calls `Frame` 30 times a second, so it is 1 in a live pass, and the module owns the camera (`specs/engine-play.md`, 4.11); no stored scenario shows a live scroll.
+- **E-U5 The frame time.** The rate of the arrows and the edge (`min(speed * dt, 128)` a frame) needs the frame time in clock units of 1/30 second, which the frame call carries as `frameTime` (presentation 1.15). A test-mode frame has 0 and the stored scenarios are matched by not scrolling; a live host calls `Frame` 30 times a second, so it is 1 in a live pass, and the module owns the camera (`specs/engine-play.md`, 4.11); no stored scenario shows a live scroll, nor the two frames that scroll by 0 (4.E.6, "Edge and arrow scrolling": a match's first battle frame and the frame after a screenshot; `kit:docs/presentation-interface.md`, section 4, "`interface`").
 - **E-U7 A selection box dragged over the minimap** (4.E.8, case 1): the pointer there then counts as outside the minimap; no
   stored frame has it.
 - **E-U8 `s1 == s2` in 4.E.8** with `y = s1` (a division by zero that ends the run, so there is no behaviour to match; no stored frame reaches it; the module takes the fraction as 0).
@@ -4382,6 +4392,8 @@ systems they make, the shake offset of the scroll that places its sounds, and th
 ## 8. Kit version
 
 Kit `interfaces-v180` and `reference-traces-v91`.
+
+The music and the narration (the requests of `MusicCalls`, `kit:interfaces/presentation.h` 1.20, and the draws of its picks) are stated at `interfaces-v249` and `reference-traces-v119` in `specs/presentation-music.md`; where a passage of this spec points there, that spec's rule replaces what this one says. The two frames that scroll by 0 (4.E.6, "Edge and arrow scrolling", and E-U5) are stated at `interfaces-v249`. The pin above holds for the rest of this spec.
 
 The NaNs rule of section 2 is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section
 3.3). The pin above holds for the rest of this spec.
@@ -4483,7 +4495,7 @@ removal of the match's units come in a frame with no view (4.D.1, "The match's e
 What the sound spec says of the stored recordings is said of its own kit's. Of this kit's, these at least differ:
 `frontend-endgame` records another `Loop` of "BGM" when the menus open again after its match, the last request of its
 sound log, which the sound spec calls unrecorded ("A return to the menus"); it also starts at the menus, with an empty
-map and `loop BGM` as the first line of its log, where the sound spec (sections 2, "Arguments", and 4.8) names
+map and `loop BGM` as the first sound of its log (after the music part's `music_volume 32`), where the sound spec (sections 2, "Arguments", and 4.8) names
 `frontend-skirmish` alone; `load-camera` is a third loaded saved game, whose frames 2 and 3 carry its loaded tick, 100,
 where 4.8 names `load-midgame` and `load-targets`; `view-steps` and `view-steps-pieces` have frames of 3 steps, where the sound spec says every
 stored frame has `steps` 0 or 1; this kit's gate leaves the tail out of the comparison for every scenario
