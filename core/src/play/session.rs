@@ -496,6 +496,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             run_scripted(c, sc, n, &mut s)?;
             tick::logic(c, digest).map_err(|e| err(c, e))?;
             tick::drain(c, digest, "sharing");
+            super::lockstep::end_of_tick(c, n)?;
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
             super::syncdiag::after_tick(c, n);

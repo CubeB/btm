@@ -13,6 +13,37 @@ use crate::wasm::AsContextMut;
 /// The fields are put to fixed values in place, the judged hash is computed unchanged, and the fields are put back, so no judged output
 /// is affected and the walk of the hash stays the one the gate judges.
 pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
+    #[cfg(feature = "mods")]
+    if host(c).mod_region.is_some() {
+        let without = base_sync_hash(c)?;
+        let h = host(c);
+        return Ok(h.mod_region.as_ref().map_or(without, |r| r.sync_hash(&h.mem, without)));
+    }
+    base_sync_hash(c)
+}
+
+/// Whether tick `t` is a sync tick, one a match under a lockstep hook computes its sync hash at: ticks 0 and 1, then every
+/// `every` ticks. The tick a match ends at is hashed as well, apart from this.
+pub fn is_sync_tick(t: u32, every: u32) -> bool {
+    t <= 1 || t % every.max(1) == 0
+}
+
+/// The end of a tick (`specs/mods.md`, section 3.5): with a set other than the base set, the digest step when the tick is not a
+/// sync tick; nothing with the base set.
+pub fn end_of_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    {
+        let h = host(c);
+        if let Some(r) = &h.mod_region {
+            r.end_of_tick(&h.mem, tick, h.hash_every);
+        }
+    }
+    let _ = (c, tick);
+    Ok(())
+}
+
+/// The sync hash without mods.
+fn base_sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
     let h = host(c);
     let saved = mask_viewer(h);
     crate::statehash::set_split_classes(true);

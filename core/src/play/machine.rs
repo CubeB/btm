@@ -40,12 +40,29 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module.
-fn module_bytes(name: &str, mp: bool) -> &'static [u8] {
+/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module; `mods`, the
+/// mods build of a module that has one (a set other than the base set).
+fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
     if name == "presentation" && mp {
         return wasm_bytes!("presentation_mp");
     }
+    #[cfg(feature = "mods")]
+    if let Some(b) = mods_build(name).filter(|_| mods) {
+        return b;
+    }
+    let _ = mods;
     plain_module_bytes(name)
+}
+
+/// The mods build of a module, for the modules that have one.
+#[cfg(feature = "mods")]
+pub fn mods_build(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "scripts" => Some(wasm_bytes!("scripts_mods")),
+        "units" => Some(wasm_bytes!("units_mods")),
+        "weapons" => Some(wasm_bytes!("weapons_mods")),
+        _ => None,
+    }
 }
 
 fn plain_module_bytes(name: &str) -> &'static [u8] {
@@ -153,6 +170,12 @@ fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
         "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
         "g_blockBase" => BLOCK_BASE,
         "g_region" => mi.region,
+        #[cfg(feature = "mods")]
+        "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
+        #[cfg(feature = "mods")]
+        "g_hookWords" => h.mod_region.as_ref().map_or(super::host::HOOK_ZERO_AREA, |r| r.hook_words()),
+        #[cfg(not(feature = "mods"))]
+        "g_hookWords" => super::host::HOOK_ZERO_AREA,
         _ => 0,
     }
 }
@@ -632,13 +655,33 @@ impl Machine {
         let mut store = Store::new(&engine, dummy_host);
         #[cfg(feature = "guest-profile")]
         crate::wasm::guestprof::attach(&engine, &mut store);
+        let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
+        #[cfg(feature = "mods")]
+        let (region, table_extra) = match crate::mods::session::active() {
+            Some(r) => {
+                let window = manifest["window"].as_u64().unwrap_or(32768) as u32;
+                let region = crate::mods::region::Region::new(&r, HOST_PAGES * 65536, window, tsize)?;
+                let extra = 32 * (r.handler_modules().len() as u32 + r.has_lua as u32);
+                (Some((region, r.options)), extra)
+            }
+            None => (None, 0),
+        };
+        #[cfg(not(feature = "mods"))]
+        let table_extra = 0;
+        #[cfg(feature = "mods")]
+        let pages = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        #[cfg(not(feature = "mods"))]
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
         let ptr = memory.data_ptr(&store);
         let len = memory.data_size(&store);
         store.data_mut().mem = Mem::new(ptr, len);
-        let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
-        let table = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
+        #[cfg(feature = "mods")]
+        if let Some((r, options)) = region {
+            r.write(&store.data().mem, &options);
+            store.data_mut().mod_region = Some(Box::new(r));
+        }
+        let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
         m.load_modules(table, ptable, mp)?;
@@ -671,7 +714,11 @@ impl Machine {
     fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp))).collect();
+        #[cfg(feature = "mods")]
+        let mods = self.store.data().mod_region.is_some();
+        #[cfg(not(feature = "mods"))]
+        let mods = false;
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp, mods))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -703,7 +750,7 @@ impl Machine {
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
-            let wasm = module_bytes(&name, mp);
+            let wasm = module_bytes(&name, mp, mods);
             // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {

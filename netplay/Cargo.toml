@@ -13,6 +13,9 @@ files = { package = "btm-files", path = "../files" }
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.2"
 
+[features]
+mods = ["engine-core/mods"]
+
 [profile.release]
 opt-level = 3
 panic = "unwind"

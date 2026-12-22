@@ -289,6 +289,10 @@ impl MenuLobby {
         a.name = self.name.clone();
         a.auto_start = false;
         a.tick_ms = self.tick_ms;
+        #[cfg(feature = "mods")]
+        {
+            a.mods = engine_core::mods::session::launch();
+        }
         // test knob: the servers a guest asks for its reply code (a fake one on loopback in the tests)
         if let Ok(s) = std::env::var("BTM_NET_STUN") {
             a.stun = s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();

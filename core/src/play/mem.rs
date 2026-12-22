@@ -11,6 +11,22 @@ pub struct Mem {
 
 unsafe impl Send for Mem {}
 
+#[cfg(feature = "mods")]
+impl crate::mods::region::Memory for Mem {
+    fn w32(&self, a: u32, v: u32) {
+        Mem::w32(self, a, v)
+    }
+    fn write(&self, a: u32, b: &[u8]) {
+        Mem::write(self, a, b)
+    }
+    fn read(&self, a: u32, n: usize) -> Vec<u8> {
+        Mem::read(self, a, n)
+    }
+    fn fill(&self, a: u32, n: usize, v: u8) {
+        Mem::fill(self, a, n, v)
+    }
+}
+
 impl Mem {
     pub fn new(base: *mut u8, len: usize) -> Mem {
         Mem { base, len }

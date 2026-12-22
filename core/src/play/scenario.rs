@@ -208,6 +208,9 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             // a match between people names the computer-player mod every machine must load (docs/multiplayer-implementation.md, section 7);
             // the keys are the match's, checked by the program that joins it, and mean nothing to the load here
             "ai_mod" | "ai_mod_players" => {}
+            // the mod keys (specs/mods.md, section 4.1): read whole by the mods' own reader, before the match is made
+            #[cfg(feature = "mods")]
+            "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy" => {}
             "debug_keys" => s.debug_keys = num("is not a number")? != 0,
             "block_bytes" => s.block_bytes = num("is not a number")? as u32,
             "search_steps" => s.search_steps = num("is not a number")? as u32,

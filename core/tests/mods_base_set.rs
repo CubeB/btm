@@ -1,0 +1,197 @@
+//! The base set changes nothing (`specs/mods.md`, section 4.12), and a set that only adds a file nobody reads changes the record
+//! and the sync hash but not the match. Needs the game data: `TA_DIR` names it, and the test does nothing without it. With
+//! `BTM_BASE_CORE` naming a `core` built without the `mods` feature, the base set's trace, events and record must be its.
+#![cfg(feature = "mods")]
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn put(store: &Path, bytes: &[u8]) -> String {
+    let h = engine_core::mods::hex(&engine_core::mods::sha256(bytes));
+    let dir = store.join("blobs").join(&h[..2]);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&h), bytes).unwrap();
+    h
+}
+
+struct Run {
+    trace: Vec<u8>,
+    events: Vec<u8>,
+    record: String,
+    said: String,
+}
+
+fn play(core: &Path, game: &str, dir: &Path, tag: &str, lockstep: &str, extra: &[String]) -> Run {
+    play_env(core, game, dir, tag, lockstep, extra, &[])
+}
+
+fn play_env(core: &Path, game: &str, dir: &Path, tag: &str, lockstep: &str, extra: &[String], env: &[(&str, String)]) -> Run {
+    let out = dir.join(tag);
+    let rec = dir.join(format!("{tag}.btmrec"));
+    let mode = if lockstep.is_empty() { format!("record:{}", rec.display()) } else { lockstep.to_string() };
+    let o = Command::new(core)
+        .args(["play", "--game", game])
+        .arg(dir.join("duel300.txt"))
+        .arg("--out")
+        .arg(&out)
+        .args(extra)
+        .env("CORE_NOPRES", "1")
+        .env("CORE_LOCKSTEP", mode)
+        .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
+        .output()
+        .expect("core");
+    let read = |p: PathBuf| std::fs::read(p).unwrap_or_default();
+    Run { trace: read(out.join("trace.txt")), events: read(out.join("events.txt")), record: String::from_utf8_lossy(&read(rec)).into_owned(), said: String::from_utf8_lossy(&o.stderr).into_owned() }
+}
+
+fn hashes(record: &str) -> Vec<&str> {
+    record.lines().filter(|l| l.starts_with("h ")).collect()
+}
+
+#[test]
+fn the_base_set_changes_nothing_and_a_set_changes_only_the_sync_hash() {
+    let Some(game) = std::env::var("TA_DIR").ok().filter(|d| Path::new(d).is_dir()) else {
+        eprintln!("TA_DIR names no game data: nothing is played");
+        return;
+    };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = std::env::temp_dir().join(format!("btm-mods-base-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let duel = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../netplay/scenarios/duel.txt")).unwrap();
+    let text: String = duel.lines().map(|l| if l.starts_with("ticks ") { "ticks 300".to_string() } else { l.to_string() }).collect::<Vec<_>>().join("\n") + "\n";
+    std::fs::write(dir.join("duel300.txt"), text).unwrap();
+
+    let base = play(&core, &game, &dir, "base", "", &[]);
+    assert!(base.said.contains("reached tick 300"), "{}", base.said);
+    assert!(base.record.starts_with("btmrec 1\n"));
+    if let Ok(other) = std::env::var("BTM_BASE_CORE") {
+        let without = play(Path::new(&other), &game, &dir, "without", "", &[]);
+        assert!(without.trace == base.trace && without.events == base.events, "the base set's trace or events differ from the build without mods");
+        assert_eq!(without.record, base.record);
+    }
+
+    let store = dir.join("store");
+    let data = put(&store, b"a note no game file reads\n");
+    let manifest = format!(
+        r#"{{"format": 1, "name": "Notes", "version": "0.1", "parts": [{{"kind": "data", "digest": "{data}", "path": "btm/notes.txt"}}], "settings": [{{"name": "bonus", "type": "int", "default": 0, "min": 0, "max": 100}}], "store": 1000}}"#
+    );
+    let m = put(&store, manifest.as_bytes());
+    let args = vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), m.clone(), "--mod-setting".to_string(), "1:bonus=25".to_string()];
+    let set = play(&core, &game, &dir, "set", "", &args);
+    assert!(set.said.contains("reached tick 300"), "{}", set.said);
+    assert!(set.trace == base.trace && set.events == base.events, "a set that changes no rule changed the match");
+    assert!(set.record.starts_with("btmrec 2\n"));
+    let lines: Vec<&str> = set.record.lines().collect();
+    assert!(lines[4].starts_with("scenario ") && lines[5].starts_with("mod_set ") && lines[6].starts_with("game_data "));
+    let (hb, hs) = (hashes(&base.record), hashes(&set.record));
+    assert_eq!(hb.len(), hs.len());
+    assert!(hb.iter().zip(&hs).all(|(a, b)| a != b), "the sync hash with mods covers the mod-set digest");
+
+    let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("set.btmrec").display()), &args[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    let missing = play(&core, &game, &dir, "missing", &format!("replay:{}", dir.join("set.btmrec").display()), &["--mod-store".to_string(), dir.join("none").display().to_string()]);
+    assert!(missing.said.contains(&format!("{m} is not in the store")), "{}", missing.said);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn word(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// The custom keys of every unit type, as the unit custom-key table of a region dump holds them (`specs/units.md`, "The custom
+/// keys"): the table found through the header's `unitCustomKeys`, every address read as one of the region's.
+fn unit_custom_keys(region: &[u8], base: u32) -> Vec<(u32, Vec<(String, String)>)> {
+    let at = |a: u32| (a - base) as usize;
+    let text = |a: u32, n: u32| String::from_utf8_lossy(&region[at(a)..at(a) + n as usize]).into_owned();
+    let table = word(region, 48);
+    if table == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for k in 0..word(region, at(table)) {
+        let list = word(region, at(table) + 4 + 4 * k as usize);
+        if list == 0 {
+            continue;
+        }
+        let n = word(region, at(list));
+        let keys = (0..n)
+            .map(|i| {
+                let e = at(list) + 4 + 16 * i as usize;
+                (text(word(region, e), word(region, e + 4)), text(word(region, e + 8), word(region, e + 12)))
+            })
+            .collect();
+        out.push((k, keys));
+    }
+    out
+}
+
+#[test]
+fn a_set_with_custom_keys_and_value_set_1_reaches_the_mods_builds() {
+    let Some(game) = std::env::var("TA_DIR").ok().filter(|d| Path::new(d).is_dir()) else {
+        eprintln!("TA_DIR names no game data: nothing is played");
+        return;
+    };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = std::env::temp_dir().join(format!("btm-mods-keys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let duel = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../netplay/scenarios/duel.txt")).unwrap();
+    let text: String = duel.lines().map(|l| if l.starts_with("ticks ") { "ticks 300".to_string() } else { l.to_string() }).collect::<Vec<_>>().join("\n") + "\n";
+    std::fs::write(dir.join("duel300.txt"), text).unwrap();
+
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let files::vfs::LoadOutcome::Data(fbi) = files.load(b"units\\ARMCOM.FBI") else { panic!("the game data has no units/ARMCOM.FBI") };
+    let open = fbi.iter().position(|b| *b == b'{').expect("a section");
+    let mut keyed = fbi[..=open].to_vec();
+    keyed.extend_from_slice(b"\r\n\tBtmNote= hello btm ;");
+    keyed.extend_from_slice(&fbi[open + 1..]);
+
+    let store = dir.join("store");
+    let data = put(&store, &keyed);
+    let notes = put(&store, format!(r#"{{"format": 1, "name": "Notes", "version": "0.1", "parts": [{{"kind": "data", "digest": "{data}", "path": "units/ARMCOM.FBI"}}]}}"#).as_bytes());
+    let keys = put(&store, br#"{"format": 1, "name": "Keys", "version": "0.1", "parts": [], "data_keys": {"unit": ["btmnote"]}}"#);
+    let values = put(&store, br#"{"format": 1, "name": "Values", "version": "0.1", "parts": [], "options": {"cob_value_sets": [1]}}"#);
+    let args = |list: &[&String]| {
+        let l: Vec<&str> = list.iter().map(|s| s.as_str()).collect();
+        vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), l.join(",")]
+    };
+    let base_addr = 689569792;
+
+    let base = play(&core, &game, &dir, "base", "", &[]);
+    assert!(base.said.contains("reached tick 300"), "{}", base.said);
+
+    // the mods builds and the custom-key area change nothing, nor do the custom keys a file holds; the file's other bytes
+    // do, as any data file's
+    let area = play(&core, &game, &dir, "area", "", &args(&[&keys]));
+    assert!(area.trace == base.trace && area.events == base.events, "the mods builds or the custom-key area changed the match");
+    let unkept = play(&core, &game, &dir, "unkept", "", &args(&[&notes]));
+    let dump = dir.join("keys.region");
+    let keyed_run = play_env(&core, &game, &dir, "keys", "", &args(&[&notes, &keys]), &[("CORE_MOD_REGION_DUMP", dump.display().to_string())]);
+    assert!(keyed_run.said.contains("reached tick 300"), "{}", keyed_run.said);
+    assert!(keyed_run.trace == unkept.trace && keyed_run.events == unkept.events, "keeping the custom keys changed the match");
+    let region = std::fs::read(&dump).unwrap();
+    assert_eq!(&region[..4], b"BTMR");
+    assert_eq!(word(&region, 68), 0, "set 1 is off");
+    let lists = unit_custom_keys(&region, base_addr);
+    let with_note: Vec<_> = lists.iter().filter(|(_, k)| k.iter().any(|(n, v)| n == "btmnote" && v == "hello btm")).collect();
+    assert_eq!(with_note.len(), 1, "one type has the key: {lists:?}");
+
+    let mut huge = fbi[..=open].to_vec();
+    huge.extend_from_slice(b"\r\n\tbtmhuge=");
+    huge.extend(std::iter::repeat_n(b'x', 4194304));
+    huge.extend_from_slice(b";");
+    huge.extend_from_slice(&fbi[open + 1..]);
+    let huge_data = put(&store, &huge);
+    let full = put(&store, format!(r#"{{"format": 1, "name": "Huge", "version": "0.1", "parts": [{{"kind": "data", "digest": "{huge_data}", "path": "units/ARMCOM.FBI"}}]}}"#).as_bytes());
+    let overflow = play(&core, &game, &dir, "full", "", &args(&[&full, &keys]));
+    assert!(overflow.said.contains("mods: the custom-key area is full"), "{}", overflow.said);
+
+    let dump1 = dir.join("values.region");
+    let valued = play_env(&core, &game, &dir, "values", "", &args(&[&notes, &keys, &values]), &[("CORE_MOD_REGION_DUMP", dump1.display().to_string())]);
+    assert!(valued.said.contains("reached tick 300"), "{}", valued.said);
+    let region = std::fs::read(&dump1).unwrap();
+    assert_eq!(word(&region, 68), 1, "set 1 is on");
+    assert_eq!(unit_custom_keys(&region, base_addr), lists);
+    let _ = std::fs::remove_dir_all(&dir);
+}

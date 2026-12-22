@@ -39,6 +39,9 @@ pub enum FindSource {
     Disk,
     /// The mounted archive at this position of the search order.
     Archive(usize),
+    /// A data file of a mod, layered over the game's (`specs/mods.md`, section 4.4).
+    #[cfg(feature = "mods")]
+    Mod,
 }
 
 /// One entry of a search: the find record the gate compares.
@@ -111,12 +114,16 @@ enum Handle {
         record: HpiRecord,
         position: u64,
     },
+    #[cfg(feature = "mods")]
+    Mod { index: usize, position: u64 },
 }
 
 /// What a lookup of a file name reached.
 enum Found {
     Loose(PathBuf),
     Archived(usize, HpiRecord),
+    #[cfg(feature = "mods")]
+    Mod(usize),
 }
 
 /// The namespace of one game directory with its mounted archives and open files.
@@ -127,7 +134,12 @@ pub struct GameFiles {
     next_handle: i64,
     /// The disk listings kept by `listing`, with each directory's modification time.
     listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
+    #[cfg(feature = "mods")]
+    mods: mod_layer::Layer,
 }
+
+#[cfg(feature = "mods")]
+mod mod_layer;
 
 /// A disk directory's entries as `read_disk_dir` gives them, shared.
 type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;
@@ -182,6 +194,8 @@ impl GameFiles {
             handles: HashMap::new(),
             next_handle: 1,
             listings: std::sync::Mutex::new(HashMap::new()),
+            #[cfg(feature = "mods")]
+            mods: mod_layer::Layer::default(),
         }
     }
 
@@ -392,6 +406,10 @@ impl GameFiles {
 
     /// The file a name reaches: the disk first, then the archives in search order.
     fn lookup(&self, name: &[u8]) -> Option<Found> {
+        #[cfg(feature = "mods")]
+        if let Some(index) = self.mods.lookup(name) {
+            return Some(Found::Mod(index));
+        }
         if let Some(path) = self.disk_file(name) {
             return Some(Found::Loose(path));
         }
@@ -418,6 +436,8 @@ impl GameFiles {
                 record,
                 position: 0,
             },
+            #[cfg(feature = "mods")]
+            Found::Mod(index) => Handle::Mod { index, position: 0 },
         };
         let number = self.next_handle;
         self.next_handle += 1;
@@ -433,10 +453,12 @@ impl GameFiles {
 
     /// `IsInArchive`.
     pub fn in_archive(&self, handle: i64) -> i64 {
-        i64::from(matches!(
-            self.handles.get(&handle),
-            Some(Handle::Archived { .. })
-        ))
+        i64::from(match self.handles.get(&handle) {
+            Some(Handle::Archived { .. }) => true,
+            #[cfg(feature = "mods")]
+            Some(Handle::Mod { .. }) => true,
+            _ => false,
+        })
     }
 
     /// `Seek`: the new position of a loose file, 0 for an archived one, -1 on failure;
@@ -476,6 +498,21 @@ impl GameFiles {
                 *current = target;
                 0
             }
+            #[cfg(feature = "mods")]
+            Some(Handle::Mod {
+                index,
+                position: current,
+            }) => {
+                let target = if position == -1 {
+                    self.mods.len_of(*index)
+                } else if let Ok(p) = u64::try_from(position) {
+                    p
+                } else {
+                    return -1;
+                };
+                *current = target;
+                0
+            }
             None => -1,
         }
     }
@@ -486,6 +523,8 @@ impl GameFiles {
             Some(Handle::Loose { position, .. } | Handle::Archived { position, .. }) => {
                 i64::try_from(*position).unwrap_or(-1)
             }
+            #[cfg(feature = "mods")]
+            Some(Handle::Mod { position, .. }) => i64::try_from(*position).unwrap_or(-1),
             None => -1,
         }
     }
@@ -495,6 +534,10 @@ impl GameFiles {
         match self.handles.get(&handle) {
             Some(Handle::Loose { size, .. }) => i64::try_from(*size).unwrap_or(-1),
             Some(Handle::Archived { record, .. }) => i64::try_from(record.size).unwrap_or(-1),
+            #[cfg(feature = "mods")]
+            Some(Handle::Mod { index, .. }) => {
+                i64::try_from(self.mods.len_of(*index)).unwrap_or(-1)
+            }
             None => 0,
         }
     }
@@ -503,7 +546,15 @@ impl GameFiles {
     pub fn read(&mut self, handle: i64, size: i64) -> ReadOutcome {
         let want = usize::try_from(size).unwrap_or(0);
         let archives = &self.archives;
+        #[cfg(feature = "mods")]
+        let mods = &self.mods;
         match self.handles.get_mut(&handle) {
+            #[cfg(feature = "mods")]
+            Some(Handle::Mod { index, position }) => {
+                let data = mods.range(*index, *position, want);
+                *position += data.len() as u64;
+                ReadOutcome::Bytes(data)
+            }
             Some(Handle::Loose {
                 file,
                 size: total,
@@ -553,6 +604,8 @@ impl GameFiles {
                 .and_then(|m| i64::try_from(m.len()).ok())
                 .unwrap_or(0),
             Some(Found::Archived(_, record)) => i64::try_from(record.size).unwrap_or(0),
+            #[cfg(feature = "mods")]
+            Some(Found::Mod(index)) => i64::try_from(self.mods.len_of(index)).unwrap_or(0),
             None => 0,
         }
     }
@@ -563,6 +616,18 @@ impl GameFiles {
         let from = u64::try_from(position).unwrap_or(0);
         match self.lookup(name) {
             None => ReadAtOutcome::Nothing,
+            #[cfg(feature = "mods")]
+            Some(Found::Mod(index)) => {
+                if self.mods.len_of(index) == 0 {
+                    return ReadAtOutcome::Nothing;
+                }
+                let mut buffer = vec![0u8; want];
+                let data = self.mods.range(index, from, want);
+                if let Some(part) = buffer.get_mut(..data.len()) {
+                    part.copy_from_slice(&data);
+                }
+                ReadAtOutcome::Buffer(buffer)
+            }
             Some(Found::Loose(path)) => {
                 let Ok(mut file) = std::fs::File::open(path) else {
                     return ReadAtOutcome::Nothing;
@@ -616,6 +681,15 @@ impl GameFiles {
     pub fn load(&self, name: &[u8]) -> LoadOutcome {
         match self.lookup(name) {
             None => LoadOutcome::Nothing,
+            #[cfg(feature = "mods")]
+            Some(Found::Mod(index)) => {
+                let data = self.mods.range(index, 0, usize::MAX);
+                if data.is_empty() {
+                    LoadOutcome::Nothing
+                } else {
+                    LoadOutcome::Data(data)
+                }
+            }
             Some(Found::Loose(path)) => match std::fs::read(path) {
                 Ok(data) if !data.is_empty() => LoadOutcome::Data(data),
                 _ => LoadOutcome::Nothing,
@@ -640,6 +714,17 @@ impl GameFiles {
     /// `FindFirst` and `FindNext` to the end: the entries of the search `path` (a
     /// directory and a pattern) in the sources that `state` and `recursive` select.
     pub fn find(&self, path: &[u8], state: i64, recursive: i64) -> Vec<FindEntry> {
+        #[cfg(feature = "mods")]
+        if !self.mods.is_empty() {
+            return self
+                .mods
+                .layer_search(path, state < 0, self.game_find(path, state, recursive));
+        }
+        self.game_find(path, state, recursive)
+    }
+
+    /// `find` over the game's data alone.
+    fn game_find(&self, path: &[u8], state: i64, recursive: i64) -> Vec<FindEntry> {
         let recursive = recursive & 0xff != 0;
         let mut found = Vec::new();
         if state < 0 {
@@ -789,6 +874,8 @@ impl GameFiles {
     /// `pattern`, depth first in the order of the search.
     pub fn tree(&self, path: &[u8], pattern: &[u8], state: i64, recursive: i64) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
+        #[cfg(feature = "mods")]
+        self.mods.forget_visits();
         self.tree_into(path, pattern, state, recursive, &mut out, 0);
         out
     }
@@ -807,7 +894,20 @@ impl GameFiles {
         }
         let mut search = path.to_vec();
         search.extend_from_slice(b"\\*");
-        for entry in self.find(&search, state, recursive) {
+        #[cfg(feature = "mods")]
+        let entries = if self.mods.is_empty() {
+            self.find(&search, state, recursive)
+        } else {
+            let first_visit = self.mods.visit(path);
+            self.mods.layer_search(
+                &search,
+                first_visit,
+                self.game_find(&search, state, recursive),
+            )
+        };
+        #[cfg(not(feature = "mods"))]
+        let entries = self.find(&search, state, recursive);
+        for entry in entries {
             if entry.name == b"." || entry.name == b".." {
                 continue;
             }
@@ -817,6 +917,8 @@ impl GameFiles {
             if entry.is_dir() {
                 let (state, recursive) = match entry.source {
                     FindSource::Disk => (-1, 0),
+                    #[cfg(feature = "mods")]
+                    FindSource::Mod => (-1, 0),
                     FindSource::Archive(at) => (i64::try_from(at).unwrap_or(0), 0),
                 };
                 self.tree_into(&full, pattern, state, recursive, out, depth + 1);

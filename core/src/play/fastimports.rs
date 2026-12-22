@@ -35,12 +35,17 @@ fn player_word(f: &mut Function, field: u32) {
 
 /// The module's bytes: it imports `env.memory` (the core's memory) and exports `NAMES`.
 pub fn wasm() -> Vec<u8> {
+    wasm_with(HOST_PAGES)
+}
+
+/// The module for a memory of `pages` pages.
+pub fn wasm_with(pages: u32) -> Vec<u8> {
     let mut m = Module::new();
     let mut types = TypeSection::new();
     types.ty().function([ValType::I32], [ValType::I32]);
     m.section(&types);
     let mut imports = ImportSection::new();
-    let pages = HOST_PAGES as u64;
+    let pages = pages as u64;
     imports.import("env", "memory", EntityType::Memory(MemoryType { minimum: pages, maximum: Some(pages), memory64: false, shared: false, page_size_log2: None }));
     m.section(&imports);
     let mut funcs = FunctionSection::new();
@@ -72,7 +77,11 @@ pub fn wasm() -> Vec<u8> {
 
 /// The module instantiated over `memory`: its functions by name.
 pub fn instantiate<T: 'static>(engine: &crate::wasm::Engine, store: &mut Store<T>, memory: Memory) -> Result<Vec<(&'static str, Func)>, String> {
-    let module = crate::wasm::module(engine, "unitwalk", &wasm()).map_err(|e| format!("unit walk: {e}"))?;
+    #[cfg(feature = "mods")]
+    let bytes = wasm_with((memory.data_size(&*store) / 65536) as u32);
+    #[cfg(not(feature = "mods"))]
+    let bytes = wasm();
+    let module = crate::wasm::module(engine, "unitwalk", &bytes).map_err(|e| format!("unit walk: {e}"))?;
     let mut linker = <Linker<T>>::new(engine);
     crate::wasm::define(&mut linker, store, "env", "memory", memory)?;
     let instance = crate::wasm::instantiate(&linker, store, &module).map_err(|e| format!("unit walk: {e}"))?;
