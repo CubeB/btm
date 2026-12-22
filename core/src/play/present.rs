@@ -400,7 +400,8 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     let own_area = h.load_end < LOAD_MORE_BASE + LOAD_MORE_SIZE;
     let (base, room) = if bytes > SCRATCH_SIZE as u64 && own_area { (h.load_end, tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
     if bytes > room as u64 {
-        return Err(format!("frame {}: the input arrays take {} bytes and their area holds {}", input.frame, bytes, room));
+        let area = if base == SCRATCH_BASE { "the scratch area" } else { "their area" };
+        return Err(format!("frame {}: the input arrays take {} bytes and {area} holds {}", input.frame, bytes, room));
     }
     let in_at = align8(base + 56);
     let ev_at = align8(in_at + 12 * n_in);

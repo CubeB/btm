@@ -156,7 +156,7 @@ pub fn resolve(name: &str) -> Option<Native> {
                     eprintln!(
                         "load_data: {by} asked for {n} bytes with {} MiB of the load data's {} MiB in use",
                         h.load_in_use() >> 20,
-                        (LOAD_SIZE as u64 + LOAD_MORE_SIZE as u64) >> 20
+                        (LOAD_SIZE as u64 + (h.load_end - LOAD_MORE_BASE) as u64) >> 20
                     );
                     fatal(c, m)
                 }
