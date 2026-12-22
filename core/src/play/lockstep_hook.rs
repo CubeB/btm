@@ -628,6 +628,13 @@ slot {slot}
 /// orders given to the hook as commands and each tick's agreed commands delivered before it. `spawn` and `console` lines are the
 /// scenario's fixtures and are applied on every peer at their tick. Returns the message of the run's end, the last tick played and
 /// the trace.
+/// `CORE_TICK_TIMES=FILE` (measurement aid): one line `<tick> <logic ns> <end-of-tick ns> <sync hash ns>` for each tick of a
+/// headless lockstep match, the trace's state hash left out.
+fn tick_times() -> Option<std::io::BufWriter<std::fs::File>> {
+    let path = std::env::var_os("CORE_TICK_TIMES")?;
+    std::fs::File::create(path).ok().map(std::io::BufWriter::new)
+}
+
 pub fn play_headless<C: AsContextMut<Data = Host>>(
     c: &mut C,
     sc: &super::scenario::Scenario,
@@ -651,6 +658,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
     // the hash of the loaded match, before anyone has played: peers that loaded different matches learn it here (section 7)
     let loaded = sync_hash(c)?;
     ls.hash(0, loaded);
+    let mut times = tick_times();
     for n in 1..=sc.ticks {
         host(c).set_game_tick(n);
         host(c).in_tick = false;
@@ -720,8 +728,10 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             }
             apply(c, cmd).map_err(|e| fatal(c, e))?;
         }
+        let t0 = std::time::Instant::now();
         tick::logic(c, digest).map_err(|e| fatal(c, e))?;
         tick::drain(c, digest, "sharing");
+        let logic_ns = t0.elapsed().as_nanos();
         let rows = super::run::rows_for(c)?;
         trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
         if opts.poke == Some(n) {
@@ -729,11 +739,18 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             let a = h.game + L::Game::players + L::Player::kills;
             h.mem.w8(a, h.mem.r8(a) ^ 1);
         }
+        let t1 = std::time::Instant::now();
         super::lockstep::end_of_tick(c, n)?;
+        let end_ns = t1.elapsed().as_nanos();
         super::syncdiag::after_tick(c, n);
+        let t2 = std::time::Instant::now();
         if super::lockstep::is_sync_tick(n, opts.hash_every) {
             let v = sync_hash(c)?;
             ls.hash(n, v);
+        }
+        if let Some(f) = times.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(f, "{n} {logic_ns} {end_ns} {}", t2.elapsed().as_nanos());
         }
         last = n;
         if let Some(t) = ls.desync() {
