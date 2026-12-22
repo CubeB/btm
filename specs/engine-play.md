@@ -949,7 +949,8 @@ the module made them, and handed over before the frame is presented:
 
 - **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
   import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core answers every call of every one of them, each by its name and
-  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page), and holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
+  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page). The groups hold 41, 8, 12, 1, 9 and 13 calls, in the order `display`, `sound`, `interface`,
+  `commands`, `music` and `files`, and the 13 of `files` are the read calls that section 17 lists ("The `files` calls"), not every call of the files interface. The core holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
   `interface`, `commands` and `music` 1; `files` and `view` 3). A module that imports
   a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
   as `specs/engine-core.md`, section 4.8, says. The place of this refusal among the loader's refusals, the class and the line it writes, and the rest of the load
