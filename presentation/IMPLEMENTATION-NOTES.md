@@ -2012,3 +2012,13 @@ Build after these changes: `sh build.sh` exit status 0, last line `worst stack d
 ### Verdicts of this hand-over
 
 req1 (baseline module as found, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725), and sound (count at frame 1) in many scenarios. req2 (this branch, `all`): `mission-cc-skeeters` and `mission-core-tanks` equal in every scope; no difference that req1 lacks; battle equal. The remaining differences are those of req1 and not caused by this change.
+
+## Mission file chosen by name at Load (btm#192, spec 4.B.2 of `f15c962`)
+
+Changed: merged the spec branch (the choice is now by name alone at `Load`, whatever the game type). `lib::Load`'s load frame finds the mission by `PresentationLoad.map` (`fe_camp::mission_stem_by_name`) when the run began in a match, and `map_file` is the mission's file when found with a non-empty `missionfile`, else the map's name; `battle_first_view` no longer re-chooses. Review answers: a mission without `missionname` is `Error -- Unnamed Mission` (finding 1); the scan stops at 1000 missions (2); finding 3 is moot, the spec now chooses at load for every game type; the `fs::read_with` guard is reverted and the size check is local to the campaign scan (4); the 256-byte copy is gone (5).
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+Verdicts in order: req1 (module as found on `main`, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725) and sound (count, frame 1) in many scenarios. req2 (this branch, `all`): both mission scenarios equal in every scope; no difference that req1 lacks; the rest as in req1 and not caused by this change.
+
+Unclear: why sound differs at frame 1 in every scenario of the baseline (not this change); the spec's claim that `frontend-cc-mission` agrees is not what the baseline verdict shows at frame 96.
