@@ -150,7 +150,7 @@ the order they are listed in carries no meaning. The module makes no import call
 `Log` and `TestMode`. A call that ends the run with `Fail` does not return to the module; what the module wrote before
 it is not judged.
 
-Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. A size is rounded up to a multiple of 8 as a
+Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. In `SimAlloc`, `SimRealloc` and `LoadAlloc` a size is rounded up to a multiple of 8 as a
 number, not in 32 bits: the rounding does not wrap, so a size near 4294967295 stays above any region. The ranges below are the
 contract: an argument outside a range a slot states is outside it, and no module and no vector passes one.
 
@@ -283,8 +283,8 @@ order.
   and the result is *t* mod `range`, both unsigned. The host seeds it with *s*: *g* = (*s* XOR 0x66e29572) OR 1.
   (`specs/engine-core.md`, section 5, "The random streams", gives the same.)
 - **Records.** An event of up to six arguments is one record; of seven to twelve, two; in general one per six arguments, at
-  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags` for *r* = 0 (bit 15 is clear in every call, `kit:docs/sim-events.md`; a call with it set is outside
-  the contract) and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
+  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags`, kept as given including bit 15 (the core gate's vectors pass 32768 and 65535),
+  for *r* = 0 and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
   each 0 past `count`.
 - **Ring indices** are `tail` mod 4096; the counters are 32-bit and only grow.
 - **Allocation sizes** are rounded up to a multiple of 8.
