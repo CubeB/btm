@@ -140,3 +140,18 @@ fn only_the_presentation_reads_the_view_files() {
         LoadOutcome::Data(b"synced".to_vec())
     );
 }
+
+#[test]
+fn a_mods_file_seeks_as_an_archived_one() {
+    let (dir, mut f) = game();
+    write_file(dir.join("units/LOOSE.FBI"), "loose");
+    layer(&mut f, &[("units/armx.fbi", "mod")]);
+    for (path, position) in [
+        ("units\\LOOSE.FBI", 1),
+        ("units\\ARMX.FBI", 0),
+        ("units\\ARMY.FBI", 0),
+    ] {
+        let h = f.open(path.as_bytes()).unwrap();
+        assert_eq!(f.seek(h, 1), position, "{path}");
+    }
+}
