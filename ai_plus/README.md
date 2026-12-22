@@ -1391,18 +1391,26 @@ what should gain most, from what the matches show (2026-12-22):
    (Over Crude Water, Coremageddon, Surface Meltdown: 100 units and more left). On Lava Run and The Desert Triad the
    two commanders die together. Being traced, map by map; the sweep is the test (`arena.py run NAME --maps` with
    every map, no `--vs`).
-2. **Finishing.** Against a build that keeps its commander at home under its D-gun, nothing on the ground kills it:
+2. **Across the water, by air.** Asked for by the mod's user, 2026-12-22, in this order of items 2 to 5. On a map
+   split by water: bombers in numbers, with fighters to clear the way and to meet the enemy's; construction
+   aircraft that fly to the enemy's land and build a base there, so that fighting units are made on the land
+   they fight on; and transports that carry units over, where that is cheaper than making them there.
+3. **A perimeter.** Gun towers and anti-air around the base from the first minutes, placed to cover the builders
+   and the extractors while the base is built, and not only one tower a factory in front of it.
+4. **Radar and scouting for the fair level.** With `FOG`: radar towers built and kept on, a scout sent round
+   regularly and replaced, and the memory kept fresh, so that seeing only what it has seen costs less.
+5. **Finishing.** Against a build that keeps its commander at home under its D-gun, nothing on the ground kills it:
    every rule about gathering, massing, waiting and keeping clear has measured the same as no rule. Bombers do it
    until the enemy has anti-air. What is left to try is what a person would bring: artillery and rockets that outrange
    everything from the second tier, and numbers of bombers with fighters to clear the way.
-3. **Fair play.** Seeing only what it has seen (`FOG`, the level called fair) loses to the build that reads the
+6. **Fair play.** Seeing only what it has seen (`FOG`, the level called fair) loses to the build that reads the
    records and to nothing else. To make it cost less: radar towers, a scout kept alive, and what a person infers
    (a bomber seen means an aircraft plant).
-4. **The second tier** (`TIER2`, built, off): it does not pay inside 40 minutes while deposits are free. It will where
-   they run out, and for item 2.
-5. **Counter production**: range against towers, area weapons against a swarm; anti-air is done.
-6. **Levels** that are further apart, and an easiest one for a first match.
-7. **Teams**: playing with an ally (it plays against several enemies as it is).
+7. **The second tier** (`TIER2`, built, off): it does not pay inside 40 minutes while deposits are free. It will where
+   they run out, and for item 5.
+8. **Counter production**: range against towers, area weapons against a swarm; anti-air is done.
+9. **Levels** that are further apart, and an easiest one for a first match.
+10. **Teams**: playing with an ally (it plays against several enemies as it is).
 
 How it is kept honest: a change is played against the build before it on the sixteen maps (64 matches, 20 minutes),
 and against the league (earlier builds, three builds that each play one way to its end, and `ai`); it is kept if it
