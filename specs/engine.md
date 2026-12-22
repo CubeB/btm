@@ -150,7 +150,8 @@ the order they are listed in carries no meaning. The module makes no import call
 `Log` and `TestMode`. A call that ends the run with `Fail` does not return to the module; what the module wrote before
 it is not judged.
 
-Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. The ranges below are the
+Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. A size is rounded up to a multiple of 8 as a
+number, not in 32 bits: the rounding does not wrap, so a size near 4294967295 stays above any region. The ranges below are the
 contract: an argument outside a range a slot states is outside it, and no module and no vector passes one.
 
 ### 4.1 `GameRand(stream)`
@@ -182,7 +183,7 @@ back. Which free space of the block serves the call is the module's own (`specs/
 only when no free space of the block holds that. A size from 0 to the block's size is in the contract (no vector reads where the first
 allocation lies). One the block cannot hold ends the run without a trap:
 `Fail` with the message of `kit:docs/module-abi.md`, section 13, "The sim block runs out", whose `size` is the word at 0x18 and
-whose `ceiling` is `block_max` of the manifest, 268435456.
+whose `ceiling` is `block_max` of the manifest, 268435456; both are printed in decimal.
 
 ### 4.4 `SimFree(address)`
 
@@ -208,7 +209,7 @@ whose `ceiling` is `block_max` of the manifest, 268435456.
 For a live allocation and a size above 0: the bytes up to the smaller of the old and the new size are kept; those past the
 old size (the size the allocation was last asked for, not the space it holds) are 0; and when the result differs from
 `address`, `address` is returned to the block as `SimFree` returns it. The new size is then the size the allocation
-holds for a later call. A size the block cannot hold ends the run as in 4.3, and leaves the old allocation as it was.
+holds for a later call. A size from 0 to the block's size, as in 4.3, is in the contract; one of those the block cannot hold ends the run as in 4.3 and leaves the old allocation as it was.
 
 ### 4.6 `RecordSimEvent(kind, flags, args, count)`
 
@@ -221,7 +222,7 @@ When the word at 0x2c is 0 the block has no queue: in a test-mode run (`engine_h
 `Fail` and the message of section 19, "What each slot does", for a block with no queue; in a live run it returns at once and
 counts nothing.
 
-`count` from 0 to 12 is in the contract (an event of 12 arguments is two records). Otherwise the event is recorded as `kit:docs/sim-events.md`, "The record" and "The queue", say, and as section 5 states it:
+`count` from 0 to 12 is in the contract (an event of 12 arguments is two records). The event is recorded as `kit:docs/sim-events.md`, "The record" and "The queue", say, and as section 5 states it:
 it needs `max(1, ceil(count / 6))` records. When the queue has room (`tail` - `head` + the records the event needs is at most
 4096) the records are written at ring indices `tail` mod 4096 and the next ones, and `tail` grows by the number of records.
 When it has not, nothing of the event is written and the call asks `engine_host.TestMode`:
@@ -282,8 +283,8 @@ order.
   and the result is *t* mod `range`, both unsigned. The host seeds it with *s*: *g* = (*s* XOR 0x66e29572) OR 1.
   (`specs/engine-core.md`, section 5, "The random streams", gives the same.)
 - **Records.** An event of up to six arguments is one record; of seven to twelve, two; in general one per six arguments, at
-  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags`, kept as given including bit 15,
-  for *r* = 0 and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
+  least one. Record *r* (from 0) has `kind` the low 16 bits of the call's `kind`; `flags` the low 16 bits of the call's `flags` for *r* = 0 (bit 15 is clear in every call, `kit:docs/sim-events.md`; a call with it set is outside
+  the contract) and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
   each 0 past `count`.
 - **Ring indices** are `tail` mod 4096; the counters are 32-bit and only grow.
 - **Allocation sizes** are rounded up to a multiple of 8.
@@ -328,7 +329,8 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
 9. **A snapshot.** `kit:tests/replay/los_radar/ai-antinuke-intercept.txt`, `i services.SimCaptureAlloc 104 = snapshot#1` at the start
    of a drain interval: `used` is 0, so the offset is 0 and `used` becomes 104.
 
-Not covered by a recording or vector (gaps of the kit): every `SimRealloc` row but a null address, `SimFree` outside the block, the whole arena
+The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of the 22 network slots and `SendScriptCall*` (which return 0), but the
+replayer answers those calls, so they do not judge the module. Not covered by a recording or vector (gaps of the kit): every `SimRealloc` row but a null address, `SimFree` outside the block, the whole arena
 (only a null offset is vectored), a queue or arena that the host has not placed in either mode, allocator exhaustion, an invalid `GameRand` stream,
 `SimAllocTagged`'s size, the 22 network stubs, kinds 24 and 0, nesting and kind 2 of the brackets,
 `LoadEnd` at depth 0, a mark taken with no process-start load, and a full arena in a live run.

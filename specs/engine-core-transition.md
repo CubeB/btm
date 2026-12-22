@@ -130,7 +130,7 @@ each match's block it writes the head words section 19, "The block's head", give
 and copies the three load words from the last block into it, all before the first call that reaches the module; then it
 allocates, through the module's `SimAlloc` and in this order, the simulation globals record, the queue (131088 bytes) and the arena
 (2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
-at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word for the hash. The host answers the other services as the rows above say.
+at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words and the generator's word when `specs/engine-core.md`, section 5, says, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say.
 
 ### Events
 
