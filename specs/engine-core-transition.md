@@ -126,11 +126,11 @@ section 19) defines the imports of the rows of this table for `GameRand`, `Rando
 `SimRealloc`, `LoadAlloc`, `RecordSimEvent` and `SimCaptureAlloc`, and every import of the `network` group, as calls of the module's
 slots of the same name, under the nesting rule of section 9.3 of that page. It defines the `engine_host` imports `Fail`, `Log` and
 `TestMode` for it, and calls `LoadBegin` and `LoadEnd` where section 18.4 opens and closes a bracket of the load. When it creates
-each match's block it writes the head words section 19, "The block's head", gives the host (the stream words and the block size)
+each match's block it writes the head words section 19, "The block's head", gives the host (the stream words, the block size and the search steps at 0x1c)
 and copies the three load words from the last block into it, all before the first call that reaches the module; then it
 allocates, through the module's `SimAlloc` and in this order, the simulation globals record, the queue (131088 bytes) and the arena
-(2097168 bytes), and writes the queue's and the arena's block offsets into the head. It empties the queue's and the arena's
-words as section 19 says at each drain and at each match's start, and reads the main stream's word for the hash. The host answers the other services as the rows above say.
+(2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
+at each drain, and sets their words to 0 at each match's start, and reads the main stream's word for the hash. The host answers the other services as the rows above say.
 
 ### Events
 

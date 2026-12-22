@@ -179,8 +179,8 @@ back. Which free space of the block serves the call is the module's own (`specs/
 
 **Capacity.** The block's space for allocations runs from block offset 64 (the end of the head) to the block's size (the word at
 0x18). An allocation takes its size rounded up to a multiple of 8 plus 8 bytes, and at least 16 bytes in all; a request is refused
-only when no free space of the block holds that. A size from 0 to the block's size is in the contract (the placement of the first
-allocation, at offset 72, is the module's own and no vector reads it). One the block cannot hold ends the run without a trap:
+only when no free space of the block holds that. A size from 0 to the block's size is in the contract (no vector reads where the first
+allocation lies). One the block cannot hold ends the run without a trap:
 `Fail` with the message of `kit:docs/module-abi.md`, section 13, "The sim block runs out", whose `size` is the word at 0x18 and
 whose `ceiling` is `block_max` of the manifest, 268435456.
 
@@ -214,7 +214,7 @@ holds for a later call. A size the block cannot hold ends the run as in 4.3, and
 
 The call changes nothing, and the host never sees an event, in these cases:
 
-- `kind` is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event, and a module that passes it gets a record like any other;
+- `kind` is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event;
 - `count` is above 0 and `args` is null.
 
 When the word at 0x2c is 0 the block has no queue: in a test-mode run (`engine_host.TestMode`) the call ends the run with
@@ -244,7 +244,7 @@ module memory").
 - Otherwise the size is `bytes` rounded up to a multiple of 8. When `used` plus that size is at most 2097152, the call zeroes
   the size's bytes at the arena's offset `used`, writes `used` to the word at `offset`, adds the size to `used`, and returns the
   address of the first of those bytes: the block's base plus the arena's block offset plus 16 plus the old `used`. The arena's
-  third and fourth header words and the head words 0x34 to 0x3c are left as they are.
+  third and fourth header words are the module's own (section 19), and the head words 0x34 to 0x3c are left as they are.
 - When it does not fit, nothing is reserved and the call asks `engine_host.TestMode`: in a test-mode run it ends the run with
   `Fail` and the message section 19 gives for a full arena; in a live run it adds 1 to the arena's `dropped`, writes nothing and
   returns 0.
@@ -260,9 +260,9 @@ A size of 0 reserves nothing and returns the address at `used`.
   takes the mark's value; with a mark of 0 it is left as it is. Then the depth grows by 1.
 - `LoadEnd(kind)`: the depth falls by 1; when it has become 0 and `kind` is 0, the mark takes the fill mark's value. A call at
   depth 0 changes nothing.
-- `LoadAlloc(size)`: at depth 0 it ends the run with `Fail` and `load_data: LoadAlloc outside a load`. Otherwise the allocation's
+- `LoadAlloc(size)`: at depth 0 it ends the run with `Fail` and the text of section 13 for a `LoadAlloc` outside a load. Otherwise the allocation's
   size is `size` rounded up to a multiple of 8, and 8 when that is 0. When the fill mark plus that size exceeds 67108864, the call ends
-  the run with `Fail` and `load_data: the region is full`. Otherwise it zeroes the allocation's bytes at the region's offset equal to
+  the run with `Fail` and the text of section 13 for a full region. Otherwise it zeroes the allocation's bytes at the region's offset equal to
   the fill mark, adds the size to the fill mark and returns the region's base plus the old fill mark. The bytes of the region the
   module has not allocated are not touched. Any `size` from 0 to 4294967295 is in the contract (the kit's vectors give 2147483647 and 4294967295, which the region
   cannot hold): a size the region cannot hold, 4294967295 included, is full.
@@ -288,8 +288,7 @@ order.
 - **Ring indices** are `tail` mod 4096; the counters are 32-bit and only grow.
 - **Allocation sizes** are rounded up to a multiple of 8.
 - **Texts** (observable): the messages of the full queue, the full arena and the absent queue and arena are those of
-  `kit:docs/module-abi.md`, section 19, "What each slot does"; `load_data: LoadAlloc outside a load` and `load_data: the region is full`
-  are section 13's.
+  `kit:docs/module-abi.md`, section 19, "What each slot does"; the two `load_data:` texts of `LoadAlloc` are section 13's.
 - **Network stubs.** Each network slot sends nothing and writes nothing; `SendScriptCall` and `SendScriptCallByName` return 0.
 
 ## 6. Quirks
@@ -332,7 +331,7 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
 Not covered by a recording or vector (gaps of the kit): every `SimRealloc` row but a null address, `SimFree` outside the block, the whole arena
 (only a null offset is vectored), a queue or arena that the host has not placed in either mode, allocator exhaustion, an invalid `GameRand` stream,
 `SimAllocTagged`'s size, the 22 network stubs, kinds 24 and 0, nesting and kind 2 of the brackets,
-`LoadEnd` at depth 0, a mark taken with no process-start load, a queue or arena the host has not placed, and a full arena in a live run.
+`LoadEnd` at depth 0, a mark taken with no process-start load, and a full arena in a live run.
 
 ## 8. Kit version
 
