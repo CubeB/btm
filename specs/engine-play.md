@@ -730,6 +730,23 @@ When the end test finds the match over (4.5) and the core has the module (`after
    counting 33 ms each frame. `Load` is not called again and the module is not shut down.
 5. The trace has no row after the ending tick, and nothing is hashed after it.
 
+**A match between people.** The players module ends a match for the local player alone, and in a match that several machines
+compute no player is local while a tick runs. The core therefore finds the end itself, after each tick and from state that every
+machine shares, so that all of them end the match at the same tick:
+
+- A player that plays is *out* when its `unitCount` is 0 and its `unitsCreated` is not. The match is *decided* when some player
+  that plays has a `unitsCreated` other than 0 and every two players that play and are not out are allied, each to the other.
+- A decided match does not end at once. It ends by the countdown of `specs/players.md` ("Advance the countdown"), which the core
+  counts once for all the players: at tick 1 and at every tick divisible by 30, the ticks at which `UpdatePlayerBody` checks a
+  player whose clock started at 0. At such a tick a decided match advances the countdown, and a match that is not decided leaves
+  it as it is. So a match decided at tick 900 ends at tick 1050, and one decided at tick 901 at tick 1080. The ticks between
+  are played in full, with the players' commands.
+- A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
+- The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
+  who leaves loses every unit, so one who leaves before the end has not won.
+- When the host leaves, or the connection to it is lost, while the match is decided, the match ends at the last tick played, with
+  that result. A session that breaks off for any other reason gives no result, and neither does a desync.
+
 A live session returns to the menus and may start another match: `StartMatch` is accepted again, and the next load drops the
 state block and reopens the load region at its mark (`kit:docs/module-abi.md`, 18.4), reseeds the generator of `RandomInt` and
 the load stream (4.11) and sets the tick counter, the pass streak and the owed-tick remainder to 0. The main stream is never

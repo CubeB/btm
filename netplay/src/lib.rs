@@ -1574,7 +1574,7 @@ impl Inner {
                     self.notes.push(format!("netplay: {}", if waiting { "waiting for the host" } else { "the host is back" }));
                 }
                 if guest.lost(now) {
-                    self.failed = Some("connection to host lost".to_string());
+                    self.failed = Some(HOST_LOST.to_string());
                     self.lost = true;
                 }
                 if let Some(why) = guest.ended {
@@ -1639,6 +1639,9 @@ impl Inner {
     }
 }
 
+/// Why a guest's match ended when the host was silent too long.
+const HOST_LOST: &str = "connection to host lost";
+
 /// The hook the core's match runs under.
 pub struct NetHook {
     inner: Arc<Mutex<Inner>>,
@@ -1702,6 +1705,10 @@ impl Lockstep for NetHook {
 
     fn desync(&mut self) -> Option<u32> {
         self.inner.lock().unwrap().desync
+    }
+
+    fn host_gone(&self, why: &str) -> bool {
+        why == btm_net::session::HOST_ENDED || why == HOST_LOST
     }
 
     fn status(&self) -> String {
