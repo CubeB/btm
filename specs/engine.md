@@ -188,8 +188,7 @@ which is below `range`.
 The result is the address (the block's base, the data word `g_blockBase`, plus a block offset) of `size` bytes of the
 block, 8-byte aligned and all 0, which no other live allocation overlaps and which stay until they are freed, across
 ticks. A size of 0 is allocated like any small size: it returns a new address that is never null, which `SimFree` takes
-back. Which free space of the block serves the call is the module's own. No hashed byte depends on an address
-(`specs/engine-core.md`, section 3, "Pointers are IDs").
+back. Which free space of the block serves the call is the module's own (`specs/engine-core.md`, section 3, "Pointers are IDs").
 
 An allocation holds at least the 8 bytes of a size of 0, and the module keeps with each live allocation the size it
 was asked for (4.5).
@@ -340,7 +339,7 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
    of a drain interval: `used` is 0, so the offset is 0 and `used` becomes 104.
 
 Not covered by a recording or vector: `SimRealloc` of an address inside the block that is not live, a shrinking `SimRealloc`,
-`LoadEnd` at depth 0, a `SimCaptureAlloc` size above 4294967288, a mark taken with no process-start load, and an arena or queue full in a live run reached by `SimCaptureAlloc`.
+`LoadEnd` at depth 0, a `SimCaptureAlloc` size near 4294967296, a mark taken with no process-start load, and an arena or queue full in a live run reached by `SimCaptureAlloc`.
 
 ## 8. Kit version
 
