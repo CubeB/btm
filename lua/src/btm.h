@@ -5,7 +5,9 @@
 #include "arena.h"
 #include <stdint.h>
 
-#define HOOKS 5
+#define HOOKS 10
+/* The handler table's key of a script's handler on a hook. */
+#define HANDLER_KEY(script, hook) ((lua_Integer)(script) * (HOOKS + 1) + (hook))
 #define ERROR_RECORD 1024
 
 enum phase { PHASE_IDLE, PHASE_LOAD, PHASE_HANDLER };
@@ -19,7 +21,7 @@ struct book {
   int32_t script;
   /* The instruction limit of the running call (specs/lua.md, section 4.4). */
   uint32_t tally, limit;
-  /* Registry references: the handler table, keyed by script * 8 + hook. */
+  /* Registry references: the handler table, keyed by HANDLER_KEY. */
   int handlers;
   uint32_t error_length;
   char error[ERROR_RECORD];

@@ -1212,7 +1212,7 @@ unsafe fn wreck(u: u32, w: i32, smoke: bool) {
 unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     let p = uplayer(u);
     let g = game();
-    let a = ad(r32(u + U_ATTACKER));
+    let (a, held) = (ad(r32(u + U_ATTACKER)), carried(u, k));
     if r8(p + P_INDEX) == r8(g + G_PLAYERINDEX) {
         let d = udef(u);
         emit(&[131, r32(u + U_POS), r32(u + U_POS + 4), r32(u + U_POS + 8), r16s(d + D_RANGE) as u32, r16s(d + D_MODELMAXYHIGH) as u32, 60]);
@@ -1285,7 +1285,7 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
         econ_income(a, rm);
     }
     if v > 0 && build_left(u) == 0.0 {
-        emit(&[258, of(u), if k == 3 { 1 } else { 0 }]);
+        detonate(u, if k == 3 { 1 } else { 0 }, held);
     }
     if w > 0 {
         wreck(u, w, k != 7);
@@ -2274,7 +2274,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if r32(ev + 8) == 0 {
                 damage(u, u, 30000, 3);
             } else {
-                emit(&[258, of(u), 1]);
+                detonate(u, 1, carried(u, 0));
                 set_flags_bits(u, 0x4000);
                 kill(u, 3);
             }
@@ -2376,4 +2376,47 @@ unsafe fn capture(u: u32, ev: u32) -> i32 {
     bits(n, a, 1);
     bits(n, !a, 0);
     1
+}
+
+/// Whether a dying unit counts as carried (specs/units.md, "The `DeathWeapon` hook"). A dying transport lets its cargo go before
+/// the cargo dies, so the kill type the transport's death gave stands for the carrier.
+#[cfg(feature = "mods")]
+unsafe fn carried(u: u32, k: u32) -> bool {
+    r32(u + U_CARRIER) != 0 || k == 6 || k == 3 && r32(u + U_ATTACKER) != of(u)
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn carried(_u: u32, _k: u32) -> bool {
+    false
+}
+
+/// DETONATE(u, s), the weapon as `DeathWeapon` answers it.
+#[cfg(feature = "mods")]
+unsafe fn detonate(u: u32, s: u32, held: bool) {
+    const DEATH_WEAPON: u32 = 10;
+    const G_WEAPONS: u32 = 11507;
+    const WEAPON_SIZE: u32 = 277;
+    const D_EXPLODEAS: u32 = 544;
+    let ty = r16(u + U_DEFINDEX);
+    let mut select = s;
+    if hook_wanted(DEATH_WEAPON, ty as i32, 65536) {
+        let w = r32(udef(u) + D_EXPLODEAS + 4 * s);
+        let engine = if w == 0 { -1 } else { (w.wrapping_sub(of(game() + G_WEAPONS)) / WEAPON_SIZE) as i32 };
+        let args = [unit_number(u), s, held as u32, ty];
+        let mut answer = [engine];
+        hooks_raise(DEATH_WEAPON as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+        let got = read_volatile(&answer[0]);
+        if got == -1 {
+            return;
+        }
+        if got != engine && (0..256).contains(&got) {
+            select = got as u32 + 2;
+        }
+    }
+    emit(&[258, of(u), select]);
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn detonate(u: u32, s: u32, _held: bool) {
+    emit(&[258, of(u), s]);
 }

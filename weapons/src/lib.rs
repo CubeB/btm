@@ -980,7 +980,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
             let m = r32(unit_def(u) + D_DAMAGE_MOD) as i64;
             a = ((m * a as i64) >> 16) as i32;
         }
-        let k = veteran(r16u(u + U_KILLS));
+        let k = hooks::armour_level(u, amount);
         a = (25 - k).wrapping_mul(a).wrapping_mul(4) / 100;
     }
     let hb = (dir >> 8) & 0xff;
@@ -1050,7 +1050,7 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     }
     let mut amt = scaled(base, scale);
     if att != 0 {
-        let a = veteran(r16u(att + U_KILLS));
+        let a = hooks::damage_level(att);
         amt = sdiv((a * 6 + 100).wrapping_mul(amt), 100);
     }
     let ui = r16u(game(G_UIFLAGS));
@@ -1744,7 +1744,7 @@ pub extern "C" fn UpdateProjectiles() {
         let time = r32(p + P_TIME);
         if fl & WF_SELFPROP != 0 {
             if time > tick {
-                if fl & WF_WATER != 0 && whole(r32(p + P_POS + 4)) as i16 as i32 >= sea() {
+                if fl & WF_WATER != 0 && whole(r32(p + P_POS + 4)) as i16 as i32 >= sea() && !hooks::leaves_water(p, wd) {
                     w32(p + P_DIR + 4, r32(p + P_DIR + 4).wrapping_sub(gravity()));
                     w16(p + P_PITCH, 0);
                 } else {
@@ -2408,7 +2408,7 @@ fn handler_turret(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
         .wrapping_sub(udiv(((r16(u + U_HEALTH)) as u32) << 11, max_health) as i32)
         .wrapping_add(0x800)) as i16 as i32;
     let mut spread = sp;
-    let v = r16u(u + U_KILLS) / 12;
+    let v = hooks::accuracy_level(u);
     if v > 1 {
         spread = ((spread as u16 as u32) / v as u32) as i32;
     }
@@ -2528,7 +2528,7 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
             continue;
         }
         let wd = lin(r32(slot + SL_WEAPON));
-        if r32(wd + W_FIRE) == 0 {
+        if r32(wd + W_FIRE) == 0 || !hooks::may_act(u, cur, wd, slot) {
             continue;
         }
         let fl = wflags(wd);
@@ -2605,7 +2605,7 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
         } else {
             let max_health = ru32(unit_def(u) + D_MAX_HEALTH);
             let share = udiv((r16(u + U_HEALTH) as u32).wrapping_mul(20), max_health) as i32;
-            let pct = 100 - veteran(r16u(u + U_KILLS)) * 6;
+            let pct = 100 - hooks::reload_level(u) * 6;
             let t = (pct.wrapping_mul(r16u(wd + W_RELOAD)) / 100).wrapping_mul(120 - share) / 100;
             w16(slot + SL_RELOAD, t);
         }
@@ -2682,10 +2682,10 @@ pub extern "C" fn WeaponCanReachUnit(shooter: u32, target: u32, w: u32) -> i32 {
     let sy = whole(r32(shooter + U_POS + 4)) as i16 as i32;
     if fl & WF_WATER != 0 {
         let f1 = ru32(tdef + D_FLAGS1);
-        if f1 & (1 << 19) == 0 && ty > sea() {
-            return 0;
-        }
-        if f1 & (1 << 12) != 0 && (r16(tdef + D_MAX_Y_HIGH) >> 1) + ty > sea() {
+        let above = f1 & (1 << 19) == 0 && ty > sea()
+            || f1 & (1 << 12) != 0 && (r16(tdef + D_MAX_Y_HIGH) >> 1) + ty > sea();
+        // both tests are the water's, so one yes answers both
+        if above && !hooks::reaches_out_of_water(shooter, w & 0xff, wd, target) {
             return 0;
         }
         return sq_dist_le_range(shooter + U_POS, target + U_POS, range);
@@ -2862,7 +2862,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         }
         258 => {
             let def = unit_def(u);
-            let wd = lin(r32(def + if r32(ev + 8) != 0 { D_SELFD } else { D_EXPLODE }));
+            let wd = hooks::death_weapon(def, r32(ev + 8));
             if wd != 0 {
                 let mut rec = [0u8; 107];
                 let p = rec.as_mut_ptr() as u32;
@@ -2989,6 +2989,11 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
 // those and change the base module's bytes.
 #[cfg(feature = "mods")]
 mod ckeys;
+#[cfg(feature = "mods")]
+mod hooks;
+#[cfg(not(feature = "mods"))]
+#[path = "nohooks.rs"]
+mod hooks;
 #[cfg(feature = "mods")]
 #[no_mangle]
 pub static mut g_modRegion: u32 = 0;

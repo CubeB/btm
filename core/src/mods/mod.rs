@@ -19,18 +19,25 @@ mod lua_test;
 #[cfg(test)]
 pub(crate) mod machine_test;
 #[cfg(test)]
+mod raise_test;
+#[cfg(test)]
 mod resolve_test;
 
 pub type Digest = [u8; 32];
 
-/// The hook points of the `hooks` group, version 1.0 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
+/// The hook points of the `hooks` group, version 1.1 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
-pub const HOOKS: [(&str, u32, u32, bool); 5] = [
+pub const HOOKS: [(&str, u32, u32, bool); 10] = [
     ("CanTarget", 1, 256, true),
     ("CobGetValue", 2, 65536, false),
     ("CobSetValue", 3, 65536, false),
     ("UnitCreated", 4, 65536, true),
     ("AllowReclaim", 5, 65536, true),
+    ("CanFire", 6, 256, true),
+    ("CanReachOutOfWater", 7, 256, true),
+    ("ProjectileLeavesWater", 8, 256, true),
+    ("VeterancyLevel", 9, 65536, true),
+    ("DeathWeapon", 10, 65536, true),
 ];
 
 pub fn sha256(bytes: &[u8]) -> Digest {

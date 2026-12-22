@@ -40,6 +40,10 @@ pub const COB_GET_VALUE: i32 = 2;
 pub const COB_SET_VALUE: i32 = 3;
 pub const UNIT_CREATED: i32 = 4;
 pub const ALLOW_RECLAIM: i32 = 5;
+pub const CAN_FIRE: i32 = 6;
+pub const PROJECTILE_LEAVES_WATER: i32 = 8;
+pub const VETERANCY_LEVEL: i32 = 9;
+pub const DEATH_WEAPON: i32 = 10;
 
 pub fn module_path() -> PathBuf {
     std::env::var_os("LUA_WASM")
@@ -579,7 +583,8 @@ impl<R: Runtime> Lua<R> {
 
     /// Filter's result and the record's bytes 8 on (kind, keyLength, key, subjects).
     pub fn filter(&mut self, m: usize, script: i32, hook: i32) -> (i32, Vec<u8>) {
-        let range = if hook == CAN_TARGET { 256 } else { 65536 };
+        let weapon = hook == CAN_TARGET || (CAN_FIRE..=PROJECTILE_LEAVES_WATER).contains(&hook);
+        let range = if weapon { 256 } else { 65536 };
         let out = SCRATCH + (3 << 20);
         let len = 72 + range / 8;
         self.rt.write(out, &vec![0xaa; len + 16]);
@@ -619,6 +624,11 @@ impl<R: Runtime> Lua<R> {
         let u = BLOCK_BASE + UNITS_OFFSET + UNIT_SIZE * k;
         self.rt.write(u + U_DEFINDEX, &def.to_le_bytes());
         self.rt.write(u + U_FLAGS, &flags.to_le_bytes());
+    }
+
+    /// Writes at an offset in unit *k*'s record.
+    pub fn write_unit(&mut self, k: u32, at: u32, bytes: &[u8]) {
+        self.rt.write(BLOCK_BASE + UNITS_OFFSET + UNIT_SIZE * k + at, bytes);
     }
 
     /// Lays out the custom-key area as specs/units.md and specs/weapons.md, "The custom keys", give it, and points

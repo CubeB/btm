@@ -162,9 +162,13 @@ whole and the trapped mod's as the trap left it (section 4.6).
 ### 3.3 State it reads
 
 - **Units**, through `g_game`: `Game.units` and the unit pool (`specs/units.md` lays it out), and of a unit record
-  (`Unit`, 280 bytes, `kit:layout.json`) its `unitDefIndex` and bits 0 and 1 of `flags`, the movement
-  mode (1 on the ground, 2 in the air; `specs/units.md`). A unit number *k* is the record at `Game.units` + 280 *k*
+  (`Unit`, 280 bytes, `kit:layout.json`) its `unitDefIndex`, bits 0 and 1 of `flags`, the movement
+  mode (1 on the ground, 2 in the air; `specs/units.md`), `pos`, `killCount`, and of its three weapon slots bit 1 of the flags and
+  `reloadTimer`; and `modelMaxYHigh` of its `UnitDef`. A unit number *k* is the record at `Game.units` + 280 *k*
   (`specs/hooks.md`, section 1).
+- **The map**, through `g_game`: `width`, `height`, `seaLevel` and the cells' heights, as `specs/map.md` reads them for
+  `GetGroundHeight`.
+- **The weapons' names** of `Game.weapons`.
 - **The custom-key tables** of section 2, read only, each time a script reads an entry of `UnitDefs` or `WeaponDefs`
   (section 4.7).
 - **The mod's settings words**, through `g_modRegion` and the mod's entry of the mod table (`specs/mods.md`, sections
@@ -204,7 +208,7 @@ Makes the mod's Lua state in the arena, in this order:
 4. `math.random` is seeded: two calls of `hooks.Random()` give *d1* and *d2*, and the state is seeded as
    `math.randomseed(d1, d2)` seeds it, each draw read as a signed 32-bit value.
 5. The globals of section 4.7 are made: `UnitDefs` and `WeaponDefs`, which read the custom-key tables when used, `Unit`,
-   `Store` and `Mod`.
+   `Weapon`, `Store` and `Mod`.
 
 The imports, in order: `hooks.Self`, `hooks.Random`, `hooks.Random`.
 
@@ -370,8 +374,18 @@ date"). *u* is a unit number:
 | --- | --- |
 | `Unit.type(u)` | the record's `unitDefIndex` as an integer, or `nil` when it is 0 (the slot holds no unit) |
 | `Unit.flying(u)` | `true` when the slot holds a unit whose movement mode (`flags` AND 3) is 2, `false` when it holds another unit, `nil` when it holds none |
+| `Unit.kills(u)` | its `killCount` as an integer |
+| `Unit.height(u)` | the whole part of its *y* |
+| `Unit.submerged(u)` | `true` when the whole part of its *y* plus its definition's `modelMaxYHigh` is at or below `Game.seaLevel`, else `false` |
+| `Unit.ground(u)` | the ground's height at its position, as map's `GetGroundHeight` gives it (`specs/map.md`); `nil` where that gives −1, off the map |
+| `Unit.overwater(u)` | `true` when `Unit.ground(u)` is below `Game.seaLevel`, else `false`; `nil` off the map |
+| `Unit.reload(u, slot)` | the ticks left of the reload of its weapon slot *slot* (0 to 2), 0 when ready; `nil` when the slot has no weapon. Another *slot* raises the error `bad weapon slot` |
 
-Either raises the error `bad unit number` when *u* is not an integer, or is not a slot of the unit pool.
+Each gives `nil` when the slot of the unit pool holds no unit, and raises the error `bad unit number` when *u* is not an integer, or
+is not a slot of the unit pool.
+
+**`Weapon`**: `Weapon.find(name)` gives the ID of the weapon whose name is the string *name*, as weapons'
+`FindWeaponByName` finds it (`specs/weapons.md`), or `nil` when there is none.
 
 **`Store`**, the stores of `specs/hooks.md`, section 4.8, as Lua strings of bytes (`string.pack` and
 `string.unpack` read and write numbers in them):
@@ -435,7 +449,8 @@ only a canonical encoding loads.
   (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, the weapon's list; for `UnitCreated` and `AllowReclaim`, the unit type's list (`specs/units.md` and
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater` and `ProjectileLeavesWater`, the weapon's list; for `UnitCreated`,
+  `AllowReclaim`, `VeterancyLevel` and `DeathWeapon`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -466,8 +481,8 @@ Writes the filter that script number *script* of the mod registered with `Mod.on
 byte 8: `kind` (0 every subject, 1 listed subjects, 2 a key), `keyLength` (the key's length for kind 2, else 0),
 the 64 bytes of `key` (the key in lower case, then 0 bytes; all 0 but for kind 2), and the *R* / 8 bytes of
 `subjects`, *R* the hook's range: the listed subjects' bits for kind 1; for kind 2 the bits of every subject whose
-custom-key list holds the key, read from the custom-key tables (the weapon table for `CanTarget`, the unit table for
-`UnitCreated` and `AllowReclaim`), none when the table's word is 0; every bit 0 for kind 0. It returns 0.
+custom-key list holds the key, read from the custom-key tables (the weapon table for a hook whose
+subject is a weapon ID, the unit table for one whose subject is a unit type), none when the table's word is 0; every bit 0 for kind 0. It returns 0.
 
 When that script registered nothing for that hook, or the mod's `Start` or a `Load` failed (returned 1) without a
 trap, it writes nothing and returns 1, and the engine writes `kind` 1 with every `subjects` bit 0, the empty set. The

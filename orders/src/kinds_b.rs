@@ -331,8 +331,8 @@ pub fn reclaim_pulse(a: u32, b: u32, n: i32) -> i32 {
     let db = unit_def(b);
     let mc = rf32(db + D_METAL_COST) as f64;
     let m = if mc > 10.0 { mc } else { 10.0 };
-    let kc = r16(a + U_KILL_COUNT) as i32;
-    let p = (r16(da + D_BUILDRATE) as i32).wrapping_mul((kc + 5) / 5).wrapping_mul(max_health(db) as i32).wrapping_mul(n);
+    let factor = crate::hooks::reclaim_factor(a);
+    let p = (r16(da + D_BUILDRATE) as i32).wrapping_mul(factor).wrapping_mul(max_health(db) as i32).wrapping_mul(n);
     let q = (p as u32) as f64;
     let dd = q / (m * 300.0);
     let rr = ftol(dd);

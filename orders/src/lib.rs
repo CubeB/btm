@@ -4,6 +4,7 @@
 
 mod api;
 mod gettype;
+mod hooks;
 mod kinds;
 mod kinds_a;
 mod kinds_b;

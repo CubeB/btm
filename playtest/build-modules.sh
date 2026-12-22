@@ -48,9 +48,9 @@ python3 -I tools/manifest.py embed "$m/.playtest-manifest-mods.json" "$m/module.
 rm -f "$m/.playtest-manifest-mods.json"
 python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "scripts_mods breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" "core/modules/scripts_mods.wasm"
-# The mods builds of targeting, units and weapons (specs/mods.md, specs/hooks.md), as core/build_modules.sh builds them: the feature
+# The mods builds of orders, targeting, units and weapons (specs/mods.md, specs/hooks.md), as core/build_modules.sh builds them: the feature
 # mods, and the plain manifest with <module>/manifest_mods.json's additions. Core embeds them with its feature mods.
-for m in targeting units weapons; do
+for m in orders targeting units weapons; do
   sed "$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
   [ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
   if ! (cd "$m" && CARGO_FLAGS="--features mods" sh ./.playtest-build.sh) > "core/modules/${m}_mods.log" 2>&1; then

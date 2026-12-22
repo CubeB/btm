@@ -109,7 +109,7 @@ the mod refused.
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.0) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.1) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
@@ -160,8 +160,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (5 at version
-1.0, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (10 at version
+1.1, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -195,7 +195,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.0 they take at most 20864
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.1 they take at most 20928
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -480,8 +480,8 @@ The mods' `data` parts are layered over the game's data, which the files service
 The module set is every module that plays the logic or answers hooks, each by name and digest:
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
-  of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons
-  and targeting are the ones that run, and the module set names their digests: each is the module's build with the
+  of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
+  targeting and orders are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules;
@@ -703,16 +703,23 @@ either way (section 4.16).
 Two mods live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
 in `mods/tadr-keys/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
-here: the **nottoair** rule.
+here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
+key, or with a value that has no meaning below, gets the engine's rule.
 
-- A weapon whose custom key `nottoair` reads, by Lua's `tonumber`, as a number other than 0 answers no to every
-  `CanTarget` candidate whose `Unit.flying` is `true` (`specs/lua.md`), and gives no opinion on every other candidate.
-  A weapon with any other value of the key, or without it, gives no opinion.
-- A landed aircraft is not flying, and stays a target. Blast damage is unchanged.
-- A player's attack order naming a flying unit is obeyed, since `CanTarget` is not raised for it (`specs/hooks.md`,
-  `CanTarget`).
-- At hooks catalogue 1.0 the key applies only where `CanTarget` is raised: in targeting's search, and not yet in
-  retaliation, guarding or chasing.
+| Key | On the hook | Rule |
+| --- | --- | --- |
+| `nottoair` (weapon) | `CanTarget` | on: no to every candidate whose `Unit.flying` is `true`. A landed aircraft is not flying, and stays a target |
+| `nottounderwater` (weapon) | `CanTarget` | on: no to every candidate whose `Unit.submerged` is `true` |
+| `surfacefire` (weapon) | `CanReachOutOfWater`, `ProjectileLeavesWater` | on: yes to both |
+| `notoverwater` (weapon) | `CanFire` | on: no while `Unit.overwater` of the weapon's own unit is `true` |
+| `notoverland` (weapon) | `CanFire` | on: no while `Unit.overwater` of the weapon's own unit is `false` |
+| `veterancythresholds` (unit) | `VeterancyLevel` | a list of numbers, separated by spaces or commas; words that are no number are skipped. For every use but 3, the level is how many of the numbers the unit's kills have reached; with no number, the engine's |
+| `veterancyaccuracybuffrate` (unit) | `VeterancyLevel` | a number of 1 or more: for use 3, the level is the kills divided by it, rounded down |
+| `transportedexplodeas` (unit) | `DeathWeapon` | a weapon's name: a carried unit that dies without a self-destruction sets off that weapon; a name `Weapon.find` doesn't find leaves the engine's |
+| `transportedselfdestructas` (unit) | `DeathWeapon` | the same for a carried unit's self-destruction, and its carrier's |
+
+Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
+is not raised for it (`specs/hooks.md`, `CanTarget`).
 
 ## 5. Exactness
 
@@ -774,15 +781,15 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.0 (*N* = 5, so *P* = 64): the hook-active words are at
-   128, and the directory at 192 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
-   336. The mod table is at 384 (64 bytes), the settings at 448 (4 bytes), the handler window at 65536 (32768 bytes),
+   handler, on `CanTarget` with no filter, at catalogue version 1.1 (*N* = 10, so *P* = 128): the hook-active words are at
+   128, and the directory at 256 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
+   400. The mod table is at 448 (64 bytes), the settings at 512 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 6 is 689670272, the bitset's address. The mod
-   table's entry has the settings offset 448 and count 1, the record offset 99392, the store offset 98304 and size 1000,
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 11 is 689670272, the bitset's address. The mod
+   table's entry has the settings offset 512 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
    692781056), and the

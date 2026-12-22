@@ -10,7 +10,7 @@ use crate::play::machine::Machine;
 
 /// A mod of one synced script, `main.lua`, a Lua handler of the script on each hook given, a store of 16 bytes and an
 /// arena of 1 MiB.
-fn lua_mod(ts: &TestStore, name: &str, script: &str, hooks: &[&str]) -> Entry {
+pub(super) fn lua_mod(ts: &TestStore, name: &str, script: &str, hooks: &[&str]) -> Entry {
     let s = ts.put(script.as_bytes());
     let hooks: Vec<String> = hooks.iter().map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
     let manifest = format!(
@@ -21,7 +21,7 @@ fn lua_mod(ts: &TestStore, name: &str, script: &str, hooks: &[&str]) -> Entry {
     Entry { digest: ts.put(manifest.as_bytes()), settings: Vec::new() }
 }
 
-fn set_of(ts: &TestStore, mods: &[Entry]) -> Resolved {
+pub(super) fn set_of(ts: &TestStore, mods: &[Entry]) -> Resolved {
     resolve(mods, &ts.store(), &build_base(), None).unwrap()
 }
 

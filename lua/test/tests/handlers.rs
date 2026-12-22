@@ -78,6 +78,69 @@ fn start<R: Runtime>(t: T<R>) {
 }
 both!(start_seeds_and_marks, one(), start);
 
+/// The fields of kit:layout.json the readers use, over a map of 4 by 4 cells with the sea at 50.
+fn readers<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    let (def, cells) = (0x30_0000u32, 0x30_1000u32);
+    for (at, v) in [(82483, 4), (82487, 4), (82567, cells)] {
+        t.l.rt.write(GAME + at, &u32::to_le_bytes(v));
+    }
+    t.l.rt.write(GAME + 82559, &[50]);
+    // the ground rises along x: 40 at the cells of column 0, 56 at column 1, 72 at the others
+    for z in 0..4 {
+        for x in 0..4u32 {
+            let h = [40u8, 56, 72, 72][x as usize];
+            t.l.rt.write(BLOCK_BASE + cells + 13 * (4 * z + x) + 4, &[h]);
+        }
+    }
+    t.l.rt.write(BLOCK_BASE + def + 368, &10i16.to_le_bytes());
+    t.l.set_unit(2, 7, 1);
+    t.l.write_unit(2, 146, &def.to_le_bytes());
+    t.l.write_unit(2, 184, &40000u16.to_le_bytes());
+    let place = |t: &mut T<R>, x: i32, y: i32| {
+        t.l.write_unit(2, 106, &[(x << 16).to_le_bytes(), (y << 16).to_le_bytes(), (8i32 << 16).to_le_bytes()].concat());
+    };
+    let look = "local s = '' for _, f in ipairs{'kills', 'height', 'submerged', 'ground', 'overwater'} do s = s .. tostring(Unit[f](2)) .. ' ' end return s";
+    place(&mut t, 8, 40);
+    assert_eq!(t.probe(0, look), "40000 40 true 48 true ");
+    place(&mut t, 16, 41);
+    assert_eq!(t.probe(0, look), "40000 41 false 56 false ", "one above the sea by its model's top");
+    place(&mut t, -8, -3);
+    assert_eq!(t.probe(0, look), "40000 -3 true nil nil ", "off the map");
+    // slot 1 has a weapon with 65535 ticks left, slot 2 none
+    t.l.write_unit(2, 4 + 28 + 20, &65535u16.to_le_bytes());
+    t.l.write_unit(2, 4 + 28 + 27, &[2]);
+    assert_eq!(t.probe(0, "return tostring(Unit.reload(2, 1)) .. ' ' .. tostring(Unit.reload(2, 2)) .. ' ' .. tostring(Unit.reload(3, 1))"), "65535 nil nil");
+    assert_eq!(t.probe(0, "return tostring(select(2, pcall(Unit.reload, 2, 3)))"), "bad weapon slot");
+    assert_eq!(t.probe(0, "return tostring(Unit.kills(3)) .. tostring(Unit.submerged(3)) .. tostring(Unit.overwater(3))"), "nilnilnil");
+    assert_eq!(t.probe(0, "return tostring(select(2, pcall(Unit.kills, -1)))"), "bad unit number");
+    for (id, name) in [(3u32, "Big_Gun"), (9, "big_gun"), (255, "A_NAME_OF_THIRTY_TWO_CHARACTERS_")] {
+        t.l.rt.write(GAME + 11507 + 277 * id, name.as_bytes());
+    }
+    let find = |n: &str| format!("return tostring(Weapon.find('{n}'))");
+    assert_eq!(t.probe(0, &find("BIG_GUN")), "3", "the first of a name, in any case");
+    assert_eq!(t.probe(0, &find("a_name_of_thirty_two_characters_")), "255");
+    assert_eq!(t.probe(0, &find("big")), "nil");
+    assert_eq!(t.probe(0, &find("")), "nil");
+}
+both!(the_unit_and_weapon_readers, one(), readers);
+
+fn ten_hooks<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    t.l.set_custom_keys(&[(16, &[("k", "1")])], &[(7, &[("k", "1")])], 8);
+    assert_eq!(t.l.load(0, 0, "a.lua", "for _, h in ipairs{'CanFire', 'VeterancyLevel', 'DeathWeapon'} do Mod.on(h, function() end, {key = 'k'}) end"), 0);
+    assert_eq!(t.l.load(0, 1, "b.lua", "Mod.on('CanTarget', function() end, {subjects = {3}})"), 0);
+    for (hook, subject) in [(CAN_FIRE, 16), (VETERANCY_LEVEL, 7), (DEATH_WEAPON, 7)] {
+        let (st, rec) = t.l.filter(0, 0, hook);
+        let set: Vec<usize> = (0..8 * (rec.len() - 72)).filter(|s| rec[72 + s / 8] >> (s % 8) & 1 != 0).collect();
+        assert_eq!((st, rec[0], set), (0, 2, vec![subject]), "hook {hook}");
+    }
+    let (st, rec) = t.l.filter(0, 1, CAN_TARGET);
+    assert_eq!((st, rec[0], rec[72]), (0, 1, 8), "script 1's hook 1 is not script 0's hook 9");
+    assert_eq!(t.l.filter(0, 1, CAN_FIRE).0, 1);
+}
+both!(filters_of_every_hook, one(), ten_hooks);
+
 fn start_too_small<R: Runtime>(t: T<R>) {
     let mut t = t;
     // An arena that can't hold the state: Start gives 1, and the mod's loads and handlers give 1.

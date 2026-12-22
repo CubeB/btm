@@ -827,8 +827,8 @@ fn capture_time(v: u32) -> i32 {
     let h = ri16(v + U_HEALTH) as u32;
     let den = mh.wrapping_mul(2);
     let t2 = if den == 0 { 0 } else { h.wrapping_add(mh).wrapping_mul(t1 as u32) / den };
-    let kc = r16(v + U_KILL_COUNT) as i32;
-    let t3 = ((kc / 5 + 10).wrapping_mul(t2 as i32).wrapping_mul(10)).wrapping_div(100);
+    let level = crate::hooks::capture_level(v);
+    let t3 = ((level + 10).wrapping_mul(t2 as i32).wrapping_mul(10)).wrapping_div(100);
     t3
 }
 
@@ -932,7 +932,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
         1 => {
             let a = lin(r32(g + U_ATTACKER));
             if a != 0 && !allied(unit_player(a), player_index(unit_player(u))) && has(c, 0x10) && !def_categories_contain(d, r16(a + U_DEF_INDEX)) {
-                if attack_order(r, a, true) {
+                if crate::hooks::can_target(u, 0, a) && attack_order(r, a, true) {
                     set_oflags(o, 0);
                     return 3;
                 }

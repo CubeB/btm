@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.0 those are targeting, units and scripts. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.1 those are targeting, units, scripts, orders and weapons. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.0
+### The `hooks` import group, version 1.1
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 5 at version 1.0 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 10 at version 1.1 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 5 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 10 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -238,6 +238,11 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `CobSetValue` | the value number, fixed word 2 | 65536 |
 | `UnitCreated` | the new unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
 | `AllowReclaim` | the reclaiming unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `CanFire` | the weapon's ID, fixed word 3 | 256 |
+| `CanReachOutOfWater` | the weapon's ID, fixed word 3 | 256 |
+| `ProjectileLeavesWater` | the weapon's ID, fixed word 2 | 256 |
+| `VeterancyLevel` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `DeathWeapon` | the dying unit's type, its `unitDefIndex`, fixed word 4 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -489,16 +494,21 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.0 of the group has these hooks. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.1 of the group has these hooks; version 1.0 had the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `CanTarget` | Allow, batched | 3: shooter's unit number, weapon slot (0 to 2), the weapon's ID (its index in `Game.weapons`, `kit:layout.json`) | 1: the candidate's unit number | targeting; orders and weapons (below) |
+| 1 | `CanTarget` | Allow, batched | 3: shooter's unit number, weapon slot (0 to 2), the weapon's ID (its index in `Game.weapons`, `kit:layout.json`) | 1: the candidate's unit number | targeting, orders, weapons |
 | 2 | `CobGetValue` | Value | 6: the script's unit number (−1 when the script has no unit, as a feature's script), the value number, the four arguments *a*, *b*, *c*, *d* | 0 | scripts |
 | 3 | `CobSetValue` | Event | 3: the script's unit number (−1 when the script has no unit), the value number, the value | 0 | scripts |
 | 4 | `UnitCreated` | Event | 3: the new unit's unit number, its `unitDefIndex`, its `playerIndex` | 0 | units |
 | 5 | `AllowReclaim` | Allow | 3: the reclaiming unit's unit number, the target's unit number, the reclaiming unit's `unitDefIndex` | 0 | units |
+| 6 | `CanFire` | Allow | 4: the unit's unit number, weapon slot (0 to 2), the weapon's ID, the target's unit number (−1 when the slot aims at a ground position) | 0 | weapons |
+| 7 | `CanReachOutOfWater` | Allow | 4: the shooter's unit number, weapon slot, the weapon's ID, the target's unit number | 0 | weapons |
+| 8 | `ProjectileLeavesWater` | Allow | 3: the unit number of the unit that fired it (−1 none), the weapon's ID, the target's unit number (−1 none) | 0 | weapons |
+| 9 | `VeterancyLevel` | Value | 3: the unit's unit number, the use (0 to 6), its `unitDefIndex` | 0 | weapons, targeting, orders |
+| 10 | `DeathWeapon` | Value | 4: the dying unit's unit number, 1 for a self-destruction else 0, 1 when it is carried else 0, its `unitDefIndex` | 0 | units |
 
 Each hook's subject, one of these fixed words, is section 3.5's.
 
@@ -506,7 +516,7 @@ Each hook's subject, one of these fixed words, is section 3.5's.
 
 May this weapon pick, or keep, this unit as its target on its own? One raise covers a candidate list.
 
-- **The engine's answer** is allowed for every candidate: at version 1.0 the engine's own rules stay where its
+- **The engine's answer** is allowed for every candidate: the engine's own rules stay where its
   module specs put them, and `CanTarget` adds a test beside them. So a yes changes nothing, and a no removes the
   candidate.
 - **Where it is raised.** At every place where the engine chooses or keeps a unit as a weapon's target without a
@@ -515,15 +525,19 @@ May this weapon pick, or keep, this unit as its target on its own? One raise cov
     the whole candidate list, in the list's order, after the candidates are listed and before the first pick, as
     consecutive raises of at most 64 candidates each (`specs/targeting.md`), each a raise of its own; a
     candidate whose result is refused is not eligible (`specs/targeting.md` states the point);
-  - retaliation, when a unit that is attacked takes its attacker as a target (orders);
-  - chasing, when a weapon keeps a unit target from one tick to the next (weapons);
-  - guarding, when a guarding unit takes the attacker of the unit it guards as a target (orders).
+  - retaliation, when a unit that is attacked takes its attacker as a target: before the attack order it gives itself,
+    with slot 0, and before each free weapon takes the attacker, with that weapon's slot (`specs/orders.md`, "The hooks");
+  - guarding, when a guarding unit takes the attacker of the unit it guards as a target: at the same two places
+    (`specs/orders.md`, "The hooks");
+  - chasing, when a weapon that no order holds keeps a unit target: each tick that the weapon is ready
+    (`specs/weapons.md`, "The hooks"). A weapon that is reloading keeps its target unasked, and can't fire at it.
 
   The module spec that owns each place states the exact point and what a refusal does there, which is what the
-  engine's own refusal of that unit does at that point. A place whose module spec does not yet state the point
-  raises nothing there.
+  engine's own refusal of that unit does at that point. Each place but the search raises with one candidate.
 - **A player's explicit order.** A target that a player's attack order names is not a candidate: `CanTarget` is not
-  raised for it, and the order is obeyed whatever a handler would answer.
+  raised for it, and the order is obeyed whatever a handler would answer. A weapon that an order holds looks the same whoever
+  gave the order, so an attack order that a unit gave itself in retaliation or guarding is asked about once, when it is given,
+  and not again while it lasts.
 - **Up to date.** The search writes nothing before the raise. The shooter is as its slot call found it; other units
   are as the tick's order has left them (`kit:docs/schedule.md`, "Passes"), so some may have been updated in this
   tick and others not.
@@ -570,15 +584,72 @@ May this unit reclaim this unit? A simple Allow hook, overrulable in part.
   the first test refuses.
 - **Up to date.** `CanReclaim` writes nothing.
 
+#### `CanFire`
+
+May this weapon act now? It covers a player's order too: a no stops every use of the weapon while it lasts.
+
+- **Raised** by weapons' `UpdateUnitWeapons`, for each slot whose weapon has a target and is ready, each tick, before the
+  weapon aims (`specs/weapons.md`, "The hooks"). Refused, the slot does nothing more in the tick, and keeps its target.
+- **The engine's answer** is allowed. Its later tests, of reach, cost and aim, stay.
+- **Up to date.** The unit as its `UpdateUnitWeapons` call found it, its earlier slots done.
+
+#### `CanReachOutOfWater`
+
+May this water weapon take a target that is above the water?
+
+- **Raised** by weapons' `WeaponCanReachUnit` for a `waterWeapon` when either of its tests for a target above the water
+  refuses (`specs/weapons.md`). One yes answers both tests, and the range test still follows. Every caller of the slot gets the
+  answer: the target search, retaliation, guarding and a player's order.
+- **The engine's answer** is refused and overrulable (2).
+- **Up to date.** `WeaponCanReachUnit` writes nothing.
+
+#### `ProjectileLeavesWater`
+
+Does this water weapon's projectile keep its propulsion above the water?
+
+- **Raised** by weapons' `UpdateProjectiles`, each tick, for each projectile of a `selfProp` `waterWeapon` that is at or above
+  sea level and has flight time left (`specs/weapons.md`). Allowed, the projectile speeds up, steers and moves in that tick as one of
+  a weapon that is no `waterWeapon`; refused, it falls.
+- **The engine's answer** is refused and overrulable (2).
+- **Up to date.** The projectiles before it in the table have moved in this tick, and it and those after it have not.
+
+#### `VeterancyLevel`
+
+How veteran is this unit, for this use? Kills are the unit's `killCount`, read unsigned, and every division drops the remainder.
+
+| Use | The level is | The engine's value | Raised by | Bounds |
+| --- | --- | --- | --- | --- |
+| 0 | the damage the unit deals: (level × 6 + 100)% | kills ÷ 5, at most 5 | weapons | 0 to 1000 |
+| 1 | the damage it takes: (25 − level) × 4% | kills ÷ 5, at most 5 | weapons | 0 to 25 |
+| 2 | its reload: (100 − level × 6)% | kills ÷ 5, at most 5 | weapons | 0 to 16 |
+| 3 | its accuracy: a level above 1 divides the spread | kills ÷ 12 | weapons | 0 to 65535 |
+| 4 | aiming ahead of a moving target: a level above 0 leads | 1 when kills > 5, else 0 | targeting | none |
+| 5 | the time its capture takes, of the unit being captured: (level + 10) × 10% | kills ÷ 5 | orders | 0 to 1000 |
+| 6 | its reclaim pulse: a factor of level + 1 | kills ÷ 5 | orders | 0 to 1000 |
+
+- **Raised** where the raising module's spec reads the level, once for each reading. A result outside the bounds becomes the
+  nearest one. For use 1 nothing is raised for a damage of 30000 or more, which is a death the engine orders.
+- **The engine's answer** is the engine's value of the table.
+- **Up to date.** The kills count every death before this point of the tick.
+
+#### `DeathWeapon`
+
+Which weapon does a dying unit set off?
+
+- **Raised** by units in Death, step 9, and in `Apply`'s KILL with `selfDestruct` 1, in place of each DETONATE
+  (`specs/units.md`, "The `DeathWeapon` hook"). A unit whose death sets nothing off, such as one still being built, raises nothing.
+- **The engine's answer** is the ID of the unit type's `selfdestructas` weapon for a self-destruction and of its `explodeas`
+  weapon otherwise, −1 for none.
+- **The result.** −1 sets nothing off; 0 to 255 sets off that weapon; any other value leaves the engine's.
+- **Carried** is 1 for a unit that a transport holds, and for the cargo that a dying transport takes with it.
+- **Up to date.** The unit is off the map, and is already let go by its transport, when Death raises it.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.0. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.1. Each gets an id, its words and
 its raise when its spec is written:
 
-- `VeterancyLevel(unit, use)`: one set of thresholds shared by damage, reload, accuracy, aiming and capture time.
-- May this weapon act now (terrain, the unit's state); may it keep its target or look for another.
 - Does this projectile hit this unit.
-- Which weapon a dying unit sets off while it is carried.
 - What work a patrolling builder may look for.
 - Does this unit give sight.
 - AI decisions.
@@ -671,5 +742,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.0, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.1, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

@@ -106,6 +106,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// A weapon file's bytes with `key=1;` added at the start of the section of each of `weapons` (lower case) that it defines, and
 /// how many it defines; None when it defines none. The file is searched as bytes, since its comments need not be UTF-8.
 pub fn with_key(tdf: &[u8], weapons: &[String], key: &str) -> Option<(Vec<u8>, usize)> {
+    with_text(tdf, weapons, &format!("{key}=1;"))
+}
+
+/// As `with_key`, with the lines `text` in place of the key.
+pub fn with_text(tdf: &[u8], weapons: &[String], text: &str) -> Option<(Vec<u8>, usize)> {
     let lower = tdf.to_ascii_lowercase();
     let mut opens: Vec<usize> = weapons
         .iter()
@@ -117,7 +122,7 @@ pub fn with_key(tdf: &[u8], weapons: &[String], key: &str) -> Option<(Vec<u8>, u
     opens.sort_unstable();
     let mut keyed = tdf.to_vec();
     for o in opens.iter().rev() {
-        keyed.splice(o + 1..o + 1, format!("\r\n\t{key}=1;").bytes());
+        keyed.splice(o + 1..o + 1, format!("\r\n\t{text}").bytes());
     }
     Some((keyed, opens.len()))
 }

@@ -58,7 +58,7 @@ exactly (ABI 9.1). In full:
   `WeaponCanReachPos`, `AllocWeaponArray`, `LoadWeaponTypes`, `InitExplosions`.
 - `engine`: `FreeWeaponArray`, `FreeWeaponTypes`, `FreeExplosions`, `LoadState`, `WriteState` and `SaveState`.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). With the `mods` feature, also
-  `g_modRegion` (`specs/mods.md`, section 3.1) after these: `LoadWeaponTypes` writes the mod region's word
+  `g_modRegion` (`specs/mods.md`, section 3.1) and then `g_hookWords` (`specs/hooks.md`, section 2) after these: `LoadWeaponTypes` writes the mod region's word
   `weaponCustomKeys` through it (section 4, "The custom keys").
 - `majors`: `weapons` 4, `features` 5, `los_radar` 5, `map` 9, `mission` 2, `network` 2, `scripts` 4,
   `targeting` 4, `economy` 5, `services` 4; the module also imports from `files` 3, which the entry of
@@ -154,8 +154,12 @@ exactly (ABI 9.1). In full:
 
 - Hooks: the header names `VeterancyLevel` on the DAMAGE event kind of `Apply`, `WeaponSlotsForOrder` on the CLAIM
   event kind, `ProjectileExpired` and `VeterancyLevel` on `UpdateProjectiles`, and `VeterancyLevel` and `WeaponSpread`
-  on `UpdateUnitWeapons`. This module raises no hook: the kit defines no hook interface for a module,
-  and the gate's treatment of a hook is not defined (the kit's gap, section 7).
+  on `UpdateUnitWeapons`. With the base set this module raises no hook: the kit defines no hook interface for a module,
+  and the gate's treatment of a hook is not defined (the kit's gap, section 7). With the `mods` feature its mods build, the
+  one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`,
+  section 1): its entry also has `hooks` 1 in `majors`, `hooks.Raise`, of the kinds
+  `[["int", "linear", "int", "linear"], "int"]`, in `imports`, and
+  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel"]` (section 4, "The hooks").
 
 ### Arguments outside the block
 
@@ -1066,6 +1070,30 @@ unsigned ÷ `speed`) × `Game.gravity`; `direction.y` = `sine(pitch, speed) − 
 plus `lifetime`. The target unit becomes
 the target, `active` the weapon's `burst`, then the fire and recoil scripts and the start smoke as
 above.
+
+### The hooks
+
+In a build with the `mods` feature this module raises five hooks, each after the test of `specs/hooks.md`, section 4.1, and as
+section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of this section
+states.
+
+- **`CanTarget` and `CanFire`**, in `UpdateUnitWeapons`, between steps 4 and 5, for a slot whose `reloadTimer` is 0, with
+  the weapon's ID as the subject. `CanTarget` is asked only of a released slot. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
+  is called once, before both, one call more than step 9's. Then, in this order:
+  - `CanTarget`, when the slot is released and that gave a unit, the one candidate, the answer word 1. Refused: the slot's bit 0 is
+    cleared, targeting's CLEAR (kind 98) is published with the unit and the slot, and the slot is done, with no `CanFire`;
+  - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared and the slot is done.
+- **`CanReachOutOfWater`**, in `WeaponCanReachUnit` with `waterWeapon` set, when either test of the target's height gives 0:
+  raised once, the answer word 2. Allowed, neither test counts and the range test decides; refused, the result is 0.
+- **`ProjectileLeavesWater`**, in `UpdateProjectiles`, for a `selfProp` `waterWeapon` at or above sea level whose `time` is above the
+  tick: the answer word 2. Allowed, the projectile is stepped as "any other weapon" is there; refused, it loses gravity.
+- **`VeterancyLevel`**, with the unit's type as the subject, in place of each reading of `killCount`: use 0 for the attacker in
+  a weapon's damage, use 1 for the victim in the amount after armour (only when the amount given to the damage rule is below 30000), use 2 for
+  *veteranPart* in the reload, and use 3 for `killCount` ÷ 12 in the turret handler's spread. The answer word is the value the
+  engine reads there, and the result, held to the use's bounds, takes its place.
+
+DETONATE's `selfDestruct`, in such a build, also takes 2 to 257: the weapon is then `Game.weapons[selfDestruct − 2]`, which
+units' `DeathWeapon` hook answered (`specs/units.md`).
 
 ### `FindWeaponByName(name)`
 

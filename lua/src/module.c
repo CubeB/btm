@@ -32,6 +32,11 @@ const struct hook_info hook_infos[HOOKS + 1] = {
     {"CobSetValue", 0, 3, 0, 65536, 0},
     {"UnitCreated", 0, 3, 0, 65536, 2},
     {"AllowReclaim", 1, 3, 0, 65536, 2},
+    {"CanFire", 1, 4, 0, 256, 1},
+    {"CanReachOutOfWater", 1, 4, 0, 256, 1},
+    {"ProjectileLeavesWater", 1, 3, 0, 256, 1},
+    {"VeterancyLevel", 2, 3, 0, 65536, 2},
+    {"DeathWeapon", 2, 4, 0, 65536, 2},
 };
 
 struct book *book_of(lua_State *L) {
@@ -341,7 +346,7 @@ static int32_t run_handler(int kind, uint32_t arena, int32_t script, int32_t hoo
   lua_State *L = b->L;
   lua_settop(L, 0);
   lua_rawgeti(L, LUA_REGISTRYINDEX, b->handlers);
-  if (lua_rawgeti(L, -1, (lua_Integer)script * 8 + hook) != LUA_TTABLE) {
+  if (lua_rawgeti(L, -1, HANDLER_KEY(script, hook)) != LUA_TTABLE) {
     lua_settop(L, 0);
     return leave(1);
   }
@@ -404,7 +409,7 @@ int32_t Filter(uint32_t arena, int32_t script, int32_t hook, uint32_t out) {
   lua_State *L = b->L;
   lua_settop(L, 0);
   lua_rawgeti(L, LUA_REGISTRYINDEX, b->handlers);
-  if (lua_rawgeti(L, -1, (lua_Integer)script * 8 + hook) != LUA_TTABLE) {
+  if (lua_rawgeti(L, -1, HANDLER_KEY(script, hook)) != LUA_TTABLE) {
     lua_settop(L, 0);
     return leave(1);
   }
