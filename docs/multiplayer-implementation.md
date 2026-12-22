@@ -925,7 +925,8 @@ Connection. The players' guide has the detail.
 
 In the match the notice of the session ("paused by a player", "waiting for the host", "waiting for NAME",
 "waiting for the others to load") is drawn where the pause banner is: the game's own picture for a pause, a
-line of text for a wait.
+line of text for a wait. The module's own pause request draws nothing then: any player's request turns the one pause over
+(4.9), so a player's own says nothing of whether the match stands.
 
 ### 10.2 Two builds of the presentation module
 
@@ -949,7 +950,8 @@ line of text for a wait.
 The module cannot open a socket. `core/src/play/netlobby.rs` resolves the group to a backend the host program
 installs (`netlobby::install`, the trait `NetLobby`). With none installed `State` gives no record, `Act`
 refuses and the clipboard is empty. A match with no menus (`--host`, `--join`) has `MatchNotice` of `menu.rs`, which
-gives a record only while the session has a notice to show and otherwise answers as if none were installed. The calls are pull style, so that text of any length passes:
+gives a record of phase 4 with the session's notice alone and refuses the rest; Select Connection takes that phase for no
+backend. The calls are pull style, so that text of any length passes:
 
 | Call | What |
 | --- | --- |
