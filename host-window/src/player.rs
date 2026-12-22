@@ -23,6 +23,7 @@ const STEP_UNITS: u64 = 2;
 const STEPS: i32 = 18;
 const GAP_UNITS: u64 = 120;
 const NARRATION_UNITS: u64 = 60;
+const REFUSED_UNITS: u64 = 30;
 const DEFAULT_VOLUME: i32 = 32;
 
 /// The play the last `PlayTrack` started. The two pauses are apart: it sounds only when neither holds it.
@@ -62,6 +63,10 @@ pub struct Player<D: Device> {
     fade: Option<Fade>,
     narration: Option<(u64, String)>,
     focus: bool,
+    /// From `PauseMusic` to the next `ResumeMusic`, `PlayTrack` or `StopMusic`, whether or not a track plays.
+    paused: bool,
+    /// A track that did not start with nothing else playing, and when its end is reported.
+    refused: Option<(u64, i32)>,
     ends: Vec<i32>,
 }
 
@@ -90,6 +95,8 @@ impl<D: Device> Player<D> {
             fade: None,
             narration: None,
             focus: true,
+            paused: false,
+            refused: None,
             ends: Vec::new(),
         };
         p.set_line(p.volume);
@@ -118,10 +125,15 @@ impl<D: Device> Player<D> {
             self.ends.push(faded);
         }
         self.set_line(self.volume);
+        self.paused = false;
+        self.refused = None;
         let from = self.first + track - 1;
         let to = if from + 1 > self.count { 0 } else { from + 1 };
         // The device keeps the play it has when a new one does not start, and so does the player.
         if self.device.play_tracks(from, to) != 1 {
+            if self.play.is_none() {
+                self.refused = Some((self.device.units() + REFUSED_UNITS, track));
+            }
             return;
         }
         if !self.focus {
@@ -152,12 +164,15 @@ impl<D: Device> Player<D> {
         self.tick();
         self.stop_play();
         self.fade = None;
+        self.paused = false;
+        self.refused = None;
         self.ends.clear();
         self.set_line(self.volume);
     }
 
     pub fn pause(&mut self) {
         self.tick();
+        self.paused = true;
         if let Some(p) = &mut self.play {
             if !p.held() {
                 self.device.pause();
@@ -168,6 +183,7 @@ impl<D: Device> Player<D> {
 
     pub fn resume(&mut self) {
         self.tick();
+        self.paused = false;
         if let Some(p) = self.play.as_mut().filter(|p| p.by_module) {
             p.by_module = false;
             self.go_on();
@@ -214,9 +230,13 @@ impl<D: Device> Player<D> {
         self.narration = None;
     }
 
-    /// The ends since the last call, in the order they came: a track's number, or 0 for a fade that ended none.
+    /// The ends since the last call, in the order they came: a track's number, or 0 for a fade that ended none. The module picks
+    /// nothing at an end while it is paused, nor at its resume, so the ends wait for the resume.
     pub fn take_ends(&mut self) -> Vec<i32> {
         self.tick();
+        if self.paused {
+            return Vec::new();
+        }
         std::mem::take(&mut self.ends)
     }
 
@@ -226,6 +246,9 @@ impl<D: Device> Player<D> {
         // The device's playing state and not its end notice, which could reach a play that has since replaced the ended one.
         if self.play.as_ref().is_some_and(|p| !p.held()) && self.device.playing() != 1 {
             self.end_play();
+        }
+        if let Some((_, track)) = self.refused.take_if(|(at, _)| *at <= now) {
+            self.ends.push(track);
         }
         while self.fade.as_ref().is_some_and(|f| f.next <= now) {
             self.fade_step();
@@ -571,9 +594,38 @@ mod tests {
         p.device.refuse = true;
         p.play_track(2);
         p.device.playing = false;
-        assert_eq!(run(&mut p, 5), [(1, 1)]);
+        assert_eq!(run(&mut p, 50), [(1, 1)]);
+    }
+
+    #[test]
+    fn a_play_that_does_not_start_in_silence_ends_a_second_later() {
+        let mut p = player(3, 0);
+        p.device.refuse = true;
         p.play_track(2);
-        assert!(run(&mut p, 5).is_empty());
+        assert_eq!(run(&mut p, 100), [(30, 2)]);
+        p.play_track(2);
+        p.stop();
+        assert!(run(&mut p, 100).is_empty());
+    }
+
+    #[test]
+    fn the_ends_of_a_pause_wait_for_the_resume() {
+        let mut p = player(3, 0);
+        p.play_track(1);
+        p.set_category(0, true);
+        run(&mut p, 10);
+        p.pause();
+        assert!(run(&mut p, 300).is_empty());
+        p.resume();
+        assert_eq!(run(&mut p, 50), [(1, 1)]);
+
+        // a track that ended just before the pause
+        p.play_track(2);
+        p.device.playing = false;
+        p.pause();
+        assert!(run(&mut p, 50).is_empty());
+        p.resume();
+        assert_eq!(run(&mut p, 50), [(1, 2)]);
     }
 
     #[test]
