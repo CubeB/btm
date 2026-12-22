@@ -286,3 +286,34 @@ end, {subjects = {16}})
     let ns = t0.elapsed().as_nanos() / n;
     eprintln!("nottoair handler, {}: {ns} ns a call", crate::wasm::NAME);
 }
+
+#[test]
+fn the_tick_0_hash_covers_what_the_lua_load_left() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-load-hash");
+    let script = "Store.save(41)\nlocal t = {1, 2, 3}\nMod.on(\"CobGetValue\", function() return #t end)\n";
+    let set_ = set_of(&ts, &[lua_mod(&ts, "Loader", script, &["CobGetValue"])]);
+    let loaded = |poke: bool| {
+        let mut m = machine(&set_);
+        if poke {
+            let (at, _) = arena(&m, 0);
+            let mem = m.store.data().mem;
+            let last = at + mem.r32(at) - 1;
+            mem.write(last, &[mem.read(last, 1)[0] ^ 1]);
+        }
+        crate::play::load::end_load(&mut m.store).unwrap();
+        let v = crate::play::lockstep::sync_hash(&mut m.store).unwrap();
+        (m, v)
+    };
+    let (m, v) = loaded(false);
+    let h = m.store.data();
+    let r = h.mod_region.as_ref().unwrap();
+    let a = r.layout.mods[0];
+    assert_ne!(store_bytes(&m, 0, 16), [0; 16], "Load saved to the store");
+    assert_eq!(h.mem.read(r.base + a.store_digest, 32), h_sync(&store_bytes(&m, 0, 16)));
+    assert_eq!(h.mem.r32(record(&m, 0) + 20), 0, "the mark is cleared");
+    let (at, _) = arena(&m, 0);
+    assert_eq!(h.mem.read(r.base + a.arena_digest, 32), h_sync(&h.mem.read(at, h.mem.r32(at) as usize)));
+    assert_eq!(loaded(false).1, v);
+    assert_ne!(loaded(true).1, v, "an arena that Load left different gives another tick-0 hash");
+}
