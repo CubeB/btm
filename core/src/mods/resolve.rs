@@ -49,6 +49,17 @@ impl Mod {
     pub fn label(&self) -> String {
         label(&self.digest, Some((&self.manifest.name, &self.manifest.version)))
     }
+
+    /// The mod's synced data files, in the order of its parts.
+    pub fn synced_data(&self) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+        let mut v = Vec::new();
+        for (p, f) in self.manifest.parts.iter().zip(&self.files) {
+            if let PartKind::Data { path, synced: true } = &p.kind {
+                v.push((path.as_bytes().to_vec(), f.clone()));
+            }
+        }
+        v
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,23 +130,37 @@ impl Resolved {
         v
     }
 
-    /// The data files of the set as the files service layers them: the latest mod first, each mod's in the order of its parts.
+    /// The synced data files of the set as the files service layers them: the latest mod first, each mod's in the order of its parts.
     pub fn data_files(&self) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
-        let mut v = Vec::new();
-        for m in self.mods.iter().rev() {
-            for (p, f) in m.manifest.parts.iter().zip(&m.files) {
-                if let PartKind::Data { path } = &p.kind {
-                    v.push((path.as_bytes().to_vec(), f.clone()));
-                }
-            }
-        }
-        v
+        self.mods.iter().rev().flat_map(Mod::synced_data).collect()
     }
 
     /// How a mod of the set is named in a refusal; by its short digest past the end.
     pub fn label_of(&self, i: usize) -> String {
         self.mods.get(i).map(Mod::label).unwrap_or_default()
     }
+}
+
+/// The unsynced data files of one mod that a player's client settings turn on, in the order of its parts. `given` are the values
+/// the player gives, by name; a name it gives twice has the last value.
+pub fn unsynced_data(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(&str, &str)]) -> Result<Vec<(Vec<u8>, Arc<Vec<u8>>)>, String> {
+    let mut values: Vec<Value> = m.client_settings.iter().map(|s| default_value(&s.kind)).collect();
+    for (name, text) in given {
+        let Some(i) = m.client_settings.iter().position(|s| s.name == *name) else {
+            return refuse(format!("{who}: client setting {name} is not one of the mod's"));
+        };
+        values[i] = setting_value(&m.client_settings[i].kind, text).ok_or_else(|| format!("mods: {who}: client setting {name} can't be {text:?}"))?;
+    }
+    let on = |w: &str| m.client_settings.iter().zip(&values).any(|(s, v)| s.name == w && *v == Value::Bool(true));
+    let mut out = Vec::new();
+    for (p, f) in m.parts.iter().zip(files) {
+        if let PartKind::Data { path, synced: false } = &p.kind {
+            if p.when.as_deref().is_none_or(on) {
+                out.push((path.as_bytes().to_vec(), f.clone()));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn refuse<T>(what: String) -> Result<T, String> {
@@ -230,11 +255,11 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         }
         let (manifest, files) = read_mod(store, &e.digest)?;
         let who = label(&e.digest, Some((&manifest.name, &manifest.version)));
-        if manifest.is_client_mod() {
-            return refuse(format!("{who} is a client mod, which a mod set can't hold"));
-        }
         let mut values: Vec<Value> = manifest.settings.iter().map(|s| default_value(&s.kind)).collect();
         for (name, text) in &e.settings {
+            if manifest.client_settings.iter().any(|s| s.name == *name) {
+                return refuse(format!("{who}: setting {name} is each player's own, given with --client-setting"));
+            }
             let Some(i) = manifest.settings.iter().position(|s| s.name == *name) else {
                 return refuse(format!("{who}: setting {name} is not one of the mod's"));
             };

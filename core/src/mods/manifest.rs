@@ -4,7 +4,7 @@ use super::{Digest, HOOKS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartKind {
-    Data { path: String },
+    Data { path: String, synced: bool },
     Lua { name: String, synced: bool },
     Module { name: String, replaces: Option<String>, fuel_budget: u32, imports: Vec<String> },
 }
@@ -13,9 +13,15 @@ pub enum PartKind {
 pub struct Part {
     pub kind: PartKind,
     pub digest: Digest,
+    /// The boolean client setting an unsynced part is used with: always when None.
+    pub when: Option<String>,
 }
 
 impl Part {
+    pub fn synced(&self) -> bool {
+        !matches!(self.kind, PartKind::Data { synced: false, .. } | PartKind::Lua { synced: false, .. })
+    }
+
     /// The name of a `lua` or `module` part.
     pub fn name(&self) -> Option<&str> {
         match &self.kind {
@@ -63,7 +69,10 @@ pub struct Manifest {
     pub unsupported_option: Option<String>,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
     pub hooks: Vec<Handler>,
+    /// The settings of scope `synced`: the only ones the set's encoding, the match text and the region hold.
     pub settings: Vec<Setting>,
+    /// The settings of scope `client`, which each player picks for itself.
+    pub client_settings: Vec<Setting>,
     pub sends: Vec<i32>,
     pub store: u32,
     pub lua_memory: Option<i64>,
@@ -87,6 +96,15 @@ fn people_text(s: &str, max: usize) -> bool {
 
 fn ident(s: &str, extra: &[u8]) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || extra.contains(&b))
+}
+
+/// Whether the path is a file the simulation and the presentation must read alike (`specs/mods.md`, section 2). Each numbers the unit
+/// types, sounds, features and model pieces from its own files and they pass each other the numbers, and the simulation takes what
+/// the menus and side panels send it without checking that its own files offer it.
+fn read_by_both(path: &str) -> bool {
+    let p = super::fold(path.as_bytes());
+    let panel = |s: &[u8]| !s.contains(&b'/') && (s.ends_with(b"GEN") || s.ends_with(b"DL") || s.last().is_some_and(u8::is_ascii_digit));
+    [&b".TDF"[..], b".FBI", b".COB", b".OTA", b".TNT"].iter().any(|e| p.ends_with(e)) || p.strip_prefix(b"GUIS/").and_then(|f| f.strip_suffix(b".GUI")).is_some_and(panel)
 }
 
 fn data_path(s: &str) -> bool {
@@ -242,11 +260,22 @@ fn check(v: &Json) -> Result<Manifest, String> {
     }
     if let Some(s) = o.get("settings") {
         for (i, x) in o.arr_of("settings", s, 64)?.iter().enumerate() {
-            let s = setting(&format!("settings[{i}]"), x)?;
-            if m.settings.iter().any(|e| e.name == s.name) {
+            let (s, client) = setting(&format!("settings[{i}]"), x)?;
+            if m.settings.iter().chain(&m.client_settings).any(|e| e.name == s.name) {
                 return Err(format!("key settings[{i}].name repeats the name {}", s.name));
             }
-            m.settings.push(s);
+            if client {
+                m.client_settings.push(s);
+            } else {
+                m.settings.push(s);
+            }
+        }
+    }
+    for (i, p) in m.parts.iter().enumerate() {
+        if let Some(w) = &p.when {
+            if !m.client_settings.iter().any(|s| s.name == *w && matches!(s.kind, SettingKind::Bool { .. })) {
+                return Err(format!("key parts[{i}].when names {w:?}, which is not a bool setting of scope client"));
+            }
         }
     }
     if let Some(s) = o.get("sends") {
@@ -276,8 +305,8 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
     };
     let replaces = fields.iter().any(|(k, _)| k == "replaces");
     let allowed: &[&str] = match (kind, replaces) {
-        ("data", _) => &["kind", "digest", "path"],
-        ("lua", _) => &["kind", "digest", "name", "synced"],
+        ("data", _) => &["kind", "digest", "path", "synced", "when"],
+        ("lua", _) => &["kind", "digest", "name", "synced", "when"],
         ("module", true) => &["kind", "digest", "name", "replaces"],
         ("module", false) => &["kind", "digest", "name", "fuel_budget", "imports"],
         _ => return Err(format!("key {at}.kind is not data, lua or module")),
@@ -292,22 +321,28 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             Err(format!("key {at}.name is not 1 to 64 letters, digits, _, - and ."))
         }
     };
+    let synced = match o.get("synced") {
+        None => true,
+        Some(Json::Bool(b)) => *b,
+        Some(_) => return Err(format!("key {at}.synced is not true or false")),
+    };
+    let when = match o.get("when") {
+        None => None,
+        Some(_) if synced => return Err(format!("key {at}.when is on a synced part")),
+        Some(w) => Some(o.str_of("when", w)?.to_string()),
+    };
     let kind = match kind {
         "data" => {
             let p = o.str_of("path", o.need("path")?)?;
             if !data_path(p) {
                 return Err(format!("key {at}.path is not a path of the game's namespace"));
             }
-            PartKind::Data { path: p.to_string() }
+            if !synced && read_by_both(p) {
+                return Err(format!("key {at}.path is a file that the simulation and the presentation must read alike, which can't be unsynced"));
+            }
+            PartKind::Data { path: p.to_string(), synced }
         }
-        "lua" => {
-            let synced = match o.get("synced") {
-                None => true,
-                Some(Json::Bool(b)) => *b,
-                Some(_) => return Err(format!("key {at}.synced is not true or false")),
-            };
-            PartKind::Lua { name: name(&o)?, synced }
-        }
+        "lua" => PartKind::Lua { name: name(&o)?, synced },
         _ if replaces => {
             let r = o.str_of("replaces", o.need("replaces")?)?;
             PartKind::Module { name: name(&o)?, replaces: Some(r.to_string()), fuel_budget: 0, imports: Vec::new() }
@@ -325,7 +360,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             PartKind::Module { name: name(&o)?, replaces: None, fuel_budget: fuel, imports }
         }
     };
-    Ok(Part { kind, digest })
+    Ok(Part { kind, digest, when })
 }
 
 fn handler(at: &str, v: &Json) -> Result<Handler, String> {
@@ -368,7 +403,8 @@ fn handler(at: &str, v: &Json) -> Result<Handler, String> {
     Ok(Handler { hook, part, export, filter })
 }
 
-fn setting(at: &str, v: &Json) -> Result<Setting, String> {
+/// A setting, and whether its scope is `client`.
+fn setting(at: &str, v: &Json) -> Result<(Setting, bool), String> {
     let Json::Obj(fields) = v else { return Err(format!("key {at} is not an object")) };
     let ty = match fields.iter().find(|(k, _)| k == "type").map(|(_, v)| v) {
         Some(Json::Str(t)) => t.clone(),
@@ -376,9 +412,9 @@ fn setting(at: &str, v: &Json) -> Result<Setting, String> {
         None => return Err(format!("key {at}.type is missing")),
     };
     let allowed: &[&str] = match ty.as_str() {
-        "bool" => &["name", "type", "default"],
-        "int" => &["name", "type", "default", "min", "max"],
-        "choice" => &["name", "type", "default", "choices"],
+        "bool" => &["name", "type", "default", "scope"],
+        "int" => &["name", "type", "default", "scope", "min", "max"],
+        "choice" => &["name", "type", "default", "scope", "choices"],
         _ => return Err(format!("key {at}.type is not bool, int or choice")),
     };
     let o = Obj::new(at, v, allowed)?;
@@ -386,6 +422,12 @@ fn setting(at: &str, v: &Json) -> Result<Setting, String> {
     if !ident(name, &[]) {
         return Err(format!("key {at}.name is not 1 to 64 letters, digits and _"));
     }
+    let client = match o.get("scope") {
+        None => false,
+        Some(Json::Str(s)) if s == "synced" => false,
+        Some(Json::Str(s)) if s == "client" => true,
+        Some(_) => return Err(format!("key {at}.scope is not synced or client")),
+    };
     let d = o.need("default")?;
     let kind = match ty.as_str() {
         "bool" => match d {
@@ -420,7 +462,7 @@ fn setting(at: &str, v: &Json) -> Result<Setting, String> {
             SettingKind::Choice { default, choices }
         }
     };
-    Ok(Setting { name: name.to_string(), kind })
+    Ok((Setting { name: name.to_string(), kind }, client))
 }
 
 impl Manifest {
@@ -428,11 +470,13 @@ impl Manifest {
         self.parts.iter().any(|p| matches!(p.kind, PartKind::Lua { synced: true, .. }))
     }
 
-    /// A client mod (section 4.16): at least one part, only unsynced `lua` parts, and none of the keys a set's mod uses.
+    /// A mod a player may load as its own (section 4.16): at least one part, only unsynced parts, only settings of scope
+    /// `client`, and none of the keys a synced part uses.
     pub fn is_client_mod(&self) -> bool {
         !self.parts.is_empty()
-            && self.parts.iter().all(|p| matches!(p.kind, PartKind::Lua { synced: false, .. }))
-            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys", "settings"].contains(&k.as_str()))
+            && self.parts.iter().all(|p| !p.synced())
+            && self.settings.is_empty()
+            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys"].contains(&k.as_str()))
     }
 
     /// The bytes of the mod's Lua arena: 0 without a synced part.
@@ -457,14 +501,12 @@ impl Manifest {
 
     /// The checks of section 4.3, step 1, after the parts' files: options, hooks, settings, sends, store and `lua_memory`.
     pub fn check_rest(&self) -> Result<(), String> {
-        let mut folded: Vec<Vec<u8>> = Vec::new();
+        let mut folded = std::collections::HashSet::new();
         for p in &self.parts {
-            if let PartKind::Data { path } = &p.kind {
-                let f = super::fold(path.as_bytes());
-                if folded.contains(&f) {
+            if let PartKind::Data { path, synced } = &p.kind {
+                if !folded.insert((super::fold(path.as_bytes()), *synced)) {
                     return Err(format!("has two data parts at the path {path}"));
                 }
-                folded.push(f);
             }
         }
         if let Some(k) = &self.unsupported_option {
@@ -575,6 +617,13 @@ mod tests {
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "replaces": "units", "fuel_budget": 5}}]}}"#)).contains("parts[0].fuel_budget"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "fuel_budget": 5, "imports": ["Raise"]}}]}}"#)).contains("imports"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "units\\a.fbi"}}]}}"#)).contains("path"));
+        let unsynced = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}", "synced": false}}]}}"#);
+        for p in ["Units/a.fbi", "guis/ARMCOM1.GUI", "guis/armgen.gui", "guis/CORDL.GUI", "download/a.tdf", "camps/xmas.tdf", "camps/useonly/a.TDF", "gamedata/sidedata.tdf", "gamedata/ALLSOUND.TDF", "features/a/b.tdf", "scripts/armcom.cob", "maps/x.ota", "maps/x.tnt"] {
+            assert!(bad(&unsynced(p)).contains("parts[0].path is a file that the simulation"), "{p}");
+        }
+        for p in ["guis/MAINMENU.GUI", "guis/ARMMAIN.GUI", "camps/briefs/a.txt", "objects3d/armcom.3do", "anims/fx.gaf", "sounds/a1.wav", "bitmaps/a.pcx"] {
+            ok(&unsynced(p));
+        }
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{}", "path": "a"}}]}}"#, D.to_uppercase())).contains("digest"));
     }
 
@@ -604,6 +653,21 @@ mod tests {
         assert!(m.check_rest().unwrap_err().contains("outside 0 to 255"));
         let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "lua_memory": 1048576}"#);
         assert!(m.check_rest().unwrap_err().contains("no synced lua part"));
+    }
+
+    #[test]
+    fn unsynced_parts_and_client_settings() {
+        let m = |part: &str, setting: &str| {
+            read(format!(r#"{{"format": 1, "name": "Snow", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "a.gaf"{part}}}], "settings": [{{"name": "snow", "type": "bool", "default": true{setting}}}]}}"#).as_bytes())
+                .map_err(|b| b.what)
+        };
+        let client = r#", "scope": "client""#;
+        let on = m(r#", "synced": false, "when": "snow""#, client).unwrap();
+        assert!(on.is_client_mod() && on.settings.is_empty() && on.client_settings.len() == 1);
+        assert!(!m(r#", "synced": false"#, "").unwrap().is_client_mod());
+        assert_eq!(m(r#", "when": "snow""#, client).unwrap_err(), "key parts[0].when is on a synced part");
+        assert!(m(r#", "synced": false, "when": "snow""#, "").unwrap_err().contains("not a bool setting of scope client"));
+        assert_eq!(m("", r#", "scope": "mine""#).unwrap_err(), "key settings[0].scope is not synced or client");
     }
 
     #[test]

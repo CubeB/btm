@@ -5,7 +5,7 @@ use super::resolve::Resolved;
 use super::{h_sync, Digest, HOOKS};
 
 /// *N*: the hook ids of the `hooks` version this engine implements.
-pub const N: u32 = 10;
+pub const N: u32 = 17;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
@@ -546,12 +546,12 @@ mod tests {
     #[test]
     fn the_layout_of_example_3() {
         let l = Layout::of(&example_3()).unwrap();
-        assert_eq!(l.directory, 256);
+        assert_eq!(l.directory, 320);
         let ids: Vec<u32> = l.sections.iter().map(|s| s.id).collect();
         assert_eq!(ids, [1, 2, 3, 6, 15, 16, 17, 18, 19]);
         let at = |id| l.section(id).map(|s| (s.off, s.len)).unwrap();
-        assert_eq!(at(1), (448, 64));
-        assert_eq!(at(2), (512, 4));
+        assert_eq!(at(1), (512, 64));
+        assert_eq!(at(2), (576, 4));
         assert_eq!(at(3), (65536, 32768));
         assert_eq!(at(6), (98304, 1000));
         assert_eq!(at(15), (99328, 64));
@@ -561,8 +561,8 @@ mod tests {
         assert_eq!(at(19), (100544, 112));
         assert_eq!(l.size, 131072);
         assert_eq!(l.sync_span(), (99328, 100472));
-        assert_eq!(l.mods[0], ModAt { settings: 512, settings_count: 1, record: 99392, store: 98304, store_size: 1000, arena: 0, arena_size: 0, store_digest: 100440, arena_digest: 0 });
-        assert_eq!(l.counts, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(l.mods[0], ModAt { settings: 576, settings_count: 1, record: 99392, store: 98304, store_size: 1000, arena: 0, arena_size: 0, store_digest: 100440, arena_digest: 0 });
+        assert_eq!(l.counts, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         let flags: Vec<u32> = l.sections.iter().map(|s| s.flags).collect();
         assert_eq!(flags, [0, 0, 0, 0, 1, 1, 1, 0, 0]);
     }
@@ -591,18 +591,18 @@ mod tests {
         assert_eq!(&vm.read(base, 4), b"BTMR");
         assert_eq!([vm.r32(base + 4), vm.r32(base + 8), vm.r32(base + 12)], [1, 131072, 1]);
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
-        assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 256]);
+        assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 320]);
         assert_eq!(vm.r32(base + 64), 1);
-        assert_eq!(vm.r32(base + 128), 10);
+        assert_eq!(vm.r32(base + 128), 17);
         assert_eq!(vm.r32(base + 132), 1);
-        assert_eq!(vm.r32(base + 128 + 4 * 11), 689670272);
+        assert_eq!(vm.r32(base + 128 + 4 * 18), 689670272);
         assert_eq!(vm.read(base + 100480, 32), [0xff; 32]);
-        assert_eq!([vm.r32(base + 256), vm.r32(base + 260), vm.r32(base + 264), vm.r32(base + 268)], [1, 448, 64, 0]);
-        let e = base + 448;
+        assert_eq!([vm.r32(base + 320), vm.r32(base + 324), vm.r32(base + 328), vm.r32(base + 332)], [1, 512, 64, 0]);
+        let e = base + 512;
         assert_eq!(vm.read(e, 32), [9; 32]);
         let words: Vec<u32> = (0..8).map(|k| vm.r32(e + 32 + 4 * k)).collect();
-        assert_eq!(words, [512, 1, 99392, 98304, 1000, 0, 0, 0]);
-        assert_eq!(vm.r32(base + 512), 25);
+        assert_eq!(words, [576, 1, 99392, 98304, 1000, 0, 0, 0]);
+        assert_eq!(vm.r32(base + 576), 25);
         assert_eq!(&vm.read(base + 99328, 16), b"btm sync 1\0\0\0\0\0\0");
         assert_eq!(vm.r32(base + 100544), 1);
         r.start_match(&vm, 1);

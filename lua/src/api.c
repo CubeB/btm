@@ -18,11 +18,29 @@
 #define U_DEF 146u
 #define U_DEFINDEX 166u
 #define U_KILLS 184u
+#define U_HEADING 102u
+#define U_PLAYER 255u
+#define U_BUILDLEFT 260u
+#define U_HEALTH 264u
 #define U_FLAGS 272u
 #define SLOT_SIZE 28u
 #define SLOT_RELOAD 20u
 #define SLOT_FLAGS 27u
+#define D_NAME 32u
+#define D_NAME_SIZE 32u
+#define D_SIZE 585u
 #define D_MODELMAXYHIGH 368u
+#define D_MAXHEALTH 506u
+#define G_PLAYERS 7011u
+#define G_DEFCOUNT 82831u
+#define G_DEFS 82843u
+#define G_TICKS 232007u
+#define PLAYERS 10
+#define PLAYER_SIZE 331u
+#define P_ENERGY 140u
+#define P_METAL 152u
+#define P_ENERGYCAPACITY 164u
+#define P_METALCAPACITY 168u
 #define CELL_SIZE 13u
 #define CELL_HEIGHT 4u
 #define WEAPONS 256
@@ -230,6 +248,61 @@ static int unit_reload(lua_State *L) {
   return 1;
 }
 
+static int unit_position(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (!u) return 1;
+  for (uint32_t i = 0; i < 3; i++) lua_pushinteger(L, whole(u, i));
+  return 3;
+}
+
+static int unit_heading(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (u) lua_pushinteger(L, rd16(u + U_HEADING));
+  return 1;
+}
+
+static int unit_player(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (u) lua_pushinteger(L, rd8(u + U_PLAYER));
+  return 1;
+}
+
+static int unit_health(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (!u) return 1;
+  lua_pushinteger(L, (int16_t)rd16(u + U_HEALTH));
+  lua_pushinteger(L, rd32(g_blockBase + rd32(u + U_DEF) + D_MAXHEALTH));
+  return 2;
+}
+
+/* Built when buildLeft is 0.0, of either sign. */
+static int unit_finished(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (u) lua_pushboolean(L, !(rd32(u + U_BUILDLEFT) & 0x7fffffffu));
+  return 1;
+}
+
+static int unit_all(lua_State *L) {
+  lua_Integer player = lua_isnoneornil(L, 1) ? -1 : arg_integer(L, 1, "integer expected");
+  uint32_t first = g_game ? rd32(g_game + G_UNITS) : 0, last = g_game ? rd32(g_game + G_UNITSEND) : 0;
+  int whose = !lua_isnoneornil(L, 1);
+  lua_Integer n = 0;
+  lua_newtable(L);
+  if (!first || last < first) return 1;
+  for (uint32_t k = 0; k <= (last - first) / UNIT_SIZE; k++) {
+    uint32_t u = g_blockBase + first + k * UNIT_SIZE;
+    if (!rd16(u + U_DEFINDEX) || (whose && rd8(u + U_PLAYER) != player)) continue;
+    lua_pushinteger(L, k);
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+
+static void push_name(lua_State *L, uint32_t at, uint32_t size) {
+  const char *s = (const char *)(uintptr_t)at;
+  lua_pushlstring(L, s, strnlen(s, size));
+}
+
 static uint32_t lower(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 /* weapons' FindWeaponByName (specs/weapons.md), as an ID. */
@@ -250,6 +323,80 @@ static int weapon_find(lua_State *L) {
   lua_pushnil(L);
   return 1;
 }
+
+static int weapon_name(lua_State *L) {
+  lua_Integer i = arg_integer(L, 1, "integer expected");
+  if (g_game && i >= 0 && i < WEAPONS && rd8(g_game + G_WEAPONS + WEAPON_SIZE * (uint32_t)i))
+    push_name(L, g_game + G_WEAPONS + WEAPON_SIZE * (uint32_t)i, WEAPON_NAME);
+  else lua_pushnil(L);
+  return 1;
+}
+
+static uint32_t type_count(void) {
+  return g_game && rd32(g_game + G_DEFS) ? rd32(g_game + G_DEFCOUNT) : 0;
+}
+
+static uint32_t type_name(uint32_t k) { return g_blockBase + rd32(g_game + G_DEFS) + k * D_SIZE + D_NAME; }
+
+static int unit_type_name(lua_State *L) {
+  lua_Integer k = arg_integer(L, 1, "integer expected");
+  if (k >= 1 && k < type_count()) push_name(L, type_name((uint32_t)k), D_NAME_SIZE);
+  else lua_pushnil(L);
+  return 1;
+}
+
+/* units' FindUnitTypeId (specs/units.md): the names are distinct, so a walk finds what its search does. */
+static int unit_find_type(lua_State *L) {
+  size_t n;
+  const char *s = arg_string(L, 1, &n);
+  uint32_t count = n && n <= D_NAME_SIZE && !memchr(s, 0, n) ? type_count() : 0;
+  for (uint32_t i = 1; i < count; i++) {
+    uint32_t name = type_name(i);
+    size_t k = 0;
+    while (k < n && lower(rd8(name + (uint32_t)k)) == lower((unsigned char)s[k])) k++;
+    if (k == n && (n == D_NAME_SIZE || !rd8(name + (uint32_t)n))) {
+      lua_pushinteger(L, i);
+      return 1;
+    }
+  }
+  lua_pushnil(L);
+  return 1;
+}
+
+static int game_tick(lua_State *L) {
+  lua_pushinteger(L, g_game ? rd32(g_game + G_TICKS) : 0);
+  return 1;
+}
+
+static int game_size(lua_State *L) {
+  lua_pushinteger(L, g_game ? 16 * (lua_Integer)(int32_t)rd32(g_game + G_WIDTH) : 0);
+  lua_pushinteger(L, g_game ? 16 * (lua_Integer)(int32_t)rd32(g_game + G_HEIGHT) : 0);
+  return 2;
+}
+
+static int game_sea(lua_State *L) {
+  lua_pushinteger(L, g_game ? rd8(g_game + G_SEALEVEL) : 0);
+  return 1;
+}
+
+/* A resource of the player at argument 1 and the room for it: nil for a player that is not in the match. */
+static int resource(lua_State *L, uint32_t amount, uint32_t capacity) {
+  lua_Integer i = arg_integer(L, 1, "integer expected");
+  uint32_t p = g_game + G_PLAYERS + PLAYER_SIZE * (uint32_t)i;
+  float a, c;
+  if (!g_game || i < 0 || i >= PLAYERS || !rd32(p)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  memcpy(&a, (const void *)(uintptr_t)(p + amount), 4);
+  memcpy(&c, (const void *)(uintptr_t)(p + capacity), 4);
+  lua_pushnumber(L, a);
+  lua_pushnumber(L, c);
+  return 2;
+}
+
+static int player_energy(lua_State *L) { return resource(L, P_ENERGY, P_ENERGYCAPACITY); }
+static int player_metal(lua_State *L) { return resource(L, P_METAL, P_METALCAPACITY); }
 
 static int32_t mod_or_self(lua_State *L, int i) {
   return lua_isnoneornil(L, i) ? book_of(L)->index : arg_i32(L, i);
@@ -427,12 +574,21 @@ void open_api(lua_State *L) {
   defs(L, "WeaponDefs", 1);
   static const luaL_Reg unit[] = {{"type", unit_type}, {"flying", unit_flying},       {"kills", unit_kills},
                                   {"height", unit_height}, {"submerged", unit_submerged}, {"ground", unit_ground},
-                                  {"overwater", unit_overwater}, {"reload", unit_reload}, {NULL, NULL}};
+                                  {"overwater", unit_overwater}, {"reload", unit_reload}, {"position", unit_position},
+                                  {"heading", unit_heading}, {"player", unit_player}, {"health", unit_health},
+                                  {"finished", unit_finished}, {"all", unit_all}, {"typeName", unit_type_name},
+                                  {"findType", unit_find_type}, {NULL, NULL}};
   luaL_newlib(L, unit);
   lua_setglobal(L, "Unit");
-  static const luaL_Reg weapon[] = {{"find", weapon_find}, {NULL, NULL}};
+  static const luaL_Reg weapon[] = {{"find", weapon_find}, {"name", weapon_name}, {NULL, NULL}};
   luaL_newlib(L, weapon);
   lua_setglobal(L, "Weapon");
+  static const luaL_Reg game[] = {{"tick", game_tick}, {"size", game_size}, {"sea", game_sea}, {NULL, NULL}};
+  luaL_newlib(L, game);
+  lua_setglobal(L, "Game");
+  static const luaL_Reg player[] = {{"energy", player_energy}, {"metal", player_metal}, {NULL, NULL}};
+  luaL_newlib(L, player);
+  lua_setglobal(L, "Player");
   static const luaL_Reg store[] = {{"size", store_size}, {"read", store_read}, {"write", store_write},
                                    {"save", store_save}, {"load", store_load}, {NULL, NULL}};
   luaL_newlib(L, store);
