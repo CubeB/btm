@@ -175,6 +175,9 @@ It **imports** from the host only these, and gets no clock, no random source and
 | `files` | the files service, major 3 |
 | `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`), a module's `FatalError`. So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
 | `Log(msg, len)` | a diagnostic line |
+| `TestMode()` | 1 in a test-mode run, 0 in a live one, so a full queue or arena ends the run or is counted (step 2; the group of these three is `engine_host`, `kit:interfaces/engine.h`) |
+
+At step 2 the module imports only these three (no `files`: the parsers come at step 4), and it is the first entry of the manifest because the other modules import from it.
 
 Traps (a module's `unreachable`, fuel run out) stay the host's to report, naming the module and the tick, because the
 host makes every slot call (section 5.3).
@@ -398,13 +401,20 @@ Each step leaves traces identical, so each one is a PR on its own.
 
 1. **Canonical NaNs at build time**, with the loader checking. Module digests become digests of the bytes that run.
    Changes the kit (section 6).
-2. **The `engine` module, with the services that are pure functions of the state**: random words, allocators, sim
-   event queue, `Emit`, `SchedPassDeliver`, `Fail`, and the network stub. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`).
+2. **The `engine` module, with the services that are pure functions of the state**: the random words, the allocators
+   (the load allocator included, through the host-called `LoadBegin` and `LoadEnd`), the sim event queue and radar
+   arena, `Fail`, `TestMode` and the network stub. The module is the first entry of the manifest, imports only
+   `engine_host.Fail`, `Log` and `TestMode`, and keeps the load's depth, fill mark and mark in the block header's words
+   0x20, 0x24 and 0x28. `Emit` and `SchedPassDeliver` are not here: they move in step 7 with the routes and inboxes
+   they deliver through. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`). Its spec is `specs/engine.md`.
 3. **The world views**, into the engine module, taking over the unit walk of `fastimports.rs`. Measure again.
 4. **The text and frame parsers** (`TdfFile_*`, `TdfRecord_*`, GAF). Measure the load time under the interpreter.
 5. **The module-owned slots** of section 3.1, into their modules.
 6. **Setup, the scenario parser and the load sequence**, with the seat as an input of `Setup`.
-7. **The tick**: the plan of section 5.3, routes, inboxes, `before_step`, the end test, removal.
+7. **The tick**: the plan of section 5.3, routes, inboxes, `Emit` and `SchedPassDeliver` (which need the inboxes,
+   the route table, a way for the module to know its caller and a way to call another module's `Apply`, so the
+   ABI's resolution of an import changes: a decision for the human when this step is groomed), `before_step`, the end
+   test, removal.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
 9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
