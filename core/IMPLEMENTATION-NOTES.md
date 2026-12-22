@@ -562,3 +562,7 @@ Answers: 3 (a map of 2048 or more rows): filed as a note. 4 (the two cursor valu
 Unclear: nothing new. Verdicts: see below.
 
 Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` and `console-units` equal in every kind. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 9c725d1, nothing worse than the head or the baseline.
+
+## Console class by game type (fix)
+
+`class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
