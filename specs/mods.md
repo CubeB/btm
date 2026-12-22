@@ -4,7 +4,7 @@ This spec is not a module's. It states how btm reads mods from a local store, re
 **resolved mod set** a match is played with, and records that set: the mod manifest, the store, resolving, the mod-set
 digest, the btm-owned **mod region** of the shared memory, the options record, and where the set is recorded (replays,
 saved games, the sync hash and the battle room). #1 defines the terms **mod**, **mod preset** and **mod set**; #249 is
-the issue. Hooks are specs/hooks.md (#199) and the Lua runtime is specs/lua.md; this spec names only what they
+the issue. Hooks are `specs/hooks.md` (#199) and the Lua runtime is specs/lua.md; this spec names only what they
 place in the mod set and in the mod region.
 
 Everything in this spec is behind the `mods` cargo feature (section 4.12). A build without it plays only the base set
@@ -81,8 +81,8 @@ top-level object:
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
-| `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (specs/hooks.md, section 4.5); the empty array when left out, so its handlers' sends are all refused |
-| `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (specs/hooks.md, section 3.3); 0 when left out |
+| `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
+| `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (`specs/hooks.md`, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
 **A part** is an object:
@@ -94,13 +94,13 @@ top-level object:
 | `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x21 to 0x7e, components separated by `/`, none of them empty, `.` or `..`, and no `\`, `:`, `*` or `?` |
 | `name` | `lua`, `module` | 1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`; unique among the mod's `lua` and `module` parts, compared byte for byte |
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
-| `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (specs/hooks.md, section 4.6) |
-| `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (specs/hooks.md, section 2) |
+| `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
+| `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (`specs/hooks.md`, section 2) |
 | `synced` | `lua`, optional | `true` or `false`: whether the script is synced; `true` when left out (section 4.16) |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
 of a Lua script (specs/lua.md): a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
-(specs/hooks.md), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
+(`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused.
 
@@ -109,14 +109,14 @@ the mod refused.
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of specs/hooks.md: its imports and the catalogue of hook points | 1 (catalogue version 1.0) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.0) |
 | `lua` | the Lua runtime and its API, specs/lua.md | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
 A key that is left out is not needed. A value this btm doesn't support, and a key this table doesn't name, make the
 mod refused, with a message naming the mod, the key and the version it needs (section 4.14).
 
-**A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of specs/hooks.md; `part`,
+**A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of `specs/hooks.md`; `part`,
 the `name` of one of the mod's `lua` or `module` parts; and, for a `module` part only, `export`, the name of the
 module's function export that answers (1 to 64 bytes of ASCII letters, digits and `_`). A hook name the catalogue
 doesn't have, a part the mod doesn't have, a handler on an unsynced part, a handler on a `module` part with `replaces`
@@ -124,7 +124,7 @@ doesn't have, a part the mod doesn't have, a handler on an unsynced part, a hand
 `lua` handler with one make the mod refused. A part may answer several hooks, and a hook may have several handlers
 in one mod. How a Lua part's code is reached for a hook is specs/lua.md. A `module` handler may also have `filter`, an
 object with exactly one of `subjects`, an array of at most 4096 integers, or `key`, a custom key name (1 to 64 bytes of
-ASCII letters, digits and `_`): the subjects it is called for (specs/hooks.md, section 3.5). A `lua` handler with
+ASCII letters, digits and `_`): the subjects it is called for (`specs/hooks.md`, section 3.5). A `lua` handler with
 `filter` is refused: a script gives its filter when it registers (specs/lua.md).
 
 ## 3. State
@@ -142,7 +142,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
   `memory_pages` + 4096 + the region's size / 65536 pages, and the shared
   module table has 256 slots more than the manifest's `table_size` when the set has the Lua module, that is, when any
   mod of the set has a synced `lua` part (section 3.4), and none more otherwise. A handler module has a table of its
-  own and no slot in the shared table (specs/hooks.md, section 2).
+  own and no slot in the shared table (`specs/hooks.md`, section 2).
 - **Its size** is fixed when the set is resolved (section 3.4), is a multiple of 65536, and never changes during the
   match. No module grows the memory.
 - **With the base set** the region is empty: its size is 0, the memory is what it is without mods (the manifest's
@@ -152,7 +152,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
   - `g_modRegion`: the region's start; 0 with the base set. A module that reads 0 there reads nothing of the region.
   - `g_hookWords`: the address of hook-active word 0 (section 3.2). With the base set it is 65536, the address of the
     **zero area**: the 64 bytes at 65536, which nothing writes and which stay 0 through a match, so every hook-active
-    word a module reads there is 0 (specs/hooks.md, section 4.1).
+    word a module reads there is 0 (`specs/hooks.md`, section 4.1).
 
   So with the base set a module touches no memory past the manifest's for the region.
 - **Zero fill.** Every byte of the region is 0 until the resolution or the logic writes it.
@@ -161,7 +161,7 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
 the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (5 at version
-1.0, specs/hooks.md, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+1.0, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -175,7 +175,7 @@ the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` vers
 | 56 | 4 | section count | the number *K* of entries of the directory | at the resolution |
 | 60 | 4 | directory | the directory's offset: 128 + *P* | at the resolution |
 | 64 | 64 | options record | section 3.3 | at the resolution |
-| 128 | *P* | hook-active words | word 0 is *N*; word *h*, for *h* from 1 to *N*, the number of handlers of the set on the hook whose id is *h*; word *N* + *h* the address of that hook's interest bitset, or 0; the rest of the *P* bytes is 0 (specs/hooks.md, section 3.1) | at the resolution |
+| 128 | *P* | hook-active words | word 0 is *N*; word *h*, for *h* from 1 to *N*, the number of handlers of the set on the hook whose id is *h*; word *N* + *h* the address of that hook's interest bitset, or 0; the rest of the *P* bytes is 0 (`specs/hooks.md`, section 3.1) | at the resolution |
 | 128 + *P* | 16 × *K* | directory | one entry per section, in increasing order of id | at the resolution |
 
 Nothing in the header, the options record, the hook-active words or the directory changes during the match, but the two
@@ -207,15 +207,15 @@ handler window. Section ids:
 | 3 | the handler windows | 65536 | no | the memory of each handler module |
 | 4 | the Lua module's window | 65536 | no | the memory of the Lua runtime module |
 | 5 | the custom-key area | 64 | no | the custom-key tables, lists and texts of the loaders |
-| 6 | the stores | 64 | no (their digests are) | each mod's store (specs/hooks.md, section 3.3) |
+| 6 | the stores | 64 | no (their digests are) | each mod's store (`specs/hooks.md`, section 3.3) |
 | 15 | the sync prefix | 64 | yes | 64 bytes that open the sync span |
-| 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (specs/hooks.md, section 3.2) |
+| 16 | the hook state records | 64 | yes | one record of 1048 bytes per mod (`specs/hooks.md`, section 3.2) |
 | 17 | the digests | 8 | yes | the store digests, then the arena digests |
-| 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (specs/hooks.md, section 3.5) |
-| 19 | the handler filters | 64 | no | one record of 80 + range / 8 bytes per handler, in the hook handler order, each at a multiple of 64 (specs/hooks.md, section 3.5) |
+| 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (`specs/hooks.md`, section 3.5) |
+| 19 | the handler filters | 64 | no | one record of 80 + range / 8 bytes per handler, in the hook handler order, each at a multiple of 64 (`specs/hooks.md`, section 3.5) |
 | 32 | the Lua arenas | 65536 | in turn | each Lua arena (specs/lua.md) |
 
-Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for specs/hooks.md and 33 to 47
+Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for `specs/hooks.md` and 33 to 47
 for specs/lua.md, each of which states the layout, alignment and hashed flag of any it uses. An id that no spec
 defines is not used.
 
@@ -251,14 +251,14 @@ that finds `g_modRegion` 0 behaves as if every word of this record but `optionsV
 | 56 | 4 | the size of its Lua arena in bytes |
 | 60 | 4 | 0 |
 
-A mod's state, running or dropped, is the `status` of its hook state record (specs/hooks.md, section 4.6).
+A mod's state, running or dropped, is the `status` of its hook state record (`specs/hooks.md`, section 4.6).
 
 **The mod settings** (id 2) hold one word per setting, for each mod in load order and each of its settings in
 declaration order (section 4.7).
 
 **The handler windows** (id 3) hold, for each handler module (a `module` part without `replaces`), in load order and
 within a mod in the order of its `parts`, the module's window: the manifest's `window` bytes, at a multiple of 65536.
-The window's address is the module's `__memory_base` (specs/hooks.md, section 2): the first window is at offset
+The window's address is the module's `__memory_base` (`specs/hooks.md`, section 2): the first window is at offset
 65536 + 3145728 = 3211264, after the Lua module's window, when the set has the Lua module, and at offset 65536
 otherwise. A handler module is relocatable and has no `data_base` or `table_base` in any manifest, so one module file,
 and one digest, works in every set and at every window. Its table is its own, never the shared one, so its indirect
@@ -297,7 +297,7 @@ all of it but that sync hash, which the engine writes at the end of each sync ti
 the first.
 
 **The hook state records** (id 16) are one record of 1048 bytes per mod, in load order, mod *i*'s at the section's
-offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
+offset + 1048 × *i*. Their fields, and what writes them, are `specs/hooks.md`, section 3.2.
 
 **The digests** (id 17) are the **store digests**, 32 bytes for each mod in load order whose store has a size above 0,
 then the **arena digests**, 32 bytes for each mod in load order that has an arena. They are made once at the end of the match load and after that
@@ -339,7 +339,7 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
   match ends on, when it is not a sync tick, has its digest step first, and then the same two writes.
 - **The digest step** runs at the end of every tick that is not a sync tick, after the tick's last module run, so at
   no tick before tick 2. In order:
-  1. each store whose hook state record's `storeMarked` is 1 (specs/hooks.md, section 3.2), in load order: its digest
+  1. each store whose hook state record's `storeMarked` is 1 (`specs/hooks.md`, section 3.2), in load order: its digest
      becomes `H_sync` of its store's bytes as they are then, and `storeMarked` becomes 0. `StoreWrite` sets the
      mark, so a store written in a tick that is not a sync tick has its digest made at that tick's end, and one written
      on a sync tick keeps its mark until the end of the next tick. A byte written to a store any other way, through the
@@ -364,15 +364,15 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
   reach the hook state records or the stores. A mod keeps the state of the match that its scripts own in its store
   (specs/lua.md).
 - **At the end of the match load**, after its last row (`specs/engine-play.md`, section 4.3) and so after the mods'
-  load point (specs/hooks.md, section 3.5), and before tick 0, the engine makes every digest once, in load order: each
+  load point (`specs/hooks.md`, section 3.5), and before tick 0, the engine makes every digest once, in load order: each
   store's digest becomes `H_sync` of its store's bytes as the load left them, and each store's `storeMarked` becomes
   0; each arena's digest becomes `H_sync` of its in-use bytes, but for a mod the load dropped, whose arena is
   skipped and whose arena digest is 32 bytes of 0. So tick 0's sync hash covers the state the load built.
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the stores and the Lua arenas
   themselves, whose digests are in the span; the handler windows and the
-  Lua module's window, which keep nothing between calls (specs/hooks.md, section 3.4); the interest bitsets and the
-  handler filters, which follow from the resolved set and the data and don't change after the match load (specs/hooks.md,
+  Lua module's window, which keep nothing between calls (`specs/hooks.md`, section 3.4); the interest bitsets and the
+  handler filters, which follow from the resolved set and the data and don't change after the match load (`specs/hooks.md`,
   section 3.5); and the custom-key words and the custom-key area,
   which are derived from data files that the mod-set digest covers and don't change after the match load (a reload of
   a unit type keeps them, `specs/units.md`, K8).
@@ -441,11 +441,11 @@ failure refuses the set (section 4.14):
    its `requires`; then each of its parts' files is read from the store, in the order of `parts`; then its `options`,
    `hooks`, `settings`, `sends`, `store` and `lua_memory`; then the settings the list gives it (section 4.7).
 2. **The data namespace** is formed (section 4.4).
-3. **The module set** is formed (section 4.5), and the checks of specs/hooks.md, section 4.10, are made: a handler
+3. **The module set** is formed (section 4.5), and the checks of `specs/hooks.md`, section 4.10, are made: a handler
    whose hook no module of the set lists in its `raises`, or whose `export` its module doesn't have, refuses the set.
 4. **The hook handler order** is every handler of every mod, in load order, and within a mod in the order of its
    `hooks` array. Lua and module handlers are treated alike. A mod that is dropped during the match keeps its place,
-   and its handlers are skipped (specs/hooks.md).
+   and its handlers are skipped (`specs/hooks.md`).
 5. **The options record** is formed (section 4.6).
 6. **The mod region** is laid out (section 3.4), and written when the shared memory is made: the header, the options
    record, the hook-active words, the directory, the mod table and the mod settings. The other sections are written as
@@ -483,7 +483,7 @@ The module set is every module that plays the logic or answers hooks, each by na
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons
   and targeting are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
-  module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; specs/hooks.md, section 2).
+  module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules;
 - a mod's `module` part with `replaces` takes the place of the base module of that name, under that name, and must
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
@@ -493,7 +493,7 @@ The module set is every module that plays the logic or answers hooks, each by na
   the build carries (specs/lua.md). A set whose `lua` parts are all unsynced doesn't have it, nor its window, its
   arenas or its table slots, and its digest doesn't name it;
 - each handler module (a `module` part without `replaces`), named `mod<i>.<name>`, with *i* its mod's index in load
-  order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one specs/hooks.md, section 2,
+  order from 0, in decimal, and *name* the part's `name`. Its manifest entry is the one `specs/hooks.md`, section 2,
   states, with the `exports` its mod's handlers name and the `imports` and `fuel_budget` of its part; it has no
   `data_base` and no `table_base`, and its window's address of section 3.4 reaches it as `__memory_base`. The Lua module's `data_base`, `table_base`, `window` and `stack_size` are also
   section 3.4's.
@@ -524,7 +524,7 @@ that the mod doesn't declare, a value that is not of the setting's type, an inte
 that isn't one of `choices` refuse the set. Its word in the mod settings (section 3.4) is 0 or 1 for a boolean, the
 integer for an integer, and the index of the choice in `choices`, from 0, for a choice. A mod's code reads its own
 settings words, through its entry of the mod table: a handler module through its data word `g_modRegion`
-(specs/hooks.md, section 2), and a Lua script with `Mod.setting` (specs/lua.md).
+(`specs/hooks.md`, section 2), and a Lua script with `Mod.setting` (specs/lua.md).
 
 ### 4.8 Replays and the match text
 
@@ -600,7 +600,7 @@ Behind the `mods` cargo feature, and absent from a build without it:
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
   section 5.3, version 2 of the record, and the mod set of a saved game;
-- the hook dispatch of specs/hooks.md and the Lua runtime of specs/lua.md.
+- the hook dispatch of `specs/hooks.md` and the Lua runtime of specs/lua.md.
 
 A build without the feature plays the base set only: it writes `btmrec 1`, names no mod-set digest and writes 0 to
 `g_modRegion`. Its traces, sync hashes, match texts and records are those of a build with the feature that plays the
@@ -630,13 +630,13 @@ The causes, in the order of section 4.3:
 | a version in `requires` that this btm doesn't support, or a key it doesn't know | the mod, the key, the version needed and the version this btm has: `mods: TADR keys 0.1 (9c1e05a7b3f2) needs hooks version 2; this btm has hooks version 1` |
 | two `data` parts of one mod with the same folded path | the mod and the path |
 | an option this btm doesn't support | the mod and the option |
-| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (specs/hooks.md, section 4.10) | the mod and the hook |
+| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
 | a setting that section 4.7 refuses | the mod and the setting |
-| a handler's `filter` that section 2 or specs/hooks.md, section 4.10, refuses | the mod and the hook |
+| a handler's `filter` that section 2 or `specs/hooks.md`, section 4.10, refuses | the mod and the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
-| a handler module that breaks the rules of specs/hooks.md, section 2: not relocatable (no `env.__memory_base` import); an export, a data word or an import its entry doesn't allow (a table import of more than 1024 slots among them); a data or element segment outside its own window or table, or at an offset other than `__memory_base` or `__table_base` plus a constant; `memory.grow`; a table write; a start function; a mutable global it defines other than its fuel counter; fuel metering that isn't rule version 1's; or a trap in `__wasm_apply_data_relocs` or `__wasm_call_ctors` | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
+| a handler module that breaks the rules of `specs/hooks.md`, section 2: not relocatable (no `env.__memory_base` import); an export, a data word or an import its entry doesn't allow (a table import of more than 1024 slots among them); a data or element segment outside its own window or table, or at an offset other than `__memory_base` or `__table_base` plus a constant; `memory.grow`; a table write; a start function; a mutable global it defines other than its fuel counter; fuel metering that isn't rule version 1's; or a trap in `__wasm_apply_data_relocs` or `__wasm_call_ctors` | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
 | a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
 | a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
@@ -655,13 +655,13 @@ file holds. Those warnings are deferred.
 ### 4.16 Synced and unsynced code, and client mods
 
 - **Synced parts** run in their mod's arena in the region, at the same calls on every machine: they may answer hooks,
-  send effects and write their mod's store (specs/hooks.md, specs/lua.md), and their state is saved and hashed as
+  send effects and write their mod's store (`specs/hooks.md`, specs/lua.md), and their state is saved and hashed as
   section 3.5 says. The host hands a synced part's name and file to the Lua runtime's `Load` in its scratch area (the
   manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`, section 2.1; specs/lua.md, section 4.2),
   so a synced `lua` part whose name and file together are more than 327664 bytes refuses the set (section 4.14).
 - **Unsynced parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
   3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
-  (specs/hooks.md). They act on the match only through the player's own input, as the player's commands do. This
+  (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do. This
   version of btm runs no unsynced part: it reads, checks and records them as this section says, and the issue "Mods:
   Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced `lua` parts, and whose manifest has
@@ -709,7 +709,7 @@ here: the **nottoair** rule.
   `CanTarget` candidate whose `Unit.flying` is `true` (specs/lua.md), and gives no opinion on every other candidate.
   A weapon with any other value of the key, or without it, gives no opinion.
 - A landed aircraft is not flying, and stays a target. Blast damage is unchanged.
-- A player's attack order naming a flying unit is obeyed, since `CanTarget` is not raised for it (specs/hooks.md,
+- A player's attack order naming a flying unit is obeyed, since `CanTarget` is not raised for it (`specs/hooks.md`,
   `CanTarget`).
 - At hooks catalogue 1.0 the key applies only where `CanTarget` is raised: in targeting's search, and not yet in
   retaliation, guarding or chasing.
