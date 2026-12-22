@@ -3,12 +3,15 @@
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
 mod atof;
+#[cfg(feature = "mods")]
+mod ckeys;
 mod load;
 mod math;
 mod sine;
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
@@ -132,6 +135,9 @@ pub static mut g_simGlobals: u32 = 0;
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;
 
 // A function pointer in a static keeps the table import and its element segment (ABI 9.1).
 extern "C" fn table_anchor() {}
@@ -1399,8 +1405,18 @@ unsafe fn kill(u: u32, k: u32) {
 const CLASS_WORD_BASE: u32 = 0x1010_0000;
 const CLASS_PATH_ORDER_ATTACH: u32 = 22;
 
+#[cfg(not(test))]
+#[inline(always)]
+fn memory_bytes() -> u64 {
+    (core::arch::wasm32::memory_size(0) as u64) * 65536
+}
+#[cfg(test)]
+fn memory_bytes() -> u64 {
+    1 << 32
+}
+
 unsafe fn mem_ok(a: u32, len: u32) -> bool {
-    a != 0 && (a as u64) + (len as u64) <= (core::arch::wasm32::memory_size(0) as u64) * 65536
+    a != 0 && (a as u64) + (len as u64) <= memory_bytes()
 }
 
 unsafe fn ref_unlink(r: u32) {
@@ -2043,7 +2059,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         361 => {
             let ro_ = r32(ev + 8);
             let r = ad(ro_);
-            let mem = (core::arch::wasm32::memory_size(0) as u64) * 65536;
+            let mem = memory_bytes();
             if (r as u64) + 16 > mem || r == 0 {
                 return 0;
             }

@@ -778,6 +778,108 @@ unsafe fn fbi(d: u32, id: u32, s: R) {
     w32(d + D_FLAGS2, f2);
 }
 
+// ---------------------------------------------------------------- the custom keys
+
+/// The mod region's header word `unitCustomKeys`.
+#[cfg(feature = "mods")]
+const UNIT_CUSTOM_KEYS: u32 = 48;
+
+/// The keys of the FBI rules besides FBI_T's, the class reading's included (specs/units.md, "The custom keys").
+#[cfg(feature = "mods")]
+static KNOWN: [&[u8]; 28] = [
+    b"unitname",
+    b"name",
+    b"description",
+    b"defaultmissiontype",
+    b"wpri_badTargetCategory",
+    b"wsec_badTargetCategory",
+    b"wspe_badTargetCategory",
+    b"noChaseCategory",
+    b"objectname",
+    b"selfdestructcountdown",
+    b"category",
+    b"soundcategory",
+    b"corpse",
+    b"movementclass",
+    b"Weapon1",
+    b"Weapon2",
+    b"Weapon3",
+    b"explodeas",
+    b"selfdestructas",
+    b"YardMap",
+    b"FootPrintX",
+    b"FootPrintZ",
+    b"maxwaterdepth",
+    b"minwaterdepth",
+    b"maxslope",
+    b"badslope",
+    b"maxwaterslope",
+    b"badwaterslope",
+];
+
+#[cfg(feature = "mods")]
+unsafe fn known(key: &[u8]) -> bool {
+    if KNOWN.iter().any(|k| eqi(k, key)) {
+        return true;
+    }
+    let mut p = FBI_T.as_ptr() as u32;
+    while r8(p) != 0 {
+        let mut q = p + 3;
+        while r8(q) != 0 {
+            q += 1;
+        }
+        if eqi(sl(p + 3, q - p - 3), key) {
+            return true;
+        }
+        p = q + 1;
+    }
+    false
+}
+
+/// Calls `f` once for each custom key of the section `s`, with the name and value of the last field of that name.
+#[cfg(feature = "mods")]
+unsafe fn each_custom_key(s: R, mut f: impl FnMut(&[u8], &[u8])) {
+    let mut p = s.a();
+    loop {
+        let k = item(&mut p, s.b());
+        if k == 0 {
+            return;
+        }
+        if k != 1 || known(txt(INAME)) {
+            continue;
+        }
+        let (name, value) = (INAME, IVAL);
+        let mut q = p;
+        let mut last = true;
+        loop {
+            let k = item(&mut q, s.b());
+            if k == 0 {
+                break;
+            }
+            if k == 1 && eqi(txt(INAME), txt(name)) {
+                last = false;
+                break;
+            }
+        }
+        if last {
+            f(txt(name), txt(value));
+        }
+    }
+}
+
+/// The custom-key list of the section `s`: its address in the area, 0 when it has no custom key.
+#[cfg(feature = "mods")]
+unsafe fn custom_keys(a: crate::ckeys::Area, s: R) -> u32 {
+    let mut n = 0;
+    each_custom_key(s, |_, _| n += 1);
+    if n == 0 {
+        return 0;
+    }
+    let l = a.list(n);
+    each_custom_key(s, |k, v| a.add(l, k, v));
+    l
+}
+
 // ---------------------------------------------------------------- the slots
 
 #[no_mangle]
@@ -829,6 +931,8 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         i += 1;
     }
     w32(g + G_BITS, 32 - cnt.leading_zeros());
+    #[cfg(feature = "mods")]
+    let ck = crate::ckeys::area().map(|a| (a, a.table(UNIT_CUSTOM_KEYS, cnt)));
     // 3. the sound categories
     SC_N = 0;
     let f = read_tdf(b"gamedata\\sound.TDF\0".as_ptr() as u32);
@@ -856,6 +960,10 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         let s = sec(f, b"UNITINFO");
         if s.a() != 0 {
             fbi(d, u, s);
+            #[cfg(feature = "mods")]
+            if let Some((a, t)) = ck {
+                a.set(t, u, custom_keys(a, s));
+            }
         }
         let f = read_file(bp(b"objects3d\\", cs(d + 128, 31), !0, b".3DO"));
         let mut left = f.n() / 52 + 1;
@@ -1078,3 +1186,7 @@ pub unsafe extern "C" fn GetMovementLimits(out: u32, cap: i32) -> i32 {
     }
     n
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "load_tests.rs"]
+mod tests;

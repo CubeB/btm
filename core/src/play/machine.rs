@@ -23,7 +23,11 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     // the digest too
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
-    v.push(("scripts_mods", wasm_bytes!("scripts_mods")));
+    v.extend([
+        ("scripts_mods", wasm_bytes!("scripts_mods")),
+        ("units_mods", wasm_bytes!("units_mods")),
+        ("weapons_mods", wasm_bytes!("weapons_mods")),
+    ]);
     v
 }
 
@@ -944,6 +948,36 @@ mod tests {
         assert!(!crate::linkcheck::Binary::read(wasm_bytes!("scripts")).globals.contains_key("g_modRegion"));
         let d = ImportDesc { group: "mission".into(), name: "GetMissionParams".into(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
+    }
+
+    /// The mods builds of units and weapons fit in the plain set in place of the plain ones, with the data word
+    /// g_modRegion and no import the plain ones lack, and the plain builds have no such word.
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_mods_units_and_weapons_fit() {
+        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let mods = |n: &str| match n {
+            "units" => Some(wasm_bytes!("units_mods")),
+            "weapons" => Some(wasm_bytes!("weapons_mods")),
+            _ => None,
+        };
+        let set: Vec<(&str, &[u8])> = core["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["name"].as_str())
+            .filter(|n| *n != "presentation")
+            .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
+            .collect();
+        let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
+        for name in ["units", "weapons"] {
+            let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
+            assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_modRegion");
+            let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));
+            assert!(with.globals.contains_key("g_modRegion"));
+            assert!(!plain.globals.contains_key("g_modRegion"));
+            assert_eq!(with.imports.into_keys().collect::<Vec<_>>(), plain.imports.into_keys().collect::<Vec<_>>());
+        }
     }
 
     #[test]
