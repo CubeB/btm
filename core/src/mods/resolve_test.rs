@@ -123,7 +123,8 @@ fn the_list_is_checked() {
     assert!(resolve(&[entry(a), entry(a)], &t.store(), &b, None).unwrap_err().ends_with("is in the list twice"));
     let lua = t.put(b"-- client");
     let c = t.put(format!("{}}}", manifest("Megamap", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "m.lua", "synced": false}}"#, hex(&lua)))).as_bytes());
-    assert!(resolve(&[entry(c)], &t.store(), &b, None).unwrap_err().contains("is a client mod"));
+    // a set may hold a mod with unsynced parts alone
+    assert_eq!(resolve(&[entry(c)], &t.store(), &b, None).unwrap().mods.len(), 1);
     let synced = t.put(format!("{}}}", manifest("Scripted", &format!(r#"{{"kind": "lua", "digest": "{}", "name": "m.lua"}}"#, hex(&lua)))).as_bytes());
     let r = resolve(&[entry(synced)], &t.store(), &b, None).unwrap();
     let lua_digest = super::sha256(super::resolve::LUA_MODULE.unwrap());
@@ -262,4 +263,73 @@ fn the_data_files_are_layered_latest_first() {
     assert_eq!(first_difference(&r, &r), None);
     let shorter = resolve(&[entry(m1)], &t.store(), &base(&[]), None).unwrap();
     assert_eq!(first_difference(&r, &shorter), Some(2));
+}
+
+/// A mod with a synced and three unsynced data files, one of them under a client setting.
+fn christmas(t: &TestStore) -> Digest {
+    let part = |bytes: &[u8], rest: &str| format!(r#"{{"kind": "data", "digest": "{}", {rest}}}"#, hex(&t.put(bytes)));
+    let parts = [
+        part(b"rules", r#""path": "units/tree.fbi""#),
+        part(b"bell", r#""path": "sounds/bell.wav", "synced": false"#),
+        part(b"snow", r#""path": "anims/snow.gaf", "synced": false, "when": "snow""#),
+        part(b"shown", r#""path": "units/tree.fbi", "synced": false"#),
+    ];
+    let settings = r#"[{"name": "gifts", "type": "int", "default": 1, "min": 0, "max": 9}, {"name": "snow", "type": "bool", "default": true, "scope": "client"}]"#;
+    t.put(format!(r#"{}, "settings": {settings}}}"#, manifest("Christmas", &parts.join(", "))).as_bytes())
+}
+
+fn texts(files: super::session::Files) -> Vec<(String, String)> {
+    files.into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.to_vec()).unwrap())).collect()
+}
+
+fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
+    p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+fn launch(t: &TestStore, args: &[(&str, String)]) -> super::input::LaunchArgs {
+    let mut a = super::input::LaunchArgs::default();
+    a.take("--mod-store", Some(t.dir.to_str().unwrap())).unwrap();
+    for (f, v) in args {
+        a.take(f, Some(v)).unwrap();
+    }
+    a
+}
+
+#[test]
+fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
+    use super::session::{match_text_lines, start};
+    let t = TestStore::new("client-settings");
+    let m = christmas(&t);
+    let set = ("--mod-set", hex(&m));
+    let on = start(&launch(&t, std::slice::from_ref(&set)), None, None).unwrap();
+    let off = start(&launch(&t, &[set.clone(), ("--client-setting", format!("{}:snow=0", hex(&m)))]), None, None).unwrap();
+    let none = start(&launch(&t, &[set.clone(), ("--mod-unsynced-off", "1".to_string())]), None, None).unwrap();
+    let rules = ("units/tree.fbi", "rules");
+    assert_eq!(texts(on.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("anims/snow.gaf", "snow"), ("units/tree.fbi", "shown"), rules]));
+    assert_eq!(texts(off.view.unwrap()), pairs(&[("sounds/bell.wav", "bell"), ("units/tree.fbi", "shown"), rules]));
+    assert_eq!(none.view, None);
+    let (a, b) = (on.set.unwrap(), off.set.unwrap());
+    assert_eq!(texts(a.data_files()), pairs(&[rules]));
+    assert_eq!((a.digest, &a.encoding), (b.digest, &b.encoding));
+    assert_eq!(match_text_lines(&a), match_text_lines(&b));
+    assert_eq!(a.mods[0].values.len(), 1);
+
+    let refused = |args: &[(&str, String)]| start(&launch(&t, args), None, None).unwrap_err();
+    assert!(refused(&[set.clone(), ("--mod-setting", "1:snow=0".to_string())]).contains("is each player's own"));
+    assert!(refused(&[set.clone(), ("--client-setting", format!("{}:gifts=2", hex(&m)))]).contains("client setting gifts is not one of the mod's"));
+    assert!(refused(&[set.clone(), ("--client-setting", format!("{}:snow=yes", hex(&m)))]).contains("can't be \"yes\""));
+    assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).contains("is not a mod of this session"));
+}
+
+#[test]
+fn a_client_mods_data_is_read_before_the_sets() {
+    let t = TestStore::new("client-data");
+    let m = christmas(&t);
+    let part = format!(r#"{{"kind": "data", "digest": "{}", "path": "Sounds/Bell.wav", "synced": false}}"#, hex(&t.put(b"gong")));
+    let c = t.put(format!("{}}}", manifest("Gong", &part)).as_bytes());
+    let s = super::session::start(&launch(&t, &[("--mod-set", hex(&m)), ("--client-mod", hex(&c))]), None, None).unwrap();
+    assert_eq!(texts(s.view.unwrap())[..2], pairs(&[("Sounds/Bell.wav", "gong"), ("sounds/bell.wav", "bell")]));
+    let alone = super::session::start(&launch(&t, &[("--client-mod", hex(&c))]), None, None).unwrap();
+    assert!(alone.set.is_none());
+    assert_eq!(texts(alone.view.unwrap()), pairs(&[("Sounds/Bell.wav", "gong")]));
 }

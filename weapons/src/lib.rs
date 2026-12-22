@@ -932,6 +932,7 @@ fn apply_damage(u: u32, att: u32, amt: i32, hb: i32, kind: i32) {
         emit_words([E_HEALTH, uo, nh, 0]);
         return;
     }
+    hooks::damaged(u, att, amt, kind);
     emit_words([E_MARK_DAMAGED, uo]);
     if kind != 11 {
         emit_words([E_ATTACKED, uo, ao, amt]);
@@ -982,6 +983,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
         }
         let k = hooks::armour_level(u, amount);
         a = (25 - k).wrapping_mul(a).wrapping_mul(4) / 100;
+        a = hooks::damage_amount(u, att, amount, a, kind);
     }
     let hb = (dir >> 8) & 0xff;
     apply_damage(u, att, a as u16 as i32, hb, kind);
@@ -2599,6 +2601,7 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
         if !ok {
             continue;
         }
+        hooks::fired(u, cur, wd, tu);
         if stock_flag {
             w8(slot + SL_STOCK, r8(slot + SL_STOCK) - 1);
             sim_event(SE_BUILD_MENU_UPDATE, [((u.wrapping_sub(units_base())) / U_SIZE) as i32]);

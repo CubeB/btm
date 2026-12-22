@@ -16,6 +16,9 @@ const CAN_FIRE: u32 = 6;
 const CAN_REACH_OUT_OF_WATER: u32 = 7;
 const PROJECTILE_LEAVES_WATER: u32 = 8;
 const VETERANCY_LEVEL: u32 = 9;
+const UNIT_DAMAGED: u32 = 15;
+const DAMAGE_AMOUNT: u32 = 16;
+const WEAPON_FIRED: u32 = 17;
 
 /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
 fn wanted(hook: u32, subject: i32, range: u32) -> bool {
@@ -69,6 +72,35 @@ pub fn may_act(u: u32, w: u32, wd: u32, slot: u32) -> bool {
         return false;
     }
     true
+}
+
+/// Raises an Event hook.
+fn tell<const N: usize>(hook: u32, args: [i32; N]) {
+    unsafe { hooks_raise(hook as i32, args.as_ptr() as u32, 1, 0) };
+}
+
+/// The damage `u` takes, after its armour. As with the armour's level, an amount of 30000 or more isn't asked about.
+pub fn damage_amount(u: u32, att: u32, amount: i32, engine: i32, kind: i32) -> i32 {
+    let ty = r16u(u + U_DEFIDX);
+    if amount >= 30000 || !wanted(DAMAGE_AMOUNT, ty, 65536) {
+        return engine;
+    }
+    let got = ask(DAMAGE_AMOUNT, [number(u), ty, number(att), kind], engine);
+    if got == engine { engine } else { got.clamp(0, 29999) }
+}
+
+pub fn damaged(u: u32, att: u32, amount: i32, kind: i32) {
+    let ty = r16u(u + U_DEFIDX);
+    if wanted(UNIT_DAMAGED, ty, 65536) {
+        tell(UNIT_DAMAGED, [number(u), ty, amount, number(att), kind]);
+    }
+}
+
+pub fn fired(u: u32, w: u32, wd: u32, target: u32) {
+    let id = weapon_index(wd);
+    if wanted(WEAPON_FIRED, id, 256) {
+        tell(WEAPON_FIRED, [number(u), w as i32, id, number(target)]);
+    }
 }
 
 /// Whether a water weapon reaches a target above the water, which the engine refuses.

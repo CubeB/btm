@@ -37,7 +37,36 @@ pub(super) fn fold(name: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Up to `want` bytes of a mod's file from `from`.
+pub(super) fn range(bytes: &[u8], from: u64, want: usize) -> Vec<u8> {
+    let start = usize::try_from(from).unwrap_or(usize::MAX).min(bytes.len());
+    let end = start.saturating_add(want).min(bytes.len());
+    bytes
+        .get(start..end)
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default()
+}
+
 impl Layer {
+    fn of(files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) -> Layer {
+        let mut entries: Vec<Entry> = Vec::with_capacity(files.len());
+        let mut seen = HashSet::new();
+        for (path, bytes) in files {
+            let folded = fold(&path);
+            if seen.insert(folded.clone()) {
+                entries.push(Entry {
+                    path,
+                    folded,
+                    bytes,
+                });
+            }
+        }
+        Layer {
+            entries,
+            visited: Mutex::new(HashSet::new()),
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -53,17 +82,15 @@ impl Layer {
 
     /// Up to `want` bytes of a file from `from`.
     pub(super) fn range(&self, index: usize, from: u64, want: usize) -> Vec<u8> {
-        let Some(e) = self.entries.get(index) else {
-            return Vec::new();
-        };
-        let start = usize::try_from(from)
-            .unwrap_or(usize::MAX)
-            .min(e.bytes.len());
-        let end = start.saturating_add(want).min(e.bytes.len());
-        e.bytes
-            .get(start..end)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default()
+        self.entries
+            .get(index)
+            .map_or_else(Vec::new, |e| range(&e.bytes, from, want))
+    }
+
+    pub(super) fn bytes(&self, index: usize) -> Arc<Vec<u8>> {
+        self.entries
+            .get(index)
+            .map_or_else(Default::default, |e| e.bytes.clone())
     }
 
     pub(super) fn forget_visits(&self) {
@@ -155,25 +182,30 @@ impl Layer {
 }
 
 impl GameFiles {
-    /// Layers the mods' data files over the namespace. `files` are `(path, bytes)` in the order a search lists them: the latest
-    /// mod first, each mod's files in the order of its parts. Of two files with the same folded path, the first is kept.
+    /// Layers the mods' data files over the namespace, for the simulation and the presentation alike. `files` are `(path, bytes)`
+    /// in the order a search lists them: the latest mod first, each mod's files in the order of its parts. Of two files with the
+    /// same folded path, the first is kept.
     pub fn set_mod_files(&mut self, files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) {
-        let mut entries: Vec<Entry> = Vec::with_capacity(files.len());
-        for (path, bytes) in files {
-            let folded = fold(&path);
-            if entries.iter().any(|e| e.folded == folded) {
-                continue;
-            }
-            entries.push(Entry {
-                path,
-                folded,
-                bytes,
-            });
+        self.view = Layer::of(files.clone());
+        self.mods = Layer::of(files);
+    }
+
+    /// The files the presentation reads in place of `set_mod_files`'s, in the same order: the simulation never sees them.
+    pub fn set_view_files(&mut self, files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) {
+        self.view = Layer::of(files);
+    }
+
+    /// Whether the presentation is the one reading, until the next call.
+    pub fn set_viewing(&mut self, on: bool) {
+        self.viewing = on;
+    }
+
+    pub(super) fn layer(&self) -> &Layer {
+        if self.viewing {
+            &self.view
+        } else {
+            &self.mods
         }
-        self.mods = Layer {
-            entries,
-            visited: Mutex::new(HashSet::new()),
-        };
     }
 
     /// The mounted archives in mount order: each one's file name and path on the disk.

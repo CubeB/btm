@@ -122,6 +122,40 @@ fn readers<R: Runtime>(t: T<R>) {
     assert_eq!(t.probe(0, &find("a_name_of_thirty_two_characters_")), "255");
     assert_eq!(t.probe(0, &find("big")), "nil");
     assert_eq!(t.probe(0, &find("")), "nil");
+    assert_eq!(t.probe(0, "return Weapon.name(3), Weapon.name(255), Weapon.name(4), Weapon.name(256)"), "Big_Gun A_NAME_OF_THIRTY_TWO_CHARACTERS_ nil nil");
+
+    t.l.write_unit(2, 102, &0xc000u16.to_le_bytes());
+    t.l.write_unit(2, 255, &[1]);
+    t.l.write_unit(2, 264, &(-5i16).to_le_bytes());
+    t.l.rt.write(BLOCK_BASE + def + 506, &300u32.to_le_bytes());
+    place(&mut t, -8, 41);
+    assert_eq!(t.probe(0, "return Unit.position(2)"), "-8 41 8");
+    assert_eq!(t.probe(0, "return Unit.heading(2), Unit.player(2), Unit.finished(2), Unit.health(2)"), "49152 1 true -5 300");
+    t.l.write_unit(2, 260, &0.5f32.to_le_bytes());
+    assert_eq!(t.probe(0, "return Unit.finished(2)"), "false");
+    assert_eq!(t.probe(0, "return Unit.position(3), Unit.health(3), Unit.finished(3)"), "nil nil nil");
+    t.l.set_unit(9, 7, 1);
+    assert_eq!(t.probe(0, "return table.concat(Unit.all(), ','), table.concat(Unit.all(1), ','), #Unit.all(5)"), "2,9 2 0");
+
+    // the type names are at their place of a table of three types
+    let defs = 0x30_2000u32;
+    t.l.rt.write(GAME + 82831, &3u32.to_le_bytes());
+    t.l.rt.write(GAME + 82843, &defs.to_le_bytes());
+    t.l.rt.write(BLOCK_BASE + defs + 585 + 32, b"ARMCOM\0");
+    t.l.rt.write(BLOCK_BASE + defs + 2 * 585 + 32, b"CORCOM\0");
+    assert_eq!(t.probe(0, "return Unit.typeName(1), Unit.typeName(2), Unit.typeName(0), Unit.typeName(3)"), "ARMCOM CORCOM nil nil");
+    assert_eq!(t.probe(0, "return Unit.findType('corcom'), Unit.findType('CORCO'), Unit.findType('')"), "2 nil nil");
+
+    t.l.rt.write(GAME + 232007, &77u32.to_le_bytes());
+    assert_eq!(t.probe(0, "return Game.tick(), Game.sea(), Game.size()"), "77 50 64 64");
+    let p = GAME + 7011 + 331;
+    t.l.rt.write(p, &1u32.to_le_bytes());
+    for (at, v) in [(140, 12.5f32), (152, 3.0), (164, 1000.0), (168, 500.0)] {
+        t.l.rt.write(p + at, &v.to_le_bytes());
+    }
+    assert_eq!(t.probe(0, "return Player.energy(1)"), "12.5 1000.0");
+    assert_eq!(t.probe(0, "return Player.metal(1)"), "3.0 500.0");
+    assert_eq!(t.probe(0, "return Player.metal(2), Player.metal(-1), Player.metal(10)"), "nil nil nil");
 }
 both!(the_unit_and_weapon_readers, one(), readers);
 

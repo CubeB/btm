@@ -702,6 +702,8 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     };
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
+    #[cfg(feature = "mods")]
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),

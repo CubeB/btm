@@ -17,8 +17,8 @@ them for the whole match: the data namespace, the module set, the order of hook 
 mod region. Every player of a match plays the same set, identified by one 32-byte **mod-set digest**. btm reads mods
 only from a local store, by digest, and never fetches one; finding and fetching mods, keeping mod presets and choosing
 the order are the lobby program's (#237). The base game is a mod set too, the **base set**, and with it btm plays and
-records exactly as it does without mods. Beside the set, each player may use **client mods**, unsynced Lua of its own
-that is not part of the set; each player's list of them is declared to every peer and recorded (section 4.16).
+records exactly as it does without mods. Beside the set, each player may use **client mods**, unsynced Lua and data files of its own
+that are not part of the set; each player's list of them is declared to every peer and recorded (section 4.16).
 
 ## 2. Interface
 
@@ -96,20 +96,21 @@ top-level object:
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
 | `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (`specs/hooks.md`, section 2) |
-| `synced` | `lua`, optional | `true` or `false`: whether the script is synced; `true` when left out (section 4.16) |
+| `synced` | `data`, `lua`, optional | `true` or `false`: whether the part is synced; `true` when left out (section 4.16) |
+| `when` | `data`, `lua`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part: on a synced one the mod is refused |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
-of a Lua script (`specs/lua.md`): a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
+of a Lua script (`specs/lua.md`). A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
-set is resolved, whatever its kind. Two `data` parts of one mod whose paths are equal after folding (section 4.4) make
-the mod refused.
+set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
+the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path.
 
 **`requires`** maps each of these keys to a positive integer, the major version the mod needs:
 
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.1) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.2) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
@@ -160,8 +161,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (10 at version
-1.1, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (17 at version
+1.2, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -195,7 +196,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.1 they take at most 20928
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.2 they take at most 20992
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -394,7 +395,10 @@ that mod's settings). It comes from one of:
   - `--mod-store DIR`: the store (section 4.2);
   - `--client-mod D`, any number of times: the player's client mods, in order (section 4.16);
   - `--mod-unsynced-off N`, any number of times: switches off the unsynced parts of the `N`th mod of `--mod-set`
-    for this player (section 4.17).
+    for this player (section 4.17);
+  - `--client-setting D:NAME=VALUE`, any number of times: this player's value of the setting `NAME`, of scope `client`, of
+    the mod whose digest is `D`, a mod of the set or one of the player's client mods (section 4.7). Of one setting given
+    twice, the last value counts.
 
   A `--mod-setting` without `--mod-set`, or one whose `N` is not a position of the list, is an argument error.
 - **The match text's keys**, in the scenario format (`kit:docs/scenario-format.md`): `mod D`, one line per mod, in load
@@ -473,6 +477,14 @@ The mods' `data` parts are layered over the game's data, which the files service
   5). A directory that only a mod's paths imply is listed once, before the entries of the game's data, in the order of
   the first part that implies it, and a search descends into it as into any other.
 - **Removing.** A mod can replace a file, but can't remove one.
+- **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
+  module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)
+  read a namespace of the player's own by the same rules, with these files over the game's, the first winning: those of
+  the player's client mods, the last of its list first; then those of the set's mods, the latest first, and of each its
+  unsynced `data` parts, then its synced ones. An unsynced part is left out when its `when` is false for the player or its
+  mod's unsynced parts are switched off (section 4.17). A module that the presentation calls reads the simulation's
+  namespace. So an unsynced part changes what one player sees and hears, never the match; one that replaces a file the
+  simulation reads too, such as a unit's, changes only what that player is shown of it.
 - The namespace is the same for the menus and for every match of a session.
 
 ### 4.5 The module set
@@ -515,9 +527,18 @@ A setting object has the keys:
 | --- | --- |
 | `name` | 1 to 64 bytes of ASCII letters, digits and `_`; unique in the mod |
 | `type` | `bool`, `int` or `choice` |
+| `scope` | optional: `synced`, when left out, or `client` |
 | `default` | for `bool`, `true` or `false`; for `int`, an integer from `min` to `max`; for `choice`, one of `choices` |
 | `min`, `max` | `int` only, and required: integers from -2147483648 to 2147483647, `min` at most `max` |
 | `choices` | `choice` only, and required: an array of 1 to 64 distinct strings, each 1 to 64 bytes from 0x20 to 0x7e whose last byte is not 0x20 (a match text's reader drops the spaces at a line's end) |
+
+A setting of scope `synced` is one of the match, the same for every player, and what follows of this section and every
+other section that says "setting" without a scope is about these. A setting of scope `client` is each player's own: its value
+is the one the player's `--client-setting` gives, else its default. It has no word in the mod settings, no synced code can
+read it, and it is not in the canonical encoding, the mod-set digest, the match text or the record. A
+`--client-setting` for a mod that is neither in the set nor among the player's client mods, or for a setting the mod
+doesn't declare with scope `client`, a value its type doesn't allow, and an input list that names a setting of scope
+`client`, are refused (section 4.14). The two scopes share the 64 settings a mod may have, and their names.
 
 Each setting has one value for the match: the value the input list gives it, else its default. A setting the list names
 that the mod doesn't declare, a value that is not of the setting's type, an integer outside `min` to `max`, and a choice
@@ -594,8 +615,8 @@ from carrying the declared lists, the join protocol doesn't change.
 
 Behind the `mods` cargo feature, and absent from a build without it:
 
-- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod` and `--mod-unsynced-off`, and the
-  match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off` and
+  `--client-setting`, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -628,10 +649,10 @@ The causes, in the order of section 4.3:
 | a manifest, a part or a module not in the store, or a stored file whose bytes don't match its digest | the mod, and the digest |
 | a manifest that section 2 refuses | the mod, and the first key that is wrong |
 | a version in `requires` that this btm doesn't support, or a key it doesn't know | the mod, the key, the version needed and the version this btm has: `mods: TADR keys 0.1 (9c1e05a7b3f2) needs hooks version 2; this btm has hooks version 1` |
-| two `data` parts of one mod with the same folded path | the mod and the path |
+| two `data` parts of one mod, both synced or both unsynced, with the same folded path | the mod and the path |
 | an option this btm doesn't support | the mod and the option |
 | a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
-| a setting that section 4.7 refuses | the mod and the setting |
+| a setting, of either scope, that section 4.7 refuses | the mod and the setting |
 | a handler's `filter` that section 2 or `specs/hooks.md`, section 4.10, refuses | the mod and the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
@@ -639,7 +660,7 @@ The causes, in the order of section 4.3:
 | a handler module that breaks the rules of `specs/hooks.md`, section 2: not relocatable (no `env.__memory_base` import); an export, a data word or an import its entry doesn't allow (a table import of more than 1024 slots among them); a data or element segment outside its own window or table, or at an offset other than `__memory_base` or `__table_base` plus a constant; `memory.grow`; a table write; a start function; a mutable global it defines other than its fuel counter; fuel metering that isn't rule version 1's; or a trap in `__wasm_apply_data_relocs` or `__wasm_call_ctors` | the mod, the part and the first such item: `mods: TADR keys 0.1 (9c1e05a7b3f2): module filters has export foo, which its entry doesn't allow` |
 | a region larger than 1 GiB | the size |
 | a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
-| a client mod in the mod set's list, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
+| a client mod that is in the mod set's list too, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
 
@@ -659,15 +680,18 @@ file holds. Those warnings are deferred.
   section 3.5 says. The host hands a synced part's name and file to the Lua runtime's `Load` in its scratch area (the
   manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`, section 2.1; `specs/lua.md`, section 4.2),
   so a synced `lua` part whose name and file together are more than 327664 bytes refuses the set (section 4.14).
-- **Unsynced parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
+- **Unsynced `data` parts** are files only the player's own presentation and window read (section 4.4).
+- **Unsynced `lua` parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
   3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
   (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do. This
-  version of btm runs no unsynced part: it reads, checks and records them as this section says, and the issue "Mods:
+  version of btm runs no unsynced `lua` part: it reads, checks and records them as this section says, and the issue "Mods:
   Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
-- **A client mod** is a mod whose `parts` has at least one part and only unsynced `lua` parts, and whose manifest has
-  none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `settings`. Its scripts are text, so
-  any player can read what it does. A client mod is never in the mod set: it is not in the set's list, the canonical
-  encoding or the mod-set digest, so players with different client mods play together.
+- **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
+  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
+  when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
+  mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
+  together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
+  set, and each player turns it off, or parts of it, for itself (sections 4.7 and 4.17).
 - **The player's list.** A player's client mods are the `--client-mod` digests, in order, at most 16, no digest twice.
   Each is read from the store and checked as section 4.3, step 1, checks a mod; a mod that is not a client mod, and a
   client mod in the mod set's list, are refused (section 4.14).
@@ -694,9 +718,9 @@ file holds. Those warnings are deferred.
 
 A mod of the set may have unsynced parts, which every player has, since the manifest lists them. Each player may switch
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
-switch is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
-record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced part runs
-either way (section 4.16).
+switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
+record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced `lua` part
+runs either way (section 4.16). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 
@@ -781,15 +805,15 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.1 (*N* = 10, so *P* = 128): the hook-active words are at
-   128, and the directory at 256 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
-   400. The mod table is at 448 (64 bytes), the settings at 512 (4 bytes), the handler window at 65536 (32768 bytes),
+   handler, on `CanTarget` with no filter, at catalogue version 1.2 (*N* = 17, so *P* = 192): the hook-active words are at
+   128, and the directory at 320 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
+   464. The mod table is at 512 (64 bytes), the settings at 576 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 11 is 689670272, the bitset's address. The mod
-   table's entry has the settings offset 512 and count 1, the record offset 99392, the store offset 98304 and size 1000,
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 18 is 689670272, the bitset's address. The mod
+   table's entry has the settings offset 576 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
    692781056), and the
@@ -819,7 +843,8 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   it; it is not part of the mod-set digest.
 - **Dependencies and conflicts:** left to the lobby program, except the conflicts of section 4.14.
 - **Versions:** `requires` (section 2) and section 4.14: refused, naming the mod and the version.
-- **Settings:** section 4.7 (boolean, integer and choice), encoded as section 5.1 says.
+- **Settings:** section 4.7 (boolean, integer and choice), encoded as section 5.1 says; those of scope `client` are each
+  player's own and in no encoding.
 - **Single player and campaigns:** a session plays one set for all its matches, campaigns included (section 4.3); a
   saved campaign game records the set (section 4.9).
 - **The build:** section 4.12.
@@ -829,11 +854,11 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   30 ticks, the mods taking turns, enter the sync hash of each sync tick, which hashes nothing more (sections 3.5 and
   5.3). Unsynced Lua lives outside the region and is never hashed or
   saved.
-- **Client mods:** section 4.16. Unsynced Lua only, chosen per player and outside the mod set, so players with
+- **Client mods:** section 4.16. Unsynced Lua and data only, chosen per player and outside the mod set, so players with
   different client mods play together; every player's list is declared to the peers and recorded, and the host's
   `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
 - **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
 - **Deferred:** the table sizes of #200 (reserved words of the options record; `sizes` is refused), behaviour options of
-  #1 other than the COB value sets, removing a file, running unsynced parts and client mods (the issue "Mods: Unsynced
-  Lua and client mods"), client mods' settings, and the bytes of a saved game's file, which wait for btm to write
+  #1 other than the COB value sets, removing a file, running unsynced `lua` parts (the issue "Mods: Unsynced
+  Lua and client mods"), and the bytes of a saved game's file, which wait for btm to write
   saved games.

@@ -201,11 +201,11 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
 With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
-section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises three hooks, as `specs/hooks.md`, section
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises seven hooks, as `specs/hooks.md`, section
 4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
-`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). CAPTURE
-changes a unit's owner and raises nothing. The hooking build's entry differs from the one above in these only:
-`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon"]`.
+`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). `GameFrame`,
+`UnitFinished`, `UnitDestroyed` and `UnitTransfer` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer"]`.
 
 ### Events
 
@@ -890,6 +890,17 @@ import and write of the call. When the hook-active word and the type's bit are b
 for a CREATE event whose Create gives a unit (not 0): the same test and raise, for the new unit, after every other
 import and write of the event, and the raise changes nothing the event's outcome or writes. With the base set, a word
 of 0 or the type's bit 0, `CreateUnit` and CREATE are exactly as above.
+
+**The event hooks.** In a build with the `mods` feature, each of these places makes the test of `specs/hooks.md`, section 4.1,
+and when it passes raises the hook once with the words of section 4.9 there. A raise changes nothing the place
+returns or writes, and with the base set, a word of 0 or a subject's bit 0 each place is exactly as this spec states it.
+
+| Hook | Place | Subject |
+| --- | --- | --- |
+| `GameFrame` | `UpdateAllUnits`, before its first write | `Game.ticks` modulo 30 |
+| `UnitFinished` | Finish, at its end, when its first test passes: the unit finished and its builder | the finished unit's type |
+| `UnitDestroyed` | Death, before its first step, with `u.attacker` and *k* | the dying unit's type |
+| `UnitTransfer` | `Apply`'s CAPTURE, at its end, when Create gives a unit: the new unit, then the old | the new unit's type |
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`
 

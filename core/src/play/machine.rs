@@ -339,6 +339,16 @@ fn memocheck() -> bool {
     *ON.get_or_init(|| std::env::var_os("CORE_MEMOCHECK").is_some())
 }
 
+/// Only the presentation module itself reads the player's own layer of the mods' files (`specs/mods.md`, section 4.4): a module
+/// it calls reads the simulation's.
+#[cfg(feature = "mods")]
+fn view_files(h: &mut Host) {
+    let on = matches!(h.stack.last(), Some((Module::Presentation, _)));
+    if let Some(f) = h.files.as_mut() {
+        f.set_viewing(on);
+    }
+}
+
 pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let func = match h.mods[m as usize].funcs.get(slot).copied() {
@@ -378,6 +388,8 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
         }
     }
     h.stack.push((m, slot.to_string()));
+    #[cfg(feature = "mods")]
+    view_files(h);
     let mi = &mut h.mods[m as usize];
     if mi.on_stack == 0 {
         mi.handles = 0;
@@ -422,6 +434,8 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     }
     h.scratch_top = mark;
     h.stack.pop();
+    #[cfg(feature = "mods")]
+    view_files(h);
     let mi = &mut h.mods[m as usize];
     mi.on_stack -= 1;
     if mi.on_stack == 0 {

@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.1 those are targeting, units, scripts, orders and weapons. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.2 those are targeting, units, scripts, orders and weapons. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.1
+### The `hooks` import group, version 1.2
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 10 at version 1.1 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 17 at version 1.2 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 10 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 17 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -243,6 +243,9 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `ProjectileLeavesWater` | the weapon's ID, fixed word 2 | 256 |
 | `VeterancyLevel` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 | `DeathWeapon` | the dying unit's type, its `unitDefIndex`, fixed word 4 | 65536 |
+| `GameFrame` | the tick's phase, fixed word 2; it is never 30 or 31 | 32 |
+| `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`, `DamageAmount` | the unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
+| `WeaponFired` | the weapon's ID, fixed word 3 | 256 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -494,7 +497,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.1 of the group has these hooks; version 1.0 had the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.2 of the group has these hooks; version 1.1 had the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -509,6 +512,15 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 8 | `ProjectileLeavesWater` | Allow | 3: the unit number of the unit that fired it (−1 none), the weapon's ID, the target's unit number (−1 none) | 0 | weapons |
 | 9 | `VeterancyLevel` | Value | 3: the unit's unit number, the use (0 to 6), its `unitDefIndex` | 0 | weapons, targeting, orders |
 | 10 | `DeathWeapon` | Value | 4: the dying unit's unit number, 1 for a self-destruction else 0, 1 when it is carried else 0, its `unitDefIndex` | 0 | units |
+| 11 | `GameFrame` | Event | 2: the tick (`Game.ticks`), its phase, the tick modulo 30 | 0 | units |
+| 12 | `UnitFinished` | Event | 4: the finished unit's unit number, its `unitDefIndex`, its `playerIndex`, the builder's unit number | 0 | units |
+| 13 | `UnitDestroyed` | Event | 5: the dying unit's unit number, its `unitDefIndex`, its `playerIndex`, its attacker's unit number (−1 none), the kill type | 0 | units |
+| 14 | `UnitTransfer` | Event | 5: the new unit's unit number, its `unitDefIndex`, its `playerIndex`, the old unit's unit number, the old unit's `playerIndex` | 0 | units |
+| 15 | `UnitDamaged` | Event | 5: the unit's unit number, its `unitDefIndex`, the amount, the attacker's unit number (−1 none), the damage kind | 0 | weapons |
+| 16 | `DamageAmount` | Value | 4: the unit's unit number, its `unitDefIndex`, the attacker's unit number (−1 none), the damage kind | 0 | weapons |
+| 17 | `WeaponFired` | Event | 4: the unit's unit number, weapon slot (0 to 2), the weapon's ID, the target's unit number (−1 when the slot aims at a ground position) | 0 | weapons |
+
+Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
 Each hook's subject, one of these fixed words, is section 3.5's.
 
@@ -644,16 +656,68 @@ Which weapon does a dying unit set off?
 - **Carried** is 1 for a unit that a transport holds, and for the cargo that a dying transport takes with it.
 - **Up to date.** The unit is off the map, and is already let go by its transport, when Death raises it.
 
+#### `GameFrame`
+
+- **Raised** by units' `UpdateAllUnits`, once a tick, before everything else of the call, so before any unit is updated.
+- The phase makes a slow clock cheap: a handler whose filter is `{0}` is called once every 30 ticks, and nothing is
+  called in the ticks between.
+- **Up to date.** The match as the tick before left it, with this tick's number.
+
+#### `UnitFinished`
+
+- **Raised** by units' Finish, after its writes and imports (`specs/units.md`, "The event hooks"). A unit that is made whole,
+  as the start units, a scenario's spawns and a captured unit are, is not finished by a builder, and raises nothing.
+- **Up to date.** The finished unit's `buildLeft` is 0.0.
+
+#### `UnitDestroyed`
+
+- **Raised** by units' Death, before everything else of it, for every kill type: a unit that is captured or reclaimed
+  dies too, and a handler tells these apart by the kill type.
+- **Up to date.** The unit is whole: on the map, with its cargo, its transport and its orders. The kill counts don't have
+  this death yet.
+
+#### `UnitTransfer`
+
+A unit changes owner. The engine makes a new unit for the new owner, and the old one dies.
+
+- **Raised** by units' `Apply` of a CAPTURE event that makes a unit, after its other imports and writes. `UnitCreated` is not
+  raised for the new unit. The old unit's `UnitDestroyed`, of kill type 4, comes later.
+- **Up to date.** The new unit has the old one's health, build state and heading; both units are in the pool.
+
+#### `UnitDamaged`
+
+- **Raised** by weapons' damage rule when it takes an amount from a unit, before its other imports: for every damage kind
+  but 10, which gives health. A dying unit is not damaged. The amount is what the unit takes, after its armour and
+  `DamageAmount`; it may be 0, and more than the unit has left. A damage the engine orders to end a unit has 30000.
+- **Up to date.** The unit's health doesn't have this damage yet.
+
+#### `DamageAmount`
+
+How much health does this hit take?
+
+- **Raised** by weapons' damage rule after the unit's armour, for every damage kind but 10, and only when the amount given to
+  the rule is below 30000, as for `VeterancyLevel`'s use 1.
+- **The engine's answer** is the amount after the armour.
+- **The result**, when it isn't the engine's, is held to 0 to 29999. A paralysing hit (kind 2) takes no health: its amount is the
+  paralysis.
+- **Up to date.** As `UnitDamaged`.
+
+#### `WeaponFired`
+
+- **Raised** by weapons' `UpdateUnitWeapons`, for each slot that fires, after the projectile is made and before the shot is
+  paid for and the reload begins (`specs/weapons.md`, "The hooks"). A weapon that a death sets off is not fired.
+- **Up to date.** The unit as its `UpdateUnitWeapons` call has left it so far.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.1. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.2. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this projectile hit this unit.
 - What work a patrolling builder may look for.
 - Does this unit give sight.
 - AI decisions.
-- `UnitDestroyed`, `UnitFinished`, `GameFrame`, `UnitTransfer`, `UnitWaterState`, `SelfHeal`.
+- `UnitWaterState`, `SelfHeal`.
 - `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `ResourceIncome`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSlotsForOrder`, `WeaponSpread`, `ProjectileExpired`.
 - `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
@@ -669,7 +733,7 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 - a handler names a WASM export its module's entry does not list, or a Lua script the mod does not have;
 - a module lists a hook in `raises` and does not import `hooks.Raise`;
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
-  custom keys (a COB value number).
+  custom keys (a COB value number, a tick's phase).
 
 Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook calls it, and it can't call `Send` or
 `StoreWrite`. It may read stores, through `Store`, `StoreSize` and `FindMod`.
@@ -742,5 +806,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.1, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.2, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

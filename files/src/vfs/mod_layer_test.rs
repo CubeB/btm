@@ -111,3 +111,32 @@ fn a_directory_only_a_mod_implies_is_listed_and_walked() {
     let deep = f.tree(b"scripts", b"*", -1, 1);
     assert_eq!(deep, [b"scripts\\new\\a.lua".to_vec()]);
 }
+
+#[test]
+fn only_the_presentation_reads_the_view_files() {
+    let (_dir, mut f) = game();
+    let bytes = |s: &str| Arc::new(s.as_bytes().to_vec());
+    f.set_mod_files(vec![(b"units/armx.fbi".to_vec(), bytes("synced"))]);
+    f.set_view_files(vec![
+        (b"sounds/bell.wav".to_vec(), bytes("bell")),
+        (b"units/armx.fbi".to_vec(), bytes("synced")),
+    ]);
+    assert_eq!(f.load(b"sounds\\bell.wav"), LoadOutcome::Nothing);
+    assert!(f.find(b"sounds\\*.wav", -1, 1).is_empty());
+    f.set_viewing(true);
+    assert_eq!(
+        f.load(b"SOUNDS\\BELL.WAV"),
+        LoadOutcome::Data(b"bell".to_vec())
+    );
+    assert_eq!(names(&f.find(b"sounds\\*.wav", -1, 1)), ["bell.wav"]);
+    let h = f.open(b"sounds/bell.wav").unwrap();
+    // a handle keeps the file it was opened on, whoever reads next
+    f.set_viewing(false);
+    assert_eq!(f.length(h), 4);
+    assert_eq!(f.read(h, 9), super::ReadOutcome::Bytes(b"bell".to_vec()));
+    assert_eq!(f.open(b"sounds/bell.wav"), None);
+    assert_eq!(
+        f.load(b"units/armx.fbi"),
+        LoadOutcome::Data(b"synced".to_vec())
+    );
+}

@@ -27,7 +27,7 @@ pub type Digest = [u8; 32];
 
 /// The hook points of the `hooks` group, version 1.1 (`specs/hooks.md`, sections 3.5 and 4.9): name, id, the range of the
 /// subject, and whether the subject has custom keys.
-pub const HOOKS: [(&str, u32, u32, bool); 10] = [
+pub const HOOKS: [(&str, u32, u32, bool); 17] = [
     ("CanTarget", 1, 256, true),
     ("CobGetValue", 2, 65536, false),
     ("CobSetValue", 3, 65536, false),
@@ -38,6 +38,13 @@ pub const HOOKS: [(&str, u32, u32, bool); 10] = [
     ("ProjectileLeavesWater", 8, 256, true),
     ("VeterancyLevel", 9, 65536, true),
     ("DeathWeapon", 10, 65536, true),
+    ("GameFrame", 11, 32, false),
+    ("UnitFinished", 12, 65536, true),
+    ("UnitDestroyed", 13, 65536, true),
+    ("UnitTransfer", 14, 65536, true),
+    ("UnitDamaged", 15, 65536, true),
+    ("DamageAmount", 16, 65536, true),
+    ("WeaponFired", 17, 256, true),
 ];
 
 pub fn sha256(bytes: &[u8]) -> Digest {

@@ -48,6 +48,13 @@ fn the_base_set_changes_nothing_and_a_set_changes_only_the_sync_hash() {
 
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("set.btmrec").display()), &args[..2]);
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    // unsynced data is no file of the match: every player may have its own
+    let broken = put(&store, b"[UNITINFO]{}");
+    let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "units/armcom.fbi", "synced": false}}]}}"#).as_bytes());
+    let look = play(&core, &game, &dir, "look", "", &[&args[..], &["--client-mod".to_string(), look]].concat());
+    assert!(look.trace == base.trace && look.events == base.events, "unsynced data changed the match");
+    assert_eq!(hashes(&look.record), hs);
+
     let missing = play(&core, &game, &dir, "missing", &format!("replay:{}", dir.join("set.btmrec").display()), &["--mod-store".to_string(), dir.join("none").display().to_string()]);
     assert!(missing.said.contains(&format!("{m} is not in the store")), "{}", missing.said);
     let _ = std::fs::remove_dir_all(&dir);
@@ -549,5 +556,88 @@ fn a_unit_script_reads_and_sets_a_mods_own_values_through_lua() {
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("on.btmrec").display()), &args(&[])[..2]);
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     let _ = on;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Counts each event, checks what it is told against the readers, and tells the counts as the error of its last GameFrame.
+const LISTENER: &str = r#"
+local n = {[0] = 0, 0, 0, 0, 0, 0, 0}
+local function count(i, by) n[i] = n[i] + (by or 1) end
+Mod.on("GameFrame", function(tick, phase)
+  assert(tick == Game.tick() and tick % 30 == phase)
+  count(0)
+  if tick == 2970 then error("counts " .. table.concat(n, " ", 0, 6) .. " end") end
+end, {subjects = {0}})
+Mod.on("UnitFinished", function(u, ty, player, builder)
+  assert(Unit.type(u) == ty and Unit.player(u) == player and Unit.finished(u) and Unit.player(builder) == player)
+  count(1)
+end)
+Mod.on("UnitDestroyed", function(u, ty, player, attacker, cause)
+  assert(Unit.type(u) == ty and Unit.player(u) == player and Unit.findType(Unit.typeName(ty)) == ty)
+  if cause == 1 then assert(Unit.health(u) <= 0) count(2) end
+end)
+Mod.on("UnitTransfer", function(u, ty, player, old, from)
+  assert(Unit.type(u) == ty and Unit.type(old) == ty and Unit.player(u) == player and from ~= player)
+  count(3)
+end)
+Mod.on("UnitDamaged", function(u, ty, amount, attacker, kind)
+  assert(Unit.type(u) == ty)
+  if kind == 1 then count(4) count(5, amount) end
+end)
+Mod.on("WeaponFired", function(u, slot, weapon, target)
+  assert(Weapon.name(weapon) and Unit.type(u))
+  count(6)
+end)
+"#;
+
+#[test]
+fn a_mod_hears_a_match_and_changes_nothing_until_it_answers() {
+    let Some(game) = std::env::var("TA_DIR").ok().filter(|d| Path::new(d).is_dir()) else {
+        eprintln!("TA_DIR names no game data: nothing is played");
+        return;
+    };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = std::env::temp_dir().join(format!("btm-mods-events-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let build = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../netplay/scenarios/build.txt")).unwrap();
+    let mut text: String = build.lines().map(|l| if l.starts_with("ticks ") { "ticks 3000".to_string() } else { l.to_string() }).collect::<Vec<_>>().join("\n") + "\n";
+    // tanks that fight away from the builders, and a structure the commander captures
+    for (player, unit, x, y) in [(0, "ARMSTUMP", 3000, 3000), (0, "ARMSTUMP", 3060, 3000), (1, "CORRAID", 3150, 3100), (1, "CORSOLAR", 1700, 1000)] {
+        text.push_str(&format!("spawn 5 {player} {unit} {x} {y}\n"));
+    }
+    text.push_str("order 30 0:ARMSTUMP:1 attack 1:CORRAID:1\norder 31 0:ARMSTUMP:2 attack 1:CORRAID:1\norder 32 0:ARMCOM:1 capture 1:CORSOLAR:1\n");
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+
+    let store = dir.join("store");
+    let script = |name: &str, lua: &str, hooks: &[&str]| {
+        let s = put(&store, lua.as_bytes());
+        let hooks: Vec<String> = hooks.iter().map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
+        put(&store, format!(r#"{{"format": 1, "name": "{name}", "version": "0.1", "parts": [{{"kind": "lua", "digest": "{s}", "name": "main.lua"}}], "hooks": [{}]}}"#, hooks.join(", ")).as_bytes())
+    };
+    let listener = script("Listener", LISTENER, &["GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "UnitDamaged", "WeaponFired"]);
+    let shield = script("Shield", r#"Mod.on("DamageAmount", function(u, ty, attacker, kind, amount) return 0 end)"#, &["DamageAmount"]);
+    let run = |tag: &str, list: &[&str]| {
+        let args = ["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), list.join(",")];
+        let r = play(&core, &game, &dir, tag, "", &args);
+        assert!(r.said.contains("reached tick 3000"), "{}", r.said);
+        assert_eq!(r.said.matches("mods: Listener:").count(), 1, "only the last frame's error: {}", r.said);
+        let counts = r.said.split("counts ").nth(1).and_then(|s| s.split(" end").next()).unwrap_or_default();
+        let counts: Vec<u32> = counts.split(' ').map(|c| c.parse().unwrap()).collect();
+        (r, counts)
+    };
+    let base = play(&core, &game, &dir, "base", "", &[]);
+    let (heard, n) = run("heard", &[&listener]);
+    assert!(heard.trace == base.trace && heard.events == base.events, "listening changed the match");
+    assert_eq!(n[0], 99, "one GameFrame of phase 0 in every 30 ticks: {n:?}");
+    assert!(n[1] >= 2, "the builders finished their buildings: {n:?}");
+    assert!(n[2] >= 1 && n[4] >= 2 && n[5] > 0 && n[6] >= 2, "the tanks fought: {n:?}");
+    assert_eq!(n[3], 1, "the commander captured one unit: {n:?}");
+
+    let (shielded, n) = run("shielded", &[&listener, &shield]);
+    assert!(shielded.trace != base.trace);
+    assert!(n[4] >= 2 && n[5] == 0 && n[2] == 0, "no hit takes health: {n:?}");
+    let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("shielded.btmrec").display()), &["--mod-store".to_string(), store.display().to_string()]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     let _ = std::fs::remove_dir_all(&dir);
 }

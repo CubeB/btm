@@ -381,11 +381,33 @@ date"). *u* is a unit number:
 | `Unit.overwater(u)` | `true` when `Unit.ground(u)` is below `Game.seaLevel`, else `false`; `nil` off the map |
 | `Unit.reload(u, slot)` | the ticks left of the reload of its weapon slot *slot* (0 to 2), 0 when ready; `nil` when the slot has no weapon. Another *slot* raises the error `bad weapon slot` |
 
-Each gives `nil` when the slot of the unit pool holds no unit, and raises the error `bad unit number` when *u* is not an integer, or
-is not a slot of the unit pool.
+| `Unit.position(u)` | three integers: the whole parts of its *x*, *y* and *z* |
+| `Unit.heading(u)` | its `heading`, 0 to 65535 |
+| `Unit.player(u)` | its `playerIndex` |
+| `Unit.health(u)` | two integers: its `health`, read signed, and its definition's `maxHealth` |
+| `Unit.finished(u)` | `true` when its `buildLeft` is 0.0, else `false` |
+
+Each gives one `nil` when the slot of the unit pool holds no unit, and raises the error `bad unit number` when *u* is not an integer, or
+is not a slot of the unit pool. Three more take no unit number:
+
+| Function | Result |
+| --- | --- |
+| `Unit.all([player])` | a new table of the unit numbers of the slots that hold a unit, in increasing order, from key 1; with *player*, only those whose `playerIndex` is *player* |
+| `Unit.typeName(k)` | the `unitname` of unit type *k*, as `"ARMCOM"`; `nil` when *k* is not from 1 to `Game.unitDefCount` − 1 |
+| `Unit.findType(name)` | the unit type whose `unitname` is the string *name*, in any case, or `nil` when there is none |
 
 **`Weapon`**: `Weapon.find(name)` gives the ID of the weapon whose name is the string *name*, as weapons'
-`FindWeaponByName` finds it (`specs/weapons.md`), or `nil` when there is none.
+`FindWeaponByName` finds it (`specs/weapons.md`), or `nil` when there is none. `Weapon.name(i)` gives the name of weapon ID
+*i*, or `nil` when it has none or *i* is not from 0 to 255.
+
+**`Game`** and **`Player`**, readers of the match as it is when the function is called:
+
+| Function | Result |
+| --- | --- |
+| `Game.tick()` | `Game.ticks` |
+| `Game.size()` | two integers, the map's width and height in the units of `Unit.position`: 16 times `Game.width` and `Game.height` |
+| `Game.sea()` | `Game.seaLevel` |
+| `Player.energy(p)`, `Player.metal(p)` | two floats: what player *p* has of the resource, and its capacity; one `nil` when *p* is not an active player, 0 to 9 |
 
 **`Store`**, the stores of `specs/hooks.md`, section 4.8, as Lua strings of bytes (`string.pack` and
 `string.unpack` read and write numbers in them):
@@ -446,11 +468,12 @@ only a canonical encoding loads.
 - left out (`nil`), or `{subjects = {}}`, an explicitly empty list: **no guard**, the handler is called for every
   subject. These two are the only filters that mean every subject;
 - `{subjects = {s1, s2, ...}}`: the handler is called only for those subjects. Each is an integer in the hook's range
-  (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type), at most 4096 of them, at keys 1 to *n* with
+  (0 to 255 for a weapon ID, 0 to 65535 for a value number or a unit type, 0 to 31 for `GameFrame`'s phase), at most 4096 of them, at keys 1 to *n* with
   no other key. A subject may repeat, and counts once in the set;
 - `{key = "name"}`: the handler is called for every subject whose custom-key list holds the key *name* with any value:
-  for `CanTarget`, `CanFire`, `CanReachOutOfWater` and `ProjectileLeavesWater`, the weapon's list; for `UnitCreated`,
-  `AllowReclaim`, `VeterancyLevel` and `DeathWeapon`, the unit type's list (`specs/units.md` and
+  for `CanTarget`, `CanFire`, `CanReachOutOfWater`, `ProjectileLeavesWater` and `WeaponFired`, the weapon's list; for `UnitCreated`,
+  `AllowReclaim`, `VeterancyLevel`, `DeathWeapon`, `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged` and
+  `DamageAmount`, the unit type's list (`specs/units.md` and
   `specs/weapons.md`, "The custom keys"). *name* is 1 to 64 bytes of ASCII letters, digits and `_`, and is compared in
   lower case. A key filter that matches no subject is an empty set: the handler is **never** called for that hook. It is
   not "no guard". The set follows the data, which doesn't change after the match load (`specs/hooks.md`, section 3.5).
@@ -458,7 +481,7 @@ only a canonical encoding loads.
 A bad *filter* raises an error: a value that is neither `nil` nor a table; a table with both `subjects` and `key`, with
 neither, or with another key; `subjects` that is not a table, holds a key other than 1 to *n*, holds a value that is not
 an integer, or a subject outside the hook's range, or more than 4096 of them; a `key` that is not a string of the bytes
-above; and a `key` on `CobGetValue` or `CobSetValue`, whose subject, a value number, has no custom keys.
+above; and a `key` on `CobGetValue`, `CobSetValue` or `GameFrame`, whose subject has no custom keys.
 
 ### 4.8 `Message(arena, buffer, size)`
 

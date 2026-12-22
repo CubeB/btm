@@ -763,6 +763,8 @@ unsafe fn finish(b: u32, t: u32) {
         let g = game();
         w16(g + G_FLAGS37EBE, r16(g + G_FLAGS37EBE) | 0x10);
     }
+    #[cfg(feature = "mods")]
+    tell_unit(12, t, [r8(t + U_PINDEX), unit_number(b)]);
 }
 
 #[inline(always)]
@@ -1210,6 +1212,11 @@ unsafe fn wreck(u: u32, w: i32, smoke: bool) {
 }
 
 unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
+    #[cfg(feature = "mods")]
+    {
+        let a = r32(u + U_ATTACKER);
+        tell_unit(13, u, [r8(u + U_PINDEX), if a == 0 { u32::MAX } else { unit_number(ad(a)) }, k]);
+    }
     let p = uplayer(u);
     let g = game();
     let (a, held) = (ad(r32(u + U_ATTACKER)), carried(u, k));
@@ -1638,6 +1645,28 @@ unsafe fn unit_number(u: u32) -> u32 {
     ((u.wrapping_sub(units_base()) as i32) / U_SIZE as i32) as u32
 }
 
+/// Raises an Event hook whose fixed words are *u*'s unit number, its type (the subject), then `rest`.
+#[cfg(feature = "mods")]
+unsafe fn tell_unit<const N: usize>(hook: u32, u: u32, rest: [u32; N]) {
+    let ty = r16(u + U_DEFINDEX);
+    if hook_wanted(hook, ty as i32, 65536) {
+        let mut args = [0u32; 5];
+        args[0] = unit_number(u);
+        args[1] = ty;
+        args[2..2 + N].copy_from_slice(&rest);
+        hooks_raise(hook as i32, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+#[cfg(feature = "mods")]
+unsafe fn game_frame() {
+    let phase = tick() % 30;
+    if hook_wanted(11, phase as i32, 32) {
+        let args = [tick(), phase];
+        hooks_raise(11, args.as_ptr() as u32, 1, 0);
+    }
+}
+
 /// The `UnitCreated` raise of a unit `CreateUnit` returns (specs/units.md).
 #[cfg(feature = "mods")]
 unsafe fn unit_created(u: u32) {
@@ -1919,6 +1948,8 @@ pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mo
 
 #[no_mangle]
 pub unsafe extern "C" fn UpdateAllUnits() {
+    #[cfg(feature = "mods")]
+    game_frame();
     let g = game();
     w32(g + G_F14353, 0);
     let mut i = 0;
@@ -2375,6 +2406,8 @@ unsafe fn capture(u: u32, ev: u32) -> i32 {
     let a = r8(u + U_ACTIVATE);
     bits(n, a, 1);
     bits(n, !a, 0);
+    #[cfg(feature = "mods")]
+    tell_unit(14, n, [r8(n + U_PINDEX), unit_number(u), r8(u + U_PINDEX)]);
     1
 }
 

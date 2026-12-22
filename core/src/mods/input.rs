@@ -25,6 +25,8 @@ pub struct LaunchArgs {
     pub store: Option<String>,
     pub client_mods: Vec<Digest>,
     pub unsynced_off: Vec<usize>,
+    /// The player's values of its mods' settings of scope `client`: the mod, the name and the value.
+    pub client_settings: Vec<(Digest, String, String)>,
 }
 
 /// The mod keys of a match text (section 4.1).
@@ -50,7 +52,7 @@ fn position(flag: &str, s: &str) -> Result<usize, String> {
 
 impl LaunchArgs {
     /// The mod arguments' names: each takes a value.
-    pub const FLAGS: [&'static str; 5] = ["--mod-set", "--mod-setting", "--mod-store", "--client-mod", "--mod-unsynced-off"];
+    pub const FLAGS: [&'static str; 6] = ["--mod-set", "--mod-setting", "--mod-store", "--client-mod", "--mod-unsynced-off", "--client-setting"];
 
     /// Takes one argument and its value: `Ok(false)` when `flag` is not a mod argument.
     pub fn take(&mut self, flag: &str, value: Option<&str>) -> Result<bool, String> {
@@ -70,6 +72,12 @@ impl LaunchArgs {
                 let (n, rest) = v.split_once(':').ok_or_else(|| format!("--mod-setting: {v:?} is not N:NAME=VALUE"))?;
                 let (name, value) = rest.split_once('=').ok_or_else(|| format!("--mod-setting: {v:?} is not N:NAME=VALUE"))?;
                 self.settings.push((position(flag, n)?, name.to_string(), value.to_string()));
+            }
+            "--client-setting" => {
+                let bad = || format!("--client-setting: {v:?} is not D:NAME=VALUE");
+                let (d, rest) = v.split_once(':').ok_or_else(bad)?;
+                let (name, value) = rest.split_once('=').ok_or_else(bad)?;
+                self.client_settings.push((digest_arg(flag, d)?, name.to_string(), value.to_string()));
             }
             "--mod-store" => self.store = Some(v.to_string()),
             "--client-mod" => self.client_mods.push(digest_arg(flag, v)?),
@@ -131,6 +139,10 @@ impl LaunchArgs {
         for n in &self.unsynced_off {
             v.push("--mod-unsynced-off".to_string());
             v.push(n.to_string());
+        }
+        for (d, name, value) in &self.client_settings {
+            v.push("--client-setting".to_string());
+            v.push(format!("{}:{name}={value}", super::hex(d)));
         }
         v
     }
@@ -226,7 +238,7 @@ mod tests {
     #[test]
     fn the_arguments_round_trip() {
         let mut a = LaunchArgs::default();
-        for (f, v) in [("--mod-set", A), ("--mod-setting", "1:x=1"), ("--mod-store", "/s"), ("--client-mod", B), ("--mod-unsynced-off", "1")] {
+        for (f, v) in [("--mod-set", A), ("--mod-setting", "1:x=1"), ("--mod-store", "/s"), ("--client-mod", B), ("--mod-unsynced-off", "1"), ("--client-setting", &format!("{B}:snow=0"))] {
             a.take(f, Some(v)).unwrap();
         }
         let args = a.to_args();

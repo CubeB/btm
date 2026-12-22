@@ -37,6 +37,13 @@ const struct hook_info hook_infos[HOOKS + 1] = {
     {"ProjectileLeavesWater", 1, 3, 0, 256, 1},
     {"VeterancyLevel", 2, 3, 0, 65536, 2},
     {"DeathWeapon", 2, 4, 0, 65536, 2},
+    {"GameFrame", 0, 2, 0, 32, 0},
+    {"UnitFinished", 0, 4, 0, 65536, 2},
+    {"UnitDestroyed", 0, 5, 0, 65536, 2},
+    {"UnitTransfer", 0, 5, 0, 65536, 2},
+    {"UnitDamaged", 0, 5, 0, 65536, 2},
+    {"DamageAmount", 2, 4, 0, 65536, 2},
+    {"WeaponFired", 0, 4, 0, 256, 1},
 };
 
 struct book *book_of(lua_State *L) {

@@ -297,6 +297,17 @@ pub struct Vfs {
     root: PathBuf,
     archives: Vec<(String, Archive)>,
     dircache: HashMap<PathBuf, Vec<(String, PathBuf)>>,
+    mods: Vec<(Vec<Vec<u8>>, ModFile)>,
+}
+
+type ModFile = std::sync::Arc<Vec<u8>>;
+
+/// The mods' data files that every later mount layers over the game's (`specs/mods.md`, section 4.4), the first to win first.
+static MOD_FILES: std::sync::Mutex<Vec<(Vec<Vec<u8>>, ModFile)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn set_mod_files(files: Vec<(Vec<u8>, ModFile)>) {
+    let split = |p: &[u8]| p.split(|b| matches!(b, b'/' | b'\\')).map(<[u8]>::to_ascii_lowercase).collect();
+    *MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()) = files.into_iter().map(|(p, f)| (split(&p), f)).collect();
 }
 
 fn sort_key(n: &str) -> Vec<u8> {
@@ -308,7 +319,8 @@ pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
 
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
-        let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new() };
+        let mods = MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new(), mods };
         // Each name with the host path it came from: on Windows the path cannot be made again from the name's bytes.
         let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {
             Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| (os_name_bytes(&e.file_name()).iter().map(|&c| c as char).collect(), e.path())).collect(),
@@ -384,6 +396,9 @@ impl Vfs {
         if comps.is_empty() {
             return None;
         }
+        if let Some((_, f)) = self.mods.iter().find(|(p, _)| *p == comps) {
+            return Some(f.to_vec()).filter(|d| !d.is_empty());
+        }
         if let Some(p) = self.disk_find(&comps) {
             if p.is_file() {
                 return std::fs::read(p).ok().filter(|d| !d.is_empty());
@@ -401,14 +416,22 @@ impl Vfs {
     pub fn list_files(&mut self, dir: &str) -> Vec<String> {
         let comps = Self::comps(dir);
         let mut out: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (p, _) in &self.mods {
+            if let Some((name, dir)) = p.split_last() {
+                let name: String = name.iter().map(|&b| b as char).collect();
+                if dir == comps && seen.insert(name.clone()) {
+                    out.push(name);
+                }
+            }
+        }
         if let Some(p) = self.disk_find(&comps) {
             if p.is_dir() {
                 let mut l: Vec<String> = self.disk_list(&p).iter().filter(|(_, path)| path.is_file()).map(|(n, _)| n.clone()).collect();
                 l.sort_by_cached_key(|n| sort_key(n));
-                out = l;
+                out.extend(l.into_iter().filter(|n| seen.insert(n.clone())));
             }
         }
-        let mut seen: std::collections::HashSet<String> = out.iter().cloned().collect();
         for (_, a) in &self.archives {
             let mut cur = &a.root;
             let mut ok = true;
@@ -438,5 +461,30 @@ impl Vfs {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mods_file_comes_before_the_disk_and_is_listed_once() {
+        let dir = std::env::temp_dir().join(format!("btm-raster-vfs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Textures")).unwrap();
+        std::fs::write(dir.join("Textures/a.gaf"), "game").unwrap();
+        std::fs::write(dir.join("Textures/b.gaf"), "game b").unwrap();
+        set_mod_files(vec![
+            (b"textures/A.gaf".to_vec(), std::sync::Arc::new(b"mod".to_vec())),
+            (b"music/1.mp3".to_vec(), std::sync::Arc::new(b"carol".to_vec())),
+        ]);
+        let mut v = Vfs::mount(&dir);
+        set_mod_files(Vec::new());
+        assert_eq!(v.read("TEXTURES\\a.GAF").unwrap(), b"mod");
+        assert_eq!(v.read("textures/b.gaf").unwrap(), b"game b");
+        assert_eq!(v.read("music/1.mp3").unwrap(), b"carol");
+        assert_eq!(v.list_files("textures"), ["a.gaf", "b.gaf"]);
+        assert_eq!(Vfs::mount(&dir).read("textures/a.gaf").unwrap(), b"game");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

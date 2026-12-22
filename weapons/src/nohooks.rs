@@ -6,6 +6,14 @@ pub fn may_act(_u: u32, _w: u32, _wd: u32, _slot: u32) -> bool {
     true
 }
 #[inline(always)]
+pub fn damage_amount(_u: u32, _att: u32, _amount: i32, engine: i32, _kind: i32) -> i32 {
+    engine
+}
+#[inline(always)]
+pub fn damaged(_u: u32, _att: u32, _amount: i32, _kind: i32) {}
+#[inline(always)]
+pub fn fired(_u: u32, _w: u32, _wd: u32, _target: u32) {}
+#[inline(always)]
 pub fn reaches_out_of_water(_u: u32, _w: u32, _wd: u32, _target: u32) -> bool {
     false
 }

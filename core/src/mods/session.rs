@@ -14,7 +14,13 @@ pub struct Session {
     pub client_mods: Vec<(Digest, Manifest)>,
     /// Every player's declared client mods, as the match text carries them.
     pub declared: Vec<(u8, Digest)>,
+    /// The mods' files as this player's presentation and window read them, the first to win first: None when they are the
+    /// simulation's, as without an unsynced data part.
+    pub view: Option<Files>,
 }
+
+/// Data files with their paths in the game's namespace.
+pub type Files = Vec<(Vec<u8>, Arc<Vec<u8>>)>;
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 static LAUNCH: Mutex<Option<LaunchArgs>> = Mutex::new(None);
@@ -96,7 +102,43 @@ pub fn layer(files: &mut files::vfs::GameFiles) -> Result<(), String> {
     if let Some(set) = active() {
         files.set_mod_files(set.data_files());
     }
+    if let Some(v) = active_session().and_then(|s| s.view) {
+        files.set_view_files(v);
+    }
     Ok(())
+}
+
+/// The mods' files as the presentation and the window read them (section 4.4): empty with the base set and no client data.
+pub fn view_files() -> Files {
+    let Some(s) = active_session() else { return Files::new() };
+    s.view.or_else(|| s.set.map(|r| r.data_files())).unwrap_or_default()
+}
+
+/// The files of the player's view: its client mods' data, the last one first, then of the set's mods, the latest first, each
+/// one's unsynced data before its synced data. None when no unsynced data is on.
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<Option<Files>, String> {
+    let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
+    if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
+        return Err(format!("--client-setting: {name} is given for {}, which is not a mod of this session", short(d)));
+    }
+    let own = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>]| {
+        let given: Vec<(&str, &str)> = args.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
+        resolve::unsynced_data(&label(digest, Some((&m.name, &m.version))), m, files, &given)
+    };
+    let mut out = Files::new();
+    for (d, m, files) in client.iter().rev() {
+        out.extend(own(d, m, files)?);
+    }
+    let mut unsynced = out.len();
+    for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate().rev() {
+        let data = own(&m.digest, &m.manifest, &m.files)?;
+        if !args.unsynced_off.contains(&(i + 1)) {
+            unsynced += data.len();
+            out.extend(data);
+        }
+        out.extend(m.synced_data());
+    }
+    Ok((unsynced > 0).then_some(out))
 }
 
 /// Makes the set of a match text the active one, with the program's mod arguments, until the guard is dropped.
@@ -150,7 +192,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         None => MatchKeys::default(),
     };
     let named = args.mod_set.is_some() || keys_name_mods(&keys) || record.is_some();
-    if !named && args.client_mods.is_empty() {
+    if !named && args.client_mods.is_empty() && args.client_settings.is_empty() {
         return Ok(Session { declared: keys.client_mods, ..Default::default() });
     }
     let store = Store::locate(args.store.as_deref());
@@ -175,11 +217,13 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         }
     }
     let set = sets.into_iter().next().map(|(_, r)| r).filter(|r| !r.is_base());
-    let client_mods = check_client_mods(args, set.as_ref(), &keys.policy, &store)?;
+    let client = check_client_mods(args, set.as_ref(), &keys.policy, &store)?;
     if let Some(s) = &set {
         runnable(s)?;
     }
-    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods })
+    let view = view_of(args, set.as_ref(), &client)?;
+    let client_mods = client.into_iter().map(|(d, m, _)| (d, m)).collect();
+    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view })
 }
 
 /// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or
@@ -223,10 +267,10 @@ pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
 
 /// The player's client mods, read and checked in the order of its list (section 4.16): each in the store, a client mod,
 /// not in the set's list, and allowed by the host's policy.
-fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest)>, String> {
+fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<Arc<Vec<u8>>>)>, String> {
     let mut out = Vec::new();
     for d in &args.client_mods {
-        let (m, _) = read_mod(store, d)?;
+        let (m, files) = read_mod(store, d)?;
         let who = label(d, Some((&m.name, &m.version)));
         if !m.is_client_mod() {
             return Err(format!("mods: {who} is not a client mod"));
@@ -237,7 +281,7 @@ fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy,
         if !policy.allows(d) {
             return Err(format!("mods: client mod {who} is not allowed by the host"));
         }
-        out.push((*d, m));
+        out.push((*d, m, files));
     }
     Ok(out)
 }
