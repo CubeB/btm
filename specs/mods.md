@@ -487,7 +487,11 @@ The mods' `data` parts are layered over the game's data, which the files service
   mod's files in the order of its `parts`, then what the search gives without mods. An entry is left out when a file of
   the same folded path came earlier in the search, as the hidden entries of an archive are (`specs/files.md`, section
   5). A directory that only a mod's paths imply is listed once, before the entries of the game's data, in the order of
-  the first part that implies it, and a search descends into it as into any other.
+  the first part that implies it, and a search descends into it as into any other. A search of the disk alone
+  (`FindFirst` with a state of -1 and a recursive argument of 0) gives the mods' files too, so finding a file with it
+  doesn't make the file a loose one. `Seek` tells them apart: it gives the position for a loose file, and 0 for a mod's file
+  as for any archived one. The presentation asks it whether a unit file is loose, which is no definition
+  (`specs/presentation-battle.md`, 4.C.3), so it numbers the unit types of a mod as the simulation does.
 - **Removing.** A mod can replace a file, but can't remove one.
 - **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
   module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)
