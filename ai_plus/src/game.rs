@@ -408,6 +408,11 @@ impl Unit {
         (order != 0).then_some(Order(order))
     }
 
+    /// The cell the unit is on its way to, when its first order is to go to a place.
+    pub fn going_to(self) -> Option<Cell> {
+        self.order().filter(|o| o.kind() == ORDER_MOVE).map(Order::cell)
+    }
+
     /// The unit its first order is aimed at, if any.
     pub fn order_target(self) -> Option<Unit> {
         let order = address(r32(self.0 + L::Unit::list));
@@ -561,6 +566,11 @@ impl Def {
             }
         }
         best
+    }
+
+    /// How fast the unit goes at most, in world units a tick.
+    pub fn speed(self) -> f32 {
+        rf(self.0 + L::UnitDef::maxvelocity)
     }
 
     pub fn metal_cost(self) -> f32 {
