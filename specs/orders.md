@@ -177,10 +177,10 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
   `RunOrders`, and AllowCommand on `GetOrderType` and on the event kind COMMAND; every other slot says "Hooks:
   none". The lines only fix where each hook runs (ABI section 6, "Hook points"); in this kit version the module
   calls none and behaves as section 4 states. With the `mods` feature its mods build, the one that runs with a set other than
-  the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget` and
+  the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget`, `CanReachOutOfWater` and
   `VeterancyLevel` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
   `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then
-  `g_hookWords` last; and `raises` is `["CanTarget", "VeterancyLevel"]`.
+  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel"]`.
 
 ### Arguments outside the block
 
@@ -1007,17 +1007,20 @@ is 0. Then, with *u* as the running unit *U*:
    i)` (asked only when W is not 0) is 0, or `D.weaponCategories{i}` contains `W.unitDefIndex` (looked at only when that
    answer was not 0): SET_UNIT (*i*, A).
 
-**The hooks.** In a build with the `mods` feature this module raises two hooks, each after the test of `specs/hooks.md`,
+**The hooks.** In a build with the `mods` feature this module raises three hooks, each after the test of `specs/hooks.md`,
 section 4.1, and as section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of
 this section states.
 
 - `CanTarget`, with the weapon's ID as the subject and one candidate, the attacker, the answer word 1. A slot without a weapon
   (`Unit.weapon{i}Flags` lacks 0x2) raises nothing. It is raised:
-  - for slot 0, before each attack order that this module gives a unit against an attacker: in ATTACKED, step 1, once
+  - for the first slot that has a weapon, which `Attack_Chase` fires (`targeting.ChooseWeapon`), before each attack order that this module gives a unit against an attacker: in ATTACKED, step 1, once
     `WeaponCanReachUnit` has answered not 0; in `Follow_Ground` and in `VTOL_Follow`'s defence, before the attack order (A, 1)
     or (X, 1). Refused, the attack order isn't made, and the rules go on as if it had answered 0;
   - for slot *i*, in the free weapons of ATTACKED, `Follow_Ground` and `VTOL_Follow`, once the reach import (where it is asked)
     and the `commandFire` test have passed and before `targeting.GetWeaponTargetUnit`. Refused, the weapon is passed over.
+- `CanReachOutOfWater`, in `GetOrderType` mode 3, with the weapon's ID as the subject and the answer word 2: at each of the two tests that
+  answer 0 to a unit whose `flags1` has 0x1000 (`canhover`), for a target that is not below the water, because of the `waterWeapon` in slot
+  0 or in slot 1. Allowed, that test doesn't answer and the next is made. A slot without a weapon raises nothing.
 - `VeterancyLevel`, with the unit's type as the subject: use 5 for the captured unit's `killCount` ÷ 5 in the capture time, and
   use 6 for the reclaiming unit's in the reclaim pulse, whose factor (`killCount` + 5) ÷ 5 is that value plus 1. The result, held
   to 0 to 1000, takes the value's place.

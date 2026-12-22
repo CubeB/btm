@@ -2,7 +2,7 @@
 use crate::*;
 
 #[inline(always)]
-pub fn may_act(_u: u32, _w: u32, _wd: u32, _slot: u32) -> bool {
+pub fn may_act(_u: u32, _w: u32, _wd: u32, _slot: u32, _pos: &V3) -> bool {
     true
 }
 #[inline(always)]
@@ -26,7 +26,7 @@ pub fn death_weapon(def: u32, select: i32) -> u32 {
     lin(r32(def + if select != 0 { D_SELFD } else { D_EXPLODE }))
 }
 #[inline(always)]
-pub fn damage_level(u: u32) -> i32 {
+pub fn damage_level(u: u32, _amount: i32) -> i32 {
     veteran(r16u(u + U_KILLS))
 }
 #[inline(always)]

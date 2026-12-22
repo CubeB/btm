@@ -135,6 +135,7 @@ struct Seen {
     mode: u32,
     slots: [(Option<u32>, Option<u32>); 3],
     reloading: [bool; 3],
+    pos: (i32, i32),
 }
 
 /// The units of the state dump `CORE_STATEDUMP_DIR` wrote after `tick` (core/src/play/syncdiag.rs), read as `kit:layout.json` and
@@ -160,7 +161,7 @@ fn units_at(dir: &Path, tick: u32) -> Vec<Seen> {
             let (x, z) = (r16(s) as i16, r16(s + 2) as i16);
             (id, (z == -32768 && x != 0).then_some(x as u32))
         });
-        out.push(Seen { index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots, reloading: [0, 1, 2].map(|w| r16(a + L::Unit::weapons as usize + 28 * w + L::UnitWeaponSlot::reloadTimer as usize) != 0) });
+        out.push(Seen { index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots, reloading: [0, 1, 2].map(|w| r16(a + L::Unit::weapons as usize + 28 * w + L::UnitWeaponSlot::reloadTimer as usize) != 0), pos: (r16(a + L::Unit::xWhole as usize) as i16 as i32, r16(a + L::Unit::zWhole as usize) as i16 as i32) });
     }
     out
 }
@@ -376,6 +377,8 @@ fn the_unit_keys_and_notoverland_answer_at_their_raise_points() {
     text.push_str("spawn 5 1 CORSOLAR 4000 4000\nspawn 5 0 ARMCK 4060 4060\norder 40 0:ARMCK:1 reclaim 1:CORSOLAR:1\n");
     text.push_str("spawn 5 1 CORSOLAR 4400 4000\nspawn 5 0 ARMCOM 4460 4060\norder 40 0:ARMCOM:2 capture 1:CORSOLAR:2\n");
     text.push_str("spawn 5 0 ARMATLAS 5000 5000\nspawn 5 0 ARMPW 5060 5000\norder 40 0:ARMATLAS:1 load 0:ARMPW:1\norder 700 0:ARMATLAS:1 selfdestruct\n");
+    // a second transport and its load, both with a self-destruction of the same tick
+    text.push_str("spawn 5 0 ARMATLAS 5600 5000\nspawn 5 0 ARMPW 5660 5000\norder 40 0:ARMATLAS:2 load 0:ARMPW:2\norder 700 0:ARMATLAS:2 selfdestruct\norder 700 0:ARMPW:2 selfdestruct\n");
     let with = probe("raises", &text, 1400, &parts, true).unwrap();
     let without = probe("raises-plain", &text, 1400, &parts, false).unwrap();
     eprintln!("with {with:?}\nwithout {without:?}");
@@ -384,7 +387,7 @@ fn the_unit_keys_and_notoverland_answer_at_their_raise_points() {
     }
     assert_eq!(with[3], 0, "the thresholds leave the accuracy");
     assert!(with[8] > 0 && with[7] > with[8] && without[8] == 0, "notoverland refuses its weapon and no other: {with:?}");
-    assert!(with[14] > 0 && with[14] == with[13] && without[13] > 0 && without[14] == 0, "a carried unit's death weapon: {with:?} {without:?}");
+    assert!(with[14] == 2 && with[13] == 2 && without[13] == 2 && without[14] == 0, "a carried unit's death weapon: {with:?} {without:?}");
 }
 
 #[test]
@@ -438,6 +441,56 @@ fn nottoair_holds_when_a_target_takes_off_and_when_aircraft_attack() {
     assert_eq!(with.0, 0, "a keyed weapon keeps or takes a flying target");
     assert!(with.1 > 0, "no keyed weapon targeted a landed aircraft");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plays `text` with the game files `parts` changed and TADR keys, and gives the units at each of `ticks`.
+fn seen(name: &str, text: &str, parts: &[(String, Vec<u8>)], ticks: &[u32]) -> Option<Vec<Vec<Seen>>> {
+    let game = game()?;
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = scratch(name);
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+    let store = dir.join("store");
+    let list: Vec<String> = parts.iter().map(|(path, bytes)| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, put(&store, bytes))).collect();
+    let data = put(&store, format!(r#"{{"format": 1, "name": "Keyed files", "version": "0.1", "parts": [{}]}}"#, list.join(", ")).as_bytes());
+    let tadr = put_tadr_keys(&store);
+    let env = [("CORE_STATEDUMP_DIR", dir.join("dumps").display().to_string()), ("CORE_STATEDUMP_TICKS", ticks.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","))];
+    let run = play_env(&core, &game, &dir, "run", "", &mod_args(&store, &[&data, &tadr]), &env);
+    assert!(run.said.contains("reached tick") && !run.said.contains("mods: "), "{}", run.said);
+    let out = ticks.iter().map(|t| units_at(&dir.join("dumps"), *t)).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(out)
+}
+
+#[test]
+fn a_players_order_is_obeyed_by_a_weapon_in_the_second_slot() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, mut parts) = weapons_with_key(&files, &["ARMPW"], "nottoair");
+    let files::vfs::LoadOutcome::Data(fbi) = files.load(b"units\\ARMPW.FBI") else { panic!("no ARMPW") };
+    let at = fbi.to_ascii_lowercase().windows(8).position(|w| w == b"weapon1=").unwrap();
+    let mut second = fbi.clone();
+    second[at + 6] = b'2';
+    parts.push(("units/ARMPW.FBI".to_string(), second));
+    let text = format!("ticks 300\nmap Painted Desert\n{HEAD}spawn 5 0 ARMPW 3000 3000\nspawn 5 1 CORVALK 3060 3100\norder 10 1:CORVALK:1 patrol 3060 3040\norder 100 0:ARMPW:1 attack 1:CORVALK:1\n");
+    let ticks: Vec<u32> = (100..300).step_by(5).collect();
+    let dumps = seen("second-slot", &text, &parts, &ticks).unwrap();
+    let flying = |d: &[Seen], t: u32| d.iter().any(|v| v.index == t && v.mode == 2);
+    let held = dumps.iter().filter(|d| d.iter().any(|u| !u.reloading[1] && u.slots[1].1.is_some_and(|t| flying(d, t)))).count();
+    assert!(held > 1, "the ordered target is dropped: held in {held} of {} dumps", dumps.len());
+}
+
+#[test]
+fn a_unit_whose_weapon_may_not_fire_still_follows_its_target() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, parts) = weapons_with_key(&files, &["ARMSTUMP"], "notoverland");
+    let text = format!("ticks 1500\nmap Painted Desert\n{HEAD}spawn 5 0 ARMSTUMP 3000 3000\nspawn 5 1 CORCK 3100 3000\norder 40 0:ARMSTUMP:1 attack 1:CORCK:1\norder 200 1:CORCK:1 move 4200 3000\n");
+    let dumps = seen("follow", &text, &parts, &[100, 1400]).unwrap();
+    let first = dumps[0].iter().find(|u| (u.pos.0 - 3000).abs() < 80 && (u.pos.1 - 3000).abs() < 80).map(|u| (u.index, u.pos)).unwrap();
+    let last = dumps[1].iter().find(|u| u.index == first.0).unwrap().pos;
+    assert!(last.0 - first.1.0 > 300, "the tank stayed: {first:?} to {last:?}");
 }
 
 /// The cost of the nottoair script in bench/air-battle.txt: the tick logic's time with no mod, with the keys kept and no

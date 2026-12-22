@@ -508,7 +508,7 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 4 | `UnitCreated` | Event | 3: the new unit's unit number, its `unitDefIndex`, its `playerIndex` | 0 | units |
 | 5 | `AllowReclaim` | Allow | 3: the reclaiming unit's unit number, the target's unit number, the reclaiming unit's `unitDefIndex` | 0 | units |
 | 6 | `CanFire` | Allow | 4: the unit's unit number, weapon slot (0 to 2), the weapon's ID, the target's unit number (−1 when the slot aims at a ground position) | 0 | weapons |
-| 7 | `CanReachOutOfWater` | Allow | 4: the shooter's unit number, weapon slot, the weapon's ID, the target's unit number | 0 | weapons |
+| 7 | `CanReachOutOfWater` | Allow | 4: the shooter's unit number, weapon slot, the weapon's ID, the target's unit number | 0 | weapons, orders |
 | 8 | `ProjectileLeavesWater` | Allow | 3: the unit number of the unit that fired it (−1 none), the weapon's ID, the target's unit number (−1 none) | 0 | weapons |
 | 9 | `VeterancyLevel` | Value | 3: the unit's unit number, the use (0 to 6), its `unitDefIndex` | 0 | weapons, targeting, orders |
 | 10 | `DeathWeapon` | Value | 4: the dying unit's unit number, 1 for a self-destruction else 0, 1 when it is carried else 0, its `unitDefIndex` | 0 | units |
@@ -538,18 +538,18 @@ May this weapon pick, or keep, this unit as its target on its own? One raise cov
     consecutive raises of at most 64 candidates each (`specs/targeting.md`), each a raise of its own; a
     candidate whose result is refused is not eligible (`specs/targeting.md` states the point);
   - retaliation, when a unit that is attacked takes its attacker as a target: before the attack order it gives itself,
-    with slot 0, and before each free weapon takes the attacker, with that weapon's slot (`specs/orders.md`, "The hooks");
+    with its first slot that has a weapon, and before each free weapon takes the attacker, with that weapon's slot (`specs/orders.md`, "The hooks");
   - guarding, when a guarding unit takes the attacker of the unit it guards as a target: at the same two places
     (`specs/orders.md`, "The hooks");
-  - chasing, when a weapon that no order holds keeps a unit target: each tick that the weapon is ready
+  - chasing, when a weapon that no order holds keeps a unit target that its unit's current order doesn't name: each tick that the weapon is ready
     (`specs/weapons.md`, "The hooks"). A weapon that is reloading keeps its target unasked, and can't fire at it.
 
   The module spec that owns each place states the exact point and what a refusal does there, which is what the
   engine's own refusal of that unit does at that point. Each place but the search raises with one candidate.
 - **A player's explicit order.** A target that a player's attack order names is not a candidate: `CanTarget` is not
-  raised for it, and the order is obeyed whatever a handler would answer. A weapon that an order holds looks the same whoever
-  gave the order, so an attack order that a unit gave itself in retaliation or guarding is asked about once, when it is given,
-  and not again while it lasts.
+  raised for it, and the order is obeyed whatever a handler would answer. The engine keeps no mark of who gave an order, so an
+  attack order that a unit gave itself in retaliation or guarding is asked about once, when it is given, and not again while it
+  lasts.
 - **Up to date.** The search writes nothing before the raise. The shooter is as its slot call found it; other units
   are as the tick's order has left them (`kit:docs/schedule.md`, "Passes"), so some may have been updated in this
   tick and others not.
@@ -601,7 +601,8 @@ May this unit reclaim this unit? A simple Allow hook, overrulable in part.
 May this weapon act now? It covers a player's order too: a no stops every use of the weapon while it lasts.
 
 - **Raised** by weapons' `UpdateUnitWeapons`, for each slot whose weapon has a target and is ready, each tick, before the
-  weapon aims (`specs/weapons.md`, "The hooks"). Refused, the slot does nothing more in the tick, and keeps its target.
+  weapon aims (`specs/weapons.md`, "The hooks"). Refused, the slot keeps its target and does nothing more in
+  the tick but to say, as ever, when that target is out of its reach, so an attack order still follows it.
 - **The engine's answer** is allowed. Its later tests, of reach, cost and aim, stay.
 - **Up to date.** The unit as its `UpdateUnitWeapons` call found it, its earlier slots done.
 
@@ -611,9 +612,10 @@ May this water weapon take a target that is above the water?
 
 - **Raised** by weapons' `WeaponCanReachUnit` for a `waterWeapon` when either of its tests for a target above the water
   refuses (`specs/weapons.md`). One yes answers both tests, and the range test still follows. Every caller of the slot gets the
-  answer: the target search, retaliation, guarding and a player's order.
+  answer: the target search, retaliation, guarding and a player's order. Also by orders' `GetOrderType`, where it refuses an attack
+  on a unit above the water to a hovering unit for its water weapon in slot 0 or 1 (`specs/orders.md`, "The hooks").
 - **The engine's answer** is refused and overrulable (2).
-- **Up to date.** `WeaponCanReachUnit` writes nothing.
+- **Up to date.** Neither slot writes anything.
 
 #### `ProjectileLeavesWater`
 
@@ -640,7 +642,8 @@ How veteran is this unit, for this use? Kills are the unit's `killCount`, read u
 | 6 | its reclaim pulse: a factor of level + 1 | kills ÷ 5 | orders | 0 to 1000 |
 
 - **Raised** where the raising module's spec reads the level, once for each reading. A result outside the bounds becomes the
-  nearest one. For use 1 nothing is raised for a damage of 30000 or more, which is a death the engine orders.
+  nearest one. For use 0 the level is also held to the highest whose damage, before the game's double and half damage options, is at most 14999, or to
+  the engine's value when that is higher: a doubled damage of 30000 or more would skip the armour, and one past 32767 would wrap the health. For use 1 nothing is raised for a damage of 30000 or more, which is a death the engine orders.
 - **The engine's answer** is the engine's value of the table.
 - **Up to date.** The kills count every death before this point of the tick.
 
@@ -653,7 +656,7 @@ Which weapon does a dying unit set off?
 - **The engine's answer** is the ID of the unit type's `selfdestructas` weapon for a self-destruction and of its `explodeas`
   weapon otherwise, −1 for none.
 - **The result.** −1 sets nothing off; 0 to 255 sets off that weapon; any other value leaves the engine's.
-- **Carried** is 1 for a unit that a transport holds, and for the cargo that a dying transport takes with it.
+- **Carried** is 1 for a unit that a transport holds, and for the cargo that a dying transport takes with it, cargo that was dying already included.
 - **Up to date.** The unit is off the map, and is already let go by its transport, when Death raises it.
 
 #### `GameFrame`

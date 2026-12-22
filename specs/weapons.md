@@ -1078,11 +1078,13 @@ section 4.9 there defines them. With the base set, a word of 0 or a subject's bi
 states.
 
 - **`CanTarget` and `CanFire`**, in `UpdateUnitWeapons`, between steps 4 and 5, for a slot whose `reloadTimer` is 0, with
-  the weapon's ID as the subject. `CanTarget` is asked only of a released slot. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
+  the weapon's ID as the subject. `CanTarget` is asked only of a released slot, and not when
+  the target unit is the one that the unit's first order (`list`) names. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
   is called once, before both, one call more than step 9's. Then, in this order:
-  - `CanTarget`, when the slot is released and that gave a unit, the one candidate, the answer word 1. Refused: the slot's bit 0 is
+  - `CanTarget`, when the slot is released and that gave a unit the first order doesn't name, the one candidate, the answer word 1. Refused: the slot's bit 0 is
     cleared, targeting's CLEAR (kind 98) is published with the unit and the slot, and the slot is done, with no `CanFire`;
-  - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared and the slot is done.
+  - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared, `WeaponCanReachPos(u, &u.pos, &pos, w)` is
+    asked as in step 8 and OUT_OF_REACH published on the unit when it gives 0, and the slot is done.
 - **`CanReachOutOfWater`**, in `WeaponCanReachUnit` with `waterWeapon` set, when either test of the target's height gives 0:
   raised once, the answer word 2. Allowed, neither test counts and the range test decides; refused, the result is 0.
 - **`ProjectileLeavesWater`**, in `UpdateProjectiles`, for a `selfProp` `waterWeapon` at or above sea level whose `time` is above the
@@ -1090,7 +1092,8 @@ states.
 - **`VeterancyLevel`**, with the unit's type as the subject, in place of each reading of `killCount`: use 0 for the attacker in
   a weapon's damage, use 1 for the victim in the amount after armour (only when the amount given to the damage rule is below 30000), use 2 for
   *veteranPart* in the reload, and use 3 for `killCount` ÷ 12 in the turret handler's spread. The answer word is the value the
-  engine reads there, and the result, held to the use's bounds, takes its place.
+  engine reads there, and the result, held to the use's bounds, takes its place. For use 0, with *amount* the scaled base amount and above
+  0, the result is also at most (14999 × 100 ÷ *amount* − 100) ÷ 6, both divisions truncating, or the engine's value when that is higher.
 - **`DamageAmount`**, in the damage rule, for a kind other than 10 and an amount given to the rule below 30000, after the
   amount after armour is made, with the unit's type as the subject and that amount as the answer word. A result other than that
   amount, held to 0 to 29999, takes its place, in the application and in the announcement.

@@ -48,11 +48,23 @@ mod raise {
         (off(u).wrapping_sub(r32(game() + G_UNITS)) as i32) / UNIT_SIZE as i32
     }
 
+    fn weapon_id(u: u32, w: u32) -> i32 {
+        (lin(u_weapon_def(u, w)).wrapping_sub(game() + G_WEAPONS) / WEAPON_SIZE) as i32
+    }
+
+    pub fn reaches_out_of_water(u: u32, w: u32, target: u32) -> bool {
+        if u_weapon_flags(u, w) & 0x2 == 0 {
+            return false;
+        }
+        let id = weapon_id(u, w);
+        wanted(7, id, 256) && ask(7, [number(u), w as i32, id, number(target)], 2) != 0
+    }
+
     pub fn can_target(u: u32, w: u32, target: u32) -> bool {
         if u_weapon_flags(u, w) & 0x2 == 0 {
             return true;
         }
-        let id = (lin(u_weapon_def(u, w)).wrapping_sub(game() + G_WEAPONS) / WEAPON_SIZE) as i32;
+        let id = weapon_id(u, w);
         !wanted(1, id, 256) || ask(1, [number(u), w as i32, id, number(target)], 1) != 0
     }
 
@@ -72,6 +84,29 @@ pub fn can_target(_u: u32, _w: u32, _target: u32) -> bool {
     return raise::can_target(_u, _w, _target);
     #[cfg(not(feature = "mods"))]
     true
+}
+
+/// Whether the unit may give itself an attack order against `target`: `CanTarget` of the first slot with a weapon, which
+/// targeting's ChooseWeapon gives the order.
+#[inline(always)]
+pub fn can_attack(_u: u32, _target: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return match (0..3).find(|w| u_weapon_flags(_u, *w) & 0x2 != 0) {
+        Some(w) => raise::can_target(_u, w, _target),
+        None => true,
+    };
+    #[cfg(not(feature = "mods"))]
+    true
+}
+
+/// Whether slot `w`'s water weapon may be ordered at a target above the water (`CanReachOutOfWater`), which the engine refuses a
+/// hovering unit.
+#[inline(always)]
+pub fn reaches_out_of_water(_u: u32, _w: u32, _target: u32) -> bool {
+    #[cfg(feature = "mods")]
+    return raise::reaches_out_of_water(_u, _w, _target);
+    #[cfg(not(feature = "mods"))]
+    false
 }
 
 /// The veteran level a unit being captured resists with.
