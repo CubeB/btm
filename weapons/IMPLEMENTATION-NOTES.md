@@ -341,3 +341,6 @@ stopped at the manifest's layout and are changed:
   double of a step (`/`, `sqrt`, or a product and its exact error) is the rule's own result unless the exact value lies
   within the first rounding's reach of the midpoint of two doubles. The quick form tests that at each step and leaves
   those cases to `hypot`. `mathtest/` compares the two.
+- `kmath::launch_angle` needs of each `acos` only two comparisons and the whole number it is cut to. `atan2` lies within
+  2^-50 of the kit's arctangent and decides them, unless one is closer than 2^-40 (the whole number: 2^-20); then `acos`
+  does. The low solution is worked out only when the high one doesn't win. `mathtest/` compares it with the whole rule.

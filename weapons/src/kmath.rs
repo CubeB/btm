@@ -1,5 +1,5 @@
 //! The kit's `hypot` and `acos` rules (`runtime/vectors`, "Rules"): steps rounded to a 64-bit mantissa.
-use crate::sqrt;
+use crate::{atan2, sqrt};
 
 /// A positive value `m × 2^e` with `m` of 64 bits (top bit set), or zero.
 #[derive(Clone, Copy)]
@@ -433,4 +433,61 @@ fn dd_to_x87_double(v: Dd) -> f64 {
     }
     let s = unsafe { sqrt((1.0 + x) * (1.0 - x)) };
     dd_to_x87_double(atan2_nonneg(s, x))
+}
+
+#[allow(clippy::approx_constant)]
+pub const PI: f64 = 3.14159265358979;
+
+/// The launch angle rule: an angle in 1/65536 of a turn, or 0x8000 when there is none.
+pub fn launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
+    let g = gravity as f64;
+    let horizontal = distance(dx, dz);
+    let square = horizontal * horizontal;
+    let gh = g * height as f64;
+    let hs = (height as f64) * (height as f64);
+    let ss = (speed as f64) * (speed as f64);
+    let sum = hs + square;
+    let disc = ((ss + 2.0 * gh) * ss + hs * (g * g)) * (square * square) - (square * square) * (g * g) * sum;
+    if disc < 0.0 {
+        return 0x8000;
+    }
+    let disc = unsafe { sqrt(disc) };
+    let sq2 = (ss + gh) * square;
+    let sp = speed as f64;
+    match solution((disc + sq2) / (2.0 * sum), sp, angle) {
+        Some(a) => a,
+        None => solution((sq2 - disc) / (2.0 * sum), sp, angle).unwrap_or(0x8000),
+    }
+}
+
+/// The result of the launch angle rule from one of its two shares, when that solution wins: it lies above `angle` and is at
+/// most a quarter of `PI`. A share that isn't above 0 has the solution `PI / 2`, which never wins, nor does a NaN.
+///
+/// The solution is `acos`, but only its two comparisons and the whole number it is cut to matter. `atan2` of the same
+/// arguments is within 2^-50 of the kit's arctangent, so it decides them, unless one is closer than a far wider margin.
+fn solution(share: f64, speed: f64, angle: f64) -> Option<i32> {
+    const MARGIN: f64 = 1.0 / (1u64 << 40) as f64;
+    const PART: f64 = 1.0 / (1u64 << 20) as f64;
+    let whole_and_part = |a: f64| {
+        let v = a * 32768.0 / PI;
+        (v as i32, v - (v as i32) as f64)
+    };
+    let near = |a: f64, b: f64| a - b < MARGIN && b - a < MARGIN;
+    let wins = |a: f64| angle < a && a <= PI / 4.0;
+    if share > 0.0 {
+        let x = unsafe { sqrt(share) } / speed;
+        // the arccosine of 0.707 is above a quarter of `PI`
+        if x > 0.707 && x <= 1.0 {
+            let a = unsafe { atan2(sqrt((1.0 + x) * (1.0 - x)), x) };
+            let (whole, part) = whole_and_part(a);
+            if !(near(a, angle) || near(a, PI / 4.0) || part < PART || part > 1.0 - PART) {
+                return if wins(a) { Some((whole as i16) as i32) } else { None };
+            }
+            let a = acos(x);
+            if wins(a) {
+                return Some((whole_and_part(a).0 as i16) as i32);
+            }
+        }
+    }
+    None
 }
