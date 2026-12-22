@@ -18,6 +18,11 @@ name = "btm-files-loader"
 path = "src/bin/loader.rs"
 required-features = ["vfs"]
 
+[[bin]]
+name = "btm-mod-import"
+path = "src/bin/mod_import.rs"
+required-features = ["mods"]
+
 [dependencies]
 miniz_oxide = { version = "0.8", optional = true }
 sha2 = { version = "0.10", default-features = false }

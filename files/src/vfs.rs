@@ -35,6 +35,8 @@ use std::path::PathBuf;
 mod game;
 mod host;
 mod hpi;
+#[cfg(feature = "mods")]
+mod import;
 mod layout;
 mod loose;
 mod manifest;
@@ -64,6 +66,8 @@ mod hpi_limits_test;
 mod hpi_write_test;
 #[cfg(test)]
 mod hpi_zlib_test;
+#[cfg(all(test, feature = "mods"))]
+mod import_test;
 #[cfg(test)]
 mod layout_test;
 #[cfg(all(test, feature = "mods"))]
@@ -87,6 +91,8 @@ pub use game::{
     FindEntry, FindSource, GameFiles, LoadOutcome, MountOutcome, ReadAtOutcome, ReadOutcome,
 };
 pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
+#[cfg(feature = "mods")]
+pub use import::{import, ImportOptions, Imported};
 pub use layout::Layout;
 pub use manifest::{ManifestOptions, ManifestRecord};
 pub use overlay::{
