@@ -28,3 +28,7 @@
   minimap's point (Unrecorded in the spec); a `Scroll` request of the same frame as the `Console` is not applied to that line.
   The position of the unit `pos` is `(cx, ch, z)` in 16.16 and the unit's own snapped position is the footprint snap's.
 - `assign`'s `target` still ignores the cursor (spec: the hovered unit, Unrecorded).
+- **Several units from one chat word** (`*`, `?`): each unit after the first is created one footprint width of the previous type (`footprintx` cells of 16 pixels) further along x; commands.md 4.2 says "the previous unit's width" without saying which width. No scenario has it.
+- **The pointer's point at the map's last row**: the 16.16 `z` of 4.E.8 is clamped to the map's last pixel row, since the row search may stop below it and the spec says the point never leaves the map; the formula alone does not guarantee it.
+- **A chat line while no map is loaded**: the point is taken with the map's size as 0 (x and y clamp to 0) instead of failing.
+- **The class `ai` in a chat line**: `plan`, `weight` and `limit` typed in the chat do nothing; only a scenario's `console` line runs them.

@@ -518,3 +518,20 @@ raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-
 display, sound and ui. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (10 differ, 5 failed);
 display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: each is the baseline plus the one
 case, nothing else changed.
+
+## Review of a763656: the findings of this change
+
+Fixed: 1 (a chat line runs `plan`/`weight`/`limit` with the harness class off: `cmds::chat_console_line`); 9 (the map clamp
+bounds are 0 or more, no panic with no map, 64-bit bound, wrapping shifts); 10 (a `pointer_point` error is propagated, not turned
+into the fixed point); 11 (the point's `z` is clamped to the map); 12 (each further match is moved along x by the previous
+type's footprint width, NONCONFORMANT.md); 21 (`VIEW_W`/`VIEW_H`, the clamp is `W - 1` and `H - 33`; the search stays in the
+core, the module's copy is not ours); 22 (the point is passed to `chat_console_line`, a drop guard clears `CURSOR`); 23
+(`burnone` and `feature` take the cell once); 24 in cmds.rs (`let _ = gt`, `_unused` removed).
+
+Outside this change (one line each, code not touched): 2 outside this change. 3 outside this change. 4 outside this change.
+5 outside this change. 6 outside this change. 7 outside this change. 8 outside this change. 13 outside this change.
+14 outside this change. 15 outside this change. 16 outside this change. 17 outside this change. 18 outside this change.
+19 outside this change. 20 outside this change. 24 (loader.rs, load.rs, run.rs, services.rs parts) outside this change.
+25 outside this change.
+
+Unclear: which "width" commands.md 4.2 means for a second match.
