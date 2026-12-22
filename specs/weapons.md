@@ -1079,9 +1079,10 @@ states.
 
 - **`CanTarget` and `CanFire`**, in `UpdateUnitWeapons`, between steps 4 and 5, for a slot whose `reloadTimer` is 0, with
   the weapon's ID as the subject. `CanTarget` is asked only of a released slot, and not when
-  the target unit is the one that the unit's first order (`list`) names. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
+  the unit's first order (`list`) is an `Attack_Chase` (`kind` 6) whose `ticks` is *w* and whose target is that unit: that order aims slot 1
+  without claiming it. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
   is called once, before both, one call more than step 9's. Then, in this order:
-  - `CanTarget`, when the slot is released and that gave a unit the first order doesn't name, the one candidate, the answer word 1. Refused: the slot's bit 0 is
+  - `CanTarget`, when the slot is released and that gave a unit that such an order doesn't aim the slot at, the one candidate, the answer word 1. Refused: the slot's bit 0 is
     cleared, targeting's CLEAR (kind 98) is published with the unit and the slot, and the slot is done, with no `CanFire`;
   - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared, `WeaponCanReachPos(u, &u.pos, &pos, w)` is
     asked as in step 8 and OUT_OF_REACH published on the unit when it gives 0, and the slot is done.

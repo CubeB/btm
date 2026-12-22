@@ -919,10 +919,9 @@ null `target` has no defined result in the reference, and the module answers 0 (
 makes the test of `specs/hooks.md`, section 4.1, for `DeathWeapon`, with *u*'s type as the subject. When the hook-active word and the
 type's bit are both set, it raises `DeathWeapon` once (`specs/hooks.md`, section 4.9), with *u*'s unit number, *s*, *carried*
 and *u*'s `unitDefIndex`, and the answer word the ID of the weapon that DETONATE(u, s) sets off, −1 when that is none. *carried*
-is 1 when `u.carrier` was not 0 as Death or KILL began, and in Death also when *k* is 6, or *k* is 3 and `u.attacker` is not *u*:
-the two that step 5 of a dying transport's Death gives its cargo, which that step then lets go. Cargo whose kill was pending already
-takes no such damage, so in this build step 5 also writes 254 to the `transportPiece` of each cargo it lets go whose `flags` has 0x4000,
-after the Attach, and *carried* is 1 for a unit with that value; only a carried unit's `transportPiece` is read as a piece. Then, with *a* the answer as `Raise` wrote it back:
+is 1 when, as Death or KILL began, `u.carrier` was not 0 or `u.transportPiece` was the mark 254. A dying transport lets its cargo go before the cargo dies, so in this
+build step 5 of Death also writes 254, the mark, to the `transportPiece` of each cargo it lets go whose `flags` has 0x4000 (its kill is
+pending), after the Attach; only a carried unit's `transportPiece` is read as a piece. Then, with *a* the answer as `Raise` wrote it back:
 
 - *a* = −1: nothing is published;
 - *a* from 0 to 255 and not the engine's: DETONATE(u, *a* + 2), which weapons reads as weapon ID *a*

@@ -12,7 +12,10 @@ pub static mut g_hookWords: u32 = 0;
 
 const U_DEFIDX: u32 = 166;
 const U_LIST: u32 = 92;
+const O_KIND: u32 = 4;
 const O_TARGET: u32 = 22;
+const O_TICKS: u32 = 54;
+const ATTACK_CHASE: i32 = 6;
 const CAN_TARGET: u32 = 1;
 const CAN_FIRE: u32 = 6;
 const CAN_REACH_OUT_OF_WATER: u32 = 7;
@@ -62,7 +65,7 @@ pub fn may_act(u: u32, w: u32, wd: u32, slot: u32, pos: &V3) -> bool {
     }
     let target = unsafe { tg_target_unit(u, w as i32) };
     let t = number(target);
-    if chase && t >= 0 && !ordered(u, target) && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
+    if chase && t >= 0 && !ordered(u, w, target) && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
         emit_words([E_CLEAR, boff(u), w as i32]);
         return false;
@@ -78,10 +81,10 @@ pub fn may_act(u: u32, w: u32, wd: u32, slot: u32, pos: &V3) -> bool {
     true
 }
 
-/// Whether the unit's current order names the target. Attack_Chase leaves slot 1 released even when it aims it.
-fn ordered(u: u32, target: u32) -> bool {
+/// Whether the unit's current order aims slot `w` at the target: Attack_Chase leaves slot 1 released even when it is the one it aims.
+fn ordered(u: u32, w: u32, target: u32) -> bool {
     let o = lin(r32(u + U_LIST));
-    o != 0 && lin(r32(o + O_TARGET)) == target
+    o != 0 && r8(o + O_KIND) == ATTACK_CHASE && ru32(o + O_TICKS) == w && lin(r32(o + O_TARGET)) == target
 }
 
 /// Whether a water weapon reaches a target above the water, which the engine refuses.
