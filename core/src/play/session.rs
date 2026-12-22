@@ -104,6 +104,7 @@ struct Snap {
     first_view: bool,
     disp: super::present::display::Display,
     lens: [usize; 5],
+    fade_end: Option<i32>,
 }
 
 impl Sess<'_> {
@@ -128,6 +129,7 @@ impl Sess<'_> {
             first_view: self.first_view,
             disp: st.disp.clone(),
             lens: [st.display.len(), st.sound.len(), st.ui.len(), st.commands.len(), st.scopes.len()],
+            fade_end: st.fade_end,
         }
     }
 
@@ -143,6 +145,7 @@ impl Sess<'_> {
         st.ui.truncate(s.lens[2]);
         st.commands.truncate(s.lens[3]);
         st.scopes.truncate(s.lens[4]);
+        st.fade_end = s.fade_end;
         st.requests.clear();
         st.closed = None;
         st.in_frame = false;
@@ -294,6 +297,9 @@ impl Sess<'_> {
                     }
                     if let Some(a) = iface_arg(t) {
                         self.host_events.push(FInput { kind: 9, a, b: 0 });
+                    }
+                    if let Some(ev) = music_event(t) {
+                        self.host_events.push(ev);
                     }
                 }
                 Request::Send { payload, .. } => {
@@ -667,6 +673,15 @@ fn iface_arg(line: &[u8]) -> Option<i32> {
     Some(n)
 }
 
+/// The host event of a console line's music command (`musicmode <n>`, `cdplay <n>`, `cdstop`: kinds 13 to 15), `a` the value as `atoi` reads it.
+fn music_event(line: &[u8]) -> Option<FInput> {
+    let mut w = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty());
+    let first = w.next()?;
+    let kind = [(&b"musicmode"[..], 13), (&b"cdplay"[..], 14), (&b"cdstop"[..], 15)].iter().find(|(n, _)| first.eq_ignore_ascii_case(n))?.1;
+    let a = if kind == 15 { 0 } else { crate::console::atoi(w.next().unwrap_or(b"")) };
+    Some(FInput { kind, a, b: 0 })
+}
+
 fn n_check_leave(msg: &mut String, n: u32) {
     *msg = format!("testmode: game over at tick {n}");
 }
@@ -695,6 +710,9 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         }
         if let Some(a) = iface_arg(t.as_bytes()) {
             s.host_events.push(FInput { kind: 9, a, b: 0 });
+        }
+        if let Some(ev) = music_event(t.as_bytes()) {
+            s.host_events.push(ev);
         }
     }
     for l in sc.inputs.iter().filter(|l| l.tick == n && l.frame.is_none()) {
