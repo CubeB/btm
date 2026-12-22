@@ -15,14 +15,15 @@
 - No statics but the four data words and constants (the strings, the table anchor, the maths tables).
 - Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
   (`runtime/*.c`; the double-double arctangent tables are in `math.rs`). The sine and cosine of a 16-bit
-  angle at 64 bits are computed (a 120-bit fixed-point Taylor series, rounded to nearest even) rather than
-  read from the 65536-entry table, which would not fit the 32 KB window. `mathtest/` (a std crate that
+  angle at 64 bits are computed rather than read from the 65536-entry table, which would not fit the 32 KB
+  window: two tables of 129 angles each (8 KB, made at build time by a 120-bit fixed-point Taylor series),
+  joined by the addition theorem and rounded to nearest even. `valuetest/` compares all angles with the series. `mathtest/` (a std crate that
   includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
   `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
 - A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
 - Speed (`GetSweetSpot` poses the whole model, and was 40% of the module time of a large battle): the series'
-  128-bit products and its divisions by the small term constants are done with 64-bit words (`mul64`, `div_small`)
-  and constant shifts, since a `u128` multiply, divide or variable shift is a call into `compiler_builtins` in wasm;
+  128-bit products are done with 64-bit words (`mul64`) and constant shifts, since a `u128` multiply, divide or
+  variable shift is a call into `compiler_builtins` in wasm;
   `round_to_int` rounds by adding and taking away 2^52. A std harness comparing the old and new `math.rs` found no
   difference on all 65536 angles of `trig`, 6x10^7 doubles of `round_to_int` (the half-integers at the int range's
   edges included) and 5x10^6 calls of `rotate_point`.
