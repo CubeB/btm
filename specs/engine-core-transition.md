@@ -125,9 +125,10 @@ its arguments and result (`kit:docs/replay-format.md`, "Services").
 section 19) defines the imports of the rows above marked so, and every import of the `network` group, as calls of the module's
 slots of the same name, under the nesting rule of section 9.3 of that page. It defines the `engine_host` imports `Fail`,
 `Log` and `TestMode` for it, calls `LoadBegin` and `LoadEnd` where section 18.4 opens and closes a bracket of the load, writes
-the head words `specs/engine.md`, section 3, gives the host (the stream words and the block size) before the first call that
-reaches the module, copies the three load words into each next block, and reads the queue and the arena through the head words
-that the module writes. The host answers the other services as the rows above say.
+the head words the kit gives the host (`kit:docs/module-abi.md`, section 19, "The block's head": the stream words, the block
+size, and the offsets of the queue and the arena), allocates the queue and the arena through the module's `SimAlloc` at each
+match's start and empties them at every drain as that section says, copies the three load words into each next block, and
+reads the main stream's word for the hash. The host answers the other services as the rows above say.
 
 ### Events
 
@@ -286,5 +287,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
 
-The paragraph "The engine module" of section 2 is stated at `interfaces-v257` and `reference-traces-v121`, engine 1.0
+The paragraph "The engine module" of section 2 is stated at `interfaces-v258` and `reference-traces-v121`, engine 1.0
 (`specs/engine.md`); the pin above holds for the rest.

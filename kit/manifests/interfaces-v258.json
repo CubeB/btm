@@ -1,16 +1,16 @@
 {
  "tool_version": 1,
- "commit": "5c31006efee99e0b4e9807090f13e6bd27121f56",
+ "commit": "89465672f42218ba2d013f837dc2f0adec346c81",
  "tags": {
-  "interfaces": "interfaces-v257",
+  "interfaces": "interfaces-v258",
   "reference_traces": "reference-traces-v121"
  },
  "tag_commits": {
-  "interfaces": "5c31006efee99e0b4e9807090f13e6bd27121f56",
+  "interfaces": "89465672f42218ba2d013f837dc2f0adec346c81",
   "reference_traces": "42a722b196fa0b6ddd1bce46efd31f1c1251836e"
  },
  "version": {
-  "interfaces": "interfaces-v257",
+  "interfaces": "interfaces-v258",
   "reference_traces": "reference-traces-v121"
  },
  "files": [
@@ -116,8 +116,8 @@
   },
   {
    "path": "docs/module-abi.md",
-   "sha256": "5811f0d888360f914ff6480faffd29346ad117f521ff52ce9b288d5aac6a2b6b",
-   "size": 201087
+   "sha256": "8f4de9735f4c26854f1632d0bc325e36e1cbe47fb689376db85b07f7b9475b68",
+   "size": 207644
   },
   {
    "path": "docs/presentation-gate.md",
