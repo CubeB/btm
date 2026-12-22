@@ -213,10 +213,9 @@ unsafe fn set_shadow_options(shadows: i32, unit: i32, feature: i32) {
     crate::b::set_feature_shadows(feature != 0);
 }
 
-/// The play order option is the frontend's (`fe().play_order`, 4.A.6.4) and the in-game panel's.
+/// The play order option (the in-game panel's and the frontend's: one value, 4.D.2).
 unsafe fn set_play_order(v: i32) {
     dlg::d().play_order = v;
-    fe().play_order = v;
 }
 
 /// The speed values of Cancel and of the speed page's `UNDO` (4.D.6): text scroll, game speed, scroll speed, interface type, unit chat
@@ -279,24 +278,18 @@ unsafe fn restore_sound() {
 unsafe fn undo_music() {
     let t = s();
     set_play_order(t.bk.order);
-    for k in 0..100 {
+    // tracks 1 to N only (4.7): nothing is written when N is 0
+    for k in 0..crate::music::tracks().min(103) as usize {
         dlg::d().cat[k + 1] = t.bk.cat[k];
     }
-    let d = dlg::d();
-    d.music_vol = t.bk.mvol;
-    d.cd_music = t.bk.cd;
-    if t.bk.locked <= dlg::music_player().0 {
-        d.locked_track = t.bk.locked;
-    }
+    crate::music::undo(t.bk.order, t.bk.cd, t.bk.locked, t.bk.mvol);
 }
 
 /// 4.D.6, music page `RESTORE`.
 #[inline(never)]
 unsafe fn restore_music() {
     set_play_order(4);
-    let d = dlg::d();
-    d.music_vol = 32;
-    d.cd_music = 1;
+    crate::music::restore();
 }
 
 /// The visual part of Cancel and of the visual page's `UNDO` (4.D.6); the display size goes back to the backup when no match is loaded.
@@ -332,11 +325,13 @@ unsafe fn restore_visual() {
 #[inline(never)]
 unsafe fn cancel_values() {
     let t = s();
+    crate::music::set_volume();
     interface::RestoreSpeed(t.bk.speed);
     undo_sound();
     undo_music();
     undo_speed();
     undo_visual();
+    crate::music::set_volume();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -641,6 +636,9 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
         t.page = 0;
     } else if k >= K_SPEED && k <= K_VISUAL {
         t.page = 0;
+        if k == K_MUSIC {
+            crate::music::page_close(true);
+        }
     } else if k == K_BRIEF {
         t.blink_n = 0;
         t.br_text = 0;
@@ -758,21 +756,37 @@ unsafe fn act_effect(n: &[u8]) {
 #[inline(never)]
 unsafe fn page_undo_restore(undo: bool) {
     let k = s().page;
+    // the music page's `OPTIONS` comes first (`frontend-menu-settings`, frames 199 and 215); the sound page's, the reopened page's, last
+    // (the match's `ui-options-sound-pages`; the frontend's sound page is Unrecorded)
+    if k != K_SOUND {
+        play_opt();
+    }
     match (k, undo) {
         (K_SPEED, true) => undo_speed(),
         (K_SPEED, false) => restore_speed(),
-        (K_SOUND, true) => undo_sound(),
-        (K_SOUND, false) => restore_sound(),
+        (K_SOUND, true) => {
+            undo_sound();
+            crate::music::set_volume();
+        }
+        (K_SOUND, false) => {
+            restore_sound();
+            crate::music::set_volume();
+        }
         (K_MUSIC, true) => undo_music(),
         (K_MUSIC, false) => restore_music(),
         (_, true) => undo_visual(),
         (_, false) => restore_visual(),
     }
+    if k == K_VISUAL {
+        crate::music::set_volume();
+    }
     s().keep_bd = 1;
     gui::close_top();
     open_page(k);
     s().keep_bd = 0;
-    play_opt();
+    if k == K_SOUND {
+        play_opt();
+    }
 }
 
 /// One text of the ring from a function of its own: a `match` that returns different texts is turned by the compiler into a table of
@@ -1098,10 +1112,13 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
         counter_text(l, text!("MAXLINESTEXT"), v, b"");
     } else if n == text!("FXVOL") {
         crate::OPT_EFFECTS = v;
+        crate::music::set_volume();
     } else if n == text!("MUSICVOL") {
         d.music_vol = v;
+        crate::music::set_volume();
     } else if n == text!("GAMMA") {
         d.gamma = v;
+        crate::music::set_volume();
     } else if n == text!("VIDSLDR") {
         let sz = SIZES[(v.max(0) as usize).min(SIZES.len() - 1)];
         let t = s();
@@ -1174,10 +1191,11 @@ unsafe fn sound_selected(l: &mut Layer, gi: usize) -> bool {
 #[inline(never)]
 unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     let gd = &*gad(l, gi);
-    // 4.D.5: every control plays `OPTIONS` and keeps the page open; the module has no music call
+    // 4.D.5: every control plays `OPTIONS` and keeps the page open; the music part's effects of each follow (the music spec, 4.7)
     play_opt();
     if name_eq(gd, text!("NOTRAK")) {
         dlg::d().cd_music = gd.stage;
+        crate::music::notrak();
         music_gadgets(l);
     } else if name_eq(gd, text!("TRACKMODE")) {
         set_play_order(gd.stage + 1);
@@ -1185,6 +1203,8 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
         music_gadgets(l);
     } else if name_eq(gd, text!("TRACKTYPE")) {
         dlg::music_type(l, gd.stage);
+    } else if crate::music::disc(gd.name()) {
+        dlg::music_write(l);
     }
     gui::w().changed = 1;
     true

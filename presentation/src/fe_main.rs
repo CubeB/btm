@@ -83,6 +83,7 @@ pub unsafe fn mm_pic() {
     }
     key_clear();
     crate::request_loop_named(b"BGM", -585);
+    crate::music::menu_opened();
     check_graphics();
     check_version();
 }

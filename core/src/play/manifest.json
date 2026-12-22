@@ -7485,6 +7485,7 @@
     "sound": 1,
     "interface": 1,
     "commands": 1,
+    "music": 1,
     "files": 3,
     "view": 3
    },
@@ -8022,6 +8023,53 @@
      "Send": [
       [
        "linear",
+       "int"
+      ],
+      "void"
+     ]
+    },
+    "music": {
+     "TrackCount": [
+      [],
+      "int"
+     ],
+     "Playing": [
+      [],
+      "int"
+     ],
+     "SetCategory": [
+      [
+       "int",
+       "int"
+      ],
+      "void"
+     ],
+     "PlayTrack": [
+      [
+       "int"
+      ],
+      "void"
+     ],
+     "StartNarration": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "StopMusic": [
+      [],
+      "void"
+     ],
+     "PauseMusic": [
+      [],
+      "void"
+     ],
+     "ResumeMusic": [
+      [],
+      "void"
+     ],
+     "SetMusicVolume": [
+      [
        "int"
       ],
       "void"
