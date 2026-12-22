@@ -949,7 +949,8 @@ the module made them, and handed over before the frame is presented:
 
 - **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
   import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core answers every call of every one of them, each by its name and
-  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page). A module that imports
+  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page), and holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
+  `interface`, `commands` and `music` 1; `files` and `view` 3). A module that imports
   a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
   as `specs/engine-core.md`, section 4.8, says (the class it is given and the line it writes are not judged: Unrecorded).
   In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
@@ -957,7 +958,7 @@ the module made them, and handed over before the frame is presented:
   session that starts in a match, where a `PlayTrack` is refused and ends the run), `Playing` 0, and the other calls written as the sound log's music lines
   (4.10; `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
   `a music track is outside 1 to the track count`, `a music volume is outside 0 to 64` and, for a narration path, `a sound name is longer than 255 bytes` or
-  `a sound name has a byte outside 0x20 to 0x7e`. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
+  `a sound name has a byte outside 0x20 to 0x7e` (a path that is not inside the module's memory or runs past it is refused with the texts of `kit:docs/module-abi.md`, section 13; which of several faults of one call is the one written is Unrecorded). (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
