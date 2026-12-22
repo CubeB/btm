@@ -92,15 +92,34 @@ pub fn weapon_with_key(files: &files::vfs::GameFiles, unit: &str, key: &str) -> 
     for name in files.list(b"weapons\\*.tdf", false) {
         let path = format!("weapons/{}", String::from_utf8_lossy(&name));
         let files::vfs::LoadOutcome::Data(tdf) = files.load(path.replace('/', "\\").as_bytes()) else { continue };
-        let lower = String::from_utf8_lossy(&tdf).to_ascii_lowercase();
-        let Some(s) = lower.find(&format!("[{weapon}]")) else { continue };
-        let open = s + lower[s..].find('{').expect("a section");
-        let mut keyed = tdf[..=open].to_vec();
-        keyed.extend_from_slice(format!("\r\n\t{key}=1;").as_bytes());
-        keyed.extend_from_slice(&tdf[open + 1..]);
-        return (weapon, path, keyed);
+        if let Some((keyed, _)) = with_key(&tdf, std::slice::from_ref(&weapon), key) {
+            return (weapon, path, keyed);
+        }
     }
     panic!("no weapon file defines {weapon}");
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// A weapon file's bytes with `key=1;` added at the start of the section of each of `weapons` (lower case) that it defines, and
+/// how many it defines; None when it defines none. The file is searched as bytes, since its comments need not be UTF-8.
+pub fn with_key(tdf: &[u8], weapons: &[String], key: &str) -> Option<(Vec<u8>, usize)> {
+    let lower = tdf.to_ascii_lowercase();
+    let mut opens: Vec<usize> = weapons
+        .iter()
+        .filter_map(|w| find(&lower, format!("[{w}]").as_bytes()).map(|s| s + find(&lower[s..], b"{").expect("a section")))
+        .collect();
+    if opens.is_empty() {
+        return None;
+    }
+    opens.sort_unstable();
+    let mut keyed = tdf.to_vec();
+    for o in opens.iter().rev() {
+        keyed.splice(o + 1..o + 1, format!("\r\n\t{key}=1;").bytes());
+    }
+    Some((keyed, opens.len()))
 }
 
 /// A unit's `weapon1`, in lower case.
@@ -122,17 +141,8 @@ pub fn weapons_with_key(files: &files::vfs::GameFiles, units: &[&str], key: &str
     for name in files.list(b"weapons\\*.tdf", false) {
         let path = format!("weapons/{}", String::from_utf8_lossy(&name));
         let files::vfs::LoadOutcome::Data(tdf) = files.load(path.replace('/', "\\").as_bytes()) else { continue };
-        let lower = String::from_utf8_lossy(&tdf).to_ascii_lowercase();
-        let mut opens: Vec<usize> = weapons.iter().filter_map(|w| lower.find(&format!("[{w}]")).map(|s| s + lower[s..].find('{').expect("a section"))).collect();
-        if opens.is_empty() {
-            continue;
-        }
-        found += opens.len();
-        opens.sort_unstable();
-        let mut keyed = tdf.to_vec();
-        for o in opens.iter().rev() {
-            keyed.splice(o + 1..o + 1, format!("\r\n\t{key}=1;").bytes());
-        }
+        let Some((keyed, n)) = with_key(&tdf, &weapons, key) else { continue };
+        found += n;
         changed.push((path, keyed));
     }
     assert!(found >= weapons.len(), "a weapon of {units:?} is in no weapon file");

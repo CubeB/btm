@@ -99,6 +99,16 @@ fn watch_counts(region: &[u8], store: &Path, set: &[&String]) -> [u32; 4] {
 }
 
 #[test]
+fn a_key_lands_in_its_section_after_bytes_that_are_not_utf8() {
+    let tdf = b"// caf\xe9 \xa0\xff\r\n[GUN]\r\n{\r\n\trange=600;\r\n}\r\n[Other]\r\n{\r\n}\r\n";
+    let (keyed, n) = with_key(tdf, &["gun".to_string(), "other".to_string()], "nottoair").unwrap();
+    assert_eq!(n, 2);
+    let want = b"// caf\xe9 \xa0\xff\r\n[GUN]\r\n{\r\n\tnottoair=1;\r\n\trange=600;\r\n}\r\n[Other]\r\n{\r\n\tnottoair=1;\r\n}\r\n";
+    assert_eq!(keyed, want.to_vec());
+    assert!(with_key(tdf, &["none".to_string()], "nottoair").is_none());
+}
+
+#[test]
 fn the_tadr_keys_mod_resolves() {
     use engine_core::mods::*;
     let dir = scratch("resolve");
@@ -296,7 +306,7 @@ fn cost() {
     timed(&core, &game, &dir, &mod_args(&store, &set), &env);
     let [raises, items, flying, missed] = watch_counts(&std::fs::read(dir.join(format!("dumps/region-{ticks}.bin"))).unwrap(), &store, &set);
     assert_eq!(missed, 0);
-    let profiled = timed(&core, &game, &dir, &mod_args(&store, &[&keyed, &tadr]), &[("CORE_PROFILE", "1".to_string())]);
+    let profiled = timed(&core, &game, &dir, &mod_args(&store, &[&keyed, &tadr]), &[("CORE_PROFILE", "1".to_string()), ("CORE_PROFILE_SHOW", "import hooks.Raise".to_string())]);
     let calls = number(&profiled, "import hooks.Raise", "self");
     let raise_ms = number(&profiled, "import hooks.Raise", "ms");
     assert_eq!(calls as u32, raises, "the watch saw every raise");
