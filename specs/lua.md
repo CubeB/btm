@@ -176,14 +176,17 @@ whole and the trapped mod's as the trap left it (section 4.6).
 - **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
   fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
   saved.
-- **The sync hash**, computed on the sync ticks (tick 0, tick 1 and every multiple of 30) and the tick a match ends on, covers the mod-set digest, the hook state records and
-  the latest digest of every store and arena, and hashes nothing more. A store's digest is made again at the end of the
-  first tick that is not a sync tick after a `StoreWrite` to it; each arena of a mod that is not dropped is hashed again
-  once in every 30 ticks, mod *i* at the ticks *t* other than tick 1 with *t* mod 30 = 1 + (*i* mod 29), from its start
-  up to its in-use mark (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those
-  change outside the arena (answers, sent effects, store writes, draws and drops) reaches the hook state records or the
-  stores. A script keeps the match state it owns in its store (`Store.save`, section 4.7), so a difference there is
-  found at most 30 ticks after it happens, and one in an arena at most 58 (60 at the start of a match).
+- **The sync hash**, computed on the sync ticks (tick 0, tick 1 and every multiple of 30) and the tick a match ends
+  on, covers the mod-set digest, the hook state records and the latest digest of every store and arena, and hashes
+  nothing more. Every store's and arena's digest is made once at the end of the match load, after the `Start` and
+  `Load` calls, so tick 0's hash covers what they built. After that, a store's digest is made again at the end of the
+  first tick that is not a sync tick after a `StoreWrite` to it; each arena of a mod that is not dropped is hashed
+  again once in every 30 ticks, mod *i* at the ticks *t* other than tick 1 with *t* mod 30 = 1 + (*i* mod 29), from its
+  start up to its in-use mark (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's
+  calls, and what those change outside the arena (answers, sent effects, store writes, draws and drops) reaches the hook
+  state records or the stores. A script keeps the match state it owns in its store (`Store.save`, section 4.7), so a
+  difference there is found at most 30 ticks after it happens, and one in an arena at most 58 (60 for a change at tick
+  0 or 1).
 
 ## 4. Behaviour
 
