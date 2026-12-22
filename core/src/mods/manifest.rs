@@ -98,11 +98,18 @@ fn ident(s: &str, extra: &[u8]) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || extra.contains(&b))
 }
 
-/// Whether the path is one of `units\*.fbi`. The presentation numbers the unit types from these files, and its build orders
-/// carry the number to the simulation, so both must list the same ones.
-fn unit_definition(path: &str) -> bool {
+/// Whether the path is a file that decides what the player can order or start (`specs/mods.md`, section 2). The simulation takes a
+/// build order's unit type as it is given, and loads the match from its own files, so these must be the same for both.
+fn decides_the_match(path: &str) -> bool {
     let p = super::fold(path.as_bytes());
-    p.strip_prefix(b"UNITS/").is_some_and(|f| !f.contains(&b'/') && f.ends_with(b".FBI"))
+    let (dir, file) = p.split_at(p.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1));
+    let panel = |f: &[u8]| f.strip_suffix(b".GUI").is_some_and(|s| s.ends_with(b"GEN") || s.ends_with(b"DL") || s.last().is_some_and(u8::is_ascii_digit));
+    match dir {
+        b"UNITS/" => file.ends_with(b".FBI"),
+        b"DOWNLOAD/" | b"CAMPS/" | b"CAMPS/USEONLY/" => file.ends_with(b".TDF"),
+        b"GUIS/" => panel(file),
+        _ => dir.starts_with(b"MAPS/"),
+    }
 }
 
 fn data_path(s: &str) -> bool {
@@ -335,8 +342,8 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             if !data_path(p) {
                 return Err(format!("key {at}.path is not a path of the game's namespace"));
             }
-            if !synced && unit_definition(p) {
-                return Err(format!("key {at}.path is a unit definition, which can't be unsynced"));
+            if !synced && decides_the_match(p) {
+                return Err(format!("key {at}.path is a file that decides what a player can order or start, which can't be unsynced"));
             }
             PartKind::Data { path: p.to_string(), synced }
         }
@@ -616,9 +623,12 @@ mod tests {
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "module", "digest": "{D}", "name": "m", "fuel_budget": 5, "imports": ["Raise"]}}]}}"#)).contains("imports"));
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "units\\a.fbi"}}]}}"#)).contains("path"));
         let unsynced = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}", "synced": false}}]}}"#);
-        assert!(bad(&unsynced("Units/a.fbi")).contains("parts[0].path is a unit definition"));
-        ok(&unsynced("units/old/a.fbi"));
-        ok(&unsynced("objects3d/armcom.3do"));
+        for p in ["Units/a.fbi", "guis/ARMCOM1.GUI", "guis/armgen.gui", "guis/CORDL.GUI", "download/a.tdf", "camps/xmas.tdf", "camps/useonly/a.TDF", "maps/x.ota", "maps/x.tnt"] {
+            assert!(bad(&unsynced(p)).contains("parts[0].path is a file that decides"), "{p}");
+        }
+        for p in ["units/old/a.fbi", "guis/MAINMENU.GUI", "guis/ARMMAIN.GUI", "camps/briefs/a.txt", "objects3d/armcom.3do", "a.tdf"] {
+            ok(&unsynced(p));
+        }
         assert!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{}", "path": "a"}}]}}"#, D.to_uppercase())).contains("digest"));
     }
 

@@ -103,8 +103,16 @@ A `data` part is a file of the game's data, layered over the game's archives (se
 of a Lua script (`specs/lua.md`). A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
-the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part whose folded path is a file directly in `UNITS/` that ends `.FBI` makes the mod refused: the
-presentation numbers the unit types from these files, and a build order carries the number to the simulation.
+the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part makes the mod
+refused when its folded path is one of the files that decide what a player can order or start:
+
+- a file directly in `UNITS/` that ends `.FBI`, or directly in `CAMPS/USEONLY/` that ends `.TDF`: the presentation numbers
+  the unit types from these, and a build order carries the number to the simulation;
+- a file directly in `DOWNLOAD/` that ends `.TDF`, or directly in `GUIS/` that ends `.GUI` after a digit, `GEN` or `DL`, which are
+  the names of the side panels: a button there named as a unit type orders it built, and the simulation doesn't check
+  the order against the builder's list. The rule goes by the name alone, so it covers a few other screens too, as `LOUNGE2.GUI`;
+- a file directly in `CAMPS/` that ends `.TDF`, or anywhere under `MAPS/`: the menus list the campaigns and maps from these,
+  and the match is loaded from the simulation's namespace.
 
 **`requires`** maps each of these keys to a positive integer, the major version the mod needs:
 
@@ -485,7 +493,7 @@ The mods' `data` parts are layered over the game's data, which the files service
   unsynced `data` parts, then its synced ones. An unsynced part is left out when its `when` is false for the player or its
   mod's unsynced parts are switched off (section 4.17). A module that the presentation calls reads the simulation's
   namespace. So an unsynced part changes what one player sees and hears, never the match; one that replaces a file the
-  simulation reads too, such as a model, changes only what that player is shown of it. A unit definition can't be unsynced (section 2).
+  simulation reads too, such as a model, changes only what that player is shown of it. The files that decide what a player can order or start can't be unsynced (section 2).
 - The namespace is the same for the menus and for every match of a session.
 
 ### 4.5 The module set
