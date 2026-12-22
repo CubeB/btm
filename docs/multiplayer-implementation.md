@@ -224,8 +224,8 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 | Bound | Value |
 | --- | --- |
-| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message |
-| commands of a guest waiting at the host for a bundle | 512; more are discarded |
+| commands a guest may have unacknowledged | 256; up to 8192 more wait on the guest until there is room, and a further order is dropped locally with a message |
+| commands of a guest waiting at the host for a bundle | 16384; more are discarded (64 go in a bundle, and a control group of 3,200 units is 3,200 commands) |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
 | bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
@@ -316,7 +316,7 @@ From the menus: section 10. From the command line:
 
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
-             [--ai SLOTS] [--commander-death 0|1]
+             [--ai SLOTS] [--commander-death 0|1] [--max-units N] [--search-steps N]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start]
 btm-playtest --game DIR --host --scenario FILE ...
@@ -326,7 +326,7 @@ btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
-            [--commander-death 0|1] [--ticks N]
+            [--commander-death 0|1] [--max-units N] [--search-steps N] [--ticks N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
@@ -520,7 +520,7 @@ The host's commands, typed on its terminal or sent as the same lines by the menu
 | `kick SLOT` or `kick NAME` | removes a guest: it is sent a `Lobby` that says so 3 times and again whenever it asks, and its seat is free |
 | `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out |
 | `side SLOT ARM\|CORE`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0: no team) |
-| `option commander_death 0\|1`, `option start_positions fixed\|random`, `option mapping 0\|1`, `option los 0\|1\|2` | the match's options |
+| `option commander_death 0\|1`, `option start_positions fixed\|random`, `option mapping 0\|1`, `option los 0\|1\|2`, `option max_units 20-3200`, `option search_steps 0-100000` | the match's options (the last two: `specs/engine-play.md`, 4.14) |
 | a reply code | starts the punch of 5.4, step 5 |
 
 - **Seats.** A guest takes the slot it asks for or the lowest free one; a seat given to a computer player is not

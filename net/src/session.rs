@@ -20,6 +20,9 @@ pub const BEHIND_TICKS: u32 = 90;
 pub const BEHIND_DROP_MS: u64 = 30_000;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
+/// The most commands of a guest that wait at the host for a bundle: a control group of 3,200 units is a command for each, a bundle takes
+/// 64, and none is closed while the match is paused.
+pub const MAX_WAITING_COMMANDS: usize = 16384;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
 pub const MAX_AHEAD: usize = 900;
 /// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
@@ -270,10 +273,10 @@ impl<A: Clone + PartialEq> Host<A> {
                     l.dirty = true;
                 }
                 for c in fresh {
-                    // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than that waiting here is not an honest guest
+                    // an honest guest does not come near this
                     if c == crate::sequencer::PAUSE {
                         self.pause_requests += 1;
-                    } else if self.seq.waiting(slot) < MAX_PENDING_COMMANDS * 2 {
+                    } else if self.seq.waiting(slot) < MAX_WAITING_COMMANDS {
                         self.seq.push(slot, c);
                     }
                 }
@@ -485,6 +488,11 @@ impl<A: Clone + PartialEq> Guest<A> {
             round_trip: None,
             rejected: 0,
         }
+    }
+
+    /// Whether a command would be taken now.
+    pub fn has_room(&self) -> bool {
+        self.out.len() < MAX_PENDING_COMMANDS
     }
 
     /// A command of this guest's player. False when too many wait unacknowledged: the command is not taken.

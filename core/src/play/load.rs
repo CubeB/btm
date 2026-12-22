@@ -783,12 +783,17 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
         h.set_game_tick(0);
         h.load_top = h.load_mark;
         h.load_depth += 1;
-        h.queue = crate::events::Queue::new();
+        h.queue = crate::events::Queue::of(super::view::tables::event_queue(st.max_units));
         h.arena_top = 0;
         h.in_tick = false;
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);
+        h.load_end = super::view::tables::load_end(st.max_units);
+        if h.load_top > h.load_end {
+            return Err("load_data: the region is full".to_string());
+        }
+        h.pathfinding_search_steps = sc.search_steps;
     }
     super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);

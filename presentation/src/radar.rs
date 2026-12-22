@@ -37,7 +37,7 @@ const O_FIN: usize = 2 * SURF;
 const O_NEW: usize = 3 * SURF;
 const O_GRAY: usize = 4 * SURF;
 const O_HOT: usize = O_GRAY + 256;
-const HOT_MAX: usize = 5001;
+const HOT_MAX: usize = UNIT_IDS;
 const REGION: usize = O_HOT + HOT_MAX * 8;
 
 #[inline(always)]

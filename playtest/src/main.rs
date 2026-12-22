@@ -28,6 +28,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
+  --max-units N    the most units of each player in a skirmish or a match you host, 20 to 3200 (default: 250, the game's own)
+  --search-steps N the pathfinding steps a tick, for large armies: 6665 is five times the game's own (default: 0, the game's own 1333)
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
@@ -165,11 +167,15 @@ struct Front {
     realtime: bool,
     size: (u32, u32),
     headless: bool,
+    limits: engine_core::play::scenario::Limits,
 }
 
 const TITLE: &str = "TA: Byte Tactics (btm play-test)";
 
 impl live::Front for Front {
+    fn limits(&self) -> engine_core::play::scenario::Limits {
+        self.limits
+    }
     fn input(&mut self, frame: u32, battle: bool) -> Vec<FInput> {
         if let Some(s) = &self.script {
             // a test's script waits for the session of the menus where the network makes it wait (`<frame> wait ...`)
@@ -337,6 +343,7 @@ struct Args {
     colors: Vec<u8>,
     ai: Vec<u8>,
     commander_death: u32,
+    limits: engine_core::play::scenario::Limits,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
 }
@@ -363,6 +370,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         colors: Vec::new(),
         ai: Vec::new(),
         commander_death: 1,
+        limits: Default::default(),
         #[cfg(feature = "mods")]
         mods: Default::default(),
     };
@@ -405,6 +413,8 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
             "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
+            "--max-units" => a.limits.set("max_units", &v()?)?,
+            "--search-steps" => a.limits.set("search_steps", &v()?)?,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
             "--stun" => n.stun.push(v()?),
@@ -464,6 +474,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
             g.check_host_slot(n.slot)?;
+            g.limits = a.limits;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
         }
@@ -494,6 +505,9 @@ fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
     let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
         return Err("--teams, --colors and --ai are for --host --map".into());
+    }
+    if a.limits != Default::default() && (n.join.is_some() || n.scenario.is_some()) {
+        return Err("--max-units and --search-steps are the host's, and a scenario file has its own keys".into());
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
@@ -714,6 +728,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     if a.net.is_none() {
         let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
         lobby.tick_ms = a.tick_ms;
+        lobby.limits = a.limits;
         engine_core::play::netlobby::install(Box::new(lobby));
     }
     // a match between people: the join comes first, before a window is opened, so that a code that fails says so at once
@@ -740,7 +755,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     }
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless, limits: a.limits };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
@@ -791,7 +806,7 @@ mod tests {
 
     fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
         let (tx, rx) = sync_channel(1);
-        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false };
+        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false, limits: Default::default() };
         (f, rx)
     }
 

@@ -194,6 +194,8 @@ pub struct MenuLobby {
     score_left: bool,
     /// a tick every so many milliseconds at the normal speed (a test makes it short)
     pub tick_ms: u64,
+    /// the unit limit and the search steps of the matches this machine hosts
+    pub limits: engine_core::play::scenario::Limits,
     /// the maps of the game data, once listed
     maps: Vec<String>,
     /// Select Connection is open: its list shows the games on the local network.
@@ -226,6 +228,7 @@ impl MenuLobby {
             seen_seats: Vec::new(),
             score_left: false,
             tick_ms: 33,
+            limits: Default::default(),
             maps: Vec::new(),
             looking: false,
             finder: None,
@@ -320,6 +323,7 @@ impl MenuLobby {
         a.host = true;
         a.players = SEATS;
         let mut g = g;
+        g.limits = self.limits;
         // test knob: a match of the room that ends at this tick (the room's own match runs until it is decided)
         if let Some(t) = std::env::var("BTM_NET_TEST_TICKS").ok().and_then(|v| v.parse::<u32>().ok()) {
             g.ticks = t.max(1);

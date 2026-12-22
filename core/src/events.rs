@@ -22,13 +22,20 @@ pub struct Queue {
 
 impl Queue {
     pub fn new() -> Queue {
-        Queue { ring: vec![Rec::default(); CAP], head: 0, tail: 0, dropped: 0, test_mode: true, tick: 0 }
+        Queue::of(CAP)
+    }
+
+    /// A queue of `cap` records, a power of two (the head and the tail wrap at 32 bits).
+    pub fn of(cap: usize) -> Queue {
+        assert!(cap.is_power_of_two());
+        Queue { ring: vec![Rec::default(); cap], head: 0, tail: 0, dropped: 0, test_mode: true, tick: 0 }
     }
 
     /// Records an event: one record per six arguments, at least one; false when it does not fit in a test-mode run.
     pub fn record(&mut self, kind: u32, flags: u32, args: &[u32]) -> bool {
         let n = args.len().div_ceil(6).max(1) as u64;
-        if self.tail.wrapping_sub(self.head) as u64 + n > CAP as u64 {
+        let cap = self.ring.len();
+        if self.tail.wrapping_sub(self.head) as u64 + n > cap as u64 {
             if self.test_mode {
                 return false;
             }
@@ -43,7 +50,7 @@ impl Queue {
             for (j, a) in args.iter().skip(i * 6).take(6).enumerate() {
                 r.args[j] = *a;
             }
-            self.ring[self.tail as usize % CAP] = r;
+            self.ring[self.tail as usize % cap] = r;
             self.tail = self.tail.wrapping_add(1);
         }
         true
@@ -53,7 +60,7 @@ impl Queue {
         let mut v = Vec::new();
         let mut i = self.head;
         while i != self.tail {
-            v.push(self.ring[i as usize % CAP]);
+            v.push(self.ring[i as usize % self.ring.len()]);
             i = i.wrapping_add(1);
         }
         v

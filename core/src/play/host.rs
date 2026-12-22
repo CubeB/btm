@@ -96,6 +96,9 @@ pub struct Host {
     pub load_top: u32,
     pub load_mark: u32,
     pub load_depth: u32,
+    /// Where the second region ends for the load data: before the view's larger tables in a match above the stock unit limit
+    /// (`view/tables.rs`).
+    pub load_end: u32,
     // radar arena
     pub arena_base: u32,
     pub arena_top: u32,
@@ -162,6 +165,7 @@ impl Host {
             load_top: LOAD_BASE,
             load_mark: LOAD_BASE,
             load_depth: 0,
+            load_end: LOAD_MORE_BASE + LOAD_MORE_SIZE,
             arena_base: 0,
             arena_top: 0,
             inbox: (0..17).map(|_| VecDeque::new()).collect(),
@@ -240,7 +244,7 @@ impl Host {
         if a < LOAD_MORE_BASE && (a as u64) + (want as u64) > (LOAD_BASE as u64 + LOAD_SIZE as u64) {
             a = LOAD_MORE_BASE;
         }
-        if a >= LOAD_MORE_BASE && (a as u64) + (want as u64) > (LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64) {
+        if a >= LOAD_MORE_BASE && (a as u64) + (want as u64) > self.load_end as u64 {
             return Err("load_data: the region is full".to_string());
         }
         self.load_top = a + want;

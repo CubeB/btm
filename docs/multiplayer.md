@@ -73,9 +73,14 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
+| `--max-units N` | the most units of each player, 20 to 3200 (default 250, the game's own). See the note below |
+| `--search-steps N` | the pathfinding steps of a tick, up to 100000 (default 0: the game's own 1333). 6665 lets a large army find its way sooner |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
 | `--port P` | the UDP port to listen on (default: any free one; for a guest too) |
 | `--secret -` | read the session's secret, 10 hex digits, from the first line typed (or piped) in, in the place of a random one |
+
+`--max-units` and `--search-steps` also work without `--host`: they then set the skirmishes you start and the matches you host from the menus.
+Every player's computer runs the whole match, so the slowest one sets how many units are playable, whatever the limit allows.
 
 The host must say how the others reach it, with one of:
 

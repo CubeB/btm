@@ -1,4 +1,5 @@
 //! The scenario file (docs/scenario-format.md).
+use super::view::tables::{DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default)]
@@ -55,6 +56,8 @@ pub struct Scenario {
     pub debug_keys: bool,
     pub block_bytes: u32,
     pub search_steps: u32,
+    /// the most units of each player (`max_units`), which the match's tables are sized from
+    pub max_units: u32,
     pub roundtrip: Vec<u32>,
     pub quirks_tamper: Option<u32>,
     pub slots: [SlotKeys; 10],
@@ -104,6 +107,67 @@ fn unquote(val: &str) -> &str {
     }
 }
 
+/// The most search steps a tick a match may name.
+pub const MAX_SEARCH_STEPS: u32 = 100_000;
+
+/// A match's unit limit (`max_units`), checked.
+pub fn unit_limit(n: i64) -> Result<u32, String> {
+    if (MIN_LIMIT as i64..=MAX_LIMIT as i64).contains(&n) {
+        Ok(n as u32)
+    } else {
+        Err(format!("is outside {MIN_LIMIT} to {MAX_LIMIT}"))
+    }
+}
+
+/// A match's pathfinding steps a tick (`search_steps`), checked; 0 is the pathfinding module's own number.
+pub fn search_steps(n: i64) -> Result<u32, String> {
+    if (0..=MAX_SEARCH_STEPS as i64).contains(&n) {
+        Ok(n as u32)
+    } else {
+        Err(format!("is outside 0 to {MAX_SEARCH_STEPS}"))
+    }
+}
+
+/// What a match's tables and searches are sized by, as a program's flags or a lobby's options give it (engine-play spec 4.14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub max_units: u32,
+    pub search_steps: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { max_units: DEFAULT_LIMIT, search_steps: 0 }
+    }
+}
+
+impl Limits {
+    /// Sets the value a key of the match text names, checked.
+    pub fn set(&mut self, key: &str, val: &str) -> Result<(), String> {
+        let n = val.trim().parse::<i64>().map_err(|_| format!("{key}: {val:?} is not a number"))?;
+        let e = |why: String| format!("{key} {n} {why}");
+        match key {
+            "max_units" => self.max_units = unit_limit(n).map_err(e)?,
+            "search_steps" => self.search_steps = search_steps(n).map_err(e)?,
+            _ => return Err(format!("{key} is not a limit")),
+        }
+        Ok(())
+    }
+
+    /// Their lines of a match text: none for the stock values, so that a stock match's text is as it was.
+    pub fn text(&self) -> String {
+        let stock = Limits::default();
+        let mut t = String::new();
+        if self.max_units != stock.max_units {
+            t.push_str(&format!("max_units {}\n", self.max_units));
+        }
+        if self.search_steps != stock.search_steps {
+            t.push_str(&format!("search_steps {}\n", self.search_steps));
+        }
+        t
+    }
+}
+
 fn bad(line: usize, key: &str, what: &str) -> String {
     format!("testmode: scenario line {line}: {key} {what}")
 }
@@ -134,6 +198,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
         debug_keys: false,
         block_bytes: 0,
         search_steps: 0,
+        max_units: DEFAULT_LIMIT,
         roundtrip: Vec::new(),
         quirks_tamper: None,
         slots: Default::default(),
@@ -213,7 +278,8 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy" => {}
             "debug_keys" => s.debug_keys = num("is not a number")? != 0,
             "block_bytes" => s.block_bytes = num("is not a number")? as u32,
-            "search_steps" => s.search_steps = num("is not a number")? as u32,
+            "search_steps" => s.search_steps = search_steps(num("is not a number")?).map_err(|e| bad(ln, key, &e))?,
+            "max_units" => s.max_units = unit_limit(num("is not a number")?).map_err(|e| bad(ln, key, &e))?,
             "quirks_tamper" => s.quirks_tamper = Some(num("is not a number")? as u32),
             "quirks_reach" => {}
             "roundtrip" => s.roundtrip.push(num("is not a number")? as u32),
@@ -307,6 +373,31 @@ mod tests {
         assert_eq!(s.campaign.as_deref(), Some("Core Campaign - Core Contingency "));
         assert_eq!(s.map.as_deref(), Some(" Two  Spaces"));
         assert_eq!(s.slots[0].side.as_deref(), Some("Core"));
+    }
+
+    #[test]
+    fn the_unit_limit_and_the_search_steps_are_held_to_their_ranges() {
+        let of = |t: &str| parse("t", &format!("ticks 10\n{t}\n"));
+        let s = of("map X").unwrap();
+        assert_eq!((s.max_units, s.search_steps), (250, 0));
+        let s = of("max_units 3200\nsearch_steps 6665").unwrap();
+        assert_eq!((s.max_units, s.search_steps), (3200, 6665));
+        for t in ["max_units 3201", "max_units 19", "max_units -1", "max_units many", "search_steps -1", "search_steps 100001"] {
+            assert!(of(t).is_err(), "{t}");
+        }
+    }
+
+    #[test]
+    fn the_limits_text_is_read_back() {
+        let mut l = Limits::default();
+        assert_eq!(l.text(), "");
+        l.set("max_units", "1500").unwrap();
+        l.set("search_steps", "6665").unwrap();
+        for (k, v) in [("max_units", "9999"), ("search_steps", "x"), ("ticks", "5")] {
+            assert!(l.set(k, v).is_err());
+        }
+        let s = parse("t", &format!("ticks 10\n{}", l.text())).unwrap();
+        assert_eq!((s.max_units, s.search_steps), (1500, 6665));
     }
 
     #[test]

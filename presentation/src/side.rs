@@ -9,12 +9,15 @@ use crate::ui::{self, u};
 use crate::view::*;
 use crate::send;
 
-pub const R_SIDE: usize = R_UI + 0x3_0000;
-const NID: usize = 5016;
+pub const R_SIDE: usize = R_UI + 0x4_0000;
+const NID: usize = UNIT_IDS;
 const DL_MAX: usize = 3000;
 /// A download entry: UNITMENU (63 characters and NUL), MENU, BUTTON, UNITNAME (31 and NUL).
 const DL_E: usize = 104;
-const PB_ADDR: usize = R_UI + 0xA_8000;
+/// The page bits of a saved game: the count, then 4 bytes for each unit.
+const PB_ADDR: usize = R_UI + 0x6_0000;
+const PB_LEN: usize = 4 + 4 * NID;
+const _: () = assert!(R_SIDE + core::mem::size_of::<S>() <= PB_ADDR && PB_ADDR + PB_LEN <= R_UI + 0xB_0000);
 
 #[repr(C)]
 pub struct S {
@@ -50,13 +53,13 @@ pub fn s() -> &'static mut S {
 pub unsafe fn load() {
     zero(R_SIDE, core::mem::size_of::<S>());
     // the page bits of a loaded saved game are kept from the load record (the scratch area does not outlive the call)
-    zero(PB_ADDR, 20004);
+    zero(PB_ADDR, PB_LEN);
 }
 
 /// The load record's page bits: `count` entries of (unit u32, bits u32).
 #[inline(never)]
 pub unsafe fn keep_page_bits(count: usize, p: usize) {
-    let n = count.min(5001);
+    let n = count.min(NID);
     w32(PB_ADDR, n as u32);
     for i in 0..n {
         w16(PB_ADDR + 4 + i * 4, r32(p + i * 8));
