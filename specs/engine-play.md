@@ -802,9 +802,9 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
   `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
-  `music_volume` (`name` the volume in decimal and `volume` `-`: `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
+  `music_volume` (`name` the volume in decimal and `volume` `-`: `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are, a call made in `Load` with 0 (`kit:reference/sounds`: `0 music_volume 32 - - - -`)
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
-  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses the calls that "A refused call" below lists, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
   are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
   table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
@@ -952,7 +952,8 @@ the module made them, and handed over before the frame is presented:
   with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page), and holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
   `interface`, `commands` and `music` 1; `files` and `view` 3). A module that imports
   a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
-  as `specs/engine-core.md`, section 4.8, says (the class it is given and the line it writes are not judged: Unrecorded).
+  as `specs/engine-core.md`, section 4.8, says. The place of this refusal among the loader's refusals, the class and the line it writes, and the rest of the load
+  (the check of the majors, whether a module must import every call it lists) belong to `specs/engine-core.md`, section 4.9, and `kit:docs/module-abi.md`, sections 5 and 10, and are not stated here.
   In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
   (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
   session that starts in a match, where a `PlayTrack` is refused and ends the run), `Playing` 0, and the other calls written as the sound log's music lines
