@@ -71,18 +71,28 @@ const SITE_DEAD: bool = knob!("SITE_DEAD", 1) != 0.0;
 /// not end an order to build where the builder finds no way to: a constructor sent to a deposit on a plateau stood below
 /// it for five and a half minutes of a ten-minute match.
 const UNSTICK: u32 = knob!("UNSTICK", 10) as u32;
+/// And so is one that has come no nearer the place it was sent to for this many seconds (0: only one that stood).
+/// The game looks for a way for as long as the order lasts, and a builder that has none does not always stand: on
+/// Higher Ground the commander, ordered in its first second to a deposit on a ledge it cannot climb, walked the
+/// map for the twenty minutes of the match with that one order and built nothing.
+const UNSTICK_FAR: u32 = knob!("UNSTICK_FAR", 30) as u32;
 
 /// A builder as a pass last saw it, for `UNSTICK`: its place in the unit table, the cell it stood in, since when it
-/// has stood there on its way, and when it was last seen.
+/// has stood there on its way, and when it was last seen. And for `UNSTICK_FAR`: the nearest it has been to the
+/// place it is on its way to, in cells (`FAR_OFF` while it is on no way), and when it last came nearer. The record is
+/// kept small (the numbers and the cell in 16 bits): the mod's window has little room left.
 #[derive(Clone, Copy)]
 struct Walker {
-    number: u32,
-    at: Cell,
+    number: u16,
+    near: u16,
+    at: (i16, i16),
     since: u32,
     seen: u32,
+    nearer_at: u32,
 }
 
-const NO_WALKER: Walker = Walker { number: 0, at: NOWHERE, since: 0, seen: 0 };
+const FAR_OFF: u16 = u16::MAX;
+const NO_WALKER: Walker = Walker { number: 0, near: FAR_OFF, at: (0, 0), since: 0, seen: 0, nearer_at: 0 };
 const WALKERS: usize = 8;
 
 /// A place a builder of a type could not get to (`UNSTICK`); the type 0 is no type.
@@ -107,12 +117,17 @@ pub struct Memory {
     /// Whether the metal makers were last told to be on, and when they were last told.
     makers_on: bool,
     makers_told: u32,
-    /// When the commander was last sent home.
+    /// When the commander was last sent home, or away from the enemy commander, and whether it is keeping away (`FLEE`).
     recalled: u32,
+    fled: bool,
     /// The builders on their way and the places they could not get to (`UNSTICK`).
     walkers: [Walker; WALKERS],
     bars: [Bar; BARS],
     next_bar: usize,
+    /// Whether the last search for an extractor's site found none, and whether the start has no deposit (`barren`),
+    /// as the pass in hand found it.
+    dry: bool,
+    barren: bool,
     /// Second tier: what it keeps.
     tier: tier::Memory,
 }
@@ -125,9 +140,12 @@ pub const NO_MEMORY: Memory = Memory {
     makers_on: true,
     makers_told: 0,
     recalled: 0,
+    fled: false,
     walkers: [NO_WALKER; WALKERS],
     bars: [NO_BAR; BARS],
     next_bar: 0,
+    dry: false,
+    barren: false,
     tier: tier::NO_MEMORY,
 };
 
@@ -162,19 +180,29 @@ impl Memory {
     }
 
     /// Whether a builder on its way to a site, or to a building it is to help, has stood in one cell for the seconds
-    /// of `UNSTICK`.
+    /// of `UNSTICK`, or has come no nearer the place for those of `UNSTICK_FAR`.
     fn stood(&mut self, unit: Unit, now: u32) -> bool {
-        let walking = unit.order().is_some_and(|o| (o.kind() == game::ORDER_BUILD || o.kind() == game::ORDER_HELP) && o.state() <= 1);
-        let number = unit.number();
+        let order = unit.order().filter(|o| (o.kind() == game::ORDER_BUILD || o.kind() == game::ORDER_HELP) && o.state() <= 1);
+        let walking = order.is_some();
+        let (number, at) = (unit.number() as u16, (unit.cell().x as i16, unit.cell().y as i16));
         let known = self.walkers.iter().position(|w| w.number == number);
         // A builder not seen before takes the place of the one not seen for longest.
         let i = known.unwrap_or_else(|| (0..WALKERS).min_by_key(|&i| self.walkers[i].seen).unwrap_or(0));
         let walker = &mut self.walkers[i];
-        if known.is_none() || !walking || walker.at != unit.cell() {
-            *walker = Walker { number, at: unit.cell(), since: now, seen: now };
+        if known.is_none() {
+            *walker = NO_WALKER;
+        }
+        if known.is_none() || !walking || walker.at != at {
+            *walker = Walker { number, at, since: now, seen: now, ..*walker };
+        }
+        // The place is the order's, or the building's it is to help. A builder is given an order to another place
+        // only when it is on no way, or by `unstick`: the count begins again there.
+        let far = order.map_or(FAR_OFF, |o| distance(unit.cell(), o.target().filter(|_| o.kind() == game::ORDER_HELP).map_or(o.cell(), Unit::cell)).clamp(0, FAR_OFF as i32 - 1) as u16);
+        if far == FAR_OFF || far < walker.near {
+            (walker.near, walker.nearer_at) = (far, now);
         }
         walker.seen = now;
-        walking && now.wrapping_sub(walker.since) >= 30 * UNSTICK
+        walking && (now.wrapping_sub(walker.since) >= 30 * UNSTICK || (UNSTICK_FAR > 0 && now.wrapping_sub(walker.nearer_at) >= 30 * UNSTICK_FAR))
     }
 
     /// A builder that stood on its way is given other work: the place it was sent to is not chosen for its type
@@ -187,8 +215,8 @@ impl Memory {
                 self.next_bar = (self.next_bar + 1) % BARS;
             }
         }
-        if let Some(walker) = self.walkers.iter_mut().find(|w| w.number == builder.number()) {
-            walker.since = now;
+        if let Some(walker) = self.walkers.iter_mut().find(|w| w.number == builder.number() as u16) {
+            (walker.since, walker.near, walker.nearer_at) = (now, FAR_OFF, now);
         }
     }
 
@@ -398,6 +426,20 @@ const TOWERS_MOST: u32 = knob!("TOWERS_MOST", 4) as u32;
 const MAKERS: u32 = knob!("MAKERS", 4) as u32;
 /// The energy that must be coming in beyond what is used before a metal maker is built.
 const MAKER_SPARE: f32 = 60.0;
+/// A start with no deposit: while the player has fewer extractors than its opening asks for and its last search for
+/// a site found none, its metal is made from energy. Its builders build metal makers to this number (0: no such
+/// rule), each once the energy buildings give the `MAKER_SPARE` that runs it and more of them until they do, the
+/// first `BARREN_FIRST` before the first factory, as the opening's extractors are. (Sea: and an extractor under
+/// water by the base, where the land is joined too.) With the plan's other rules alone a metal maker waits for a full
+/// store and energy to spare, which nothing builds: on Steel Jungle and Town & Country a player made 1 metal a
+/// second for twenty minutes.
+const BARREN_MAKERS: u32 = knob!("BARREN_MAKERS", 8) as u32;
+const BARREN_FIRST: u32 = knob!("BARREN_FIRST", 2) as u32;
+
+/// Whether the player's start has no deposit (`BARREN_MAKERS`).
+fn barren(c: &Census, memory: &Memory, now: u32) -> bool {
+    BARREN_MAKERS > 0 && memory.dry && c.extractors + memory.pending(Want::Extractor, now) < OPENING_EXTRACTORS
+}
 
 /// Metal is piling up: more than the player is spending, with the store well filled. (Second tier: but not metal
 /// that is being saved.)
@@ -468,6 +510,16 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     if energy < OPENING_ENERGY {
         add(Want::Energy);
     }
+    // A start with no deposit (`BARREN_MAKERS`): the next metal maker, or the energy that will run it, by what the
+    // energy buildings give as they are rated.
+    let barren = memory.barren;
+    let maker_or_energy = || {
+        let rated: f32 = player.units().filter(|u| is_energy(u.def())).map(|u| u.def().energy_out()).sum();
+        if rated >= MAKER_SPARE * (makers + 1) as f32 { Want::Maker } else { Want::Energy }
+    };
+    if barren && makers < BARREN_FIRST.min(BARREN_MAKERS) {
+        add(maker_or_energy());
+    }
     if factories == 0 {
         add(Want::Factory);
     }
@@ -505,6 +557,9 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     // Extractors have no ceiling. With nowhere left for one: energy to spare made into metal, and then the energy to run
     // more of everything. A full store needs no more: what the metal makers take is energy that was to spare.
     add(Want::Extractor);
+    if barren && makers < BARREN_MAKERS {
+        add(maker_or_energy());
+    }
     // Energy: a storage building while the store is full (`energy::STORE`); more energy by what will be drawn, or
     // for a bomber that waits for it (`energy::AHEAD`, `energy::BOMBER_SPARE`).
     if crate::energy::store_wanted(player) {
@@ -632,6 +687,17 @@ const EXTRACTOR_WALK: u32 = knob!("EXTRACTOR_WALK", 64) as u32;
 /// of ten minutes).
 const IDLE_FAR: bool = knob!("IDLE_FAR", 1) != 0.0;
 pub const CANDIDATES: usize = 24;
+/// An extractor is built only where it gives back its metal within this many seconds (0: wherever there is metal).
+/// The deposits are told from the rest by the richest cell in reach, and where no deposit is in reach the rest is all
+/// there is to go by: on Steel Jungle and Town & Country, where the ground has 1 to 3 of metal a cell around a start
+/// and the deposits lie 140 cells off or under water, a player built 13 and 14 extractors that made 0.03 metal a
+/// second each, with more than half the metal it made in twenty minutes.
+const EXTRACTOR_PAYS: f32 = knob!("EXTRACTOR_PAYS", 600);
+
+/// Whether an extractor pays for itself in time on a site with so much metal under it (`EXTRACTOR_PAYS`).
+fn pays(def: Def, metal: u32) -> bool {
+    EXTRACTOR_PAYS == 0.0 || def.extraction() * metal as f32 * EXTRACTOR_PAYS >= def.metal_cost()
+}
 
 /// What a search for an extractor's site saw on its way, for the builders' account: how many places on deposits it
 /// listed, on how many of them an extractor can be built, and how far the nearest of those is, in cells.
@@ -728,7 +794,7 @@ fn extractor_site_within(def: Def, builder: Unit, reach: i32, open: bool, memory
                 looked.nearest = looked.nearest.min(dist);
             }
             // Sea: an extractor on water is built only where it pays for itself in time.
-            if metal > 0 && sea::pays(def, metal) && best.is_none_or(|(s, _, _)| score > s) {
+            if metal > 0 && pays(def, metal) && sea::pays(def, metal) && best.is_none_or(|(s, _, _)| score > s) {
                 best = Some((score, metal, at));
             }
         }
@@ -757,6 +823,16 @@ const PITCH: i32 = 4;
 /// the base, and once that ground is built on a building for the base has no site: on Greenhaven a builder that was
 /// idle with energy the first want found none for it one time in three, and built an extractor.
 const SITE_TESTS: u32 = knob!("SITE_TESTS", 96) as u32;
+/// Whether a site that is off the map is passed over without a test: 0 never; 3 always; 2 in a second search, made
+/// where the first found no site at all; 1 in that second search for a player whose start has no deposit
+/// (`BARREN_MAKERS`), which builds its energy by the base and has no other. Around a base in a corner of the map
+/// three sites in four are off it, and they use the tests up within 20 cells: on Steel Jungle, where the first start
+/// is 13 cells from one edge and 18 from the other among buildings, a builder found sites for three wind generators
+/// and then none for a fourth or for a factory. It is 1 because the others change a match on an ordinary map: at
+/// 3 a base by an edge is laid out otherwise from its first buildings on, and at 2 a builder that found no site for
+/// an energy building, and helped at a building, now finds one (Greenhaven, from the first and from the tenth
+/// minute).
+const SITE_ON_MAP: u32 = knob!("SITE_ON_MAP", 1) as u32;
 
 /// The clear cells kept between two buildings: room for units to pass.
 const GAP: i32 = 3;
@@ -847,7 +923,16 @@ fn apron_blocked(at: Cell, def: Def) -> u32 {
 /// A site for a building around a place: the nearest of a grid of sites that it can be built on with room around it,
 /// and one with no metal under it while there is one. A place the builder's type could not get to is passed over.
 fn base_site(def: Def, around: Cell, builder: Unit, player: Player, memory: &Memory, now: u32) -> Option<Cell> {
+    // The search as it always was, and where that finds nothing once more on the map alone (`SITE_ON_MAP`).
+    let site = base_site_on(def, around, builder, player, memory, now, SITE_ON_MAP >= 3);
+    let again = SITE_ON_MAP == 2 || (SITE_ON_MAP == 1 && memory.barren);
+    site.or_else(|| if again { base_site_on(def, around, builder, player, memory, now, true) } else { None })
+}
+
+/// The same; with `on_map`, a site that is off the map is passed over without a test.
+fn base_site_on(def: Def, around: Cell, builder: Unit, player: Player, memory: &Memory, now: u32, on_map: bool) -> Option<Cell> {
     let foot = def.footprint();
+    let map = game::map_size();
     let pitch = PITCH;
     let mut tests = 0;
     // The best site so far that is not all it should be: by the cells of its apron that are blocked, then the metal under it.
@@ -859,6 +944,10 @@ fn base_site(def: Def, around: Cell, builder: Unit, player: Player, memory: &Mem
                     continue;
                 }
                 let at = Cell { x: around.x + i * pitch - foot.x / 2, y: around.y + j * pitch - foot.y / 2 };
+                // The bounds are the build test's own (`specs/map.md`).
+                if on_map && (at.x < 1 || at.y < 1 || at.x + foot.x >= map.x || at.y + foot.y >= map.y) {
+                    continue;
+                }
                 if crowded(at, def, player, memory, now) || memory.barred(Cell { x: at.x + foot.x / 2, y: at.y + foot.y / 2 }, builder.kind()) {
                     continue;
                 }
@@ -957,6 +1046,7 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
             let foot = def.footprint();
             let centre = Cell { x: at.x + foot.x / 2, y: at.y + foot.y / 2 };
             memory.remember(first, size, want, now, centre, builder);
+            memory.dry &= want != Want::Extractor;
             if audit::ON {
                 audit::ordered(builder, want, centre, skip);
             }
@@ -966,6 +1056,8 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
     if audit::ON {
         audit::failed(want);
     }
+    // A search for an extractor's site that found none: with too few extractors, the start has no deposit (`barren`).
+    memory.dry |= want == Want::Extractor;
     // Second tier: a constructor with no deposit left in its reach is one of the signs that the first tier is built.
     if tier::ON && want == Want::Extractor {
         tier::no_deposit(builder, memory, now);
@@ -1101,9 +1193,75 @@ fn distance(a: Cell, b: Cell) -> i32 {
     (a.x - b.x).abs().max((a.y - b.y).abs())
 }
 
+/// The commander keeps this many cells outside the blast of a commander's death, the enemy commander's or its own,
+/// and so outside the reach of the enemy's D-gun (0: the enemy commander near it sends it home, as any enemy does).
+/// The game's own computer player fires its commander's D-gun at whatever comes within its reach, and the blast
+/// of the commander that dies takes the other: both sides end at once. In the three matches of 136 that ended so
+/// (Lava Run from both starts, The Desert Triad from the second) the enemy commander was on its way to build, with
+/// 2100 to 3000 of its health; the mod's, with 2540 to 3000, had been sent home from it 5, 4 and 5 seconds before,
+/// and home lay past the enemy commander or was where that was going. The two closed from 24 cells to 9, 6 and 10,
+/// the mod's commander died in one tick, and the enemy's in the next.
+const FLEE: i32 = knob!("FLEE", 0) as i32;
+/// How far the commander walks away at a time, in cells; how often it is sent on, in ticks; and how many cells
+/// farther off than it keeps the enemy commander must be before it goes back to work.
+const FLEE_STEP: i32 = 16;
+const FLEE_EVERY: u32 = 60;
+const FLEE_BACK: i32 = 8;
+
+/// How far two cells are apart in a straight line, in cells.
+fn span(a: Cell, b: Cell) -> i32 {
+    crate::army::sqrt(((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)) as f32) as i32
+}
+
+/// Where the commander goes to get away from an enemy at `from`: of the places `FLEE_STEP` cells from it in sixteen
+/// directions that are on the map, that it can stand on (by the game's own map of where its kind can be) and that
+/// are farther from the enemy than it is, the one farthest from the enemy, and of two as far the one nearer the base.
+fn flee_to(commander: Unit, from: Cell, home: Cell) -> Option<Cell> {
+    const WAYS: [(i32, i32); 16] =
+        [(16, 0), (15, 6), (11, 11), (6, 15), (0, 16), (-6, 15), (-11, 11), (-15, 6), (-16, 0), (-15, -6), (-11, -11), (-6, -15), (0, -16), (6, -15), (11, -11), (15, -6)];
+    let (at, map) = (commander.cell(), game::map_size());
+    let pass = commander.def().pass_map();
+    let open = |cell: Cell| {
+        let inside = cell.x >= 2 && cell.y >= 2 && cell.x < map.x - 2 && cell.y < map.y - 2;
+        inside && pass.as_ref().is_none_or(|p| p.open(Cell { x: cell.x - p.footprint().x / 2, y: cell.y - p.footprint().y / 2 }))
+    };
+    let mut best: Option<(i32, Cell)> = None;
+    for (dx, dy) in WAYS {
+        let to = Cell { x: at.x + dx * FLEE_STEP / 16, y: at.y + dy * FLEE_STEP / 16 };
+        let score = 8 * span(to, from) - span(to, home);
+        if span(to, from) > span(at, from) && open(to) && best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, to));
+        }
+    }
+    best.map(|(_, to)| to)
+}
+
 /// Whether the commander is in danger away from home, and so not to be given work. It is sent home when it is.
 fn recall_commander(commander: Unit, memory: &mut Memory, world: &World, now: u32) -> bool {
     let at = commander.cell();
+    // Out of the blast of a commander's death (`FLEE`): away from the enemy commander, wherever the two are.
+    if FLEE > 0 {
+        let fled = core::mem::take(&mut memory.fled);
+        if let Some(enemy) = world.commander {
+            let theirs = crate::sight::cell(commander.owner(), enemy);
+            let reach = enemy.def().costly_weapon().map_or(0, |(range, _, _)| range);
+            let keep = reach.max(enemy.def().death_blast() / 2).max(commander.def().death_blast() / 2) / 16 + FLEE;
+            let far = span(at, theirs);
+            if far <= keep + if fled { FLEE_BACK } else { 0 } {
+                memory.fled = true;
+                // An order that still leads away is left to run: given again every two seconds, the commander
+                // never sets out.
+                let leaving = commander.going_to().is_some_and(|to| !commander.stranded() && distance(at, to) > 2 && span(to, theirs) > far);
+                if far <= keep && !leaving && now.wrapping_sub(memory.recalled) >= FLEE_EVERY {
+                    if let Some(to) = flee_to(commander, theirs, world.home) {
+                        memory.recalled = now;
+                        game::order_move(commander, crate::army::world_pos(to));
+                    }
+                }
+                return true;
+            }
+        }
+    }
     // The enemy commander counts wherever the two meet: away from home the commander builds near itself and can walk
     // into the other's reach, and two commanders that kill each other end both sides at once.
     // Sight: an enemy is where the player takes it to be (`sight::cell`).
@@ -1161,6 +1319,10 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         tier::look(player, memory, world, now);
     }
     let c = census(player, memory, now);
+    // A start with no deposit (`BARREN_MAKERS`). Sea: it builds an extractor under water by the base, where the
+    // land is joined too.
+    memory.barren = barren(&c, memory, now);
+    sea::barren(memory.barren, world.home);
     // Energy: what the player's units make and draw (`energy::AHEAD`, `energy::BOMBER_SPARE`).
     crate::energy::look(slot, now);
     if SITE_DEAD {
