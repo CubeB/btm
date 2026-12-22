@@ -3,8 +3,9 @@
 ## What was built
 
 `/work/core` is a Rust crate (`engine-core`, binary `core`), one static non-PIE musl x86_64 executable
-(`.cargo/config.toml`: `+crt-static`, `relocation-model=static`; `readelf -d` shows no dynamic section, no
-interpreter). It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
+when built with `--target x86_64-unknown-linux-musl` (`.cargo/config.toml` gives that target `+crt-static` and
+`relocation-model=static`; `readelf -d` shows no dynamic section, no interpreter). wasmtime's C helper needs a C compiler
+for the target (`CC_x86_64_unknown_linux_musl`, clang will do). Without `--target` the build is the host's ordinary one. It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
 
 | Group | File | Notes |
 | --- | --- | --- |
@@ -570,3 +571,9 @@ though the module validates and the NaN rule (module-abi 3.3) leaves integer vec
 wasmi features in Cargo.toml (same version, Cargo.lock unchanged). The NaN scan still runs before wasmi's compile, so
 `nan_refused_vector` stays `nan_unwrapped`. Local loader group: 165 equal; host group 64 equal.
 Unclear: core-gate.md says nothing of which wasm features the runtime must support; the spec's silence on SIMD was the only hint.
+
+## Console class by game type (fix)
+
+`class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
+
+Verdicts: req1 (core 3648b746...): `play` per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal. `mission-cheats-locked` equal in every kind; each differing count is the baseline's minus one; other groups as the baseline. The specs and the kit were clear on the rule (game type 2 only, or the cheat code).

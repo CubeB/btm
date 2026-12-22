@@ -292,12 +292,12 @@ fn class_enabled(h: &Host, class: u32) -> bool {
 
 impl Host {
     pub fn mapped_game_type(&self) -> u32 {
-        // Mission.type of the mission record
-        let m = self.blk(self.g32(L::Game::mission));
-        if m == 0 {
-            return 2;
+        // the game type: Mission.type of the record Game.net points at (0 without one)
+        let net = self.g32(L::Game::net);
+        if net == 0 {
+            return 0;
         }
-        self.mem.r32(m + L::Mission::type_)
+        self.mem.r32(self.blk(net) + L::Mission::type_)
     }
 }
 
