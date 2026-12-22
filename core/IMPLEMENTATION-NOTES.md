@@ -491,4 +491,7 @@ Main had no commits the branch lacked (merge: already up to date).
 
 **Unclear in the specs.** engine-play.md 4.12 says the core "opens the music device before `Load`" and plays on `host_music_*`, while the core gate has no such device: I built only the gate's host. The core-side declaration of the `music` group (that the core, not a module, provides it) is not stated in engine-core.md; I took it from the kit's `modules.json`, whose `signatures` hold `music`.
 
-**Verdicts in order.** (below)
+**Verdicts in order.**
+1. req1, core built from 4237789 (this change, modules from `build_modules.sh`): commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 164, rand 34, runtime 41 equal; play 891 equal, 69 differ, 10 failed (the 10 are the `events` and `trace` files of five `screen-*` scenarios); files, raster, raster-made failed on every vector as before. The three named scenarios now write their files: `mission-radius` and `ai-antinuke-intercept` equal in every file, `mission-cheats-locked` equal but `display`, `events`, `trace` (differ at tick 5, not a link fault).
+2. req2, core built from the worktree of 601dc3f (the baseline, to compare per vector): play 741 equal, 219 differ, 10 failed, the same 10 failed. Against it req1 differs on 121 vectors, every one better (`differs` to `equal`: the `sound` file of 120 scenarios, and `frontend-console-music`'s `ui`) and none worse.
+The final head adds only this section; its core binary is the one of req1 (same sha256, checked).
