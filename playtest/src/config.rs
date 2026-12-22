@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use toml::de::{DeTable, DeValue};
 
 /// The settings one source gives: the file, or the command line.
-#[derive(Default, Debug, PartialEq, Clone, Copy)]
+#[derive(Default, Debug, PartialEq, Clone)]
 pub struct Layer {
+    pub game_dir: Option<String>,
     pub size: Option<Size>,
     pub fullscreen: Option<bool>,
     pub whole_steps: Option<bool>,
@@ -15,20 +16,23 @@ pub struct Layer {
 }
 
 enum Kind {
+    /// A directory. It has no default.
+    Dir,
     Size,
     /// Off by default.
     Switch(fn(&mut Layer) -> &mut Option<bool>),
 }
 
 struct Setting {
-    /// The key in the file; with - for _, the flag. Never reused for another meaning: one file serves every version of btm.
+    /// The key in the file; with - for _, the flag of a Switch. Never reused for another meaning: one file serves every version of btm.
     key: &'static str,
     label: &'static str,
     help: &'static str,
     kind: Kind,
 }
 
-const SETTINGS: [Setting; 5] = [
+const SETTINGS: [Setting; 6] = [
+    Setting { key: "game_dir", label: "Game directory", help: "The Total Annihilation 3.1c directory, as a full path. $TA_DIR overrides it.", kind: Kind::Dir },
     Setting { key: "size", label: "Match size", help: "The size matches are shown at: WIDTHxHEIGHT, or native for the monitor's.", kind: Kind::Size },
     Setting { key: "fullscreen", label: "Full screen", help: "Start in full screen. Alt+Enter switches.", kind: Kind::Switch(|l| &mut l.fullscreen) },
     Setting { key: "whole_steps", label: "Whole-step scaling", help: "Show the menus and 640x480 matches only at whole steps, unfiltered.", kind: Kind::Switch(|l| &mut l.whole_steps) },
@@ -61,6 +65,7 @@ impl Layer {
     /// These settings, and those of below where this layer has none.
     pub fn over(self, below: Layer) -> Layer {
         Layer {
+            game_dir: self.game_dir.or(below.game_dir),
             size: self.size.or(below.size),
             fullscreen: self.fullscreen.or(below.fullscreen),
             whole_steps: self.whole_steps.or(below.whole_steps),
@@ -70,8 +75,8 @@ impl Layer {
     }
 }
 
-/// The settings of a file's text, and what is wrong with it as "LINE: PROBLEM". A setting with a problem is left out; a file
-/// that isn't TOML gives none.
+/// The settings of a file's text, and what is wrong with it as "LINE: PROBLEM". A setting with a problem is left out, except
+/// a game directory's path; a file that isn't TOML gives none.
 fn parse(text: &str) -> (Layer, Vec<String>) {
     let mut out = Layer::default();
     let line = |at: usize| text.as_bytes()[..at.min(text.len())].iter().filter(|b| **b == b'\n').count() + 1;
@@ -94,6 +99,19 @@ fn parse(text: &str) -> (Layer, Vec<String>) {
                 None
             }
             (Kind::Switch(_), _) => Some("needs true or false".to_string()),
+            (Kind::Dir, DeValue::String(v)) => {
+                // kept even with a problem, so that a start that needs it names it in its error
+                out.game_dir = Some(v.to_string());
+                let dir = Path::new(v.as_ref());
+                if !dir.is_absolute() {
+                    Some(format!("{v:?} is not a full path"))
+                } else if !dir.is_dir() {
+                    Some(format!("{v:?} is not a directory"))
+                } else {
+                    None
+                }
+            }
+            (Kind::Dir, _) => Some("needs a full path, in quotes".to_string()),
             (Kind::Size, DeValue::String(v)) => match parse_size(v) {
                 Ok(v) => {
                     out.size = Some(v);
@@ -139,11 +157,13 @@ pub fn load(given: Option<&Path>, default: Option<&Path>) -> Result<Layer, Strin
 fn default_text() -> String {
     let mut t = String::from("# btm's settings. A flag on the command line overrides its setting here.\n");
     for s in &SETTINGS {
-        let value = match s.kind {
-            Kind::Size => format!("\"{}\"", size_text(MIN_SIZE)),
-            Kind::Switch(_) => "false".to_string(),
+        let line = match s.kind {
+            // single quotes: a Windows path's backslashes stay as they are
+            Kind::Dir => format!("# {} = '/full/path'", s.key),
+            Kind::Size => format!("{} = \"{}\"", s.key, size_text(MIN_SIZE)),
+            Kind::Switch(_) => format!("{} = false", s.key),
         };
-        let _ = write!(t, "\n# {}\n{} = {value}\n", s.help, s.key);
+        let _ = write!(t, "\n# {}\n{line}\n", s.help);
     }
     t
 }
@@ -154,6 +174,7 @@ fn schema_text() -> String {
         .map(|s| {
             let mut v = serde_json::json!({ "key": s.key, "label": s.label, "help": s.help });
             let more = match s.kind {
+                Kind::Dir => serde_json::json!({ "type": "dir", "default": null }),
                 Kind::Size => serde_json::json!({ "type": "size", "default": size_text(MIN_SIZE), "min": size_text(MIN_SIZE), "max": size_text(MAX_SIZE), "choices": ["native"] }),
                 Kind::Switch(_) => serde_json::json!({ "type": "bool", "default": false }),
             };
@@ -216,7 +237,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off });
     }
 
     #[test]
@@ -227,6 +248,19 @@ mod tests {
         for (p, want) in problems.iter().zip(["2: fullscreen needs", "3: \"later\" is not", "4: size "]) {
             assert!(p.starts_with(want), "{p}");
         }
+    }
+
+    #[test]
+    fn a_game_directory_is_a_full_path_to_a_directory() {
+        let dir = std::env::temp_dir().display().to_string();
+        assert_eq!(parse(&format!("game_dir = '{dir}'")), (Layer { game_dir: Some(dir.clone()), ..Layer::default() }, vec![]));
+        let missing = std::env::temp_dir().join("btm-no-such-directory").display().to_string();
+        for bad in [".", "~/.ta", &missing] {
+            let (l, problems) = parse(&format!("game_dir = '{bad}'"));
+            assert_eq!((l.game_dir.as_deref(), problems.len()), (Some(bad), 1), "{bad}");
+        }
+        let (l, problems) = parse("game_dir = 1");
+        assert_eq!((l, problems.len()), (Layer::default(), 1));
     }
 
     #[test]
@@ -255,9 +289,9 @@ mod tests {
         assert_eq!(v["schema"], 1);
         let file: toml::Table = default_text().parse().unwrap();
         let settings = v["settings"].as_array().unwrap();
-        assert_eq!(settings.len(), file.len());
+        assert_eq!(settings.len(), SETTINGS.len());
         for s in settings {
-            let of_file = serde_json::to_value(&file[s["key"].as_str().unwrap()]).unwrap();
+            let of_file = serde_json::to_value(file.get(s["key"].as_str().unwrap())).unwrap();
             assert_eq!(s["default"], of_file);
         }
     }
