@@ -897,6 +897,12 @@ asked for only once building has stalled. Asking sooner loses: energy before ano
 below 30%, 50% or 70% of what it holds scored 0.41, 0.41 and 0.42 (`ENERGY_KEEP`), as the energy kept for the D-gun
 had (0.45). An extractor is worth more than the energy that would have fired the D-gun.
 
+A count of where the energy goes ("Where the energy goes") gave three more knobs, none of which puts energy before
+an extractor: one storage building (`ENERGY_STORE`), a bomber begun only with energy to spare (`BOMBER_SPARE`), and
+energy left to a builder near the base (`ENERGY_NEARER`). Against the build before: 0.51 the first two together,
+0.53 the third, 0.52 all three. Against the league the third and all three finish fewer than the build without (107
+and 100 matches won of 224, against 120; 17 and 16 lost, against 9). Not kept.
+
 None of the rules made from the reading won: what a reading finds is where units die and what kills them, and a rule
 that keeps units from there also keeps them from what they were doing. What has won, every time, is something the
 mod could not do before (fire the D-gun, bomb, raid), a fault put right, or the builders' time.
