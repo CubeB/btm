@@ -17,11 +17,26 @@
 //!
 //! While an enemy fighting unit is at the base, the raiders near the base fight it, as the army's units there do.
 //!
-//! The enemy's units are read from the game's records, as the army reads them.
+//! The enemy's units are read from the game's records, as the army reads them; or, with `sight::FOG`, the raiders go
+//! by what the player has seen. A target is then an enemy unit that is in sight or remembered (a building for as long
+//! as it is remembered, a constructor for half a minute), and a danger a tower that has been seen, a fighting unit
+//! seen within the last minute, and the enemy commander: where it was last seen in the last five minutes, and, while
+//! it is out of sight, where it started, which is a guess that keeps the raiders out of its base as knowing where it
+//! is did. A group of the enemy's fighting units counts twice (`FOG_ODDS`): what is seen of one is its nearest units.
+//! What nothing has seen is not there for the raiders, and a raider sees less far than a tower or a commander fires:
+//! one that loses health where nothing known reaches it keeps clear of the place for a minute, as of a tower, and
+//! one that meets a commander is mostly lost.
+//!
+//! With `sight::FOG` the party is also the player's scout. While no building of the enemy is known, its first
+//! raider goes alone to where the enemy started, the guess about the commander set aside. Later, whenever no target
+//! the party knows of is safe, one raider (`LOOKERS`) goes to look where the map has metal and nothing of the
+//! player's has looked for a while, near the enemy's start first but not in its base (`sight::look_point`), by a way
+//! clear of what it knows to be dangerous; the others wait at the rally point for what it finds.
 
 use crate::army::{self, World};
 use crate::game::{self, Cell, Def, Player, Unit};
 use crate::knob::knob;
+use crate::sight;
 use crate::terrain;
 
 /// How many units raid. 0: none, and the mod plays as it did without this file.
@@ -79,6 +94,28 @@ const ENLIST: i32 = 28;
 const TRIES: usize = 8;
 /// The enemy's armed units that are looked at.
 const THREATS: usize = 160;
+/// What radar shows moving, with nothing known of what it is, is taken for a fighting unit of this reach, in world
+/// units, as strong as the party's strongest raider.
+const BLIP_REACH: i32 = 240;
+/// What is added to the reach of an enemy commander where its place is a guess, in world units: it builds around its
+/// start, not on it.
+const GUESS: i32 = knob!("RAID_GUESS", 200) as i32;
+/// With `sight::FOG`, the enemy's fighting units near a place make it dangerous when their strength, times `ODDS`
+/// and this, is more than the raiders': what is seen of a group is its nearest units.
+const FOG_ODDS: f32 = knob!("RAID_FOG_ODDS", 2.0);
+/// With `sight::FOG`, a raider away from the base that loses health where nothing known reaches it is fired at by
+/// something not seen (a tower fires farther than a raider sees): a weapon of this reach, in world units, is taken to
+/// stand where the raider is, for `sight::WARY`.
+const UNSEEN_REACH: i32 = 300;
+const UNSEEN: usize = 4;
+/// With `sight::FOG`, who goes to look when the party knows of no target that is safe, once the enemy's base has been
+/// found: 0 nobody (the party waits at home for what the waves and the bombers find), 1 the raider farthest out
+/// alone, 2 the party. In 12 matches each the party killed 63 buildings and constructors and lost 49 raiders away
+/// from the base, one raider 47 and 29, nobody 36 and 16: a kill costs a raider, whoever looks.
+const LOOKERS: u32 = knob!("RAID_LOOK", 1) as u32;
+/// Raiders that go to look keep this many cells from where an enemy started, once its base has been found: its towers,
+/// its commander and its army are there, and what the raiders are after is away from them.
+const LOOK_OUT: i32 = knob!("RAID_LOOK_OUT", 48) as i32;
 
 #[derive(Clone, Copy)]
 struct Raider {
@@ -87,6 +124,8 @@ struct Raider {
     since: u32,
     /// Whether it was away from the base when it was last looked at.
     away: bool,
+    /// The health it had when it was last looked at.
+    health: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -113,6 +152,14 @@ struct Party {
     /// Targets not to choose until a tick.
     barred: [Option<(Unit, u32)>; 4],
     bars: usize,
+    /// Where the party has gone to look, with no target to go for (`sight::FOG`); the nearest a raider has been to
+    /// the place, in world units, and when it last came nearer.
+    look: Option<Cell>,
+    look_nearest: i32,
+    look_at: u32,
+    /// Where raiders were fired at by something not seen, and when (`sight::FOG`).
+    unseen: [Option<([i32; 2], u32)>; UNSEEN],
+    unseen_count: usize,
     /// For the trace: raiders enlisted and lost, the ticks the lost ones lived, the targets left for danger, and the
     /// extractors and other targets killed.
     made: u32,
@@ -133,6 +180,11 @@ const NO_PARTY: Party = Party {
     at_it: false,
     barred: [None; 4],
     bars: 0,
+    look: None,
+    look_nearest: i32::MAX,
+    look_at: 0,
+    unseen: [None; UNSEEN],
+    unseen_count: 0,
     made: 0,
     lost: 0,
     lost_away: 0,
@@ -185,6 +237,25 @@ impl Party {
     fn strength(&self, at: [i32; 2]) -> f32 {
         self.units().filter(|u| within(place(*u), at, BODY)).map(army::power).sum()
     }
+
+    /// Takes a place as the one the party looks at, or none, and keeps count of how it gets on: a place it has come
+    /// no nearer to for `STALLED` (one it finds no way to, or no clear way) is passed over for the next.
+    fn looks(&mut self, slot: u32, look: Option<Cell>, now: u32) {
+        if look != self.look {
+            self.look = look;
+            self.look_nearest = i32::MAX;
+            self.look_at = now;
+        }
+        let Some(to) = look else { return };
+        let nearest = self.units().map(|u| far(place(u), middle(to)) as i32).min().unwrap_or(i32::MAX);
+        if nearest + 16 < self.look_nearest {
+            self.look_nearest = nearest;
+            self.look_at = now;
+        } else if now.wrapping_sub(self.look_at) >= STALLED {
+            sight::pass_over(slot, to);
+            self.look = None;
+        }
+    }
 }
 
 /// An enemy unit that can fire.
@@ -201,21 +272,29 @@ struct Threat {
 struct Field {
     threats: [Threat; THREATS],
     count: usize,
+    /// How many of them, the first, are known to be where they are held to be: the rest are guessed (an enemy
+    /// commander taken to be at its start).
+    seen: usize,
 }
 
-static mut FIELD: Field = Field { threats: [Threat { unit: None, pos: [0; 2], reach: 0, power: None }; THREATS], count: 0 };
+static mut FIELD: Field = Field { threats: [Threat { unit: None, pos: [0; 2], reach: 0, power: None }; THREATS], count: 0, seen: 0 };
 
 impl Field {
     /// Whether a place is dangerous for raiders of a strength.
     fn danger(&self, at: [i32; 2], strength: f32) -> bool {
+        self.danger_of(self.count, at, strength)
+    }
+
+    /// Whether a place is dangerous for raiders of a strength, by the first `count` of the threats.
+    fn danger_of(&self, count: usize, at: [i32; 2], strength: f32) -> bool {
         let mut foes = 0.0;
-        for threat in self.threats[..self.count].iter().filter(|t| within(t.pos, at, t.reach)) {
+        for threat in self.threats[..count].iter().filter(|t| within(t.pos, at, t.reach)) {
             match threat.power {
                 None => return true,
                 Some(power) => foes += power,
             }
         }
-        foes * ODDS > strength
+        foes * ODDS * if sight::FOG { FOG_ODDS } else { 1.0 } > strength
     }
 
     /// The nearest of the enemy's fighting units that has a place in its reach, where the place is not dangerous: one
@@ -239,40 +318,65 @@ impl Field {
 
     /// Whether the straight way between two places, from `NEAR` out, and its end are free of danger.
     fn clear(&self, from: [i32; 2], to: [i32; 2], strength: f32) -> bool {
+        self.clear_of(self.count, from, to, strength)
+    }
+
+    /// `clear`, by the first `count` of the threats.
+    fn clear_of(&self, count: usize, from: [i32; 2], to: [i32; 2], strength: f32) -> bool {
         let steps = (far(from, to) as i32 / STEP).clamp(1, STEPS);
         (1..=steps).all(|k| {
             let at = [from[0] + (to[0] - from[0]) * k / steps, from[1] + (to[1] - from[1]) * k / steps];
-            (k < steps && within(at, from, NEAR)) || !self.danger(at, strength)
+            (k < steps && within(at, from, NEAR)) || !self.danger_of(count, at, strength)
         })
+    }
+
+    fn add(&mut self, threat: Threat) {
+        if self.count < THREATS {
+            self.threats[self.count] = threat;
+            self.count += 1;
+        }
     }
 }
 
-/// Looks at the enemy's units that can fire.
-fn threats(slot: u32) -> &'static Field {
+/// How near an enemy commander a place is in its reach, in world units: its D-gun's or its other weapon's, and its walk.
+fn commander_reach(def: Def) -> i32 {
+    def.costly_weapon().map_or(0, |(range, _, _)| range).max(def.steady_range()) + WALK
+}
+
+/// Looks at the enemy's units that can fire, as the player knows of them (`sight::enemy`): with `sight::FOG` those
+/// in sight, the towers remembered and the fighting units seen not long ago; what radar shows moving, taken for a
+/// fighting unit as strong as `one`; and each enemy commander where it was seen (`sight::commanders`). The pass adds
+/// what is only guessed at.
+fn threats(slot: u32, one: f32) -> &'static mut Field {
     // SAFETY: the module runs on one thread, and the field is filled here before anything reads it.
     let field = unsafe { &mut *(&raw mut FIELD) };
     field.count = 0;
-    for unit in enemies(slot).flat_map(Player::units).filter(|u| fires(u.def()) && !u.unfinished()) {
+    for known in sight::enemy(slot).filter(|k| fires(k.def) && !k.unfinished && k.wary() && !(sight::FOG && k.def.is_commander())) {
         if field.count == THREATS {
             break;
         }
-        let def = unit.def();
+        let def = known.def;
         let (reach, power) = if def.is_commander() {
-            (def.costly_weapon().map_or(0, |(range, _, _)| range).max(def.steady_range()) + WALK, None)
+            (commander_reach(def), None)
         } else if def.mobile() {
-            (def.steady_range() + ROAM, Some(army::power(unit)))
+            (def.steady_range() + ROAM, Some(known.power()))
         } else {
             (def.steady_range(), None)
         };
-        field.threats[field.count] = Threat { unit: Some(unit), pos: place(unit), reach: reach + MARGIN, power };
+        field.threats[field.count] = Threat { unit: Some(known.unit), pos: known.place, reach: reach + MARGIN, power };
         field.count += 1;
     }
+    field.seen = field.count;
+    if sight::FOG {
+        for (pos, _) in sight::blips(slot).filter(|&(_, moves)| moves) {
+            field.add(Threat { unit: None, pos, reach: BLIP_REACH + ROAM + MARGIN, power: Some(one) });
+        }
+        for (def, pos, _) in sight::commanders(slot).filter(|&(_, _, guess)| !guess) {
+            field.add(Threat { unit: None, pos, reach: commander_reach(def) + MARGIN, power: None });
+        }
+    }
+    field.seen = field.count;
     field
-}
-
-fn enemies(slot: u32) -> impl Iterator<Item = Player> {
-    let me = Player::of_slot(slot);
-    (0..10).filter(move |&s| s != slot && !me.allied_with(s)).map(Player::of_slot).filter(|p| p.live())
 }
 
 /// A position in whole world units, x and z.
@@ -297,7 +401,7 @@ fn cells(a: Cell, b: Cell) -> i32 {
     (a.x - b.x).abs().max((a.y - b.y).abs())
 }
 
-/// Whether a record still holds the unit it held.
+/// Whether a record still holds the unit it held: asked with `sight::FOG` off only.
 fn alive(unit: Unit) -> bool {
     Unit::at_number(unit.number()) == Some(unit)
 }
@@ -394,26 +498,55 @@ fn choose(p: &Party, field: &Field, slot: u32, lead: Unit, commander: Option<[i3
     // The best is tried first, then the best after it: the last one tried, by cost and then by number.
     let mut tried: Option<(f32, u32)> = None;
     for _ in 0..TRIES {
-        let mut best: Option<(f32, Unit)> = None;
-        for unit in enemies(slot).flat_map(Player::units).filter(|u| prey(u.def())) {
-            let at = place(unit);
+        let mut best: Option<(f32, sight::Known)> = None;
+        // Of what the player knows of (`sight::enemy`): a building it remembers, a constructor it has seen not long ago.
+        for known in sight::enemy(slot).filter(|k| prey(k.def) && k.fresh()) {
+            let (unit, at) = (known.unit, known.place);
             let cost = far(from, at) - commander.map_or(0.0, |c| FAR_FROM_COMMANDER * far(at, c))
-                + if unit.def().extracts_metal() { 0.0 } else { EXTRACTOR_FIRST };
+                + if known.def.extracts_metal() { 0.0 } else { EXTRACTOR_FIRST };
             if tried.is_some_and(|(c, n)| cost < c || (cost == c && unit.number() <= n)) || best.is_some_and(|(b, _)| cost >= b) {
                 continue;
             }
-            if p.is_barred(unit, now) || field.danger(at, strength) || !(crosses || terrain::joined(lead.cell(), unit.cell())) {
+            if p.is_barred(unit, now) || field.danger(at, strength) || !(crosses || terrain::joined(lead.cell(), known.cell)) {
                 continue;
             }
-            best = Some((cost, unit));
+            best = Some((cost, known));
         }
-        let (cost, unit) = best?;
-        if field.clear(from, place(unit), strength) && game::can_attack(lead, unit) {
-            return Some(Target { unit, kind: unit.kind(), finished: !unit.unfinished(), extractor: unit.def().extracts_metal() });
+        let (cost, known) = best?;
+        if field.clear(from, known.place, strength) && game::can_attack(lead, known.unit) {
+            return Some(Target { unit: known.unit, kind: known.kind, finished: !known.unfinished, extractor: known.def.extracts_metal() });
         }
-        tried = Some((cost, unit.number()));
+        tried = Some((cost, known.unit.number()));
     }
     None
+}
+
+/// The middle of a cell in whole world units, x and z.
+fn middle(cell: Cell) -> [i32; 2] {
+    [cell.x * 16 + 8, cell.y * 16 + 8]
+}
+
+/// Where a party with no target to go for goes to look for one (`sight::FOG`): where an extractor would stand in the
+/// part of the map nearest the enemy's start that has not been looked at for a while, if the place is not dangerous
+/// by what is known. Once something of the enemy is known (`guesses`) the guess about where its commander is counts,
+/// and the party keeps `LOOK_OUT` from its start: the first look is at the enemy's start itself.
+fn look_point(p: &Party, field: &Field, slot: u32, lead: Unit, guesses: bool) -> Option<Cell> {
+    let strength = p.strength(place(lead));
+    let crosses = terrain::crosses(lead.def());
+    let (count, keep_out) = if guesses { (field.count, LOOK_OUT) } else { (field.seen, 0) };
+    sight::look_point(slot, lead.cell(), keep_out, |at| (crosses || terrain::joined(lead.cell(), at)) && !field.danger_of(count, middle(at), strength))
+}
+
+/// Sends a raider to look at a place, if its way there is clear of what is known to be dangerous; it goes back if not.
+fn go_look(unit: Unit, to: Cell, rally: Cell, field: &Field, strength: f32, guesses: bool) {
+    let count = if guesses { field.count } else { field.seen };
+    if field.clear_of(count, place(unit), middle(to), strength) {
+        if unit.going_to() != Some(to) {
+            game::order_move(unit, army::world_pos(to));
+        }
+    } else {
+        retreat(unit, rally, field, strength);
+    }
 }
 
 /// One pass of the raid for a player, before the army's: `wave` is the army's memory, whose units are not taken.
@@ -450,7 +583,7 @@ pub fn pass(slot: u32, wave: &army::Memory, world: &World, now: u32) {
         }
         let Some((_, unit)) = best else { break };
         if let Some(free) = p.raiders.iter_mut().find(|r| r.is_none()) {
-            *free = Some(Raider { unit, since: now, away: false });
+            *free = Some(Raider { unit, since: now, away: false, health: unit.health() });
             p.made += 1;
         }
     }
@@ -462,67 +595,122 @@ pub fn pass(slot: u32, wave: &army::Memory, world: &World, now: u32) {
         p.out = true;
     }
     let rally = world.front;
-    let field = threats(slot);
-    let commander = world.commander.map(place);
-    if !p.out || world.target.is_none() {
-        for unit in p.units() {
-            retreat(unit, rally, field, p.strength(place(unit)));
+    let field = threats(slot, p.units().map(army::power).fold(0.0, f32::max));
+    // Sight: a raider away from the base that has lost health where nothing the player knows of reaches it has found
+    // something it does not see. The place is kept clear of as a tower's is.
+    if sight::FOG {
+        for (at, _) in p.unseen.iter().flatten().filter(|(_, when)| now.wrapping_sub(*when) < sight::WARY) {
+            field.add(Threat { unit: None, pos: *at, reach: UNSEEN_REACH + MARGIN, power: None });
         }
-        trace(p, field, commander);
+        for i in 0..MOST {
+            let Some(raider) = p.raiders[i] else { continue };
+            let (unit, health) = (raider.unit, raider.unit.health());
+            let at = place(unit);
+            if health < raider.health && cells(unit.cell(), world.home) > army::DEFEND && field.clearance(at) > 0 {
+                p.unseen[p.unseen_count % UNSEEN] = Some((at, now));
+                p.unseen_count += 1;
+                field.add(Threat { unit: None, pos: at, reach: UNSEEN_REACH + MARGIN, power: None });
+            }
+            if let Some(kept) = p.raiders[i].as_mut() {
+                kept.health = health;
+            }
+        }
+        field.seen = field.count;
+        for (def, pos, _) in sight::commanders(slot).filter(|&(_, _, guess)| guess) {
+            field.add(Threat { unit: None, pos, reach: commander_reach(def) + MARGIN + GUESS, power: None });
+        }
+    }
+    // The enemy commander that the targets are chosen far from: with `sight::FOG`, where it is taken to be.
+    let commander = if sight::FOG { sight::commanders(slot).map(|(_, at, _)| at).next() } else { world.commander.map(place) };
+    // Sight: while no building of the enemy is known, the first raider goes to look where the enemy started, alone,
+    // as soon as it is made. An enemy unit met on the way is no reason to turn back.
+    let unfound = sight::FOG && !sight::enemy(slot).any(|k| !k.def.mobile());
+    if !p.out || world.target.is_none() || unfound {
+        let scout = p.units().next().filter(|_| unfound);
+        let look = scout.and_then(|lead| look_point(p, field, slot, lead, false));
+        p.looks(slot, look, now);
+        for unit in p.units() {
+            match p.look {
+                Some(to) if Some(unit) == scout => go_look(unit, to, rally, field, p.strength(place(unit)), false),
+                _ => retreat(unit, rally, field, p.strength(place(unit))),
+            }
+        }
+        trace(p, field, commander, p.target.and_then(|t| sight::known(slot, t.unit)).map(|k| k.place));
         return;
     }
-    // The target that was chosen: dead, or to be left, or kept.
+    // The target that was chosen: dead, or to be left, or kept. What is read of it is what the player knows
+    // (`sight::known`): with `sight::FOG` a target it no longer remembers is gone (seen dead, or not there where it
+    // was last seen), and so is a constructor it has not seen for a while.
     if let Some(target) = p.target {
         let unit = target.unit;
-        if !alive(unit) || unit.kind() != target.kind || (target.finished && unit.unfinished()) {
+        let known = sight::known(slot, unit).filter(|k| k.fresh());
+        let dead = !sight::FOG && (!alive(unit) || unit.kind() != target.kind);
+        let Some(known) = known.filter(|k| !dead && !(target.finished && k.unfinished)) else {
             if p.at_it {
                 p.extractors += target.extractor as u32;
                 p.others += !target.extractor as u32;
             }
             p.target = None;
-        } else {
-            let at = place(unit);
-            let lead = p.units().min_by_key(|u| far(place(*u), at) as i32).map(place).unwrap_or(at);
-            let nearest = far(lead, at) as i32;
-            if nearest + 16 < p.nearest {
-                p.nearest = nearest;
-                p.nearest_at = now;
+            return pass_on(p, slot, world, field, commander, now);
+        };
+        let at = known.place;
+        let lead = p.units().min_by_key(|u| far(place(*u), at) as i32).map(place).unwrap_or(at);
+        let nearest = far(lead, at) as i32;
+        if nearest + 16 < p.nearest {
+            p.nearest = nearest;
+            p.nearest_at = now;
+        }
+        // A raider at the target that stands in danger: the target's own place may not show it.
+        let pressed = p.units().map(place).any(|r| within(r, at, NEAR) && field.danger(r, p.strength(r)));
+        if pressed || field.danger(at, p.strength(lead)) {
+            p.left += 1;
+            if pressed {
+                p.bar(unit, now.wrapping_add(LEFT));
             }
-            // A raider at the target that stands in danger: the target's own place may not show it.
-            let pressed = p.units().map(place).any(|r| within(r, at, NEAR) && field.danger(r, p.strength(r)));
-            if pressed || field.danger(at, p.strength(lead)) {
-                p.left += 1;
-                if pressed {
-                    p.bar(unit, now.wrapping_add(LEFT));
-                }
-                p.target = None;
-            } else if p.at_it {
-                p.nearest_at = now;
-            } else if now.wrapping_sub(p.nearest_at) >= STALLED {
-                p.bar(unit, now.wrapping_add(GIVEN_UP));
-                p.target = None;
-            } else if !field.clear(lead, at, p.strength(lead)) {
-                p.target = None;
-            }
-            if let Some(kept) = p.target.as_mut() {
-                kept.finished = !unit.unfinished();
-            }
+            p.target = None;
+        } else if p.at_it {
+            p.nearest_at = now;
+        } else if now.wrapping_sub(p.nearest_at) >= STALLED {
+            p.bar(unit, now.wrapping_add(GIVEN_UP));
+            p.target = None;
+        } else if !field.clear(lead, at, p.strength(lead)) {
+            p.target = None;
+        }
+        if let Some(kept) = p.target.as_mut() {
+            kept.finished = !known.unfinished;
         }
     }
+    pass_on(p, slot, world, field, commander, now);
+}
+
+/// The rest of a pass of a party that has set out, once the target it had has been looked at again: a target is
+/// chosen if it has none, and each raider is sent.
+fn pass_on(p: &mut Party, slot: u32, world: &World, field: &Field, commander: Option<[i32; 2]>, now: u32) {
+    let rally = world.front;
+    let mut look = None;
+    let mut looker = None;
     if p.target.is_none() {
         // The raider that is farthest out leads: the one nearest the enemy.
-        let towards = world.target.map_or([0; 2], place);
+        let towards = world.target.map_or([0; 2], |t| sight::place(slot, t));
         if let Some(lead) = p.units().min_by_key(|u| far(place(*u), towards) as i32) {
             p.target = choose(p, field, slot, lead, commander, terrain::crosses(lead.def()), now);
             p.nearest = i32::MAX;
             p.nearest_at = now;
+            // Sight: with no target it knows of that is safe, the party, or one of it, goes to look for one.
+            if sight::FOG && LOOKERS > 0 && p.target.is_none() {
+                look = look_point(p, field, slot, lead, true);
+                looker = Some(lead);
+            }
         }
     }
+    p.looks(slot, look, now);
+    // Where the target is known to be, and whether a raider sees it.
+    let aim = p.target.and_then(|t| sight::known(slot, t.unit));
     // Each raider goes for the target if its own way there is clear, and home if not: one made after the party left
     // crosses the map alone.
     // But while an enemy fighting unit is at the base, the raiders near the base fight it, as the army's units there
     // do: a base that is lost while its raiders kill extractors has lost.
-    let intruder = world.intruder.filter(|i| DEFEND && !field.deadly(place(*i)));
+    let intruder = world.intruder.filter(|i| DEFEND && !field.deadly(sight::place(slot, *i)));
     for raider in p.raiders.iter_mut().flatten() {
         raider.away = cells(raider.unit.cell(), world.home) > army::DEFEND;
     }
@@ -543,34 +731,39 @@ pub fn pass(slot: u32, wave: &army::Memory, world: &World, now: u32) {
             }
             continue;
         }
-        match p.target {
-            Some(target) if field.clear(from, place(target.unit), p.strength(from)) => {
-                at_it |= within(from, place(target.unit), unit.def().steady_range().max(NEAR));
+        match (p.target, aim) {
+            (Some(target), Some(aim)) if field.clear(from, aim.place, p.strength(from)) => {
+                // A target that dies is the raid's kill when a raider at it saw it.
+                at_it |= aim.visible && within(from, aim.place, unit.def().steady_range().max(NEAR));
                 if unit.order_target() != Some(target.unit) && !game::order_attack_unit(unit, target.unit) {
                     retreat(unit, rally, field, p.strength(from));
                 }
             }
-            _ => retreat(unit, rally, field, p.strength(from)),
+            _ => match p.look {
+                Some(to) if LOOKERS > 1 || looker == Some(unit) => go_look(unit, to, rally, field, p.strength(from), true),
+                _ => retreat(unit, rally, field, p.strength(from)),
+            },
         }
     }
     p.at_it = at_it;
-    trace(p, field, commander);
+    trace(p, field, commander, aim.map(|k| k.place));
 }
 
 /// With `RAID_TRACE`, the raid's numbers in the debug words that the plan writes (`core play --report`):
 /// - 0: raiders enlisted x 10000 + lost x 100 + alive;
 /// - 1: targets left for danger x 1000000 + the target's number x 10 + what the party is doing (0 waiting to set
-///   out, 1 with no target, 2 after an extractor, 3 after another target);
+///   out, 1 with no target, 2 after an extractor, 3 after another target, 4 gone to look);
 /// - 2: how near the nearest raider is to the enemy commander, in world units (at most 9999), + the raiders that
 ///   stand in danger x 10000;
 /// - 3: extractors killed + other targets killed x 1000 + raiders lost away from the base x 1000000;
 /// - 7: seconds the lost raiders lived, together, x 10000 + how near the nearest raider is to the target.
-fn trace(p: &Party, field: &Field, commander: Option<[i32; 2]>) {
+fn trace(p: &Party, field: &Field, commander: Option<[i32; 2]>, aim: Option<[i32; 2]>) {
     if !TRACE {
         return;
     }
     let near = |to: Option<[i32; 2]>| to.and_then(|to| p.units().map(|u| far(place(u), to) as i32).min()).unwrap_or(-1);
     let doing = match p.target {
+        _ if p.look.is_some() => 4,
         _ if !p.out => 0,
         None => 1,
         Some(t) if t.extractor => 2,
@@ -581,5 +774,5 @@ fn trace(p: &Party, field: &Field, commander: Option<[i32; 2]>) {
     let pressed = p.units().map(place).filter(|&at| field.danger(at, p.strength(at))).count() as i32;
     game::mark(2, near(commander).min(9999) + pressed * 10000);
     game::mark(3, (p.extractors + p.others * 1000 + p.lost_away * 1_000_000) as i32);
-    game::mark(7, (p.lived / 30 * 10000) as i32 + near(p.target.map(|t| place(t.unit))).clamp(0, 9999));
+    game::mark(7, (p.lived / 30 * 10000) as i32 + near(aim).clamp(0, 9999));
 }

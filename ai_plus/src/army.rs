@@ -8,7 +8,8 @@
 //! amphibious units) go in the waves, and the ground units stay to guard the base.
 //!
 //! The enemy's units are read from the game's records with no test of what the player has seen: as the game's own
-//! computer player finds its targets; or, with `sight::FOG`, from what the player has seen.
+//! computer player finds its targets; or, with `sight::FOG`, from what the player has seen (`sight::look` in place of
+//! `look`, and `sight::cell` and `sight::health_percent` for where an enemy is and the health it has).
 
 use crate::game::{self, Cell, Def, Player, Unit};
 use crate::{sight, terrain};
@@ -51,7 +52,7 @@ const ARMED_WEIGHT: f32 = 1.5;
 const TOTAL_WEIGHT: f32 = 0.5;
 /// What a commander's metal is taken to be: its type costs some thirty thousand, so that it cannot be built, which
 /// would make it outweigh any army.
-const COMMANDER_METAL: f32 = 800.0;
+pub(crate) const COMMANDER_METAL: f32 = 800.0;
 /// What stands within this many cells of a unit guards it.
 pub(crate) const GUARD: i32 = 24;
 /// A strike on the commander that has not brought its health lower for this long, in ticks (a minute), is given up, and
@@ -195,12 +196,12 @@ fn sigmoid(z: f32) -> f32 {
 /// The chance, 0 to 1, that the side with `armed` metal in armed units (`mine`) beats the side with `theirs`, given
 /// the metal of all their finished units (`total`, `their_total`): a logistic of the differences of the logarithms,
 /// with weights set by hand. Armed metal counts most, all metal (what makes more) less.
-fn chance(armed: f32, total: f32, their_armed: f32, their_total: f32) -> f32 {
+pub(crate) fn chance(armed: f32, total: f32, their_armed: f32, their_total: f32) -> f32 {
     sigmoid(ARMED_WEIGHT * (ln(armed + 1.0) - ln(their_armed + 1.0)) + TOTAL_WEIGHT * (ln(total + 1.0) - ln(their_total + 1.0)))
 }
 
 /// The metal a unit of a type is worth: its cost, but a commander's at most `COMMANDER_METAL`.
-fn metal(def: Def) -> f32 {
+pub(crate) fn metal(def: Def) -> f32 {
     if def.is_commander() { def.metal_cost().min(COMMANDER_METAL) } else { def.metal_cost() }
 }
 
@@ -235,12 +236,12 @@ pub struct World {
 }
 
 /// A wave's target is a building more than this many cells from the enemy commander, while there is one (0: any).
-const AVOID: i32 = crate::knob::knob!("AVOID", 0) as i32;
+pub(crate) const AVOID: i32 = crate::knob::knob!("AVOID", 0) as i32;
 /// No wave leaves until the player's fighting units are this many times as strong as the enemy's armed units (0: no
 /// such rule), and one that is out comes home below `HOLD_BACK` times. A commander with a D-gun counts `DGUN_WORTH` more.
 const HOLD: f32 = crate::knob::knob!("HOLD", 0);
 const HOLD_BACK: f32 = crate::knob::knob!("HOLD_BACK", 0);
-const DGUN_WORTH: f32 = crate::knob::knob!("DGUN_WORTH", 100);
+pub(crate) const DGUN_WORTH: f32 = crate::knob::knob!("DGUN_WORTH", 100);
 
 /// A wave this many times as strong as what guards the commander strikes again without the rest (0: never).
 const OVERWHELM: f32 = crate::knob::knob!("OVERWHELM", 0);
@@ -282,14 +283,14 @@ const JOIN_ANY: bool = crate::knob::knob!("JOIN_ANY", 0) != 0.0;
 
 /// Whether an enemy fighting unit within `DEFEND_NEAR` cells of any of the player's buildings is gone for, as one
 /// near the base is: the extractors far from the base are what a raid kills.
-const DEFEND_ALL: bool = crate::knob::knob!("DEFEND_ALL", 0) != 0.0;
-const DEFEND_NEAR: i32 = crate::knob::knob!("DEFEND_NEAR", 16) as i32;
-const BUILDINGS_SEEN: usize = 128;
+pub(crate) const DEFEND_ALL: bool = crate::knob::knob!("DEFEND_ALL", 0) != 0.0;
+pub(crate) const DEFEND_NEAR: i32 = crate::knob::knob!("DEFEND_NEAR", 16) as i32;
+pub(crate) const BUILDINGS_SEEN: usize = 128;
 
 /// Whether the wave's target is the nearest enemy building that the army can beat what guards, not the nearest of all:
 /// one whose guard, times `SAFE_ODDS`, is no stronger than the player's fighting units together.
-const SAFE_TARGET: bool = crate::knob::knob!("SAFE_TARGET", 0) != 0.0;
-const SAFE_ODDS: f32 = crate::knob::knob!("SAFE_ODDS", 1.0);
+pub(crate) const SAFE_TARGET: bool = crate::knob::knob!("SAFE_TARGET", 0) != 0.0;
+pub(crate) const SAFE_ODDS: f32 = crate::knob::knob!("SAFE_ODDS", 1.0);
 /// The enemy's armed units that `safe_target` looks at.
 const ARMED_SEEN: usize = 128;
 
@@ -450,7 +451,8 @@ pub fn world_pos(cell: Cell) -> [i32; 3] {
 /// enemy is dead. (An order to attack a place never ends: the unit fires at the ground there for good.) A unit that
 /// cannot attack it (an anti-air unit sent at a building) goes along.
 fn strike(unit: Unit, enemy: Unit) {
-    if !game::order_attack_unit(unit, enemy) && distance(unit.cell(), enemy.cell()) > ESCORT {
+    // Sight: the enemy is where the player takes it to be.
+    if !game::order_attack_unit(unit, enemy) && distance(unit.cell(), sight::cell(unit.owner(), enemy)) > ESCORT {
         game::order_move(unit, enemy.pos());
     }
 }
@@ -460,6 +462,9 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let me = Player::of_slot(slot);
     let Some(target) = world.target else { return };
     let rally = world.front;
+    // Sight: where an enemy is, and the health it has, are what the player knows of them: with `sight::FOG` off, what
+    // its record has.
+    let cell = |enemy: Unit| sight::cell(slot, enemy);
     // The units that go in a wave: where the land is split, those that cross the water; elsewhere those on the ground.
     let goes = |def: Def| if world.split { terrain::crosses(def) } else { !def.flies() };
     // Air arm: bombers and anti-air units are not the army's to order (`air::keeps`), nor are the raiders (`raid::holds`).
@@ -476,7 +481,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     }
     // A wave on the ground that for a long while neither comes near its target nor fights is not going to arrive.
     if memory.attacking && !world.split {
-        let nearest = army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), target.cell())).min().unwrap_or(i32::MAX);
+        let nearest = army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), cell(target))).min().unwrap_or(i32::MAX);
         if nearest <= ARRIVED || me.fought() != memory.fought {
             memory.fought = me.fought();
             memory.fought_at = now;
@@ -531,7 +536,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let strength: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def()) && outranges(u)).map(power).sum();
     let strikers = if sieging { army().filter(|u| memory.in_wave(*u) && goes(u.def()) && outranges(u)).count() as u32 } else { wave };
     let wave_metal: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(|u| metal(u.def())).sum();
-    let health = world.commander.map_or(0, Unit::health_percent);
+    let health = world.commander.map_or(0, |c| sight::health_percent(slot, c));
     let rested = memory.gave_up_at.is_none_or(|t| now.wrapping_sub(t) >= STRIKE_REST);
     // A wave many times as strong as the commander's guard does not wait out the rest after a strike given up.
     let strength_all: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(power).sum();
@@ -559,7 +564,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let walking = STRIKE_ARRIVE
         && memory.striking
         && now.wrapping_sub(memory.struck_at) < STRIKE_WALK
-        && world.commander.is_some_and(|c| army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), c.cell())).min().is_none_or(|d| d > ARRIVED));
+        && world.commander.is_some_and(|c| army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), cell(c))).min().is_none_or(|d| d > ARRIVED));
     if begins || health < memory.low || walking {
         memory.low = health;
         memory.low_at = now;
@@ -577,7 +582,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let mut turns = begins || gives_up;
     // A wave gathers short of its target before it attacks, so that it arrives together and not strung out by its
     // units' speeds. It attacks when most of it is there, or after a while.
-    let stage = stage_point(world.home, target.cell());
+    let stage = stage_point(world.home, cell(target));
     if memory.striking && !STRIKE_STAGE {
         memory.staged = true;
     }
@@ -606,9 +611,9 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     game::mark(12, strength as i32);
     game::mark(13, world.guard_commander as i32);
     game::mark(14, world.guard_target as i32);
-    game::mark(15, world.commander.map_or(-1, |c| c.health_percent() as i32));
-    game::mark(8, army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), target.cell())).min().unwrap_or(-1));
-    game::mark(9, distance(world.home, target.cell()));
+    game::mark(15, world.commander.map_or(-1, |c| sight::health_percent(slot, c) as i32));
+    game::mark(8, army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), cell(target))).min().unwrap_or(-1));
+    game::mark(9, distance(world.home, cell(target)));
     game::mark(10, army().filter(|u| memory.in_wave(*u) && u.free()).count() as i32);
     game::mark(11, memory.stuck as i32);
     game::mark(4, all as i32);
