@@ -23,7 +23,7 @@ use crate::knob::knob;
 use crate::plan;
 
 /// The bombers a player keeps, made again as they are lost (0: no air arm).
-pub const AIR: u32 = knob!("AIR", 0) as u32;
+pub const AIR: u32 = knob!("AIR", 3) as u32;
 /// The fighting units on the ground a player has had at once before its aircraft plant is wanted. A plant costs
 /// eight of them: with none first the economy stops for it, and after six the bombers come too late for the match.
 const AIR_AFTER: u32 = knob!("AIR_AFTER", 3) as u32;
@@ -32,7 +32,7 @@ const AIR_AFTER: u32 = knob!("AIR_AFTER", 3) as u32;
 const AIR_LEAST: u32 = knob!("AIR_LEAST", 1) as u32;
 /// The anti-air units a player makes for each armed aircraft the enemy has had at once (0: no anti-air), to
 /// `AA_MOST` of them; and the anti-air towers it builds, to `AA_TOWERS`, `AA_HOME` of them by the base.
-pub const AA: f32 = knob!("AA", 0);
+pub const AA: f32 = knob!("AA", 1);
 const AA_MOST: u32 = knob!("AA_MOST", 6) as u32;
 const AA_TOWERS: u32 = knob!("AA_TOWERS", 6) as u32;
 const AA_HOME: u32 = knob!("AA_HOME", 2) as u32;
