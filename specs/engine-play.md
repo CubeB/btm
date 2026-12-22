@@ -802,7 +802,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
   `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
-  `music_volume` (`name` the volume in decimal, `volume` `-`; `kit:docs/sound-log.md`, "Kinds"; a repeated volume is logged again), stamped and compared as the sound calls are
+  `music_volume` (`name` the volume in decimal and `volume` `-`: `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
   `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
@@ -948,22 +948,16 @@ In a live session the core calls the slots of `kit:interfaces/host.h` (the host 
 the module made them, and handed over before the frame is presented:
 
 - **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
-  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core defines every import of every one of them,
-  each by its name and with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, nine calls, section 17 of
-  the ABI page). The majors the core holds for the module's entry are the kit's (`kit:wasm/modules.json`, `majors`): `presentation` 1, `display`, `sound`,
-  `interface`, `commands` and `music` 1, `files` 3 and `view` 3, and the module is built against these. A module that imports a name the core did
-  not define, or one of another type, does not instantiate: in the core's own run the refusal is `instantiate`, the seventh in the
-  order of `kit:docs/core-gate.md`, "loader and fuel", "Which error comes first" (`specs/engine-core.md`, section 4.9, lists it: after
-  `nan_unwrapped`, before the module's imports are linked), a start-up refusal that ends the run as `specs/engine-core.md`, section 4.8, says; the line
-  `load: the module has an import the interface does not list` is the presentation gate's answer for a module it hosts itself
-  (`kit:docs/presentation-interface.md`, section 4), not an output of a core's run.
+  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core answers every call of every one of them, each by its name and
+  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page). A module that imports
+  a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
+  as `specs/engine-core.md`, section 4.8, says (the class it is given and the line it writes are not judged: Unrecorded).
   In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
   (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
-  session that starts in a match, so that every `PlayTrack` is then refused), `Playing` 0, and the other calls written as the sound log's music lines (4.10;
-  `kit:docs/sound-log.md`, "Kinds"), one line for each call the core receives (the module's own check that a category differs from the last comes
-  first, so the host adds none), and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
-  `a music track is outside 1 to the track count` and `a music volume is outside 0 to 64`. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which
-  the kit does not define and the module never makes.)
+  session that starts in a match, where a `PlayTrack` is refused and ends the run), `Playing` 0, and the other calls written as the sound log's music lines
+  (4.10; `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
+  `a music track is outside 1 to the track count`, `a music volume is outside 0 to 64` and, for a narration path, `a sound name is longer than 255 bytes` or
+  `a sound name has a byte outside 0x20 to 0x7e`. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
