@@ -802,7 +802,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
   `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
-  `music_volume` (the volume in decimal; `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
+  `music_volume` (`name` the volume in decimal, `volume` `-`; `kit:docs/sound-log.md`, "Kinds"; a repeated volume is logged again), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
   `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
@@ -948,15 +948,18 @@ In a live session the core calls the slots of `kit:interfaces/host.h` (the host 
 the module made them, and handed over before the frame is presented:
 
 - **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
-  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core is the host of every one of them, so the
-  manifest the core runs the game with names the major of each group and, for each, the signature of every call the module imports, as the
-  kit's manifest gives them (`kit:wasm/modules.json`, `majors` and `signatures`; for `music`, major 1 and its nine calls,
-  `kit:docs/module-abi.md`, section 17). The core's set of modules is checked before any call is made: an import that no group of the set
-  provides, or whose signature differs from the group's, refuses the module and with it the run, and a core that leaves one group
-  out plays no scenario. What each call of the `music` group does is the next item and 4.10; in a test-mode run, which has no music
-  device, the core answers all nine as the gate's host does (`kit:docs/presentation-interface.md`, section 4, "`music`";
-  `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a session that starts in a match), `Playing` 0, the
-  other calls written as the sound log's music lines (`kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says.
+  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core defines every import of every one of them,
+  each by its name and with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, nine calls, section 17 of
+  the ABI page), and the module's entry (`kit:wasm/modules.json`, `modules`, `presentation`) names the major of the eight interfaces it is built against
+  (`presentation`, the six groups and `view`). The core has no file to read them from: it carries the manifest with its modules (the table of inputs, "The modules").
+  A module that imports a name the core did not define, or one of another type, does not instantiate: the refusal is `instantiate`, the seventh in the
+  order of `kit:docs/core-gate.md`, "loader and fuel", "Which error comes first" (`specs/engine-core.md`, section 4.9, lists it: after `nan_unwrapped`, before the module's start function runs), a start-up refusal that ends
+  the run as `specs/engine-core.md`, section 4.8, says, and the module of a core that leaves a call of the `music` group undefined is refused this way.
+  In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
+  (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
+  session that starts in a match), `Playing` 0, and the other calls written as the sound log's music lines (4.10;
+  `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
+  `a music track is outside 1 to the track count` and `a music volume is outside 0 to 64`.
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
@@ -976,7 +979,7 @@ the module made them, and handed over before the frame is presented:
   that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
   an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
   The gate's host sends each fade's end 38 frames after the frame of the `SetCategory` (159 after one to category 0) as the last input of its frame
-  (`kit:docs/presentation-gate.md`, "The music's fades"); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
+  (`kit:docs/presentation-gate.md`, "The music's fades": a later `SetCategory` with `fade` 1 replaces the pending end, a `StopMusic` drops it and a change with `fade` 0 leaves it, and the frames are the frames the core runs); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
   order the ends came; the inputs of a frame's ends come after that frame's other inputs, which is the kit's place for the gate's host; and an end that comes while no
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
