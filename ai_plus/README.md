@@ -19,7 +19,9 @@ matches of 32 and draws two, in ten minutes on average.
 `ai_plus_hard.wasm` (everything: the same as `ai_plus.wasm`), `ai_plus_fair.wasm` (as hard, but knowing of the enemy
 only what its own units and radars have seen), `ai_plus_normal.wasm` (no bombers, no raiders, the D-gun only when the
 commander is in danger) and `ai_plus_easy.wasm` (no D-gun, no towers, a strike on the commander only by a wave of
-twelve). A level is easier by what the player does, never by what it is given.
+twelve). A level is easier by what the player does, never by what it is given. Measured (32 matches, 17 minutes):
+easy wins 29 against `ai` and loses none; normal wins 15 and loses 4 against easy; hard wins 6 and loses 4 against
+normal with 21 not ended (its bombers come at about the eleventh minute); fair is level with normal.
 
 ## How a mod is called
 
@@ -715,6 +717,11 @@ A change is kept from here on only if it beats the build before and finishes no 
 24 lost of 64 (0.36), since one side sees everything and the other does not. Against the league it loses no match:
 6 won of 32 against the first build of the session, 5 against the build with the D-gun, 9 against the towers, and 28
 against `ai` with 4 not ended. It is the level called fair.
+
+**Energy.** The store is below one D-gun shot in 25 to 40% of the mod's reports, on every map, and more energy is
+asked for only once building has stalled. Asking sooner loses: energy before another extractor while the store is
+below 30%, 50% or 70% of what it holds scored 0.41, 0.41 and 0.42 (`ENERGY_KEEP`), as the energy kept for the D-gun
+had (0.45). An extractor is worth more than the energy that would have fired the D-gun.
 
 None of the rules made from the reading won: what a reading finds is where units die and what kills them, and a rule
 that keeps units from there also keeps them from what they were doing. What has won, every time, is something the
