@@ -387,3 +387,167 @@ fn a_synced_lua_mod_refuses_air_targets_and_counts_the_units_created() {
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A compiled unit script (`specs/scripts.md`, "Arguments outside the block"): the 11-word header, the code, then the script
+/// entry, script name and piece name tables, then the names. Authored here: no game file is read or copied.
+fn cob(code: &[u32], scripts: &[(&str, u32)], pieces: &[&str]) -> Vec<u8> {
+    let at_code = 44;
+    let at_entries = at_code + 4 * code.len();
+    let at_names = at_entries + 4 * scripts.len();
+    let at_pieces = at_names + 4 * scripts.len();
+    let mut text = at_pieces + 4 * pieces.len();
+    let header = [4, scripts.len(), pieces.len(), code.len(), 0, 0, at_entries, at_names, at_pieces, at_code, 0];
+    let mut b: Vec<u8> = header.iter().flat_map(|w| (*w as u32).to_le_bytes()).collect();
+    b.extend(code.iter().flat_map(|w| w.to_le_bytes()));
+    b.extend(scripts.iter().flat_map(|(_, entry)| entry.to_le_bytes()));
+    let names: Vec<&str> = scripts.iter().map(|(n, _)| *n).chain(pieces.iter().copied()).collect();
+    for n in &names {
+        b.extend((text as u32).to_le_bytes());
+        text += n.len() + 1;
+    }
+    for n in &names {
+        b.extend(n.as_bytes());
+        b.push(0);
+    }
+    b
+}
+
+const PUSH: u32 = 0x1002_1001;
+const STORE_LOCAL: u32 = 0x1002_3002;
+const DROP: u32 = 0x1002_4000;
+const RANDOM: u32 = 0x1004_1000;
+const GET: u32 = 0x1004_2000;
+const GET_4: u32 = 0x1004_3000;
+const SET: u32 = 0x1008_2000;
+const SLEEP: u32 = 0x1001_3000;
+const JUMP: u32 = 0x1006_4000;
+const RETURN: u32 = 0x1006_5000;
+
+/// A unit script whose `Create` loops every 500 ms: it adds 1 to value 5001, then sets 5003 to the read of 5000, 5004 to
+/// GET_UNIT_VALUE_4 of 5002 with the arguments 11, 22, 33, 44, and 5005 to 5008 to the reads of 71 (value set 1), 370 (set 2),
+/// 4 (built in) and 6000; its `SweetSpot` sets 5009 to 1, draws a random number and answers piece 0.
+fn values_script() -> Vec<u8> {
+    let mut create = vec![PUSH, 5001, PUSH, 1, SET, PUSH, 5003, PUSH, 5000, GET, SET];
+    create.extend([PUSH, 5004, PUSH, 5002, PUSH, 11, PUSH, 22, PUSH, 33, PUSH, 44, GET_4, SET]);
+    for (to, from) in [(5005, 71), (5006, 370), (5007, 4), (5008, 6000)] {
+        create.extend([PUSH, to, PUSH, from, GET, SET]);
+    }
+    create.extend([PUSH, 500, SLEEP, JUMP, 0]);
+    let sweet = create.len() as u32;
+    create.extend([PUSH, 5009, PUSH, 1, SET, PUSH, 1, PUSH, 100, RANDOM, DROP, PUSH, 0, STORE_LOCAL, 0, RETURN]);
+    cob(&create, &[("Create", 0), ("SweetSpot", sweet)], &["base"])
+}
+
+/// What the unit script above told value 5003 to 5008 (words 0 to 5), the unit of the last set of 5003 and its type (6
+/// and 7), the sets of 5003 (8) and of 5009, one for each run of `SweetSpot` (9); it answers 5002 with its four arguments as
+/// decimal digits and 4, 71 and 370 with the value number negated.
+const PROBE: &str = r#"
+local function put(i, v) Store.write(4 * i, string.pack("<i4", v)) end
+local function get(i) return (string.unpack("<i4", Store.read(Mod.index, 4 * i, 4))) end
+Mod.on("CobGetValue", function(u, n, a, b, c, d)
+  if n == 5002 then return a * 1000000 + b * 10000 + c * 100 + d end
+  return -n
+end, {subjects = {5002, 4, 71, 370}})
+Mod.on("CobSetValue", function(u, n, v)
+  if n == 5009 then put(9, get(9) + 1) return end
+  put(n - 5003, v)
+  if n == 5003 then put(6, u) put(7, Unit.type(u) or -1) put(8, get(8) + 1) end
+end, {subjects = {5003, 5004, 5005, 5006, 5007, 5008, 5009}})
+"#;
+
+/// "GetSweetSpot: <calls> calls, <hits> answered from the memo" of a `CORE_PROFILE` run.
+fn sweet_spot_calls(said: &str) -> (u64, u64) {
+    let l = said.lines().find(|l| l.trim_start().starts_with("GetSweetSpot:")).unwrap_or_else(|| panic!("no profile line: {said}"));
+    let n: Vec<u64> = l.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap()).collect();
+    (n[0], n[1])
+}
+
+fn words(region: &[u8], at: u32, n: usize) -> Vec<i32> {
+    (0..n).map(|i| word(region, at as usize + 4 * i) as i32).collect()
+}
+
+#[test]
+fn a_unit_script_reads_and_sets_a_mods_own_values_through_lua() {
+    let Some(game) = std::env::var("TA_DIR").ok().filter(|d| Path::new(d).is_dir()) else {
+        eprintln!("TA_DIR names no game data: nothing is played");
+        return;
+    };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = std::env::temp_dir().join(format!("btm-mods-cob-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // combat: the raiders of player 1 attack player 0's ARMSTUMP tanks, whose script is the one above
+    let combat = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../netplay/scenarios/combat.txt")).unwrap();
+    let text: String = combat.lines().map(|l| if l.starts_with("ticks ") { "ticks 900".to_string() } else { l.to_string() }).collect::<Vec<_>>().join("\n") + "\n";
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+
+    let store = dir.join("store");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mods/examples/cob-values");
+    let script = std::fs::read(example.join("main.lua")).unwrap();
+    let manifest = std::fs::read(example.join("manifest.json")).unwrap();
+    let digest = put(&store, &script);
+    assert!(String::from_utf8_lossy(&manifest).contains(&digest), "mods/examples/cob-values/manifest.json names main.lua by its digest, {digest}");
+    let tally = put(&store, &manifest);
+    let data = put(&store, &values_script());
+    let parts: Vec<String> = ["ARMSTUMP", "CORRAID", "ARMCOM", "CORCOM"].iter().map(|t| format!(r#"{{"kind": "data", "digest": "{data}", "path": "scripts/{t}.COB"}}"#)).collect();
+    let unit_script = put(&store, format!(r#"{{"format": 1, "name": "Script", "version": "0.1", "parts": [{}]}}"#, parts.join(", ")).as_bytes());
+    let s = put(&store, PROBE.as_bytes());
+    let probe = put(
+        &store,
+        format!(r#"{{"format": 1, "name": "Probe", "version": "0.1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{s}", "name": "main.lua"}}], "hooks": [{{"hook": "CobGetValue", "part": "main.lua"}}, {{"hook": "CobSetValue", "part": "main.lua"}}], "store": 40, "lua_memory": 1048576}}"#).as_bytes(),
+    );
+    let sets = put(&store, br#"{"format": 1, "name": "Sets", "version": "0.1", "parts": [], "options": {"cob_value_sets": [1, 2]}}"#);
+    let args = |list: &[&String]| {
+        let l: Vec<&str> = list.iter().map(|s| s.as_str()).collect();
+        vec!["--mod-store".to_string(), store.display().to_string(), "--mod-set".to_string(), l.join(",")]
+    };
+    let stores = |list: &[&String]| {
+        use engine_core::mods::*;
+        let entries: Vec<input::Entry> = list.iter().map(|d| input::Entry { digest: unhex32(d).unwrap(), settings: Vec::new() }).collect();
+        let set = resolve::resolve(&entries, &store::Store::at(&store), &resolve::build_base(), None).unwrap();
+        let region = region::Region::new(&set, 689569792, 32768, 560).unwrap();
+        region.layout.mods.iter().map(|m| m.store).collect::<Vec<u32>>()
+    };
+    // the region after the last tick, from the state dump of tick 900
+    let run = |tag: &str, list: &[&String]| {
+        let dumps = dir.join(format!("{tag}-dump"));
+        let env = [("CORE_STATEDUMP_DIR", dumps.display().to_string()), ("CORE_STATEDUMP_TICKS", "900".to_string()), ("CORE_PROFILE", "1".to_string())];
+        let r = play_env(&core, &game, &dir, tag, "", &args(list), &env);
+        assert!(r.said.contains("reached tick 900"), "{}", r.said);
+        let region = std::fs::read(dumps.join("region-900.bin")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dumps);
+        (r, region)
+    };
+
+    // the set's own unit script draws a random number in its sweet-spot query, so no query is answered from the memo
+    let (plain, _) = run("plain", &[&unit_script]);
+    let (calls, hits) = sweet_spot_calls(&plain.said);
+    assert!(calls > 0 && hits == 0, "the memo answered {hits} of the {calls} queries");
+    let (alone, region) = run("alone", &[&unit_script, &probe]);
+    assert!(alone.trace == plain.trace, "handlers that only answer values no script acts on changed the match");
+    let p = words(&region, stores(&[&unit_script, &probe])[1], 10);
+    assert!(p[8] > 0, "the script's sets reached the handler: {p:?}");
+    assert_eq!(p[0], 0, "no handler answers 5000: it reads 0");
+    assert_eq!(p[1], 11223344, "GET_UNIT_VALUE_4's arguments a, b, c, d reach the handler in order");
+    assert_eq!((p[2], p[3]), (-71, -370), "with the value sets off, the handler answers their numbers");
+    assert!(p[4] >= 0 && p[4] <= 100, "value 4 is built in, never raised: {}", p[4]);
+    assert_eq!(p[5], 0, "6000 is in no filter: 0");
+    assert!(p[6] > 0 && p[7] > 0, "a set's unit number is the script's unit: {p:?}");
+    let (calls, hits) = sweet_spot_calls(&alone.said);
+    assert_eq!(hits, 0, "with a COB value handler every sweet-spot query runs its script");
+    assert_eq!(p[9] as u64, calls, "and each run raised CobSetValue once");
+
+    // the example mod's tallies, with the value sets on: their built-in numbers win
+    let list = [&unit_script, &tally, &probe, &sets];
+    let (on, region) = run("on", &list);
+    let at = stores(&list);
+    let p = words(&region, at[2], 10);
+    let u = p[6] as u32;
+    let t = words(&region, at[1] + 4 * u, 1)[0];
+    assert!(t > 1 && p[0] == t, "the script read its unit's tally {t} from the example mod: {p:?}");
+    assert_eq!((p[2], p[3]), (u as i32, 0), "value 71 is the unit's id and 370 of 0 is 0: the sets answer, the handler is not raised");
+    let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("on.btmrec").display()), &args(&[])[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    let _ = on;
+    let _ = std::fs::remove_dir_all(&dir);
+}
