@@ -560,3 +560,5 @@ Fixed: 1 (`Sess::draw` records every `Scroll` of the module's outcome, so each c
 Answers: 3 (a map of 2048 or more rows): filed as a note. 4 (the two cursor values): filed as a note. 5 (the literal mouse-kind range): filed as a note. Code of 3, 4, 5 not changed.
 
 Unclear: nothing new. Verdicts: see below.
+
+Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` and `console-units` equal in every kind. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 9c725d1, nothing worse than the head or the baseline.
