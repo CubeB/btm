@@ -1,11 +1,13 @@
 //! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
 mod draw;
 mod fps;
+mod music;
 mod sounds;
 
 use draw::Drawer;
 use fps::Fps;
 use engine_core::play::frame_types::FInput;
+use engine_core::play::present::MusicPlayer;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -14,7 +16,7 @@ use host_window::state::{audio, lock, now_ms, shared};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--headless --script FILE --shots DIR --frames N [--realtime]]
@@ -140,6 +142,8 @@ struct Link {
     quit: AtomicBool,
     /// Close requests of the window the game has not taken: a battle's next frame gets them, any other frame ends the session.
     closes: AtomicU32,
+    /// The music player, once the game's thread has opened it.
+    music: OnceLock<music::Shared>,
 }
 
 struct Front {
@@ -206,6 +210,13 @@ impl live::Front for Front {
     }
     fn display_size(&self) -> (i32, i32) {
         (self.size.0 as i32, self.size.1 as i32)
+    }
+    fn music(&mut self) -> Option<Box<dyn MusicPlayer>> {
+        if self.headless {
+            return None;
+        }
+        let m = self.link.music.get_or_init(music::open).clone();
+        Some(Box::new(music::Music(m)))
     }
     fn status(&mut self, text: Option<&str>) {
         if self.headless {
@@ -555,7 +566,13 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut 
             _ => {}
         }
     }
-    link.idle.store(!keep_running && host_window_has_focus() == 0, Ordering::SeqCst);
+    let idle = !keep_running && host_window_has_focus() == 0;
+    link.idle.store(idle, Ordering::SeqCst);
+    if let Some(m) = link.music.get() {
+        let mut m = lock(m);
+        m.set_focus(!idle);
+        m.tick();
+    }
     true
 }
 
@@ -613,7 +630,6 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
 }
 
 fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
-    host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
@@ -691,6 +707,10 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         Size::Pixels(w, h) => (w, h),
         Size::Native => return Err("--size native needs a window".into()),
     };
+    if !a.headless {
+        // before the game's thread, which reads the music from it
+        host_window::requests::set_game_dir(std::path::Path::new(&a.game));
+    }
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
     let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
