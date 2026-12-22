@@ -1537,6 +1537,15 @@ pub(crate) unsafe fn battle_load_frame() {
     mem::zero(mem::R_DEFS, core::mem::size_of::<defs::Defs>());
     gg.prev_rows = mem::alloc(5016 * 12);
     gg.prev_n = 0;
+    if gg.file_kept == 0 && gg.map[0] != 0 {
+        // a run that began in a match chooses its files by the name alone (4.B.2): the mission's when a campaign has it with a file
+        // (the radar picture of the load frame needs them before the first view)
+        let mut file = [0u8; 256];
+        fe_camp::mission_stem_by_name(fe_camp::cz(&gg.map), &mut file);
+        if file[0] != 0 {
+            gg.map_file = file;
+        }
+    }
     a::match_start();
     d::match_start();
     e::match_start();
@@ -1597,6 +1606,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
             gg.map_file[n] = *map.add(n);
             n += 1;
         }
+        gg.file_kept = 0;
         gg.interface_type = *load.add(7 + 64) as i32;
         gg.difficulty = *load.add(7 + 64 + 3) as i32;
         gg.side = *load.add(7 + 64 + 4) as i32;

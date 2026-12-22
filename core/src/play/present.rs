@@ -109,6 +109,8 @@ pub enum Request {
     Send { kind: u32, payload: Vec<u8> },
     /// An accepted `StartMatch`: the core builds the match from the record and runs the load right after this frame.
     StartMatch(MatchRecord),
+    /// `LeaveMatch` while a match is loaded: a live session removes the match after this frame.
+    LeaveMatch,
     Scroll { tick: i32, x: i32, z: i32 },
     View { tick: i32, draws: i32 },
     /// The selected units, ascending.
@@ -156,6 +158,25 @@ pub fn unit_id_of_ref(r: u32) -> Option<u32> {
     }
 }
 
+/// The host's music player (host-display.md, 4.8, "Music"), which plays a live session's music requests.
+pub trait MusicPlayer: Send {
+    /// The tracks it plays, for a session that starts at the menus.
+    fn track_count(&mut self) -> i32;
+    fn playing(&mut self) -> bool;
+    fn set_category(&mut self, category: i32, fade: bool);
+    fn play_track(&mut self, track: i32);
+    /// `path` as the module gave it, with its directories.
+    fn start_narration(&mut self, path: &str);
+    /// A `StopStream`: a narration that has not started does not start. The stream itself is stopped by the sound request.
+    fn cancel_narration(&mut self);
+    fn stop(&mut self);
+    fn pause(&mut self);
+    fn resume(&mut self);
+    fn set_volume(&mut self, volume: i32);
+    /// The ends since the last call, in order: the track's number, 0 after a fade that ended none.
+    fn take_ends(&mut self) -> Vec<i32>;
+}
+
 /// What the host keeps for the presentation module between calls (the logs, the frame counter, the pending requests).
 #[derive(Default)]
 pub struct PresentState {
@@ -196,9 +217,11 @@ pub struct PresentState {
     pub(crate) sound_lines_at_start: usize,
     pub(crate) last_model: bool,
     pub(crate) drawn_units: Vec<u32>,
-    /// `TrackCount`'s answer: 16 in a session that starts at the menus, 0 in one that starts in a match
+    /// `TrackCount`'s answer: the player's (with none, 16) in a session that starts at the menus, 0 in one that starts in a match
     /// (fixed by the session's first load)
     pub(crate) track_count: Option<i32>,
+    /// None: the gate's host answers the music requests, and nothing plays.
+    pub music: Option<Box<dyn MusicPlayer>>,
     /// the frame at which the gate's host sends the end of the fade it was asked for last (host-display.md, "The gate's host")
     pub(crate) fade_end: Option<i32>,
 }
@@ -214,6 +237,10 @@ impl PresentState {
     /// The core calls it once the match of an accepted `StartMatch` is loaded (the next accepted call is judged against a loaded match).
     pub fn match_started(&mut self) {
         self.start_pending = false;
+    }
+    /// The core calls it once it has removed a match the player left: no frame says ENDED for a leave, so none clears `match_loaded`.
+    pub fn match_left(&mut self) {
+        self.match_loaded = false;
     }
     /// `CORE_DISPLAYLIST`-style dump: from now on the display list text (frame lines, items, cursor lines) is kept in `display_list()`.
     pub fn keep_display_list(&mut self) {
@@ -290,7 +317,13 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C, rec: &LoadRecord) -> Result
     }
     let st = state(h);
     st.in_frame = false;
-    st.track_count.get_or_insert(if rec.map.is_empty() { 16 } else { 0 });
+    if st.track_count.is_none() {
+        st.track_count = Some(match &mut st.music {
+            _ if !rec.map.is_empty() => 0,
+            Some(m) => m.track_count(),
+            None => 16,
+        });
+    }
     let base = SCRATCH_BASE;
     let end = base + 308 + 8 * rec.page_bits.len() as u32;
     if end > SCRATCH_BASE + SCRATCH_SIZE {
@@ -350,12 +383,15 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     // the layout: the record, then the arrays
     let base = SCRATCH_BASE;
     let p = &input.parts;
-    // the end of a fade comes last among the frame's inputs
+    // the music's ends come last among the frame's inputs
     let mut inputs = input.inputs.clone();
     let st = state(h);
     if st.fade_end.is_some_and(|f| f <= input.frame as i32) {
         st.fade_end = None;
         inputs.push(FInput { kind: 12, a: 0, b: 0 });
+    }
+    if let Some(m) = &mut st.music {
+        inputs.extend(m.take_ends().into_iter().map(|a| FInput { kind: 12, a, b: 0 }));
     }
     let (n_in, n_ev, n_ra, n_po) = (inputs.len() as u32, p.events.len() as u32, p.radar.len() as u32, p.poses.len() as u32);
     let in_at = align8(base + 56);

@@ -49,7 +49,7 @@ fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Ve
 
 fn fill_record(h: &Host, fd: u32, e: &files::vfs::FindEntry) {
     let m = h.mem;
-    let from_archive = matches!(e.source, files::vfs::FindSource::Archive(_));
+    let from_archive = !matches!(e.source, files::vfs::FindSource::Disk);
     let attrs = if from_archive { if e.is_dir() { 0x11 } else { 0x01 } } else { e.attributes };
     m.w32(fd, attrs);
     m.w32(fd + 4, 0);

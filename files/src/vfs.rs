@@ -66,6 +66,8 @@ mod hpi_write_test;
 mod hpi_zlib_test;
 #[cfg(test)]
 mod layout_test;
+#[cfg(all(test, feature = "mods"))]
+mod mod_layer_test;
 #[cfg(test)]
 mod mount_rejection_test;
 #[cfg(test)]

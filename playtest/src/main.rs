@@ -1,11 +1,14 @@
 //! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
+mod config;
 mod draw;
 mod fps;
+mod music;
 mod sounds;
 
 use draw::Drawer;
 use fps::Fps;
 use engine_core::play::frame_types::FInput;
+use engine_core::play::present::MusicPlayer;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -14,16 +17,19 @@ use host_window::state::{audio, lock, now_ms, shared};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--headless --script FILE --shots DIR --frames N [--realtime]]
-  --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--headless --script FILE --shots DIR --frames N [--realtime]]
+  --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then the settings file's game_dir)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
+                   --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
+  -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
+                   reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
@@ -37,6 +43,10 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
          shell's history
   --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)
   --version        the program's version (from the release tag) and short commit, on one line
+ each of these alone:
+  --default-config FILE  write a settings file with the defaults; - prints it
+  --check-config [FILE]  print what is wrong with a settings file (default: as --config) and exit with 1, or say it is ok
+  --config-schema  print the settings, their types, limits and defaults as JSON
  exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
  4 desync";
 
@@ -140,6 +150,8 @@ struct Link {
     quit: AtomicBool,
     /// Close requests of the window the game has not taken: a battle's next frame gets them, any other frame ends the session.
     closes: AtomicU32,
+    /// The music player, once the game's thread has opened it.
+    music: OnceLock<music::Shared>,
 }
 
 struct Front {
@@ -206,6 +218,13 @@ impl live::Front for Front {
     }
     fn display_size(&self) -> (i32, i32) {
         (self.size.0 as i32, self.size.1 as i32)
+    }
+    fn music(&mut self) -> Option<Box<dyn MusicPlayer>> {
+        if self.headless {
+            return None;
+        }
+        let m = self.link.music.get_or_init(music::open).clone();
+        Some(Box::new(music::Music(m)))
     }
     fn status(&mut self, text: Option<&str>) {
         if self.headless {
@@ -288,9 +307,9 @@ fn parse_size(s: &str) -> Result<Size, String> {
     let (w, h) = s
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .ok_or("--size needs WxH or native")?;
+        .ok_or("needs WxH or native")?;
     if !(MIN_SIZE.0..=MAX_SIZE.0).contains(&w) || !(MIN_SIZE.1..=MAX_SIZE.1).contains(&h) {
-        return Err(format!("--size {s} is outside 640x480 to 3840x2160"));
+        return Err(format!("{s} is outside 640x480 to 3840x2160"));
     }
     Ok(Size::Pixels(w, h))
 }
@@ -318,14 +337,14 @@ struct Args {
     colors: Vec<u8>,
     ai: Vec<u8>,
     commander_death: u32,
+    #[cfg(feature = "mods")]
+    mods: engine_core::mods::input::LaunchArgs,
 }
 
-fn args(argv: Vec<String>) -> Result<Args, String> {
-    // Windows has no HOME of its own: the profile directory stands for it there.
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<Args, String> {
     let mut a = Args {
-        game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
-        size: Size::Pixels(MIN_SIZE.0, MIN_SIZE.1),
+        game: String::new(),
+        size: config::DEFAULT_SIZE,
         fullscreen: false,
         whole_steps: false,
         keep_running: false,
@@ -344,19 +363,34 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
         colors: Vec::new(),
         ai: Vec::new(),
         commander_death: 1,
+        #[cfg(feature = "mods")]
+        mods: Default::default(),
     };
     let mut n = btm_netplay::Args::new();
     n.out = NET_OUT.into();
     // a person at the host's terminal starts the match: the lobby stays open until then
     n.auto_start = false;
+    let mut flags = config::Layer::default();
+    let mut config_file: Option<String> = None;
     let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
         // `--join` may stand with no code: it is then asked for on the terminal
         if k == "--join" {
             n.join = Some(match it.peek() {
-                Some(x) if !x.starts_with("--") => it.next().unwrap_or_default(),
+                Some(x) if !x.starts_with("--") && x != "-c" => it.next().unwrap_or_default(),
                 _ => String::new(),
             });
+            continue;
+        }
+        #[cfg(feature = "mods")]
+        if engine_core::mods::input::LaunchArgs::FLAGS.contains(&k.as_str()) {
+            a.mods.take(&k, it.next().as_deref())?;
+            continue;
+        }
+        if config::COMMANDS.contains(&k.as_str()) {
+            return Err(format!("{k} goes alone, before anything else"));
+        }
+        if flags.take_switch(&k) {
             continue;
         }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -389,12 +423,9 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
             }
             "--auto-start" => n.auto_start = true,
             "--delay" => n.delay = num(v()?)?.min(60) as u32,
-            "--game" => a.game = v()?,
-            "--size" => a.size = parse_size(&v()?)?,
-            "--fullscreen" => a.fullscreen = true,
-            "--whole-steps" => a.whole_steps = true,
-            "--keep-running" => a.keep_running = true,
-            "--fps" => a.fps = true,
+            "--game" => flags.game_dir = Some(v()?),
+            "--size" => flags.size = Some(parse_size(&v()?).map_err(|e| format!("--size {e}"))?),
+            "-c" | "--config" => config_file = Some(v()?),
             "--headless" => a.headless = true,
             "--realtime" => a.realtime = true,
             "--script" => a.script = Some(v()?),
@@ -403,6 +434,20 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
             _ => return Err(format!("unknown argument {k}")),
         }
     }
+    flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
+    // a scripted run plays the same whatever the user's own settings are
+    let default_config = default_config.filter(|_| !a.headless);
+    let given_config = config_file.as_deref().map(std::path::Path::new);
+    let set = flags.over(config::load(given_config, default_config)?);
+    a.game = set.game_dir.ok_or_else(|| {
+        let last = given_config.or(default_config).map_or("name a settings file with --config".to_string(), |p| format!("set game_dir in {}", p.display()));
+        format!("no game directory given: use --game DIR, set TA_DIR, or {last}")
+    })?;
+    a.size = set.size.unwrap_or(a.size);
+    a.fullscreen = set.fullscreen.unwrap_or(a.fullscreen);
+    a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
+    a.keep_running = set.keep_running.unwrap_or(a.keep_running);
+    a.fps = set.fps.unwrap_or(a.fps);
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
     if !std::path::Path::new(&a.game).is_dir() {
@@ -423,6 +468,10 @@ fn args(argv: Vec<String>) -> Result<Args, String> {
             n.generate = Some(g);
         }
         n.game = a.game.clone();
+        #[cfg(feature = "mods")]
+        {
+            n.mods = a.mods.clone();
+        }
         a.net = Some(n);
     }
     Ok(a)
@@ -542,7 +591,13 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut 
             _ => {}
         }
     }
-    link.idle.store(!keep_running && host_window_has_focus() == 0, Ordering::SeqCst);
+    let idle = !keep_running && host_window_has_focus() == 0;
+    link.idle.store(idle, Ordering::SeqCst);
+    if let Some(m) = link.music.get() {
+        let mut m = lock(m);
+        m.set_focus(!idle);
+        m.tick();
+    }
     true
 }
 
@@ -600,7 +655,6 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
 }
 
 fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
-    host_window::requests::set_game_dir(std::path::Path::new(&a.game));
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
@@ -645,10 +699,18 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv).map_err(|e| format!("{e}\n{USAGE}"))?;
+    let a = args(argv, config::default_path().as_deref()).map_err(|e| format!("{e}\n{USAGE}"))?;
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus and none is installed
     engine_core::play::machine::use_presentation_mp(true);
+    #[cfg(feature = "mods")]
+    {
+        use engine_core::mods::session;
+        session::set_launch(a.mods.clone());
+        if a.net.is_none() {
+            session::activate(Some(session::start(&a.mods, None, None)?));
+        }
+    }
     if a.net.is_none() {
         let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
         lobby.tick_ms = a.tick_ms;
@@ -665,11 +727,17 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     };
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
+    #[cfg(feature = "mods")]
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
-        Size::Native => return Err("--size native needs a window".into()),
+        Size::Native => return Err("the size native, from --size or the settings file, needs a window: give --size WxH".into()),
     };
+    if !a.headless {
+        // before the game's thread, which reads the music from it
+        host_window::requests::set_game_dir(std::path::Path::new(&a.game));
+    }
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
     let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
@@ -854,7 +922,7 @@ mod tests {
 
     fn parse(s: &str) -> Result<Args, String> {
         let dir = std::env::temp_dir();
-        args(format!("--game {} {s}", dir.display()).split_whitespace().map(str::to_string).collect())
+        args(format!("--game {} {s}", dir.display()).split_whitespace().map(str::to_string).collect(), None)
     }
 
     #[test]
@@ -883,6 +951,31 @@ mod tests {
     }
 
     #[test]
+    fn a_flag_overrides_the_settings_file_and_a_scripted_run_reads_only_a_given_one() {
+        let dir = std::env::temp_dir().join(format!("btm-playtest-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("c.toml");
+        std::fs::write(&file, "size = \"800x600\"\nfullscreen = true\nfps = true\nnewer = 1\n").unwrap();
+        let run = |s: &str, default: bool| {
+            let mut v = vec!["--game".to_string(), dir.display().to_string()];
+            v.extend(s.split_whitespace().map(|w| if w == "FILE" { file.display().to_string() } else { w.to_string() }));
+            args(v, default.then_some(file.as_path())).map(|a| (a.size, a.fullscreen, a.fps))
+        };
+        let of_file = Ok((Size::Pixels(800, 600), true, true));
+        let defaults = Ok((Size::Pixels(640, 480), false, false));
+        assert_eq!(run("", true), of_file);
+        assert_eq!(run("", false), defaults);
+        assert_eq!(run("-c FILE", false), of_file);
+        assert_eq!(run("--no-fullscreen --config FILE --size native", false), Ok((Size::Native, false, true)));
+        assert_eq!(run("--headless", true), defaults);
+        assert_eq!(run("--headless --config FILE", false), of_file);
+        assert!(run("--config missing.toml", true).is_err());
+        assert_eq!(run("--join -c FILE", false), of_file);
+        assert!(run("--check-config", true).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sizes() {
         assert_eq!(parse_size("1920x1080"), Ok(Size::Pixels(1920, 1080)));
         assert_eq!(parse_size("native"), Ok(Size::Native));
@@ -898,8 +991,18 @@ fn main() {
         print!("{}", btm_netplay::version_text("btm-playtest"));
         return;
     }
-    btm_netplay::install_crash_report();
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(done) = config::command(&argv) {
+        match done {
+            Ok(text) => print!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(btm_netplay::Outcome::Error.code());
+            }
+        }
+        return;
+    }
+    btm_netplay::install_crash_report();
     let net_out = net_out_of(&argv);
     let result = match &net_out {
         Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),

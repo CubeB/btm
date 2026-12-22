@@ -84,6 +84,9 @@ and 9.1):
   record), `g_simGlobals` (the `SimGlobals` record, for `g_factoryIndex`) and `g_blockBase` (to turn a block
   offset into an address and back). The module reads `g_simGlobals` also for `g_movementClasses`, which the load
   writes (section 3).
+- With the `mods` feature the entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after these, and
+  before `g_hookWords` in its hooking build (`specs/hooks.md`, section 2): the load writes the mod region's word
+  `unitCustomKeys` through it (section 4, "The custom keys").
 - `publishes`: `{"0": 12, "1": 60, "2": 24, "4": 24, "32": 48, "99": 12, "100": 20, "128": 8, "129": 8, "130":
   8, "131": 28, "137": 8, "138": 16, "160": 8, "161": 8, "162": 8, "163": 8, "164": 12, "165": 8, "166": 8,
   "169": 12, "193": 12, "194": 8, "195": 8, "226": 12, "256": 24, "258": 12, "259": 12, "261": 8, "262": 8,
@@ -194,8 +197,15 @@ null = <result>` followed by `o arg0` and `o arg1`, the two words the import wro
 (ABI 6, "Hook points"): `UpdateAllUnits` GameFrame; `KillUnit` and `UpdateUnitTail` UnitDestroyed; `CreateUnit`
 UnitCreated; `AddBuildProgress` UnitFinished; `AddRepairProgress` RepairAmount; `UpdateUnitBody` SelfHeal; and
 the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_OCCUPY (UnitWaterState), KILL
-(UnitDestroyed) and CAPTURE (UnitCreated). Milestone 3 decides how a module raises a hook; until then the
-module keeps each of these as its own call or event, and raises none.
+(UnitDestroyed) and CAPTURE (UnitCreated). Milestone 3 decides how a module raises a hook. In a build without the
+`mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
+
+With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises seven hooks, as `specs/hooks.md`, section
+4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
+`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). `GameFrame`,
+`UnitFinished`, `UnitDestroyed` and `UnitTransfer` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer"]`.
 
 ### Events
 
@@ -261,7 +271,7 @@ block offset (0 for none), and a name is NUL-padded. Section 4 names them as bel
 | CREATED(u), DIED(u) | PLAYERS_UNIT_CREATED (194), PLAYERS_UNIT_DIED (195) | `PlayersEventHeader`, 8 | `unit` *u* |
 | SQUAD(u, s) | AI_SET_SQUAD (226) | `AiSetSquad`, 12 | `unit` *u*, `squad` *s* |
 | DAMAGE(src, u, a, k) | WEAPONS_DAMAGE (256) | `WeaponsDamage`, 24 | `unit` *u*, `source` *src*, `amount` *a*, `damageKind` *k*, `direction` 0 |
-| DETONATE(u, s) | WEAPONS_DETONATE (258) | `WeaponsDetonate`, 12 | `unit` *u*, `selfDestruct` *s* |
+| DETONATE(u, s) | WEAPONS_DETONATE (258) | `WeaponsDetonate`, 12 | `unit` *u*, `selfDestruct` *s*, or the *a* + 2 of the `DeathWeapon` hook (section 4) |
 | RELEASE(u, w) | WEAPONS_RELEASE (259) | `WeaponsRelease`, 12 | `unit` *u*, `weapon` *w* |
 | INIT_SLOTS(u), REMOVE_SHOTS(u) | WEAPONS_INIT_SLOTS (261), WEAPONS_REMOVE_PROJECTILES (262) | `WeaponsEventHeader`, 8 | `unit` *u* |
 | STOCKPILES(u, a, b, c) | WEAPONS_SET_STOCKPILES (267) | `WeaponsSetStockpiles`, 20 | `unit` *u*, `stockpiles` *a*, *b*, *c* |
@@ -287,8 +297,10 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   first, last and end words without their offsets. Section 3 states the layout the engine slots read.
 - **K8, the reload of a type.** RELOAD_TYPE reloads the type's definition through the load-class engine slot
   `ReloadUnitType`, which no import reaches; the module does the kills and not the reload. The case is
-  unrecorded and load class.
-- **K9, raising a hook.** The kit gives no way for a module to raise a hook (section 2, "Hooks").
+  unrecorded and load class. The reload leaves the custom keys as the match load made them (section 4, "The custom
+  keys").
+- **K9, raising a hook.** The kit gives no way for a module to raise a hook (section 2, "Hooks"); the `hooks` group
+  that the hooking build imports is btm's own (`specs/hooks.md`).
 - **K10, the table of category names.** `UnitTypeSetAddTypeOrCategory` (the console's and `ai.LoadProfiles`' lookup of a
   type or a category by name) and `FreeUnitCategories` are engine slots, and they work on the engine's own table of
   category names, which after this load holds nothing: the names and masks the load made are the module's own table
@@ -388,6 +400,9 @@ match loads, and the tick slots read them:
   records), `Game.focusUnitId`, bit 1 of `Game.autoFollowFlags_14373`, and in each `Unit` record, `id`, `def`,
   `player`, `playerIndex` and `group`; in each `Player` its slice (`unitsBegin`, `unitsEnd`, `firstIndex`,
   `lastIndex`).
+- **The custom keys**, with the `mods` feature and a mod set other than the base set: the unit custom-key table,
+  the custom-key lists and their texts in the custom-key area of the mod region, and the mod region's word `unitCustomKeys` (section 4, "The
+  custom keys").
 - **The module's own tables**, outside the block, which no other subsystem reads: the table of category names
   (below, "The category names"), the copies of the files the load reads (freed by no one), and the names of the
   movement classes.
@@ -868,6 +883,25 @@ Create(*player*, *typeId*, `pos`, *finished*, *mode*, *id*), with the arguments'
 is the unit's block address, or 0. A *player* above 10 or a *typeId* at or above `Game.unitDefCount` has no
 defined result in the reference; the module returns 0 with nothing written (ozgb/btm#25).
 
+**The `UnitCreated` hook.** In a build with the `mods` feature, when `CreateUnit` returns a unit (not 0), it makes the
+test of `specs/hooks.md`, section 4.1, for `UnitCreated`, with the new unit's type as the subject, after every other
+import and write of the call. When the hook-active word and the type's bit are both set, it raises `UnitCreated` once (`specs/hooks.md`, section 4.9), with the new unit's unit number, its
+`unitDefIndex` and its `playerIndex`; the raise changes nothing the slot returns or writes. `Apply` does the same
+for a CREATE event whose Create gives a unit (not 0): the same test and raise, for the new unit, after every other
+import and write of the event, and the raise changes nothing the event's outcome or writes. With the base set, a word
+of 0 or the type's bit 0, `CreateUnit` and CREATE are exactly as above.
+
+**The event hooks.** In a build with the `mods` feature, each of these places makes the test of `specs/hooks.md`, section 4.1,
+and when it passes raises the hook once with the words of section 4.9 there. A raise changes nothing the place
+returns or writes, and with the base set, a word of 0 or a subject's bit 0 each place is exactly as this spec states it.
+
+| Hook | Place | Subject |
+| --- | --- | --- |
+| `GameFrame` | `UpdateAllUnits`, before its first write | `Game.ticks` modulo 30 |
+| `UnitFinished` | Finish, at its end, when its first test passes: the unit finished and its builder | the finished unit's type |
+| `UnitDestroyed` | Death, before its first step, with `u.attacker` and *k* | the dying unit's type |
+| `UnitTransfer` | `Apply`'s CAPTURE, at its end, when Create gives a unit: the new unit, then the old | the new unit's type |
+
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`
 
 The search runs over the types 1 to `Game.unitDefCount` − 1 of `Game.defs`, by `unitname`, with `_strcmpi`
@@ -891,6 +925,29 @@ when every condition of its row holds, else 0:
 
 *Y* is `t.pos.y`'s high 16 bits, signed. `CanLoad` and `CanReclaim` read *t* without testing it for null; a
 null `target` has no defined result in the reference, and the module answers 0 (ozgb/btm#25).
+
+**The `DeathWeapon` hook.** In a build with the `mods` feature, each DETONATE(u, s) of Death (step 9) and of `Apply`'s KILL
+makes the test of `specs/hooks.md`, section 4.1, for `DeathWeapon`, with *u*'s type as the subject. When the hook-active word and the
+type's bit are both set, it raises `DeathWeapon` once (`specs/hooks.md`, section 4.9), with *u*'s unit number, *s*, *carried*
+and *u*'s `unitDefIndex`, and the answer word the ID of the weapon that DETONATE(u, s) sets off, −1 when that is none. *carried*
+is 1 when, as Death or KILL began, `u.carrier` was not 0 or `u.transportPiece` was the mark 254. A dying transport lets its cargo go before the cargo dies, so in this
+build step 5 of Death also writes 254, the mark, to the `transportPiece` of each cargo it lets go whose `flags` has 0x4000 (its kill is
+pending), after the Attach; only a carried unit's `transportPiece` is read as a piece. Then, with *a* the answer as `Raise` wrote it back:
+
+- *a* = −1: nothing is published;
+- *a* from 0 to 255 and not the engine's: DETONATE(u, *a* + 2), which weapons reads as weapon ID *a*
+  (`specs/weapons.md`, "The hooks");
+- any other: DETONATE(u, s).
+
+**The `AllowReclaim` hook.** In a build with the `mods` feature, when `target` is not null, `CanReclaim` makes the
+test of `specs/hooks.md`, section 4.1, for `AllowReclaim`, with *u*'s type as the subject, at the end of the call. When
+the hook-active word and the type's bit are both set, it raises `AllowReclaim` once (`specs/hooks.md`, section 4.9),
+with `unit`'s and `target`'s unit numbers and `unit`'s `unitDefIndex`, and one answer word, the engine's answer: 0
+when `t.flags & 3` is 2; otherwise 2 when *d*.`flags2` lacks 0x400 or *e*.`flags2` has 0x1000; otherwise 1. The slot returns
+the answer word `Raise` wrote back, 1 allowed or 0 refused, in place of its row above, so a handler's yes can
+let a unit reclaim what the row's first or last condition forbids, and nothing lets it reclaim a unit that
+`t.flags & 3` = 2 rules out. That raise is the slot's only import. With the base set, a word of 0, the type's bit 0 or
+a null `target`, the answer is the row's.
 
 ### The references
 
@@ -1232,6 +1289,48 @@ low bits of the integer.
 
 Bits 22 and 23 of `flags1` and bit 16 of `flags2` stay as they were; bit 16 of `flags1` is set by the weapons above and bit
 31 (`gui`) by the gui files; bit 23 is the "kept" mark that step 2 reads and the load leaves set.
+
+**The custom keys** (#196). This paragraph applies only in a build with the `mods` feature and with a mod set
+that has a custom-key area (`specs/mods.md`, section 3.4: a mod of the set has `data_keys`). Otherwise, the base set
+included, the load keeps no custom key, makes no allocation for one and writes no word of the mod region, whatever the
+files hold. A *custom key* of a type is a field of its `UNITINFO`
+section *r* (not of a section nested in it) whose key, without regard to case, is none of the keys this section names:
+the keys of the FBI rules' table and of the flags table, `selfdestructcountdown`, `category`, `soundcategory`, `corpse`,
+`movementclass`, `Weapon1`, `Weapon2`, `Weapon3`, `explodeas`, `selfdestructas`, `YardMap`, and the eight keys of the
+class reading (`FootPrintX`, `FootPrintZ`, `maxwaterdepth`, `minwaterdepth`, `maxslope`, `badslope`, `maxwaterslope`,
+`badwaterslope`), whether or not the type reads them. A language-prefixed key (`frenchname` and the like) is a custom
+key. For each type whose FBI is read, the load keeps its custom keys, each as a *name* and a *value*:
+
+- the name is the field's key with the ASCII letters `A` to `Z` mapped to `a` to `z`, every other byte kept;
+- the value is the field's value as the TDF text gives it (comments read as blanks, leading and trailing blanks
+  dropped), every other byte as the file has it: it is not cut and not read as a number, and an empty value is kept;
+- a name that comes more than once in *r* is kept once, with the value of the last field of that name in the file,
+  the one a lookup finds.
+
+**A custom-key list** is one allocation from the custom-key area (`specs/mods.md`, section 3.4), never from the load
+region, made when the load reads the type's FBI, after the table and before the copies of its keys: a 32-bit count *n*, then *n* entries of 16 bytes, each four
+32-bit words: the address of the name, the name's length in bytes, the address of the value, and the value's length.
+The entries are in ascending order of name, compared byte by byte as unsigned bytes, a name that is the start of a
+longer one coming first. Each name and each value is a copy, allocated from the area, followed by a NUL byte that its
+length does not count. The copies are allocated after the list, key by key, the name's copy and then the value's, in
+the order of the fields that give the kept values in the file (for a name that comes more than once, the place of its
+last field); the types' lists and copies come in the order the load reads their FBI files. An allocation that doesn't
+fit in the area traps (`specs/mods.md`, section 3.4, gives the core's message). Every address is a linear address of the shared memory and every word is little-endian. A type with no custom key has no list.
+
+**The unit custom-key table** is one allocation from the area of 4 + 4 × `unitDefCount` bytes, made after step 2: the
+word `unitDefCount`, then for each type *k* from 0 the address of its list, or 0 when it has none (type 0, a type
+whose FBI is not read and a type with no custom key). Its address is the mod region's word `unitCustomKeys`
+(`specs/mods.md`, "The mod region"), which this slot writes and nothing writes after the load. A reload of a type (K8)
+is the engine's `ReloadUnitType`, which this module doesn't run, and it doesn't touch the custom keys: the table, the
+lists and `unitCustomKeys` keep what the match load made, so a reloaded type keeps the custom keys of its first load.
+
+**Reading them.** A module, and the Lua runtime (`specs/lua.md`, which gives the Lua view), reads a type's custom keys only
+through this table, reading a type's word each time it looks the type up, and never writes it. A type *k* at or above the table's count, or whose word is 0, has none. To find
+a key, the reader maps its name as above and looks for an entry whose name equals it byte for byte; the order of the
+entries allows a binary search. The table, the lists and their texts are in the custom-key area of the mod region: no trace,
+recording or sync hash covers them, and making them calls no `services.LoadAlloc`, so every address of the load region,
+and every recording, is the same whether the unit files hold custom keys or not. The mod-set digest covers the bytes of every
+data file (`specs/mods.md`), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
 mask, compared without regard to case. The **category mask of a text** is the mask

@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The CanTarget raise of specs/targeting.md (specs/hooks.md); the plain build has none of it.
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3

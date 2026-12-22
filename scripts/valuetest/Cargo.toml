@@ -1,0 +1,10 @@
+[package]
+name = "valuetest"
+version = "0.1.4"
+edition = "2021"
+
+[workspace]
+
+# Existing findings of src/math.rs (tools/lint.sh), as in mathtest.
+[lints.clippy]
+manual_range_contains = "allow"

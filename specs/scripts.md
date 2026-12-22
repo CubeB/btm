@@ -117,6 +117,17 @@ scenario, fuel budget or size budget (`kit:docs/module-abi.md`, sections 4.2 and
 | `services.Emit` | `[linear, int] -> void` | publishing the five effects of section 4 |
 
 - Hooks: none. The header annotates every slot "Hooks: none".
+- With the `mods` feature the module also imports `mission.GetMissionParams` (`[linear] -> void`, with `mission` 2
+  among its majors), for unit value 271 of set 2 (section 4, "The value sets"); it makes the call only while set 2 is
+  on. The kit's entry does not list it: the entry must add it before such a module can be judged against the kit.
+  Its entry's `data` also has `g_modRegion` (`specs/mods.md`, section 3.1) after the four words above, and before
+  `g_hookWords`, for the options record. Its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
+  section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CobGetValue` and
+  `CobSetValue`, as `specs/hooks.md`, section 4.9, defines them, and its entry differs from the one above in these only:
+  `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["CobGetValue", "CobSetValue"]`.
+  Before either raise it makes the test of `specs/hooks.md`, section 4.1, with the value number as the subject: the
+  hook-active word, then the number's bit of the interest bitset, or no bit for a number outside 0 to 65535. The
+  raise's unit number is the script's unit's, or −1 when the script runs for no unit (a feature's script).
 
 A recording carries the scheduler's own name for one of these calls: `services.ScheduleMapCanPlaceUnitFootprint` is
 `map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
@@ -294,6 +305,8 @@ its bytes; a `Ref` inside it is copied as the offset it is.
 - Each `Unit` a slot is given or reaches: `activateFlags`, `cell`, `footprint`, `id`, `cobStateFlags`,
   `cargo`, `cargoNext`, `carrier`, `bank`, `heading`, `pitch`, `flags`, `health`, `buildLeft`, `def`,
   `pos`, `script`, `state`.
+- With a value set on (section 4, "The value sets"): `Game.unitsPerPlayer`, `Game.players` (`active`, `kills`,
+  `info.side`, `allied`), and of a unit `killCount`, `unitDefIndex`, `playerIndex` and `player`.
 - `UnitDef`: `modelMaxY`, `maxHealth`, and `data` (the address of the type's script data, 0 for none).
 - `Feature.object` (for INIT_STATE), the model of the feature type.
 - `Object3do`: `vertexCount`, `box_x`, `box_y`, `box_z`, `vertices`, `sibling`, `child`, `name`.
@@ -705,7 +718,58 @@ second arguments.
 | 17 | 0 when `u.buildLeft` is 0.0; otherwise 1 − `bx_ftol(u.buildLeft * −99.0)`, as a 32-bit float multiply and a conversion to 32 bits |
 | 18, 19 | `u.bit2`, `u.bit3` |
 | 20 | `u.activateFlags` bit 1 |
-| any other | 0 |
+| any other | 0, except a number of a value set that the mod set turns on (below), or the answer of `CobGetValue` when a mod has a handler on it (`specs/hooks.md`, section 4.9) |
+
+**The value sets** (#201). In a build with the `mods` feature, the mod set's options record (`specs/mods.md`, "The
+options record") has two toggles for unit values: *set 1*, the values mods use, and *set 2*, a wider read-only set.
+Both are off in the base set. The module reads only the two toggle words, never `optionsVersion`. With a toggle off, every number of its set reads as any other number does: 0, with
+nothing else read and no import made, unless a mod answers `CobGetValue`. With it on, a read of a number of the set
+gives the result of the set's table. Values 1 to 20 give the results of the table above whatever the mod set: no set replaces them, and no hook
+answers them (`specs/hooks.md`, `CobGetValue`). Setting a value is unchanged by either set.
+
+In both tables, a value's arguments are those of the read, *a* first and *b* second, each a signed 32-bit word; a
+read through GET_UNIT_VALUE has them all 0. Where a row takes a unit, the argument *x* names **the unit of id *x***: the
+record at `Game.units` + 280 × *x* when 1 ≤ *x* ≤ `Game.poolCount` − 1 and that record's `unitDefIndex` is not 0;
+otherwise there is none (an id out of range, and an empty slot). Where a row says "0 for this one", *x* = 0 names *u*.
+Where a row takes a player, *p* names `Game.players[p]` when 0 ≤ *p* ≤ 9, and otherwise there is none. A row whose unit
+or player is none gives 0.
+
+Set 1:
+
+| Value | Arguments | Result |
+| --- | --- | --- |
+| 32 | none | `u.killCount` (unsigned 16-bit) × 100 |
+| 69 | none | 1, the lowest unit id |
+| 70 | none | `Game.unitsPerPlayer` (unsigned 16-bit) × 10, the highest unit id |
+| 71 | none | `u.id` |
+| 72 | *a*, a unit | its `playerIndex` (0 to 9) |
+| 73 | *a*, a unit, 0 for this one | 0 when its `buildLeft` is 0.0 (either sign); otherwise 1 − `bx_ftol(buildLeft * −99.0)`, as value 17 computes it |
+| 74 | *a*, a unit *t* | 1 when `u.player`'s `allied[t.playerIndex]` is not 0, else 0: whether *u*'s player is allied with *t*'s, in that direction only; 0 when `u.player` is null. `t.playerIndex` indexes `allied` as it is, with no range check |
+| 75 | *a*, a unit, 0 for this one | 1: every machine simulates every unit |
+
+Set 2 (the values only read; none of them changes anything):
+
+| Value | Arguments | Result |
+| --- | --- | --- |
+| 81 | *a*, a unit, 0 for this one | the `id` of the unit its `cargoNext` holds, the next unit its carrier carries; 0 when it is null |
+| 82 | *a*, a unit, 0 for this one | the `id` of the unit its `carrier` holds; 0 when it is null |
+| 83 | *a*, a unit, 0 for this one | the `id` of the unit its `cargo` holds, the first unit it carries; 0 when it is null |
+| 90 | *a*, a player | 1 when its `active` is not 0, else 0 |
+| 92 | *a*, a player | its side, `info.side` (a byte); 0 when its `info` is null |
+| 93 | *a*, a player | its `kills` (signed 16-bit) |
+| 110 | *a*, a unit, 0 for this one | bit 2 of its `activateFlags` (`activate_bit2`, cloaked) |
+| 270 | none | `Game.seaLevel` (unsigned 8-bit) << 16, the sea level as a height in the units of value 16 |
+| 271 | none | `mission.GetMissionParams` with the address of a 124-byte `MissionParams` in the module's memory (`kit:interfaces/mission.h`): 1 when its `lavaWorld` word (byte 20) is not 0, else 0 |
+| 370 | *a* | the low half of *a*: its low 16 bits read as a signed 16-bit value |
+| 371 | *a* | the high half of *a*: (*a* − the low half of *a*) >> 16, the shift arithmetic |
+| 372 | *a*, *b* | the join of the high half *a* and the low half *b*: (*a* << 16) + *b*, wrapping at 32 bits |
+
+The three halves follow the packing of a position in values 7, 9 and 16, where a negative low half borrows from the
+high half: for any *a*, 372 of (371 of *a*, 370 of *a*) is *a*. So 0x0010fff0 has the low half −16 and the high half
+17, and the join of 17 and −16 is 0x0010fff0.
+
+The other numbers of #201's part 2 (29, 94, 100 to 105, 107, 130 to 136, 138, 178, 273, 280 and 314) are in no set,
+and read 0 with the toggles on or off, unless a mod answers `CobGetValue`.
 
 **Setting a unit value** of *which* and *value*: when *which* is 18, SET_YARD is published first, with
 the unit and *value* as `open`; then SCRIPT_VALUE is published with the unit, *which* and *value*.
@@ -844,7 +908,9 @@ module does not export it.
   when x is negative; a value whose exponent reaches 1023 + 63 gives 0.
 - **Division and shifts**: `/` truncates toward zero on a negative result; `%` has the dividend's
   sign; `>>` is arithmetic on a signed value; a multiplication or addition wraps at 32 bits. Division
-  by 0 and the most negative value divided by −1 are outside the contract.
+  by 0 and the most negative value divided by −1 are outside the contract with the base set. In a build with the
+  `mods` feature and a mod set other than the base set (`specs/mods.md`), DIV with *a* 0 pushes 0 and the most negative
+  value divided by −1 pushes the most negative value, so a faulty script runs on the same way on every machine.
 - **Narrow values**: a `short` and a 16-bit rotation, angles and `Vector3s` field wrap at 16 bits; a
   `Ref` is a 32-bit offset and a null `Ref` stores 0.
 - **Case-insensitive names**: two names match when they differ only in the case of ASCII letters;

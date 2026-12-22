@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 # The one WASM_TOOLS names (else the one on PATH) is checked and exported, so it is the one the passes run.
 WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS
 "$WASM_TOOLS" --version | grep -qE '^wasm-tools 1\.262\.0( |$)' || { echo "build: wasm-tools 1.262.0 is required" >&2; exit 1; }
-cargo rustc --release --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory,-nontrapping-fptoint \
+cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=$PWD/ld-wrap.sh -C target-cpu=mvp -C target-feature=+sign-ext,+bulk-memory,-nontrapping-fptoint \
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=360448 -C link-arg=--table-base=208 \
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 T=$(mktemp -d)

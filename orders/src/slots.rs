@@ -270,7 +270,7 @@ fn attacked(u: u32, a: u32) {
         let ai = r16(a + U_DEF_INDEX);
         if !def_categories_contain(d, ai) && !def_weapon_cats_contain(d, 0, ai) {
             if unsafe { weapon_can_reach_unit(u, a, 0) } != 0 {
-                ordered = attack_order(&r, a, false);
+                ordered = crate::hooks::can_attack(u, a) && attack_order(&r, a, false);
             }
         }
     }

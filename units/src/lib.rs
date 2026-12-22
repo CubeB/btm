@@ -3,12 +3,15 @@
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs)]
 
 mod atof;
+#[cfg(feature = "mods")]
+mod ckeys;
 mod load;
 mod math;
 mod sine;
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
@@ -102,6 +105,12 @@ extern "C" {
     #[link_name = "RequestGranted"]
     fn economy_request_granted(u: i32, r: i32) -> i32;
 }
+#[cfg(feature = "mods")]
+#[link(wasm_import_module = "hooks")]
+extern "C" {
+    #[link_name = "Raise"]
+    fn hooks_raise(hook: i32, args: u32, count: i32, answers: u32) -> i32;
+}
 #[link(wasm_import_module = "services")]
 extern "C" {
     #[link_name = "RandomInt"]
@@ -132,6 +141,12 @@ pub static mut g_simGlobals: u32 = 0;
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_hookWords: u32 = 0;
 
 // A function pointer in a static keeps the table import and its element segment (ABI 9.1).
 extern "C" fn table_anchor() {}
@@ -748,6 +763,8 @@ unsafe fn finish(b: u32, t: u32) {
         let g = game();
         w16(g + G_FLAGS37EBE, r16(g + G_FLAGS37EBE) | 0x10);
     }
+    #[cfg(feature = "mods")]
+    tell_unit(12, t, [r8(t + U_PINDEX), unit_number(b)]);
 }
 
 #[inline(always)]
@@ -1195,9 +1212,14 @@ unsafe fn wreck(u: u32, w: i32, smoke: bool) {
 }
 
 unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
+    #[cfg(feature = "mods")]
+    {
+        let a = r32(u + U_ATTACKER);
+        tell_unit(13, u, [r8(u + U_PINDEX), if a == 0 { u32::MAX } else { unit_number(ad(a)) }, k]);
+    }
     let p = uplayer(u);
     let g = game();
-    let a = ad(r32(u + U_ATTACKER));
+    let (a, held) = (ad(r32(u + U_ATTACKER)), carried(u));
     if r8(p + P_INDEX) == r8(g + G_PLAYERINDEX) {
         let d = udef(u);
         emit(&[131, r32(u + U_POS), r32(u + U_POS + 4), r32(u + U_POS + 8), r16s(d + D_RANGE) as u32, r16s(d + D_MODELMAXYHIGH) as u32, 60]);
@@ -1216,7 +1238,7 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     while r32(u + U_CARGO) != 0 && n < 1000 {
         let cg = ad(r32(u + U_CARGO));
         damage(a, cg, 30000, if k == 3 { 3 } else { 6 });
-        attach(cg, 0, -1, 1);
+        let_go(cg);
         n += 1;
     }
     unit_msg(162, u);
@@ -1270,7 +1292,7 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
         econ_income(a, rm);
     }
     if v > 0 && build_left(u) == 0.0 {
-        emit(&[258, of(u), if k == 3 { 1 } else { 0 }]);
+        detonate(u, if k == 3 { 1 } else { 0 }, held);
     }
     if w > 0 {
         wreck(u, w, k != 7);
@@ -1399,8 +1421,18 @@ unsafe fn kill(u: u32, k: u32) {
 const CLASS_WORD_BASE: u32 = 0x1010_0000;
 const CLASS_PATH_ORDER_ATTACH: u32 = 22;
 
+#[cfg(not(test))]
+#[inline(always)]
+fn memory_bytes() -> u64 {
+    (core::arch::wasm32::memory_size(0) as u64) * 65536
+}
+#[cfg(test)]
+fn memory_bytes() -> u64 {
+    1 << 32
+}
+
 unsafe fn mem_ok(a: u32, len: u32) -> bool {
-    a != 0 && (a as u64) + (len as u64) <= (core::arch::wasm32::memory_size(0) as u64) * 65536
+    a != 0 && (a as u64) + (len as u64) <= memory_bytes()
 }
 
 unsafe fn ref_unlink(r: u32) {
@@ -1587,7 +1619,82 @@ pub unsafe extern "C" fn CanReclaim(u: u32, t: u32) -> i32 {
     }
     let d = udef(u);
     let e = udef(t);
+    #[cfg(feature = "mods")]
+    if let Some(a) = allow_reclaim(u, t, d, e) {
+        return a;
+    }
     (f2(d) & 0x400 != 0 && flags(t) & 3 != 2 && f2(e) & 0x1000 == 0) as i32
+}
+
+/// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
+#[cfg(feature = "mods")]
+unsafe fn hook_wanted(hook: u32, subject: i32, range: u32) -> bool {
+    let words = read_volatile(&raw const g_hookWords);
+    if r32(words + 4 * hook) == 0 {
+        return false;
+    }
+    if subject < 0 || subject as u32 >= range {
+        return true;
+    }
+    let bits = r32(words + 4 * (r32(words) + hook));
+    r8(bits + subject as u32 / 8) >> (subject as u32 % 8) & 1 != 0
+}
+
+#[cfg(feature = "mods")]
+unsafe fn unit_number(u: u32) -> u32 {
+    ((u.wrapping_sub(units_base()) as i32) / U_SIZE as i32) as u32
+}
+
+/// Raises an Event hook whose fixed words are *u*'s unit number, its type (the subject), then `rest`.
+#[cfg(feature = "mods")]
+unsafe fn tell_unit<const N: usize>(hook: u32, u: u32, rest: [u32; N]) {
+    let ty = r16(u + U_DEFINDEX);
+    if hook_wanted(hook, ty as i32, 65536) {
+        let mut args = [0u32; 5];
+        args[0] = unit_number(u);
+        args[1] = ty;
+        args[2..2 + N].copy_from_slice(&rest);
+        hooks_raise(hook as i32, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+#[cfg(feature = "mods")]
+unsafe fn game_frame() {
+    let phase = tick() % 30;
+    if hook_wanted(11, phase as i32, 32) {
+        let args = [tick(), phase];
+        hooks_raise(11, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+/// The `UnitCreated` raise of a unit `CreateUnit` returns (specs/units.md).
+#[cfg(feature = "mods")]
+unsafe fn unit_created(u: u32) {
+    let ty = r16(u + U_DEFINDEX);
+    if hook_wanted(4, ty as i32, 65536) {
+        let args = [unit_number(u), ty, r8(u + U_PINDEX)];
+        hooks_raise(4, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+/// `CanReclaim`'s `AllowReclaim` raise (specs/units.md): the answer word `Raise` wrote back, or None when nothing is raised.
+#[cfg(feature = "mods")]
+unsafe fn allow_reclaim(u: u32, t: u32, d: u32, e: u32) -> Option<i32> {
+    let ty = r16(u + U_DEFINDEX);
+    if !hook_wanted(5, ty as i32, 65536) {
+        return None;
+    }
+    let engine = if flags(t) & 3 == 2 {
+        0
+    } else if f2(d) & 0x400 == 0 || f2(e) & 0x1000 != 0 {
+        2
+    } else {
+        1
+    };
+    let args = [unit_number(u), unit_number(t), ty];
+    let mut answer = [engine];
+    hooks_raise(5, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+    Some(read_volatile(&answer[0]) as i32)
 }
 #[no_mangle]
 pub unsafe extern "C" fn CanRepair(u: u32, t: u32) -> i32 {
@@ -1827,11 +1934,22 @@ pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mo
     if !mem_ok(pos, 12) {
         return 0;
     }
-    create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff)
+    #[cfg(not(feature = "mods"))]
+    return create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff);
+    #[cfg(feature = "mods")]
+    {
+        let u = create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff);
+        if u != 0 {
+            unit_created(u);
+        }
+        u
+    }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn UpdateAllUnits() {
+    #[cfg(feature = "mods")]
+    game_frame();
     let g = game();
     w32(g + G_F14353, 0);
     let mut i = 0;
@@ -2043,7 +2161,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         361 => {
             let ro_ = r32(ev + 8);
             let r = ad(ro_);
-            let mem = (core::arch::wasm32::memory_size(0) as u64) * 65536;
+            let mem = memory_bytes();
             if (r as u64) + 16 > mem || r == 0 {
                 return 0;
             }
@@ -2187,7 +2305,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if r32(ev + 8) == 0 {
                 damage(u, u, 30000, 3);
             } else {
-                emit(&[258, of(u), 1]);
+                detonate(u, 1, carried(u));
                 set_flags_bits(u, 0x4000);
                 kill(u, 3);
             }
@@ -2208,7 +2326,12 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if p > 10 || ty >= r32(game() + G_DEFCOUNT) {
                 return 0;
             }
-            (create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0) != 0) as i32
+            let u = create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0);
+            #[cfg(feature = "mods")]
+            if u != 0 {
+                unit_created(u);
+            }
+            (u != 0) as i32
         }
         396 => {
             let mut x = units_base();
@@ -2283,5 +2406,68 @@ unsafe fn capture(u: u32, ev: u32) -> i32 {
     let a = r8(u + U_ACTIVATE);
     bits(n, a, 1);
     bits(n, !a, 0);
+    #[cfg(feature = "mods")]
+    tell_unit(14, n, [r8(n + U_PINDEX), unit_number(u), r8(u + U_PINDEX)]);
     1
+}
+
+/// Whether a dying unit counts as carried (specs/units.md, "The `DeathWeapon` hook"). A dying transport lets its cargo go before
+/// the cargo dies, so the mark of `let_go` stands for the carrier.
+#[cfg(feature = "mods")]
+unsafe fn carried(u: u32) -> bool {
+    r32(u + U_CARRIER) != 0 || r8(u + U_TPIECE) == LET_GO
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn carried(_u: u32) -> bool {
+    false
+}
+
+/// The `transportPiece` of a unit that was dying when its dying transport let it go. Only a carried unit's is read as a piece.
+#[cfg(feature = "mods")]
+const LET_GO: u32 = 254;
+
+/// A dying transport lets one of its cargo go.
+#[cfg(feature = "mods")]
+unsafe fn let_go(cg: u32) {
+    attach(cg, 0, -1, 1);
+    if flags(cg) & 0x4000 != 0 {
+        w8(cg + U_TPIECE, LET_GO);
+    }
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn let_go(cg: u32) {
+    attach(cg, 0, -1, 1);
+}
+
+/// DETONATE(u, s), the weapon as `DeathWeapon` answers it.
+#[cfg(feature = "mods")]
+unsafe fn detonate(u: u32, s: u32, held: bool) {
+    const DEATH_WEAPON: u32 = 10;
+    const G_WEAPONS: u32 = 11507;
+    const WEAPON_SIZE: u32 = 277;
+    const D_EXPLODEAS: u32 = 544;
+    let ty = r16(u + U_DEFINDEX);
+    let mut select = s;
+    if hook_wanted(DEATH_WEAPON, ty as i32, 65536) {
+        let w = r32(udef(u) + D_EXPLODEAS + 4 * s);
+        let engine = if w == 0 { -1 } else { (w.wrapping_sub(of(game() + G_WEAPONS)) / WEAPON_SIZE) as i32 };
+        let args = [unit_number(u), s, held as u32, ty];
+        let mut answer = [engine];
+        hooks_raise(DEATH_WEAPON as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+        let got = read_volatile(&answer[0]);
+        if got == -1 {
+            return;
+        }
+        if got != engine && (0..256).contains(&got) {
+            select = got as u32 + 2;
+        }
+    }
+    emit(&[258, of(u), select]);
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn detonate(u: u32, s: u32, _held: bool) {
+    emit(&[258, of(u), s]);
 }
