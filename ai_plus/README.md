@@ -364,6 +364,7 @@ Kept, each against the build before it:
 | only the factory's best units: Flashes, no Stumpies (`WORTH_MADE` 0.6); a builder that cannot get home counts as idle; `ai`'s stop kept from the mod's units (`OWN_ORDERS`) | 34 | 9 | 21 | 0.70 |
 | the D-gun at any armed enemy in reach, walking up to 400 to a few (`DGUN` 3) | 29 | 2 | 33 | 0.71 |
 | three bombers from an aircraft plant (`AIR` 3), 20 minutes a match from here on | 22 | 8 | 32 | 0.61 |
+| three raiders at the enemy's extractors (`RAID` 3), armed meaning a weapon that does damage, and anti-air when the enemy flies (`AA`): against the build with the bombers | 26 | 9 | 29 | 0.63 |
 
 Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
 single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,
@@ -530,6 +531,13 @@ build that attacks. More metal from the builders does not help while one factory
 hit them, the enemy has no anti-air, and three of them halve its extractors by the seventeenth minute and kill the
 commander in the matches that end. Against a build that answers aircraft with anti-air units and towers (`AA`) the
 bombers win 14 and lose 12 of 64, and bombers with the answer beat bombers alone 20 to 11: both are on.
+
+Raiders, against the build with the D-gun and no bombers: three, 25 won and 6 lost (0.65, and 0.70 by the second
+score); two, 11 and 2. The test for armed, put right, alone: 20 and 7 (0.60). Every unit type has a first weapon, an
+empty one where it has none, and the test was for a weapon in the first place: every type passed, so a constructor
+that came near the base was an intruder, which called the commander home and the fighting units out. With bombers,
+raiders and the right test together the build wins 25 and loses 5 against the one with the D-gun alone, and 18 of 32
+matches against itself end inside 20 minutes again.
 
 ## Where the builders' time goes
 
