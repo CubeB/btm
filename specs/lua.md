@@ -569,6 +569,13 @@ No recording of the kit runs Lua. These follow from this spec's definitions; the
    after about a million instructions, with the mod's last error `instruction limit reached`; the mod runs on. The same loop
    inside a pattern match's C code (no Lua instructions) runs until the call's 110000000 fuel is gone, which traps and
    drops the mod.
+7. **A mod's own unit value.** A mod's manifest names a script as its handler on `CobGetValue`, and the script runs
+   `Mod.on("CobGetValue", function(u, n) return 7 end, {subjects = {5000}})`. A unit script's GET_UNIT_VALUE of 5000
+   calls the function with `(u, 5000, 0, 0, 0, 0, 0)`: the hook's six fixed words (the script's unit number *u*, the
+   value number, and the arguments *a* to *d*, all 0 for GET_UNIT_VALUE, `specs/scripts.md`), then the answer so far,
+   the engine's 0 (section 4.3). The script pushes 7. With value set 1 on, a GET_UNIT_VALUE of 71 pushes the unit's
+   `id` and calls no handler, even one whose list holds 71: a number of a value set that is on is never raised
+   (`specs/hooks.md`, `CobGetValue`).
 
 **Not covered:** the runtime is new to btm, so the kit's gate judges none of it. The mods MVP's tests (#199, #196,
 "Done when") cover it.
