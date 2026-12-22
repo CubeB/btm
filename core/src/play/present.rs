@@ -109,6 +109,8 @@ pub enum Request {
     Send { kind: u32, payload: Vec<u8> },
     /// An accepted `StartMatch`: the core builds the match from the record and runs the load right after this frame.
     StartMatch(MatchRecord),
+    /// `LeaveMatch` while a match is loaded: a live session removes the match after this frame.
+    LeaveMatch,
     Scroll { tick: i32, x: i32, z: i32 },
     View { tick: i32, draws: i32 },
     /// The selected units, ascending.
@@ -235,6 +237,10 @@ impl PresentState {
     /// The core calls it once the match of an accepted `StartMatch` is loaded (the next accepted call is judged against a loaded match).
     pub fn match_started(&mut self) {
         self.start_pending = false;
+    }
+    /// The core calls it once it has removed a match the player left: no frame says ENDED for a leave, so none clears `match_loaded`.
+    pub fn match_left(&mut self) {
+        self.match_loaded = false;
     }
     /// `CORE_DISPLAYLIST`-style dump: from now on the display list text (frame lines, items, cursor lines) is kept in `display_list()`.
     pub fn keep_display_list(&mut self) {
