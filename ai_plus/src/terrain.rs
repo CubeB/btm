@@ -7,7 +7,7 @@
 use crate::game::{self, Cell, Def};
 
 /// The most blocks along a side: a block is as many cells as that takes, and at least `BLOCK_LEAST`.
-const SIDE: usize = 128;
+pub(crate) const SIDE: usize = 128;
 const BLOCK_LEAST: i32 = 4;
 const BLOCKS: usize = SIDE * SIDE;
 /// A unit that can be in water this deep crosses the sea (a hovercraft, an amphibious tank).
@@ -23,9 +23,16 @@ static mut BLOCK: i32 = 0;
 /// The areas past this many share the last number: a map of many small islands.
 const AREAS: u8 = 250;
 
-fn block_side() -> i32 {
+pub(crate) fn block_side() -> i32 {
     // SAFETY: the module runs on one thread.
     unsafe { BLOCK }
+}
+
+/// Sea: the table the survey spread from, which nothing here reads once the survey is made. The survey of the sea
+/// (`plan::sea`) is kept in it, a number a block: the mod's window has no room for a table more.
+pub(crate) fn spare() -> &'static mut [u16; BLOCKS] {
+    // SAFETY: the module runs on one thread, and no two of these references are held at once; `survey` has returned.
+    unsafe { &mut *(&raw mut OPEN) }
 }
 
 fn areas() -> &'static mut [u8; BLOCKS] {

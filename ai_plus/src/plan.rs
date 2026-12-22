@@ -15,6 +15,11 @@ use crate::terrain;
 #[path = "tier.rs"]
 mod tier;
 
+/// Sea (`sea::ON`): what is built on water, the shipyard and the navy. A part of the plan, so that it uses the plan's
+/// sites and census; every place that asks it is marked "Sea".
+#[path = "sea.rs"]
+pub mod sea;
+
 /// What a builder may be asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Want {
@@ -480,6 +485,10 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     if crate::air::plant_wanted() && memory.pending(Want::Factory, now) == 0 {
         add(Want::Factory);
     }
+    // Sea: a shipyard as the next factory, where ships reach the enemy.
+    if sea::yard_wanted() && memory.pending(Want::Factory, now) == 0 {
+        add(Want::Factory);
+    }
     if energy_short && player.energy() < 0.5 * player.energy_capacity() && energy <= extractors + ENERGY_LEAD {
         add(Want::Energy);
     }
@@ -554,8 +563,13 @@ fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
             if let Some(rating) = crate::air::rate_plant(def) {
                 return rating;
             }
+            // Sea: while a shipyard is wanted, one comes before every other factory.
+            if let Some(rating) = sea::rate_yard(def) {
+                return rating;
+            }
             // Another of a cheap factory before the first of a dear one.
-            let useful = def.builds().any(|k| is_wanted_fighter(Def::of_kind(k), world));
+            // Sea: a shipyard's ships reach the enemy where the player has a navy.
+            let useful = def.builds().any(|k| is_wanted_fighter(Def::of_kind(k), world)) || sea::useful(def);
             let by_cost = -cost * (1 + owned(kind)) as f32 + if useful { 1_000_000.0 } else { 0.0 };
             if FACTORY_BY_WORTH && useful {
                 // The factory whose best unit is worth most for its metal, among those of the first tier's cost.
@@ -577,7 +591,8 @@ fn choose(builder: Unit, want: Want, skip: usize, world: &World) -> Option<u32> 
         let mut best: Option<(u32, f32)> = None;
         for kind in builder.def().builds() {
             let def = Def::of_kind(kind);
-            if !fits(def, want) || passed[..round].contains(&kind) {
+            // Sea: what is built on water fits by the sea's own test, and a ship builds nothing else.
+            if !sea::fits(builder, def, want).unwrap_or_else(|| fits(def, want)) || passed[..round].contains(&kind) {
                 continue;
             }
             let rating = rate(def, kind, want, world);
@@ -648,7 +663,10 @@ fn extractor_site_within(def: Def, builder: Unit, reach: i32, open: bool, memory
     for y in y0..=y1 {
         let row = game::metal_row(y);
         for x in x0..=x1 {
-            richest = richest.max(row.metal(x));
+            // Sea: an extractor built on water goes by the deposits of the sea alone.
+            if sea::deposit(def, builder, Cell { x, y }) != Some(false) {
+                richest = richest.max(row.metal(x));
+            }
         }
     }
     if richest == 0 {
@@ -671,8 +689,8 @@ fn extractor_site_within(def: Def, builder: Unit, reach: i32, open: bool, memory
             if memory.is_some_and(|m| m.barred(Cell { x, y }, builder.kind())) {
                 continue;
             }
-            // A deposit over the water is not the builder's to reach.
-            if !terrain::joined(from, Cell { x, y }) {
+            // A deposit over the water is not the builder's to reach. (Sea: one under it may be.)
+            if !sea::deposit(def, builder, Cell { x, y }).unwrap_or_else(|| terrain::joined(from, Cell { x, y })) {
                 continue;
             }
             if open && def.site_metal(at).is_none_or(|metal| metal == 0) {
@@ -698,7 +716,8 @@ fn extractor_site_within(def: Def, builder: Unit, reach: i32, open: bool, memory
                 looked.buildable += 1;
                 looked.nearest = looked.nearest.min(dist);
             }
-            if metal > 0 && best.is_none_or(|(s, _, _)| score > s) {
+            // Sea: an extractor on water is built only where it pays for itself in time.
+            if metal > 0 && sea::pays(def, metal) && best.is_none_or(|(s, _, _)| score > s) {
                 best = Some((score, metal, at));
             }
         }
@@ -778,11 +797,13 @@ fn crowded(at: Cell, def: Def, player: Player, memory: &Memory, now: u32) -> boo
 fn apron_blocked(at: Cell, def: Def) -> u32 {
     let (first, size) = claim(at, def);
     let foot = def.footprint();
-    // What the least able of the ground units it makes can stand.
-    let (mut water, mut slope) = (i32::MAX, i32::MAX);
+    // What the least able of the ground units it makes can stand. (Sea: and the water its ships need under them;
+    // no unit made on land needs any.)
+    let (mut water, mut slope, mut draught) = (i32::MAX, i32::MAX, i32::MIN);
     for made in def.builds().map(Def::of_kind).filter(|d| d.mobile() && !d.flies()) {
         water = water.min(made.max_water_depth());
         slope = slope.min(made.max_slope());
+        draught = draught.max(made.min_water_depth());
     }
     if slope == i32::MAX {
         return 0;
@@ -804,7 +825,7 @@ fn apron_blocked(at: Cell, def: Def) -> u32 {
                 continue;
             }
             let (low, high) = row.ground(x);
-            blocked += (high - low > slope || low < sea - water || row.feature(x)) as u32;
+            blocked += (high - low > slope || low < sea - water || (sea::ON && high > sea - draught) || row.feature(x)) as u32;
         }
     }
     blocked
@@ -867,7 +888,9 @@ const BASE_NEARER: i32 = knob!("BASE_NEARER", 40) as i32;
 /// Whether a want to build at a place of the base is another builder's (`BASE_NEARER`).
 fn left_to_nearer(builder: Unit, place: Cell, player: Player) -> bool {
     let mine = distance(builder.cell(), place);
-    BASE_NEARER > 0 && player.units().any(|u| u != builder && !u.unfinished() && is_constructor(u.def()) && distance(u.cell(), place) + BASE_NEARER < mine)
+    // Sea: a construction ship is no builder for a place of the base.
+    let nearer = |u: &Unit| *u != builder && !u.unfinished() && is_constructor(u.def()) && !sea::afloat(u.def()) && distance(u.cell(), place) + BASE_NEARER < mine;
+    BASE_NEARER > 0 && player.units().any(|u| nearer(&u))
 }
 
 /// Orders the builder to build for the want, if it has a type for it and there is a site. With `far` the commander
@@ -882,6 +905,8 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
     for skip in 0..tries {
         let Some(kind) = choose(builder, want, skip, world) else { break };
         let def = Def::of_kind(kind);
+        // Sea: what is built on water is built by the dock, not at the base.
+        let (home, front) = sea::bases(def, world);
         let site = match want {
             Want::Extractor => {
                 let (site, looked) = extractor_site(def, builder, far, Some(memory), now);
@@ -900,11 +925,11 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
                 }
                 site
             }
-            Want::Tower => base_site(def, world.front, builder, player, memory, now),
-            Want::Factory => base_site(def, world.home, builder, player, memory, now),
+            Want::Tower => base_site(def, front, builder, player, memory, now),
+            Want::Factory => base_site(def, home, builder, player, memory, now),
             Want::Energy | Want::Maker => {
                 let afield = BUILD_AFIELD > 0 && distance(builder.cell(), world.home) > BUILD_AFIELD;
-                base_site(def, if afield { builder.cell() } else { world.home }, builder, player, memory, now)
+                base_site(def, if afield { builder.cell() } else { home }, builder, player, memory, now)
             }
         };
         if let Some(at) = site {
@@ -990,6 +1015,10 @@ fn best_of(factory: Unit, test: impl Fn(Def) -> bool, rating: impl Fn(u32, Def) 
 fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u32> {
     // Second tier: an advanced factory makes its one constructor and nothing else.
     if let Some(made) = tier::produce(factory) {
+        return made;
+    }
+    // Sea: a shipyard makes its construction ship and its ships by the sea's own rule.
+    if let Some(made) = sea::produce(factory, player) {
         return made;
     }
     // The first constructors come before any fighting unit, the rest once some stand.
@@ -1140,6 +1169,8 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             }
             // Air arm: an anti-air tower comes before the wants where the enemy flies (`air::AA`).
             let tower = crate::air::tower(builder, world).is_some_and(|(kind, around)| build_around(builder, kind, around, player, memory, now));
+            // Sea: a tower on water against the enemy's ships comes before the wants while they come near.
+            let tower = tower || sea::tower(builder).is_some_and(|(kind, around)| build_around(builder, kind, around, player, memory, now));
             // Second tier: the advanced factory comes before the wants once the first tier is running.
             let tower = tower || tier::factory(builder, player, memory, &c, world, now);
             let mut busy = tower || wants(player, &c, memory, now).into_iter().flatten().any(|want| build(builder, want, false, player, memory, world, now));

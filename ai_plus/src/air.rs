@@ -397,6 +397,16 @@ pub fn produce(factory: Unit, player: Player, world: &World) -> Option<Option<u3
     None
 }
 
+/// Sea: the anti-air units the player is to have, for a shipyard's anti-air boats (`plan::sea`): none while the
+/// enemy has had no aircraft that can attack.
+pub fn guns_wanted() -> u32 {
+    if AA > 0.0 {
+        seen().guns_wanted
+    } else {
+        0
+    }
+}
+
 /// Whether a fighting unit is the air arm's to order, and not the army's: a bomber, or an anti-air unit.
 pub fn keeps(def: Def, world: &World) -> bool {
     (AIR > 0 && !world.split && is_bomber(def)) || (AA > 0.0 && is_gun(def))

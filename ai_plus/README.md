@@ -139,6 +139,21 @@ either side and added units work.
   amphibious units) come first, those units are the ones made and sent, and ground units are made only as a guard of
   four for the base. A wave on the ground that for five minutes neither arrives nor fights is taken as proof that the
   land is split, whatever the survey says.
+- **Sea** (`src/sea.rs`; `SEA`, off: see "The sea"). The map is surveyed into seas as it is into lands, for the
+  shallowest of the game's fighting ships. A player's dock is the water nearest its base in which a shipyard can be
+  built, within 64 cells (`SEA_DOCK`), and its sea the one the dock is in. Where the land is split and the player
+  has a dock, its builders that can go on the water build there what the plan's wants ask for: a tidal generator
+  where the map's tide makes it the best energy for its metal, a metal maker, and an underwater extractor on a
+  deposit of the sea when none on land is in reach, if it pays for itself in four minutes (`SEA_PAYS`). Where an
+  enemy building, commander or ship is in that sea or within 64 cells of it, the shipyard is the player's first
+  factory. It makes a construction ship while a deposit of the sea that pays is free, and then the ship worth most
+  for its metal, counting the weapons that hit the land and not the torpedoes (a destroyer). The ships are no part
+  of the wave: each, as it is made (`SEA_WAVE`, one), is sent to the open water nearest the enemy unit nearest the
+  fleet that it can hit from there, out of the reach of the enemy's towers and commanders, and ordered to attack
+  when its gun reaches. A unit under water is reached by depth charges only. An enemy ship near the base is gone
+  for first, and while one has been near, a builder builds a torpedo launcher by the dock (`SEA_TOWERS`, one).
+  Once the enemy has an aircraft that can attack, the shipyard makes anti-air boats first, by the air arm's count
+  (`AA`), and they stay by the base.
 - **Aircraft** (`src/air.rs`; `AIR`, three bombers, and `AA`: see "The air arm"). With `AIR`, where the land is not split, a
   player that has had three fighting units at once (`AIR_AFTER`) builds an aircraft plant as its second factory, and
   the plant makes bombers and nothing else, to `AIR` of them and again as they are lost. A bomber is an aircraft whose
@@ -288,6 +303,7 @@ Every place the mod reads an enemy's records, and what it reads there with `FOG`
 | `air::look` (the answer) | every enemy aircraft, those in the plant too | `sight::enemy`: aircraft and plants seen |
 | `air::raided` | every enemy aircraft near the commander | `sight::enemy`: those seen in the last 30 seconds |
 | `air::bombers` | every enemy anti-air weapon and target | `sight::enemy` |
+| `sea::look`, `sea::pass` (`SEA`) | every enemy ship near the base; every enemy unit, as a target or as what a ship keeps clear of; whether a target is under water | `sight::enemy`; whether a unit it knows of is under water, from the height of its record (a building stands where it was seen) |
 | orders (`game::order_attack_unit`, `can_attack`, `order_special`) | name the unit, and carry its place | **the same**: the unit is one in sight, a building remembered (which stands where it was seen), or a unit seen in the last 30 seconds, which the game then follows where it is |
 | `Player::live`, `Player::allied_with` | who is in the match and on which side | **the same**: a player knows it |
 | `air::trace_kills` (`SIGHT_TRACE` only) | whether a bombed unit's record is dead | **the same**: a count for the report, which nothing plays by |
@@ -625,6 +641,157 @@ large map, and out again when one shows; the bombers are sent each on its own, s
 extractor and the second turn to another when it is there; nothing has the builders help the plant, which is what
 would bring the bombers sooner; the anti-air towers count among the plan's gun towers, so a base that has them
 builds fewer of those; and focus fire (`FOCUS`), which orders every armed unit, has not been kept from the bombers.
+### The sea
+
+`SEA` (`src/sea.rs`), from 2026-12-22. Not yet played in the arena: what follows is one seed on eight water maps,
+both seats, 20 minutes a match, which tells a rule that works from one that does not and no more.
+
+**What the types are** (ARM; CORE's are within a few percent), from `core play --defs` and the water depths of the
+definitions. A weapon marked wet hits only what is in the water (`waterweapon`).
+
+| Type | Metal | Health | Weapons: damage a second, reach | Water it needs |
+| --- | --- | --- | --- | --- |
+| Shipyard | 615 | 2490 | | 30 |
+| Construction ship | 255 | 1105 | | 3 |
+| Skeeter | 100 | 560 | laser 13, 180; missile 13, 604 | 3 |
+| Crusader | 898 | 2870 | gun 82, 660; depth charge 25, 410, wet | 3 |
+| Lurker | 1151 | 610 | torpedo 130, 400, wet | 15 |
+| Tidal generator | 82 | 256 | | 20 |
+| Underwater extractor | 130 | 330 | | 19 (CORE 10) |
+| Torpedo launcher | 804 | 1450 | torpedo 154, 400, wet | 1 |
+
+What follows from the numbers:
+
+- **A destroyer outranges the first tier.** Its gun reaches 660: a tower 300, a commander's D-gun 240, a torpedo
+  launcher 400. By the factories' rule (health x firepower for the metal, of the weapons that hit the land) a
+  Crusader is worth 8.8, a Skeeter 2.4 and a Lurker nothing (2.3 by its torpedo): the shipyard makes destroyers.
+  One takes a shipyard 134 seconds with nothing short, and five minutes on the 3 metal a second of an island.
+- **Under water.** A torpedo launcher, an underwater extractor and a submarine are wholly under water: no gun hits
+  them (`specs/weapons.md`, `WeaponCanReachUnit`), and an order to attack one takes a destroyer to the reach of its
+  depth charges, 410, inside the launcher's 400. A launcher does 154 a second to a destroyer's 2870 health, and a
+  destroyer's depth charges 25 to the launcher's 1450. In the first build two destroyers ordered at a launcher
+  (Gods of War, the fleet's target of type 125 at 172, 88, 22 and 3 cells at ticks 28200 to 30000) were both sunk
+  by tick 30600 with nothing killed. So a ship fires from water that is out of the reach of every armed building
+  and commander that would sink it within a minute and a half, and a launcher is never its target.
+- **Tide and wind.** A tidal generator gives the map's tide for 82 metal, a wind generator the map's middling wind
+  for 52: the tide pays where it is more than 1.6 times the wind. On Seven Islands (tide 20, wind 12), Hundred
+  Isles (25, 12) and Two Continents (22, 9) the commander builds tidal generators (16, 5 and 8 in a match); on
+  Gods of War (20, 15), Coast to Coast (15, 10.5), Sail Away (24, 24) and The Barrier Reef (22, 23) wind
+  generators. A construction ship has no other energy building than the tidal generator.
+- **A little metal everywhere.** With no deposit left a construction ship went on building: on Gods of War 29
+  underwater extractors in a match, 3770 metal, and 6298 metal made in the 20 minutes for the 6271 of the build
+  without them. An extractor on water is built where it gives back its metal in four minutes (`SEA_PAYS`): 0.54 a
+  second, where a deposit gives 2.
+
+**The kinds of map**, by the survey at the first look (ARM, the two starts of a two-player match; a dock is looked
+for within 64 cells of the base, `SEA_DOCK`):
+
+| Kind | Maps (the cells from each start to its dock) |
+| --- | --- |
+| split, a dock, the sea a way to the enemy | Gods of War (28, 32), Coast to Coast (32, 28), Seven Islands (32, 32), Hundred Isles (12, 16), Sail Away (32, 28), East Indeez (40, 36), Flooded Glaciers (28, 32), Icy Bergs (8, 8), The Barrier Reef (64, 64; for the first start once the enemy builds by the sea) |
+| split, a dock for the second start only, the sea no way at first | Two Continents (64), Evad River Confluence (60) |
+| split, no water for a shipyard within 64 cells | Canal Crossing, Dire Straits, Shore to Shore (108 to 124 cells) |
+| joined | Ring Atoll, Brilliant Cut Lake, Over Crude Water, Trout Farm, Aqua Verdigris, Greenhaven, Painted Desert |
+
+Long Lakes and The Canal Zone are no maps of the game as installed.
+
+**The test set**: Gods of War, Coast to Coast, Seven Islands, Hundred Isles and Sail Away (split, a dock 12 to 32
+cells from the base, a sea way), The Barrier Reef (the dock 64 cells off), Two Continents (a dock for one start
+only) and Canal Crossing (no dock in reach). Seed 1, both seats, 16 matches a row. A shipyard and a ship are counted
+from the report they are first in, begun; the ships' kills are the targets that died with a ship on them
+(`SEA_TRACE`); the metal made is a mean over the matches still on at that minute (their number in brackets).
+
+| Build | Against | Won | Lost | Not ended | Won at (tick) | Units killed, lost | Metal made at 10 min | at 20 min | Shipyard, first ship (tick) | Ships' kills |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| without `SEA` | the game's own player | 3 | 0 | 13 | 31660 | 193, 39 | 2732 (16) | 6888 (13) | | |
+| **`SEA` 1** | **the game's own player** | **11** | **0** | **5** | 20965 | 167, 24 | 3659 (11) | 14103 (5) | 2400, 5031 | 109 |
+| `SEA` 1 with `SEA_WAVE` 2 and no anti-air boats | the game's own player | 11 | 0 | 5 | 24401 | 194, 31 | 3338 (16) | 13449 (5) | 2400, 5031 | 121 |
+| **`SEA` 1** | **the build without it** | **4** | **0** | **12** | 25778 | 130, 292 | 3060 (15) | 8230 (12) | 2815, 4900 | 55 |
+| `SEA` 1 with `SEA_WAVE` 2 and no anti-air boats | the build without it | 2 | 0 | 14 | 26235 | 58, 305 | 2839 (16) | 6912 (14) | 2815, 4900 | 24 |
+
+Map by map, for the two seats: how each match ended (the tick it was won at; -: not ended), the units killed for
+those lost in the two together, and the ships' kills. On Canal Crossing, and for the first seat of Two Continents,
+the player with `SEA` has no dock and plays as the build without it.
+
+| Map | Without `SEA`, against the game's own player | `SEA` 1 against the game's own player | `SEA` 1 against the build without it |
+| --- | --- | --- | --- |
+| Gods of War | -, -; 40 for 5 | won 12690, won 18060; 11 for 2; ships 11 | -, -; 19 for 50; ships 8 |
+| Coast to Coast | -, -; 20 for 11 | won 13680, won 15570; 14 for 1; ships 14 | won 17100, -; 17 for 15; ships 11 |
+| Seven Islands | -, -; 9 for 0 | -, -; 16 for 6; ships 16 | -, -; 20 for 34; ships 10 |
+| Hundred Isles | -, -; 0 for 0 | won 13140, won 16230; 13 for 1; ships 13 | won 29190, won 23850; 12 for 6; ships 11 |
+| Sail Away | -, -; 31 for 8 | won 22320, won 22500; 22 for 2; ships 16 | -, -; 20 for 59; ships 14 |
+| The Barrier Reef | -, won 29340; 24 for 5 | won 30780, -; 31 for 2; ships 36 | -, -; 10 for 89; ships 1 |
+| Two Continents | -, -; 27 for 3 | -, -; 18 for 3; ships 3 | won 32970, -; 19 for 26 |
+| Canal Crossing | won 32730, won 32910; 42 for 7 | won 32730, won 32910; 42 for 7 | -, -; 13 for 13 |
+
+What these say. Against the game's own player the navy ends the matches the bombers did not: eleven of sixteen
+for three, in twelve minutes for eighteen. The shipyard is begun in the second minute and the first destroyer in
+the third. Nine of the eleven are the navy's (the two on Canal Crossing are the bombers', as before), and in seven
+of the nine the fleet's last target was the enemy commander, shelled from 16 to 35 cells, beyond its D-gun's 15.
+Where the sea has deposits that pay (Seven Islands, Sail Away, The Barrier Reef) the construction ship builds on
+them: on Seven Islands 19036 and 21801 metal made in 20 minutes for 11064 and 10345. Seven Islands does not end
+either way: the fleet's targets there are 400 to 999 cells off, and the ships spend the match under way. Where
+there is no dock in reach nothing changes: on Canal Crossing the match is the match without `SEA`, byte for byte,
+and for the first seat of Two Continents its numbers are the same.
+
+Against the build without `SEA` it wins four and loses none, and loses two units for each it kills. That build
+makes bombers from the third minute (an aircraft plant is its first factory on these maps, and its waves are
+bombers), nothing on an island fires at aircraft, and the bombers take the extractors, the generators and then
+the shipyard: the build with `SEA` lost 78 units in one match of The Barrier Reef and 36 in one of Gods of War,
+where what was left at the end was the commander and two boats. The anti-air boats and the ship that goes at once
+halve what the first build lost for what it killed (58 for 305, then 130 for 292) and win two matches more, and
+that is all they do: a Skeeter's missile does 13 a second to a bomber's 320 health. With the aircraft plant first
+and the shipyard second (`SEA_FIRST` 0; four matches, Gods of War and Coast to Coast) the two sides trade evenly
+(29 killed for 31 lost), the shipyard is begun at tick 9150, and no match ends. What is missing is the answer to
+bombers on an island, which the build without `SEA` has not either: the commander builds no anti-air tower, so it
+takes a constructor, or bombers of the player's own beside the ships.
+
+**On land maps** a build with `SEA` 1 plays the match of the build without it, byte for byte: Greenhaven and
+Painted Desert (no water), and Ring Atoll and Brilliant Cut Lake (the land joined, water for a shipyard 24 cells
+from the base, no shipyard built). On Brilliant Cut Lake the first build did build one. The plan calls the land
+split when the nearest enemy building is not joined to the base by land, and at tick 9600 that was the enemy's
+first underwater extractor, on the lake: a shipyard at tick 14400, five destroyers, and a match not ended that the
+build without them won at tick 35430. The sea arm now takes the land for split only when the survey says so of an
+enemy that stands on land, and never from waves that do not arrive.
+
+**By playing** (each found in a match that did not end, and put right):
+
+- With no target a ship left where the shipyard puts it stands in the way of the next: it waits 20 cells out from
+  the dock on the enemy's side.
+- One shipyard makes a destroyer in 134 seconds, 6.7 metal a second: on Seven Islands 22 a second came in and
+  1400 lay in store with three ships made in ten minutes. A shipyard counts as a factory that reaches the enemy,
+  so that another is built while metal piles up, as another aircraft plant is.
+- The survey by depth alone calls water a ship's that its footprint does not fit. The seas are surveyed from the
+  game's own pass map of the ship's movement class (`specs/map.md`), which knows the footprint and the features,
+  and a target that a ship finds no way to is left alone at once.
+- A torpedo launcher's weapon is wet, so that by the ships' worth it was worth nothing and none was built: a tower
+  is rated by every weapon it has. With it both players of the build against itself built one (Gods of War, at
+  ticks 16200 and 18600, each after the other's first destroyer came).
+- Held back for a second ship (`SEA_WAVE` 2), a destroyer stood by its shipyard for a whole match while three
+  bombers took the shipyard that was to make the second (Gods of War against the build without `SEA`).
+
+**The engine.** Nothing asked for here was found that this engine build does not do. The commander builds a
+shipyard, tidal generators, underwater extractors and a torpedo launcher standing in the water; a shipyard takes
+`QUEUE_BUILD` and its ships leave it; ships take the orders to go to a place and to attack a unit, find their way
+by sea, shell buildings on land, drop depth charges on what is under water, and are sunk; a construction ship
+builds; the game's pass maps are there to read; CORE plays as ARM does (Gods of War against the game's own player,
+won at tick 24090 with Enforcers). What a mod cannot do is what the game does not let a ship do: a gun does not
+reach under water, so a torpedo launcher is beyond a destroyer (the trace above), and so is whatever stands
+farther from the sea than its 660. Not tried: transports, hovercraft, the ships of the second tier, sonar.
+
+Seen and left: the ships do not keep out of the reach of the enemy's ships as they do of its towers, and a ship
+that is hurt goes on; on a large map the fleet sails after an enemy ship hundreds of cells off; a ship made while
+enemy ships lie off the dock goes for them alone; the anti-air boats stand on the water nearest the base, which a
+missile's 604 does not always cover; a construction ship is made only for deposits that pay, though it could
+build the floating towers the commander cannot; a dock farther than 64 cells is not used (`SEA_DOCK` 160 finds one
+on Canal Crossing, Dire Straits and Shore to Shore, 108 to 124 cells off; not played); `SEA` 2 (the sea economy
+and a shipyard after the first factory where the land is joined) and `SEA` with `FOG` have each been played once
+against the game's own player and no more (`SEA` 2 on Ring Atoll: a shipyard at tick 11400, five destroyers, five
+kills, 12152 metal made for the 15238 of the build without it; `FOG` on Gods of War: the shipyard at tick 11400,
+once an enemy unit by the sea was known, and the match won at 28740). With `FOG` the data and
+stack end at 195280 of the 196608 bytes of the window: the seas are kept in the table the land's survey spreads
+from, which is free once it is made.
+
 ### Against a commander that fights back
 
 With the D-gun, of 32 matches of the build against itself 6 end inside 17 minutes and 14 inside 25, where 23 of 32
@@ -1037,7 +1204,11 @@ when it beats the build without it.
 9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies. Built (`AIR`,
    `AA`, see "The air arm"): to be played in the arena. To do: the builders helping the plant, fighters against the
    enemy's bombers, and the bombers held back from an enemy that has its anti-air up.
-10. **Ships and sea economy.** On water maps the mod crosses by air and hover only.
+10. **Ships and sea economy.** On water maps the mod crosses by air and hover only. Built (`SEA`, see "The sea"):
+    a shipyard, destroyers that shell what stands by the sea, tidal generators and underwater extractors. To be
+    played in the arena on water maps. To do: a dock farther from the base than 64 cells (Canal Crossing, Dire
+    Straits, Shore to Shore), the second tier of ships against a base inland, ships that keep out of the reach of
+    the enemy's ships as they do of its towers, and transports.
 11. **A better stuck test** (The Pass): proving in a minute that the ground units cannot arrive.
 12. **Levels of difficulty** made of the knobs: an easier player by what it does, not by what it is given.
 
