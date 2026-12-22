@@ -1,0 +1,11 @@
+# URLs of well-established standards that a spec may cite without stating them in specs/: one regular expression per
+# line, matched at the start of the URL. Everything else a spec needs is stated in specs/ itself.
+https://webassembly\.github\.io/spec/
+https://www\.w3\.org/TR/wasm-
+https://www\.rfc-editor\.org/rfc/
+https://datatracker\.ietf\.org/doc/html/rfc
+https://csrc\.nist\.gov/pubs/fips/180-4/
+https://github\.com/BLAKE3-team/BLAKE3-specs
+http://schemas\.xmlsoap\.org/soap/
+https://www\.lua\.org/manual/5\.4/
+https://github\.com/lua/lua

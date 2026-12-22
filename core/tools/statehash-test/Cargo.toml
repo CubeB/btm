@@ -1,0 +1,20 @@
+[package]
+name = "statehash-test"
+version = "0.1.4"
+edition = "2021"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+
+[workspace]
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+duplicated_attributes = "allow"
+manual_div_ceil = "allow"
+manual_is_multiple_of = "allow"
+unnecessary_map_or = "allow"

@@ -23,3 +23,17 @@ wind_meteors/target/
 *.[wW][aA][vV]
 *.[zZ][rR][bB]
 *.[sS][cC][tT]
+target/
+/core/target/
+core/core
+*.bundle
+/host/target/
+/host-window/target/
+*.xwd
+/host-window/out/
+/host-window/made/
+*.pyc
+__pycache__/
+core/modules/
+core/tools/statehash-test/target/
+core/src/play/refcalls.txt

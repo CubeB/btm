@@ -1,0 +1,4 @@
+scratch/
+fake/*.json
+__pycache__/
+fake/*.bin

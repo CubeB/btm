@@ -1,0 +1,26 @@
+[package]
+name = "btm-files"
+version = "0.1.4"
+edition = "2021"
+license = "MIT"
+description = "Total Annihilation 3.1c data loading: HPI archives, the file namespace, and TDF/FBI, COB, GAF, 3DO, TNT, OTA, PCX, PAL, FNT, GUI and WAV parsers. Ported from Nanolathe."
+
+[features]
+# The namespace and the loader read the disk and the archives. The parsers (tdf, cob,
+# gaf, three_do) do not need it, so `--no-default-features` leaves it out.
+default = ["vfs"]
+vfs = ["dep:miniz_oxide"]
+# The mods' data files layered over the namespace (specs/mods.md, section 4.4).
+mods = ["vfs"]
+
+[[bin]]
+name = "btm-files-loader"
+path = "src/bin/loader.rs"
+required-features = ["vfs"]
+
+[dependencies]
+miniz_oxide = { version = "0.8", optional = true }
+sha2 = { version = "0.10", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"

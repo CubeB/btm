@@ -1,0 +1,5 @@
+*.wasm
+target/
+tools/bins/
+tools/files*.json
+tools/absent.json

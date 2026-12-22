@@ -1,0 +1,1 @@
+{"format": 1, "name": "COB values", "version": "1.0", "requires": {"hooks": 1, "lua": 1}, "parts": [{"kind": "lua", "digest": "38b694345b34b8447f8cc832c74f70fdc4fa019263a33d18072f4a10594439e9", "name": "main.lua"}], "hooks": [{"hook": "CobGetValue", "part": "main.lua"}, {"hook": "CobSetValue", "part": "main.lua"}], "store": 32768, "lua_memory": 1048576}

@@ -1,0 +1,79 @@
+{
+  "name": "movement",
+  "interface": "movement",
+  "majors": {"movement": 5, "units": 7, "map": 9, "scripts": 4, "pathfinding": 4, "services": 4},
+  "layout": 1,
+  "fuel_budget": 258980,
+  "size_budget": 76000,
+  "exports": [
+    "Apply",
+    "UpdateMotion",
+    "ApplyPathEvent",
+    "HasNetState",
+    "NewPathOrderAt",
+    "NewPathOrderToUnit",
+    "NewPathOrderToUnitAt",
+    "NewPathOrderToUnitAtAngle",
+    "NewAirManeuverOrder",
+    "NewApproachRadius",
+    "NewRingApproach",
+    "NewPointMarker",
+    "TargetType",
+    "UnitTarget"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "UpdateMotion": [["block"], "void"],
+    "ApplyPathEvent": [["linear", "int", "linear"], "void"],
+    "HasNetState": [["block"], "int"],
+    "NewPathOrderAt": [["int", "linear"], "int"],
+    "NewPathOrderToUnit": [["int", "block"], "int"],
+    "NewPathOrderToUnitAt": [["int", "block", "linear"], "int"],
+    "NewPathOrderToUnitAtAngle": [["int", "block", "int"], "int"],
+    "NewAirManeuverOrder": [["int", "linear", "linear"], "int"],
+    "NewApproachRadius": [["int", "int", "int", "int"], "int"],
+    "NewRingApproach": [["int", "int", "int", "int", "int"], "int"],
+    "NewPointMarker": [["int", "linear", "linear"], "int"],
+    "TargetType": [["int"], "int"],
+    "UnitTarget": [["block"], "int"]
+  },
+  "imports": {
+    "units": {
+      "UnitRefUnlink": [["block"], "void"],
+      "UnitRefInit": [["block", "block", "block"], "void"],
+      "UnitRefSetUnit": [["block", "block"], "void"]
+    },
+    "map": {
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"],
+      "GetGroundHeight": [["linear"], "int"]
+    },
+    "scripts": {
+      "GetPiecePosition": [["block", "int", "linear"], "void"],
+      "GetPieceAngles": [["block", "int", "linear"], "void"]
+    },
+    "pathfinding": {"Submit": [["linear"], "void"], "Cancel": [["int"], "void"]},
+    "services": {
+      "SimAlloc": [["int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "LOS_RADAR_UPDATE_UNIT": 8,
+    "MAP_ADD_UNIT": 8,
+    "MAP_REMOVE_UNIT": 8,
+    "MOVEMENT_EFFECT_ORDER_FLAGS": 16,
+    "MOVEMENT_EFFECT_TURN": 12,
+    "MOVEMENT_EFFECT_TILT": 16,
+    "MOVEMENT_EFFECT_ANGLES": 20,
+    "MOVEMENT_EFFECT_MOVE": 20,
+    "MOVEMENT_EFFECT_MOVED": 12,
+    "MOVEMENT_EFFECT_CHANGE_CELL": 32,
+    "MOVEMENT_EFFECT_MOVE_RATE": 12,
+    "MOVEMENT_EFFECT_SET_POSITION": 24,
+    "MOVEMENT_EFFECT_SET_STATE_BITS": 16,
+    "MOVEMENT_EFFECT_SFX_OCCUPY": 8,
+    "MOVEMENT_EFFECT_START_SCRIPT": 12
+  }
+}

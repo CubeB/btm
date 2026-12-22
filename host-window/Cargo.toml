@@ -1,0 +1,50 @@
+[package]
+name = "btm-host-window"
+version = "0.1.4"
+edition = "2021"
+rust-version = "1.100"
+resolver = "3"
+description = "The windowed host for Linux, Windows and macOS: window, GPU path, input and audio"
+publish = false
+
+[lib]
+name = "host_window"
+path = "src/lib.rs"
+
+# The smoke check (specs/host-window.md, section 7.1) needs the fixtures of its part G; the player's build has none of them.
+[[bin]]
+name = "smoke"
+path = "src/bin/smoke.rs"
+required-features = ["fixtures"]
+
+[features]
+default = []
+fixtures = []
+
+[dev-dependencies]
+# The tests run with the fixtures on (a path dependency on the crate itself); tests/builds.rs builds the player's build
+# (no features) and the check's program apart.
+btm-host-window = { path = ".", features = ["fixtures"] }
+
+[dependencies]
+btm_raster = { package = "core", path = "../host" }
+wgpu = "31"
+winit = "0.30"
+cpal = "0.18"
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
+pollster = "0.4"
+lzma-rs = "0.3"
+libc = "0.2"
+font8x8 = { version = "0.3", default-features = false }
+
+# The shared rasteriser is built with the gate host's setting (overflow checks off, as its own profile has them); the window
+# crate's own code keeps cargo's default and does its sample and position arithmetic with explicit saturating operations.
+[profile.release.package.core]
+overflow-checks = false
+
+[profile.dev.package.core]
+overflow-checks = false
+
+# Existing findings (tools/lint.sh); remove a line once fixed.
+[lints.clippy]
+unnecessary_cast = "allow"

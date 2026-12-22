@@ -1,0 +1,29 @@
+# Two human players; the tanks of player 0 destroy the commander of player 1, whose units go with it: the match is decided.
+ticks 6000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+commander_death 1
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+spawn 5 0 ARMSTUMP 7500 8200
+spawn 5 0 ARMSTUMP 7560 8200
+spawn 5 0 ARMSTUMP 7620 8200
+spawn 5 0 ARMSTUMP 7500 8280
+spawn 5 0 ARMSTUMP 7560 8280
+spawn 5 0 ARMSTUMP 7620 8280
+spawn 5 0 ARMSTUMP 7500 8360
+spawn 5 0 ARMSTUMP 7560 8360
+spawn 5 1 CORRAID 7900 8700
+order 30 0:ARMSTUMP:1 attack 1:CORCOM:1
+order 31 0:ARMSTUMP:2 attack 1:CORCOM:1
+order 32 0:ARMSTUMP:3 attack 1:CORCOM:1
+order 33 0:ARMSTUMP:4 attack 1:CORCOM:1
+order 34 0:ARMSTUMP:5 attack 1:CORCOM:1
+order 35 0:ARMSTUMP:6 attack 1:CORCOM:1
+order 36 0:ARMSTUMP:7 attack 1:CORCOM:1
+order 37 0:ARMSTUMP:8 attack 1:CORCOM:1

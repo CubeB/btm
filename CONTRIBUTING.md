@@ -5,6 +5,22 @@ behavioural specs in `specs/` and the data kit, by people and agents who have ne
 any decompilation of it. The rules for implementation contributors, and the sign-off every commit carries, are in
 #2.
 
+## The Nanolathe port
+
+One exception to the rule above, decided by the human on 2026-11-24 and recorded on #2: the data-loading port
+(`btm-files`, #29 and #34) is ported from [Nanolathe](https://github.com/nanolathe-gg/nanolathe) (MIT, Go) at
+commit `9e8daaf1bc9429d55157a7f5abf2a1e35ecd5e46`, and its implementers may read the Nanolathe files that #29 lists,
+and no other file of Nanolathe. #29 is the list, and a change to it needs the human's decision.
+
+- A port of permissively licensed code is not a breach of the rule that modules are written from `specs/` and the
+  kit. The rule is about the original's code and any decompilation of it, not about the issue text that btm links
+  to, and not about those Nanolathe files.
+- The sign-off of #2 covers this exception for the port's commits and for them only.
+- Nanolathe's own files are not copied into the repository: the crate is Rust code ported from them. Each ported file
+  carries Nanolathe's MIT notice at its head, with the upstream path and commit it came from, and the crate ships a copy
+  of Nanolathe's licence.
+- The port is judged by the `files` gate. Where the port and a vector disagree, the vector wins.
+
 ## Specs
 
 A spec in `specs/` is written by a spec writer, follows `specs/TEMPLATE.md`, and merges only after two reviews by

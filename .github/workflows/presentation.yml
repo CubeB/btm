@@ -1,0 +1,51 @@
+name: presentation
+
+on:
+  pull_request:
+    paths:
+      - "presentation/**"
+      - "tools/meter.py"
+      - "tools/wasm_fuel.py"
+      - "tools/manifest.py"
+      - "tools/wasm_nan.py"
+      - ".github/workflows/presentation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.100.1"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: wasm32-unknown-unknown
+      - name: Cache wasm-tools
+        id: wasm-tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/bin/wasm-tools
+          key: wasm-tools-1.262.0
+      - name: Install wasm-tools
+        if: steps.wasm-tools.outputs.cache-hit != 'true'
+        run: cargo install wasm-tools --version 1.262.0 --locked
+      - name: Check the wasm-tools version
+        # tools/wasm_nan.py reads the text of wasm-tools 1.262.0, the version tools.wasm-tools of the module manifest pins.
+        run: wasm-tools --version | grep -qE '^wasm-tools 1\.262\.0( |$)'
+      - name: Install the linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld
+          command -v wasm-ld || sudo ln -s "$(ls /usr/bin/wasm-ld-* | head -n 1)" /usr/local/bin/wasm-ld
+      - name: Build the module and run build.sh's checks
+        run: |
+          set -eu
+          CARGO_FLAGS=--locked sh presentation/build.sh

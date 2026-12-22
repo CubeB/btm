@@ -1,0 +1,15 @@
+# Two human players who do nothing and four stock computer players, for ten minutes.
+ticks 18000
+game_type 2
+map Painted Desert
+game_seed 7
+crt_seed 9
+start_positions fixed
+player0.controller human
+player0.side ARM
+player1.controller human
+player1.side CORE
+player2.controller ai
+player2.side ARM
+player3.controller ai
+player3.side CORE

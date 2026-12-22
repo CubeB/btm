@@ -1,0 +1,13 @@
+[package]
+name = "btm-lua-test"
+version = "0.1.4"
+edition = "2021"
+publish = false
+
+# Runs lua.wasm (../build.sh) under the runtimes core uses: wasmi, and wasmtime with the "jit" feature.
+[dependencies]
+wasmi = { version = "=2.0.3", default-features = false, features = ["std", "validate", "stable"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+
+[features]
+jit = ["dep:wasmtime"]

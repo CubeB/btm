@@ -1,0 +1,87 @@
+{
+  "name": "ai",
+  "interface": "ai",
+  "majors": {
+    "ai": 6,
+    "orders": 6,
+    "mission": 2,
+    "los_radar": 5,
+    "weapons": 4,
+    "economy": 5,
+    "targeting": 4,
+    "map": 9,
+    "services": 4
+  },
+  "layout": 1,
+  "fuel_budget": 45100000,
+  "size_budget": 120000,
+  "exports": [
+    "Apply",
+    "CreatePlayerAI",
+    "DestroyPlayerAI",
+    "UpdatePlayerAI",
+    "RebuildFeatureCells",
+    "CreateSquads",
+    "FreeSquads",
+    "UpdateSquads",
+    "CreateSquadManager",
+    "FreeSquadManager"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "CreatePlayerAI": [["int"], "void"],
+    "DestroyPlayerAI": [["int"], "void"],
+    "UpdatePlayerAI": [["int"], "void"],
+    "RebuildFeatureCells": [["int"], "void"],
+    "CreateSquads": [["block"], "void"],
+    "FreeSquads": [["block"], "void"],
+    "UpdateSquads": [["int"], "void"],
+    "CreateSquadManager": [["block"], "void"],
+    "FreeSquadManager": [["block"], "void"]
+  },
+  "imports": {
+    "orders": {"GetOrderType": [["int", "block", "block", "linear"], "int"]},
+    "mission": {
+      "GetGameType": [[], "int"],
+      "GetNameSlot": [["int"], "linear"],
+      "GetMissionParams": [["linear"], "void"]
+    },
+    "los_radar": {
+      "GetMapCell": [["int", "int"], "block"],
+      "IsPointVisible": [["block", "linear"], "int"],
+      "GetSeenUnitsInRadius": [["int", "linear", "int", "linear", "int"], "int"]
+    },
+    "weapons": {
+      "FindTargetableProjectile": [["block", "int"], "block"],
+      "WeaponCanReachPos": [["block", "linear", "linear", "int"], "int"]
+    },
+    "economy": {"GetEnergyUse": [["int"], "f64"]},
+    "targeting": {
+      "GetWeaponTargetUnit": [["block", "int"], "block"],
+      "FindWeaponTarget": [["block", "int", "int"], "block"]
+    },
+    "map": {
+      "CanBuildAt": [["block", "linear", "int", "block"], "int"],
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"]
+    },
+    "services": {
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "SimAllocTagged": [["linear", "int"], "linear"],
+      "SimFree": [["linear"], "void"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "TARGETING_SET_UNIT": 16,
+    "TARGETING_SET_POS": 24,
+    "TARGETING_CLEAR": 12,
+    "AI_EFFECT_ADD_ORDER": 44,
+    "AI_EFFECT_QUEUE_BUILD": 16,
+    "AI_EFFECT_STOP": 12,
+    "AI_EFFECT_ACTIVATE": 16,
+    "AI_EFFECT_SET_STATES": 16
+  }
+}

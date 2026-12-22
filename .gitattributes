@@ -1,0 +1,2 @@
+# Every file is checked out as it is stored: the shell scripts and the fixtures need their LF line ends on Windows too.
+* -text

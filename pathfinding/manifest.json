@@ -1,0 +1,42 @@
+{
+  "name": "pathfinding",
+  "interface": "pathfinding",
+  "majors": {"pathfinding": 4, "pathworld": 4},
+  "layout": 1,
+  "fuel_budget": 2147483647,
+  "size_budget": 38000,
+  "exports": ["RegionSize", "Init", "Shutdown", "Submit", "Cancel", "CellsChanged", "Step", "Poll"],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_region"],
+  "slots": {
+    "RegionSize": [["linear"], "int"],
+    "Init": [["linear", "block", "int"], "void"],
+    "Shutdown": [[], "block"],
+    "Submit": [["linear"], "void"],
+    "Cancel": [["int"], "void"],
+    "CellsChanged": [["int", "int", "int", "int", "int", "int"], "void"],
+    "Step": [[], "void"],
+    "Poll": [["linear", "int", "linear", "int"], "int"]
+  },
+  "imports": {
+    "pathworld": {
+      "Tick": [[], "int"],
+      "SearchStepLimit": [[], "int"],
+      "PlayerCount": [[], "int"],
+      "IsPlaying": [["int"], "int"],
+      "UnitsPerPlayer": [[], "int"],
+      "FirstUnit": [["int"], "int"],
+      "LastUnit": [["int"], "int"],
+      "NextUnit": [["int"], "int"],
+      "UnitState": [["int", "linear"], "int"],
+      "MoveClass": [["int"], "int"],
+      "InBounds": [["int", "int", "int"], "int"],
+      "Pass": [["int", "int", "int"], "int"],
+      "SeenSize": [["linear", "linear"], "void"],
+      "Seen": [["int", "int", "int"], "int"],
+      "LineOfSight": [["int", "int", "int", "int", "int"], "int"],
+      "TerrainPass": [["int", "int", "int"], "int"],
+      "BeginSearch": [["int"], "void"],
+      "EndSearch": [["int"], "void"]
+    }
+  }
+}

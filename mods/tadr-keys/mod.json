@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "name": "TADR keys",
+  "version": "0.2",
+  "requires": {"hooks": 1, "lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "8f0dc6d3deca829792be03950f61986ae6a572056c6c9a2b20559fbd5af4efeb", "name": "nottoair.lua"},
+    {"kind": "lua", "digest": "79c3107d7b2d455b4d753fe35f121b44f1a42a19af6e6f4ceb52b58df3a3c717", "name": "nottounderwater.lua"},
+    {"kind": "lua", "digest": "3006cc578b351ad0b814120df79af44310d1082a5bbda5791c66f8642edf0340", "name": "surfacefire.lua"},
+    {"kind": "lua", "digest": "91c27a8020ef770c5de79332b6caed15e413d66b379c7e0733538df5dfd89f4d", "name": "notoverwater.lua"},
+    {"kind": "lua", "digest": "f62cfce433733402f5e0ec3c98a529135abab4ac04f40420d41269fd460feeeb", "name": "notoverland.lua"},
+    {"kind": "lua", "digest": "6aaaa056fa2f7929c05aed38120770373386b60344abfa13187e430787a41997", "name": "veterancythresholds.lua"},
+    {"kind": "lua", "digest": "9cf4f23a2911538aeb3f50b7704017a16a8dde028b9d17c621509a7760a35a87", "name": "veterancyaccuracybuffrate.lua"},
+    {"kind": "lua", "digest": "3a3c909af1c4b36d509d1ce27a212ee3717e11f1f46daa14ded87948f947a72a", "name": "transportedexplodeas.lua"},
+    {"kind": "lua", "digest": "1032672ebad8bf7594e83171eacebc24af6f516ae32c6d24eb8a8c36922581e9", "name": "transportedselfdestructas.lua"}
+  ],
+  "data_keys": {
+    "weapon": ["nottoair", "nottounderwater", "surfacefire", "notoverwater", "notoverland"],
+    "unit": ["veterancythresholds", "veterancyaccuracybuffrate", "transportedexplodeas", "transportedselfdestructas"]
+  },
+  "hooks": [
+    {"hook": "CanTarget", "part": "nottoair.lua"},
+    {"hook": "CanTarget", "part": "nottounderwater.lua"},
+    {"hook": "CanReachOutOfWater", "part": "surfacefire.lua"},
+    {"hook": "ProjectileLeavesWater", "part": "surfacefire.lua"},
+    {"hook": "CanFire", "part": "notoverwater.lua"},
+    {"hook": "CanFire", "part": "notoverland.lua"},
+    {"hook": "VeterancyLevel", "part": "veterancythresholds.lua"},
+    {"hook": "VeterancyLevel", "part": "veterancyaccuracybuffrate.lua"},
+    {"hook": "DeathWeapon", "part": "transportedexplodeas.lua"},
+    {"hook": "DeathWeapon", "part": "transportedselfdestructas.lua"}
+  ],
+  "lua_memory": 1048576
+}

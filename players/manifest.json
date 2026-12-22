@@ -1,0 +1,108 @@
+{
+  "name": "players",
+  "interface": "players",
+  "majors": {
+    "players": 5,
+    "mission": 2,
+    "units": 7,
+    "map": 9,
+    "features": 5,
+    "network": 2,
+    "los_radar": 5,
+    "pathfinding": 4,
+    "movement": 5,
+    "ai": 6,
+    "economy": 5,
+    "services": 4
+  },
+  "layout": 1,
+  "fuel_budget": 2147483647,
+  "size_budget": 40000,
+  "exports": [
+    "Apply",
+    "UpdatePlayers",
+    "InitPlayers",
+    "DeactivateConditions",
+    "UpdatePlayersOnStream",
+    "UpdatePlayerHead",
+    "UpdatePlayerBody",
+    "UpdatePlayerTail",
+    "UpdatePlayersFinish",
+    "RegionSize",
+    "Init",
+    "Shutdown"
+  ],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_region"],
+  "slots": {
+    "Apply": [["linear", "int"], "int"],
+    "UpdatePlayers": [[], "void"],
+    "InitPlayers": [[], "void"],
+    "DeactivateConditions": [["block"], "void"],
+    "UpdatePlayersOnStream": [["int"], "void"],
+    "UpdatePlayerHead": [["int"], "int"],
+    "UpdatePlayerBody": [["int", "int"], "int"],
+    "UpdatePlayerTail": [["int"], "void"],
+    "UpdatePlayersFinish": [[], "void"],
+    "RegionSize": [["linear"], "int"],
+    "Init": [["linear", "block", "int"], "void"],
+    "Shutdown": [[], "block"]
+  },
+  "imports": {
+    "mission": {"GetGameType": [[], "int"], "GetMissionParams": [["linear"], "void"]},
+    "units": {
+      "CreateUnit": [["int", "int", "linear", "int", "int", "int"], "block"],
+      "FindUnitTypeId": [["linear"], "int"],
+      "CreateFactoryIndex": [["int"], "void"],
+      "RefreshFactoryIndex": [["int"], "void"]
+    },
+    "map": {
+      "UnitsInRange": [["linear", "int", "int", "linear", "int"], "int"],
+      "GetCellMeanHeight": [["linear"], "int"],
+      "CanPlaceUnitFootprint": [["block", "int", "linear", "int"], "int"]
+    },
+    "features": {"FindFeatureAtPos": [["linear", "linear", "linear"], "int"]},
+    "network": {
+      "BroadcastPlayerInfo": [[], "void"],
+      "SendShareMetal": [["int", "int", "f32"], "void"],
+      "SendShareEnergy": [["int", "int", "f32"], "void"],
+      "BroadcastPlayerEconomy": [["block"], "void"]
+    },
+    "los_radar": {
+      "ClampWorldPosToTerrain": [["int", "int", "linear"], "void"],
+      "UpdateUnitLineOfSight": [["block"], "void"],
+      "RecordRadarUnits": [[], "void"],
+      "UpdateSensorRadarAndCloak": [[], "void"],
+      "RecordRadarMapped": [[], "void"],
+      "CreateUnitIndex": [["int"], "void"],
+      "RefreshUnitIndex": [["int"], "void"]
+    },
+    "pathfinding": {"Step": [[], "void"], "Poll": [["linear", "int", "linear", "int"], "int"]},
+    "movement": {"ApplyPathEvent": [["linear", "int", "linear"], "void"]},
+    "ai": {
+      "CreatePlayerAI": [["int"], "void"],
+      "UpdatePlayerAI": [["int"], "void"],
+      "CreateSquads": [["block"], "void"],
+      "UpdateSquads": [["int"], "void"],
+      "CreateSquadManager": [["block"], "void"],
+      "LoadProfiles": [[], "void"]
+    },
+    "economy": {"Spend": [["linear"], "int"], "UpdatePlayerEconomy": [["int"], "void"]},
+    "services": {
+      "RandomInt": [["int"], "int"],
+      "SimAlloc": [["int"], "linear"],
+      "LoadAlloc": [["int"], "linear"],
+      "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
+      "SchedPassDeliver": [["int"], "void"],
+      "Emit": [["linear", "int"], "void"]
+    }
+  },
+  "publishes": {
+    "ECONOMY_RESET": 12,
+    "ECONOMY_INCOME": 24,
+    "LOS_RADAR_UPDATE_UNIT": 8,
+    "LOS_RADAR_RECALCULATE": 8,
+    "PLAYERS_EFFECT_KILL_UNIT": 12,
+    "PLAYERS_EFFECT_SEND_UNIT": 12,
+    "PLAYERS_EFFECT_CAPTURE_UNIT": 48
+  }
+}
