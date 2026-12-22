@@ -566,3 +566,5 @@ Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fu
 ## Console class by game type (fix)
 
 `class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
+
+Verdicts: req1 (core 3648b746...): `play` per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal. `mission-cheats-locked` equal in every kind; each differing count is the baseline's minus one; other groups as the baseline. The specs and the kit were clear on the rule (game type 2 only, or the cheat code).
