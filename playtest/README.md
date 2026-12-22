@@ -30,6 +30,24 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+## Settings
+
+`btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
+`%APPDATA%` on Windows, `~/Library/Application Support` on macOS) when it is there, or from the file `--config FILE` (`-c`) names.
+A flag overrides its setting, and `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running` and `--no-fps` turn one off.
+`--headless` reads only a file given with `--config`, so that a script plays the same for everyone.
+
+    btm-playtest --default-config FILE    # write a file with the defaults (never over one that exists); - prints it
+    btm-playtest --check-config [FILE]    # print each problem as FILE:LINE: PROBLEM and exit with 1, or say it is ok
+    btm-playtest --config-schema          # the settings as JSON, for a program that shows them, such as btm-lobby
+
+One file serves every version of btm. So a start only warns of an unknown setting or a bad value and goes on without it, a key
+never changes its meaning, and a program that writes the file keeps the keys it doesn't know. What belongs to one match (the
+map, the seats, the mods, the ports) is a flag and never a setting.
+
+The schema is `{"schema": 1, "settings": [...]}`, each setting with its `key`, `label`, `help`, `type` and `default`. The types are
+`bool`, and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
+
 The modules are built into the binary: build them again before the crate when one changes.
 
 ## Windows
