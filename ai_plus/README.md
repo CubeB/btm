@@ -8,6 +8,19 @@ players it is given. With no mod named, a run is what it was.
     btm-playtest --game DIR --ai-mod ai_plus/ai_plus.wasm    # every computer player
     btm-playtest --game DIR --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 1,3
 
+What it does today, in short: it opens with two extractors, two energy buildings and a vehicle plant; makes the
+factory's best fighting unit only (Flashes); sends three of them to raid the enemy's extractors and keeps them clear
+of its commander and towers; builds an aircraft plant and three bombers, and anti-air when the enemy flies; fires
+the commander's D-gun at any armed enemy it can reach; and sends the rest of its army in waves at the enemy's
+buildings, and at its commander when the wave is strong enough. Against the game's own computer player it wins 30
+matches of 32 and draws two, in ten minutes on average.
+
+**Levels.** `sh ai_plus/levels.sh` builds four of them from `levels.txt`, each the mod with some of its knobs set:
+`ai_plus_hard.wasm` (everything: the same as `ai_plus.wasm`), `ai_plus_fair.wasm` (as hard, but knowing of the enemy
+only what its own units and radars have seen), `ai_plus_normal.wasm` (no bombers, no raiders, the D-gun only when the
+commander is in danger) and `ai_plus_easy.wasm` (no D-gun, no towers, a strike on the commander only by a wave of
+twelve). A level is easier by what the player does, never by what it is given.
+
 ## How a mod is called
 
 The `ai` module stays loaded and keeps the records it owns (`PlayerAI`, the squad manager, the squads), which the profile
@@ -28,6 +41,7 @@ A mod is a WASM module linked at base 65536 with a window of 131072 bytes and a 
 three functions above and, if it wants them written before each call, the data words `g_game`, `g_simGlobals`, `g_extTdf`
 and `g_blockBase`. It may import any slot a module may. What it publishes is routed as `ai`'s, so it can publish the kinds
 `ai` can and no others: the three targeting intents, `ADD_ORDER`, `QUEUE_BUILD`, `STOP`, `ACTIVATE` and `SET_STATES`.
+A mod that exports `g_ownOrders`, not 0, has `REACT_TO_ATTACK` kept from `ai` for its units, as this one does.
 
 ## Comparing computer players
 
@@ -99,8 +113,8 @@ either side and added units work.
   is remembered for a minute, so that two builders are not sent to one and a site where the
   order came to nothing is not chosen again at once.
 - **Production.** An idle factory is given one unit: a constructor while the player has fewer than two, then of the
-  fighting units worth making (health and firepower for their metal, at least 40% of the factory's best) the one it has
-  fewest of for its worth.
+  fighting units worth making (health and firepower for their metal, at least 60% of the factory's best: for ARM's
+  vehicle plant, Flashes alone) the one it has fewest of for its worth.
 - **Metal makers** go off when the energy store falls below a quarter and on above 70%. What they take is not counted
   as a need for more energy.
 - **The commander** builds, but looks for extractor sites near it only, and goes home when it is hurt (below 60% health),
@@ -125,7 +139,7 @@ either side and added units work.
   amphibious units) come first, those units are the ones made and sent, and ground units are made only as a guard of
   four for the base. A wave on the ground that for five minutes neither arrives nor fights is taken as proof that the
   land is split, whatever the survey says.
-- **Aircraft** (`src/air.rs`; `AIR` and `AA`, both off: see "The air arm"). With `AIR`, where the land is not split, a
+- **Aircraft** (`src/air.rs`; `AIR`, three bombers, and `AA`: see "The air arm"). With `AIR`, where the land is not split, a
   player that has had three fighting units at once (`AIR_AFTER`) builds an aircraft plant as its second factory, and
   the plant makes bombers and nothing else, to `AIR` of them and again as they are lost. A bomber is an aircraft whose
   first weapon is dropped from above. One is begun with the energy store a quarter full, and while the plant waits
@@ -185,7 +199,7 @@ Three parts are each behind a switch in the source, so that a build can be measu
   22 ticks is passed over. A unit keeps its target unless another scores better than 70% of it. A unit's order is
   replaced, though it has one: that is how a unit on its way to the wave's target is turned to a fight; when the enemy
   it is turned to dies, its order ends and the army gives it the wave's target again.
-- **D-gun** (`src/fight.rs`, `DGUN`, off). The commander fires the weapon that costs energy a shot when the armed enemies it
+- **D-gun** (`src/fight.rs`, `DGUN`: 3, the last of the steps below). At 1 the commander fires the weapon that costs energy a shot when the armed enemies it
   sees would kill it within 10 seconds (their firepower against its health left) and the energy for a shot is stored: at
   the enemy within its reach whose group (the armed enemies within 96 world units of it) puts most fire on it, never at the
   enemy commander, and never while the enemy commander is within the blast of either commander's death or within the
@@ -481,7 +495,7 @@ Kept, each against the build before it:
 | the D-gun at any armed enemy in reach, walking up to 400 to a few (`DGUN` 3) | 29 | 2 | 33 | 0.71 |
 | three bombers from an aircraft plant (`AIR` 3), 20 minutes a match from here on | 22 | 8 | 32 | 0.61 |
 | three raiders at the enemy's extractors (`RAID` 3), armed meaning a weapon that does damage, and anti-air when the enemy flies (`AA`): against the build with the bombers | 26 | 9 | 29 | 0.63 |
-| fighting units before constructors, wind by the map's wind, six of the builders' knobs (128 matches) | 43 | 22 | 62 | 0.58 |
+| wind by the map's wind, and six of the builders' knobs | 19 | 12 | 32 | 0.56 |
 
 Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
 single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,
@@ -675,6 +689,32 @@ cells of the enemy commander. What was built from that, each against the build w
 | seeing only what it has seen | 0.41 (0.41): the raiders and bombers do not use the memory yet |
 | no constructor before the first fighting units; the builders' six knobs; wind | 0.56 (0.55); 0.55 (0.54); 0.53 (0.53) |
 | **the last three together, on 128 matches (kept)** | **0.58 (0.58)** |
+
+**The league.** The last three together won 43 and lost 22 against the build before, and were kept; then that build
+was played against the league (`arena.py league`: earlier builds, three builds that each play one way to its end,
+and `ai`), and it finished fewer matches inside 17 minutes against every one of them than the build before had: 12
+of 32 against the first build of the session where 20 had been finished, 19 against 26 against the greedy one, 22
+against 25 against `ai`. Each of the three alone against the league: fighting units before constructors finished
+fewer everywhere (14, 15 and 23), the builders' six and wind as many or more. Fighting units first kill the last
+build's raiders and constructors, which wins that match-up, and cost the extractors that finish every other. It was
+taken out, and the build with the other two wins 19 and loses 12 against the build before, and against the league:
+
+| Opponent (32 matches each, 17 minutes) | Won | Lost | Not ended |
+| --- | --- | --- | --- |
+| the first build of the session | 22 | 1 | 9 |
+| the build with the D-gun | 8 | 5 | 19 |
+| the build with bombers and raiders (the one before) | 4 | 4 | 24 |
+| a build that rushes (no constructors first, waves of three) | 12 | 1 | 19 |
+| a build with eight gun towers | 17 | 2 | 13 |
+| a build with four constructors and three extractors first | 29 | 0 | 3 |
+| `ai` | 30 | 0 | 0 (two drawn) |
+
+A change is kept from here on only if it beats the build before and finishes no fewer against the league.
+
+**Seeing only what it has seen**, in every part (`FOG`, below): against the build that reads the records, 6 won and
+24 lost of 64 (0.36), since one side sees everything and the other does not. Against the league it loses no match:
+6 won of 32 against the first build of the session, 5 against the build with the D-gun, 9 against the towers, and 28
+against `ai` with 4 not ended. It is the level called fair.
 
 None of the rules made from the reading won: what a reading finds is where units die and what kills them, and a rule
 that keeps units from there also keeps them from what they were doing. What has won, every time, is something the
