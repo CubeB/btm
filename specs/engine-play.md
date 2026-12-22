@@ -802,9 +802,9 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
   (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
   `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
-  `music_volume` (the volume in decimal; `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
+  `music_volume` (`name` the volume in decimal and `volume` `-`: `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
   (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
-  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses a volume outside 0 to 64, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses the calls that "A refused call" below lists, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
   (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
   are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
   table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
@@ -947,6 +947,20 @@ In a live session the core calls the slots of `kit:interfaces/host.h` (the host 
 2.1) and hands the host what the module drew and asked for. The module's calls inside `Frame` are taken as these, in the order
 the module made them, and handed over before the frame is presented:
 
+- **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
+  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core answers every call of every one of them, each by its name and
+  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page). The groups hold 41, 8, 12, 1, 9 and 13 calls, in the order `display`, `sound`, `interface`,
+  `commands`, `music` and `files`, and the 13 of `files` are the read calls that section 17 lists ("The `files` calls"), not every call of the files interface. The core holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
+  `interface`, `commands` and `music` 1; `files` and `view` 3). A module that imports
+  a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
+  as `specs/engine-core.md`, section 4.8, says. The place of this refusal among the loader's refusals, the class and the line it writes, and the rest of the load
+  (the check of the majors, whether a module must import every call it lists) belong to `specs/engine-core.md`, section 4.9, and `kit:docs/module-abi.md`, sections 5 and 10, and are not stated here.
+  In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
+  (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
+  session that starts in a match, where a `PlayTrack` is refused and ends the run), `Playing` 0, and the other calls written as the sound log's music lines
+  (4.10; `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
+  `a music track is outside 1 to the track count`, `a music volume is outside 0 to 64` and, for a narration path, `a sound name is longer than 255 bytes` or
+  `a sound name has a byte outside 0x20 to 0x7e` (a path that is not inside the module's memory or runs past it is refused with the texts of `kit:docs/module-abi.md`, section 13; which of several faults of one call is the one written is Unrecorded). (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
@@ -966,7 +980,7 @@ the module made them, and handed over before the frame is presented:
   that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
   an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
   The gate's host sends each fade's end 38 frames after the frame of the `SetCategory` (159 after one to category 0) as the last input of its frame
-  (`kit:docs/presentation-gate.md`, "The music's fades"); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
+  (`kit:docs/presentation-gate.md`, "The music's fades": a later `SetCategory` with `fade` 1 replaces the pending end, a `StopMusic` drops it and a change with `fade` 0 leaves it, and the frames are the frames the core runs); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
   order the ends came; the inputs of a frame's ends come after that frame's other inputs, which is the kit's place for the gate's host; and an end that comes while no
   frame runs is delivered in the next frame that runs. The core
   makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
@@ -1105,4 +1119,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The pin above holds for the rest of this spec.
