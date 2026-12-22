@@ -1018,7 +1018,8 @@ fn recall_commander(commander: Unit, memory: &mut Memory, world: &World, now: u3
     let at = commander.cell();
     // The enemy commander counts wherever the two meet: away from home the commander builds near itself and can walk
     // into the other's reach, and two commanders that kill each other end both sides at once.
-    let near = |enemy: Option<Unit>| enemy.is_some_and(|enemy| distance(enemy.cell(), at) <= COMMANDER_THREAT);
+    // Sight: an enemy is where the player takes it to be (`sight::cell`).
+    let near = |enemy: Option<Unit>| enemy.is_some_and(|enemy| distance(crate::sight::cell(commander.owner(), enemy), at) <= COMMANDER_THREAT);
     // Air arm: the commander goes home from the enemy's aircraft as well (`air::AA`).
     let home = if commander.health_percent() < COMMANDER_HURT || near(world.commander) || crate::air::raided(commander) {
         HOME_NEAR

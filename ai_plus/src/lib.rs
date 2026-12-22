@@ -49,6 +49,7 @@ pub extern "C" fn AiModCreate(player: i32) {
     if let Some(s) = state(player) {
         *s = PlayerState { live: true, ..NO_PLAYER };
         raid::forget(player as u32);
+        sight::forget(player as u32);
     }
 }
 
@@ -81,6 +82,8 @@ pub extern "C" fn AiModUpdate(player: i32) {
     air::pass(player as u32, &mut s.air, &world);
     sight::scout(player as u32, &world);
     fight::pass(player as u32, &world);
+    sight::trace(player as u32);
+    air::trace(&s.air);
 }
 
 /// Before `ai.DestroyPlayerAI`.

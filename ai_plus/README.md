@@ -141,13 +141,13 @@ either side and added units work.
   target (but a torpedo, or a missile that shoots down missiles) or that fires at aircraft only.
 
 It reads the enemy's units from the game's records with no test of what the player has seen, as `ai` does, unless
-built with the switch below.
+built with the switch below (`FOG`), with which every part goes by what the player's own units have seen.
 
 ## What it has seen, and close fighting
 
 Three parts are each behind a switch in the source, so that a build can be measured with and without them.
 
-- **Contact memory** (`src/sight.rs`, `FOG`, off). A table of 1024 enemy units, for all the players the mod plays for
+- **Contact memory** (`src/sight.rs`, `FOG`, off). A table of 768 enemy units, for all the players the mod plays for
   together (16 bytes each: the unit's place in the unit table, its type, the cell and the tick it was last seen at, and
   whether it moves, is armed, is a commander, is unfinished). Each pass every enemy unit within the sight of one of the
   player's finished units (its type's `sightdistance`, the definition's `range`) is added or brought up to date, and so
@@ -161,7 +161,8 @@ Three parts are each behind a switch in the source, so that a build can be measu
   commander stood at the first look. With nothing remembered, the fighting units gather in front of the base and, once
   there are three, go to the nearest enemy start; a start reached with still nothing found is passed over until the others
   have been looked at. The game's own radar marks are those of the player at the screen, not of the mod's player, so radar
-  is worked out from the player's own radar units, and jamming is not.
+  is worked out from the player's own radar units, and jamming is not. Every other part of the mod goes by the same
+  memory when the switch is on: see "Playing from what it has seen" below.
 - **Focus fire** (`src/fight.rs`, `FOCUS`, off). Each pass (a second), each fighting unit with an enemy within its reach
   (with `FOCUS_ARMED_ONLY`, off and not yet measured: an armed enemy or the enemy commander, so that a unit on its way is
   not turned to buildings that cannot fire) is ordered to attack the enemy in its reach with the least health left for the fire given
@@ -177,8 +178,99 @@ Three parts are each behind a switch in the source, so that a build can be measu
   D-gun's reach and a group's width. The order is the special attack (`orders.GetOrderType` mode 4, `AttackSpecial`),
   published as `ADD_ORDER`: its run makes it an attack aimed with the third weapon.
 
-Focus fire and the D-gun read the enemies near the player's units from the records, with `FOG` on as well: what is in a
-unit's reach is, but for artillery, in its sight.
+### Playing from what it has seen
+
+With `FOG` the mod knows of an enemy unit what one of the player's finished units sees of it now, what one saw of it
+last, or what a radar that is switched on shows, and nothing else. `sight::update` works that out once a pass, and
+every part asks `src/sight.rs` instead of the records:
+
+- `sight::visible(unit)`: whether a unit is in the sight of one of the player's units now.
+- `sight::enemy(player)`: the enemy units the player knows of, each as its record has it while it is in sight, and
+  else as it was last seen: its cell, type, health, whether it was finished, and how long ago that was.
+  `sight::known`, `sight::cell`, `sight::place` and `sight::health_percent` answer for one unit.
+- `sight::blips`: what radar alone shows, a place and whether it moves; `sight::commanders`: where each enemy
+  commander is taken to be.
+
+With `FOG` off the same calls give every enemy unit as its record has it, in the order of the records, so that each
+part has one path, and a build without the knob plays as before: the reports of two matches (Greenhaven and Painted
+Desert) are the same byte for byte.
+
+How long what was seen counts:
+
+| What | Counts |
+| --- | --- |
+| a building | until it is seen gone: its place in sight and it not there, or its record dead |
+| a unit that moves, as the target of a wave, a raid or a bomber, as an intruder, as the commander to strike | 30 seconds after it was last seen |
+| an armed unit that moves, as a danger to raiders | a minute (`FOG_WARY`) |
+| an anti-air unit, as a danger to bombers | five minutes |
+| the enemy commander, as a danger to raiders | five minutes where it was last seen (`FOG_COMMANDER`); and at its start whenever it is out of sight, unless the start is in sight and it is not there |
+| an enemy aircraft, for the count the anti-air answers | three minutes |
+| a unit, for the enemy's strength (`chance`, `theirs`) | until it is seen gone |
+
+What each part does with it:
+
+- **Waves** (`sight::look`). As before, and now also the chance of winning and the two strengths (the enemy's from
+  every unit seen and not seen gone, each enemy with its commander at the least; an even chance while nothing has
+  been seen), the target clear of the commander (`AVOID`), the target whose guard the army can beat (`SAFE_TARGET`)
+  and the intruder at an outlying building (`DEFEND_ALL`). Where an enemy is, and the health the enemy commander has
+  left for a strike, are as last seen.
+- **Focus fire and the D-gun** take only enemies in sight. A weapon seldom reaches farther than its unit sees.
+- **Raids.** A target is a building remembered or a constructor seen in the last 30 seconds; the dangers are as in
+  the table, a group of fighting units counting twice, since what is seen of one is its nearest units. A Flash sees
+  225 world units, a tower fires 300 and a D-gun 240: a raider that loses health where nothing known reaches it
+  keeps clear of the place for a minute as of a tower.
+- **Bombers.** A target is a building remembered, or a constructor or commander seen in the last 30 seconds, that no
+  anti-air weapon known reaches. A bomber sees 350 world units and an anti-air tower fires 700, so the towers find
+  the bombers: one that loses health where no weapon known reaches goes home, and what is within a tower's reach of
+  the place is left alone for ten minutes.
+- **The answer to aircraft** counts the enemy aircraft seen in the last three minutes, and one for an aircraft plant
+  that has been seen. An enemy's first bomber is seen when it drops its first bombs, and the constructors that would
+  build the towers are what it bombs: so from the eighth minute, or from the player's own first bomber if that is
+  sooner, one is expected whether seen or not (`AIR_EXPECT`), where the player would fly itself. The commander goes
+  home from an aircraft seen near it in the last 30 seconds: it sees 18 cells and a bomber begins its run from 40,
+  so it learns of a bomber by its first run.
+
+**How the enemy is found.** The first raider, the fastest fighting unit made, goes alone to where the enemy
+started as soon as it is finished, and keeps at it until a building of the enemy has been seen; the army goes
+after it once it has three units and still nothing is remembered, as before. After that the waves
+see what stands by their targets, and whenever the raiding party knows of no target that is safe one raider goes to
+look (`RAID_LOOK`: nobody, one, the party): at where an extractor would stand, the cell with the most metal in each
+square of 24 cells of the map (a player knows the map's metal), the squares nearest the enemy's start first but none
+within 48 cells of it, each once in four minutes; a place is looked at when it is in the sight of any of the player's
+units. A bomber with no target looks the same way, keeping 54 cells from the enemy's start and out of the reach of
+the anti-air it knows of.
+
+**What is guessed and not seen**: that the enemy commander is at its start while it is out of sight; that the enemy
+has an aircraft from the eighth minute; that a weapon stands where a raider or a bomber lost health with nothing
+known in reach. None of the three reads anything of the enemy.
+
+Every place the mod reads an enemy's records, and what it reads there with `FOG` on:
+
+| Place | Without `FOG` | With `FOG` |
+| --- | --- | --- |
+| `sight::update` | not run | **reads the records**: every enemy unit's place and cloak, to tell whether one of the player's units sees it (the game's own sight tables are those of the player at the screen); the type, health and state of the ones in sight; and whether the record of a remembered unit still holds it |
+| `sight::update` (starts) | not run | where each enemy commander stands at the first look, and its type: the start and the side, which a player knows |
+| `army::look` | every enemy unit: targets, intruder, commander, guards, strengths | not run: `sight::look`, from the memory |
+| `army::pass`, `army::strike` | the target's and the commander's place, the commander's health | `sight::cell`, `sight::health_percent`: as last seen |
+| `plan::recall_commander` | the place of the intruder and of the enemy commander | `sight::cell` |
+| `fight::gather` (focus fire, D-gun) | every enemy unit near the player's | the same, of the units that pass `sight::visible` |
+| `fight::dgun` (leash) | the place of the unit the commander is after | the same while the unit is in sight; out of sight the order is withdrawn |
+| `raid::threats` | every enemy unit that fires | `sight::enemy`, `sight::blips`, `sight::commanders` |
+| `raid::choose`, `raid::pass` | every enemy building and constructor; the target's state | `sight::enemy`, `sight::known` |
+| `air::look` (the answer) | every enemy aircraft, those in the plant too | `sight::enemy`: aircraft and plants seen |
+| `air::raided` | every enemy aircraft near the commander | `sight::enemy`: those seen in the last 30 seconds |
+| `air::bombers` | every enemy anti-air weapon and target | `sight::enemy` |
+| orders (`game::order_attack_unit`, `can_attack`, `order_special`) | name the unit, and carry its place | **the same**: the unit is one in sight, a building remembered (which stands where it was seen), or a unit seen in the last 30 seconds, which the game then follows where it is |
+| `Player::live`, `Player::allied_with` | who is in the match and on which side | **the same**: a player knows it |
+| `air::trace_kills` (`SIGHT_TRACE` only) | whether a bombed unit's record is dead | **the same**: a count for the report, which nothing plays by |
+
+Left as it is, and why. `sight::update` is the sight test itself. It tells of a remembered unit's death at once,
+seen or not, because an order names a record and another unit takes a dead unit's record; almost every unit that
+dies is killed in the sight of what killed it. An order on a unit seen up to 30 seconds ago follows it out of
+sight, where a person would have to send the units to where it was. Sight is a circle of the type's sight distance
+around each finished unit: the game's line of sight over hills is not worked out, nor is jamming, and a cloaked
+unit is never seen, however near. A new unit that takes the record of a remembered building of the same type, out
+of sight, passes for it. The answer to aircraft tells enemy aircraft apart by their records to count each once.
 
 ## What the units are worth
 
@@ -564,6 +656,51 @@ None of the rules made from the reading won: what a reading finds is where units
 that keeps units from there also keeps them from what they were doing. What has won, every time, is something the
 mod could not do before (fire the D-gun, bomb, raid), a fault put right, or the builders' time.
 
+### Seeing only what it has seen, in every part
+
+`FOG` in every part (see "Playing from what it has seen"), from 2026-12-22, against the build without it, which
+reads the records: the six maps of "The air arm", seed 1, both seats, 20 minutes. Twelve matches, which tell where
+it costs and no more; the arena has not played it. The first row is the build without it against itself on the same
+six maps, both players counted.
+
+| Player | Won | Lost | Not ended | Raiders made, lost (of those away from the base) | Raids killed: extractors, others | Bombers made, lost | Bombing runs, targets killed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| without `FOG`, against itself (12 players) | 4 | 4 | 4 | 49, 31 (14) | 81, 20 | 14, 10 | 123, 20 |
+| **`FOG`**, against the build without it | **1** | **4** | **7** | 76, 59 (21) | 36, 8 | 20, 9 | 23, 19 |
+| the build without it, against `FOG` | 4 | 1 | 7 | 43, 10 (6) | 69, 16 | 31, 6 | 226, 73 |
+
+It costs a great deal against a player that sees everything: one match won for four, and in the seven not ended
+the player with `FOG` has the fewer units each time (some 20 for 60). Where:
+
+- **The bombers** fly a tenth of the runs (23 for 226). A target has to have been seen and no anti-air weapon known
+  to reach it, and what a bomber learns of anti-air it learns by being hit: an extractor is seen from 350 world
+  units and the tower beside it fires from 700. The enemy's bombers, which read where every tower stands, lose 6 of
+  31 and bomb the whole match.
+- **The raids** kill half as much (44 for 85) and lose twice the raiders away from the base (21 for 6): a raider
+  that goes to look is what finds the enemy's commander and its fighting units, at 225 world units, inside a
+  D-gun's reach. Of what `RAID_LOOK` sends to look, in twelve matches each of an earlier build: nobody, 36 killed
+  and 16 raiders lost away from the base; one raider (kept), 47 and 29; the party, 63 and 49. A kill costs a raider
+  whoever looks. Many more raiders fall at the rally point (38 for 4), which is the base being lost.
+- **It adds up.** With its extractors left alone the enemy keeps three bombers in the air in every match (31 made
+  for the 14 of the build against itself), and three of the four matches lost end with the commander's health
+  falling run by run under them, a wave at the base besides. Why it is not under its towers by then has not been
+  looked into.
+
+What holds. The first enemy building is found at 7.2 minutes in the middle match (5.4 to 14.0), by the raider sent
+ahead. The answer to aircraft is in time: the first anti-air unit or tower is finished at tick 16230 in the middle
+match (15120 to 20910), and the enemy's first bomber is begun between 13800 and 24600 and flies two minutes later.
+That is the expectation of the eighth minute: with the answer left to what is seen (four matches of an earlier
+build in which the player had no bomber of its own to go by), the enemy's first bomber was seen 2000 to 5400 ticks
+after it was begun, at its first bombs, and the first tower stood 2200 and 2700 ticks after that in two of the
+matches and never in the other two. Without the knob a
+match is the same byte for byte as before (Greenhaven and Painted Desert). The mod's data and stack end at 192320
+of the 196608 bytes of its window with `FOG`, and at 173600 without (the stack pointer of the linked module; its
+memory import is three pages either way): the contact table went from 1024 units to 768 to make the room.
+
+What would bring it back, none of it built: a scout that sees farther than what kills it (a scout plane ahead of
+the bombers, whose radar shows what stands still at a deposit; a radar tower forward); the bombers repaired, and
+sent in threes at a tower's side; and the raids kept to what the waves have seen.
+
 ## Where the builders' time goes
 
 The mod against itself on four maps (seed 1, both players, ten minutes), by the builders' account (`AUDIT`), from
@@ -690,8 +827,10 @@ when it beats the build without it.
    metal of a site), then fusion.
 7. **The commander.** It builds three times as fast as a factory: helping the factory while at home, building the
    dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
-8. **Fair play by default.** Seeing only what it has seen (`FOG`) costs almost nothing against itself (0.48). To
-   do: turn it on once scouting with one fast unit, and focus fire and the D-gun from the memory, are in.
+8. **Fair play by default.** Every part now plays from what the player has seen with `FOG`, and a raider scouts
+   (see "Playing from what it has seen"); it costs the raids and the bombers much of what they do (see "Seeing only
+   what it has seen, in every part"). To do before it is turned on: a scout that sees farther than what kills it (a
+   scout plane ahead of the bombers, a radar tower forward), anti-air by the count of bombing runs, and the arena.
 9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies. Built (`AIR`,
    `AA`, see "The air arm"): to be played in the arena. To do: the builders helping the plant, fighters against the
    enemy's bombers, and the bombers held back from an enemy that has its anti-air up.

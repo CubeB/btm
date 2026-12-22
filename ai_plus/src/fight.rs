@@ -4,6 +4,7 @@
 
 use crate::army::{self, World};
 use crate::game::{self, Def, Player, Unit};
+use crate::sight;
 
 /// Fighting units choose their targets (`focus`).
 pub const FOCUS: bool = crate::knob::knob!("FOCUS", 0) != 0.0;
@@ -85,7 +86,9 @@ fn worth(def: Def, unit: Unit) -> f32 {
     }
 }
 
-/// Gathers the enemy units within `reach` world units of one of the player's units.
+/// Gathers the enemy units within `reach` world units of one of the player's units: with `sight::FOG`, those of them
+/// that one of the player's units sees, which is nearly all of them (a weapon seldom reaches farther than its unit
+/// sees), and what is read of them here is read of a unit in sight.
 fn gather(slot: u32, reach: i32) {
     let f = field();
     f.count = 0;
@@ -103,6 +106,9 @@ fn gather(slot: u32, reach: i32) {
         for unit in Player::of_slot(other).units() {
             if f.count == FOES {
                 return;
+            }
+            if !sight::visible(unit) {
+                continue;
             }
             let at = place(unit);
             if !mine[..n].iter().any(|&m| within(m, at, reach)) {
@@ -204,10 +210,11 @@ fn dgun(slot: u32, world: &World) {
     let far_home = (cell.x - home.x).abs().max((cell.y - home.y).abs());
     let leashed = LEASH > 0 && far_home > LEASH;
     // An order to fire at an enemy takes the commander after it for as long as it lives. One whose enemy has left
-    // the reach, or has led the commander too far from its base, is withdrawn by sending the commander home.
+    // the reach or the player's sight, or has led the commander too far from its base, is withdrawn by sending the
+    // commander home.
     if LEASH > 0 {
         let chased = commander.order_target().filter(|t| t.owner() != slot && !me.allied_with(t.owner()));
-        if chased.is_some_and(|t| !within(at, place(t), range + if leashed { MARGIN } else { HUNT })) {
+        if chased.is_some_and(|t| !sight::visible(t) || !within(at, place(t), range + if leashed { MARGIN } else { HUNT })) {
             game::order_move(commander, army::world_pos(home));
             return;
         }
