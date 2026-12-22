@@ -38,6 +38,10 @@ pub trait Front {
     /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
     /// say. Called when it changes; a front with nowhere to show it ignores it.
     fn status(&mut self, _text: Option<&str>) {}
+    /// The music player of a session that starts at the menus, asked for once, before the module's `Load`. None: nothing plays.
+    fn music(&mut self) -> Option<Box<dyn present::MusicPlayer>> {
+        None
+    }
 }
 
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -250,7 +254,7 @@ impl<F: Front> Live<'_, F> {
         }
     }
 
-    /// Plays a loaded match. False: the session ends.
+    /// Plays a loaded match until it is over or the player leaves it for the menus. False: the session ends.
     fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess) -> Result<bool, String> {
         let mut n = 0u32;
         self.clock.last_pace = self.clock.units();
@@ -279,6 +283,7 @@ impl<F: Front> Live<'_, F> {
                 tick::before_step(c, sc, st.game_type, n);
                 tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
                 tick::drain(c, &mut digest, "sharing");
+                crate::play::lockstep::end_of_tick(c, n)?;
                 let (recs, radar) = take_collected(c);
                 let i = Cell::new(0usize);
                 s.view.end_of_tick(c, n, &recs, &|_, _| {
@@ -304,9 +309,11 @@ impl<F: Front> Live<'_, F> {
             if out.ret != 0 {
                 return Ok(false);
             }
-            if over {
+            let left = out.requests.iter().any(|r| matches!(r, Request::LeaveMatch));
+            if over || left {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
+                host(c).present.get_or_insert_with(Default::default).match_left();
                 return Ok(true);
             }
         }
@@ -334,6 +341,8 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
 fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F) -> Result<(), String> {
     let mut files = files::vfs::GameFiles::new(game);
     mount_all(&mut files);
+    #[cfg(feature = "mods")]
+    crate::mods::session::layer(&mut files)?;
     let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
     sc.after_end = Some(1);
     {
@@ -356,6 +365,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let p = host(c).present.get_or_insert_with(Default::default);
         p.sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
         p.disp.live = Some(Vec::new());
+        p.music = front.music();
     }
     let (width, height) = front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
@@ -483,6 +493,10 @@ impl<F: Front> Live<'_, F> {
         let seat = sc.local_player.unwrap_or(0).min(9) as u8;
         viewer::enable(seat, viewer::NOBODY, viewer::NOBODY);
         let every = m.hash_every.max(1);
+        #[cfg(feature = "mods")]
+        {
+            host(c).hash_every = every;
+        }
         // the hash of the loaded match, before anyone has played
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
@@ -548,6 +562,7 @@ impl<F: Front> Live<'_, F> {
                 }
                 tick::logic(c, &mut digest).map_err(|e| err(c, e))?;
                 tick::drain(c, &mut digest, "sharing");
+                crate::play::lockstep::end_of_tick(c, n)?;
                 let (recs, radar) = take_collected(c);
                 let i = Cell::new(0usize);
                 s.view.end_of_tick(c, n, &recs, &|_, _| {
@@ -556,7 +571,7 @@ impl<F: Front> Live<'_, F> {
                     radar.get(k).cloned().unwrap_or_default()
                 });
                 let stand = lh::standing(host(c));
-                if n <= 1 || n % every == 0 || stand.over {
+                if lockstep::is_sync_tick(n, every) || stand.over {
                     let v = lockstep::sync_hash(c)?;
                     ls.hash(n, v);
                 }
@@ -675,11 +690,15 @@ impl<F: Front> Live<'_, F> {
     }
 
     fn net_match_on(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
+        #[cfg(feature = "mods")]
+        let _set = crate::mods::session::enter_match(&m.scenario)?;
         let mut mach = Machine::new_with(true)?;
         mach.init_state();
         let c = &mut mach.store;
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
+        #[cfg(feature = "mods")]
+        crate::mods::session::layer(&mut files)?;
         let sc = scenario::parse("match", &m.scenario)?;
         {
             let h = host(c);

@@ -10,6 +10,17 @@ use super::setup::Setup;
 use super::tick::drain;
 use crate::wasm::{AsContextMut, Val};
 
+/// A trap of `weapons.LoadWeaponTypes` or `units.LoadUnitTypes` in a set with a custom-key area reads as the area being
+/// full, whatever its cause (`specs/mods.md`, section 3.4).
+fn key_area_full<C: AsContextMut<Data = Host>, T, E>(c: &mut C, loaded: &Result<T, E>) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    if loaded.is_err() && host(c).mod_region.as_ref().is_some_and(|r| r.layout.custom_keys != 0) {
+        return Err("mods: the custom-key area is full".to_string());
+    }
+    let _ = (c, loaded);
+    Ok(())
+}
+
 fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
@@ -155,7 +166,7 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
     let mut weapons: Vec<(Vec<u8>, [u32; 8])> = Vec::new();
     let mut diag_units: Vec<(String, u32, [u32; 8])> = Vec::new();
     let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();
-    for e in wl.iter().filter(|e| !e.is_dir() && matches!(e.source, files::vfs::FindSource::Archive(_))) {
+    for e in wl.iter().filter(|e| !e.is_dir() && !matches!(e.source, files::vfs::FindSource::Disk)) {
         let mut path = b"Weapons\\".to_vec();
         path.extend_from_slice(&e.name);
         match h.files.as_ref().map(|f| f.load(&path)) {
@@ -735,6 +746,35 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
 
 /// The whole load, rows 1 to 21.
 pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    begin_mods(host(c), sc.game_seed);
+    load_steps(c, sc, st, digest)?;
+    end_load(c)
+}
+
+/// The end of the match load, before tick 0's sync hash: every mod digest made (`Region::load_digests`), then tick 0's end.
+pub(crate) fn end_load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    #[cfg(feature = "mods")]
+    {
+        let h = host(c);
+        if let Some(r) = &h.mod_region {
+            r.load_digests(&h.mem);
+        }
+    }
+    super::lockstep::end_of_tick(c, 0)
+}
+
+/// The mods' part before a match load: the region's match start, and the cadence of sync ticks back to 30, which a match
+/// under a lockstep hook sets to its own once loaded, so a reused host keeps nothing of the last match's.
+#[cfg(feature = "mods")]
+pub(crate) fn begin_mods(h: &mut Host, game_seed: u32) {
+    h.hash_every = 30;
+    if let Some(r) = &h.mod_region {
+        r.start_match(&h.mem, game_seed);
+    }
+}
+
+fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
     {
         let h = host(c);
         h.rng.seed_int(sc.game_seed);
@@ -763,11 +803,15 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     step!(c, call_void(c, Module::Units, "InitUnitCategories", &[]));
     step!(c, call_void(c, Module::Features, "NopAfterFeatureEnum", &[]));
     step!(c, call_void(c, Module::Weapons, "AllocWeaponArray", &[]));
-    step!(c, call_void(c, Module::Weapons, "LoadWeaponTypes", &[]));
+    let loaded = call_void(c, Module::Weapons, "LoadWeaponTypes", &[]);
+    key_area_full(c, &loaded)?;
+    step!(c, loaded);
     // 6
     step!(c, call_void(c, Module::LosRadar, "LoadTntMap", &[]));
     // 7 to 13
-    step!(c, call_void(c, Module::Units, "LoadUnitTypes", &[]));
+    let loaded = call_void(c, Module::Units, "LoadUnitTypes", &[]);
+    key_area_full(c, &loaded)?;
+    step!(c, loaded);
     super::gaf_tables::bind_models(c)?;
     step!(c, call_void(c, Module::Units, "LoadDownloadMenus", &[]));
     step!(c, call_void(c, Module::Units, "AllocateUnitMemory", &[]));
@@ -801,6 +845,8 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
         let f = h.g16(L::Game::endGameFlags);
         h.gw16(L::Game::endGameFlags, f & !0x0064);
     }
+    #[cfg(feature = "mods")]
+    crate::mods::hooks::load_point(c)?;
     // row 14
     start_units(c, st)?;
     // row 15

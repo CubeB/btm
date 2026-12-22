@@ -24,6 +24,10 @@ Every socket is on the loopback address; nothing here reaches another machine.
     guest, with no answer, asks a fake STUN server for its address, shows a reply code, and the test types it into the host:
     the host punches towards it, the guest sees the punch, and the match is played.
 
+  * luamod: two peers play combat with a mod set of one synced Lua mod (`specs/lua.md`) whose CanTarget handler refuses
+    some candidates and whose UnitCreated handler writes its store; as sync, and the record replays with the mod store. Needs
+    btm-netplay built with the feature mods.
+
   * mod: the match's text names a computer-player mod by its digest. A host with no such file does not start; a guest with none
     is told so and leaves, and the host, told at once, takes another guest in its slot; a guest with the file plays.
 
@@ -43,7 +47,9 @@ In the other cases the guest is given the host's address and the secret apart, s
 Exit status 0 when every case passes.
 """
 import argparse
+import hashlib
 import heapq
+import json
 import os
 import random
 import socket
@@ -362,10 +368,10 @@ def lobby_file_case(a, d, res):
     res.append(("with one record, and the guest's name in the match", r0 == r1 and len(r0) > 0 and "player1.name Gail" in scenario_of(gout), "%d lines" % len(r0)))
 
 
-def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None, to_end=False):
+def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None, to_end=False, mods=()):
     """Runs a host in slot 0 and a guest in each other slot of `humans`. Returns the outs and exit codes by slot, and extras."""
     port = free_port()
-    extra = ["--host", "--players", str(len(humans)), "--port", str(port), "--advertise", LOOP]
+    extra = ["--host", "--players", str(len(humans)), "--port", str(port), "--advertise", LOOP] + list(mods)
     if drop_ms:
         extra += ["--drop-ms", str(drop_ms)]
     if to_end:
@@ -380,7 +386,7 @@ def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=Non
             p.start()
             proxies.append(p)
             to = p.port
-        extra = ["--join", "%s:%d" % (LOOP, to)]
+        extra = ["--join", "%s:%d" % (LOOP, to)] + list(mods)
         if poke and i == 0:
             extra += ["--poke", str(poke)]
         if to_end:
@@ -413,11 +419,11 @@ def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=Non
     return {slot: out for slot, (_, out) in procs.items()}, codes, proxies, s
 
 
-def replay(a, d, rec_path, slot):
+def replay(a, d, rec_path, slot, mods=()):
     out = os.path.join(d, "replay-as-%d" % slot)
     os.makedirs(out, exist_ok=True)
     log = open(os.path.join(out, "log.txt"), "w")
-    code = subprocess.call([a.netplay, "--game", a.game, "--out", out, "--replay", rec_path, "--slot", str(slot)], stdout=log, stderr=subprocess.STDOUT)
+    code = subprocess.call([a.netplay, "--game", a.game, "--out", out, "--replay", rec_path, "--slot", str(slot)] + list(mods), stdout=log, stderr=subprocess.STDOUT)
     return code, last_line(out)
 
 
@@ -434,9 +440,43 @@ def check_sync(a, d, name, humans, res, **kw):
         _, rec = record(outs[slot])
         res.append(("slot %d has the host's record" % slot, rec == rec0 and hashes > 0, "%d commands, %d hashes" % (commands, hashes)))
     if path0:
-        code, line = replay(a, d, path0, humans[-1])
+        code, line = replay(a, d, path0, humans[-1], kw.get("mods", ())[:2])
         res.append(("the host's record replays as slot %d" % humans[-1], code == 0 and ("%d sync hashes equal" % hashes) in line, line))
     return outs, proxies, s
+
+
+LUA_MOD = """
+local created, refused = 0, 0
+Mod.on("UnitCreated", function(owner, kind)
+  created = created + 1
+  Store.save({created = created, refused = refused})
+end)
+Mod.on("CanTarget", function(shooter, slot, weapon, items)
+  local out = {}
+  for i = 1, #items do
+    if (items[i] + shooter) % 3 == 0 then out[i] = false refused = refused + 1 end
+  end
+  return out
+end)
+"""
+
+
+def lua_mod(d):
+    """A mod store holding a mod of one synced Lua script: the store's path and the mod's digest."""
+    store = os.path.join(d, "store")
+
+    def put(b):
+        h = hashlib.sha256(b).hexdigest()
+        os.makedirs(os.path.join(store, "blobs", h[:2]), exist_ok=True)
+        with open(os.path.join(store, "blobs", h[:2], h), "wb") as f:
+            f.write(b)
+        return h
+
+    script = put(LUA_MOD.encode())
+    manifest = {"format": 1, "name": "Picky", "version": "0.1", "requires": {"hooks": 1, "lua": 1}, "store": 256,
+                "parts": [{"kind": "lua", "digest": script, "name": "main.lua"}],
+                "hooks": [{"hook": "UnitCreated", "part": "main.lua"}, {"hook": "CanTarget", "part": "main.lua"}]}
+    return store, put(json.dumps(manifest).encode())
 
 
 def run_case(a, case):
@@ -448,6 +488,9 @@ def run_case(a, case):
             check_sync(a, os.path.join(d, name), name, [0, 1], res)
     elif case == "sync3":
         check_sync(a, d, "defeat3", [0, 1, 2], res)
+    elif case == "luamod":
+        store, digest = lua_mod(d)
+        check_sync(a, d, "combat", [0, 1], res, mods=["--mod-store", store, "--mod-set", digest])
     elif case == "lossy":
         _, proxies, _ = check_sync(a, d, "combat", [0, 1], res, proxied=True, tick_ms=10)
         lost = sum(p.lost for p in proxies)
@@ -668,7 +711,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "mod", "refused", "lobby", "lobbymap", "lobbyfile"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "lobbymap", "lobbyfile"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0

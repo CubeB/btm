@@ -1,0 +1,6 @@
+[submodule "lua/vendor/lua"]
+	path = lua/vendor/lua
+	url = https://github.com/lua/lua
+[submodule "lua/vendor/wasi-libc"]
+	path = lua/vendor/wasi-libc
+	url = https://github.com/WebAssembly/wasi-libc

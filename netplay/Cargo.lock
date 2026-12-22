@@ -400,8 +400,10 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 name = "engine-core"
 version = "0.1.4"
 dependencies = [
+ "blake3",
  "btm-files",
  "serde_json",
+ "sha2",
  "wasm-encoder 0.228.0",
  "wasmi",
  "wasmparser 0.228.0",

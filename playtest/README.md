@@ -4,7 +4,7 @@ Plays the engine core, its WASM modules and the presentation module in a window,
 
     sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools 1.262.0 and wasm-ld
     cd playtest && cargo build --release
-    target/release/btm-playtest --game ~/.ta --size native --fullscreen
+    target/release/btm-playtest --game /path/to/totala --size native --fullscreen
 
 The build runs the modules compiled (wasmtime) rather than interpreted (wasmi), as the releases do: a large battle's ticks take
 several times less time, and the game plays the same. The compiled code is kept in the user's cache directory (`BTM_CACHE`,
@@ -31,6 +31,28 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+## Settings
+
+`btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
+`%APPDATA%` on Windows, `~/Library/Application Support` on macOS) when it is there, or from the file `--config FILE` (`-c`) names.
+A flag overrides its setting, and `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running` and `--no-fps` turn one off.
+`--headless` reads only a file given with `--config`, so that a script plays the same for everyone.
+
+    btm-playtest --default-config FILE    # write a file with the defaults (never over one that exists); - prints it
+    btm-playtest --check-config [FILE]    # print each problem as FILE:LINE: PROBLEM and exit with 1, or say it is ok
+    btm-playtest --config-schema          # the settings as JSON, for a program that shows them, such as btm-lobby
+
+One file serves every version of btm. So a start only warns of an unknown setting or a bad value and goes on without it, a key
+never changes its meaning, and a program that writes the file keeps the keys it doesn't know. What belongs to one match (the
+map, the seats, the mods, the ports) is a flag and never a setting.
+
+The schema is `{"schema": 1, "settings": [...]}`, each setting with its `key`, `label`, `help`, `type` and `default`. The types are
+`bool`, `dir` (a full path to a directory; its `default` is null, for none), and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
+
+`game_dir` is the game's directory, as a full path; `--game` and `$TA_DIR` override it, and with none of the three, or
+a directory that isn't there, the program stops. In the file, put a Windows path in single
+quotes, which keep its backslashes: `game_dir = 'C:\Games\Total Annihilation'`.
+
 The modules are built into the binary: build them again before the crate when one changes.
 
 ## Windows
@@ -46,7 +68,7 @@ The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain
     cd playtest && cargo build --release
     target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"
 
-Without `--game` the directory is `%TA_DIR%`, then `%USERPROFILE%\.ta`. The checkout needs LF line ends, which
+Without `--game` the directory is `%TA_DIR%`, then the settings file's `game_dir`. The checkout needs LF line ends, which
 `.gitattributes` sets; a clone made before it needs `git config core.autocrlf false` and a fresh checkout.
 
 ## macOS

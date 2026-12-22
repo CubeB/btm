@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The custom keys of specs/mods.md (#196), and the data word g_modRegion (manifest_mods.json).
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3

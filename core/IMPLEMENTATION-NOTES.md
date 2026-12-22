@@ -481,3 +481,85 @@ Main had no commits the branch lacked (merge: already up to date).
 **Answers to the review of this diff (`/code-review high`).** (1) `module.yml`: as above, `.github/` is outside this change. (2) `LeaveMatch` / `GraphicsRuntimeTooOld`: kept as the gate's host behaves, by the maintainer's decision; the live behaviour is ozgb/btm#275 (NONCONFORMANT.md names it). (3) `docs/engine-in-wasm.md` 3.7: `docs/` is outside this change; left for its owner. (4) `ETXTBSY`: the file is created with its mode and closed before the exec; the residual fork race of parallel tests is not closed and the test only needs the version message, so it is kept. (5) The extra parse of `is_core_module` is a header read (it stops at the first payload), not a full parse; start-up cost is negligible. (6) The unused temp directories of ai, weapons, scripts, movement predate this change and are out of scope; the 16 copies are by the task's design. (7) The version string is not read from the manifest (listed in NONCONFORMANT.md).
 
 **Verdicts in order (this session).** Baseline: loader 152 of 164 equal; play 862 equal, 81 differ, 14 failed; files, raster, raster-made failed on every vector. Previous req2 (c320496): loader 164, play 869 equal, 79 differ, 12 failed. This session's req1 (the core of this branch): `failed` only through groups not equal on main; commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 164, rand 34, runtime 41 equal; play 869 equal, 79 differ, 12 failed (same counts as req2); files (52), raster (62), raster-made (46) failed as in the baseline. 1240 equal, 79 differ, 172 failed in all. Builds: every `sh build.sh` and `core/build_modules.sh` exit 0 (last lines as in the earlier section; wind_meteors `wrapped ...: 7956 -> 7578 bytes`, presentation `worst stack depth 1344`). Clippy on core: no warnings; other crates' Rust sources unchanged, not linted.
+
+## Music group: play runs wrote no trace (`impl/core-music-manifest`)
+
+**Cause.** The presentation module of `main` (commit 7ac4983, and the music merge before it) imports the `music` group (`MusicCalls`, interface 1.18 to 1.20). The core never declared that group: `core/manifest.json` (the core's own manifest, which `tools/manifest.py combine` merges with each module's into `src/play/manifest.json`) had no `music` major and no `music` signatures, and no native import existed. The check of the set of modules (`linkcheck::check_imports`) therefore refused the presentation module at the first slot it met, `presentation: nothing provides music.PauseMusic`, so no scenario got past link and none wrote `trace.txt` or `events.txt`. Commit 7ac4983 only changed the combined file (the module's side), which is why the diff looked complete.
+
+**Fix.** `core/manifest.json` declares major `music` 1 and its nine signatures (the kit's `wasm/modules.json` text); `src/play/manifest.json` is regenerated with `tools/manifest.py combine` (`check` passes). `machine.rs`/`present.rs` route the group to the host's natives; `present/otherimp.rs` implements them as the gate's host (engine-play.md 4.10 and 4.12, host-display.md 4.8): the sound-log lines `music_category`, `music_track`, `narration`, `music_stop`, `music_pause`, `music_resume`, `music_volume`, refusals of a category, track or volume out of range, `TrackCount` 16 / 0 in a match session, `Playing` 0. A fade's end is delivered as input 12 last in the frame 38 frames (159 to category 0) after the `SetCategory` (`present::frame`, dropped by `StopMusic`, kept across a stopped frame's trial in `Snap`); the console's `musicmode`, `cdplay`, `cdstop` become host events 13 to 15 (`session.rs`). The presentation module is untouched.
+
+**Checked locally.** The three failing scenarios link and `ai-antinuke-intercept` plays on the synthetic game directory (its music lines match the stored log; `mission-radius` and `mission-cheats-locked` stop at "no campaign" there, as the synthetic data has no campaigns). Unit tests: 3 fail (`eslots_mission` x2, `worlds`), which need the retail data and are unrelated.
+
+**Unclear in the specs.** engine-play.md 4.12 says the core "opens the music device before `Load`" and plays on `host_music_*`, while the core gate has no such device: I built only the gate's host. The core-side declaration of the `music` group (that the core, not a module, provides it) is not stated in engine-core.md; I took it from the kit's `modules.json`, whose `signatures` hold `music`.
+
+**Verdicts in order.**
+1. req1, core built from 4237789 (this change, modules from `build_modules.sh`): commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 164, rand 34, runtime 41 equal; play 891 equal, 69 differ, 10 failed (the 10 are the `events` and `trace` files of five `screen-*` scenarios); files, raster, raster-made failed on every vector as before. The three named scenarios now write their files: `mission-radius` and `ai-antinuke-intercept` equal in every file, `mission-cheats-locked` equal but `display`, `events`, `trace` (differ at tick 5, not a link fault).
+2. req2, core built from the worktree of 601dc3f (the baseline, to compare per vector): play 741 equal, 219 differ, 10 failed, the same 10 failed. Against it req1 differs on 121 vectors, every one better (`differs` to `equal`: the `sound` file of 120 scenarios, and `frontend-console-music`'s `ui`) and none worse.
+The final head adds only this section; its core binary is the one of req1 (same sha256, checked).
+
+## Console lines of the chat take the pointer's ground point (engine-play 4.12 `Console(line)`)
+
+Changed `src/play/cmds.rs` and `src/play/session.rs`. The session keeps the position of the last mouse event delivered
+(`mouse`, `0 0` at first) and the scroll of the module's `Scroll` requests (`scroll`; a `Console` of the same frame sees the
+scroll of the frames before). `cmds::pointer_point` makes the point of 4.E.8 (clamp to the view, clamp to the map, the row
+search and the 16.16 `z`, the height from `GetGroundHeight` raised to the sea level). While a chat line runs `cmds::CURSOR`
+holds it: a unit name typed alone creates its unit at `(cx<<16, ch<<16, z16)` before the footprint snap, and `burnone`,
+`feature` and the cell feature use cell `(cx>>4, cz>>4)`. A scenario's `console` line keeps the fixed point 640 260 / cell (40, 16).
+`move` stays a no-op (it changes nothing a later line sees).
+
+Checked here only on the synthetic game: the chat does not open there (the module's `view 1` and the Enter key do not behave as in
+the stored ui log), so I forced a `Console` request in a scratch build: the point came out as the spec's example (x = scroll + 200 - 128,
+projected row = scroll + 150 - 32). Not run against real data: the verdict is the check.
+
+Unclear: a pointer over the minimap and the menu cursor's position are not handled (the point is always the view's clamp of the last
+mouse event); a scroll step of the same frame before the call is not seen.
+
+Verdict req1 (core sha256 9aa36784...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster,
+raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` is equal in commands, trace, events,
+display, sound and ui. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (10 differ, 5 failed);
+display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: each is the baseline plus the one
+case, nothing else changed.
+
+## Review of a763656: the findings of this change
+
+Fixed: 1 (a chat line runs `plan`/`weight`/`limit` with the harness class off: `cmds::chat_console_line`); 9 (the map clamp
+bounds are 0 or more, no panic with no map, 64-bit bound, wrapping shifts); 10 (a `pointer_point` error is propagated, not turned
+into the fixed point); 11 (the point's `z` is clamped to the map); 12 (each further match is moved along x by the previous
+type's footprint width, NONCONFORMANT.md); 21 (`VIEW_W`/`VIEW_H`, the clamp is `W - 1` and `H - 33`; the search stays in the
+core, the module's copy is not ours); 22 (the point is passed to `chat_console_line`, a drop guard clears `CURSOR`); 23
+(`burnone` and `feature` take the cell once); 24 in cmds.rs (`let _ = gt`, `_unused` removed).
+
+Outside this change (one line each, code not touched): 2 outside this change. 3 outside this change. 4 outside this change.
+5 outside this change. 6 outside this change. 7 outside this change. 8 outside this change. 13 outside this change.
+14 outside this change. 15 outside this change. 16 outside this change. 17 outside this change. 18 outside this change.
+19 outside this change. 20 outside this change. 24 (loader.rs, load.rs, run.rs, services.rs parts) outside this change.
+25 outside this change.
+
+Unclear: which "width" commands.md 4.2 means for a second match.
+
+Verdicts of this change, in order. req1 (core sha256 f2385a82...): my mistake, `module.wasm` was the raw build of
+`wind_meteors` and not `core/modules/wind_meteors.wasm`, so `host` differed on 3 vectors (`nan_unwrapped`); play was as below.
+req2 (same core, the right module): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster,
+raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` equal in every kind. Play per kind:
+commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ);
+sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as a763656, nothing worse than the baseline.
+
+## Second review of 794d59b
+
+Fixed: 1 (the chat line's point is made on the first read by `burnone`, `feature`, `cursor_feature` or a unit name, `cmds::cursor_point`; a line that reads no cursor makes no point, calls no module and cannot fail on one; a failure of the point fails that line like any console failure; the NONCONFORMANT.md entry now says so). 3 (a later unit of a wildcard word is moved along x, kept inside the map, and takes the ground height of its own point, in the chat path and in the scenario `console` path alike; the width choice stays recorded). 6 (the `use` and the trailing blank line). 7 (the clamped point takes the height of its clamped row).
+
+Answers: 2 (last mouse event of a frame): Unrecorded; the stored vector has one event, so the core keeps the newest event and does not check which one the module has read. 4 (pointer over the minimap): Unrecorded in engine-play.md 4.12; the core uses the view clamp, as NONCONFORMANT.md says. 5 (run started in the menus): the pointer is the last mouse event seen, `0 0` if none, not the menu cursor's position; recorded in NONCONFORMANT.md, not handled.
+
+Unclear: which width commands.md 4.2 means for a second match. No local run of the play mode is possible (no game data); the build is checked only by compiling and by the static link. Verdicts: see below.
+
+Verdicts of the second review's change: req1 (core sha256 f8c32ee4...): `console-units` failed (a panic: the map clamp's 16.16 bound overflowed `i32`), so commands 161, trace 142, events 152, sound 153, ui 152 equal; `ui-console-unit-at-cursor` equal in every kind. Fixed (the bound is made in 64 bits; the scenario path's first unit is not clamped, as before). req2: groups as the baseline (hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed, btm#318). Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 794d59b, nothing worse; `ui-console-unit-at-cursor` and `console-units` equal in every kind.
+
+## Third review of 9c725d1
+
+Fixed: 1 (`Sess::draw` records every `Scroll` of the module's outcome, so each call counts, the discarded draw at the run's first frames included; a chat line reads the scroll as it was before the frame's own draw, `scroll_prev`; nothing a frame, a load or the final frame logs changes). 2 (a later unit of a wildcard word keeps the 16.16 `z` with its fraction and the height of the whole row at its own x; the scenario `console` path is recorded in NONCONFORMANT.md).
+
+Answers: 3 (a map of 2048 or more rows): filed as a note. 4 (the two cursor values): filed as a note. 5 (the literal mouse-kind range): filed as a note. Code of 3, 4, 5 not changed.
+
+Unclear: nothing new. Verdicts: see below.
+
+Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` and `console-units` equal in every kind. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 9c725d1, nothing worse than the head or the baseline.

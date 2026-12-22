@@ -291,12 +291,19 @@ impl Tdf {
 
 /// Reads a TDF file into the permanent arena and parses it.
 pub unsafe fn load_perm(path: &[u8]) -> Option<Tdf> {
+    // the text and the node table (at most 32 bytes a byte of text) must fit, else the file counts as unreadable
+    if crate::fs::length(path) as usize > crate::mem::perm_left() / 34 {
+        return None;
+    }
     let (p, n) = crate::fs::read_perm(path)?;
     Some(parse(p, n, true))
 }
 
 /// Reads a TDF file into the temporary arena and parses it (release with `tmp_release`).
 pub unsafe fn load_tmp(path: &[u8]) -> Option<Tdf> {
+    if crate::fs::length(path) as usize > crate::mem::tmp_left() / 34 {
+        return None;
+    }
     let (p, n) = crate::fs::read_tmp(path)?;
     Some(parse(p, n, false))
 }

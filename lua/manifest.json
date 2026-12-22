@@ -1,0 +1,36 @@
+{
+  "name": "lua",
+  "interface": "lua",
+  "majors": {
+    "lua": 1,
+    "hooks": 1
+  },
+  "layout": 1,
+  "fuel_budget": 110000000,
+  "size_budget": 600000,
+  "window": 3145728,
+  "stack_size": 1048576,
+  "exports": ["Start", "Load", "Event", "Allow", "Value", "Message", "Filter"],
+  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase", "g_modRegion"],
+  "slots": {
+    "Start": [["linear", "int"], "int"],
+    "Load": [["linear", "int", "linear", "int", "linear", "int"], "int"],
+    "Event": [["linear", "int", "int", "linear", "int", "linear", "linear"], "int"],
+    "Allow": [["linear", "int", "int", "linear", "int", "linear", "linear"], "int"],
+    "Value": [["linear", "int", "int", "linear", "int", "linear", "linear"], "int"],
+    "Message": [["linear", "linear", "int"], "int"],
+    "Filter": [["linear", "int", "int", "linear"], "int"]
+  },
+  "imports": {
+    "hooks": {
+      "Random": [[], "int"],
+      "Send": [["linear", "int"], "int"],
+      "Outcome": [["int"], "int"],
+      "Self": [[], "int"],
+      "FindMod": [["linear"], "int"],
+      "Store": [["int"], "linear"],
+      "StoreSize": [["int"], "int"],
+      "StoreWrite": [["int", "linear", "int"], "int"]
+    }
+  }
+}

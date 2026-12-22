@@ -44,7 +44,7 @@ and `setup.txt`. The kit page that states each file's format, and the section of
 | `trace.txt` | `kit:docs/trace-format.md`, section 2 | 4.10: a header and one `tick` row for each tick played; every later row is free |
 | `events.txt` | `kit:docs/events-log.md`, "The digest"; the first line is `bt-event-digest 2` and the second `log bt-events 1` | 4.10: one `tick` line for each tick that has records, tick 0 included |
 | `display.txt` | `kit:docs/display-log.md` | the frames (4.6) and the module's display calls, `specs/host-display.md` |
-| `sound.txt` | `kit:docs/sound-log.md` | the module's sound calls, 4.10 |
+| `sound.txt` | `kit:docs/sound-log.md` | the module's sound calls and, since interface 1.18, its music requests, 4.10 |
 | `ui.txt` | `kit:docs/ui-log.md`; the first line is `bt-ui 2` | the delivered input and the module's interface calls, 4.10 |
 | `commands.txt` | `kit:docs/commands.md`, section 2 | the commands of the scenario and of the module, 4.10 |
 | `setup.txt` | `kit:docs/scenario-format.md`, section 3.6; the first line is `# bt-setup 1` | the `StartMatch` record of a session that starts at the menus, 4.7 |
@@ -121,7 +121,10 @@ place of the scenario's lines:
 4. The match loads (4.3), for a scenario that starts in a match. For a session that starts at the menus the frames of the
    menus come first, until the module calls `StartMatch` and the core accepts it (4.7); the load follows that call.
 5. The passes (4.4) run until the run ends (4.5). After each pass a frame is drawn if a module is loaded.
-6. The module's `Shutdown` is called once, after the last frame, outside any tick, and the files are closed.
+6. The module's `Shutdown` is called once, after the last frame, outside any tick, and the files are closed. In `sound.txt` the
+   `music_stop` of a leave with the desktop intent comes before the three sounds of the removal that the leave raises
+   (`ui-dialogs`: `music_stop`, `MessageArrived`, `xplomed2`, `MessageArrived`, all after the last frame), so the core writes
+   the lines of `Shutdown` before the removal's sounds of that leave; the gate leaves the four out (4.10, "the tail"), so the order is the reference's and no check judges it.
 
 `CORE play` is this program in test mode. The same executable also answers `CORE live --game DIR` (4.11), which runs the loop of
 4.4 to 4.9 with a clock and a player's input instead of a scenario.
@@ -549,7 +552,10 @@ at the end of the frame, after that frame's own scripted input is queued.
 
 `PresentationLoad` is built before the first frame from the setup: `viewSeed` and `crtSeed` are the scenario's `view_seed`
 and `crt_seed`; `width` 640 and `height` 480; `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
-`map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus);
+`map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus); for `game_type 1`
+that is the mission's name in the campaign (`1: Arm Arrives on Hydross` in `mission-cc-skeeters`), not its file's, and the record has no
+field for the campaign, so the core passes the name as it is and the presentation module finds the mission's file itself
+(`specs/presentation-battle.md`, 4.B.2; the stored recordings' load records hold the name);
 `interfaceType` is the setting, 0 by default; `pageBitCount` 0; `debugKeys` 1 when the scenario has `debug_keys 1` and
 otherwise the setting (0 in every stored run); `difficulty` is the setup's, and `side` is the position, in the game's side data,
 of the side of the viewed player's slot (its `side` key, else the slot's number modulo 2; for game type 1 the side the
@@ -624,7 +630,7 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   with the result not listed, so the baseline is the pose the last tick **or the last draw** left.
 - **`inputs`.** The events queued since the last frame, in queue order: those that a `input <tick>.<frame>` line queued at
   the end of the numbered frame; the two host events (kinds 9 and 10, `kit:docs/presentation-interface.md`, "Frame"), which reach the
-  module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; and,
+  module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; the three music commands (kinds 13 to 15, since 1.20: `musicmode <n>`, `cdplay <n>` and `cdstop`, with `a` the line's value as `atoi` reads it, unchecked, and `b` 0), in the first frame drawn after the tick of the console line, as the two host events are (the kit's other wordings are "the frame of the line", `kit:docs/commands.md`, section 4, and `kit:docs/scenario-format.md`, and "delivered as kind 9 is", `kit:docs/presentation-recordings.md`; no stored frame has `steps` 0 there), the commands of one frame in the order of their lines (`kit:docs/commands.md`, section 4; frame 825 of `frontend-console-music` holds `musicmode 2` and then `cdstop`); and,
   in a live session, the player's. A scripted `input <tick>` line (no
   frame part) is queued at the start of its tick, after that tick's `console` lines, and reaches the module in the frame
   after the pass that contains the tick. An `input <tick>.<frame>` line addresses the *frame*-th frame drawn after the step of
@@ -751,6 +757,21 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
   characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
   events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
+  The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"): the pointer is
+  the position of the frame's mouse event `E` (4.E.6 and 4.E.8, the events delivered by 4.11; `0 0` before any mouse input, and in a run that started in the menus the
+  menu cursor's position, as 4.E.8 says), (a frame whose input holds only a key reads the current mouse event, which stays, so the pointer is then the last mouse position), and the scroll is the one the module's `Scroll` calls last set in the frames before this one (the first call, which sets the scroll the run starts with, is in the first frame: `ui-console-unit-at-cursor` has 304 32 at tick 1, 4.10). Its cell is `(cx >> 4, cz >> 4)`, and the
+  feature on it is the cell's. A pointer over the minimap rectangle makes the point by step 1 of 4.E.8, not by the view's clamp: `px = MapW * (mx - posX) / rw` and `ps = MapH * (my - posY) / rh`, then step 2. `MapW` and `MapH` are the `playWidth` and `playHeight` of the view the frame carries (4.E.2), which `+edge` changes; `posX posY rw rh` are the minimap's geometry, made once when the match's first radar event comes and kept to its end (4.E.9), so the point's `MapW` and the geometry's can differ after `+edge`. The pointer is the one above, so a pointer that is the menu cursor's takes this case as any other. This is read from 4.E.8; no stored scenario types a chat line with the pointer over the minimap. A core holds no selection box, so it always takes this case: the point of a frame in which a box is being dragged is Unrecorded (the core cannot see it; 4.E.8 takes the pointer over the minimap as in its second case then, E-U7). Unrecorded: whether a scroll step
+  of the same frame comes before the call, which no stored scenario shows (the scroll of `ui-console-unit-at-cursor` never changes after tick 1). The commands of
+  `kit:docs/commands.md`, section 4, that read the cursor read this point and not the fixed one: `burnone` and `feature` (section 4.2) use the cell, so their FEATURES_REMOVE
+  and FEATURES_PLACE carry `(cx >> 4, cz >> 4)` as `x` and `z` instead of 40 and 16, and `burnone` tests the cell's feature; a unit name typed alone (4.2) creates its unit at the point;
+  `move <dx> <dz>` (4.4) moves the point by `dx` and `dz` cells for that line only, a line that runs no other command, so it changes nothing a later line or frame sees (section 3, "The cursor"). The `target` of `assign` is the unit under the cursor (4.2); which unit that is for a
+  chat line is the interface's hovered unit and not the ground point (Unrecorded). The fixed point 640 260 of section 3, "The cursor", is the cursor of a scenario's
+  `console` lines only. That unit is moved as section 4.2, "A unit type name typed alone", says. The stored evidence is
+  `ui-console-unit-at-cursor`: the pointer at 200 150 with the scroll at 304 32 gives, by 4.E.8, the point whose x is 304 + 200 - 128 = 376 and whose projected row is
+  32 + 150 - 32 = 150; the stored recording has the click at 200 150 select the unit (`select 2` at tick 32), and the stored events digest holds two events outside a tick at tick 26 (their source and kinds are not stored: Unrecorded; the unit's appearance in the frame of tick 27 is
+  likewise Unrecorded, no view of that frame being stored). The `pos` of the unit's creation is the point of 4.E.8 as three 16.16 values in the order x, height, z (`cx` times 65536, `ch` times 65536, and the 16.16 `z` of step 2 with its fraction), moved as section 4.2 says (the kit's page states that one move, made on the event's `pos`; whether the units module moves the position again when it makes the unit is Unrecorded, the snapped position at tick 27 not being stored); the unit's own position, the snapped one, is not in the kit (no view, frame list or position is stored for that scenario), so what is
+  checkable is the selection and the tick. The stored command file of that scenario is `bt-interface 1` alone: the unit's `UNITS_CREATE` line is one the kit leaves out of the judgment (`kit:docs/commands.md`, section 2.2, the scenarios of `COMMANDS_LEFT_OUT`), so what a core writes in `commands.txt` for the event of a `Console` line, its stamp and how the gate treats that line, are Unrecorded. A word that is no
+  enabled command and no unit type name does nothing (`kit:docs/commands.md`, section 3, "Which command").
 - **`Send(event, size)`** publishes the event of a `PresentationCommandKind` whose payload is `size` bytes, at once, to the
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
@@ -760,7 +781,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
   While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
   host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
-  run's log. (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call and the frame that carries the removal's events, which come in the core's choice of frame; so are when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
+  run's log. (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call, the frame that carries the removal's events, when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either). btm's choice for them, in a live session of game type 1 or 2: the frame that made the call is finished and its other requests are applied; then the match is removed as 4.8, item 2, says for these types, before the next frame. The removal's events are delivered in that next frame, and it and the frames after it are the menus': `steps` 0, no view, `tick` the last tick played, `matchEvent` NONE. A `StartMatch` is accepted from that next frame on, and starts a new match as one after a match's end does (4.8); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
 - **`GraphicsRuntimeTooOld()`** (since interface 1.17) takes nothing and returns an int: 1 when the platform's graphics runtime is
   too old for the game, 0 when it is not; the answer does not change during a run. The main menu's first opening of a run answers
   a 1 with a warning box (the frontend spec, 4.A.3.1 and 4.F.1). It is not a command: no record of `ui.txt` or `commands.txt` is
@@ -792,17 +813,28 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
-- **`sound.txt`.** A line for each sound call, with the name as the module gave it after the path normalisation of
-  `kit:docs/sound-log.md`, stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
-  its own); a removal's sounds are stamped with the tick counter then. The sounds of a run's last pass, which draws no frame,
-  are not written. The stored files stamp each request with the engine's tick counter when it was made and keep the last
+- **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
+  logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
+  takes the text after the path's last `\` or `/`, and writes `-` when that text is empty: `kit:docs/sound-log.md`, "Format", the `name` row), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
+  its own); a removal's sounds are stamped with the tick counter then. Since interface 1.18 the module's `SetCategory`,
+  `PlayTrack` and `StartNarration` calls are lines too, of the kinds `music_category` (the category in decimal), `music_track`
+  (the track in decimal) and `narration` (the name without its directory), and since 1.19 its `StopMusic`, `PauseMusic`,
+  `ResumeMusic` and `SetMusicVolume` calls, of the kinds `music_stop`, `music_pause` and `music_resume` (no name: `-`) and
+  `music_volume` (`name` the volume in decimal and `volume` `-`: `kit:docs/sound-log.md`, "Kinds"), stamped and compared as the sound calls are
+  (`specs/presentation-music.md`, section 4); `TrackCount` and `Playing` make no line. In a test-mode run the core answers
+  `TrackCount` 16 (0 in a session that starts in a match) and `Playing` 0, refuses the calls that "A refused call" below lists, plays nothing and delivers the end of each fade it is asked for as a `PRESENTATION_INPUT_TRACK_END`, as the gate's host does
+  (`specs/host-display.md`, section 4.8, "Music", "The gate's host"); the `music_category` line's `volume` field holds the call's `fade` (`kit:docs/sound-log.md`, "Kinds"). The sounds of a run's last pass, which draws no frame,
+  are not written. The core's `sound.txt` is judged by the core gate's comparison below (`kit:docs/core-gate.md`, the
+  table of the kinds, `sound`), not by the byte-for-byte check of `kit:docs/sound-log.md`, "What the check compares", which
+  judges the engine's own log; the music lines are judged with it, so a `music_category` line stored at tick 21510 and
+  stamped by a core with its frame's tick 21511 is equal (`skirmish4-long`, the tick before the frame's). The stored files stamp each request with the engine's tick counter when it was made and keep the last
   pass's, so the gate judges a core's file line by line, in order, as it judges a module's sound requests against a recording
   (`kit:docs/core-gate.md`, "The sound log"):
   - a stamp may differ from the stored one on a line that is otherwise equal when both are the tick of a frame or the tick
     before it, or when the core's is the tick of the first frame at or after the stored stamp, or of the first frame strictly
     after it (a request stored at tick 13 with frames at ticks 12 and 15 is stamped 15 by a core); any other stamp differs, and
     so does a request the core lacks or one it adds;
-  - the tail is left out: the stored requests made after the last frame, and the lines of the core's file stamped after the last
+  - the tail is left out: the stored requests made after the last frame (the `music_stop` of `Shutdown` and the removal's sounds of a leave with the desktop intent, in that order, step 6 of 4.1), and the lines of the core's file stamped after the last
     frame's tick (`view-steps` has three at ticks 118 to 120 and `console-iwin` one at tick 30);
   - the scripted build-queue requests are left out of the stored log: as many `play ADDBUILD` lines stamped at the tick of an
     `order ... qbuild` of the scenario as there are such orders at that tick whose unit is not the viewer's (`local_player`, 0
@@ -887,7 +919,7 @@ as a key-up. The module reads the key and the character events and tracks the sh
 gives no polled state. The close button of the window, while a battle is on, is the module's: the core delivers it as an
 input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`kit:docs/commands.md`, section 1). At any other time the close button ends the
-session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded.
+session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded: btm unloads the match before the next frame (4.9), so it is off from that frame on.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the
@@ -895,7 +927,12 @@ previous frame (`specs/presentation-battle.md`, area E) and `scrollSpeed` is the
 `specs/presentation-interface.md`); the core neither stores nor passes it. The pointer is where the module's last mouse event left it: a pointer resting on an edge keeps scrolling in the frames
 that deliver no mouse event. The core gives the module `frameTime` in the frame call (`PresentationFrameInput`, presentation 1.15): 0 in every frame of a
 `CORE play` run, and, in a live session, the clock units since its last `Frame` call (1 at the cadence above, more after a late
-pass). With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
+pass). `frameTime` is the change, since the last `Frame` call, of the clock reading of "The clock unit" (thirtieths of a
+second, in 64 bits, from a clock that does not wrap), read at each `Frame` call and not the pacer's last reading, so a
+pause or a dialog that stops the ticks does not hold it back (a frame drawn while paused gives 1 at the cadence above);
+a pass shorter than one unit gives 0 and the part carries into a
+later pass, and the session's first `Frame` call gives 0
+(`kit:docs/presentation-interface.md`, section 2, the `frameTime` row, at `interfaces-v249`; `specs/presentation-music.md`, 4.8, where the music clock reads it). The core passes `frameTime` by this rule at every frame: that the module scrolls by 0 at a match's first battle frame and at the frame after a screenshot it takes (`specs/presentation-battle.md`, 4.E.6, "Edge and arrow scrolling"; `kit:docs/presentation-interface.md`, section 4, "`interface`") asks nothing of the core. No stored frame scrolls. With 0 no arrow or edge input moves the camera (`ui-scroll-groups` holds such input and the stored frames show no
 scroll). `steps` and `tick` of a frame keep what 4.6 says (`steps` is the ticks of the pass, 0 between passes); `frameTime` is its
 own number.
 
@@ -918,8 +955,8 @@ with `host_window_open` (a title, 640, 480, not fullscreen) and the display with
 module returns 1 from `Frame` or a quit ends the loop. The session exits with status 0. Everything a match needs comes from
 the module's `StartMatch` (4.7).
 
-**Left to the host:** the display's presentation and the wait for the monitor, the music and the CD audio (no call of the
-interface), the intro movie, the single-instance check, the network lobby, the saved games and the screenshot and movie
+**Left to the host:** the display's presentation and the wait for the monitor, the music's sound, its fades, the gaps between
+tracks and the narration's delay (the music player of `specs/host-display.md`, section 4.8, "Music"; the requests are the module's, 4.12), the intro movie, the single-instance check, the network lobby, the saved games and the screenshot and movie
 capture. Nothing in the logic reads their state.
 
 ### 4.12 The path to the host
@@ -928,6 +965,19 @@ In a live session the core calls the slots of `kit:interfaces/host.h` (the host 
 2.1) and hands the host what the module drew and asked for. The module's calls inside `Frame` are taken as these, in the order
 the module made them, and handed over before the frame is presented:
 
+- **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
+  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core answers every call of every one of them, each by its name and
+  with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, the nine calls of section 17 of the ABI page). The groups hold 41, 8, 12, 1, 9 and 13 calls, in the order `display`, `sound`, `interface`,
+  `commands`, `music` and `files`, and the 13 of `files` are the read calls that section 17 lists ("The `files` calls"), not every call of the files interface. The core holds the majors of the module's entry as the kit gives them (`kit:wasm/modules.json`, `majors`: `presentation`, `display`, `sound`,
+  `interface`, `commands` and `music` 1; `files` and `view` 3). A module that imports
+  a name the core does not answer, or one of another kind, is refused before any code of it runs, as `kit:docs/presentation-interface.md`, section 4, says: a start-up refusal that ends the run
+  as `specs/engine-core.md`, section 4.8, says. The load is `kit:docs/module-abi.md`, section 17, "How the host loads it": the manifest is `kit:wasm/modules.json`, which the core carries (no call names one; whether the core checks the manifest's `layout` is its own choice, and a manifest whose `view` region does not hold a `PlayerView` ends the run at start-up). The first check that applies refuses the module, in the kit's order (the majors, the compile, the float operations, the import check, the instantiation, the exports, then the fuel exports). The import check reads each import's group, name and kind and never its signature, so a listed call imported with another signature is refused later, by the instantiation. A module need not import every call of a group, since the core defines all 84 first. Every refusal of the load is a start-up error that ends the run before `Load`, with a text of the loader's naming the module, and exit status 2 (`kit:docs/module-abi.md`, section 17). No vector of the core gate gives a module that its load refuses, so the order of the checks, the class, the words of the text, where the line is written and the place of the `view` check are the core's own, but for the float check, which stays before any import is linked (`kit:docs/module-abi.md`, section 3.3 and section 17, "The order"; `kit:docs/core-gate.md`, "loader and fuel"); the rest of the details of the loader belong to `specs/engine-core.md`, section 4.9, and are not stated here.
+  In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
+  (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
+  session that starts in a match, where a `PlayTrack` is refused and ends the run), `Playing` 0, and the other calls written as the sound log's music lines
+  (4.10; `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
+  `a music track is outside 1 to the track count`, `a music volume is outside 0 to 64` and, for a narration path, `a sound name is longer than 255 bytes` or
+  `a sound name has a byte outside 0x20 to 0x7e` (a path that is not inside the module's memory or runs past it is refused with the texts of `kit:docs/module-abi.md`, section 13; the faults of a `StartNarration` path or a sound name are found in the kit's order (an address outside the memory, a string with no 0 byte before the memory's end or within its first 65536 bytes, a byte outside 0x20 to 0x7e, then more than 255 bytes: `kit:docs/presentation-interface.md`, section 4, "What a refusal leaves", with the texts of `kit:docs/module-abi.md`, section 13), a call with one fault has no order, and a core's own order is judged by nothing, since no vector holds a refused music call). A `SetMusicVolume` that repeats the volume is logged: `frontend-menu-settings` asks for `music_volume 32` three times running and stores three lines (`kit:docs/sound-log.md`, "Kinds"). A `SetCategory` to the category the music already has is not logged (the same page), and for a `PlayTrack` of the track last asked for the kit's pages differ (`kit:docs/presentation-interface.md`, section 4, "music", says a second line; `kit:docs/sound-log.md` says a request for the track that already plays is not logged, and a test-mode run plays no track), so a repeated `PlayTrack` is Unrecorded, no stored run asking for one track twice running. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
@@ -936,12 +986,38 @@ the module made them, and handed over before the frame is presented:
   is the module's: it draws it as an item (the frame's `cursor` line), and the host's own pointer is hidden over the window.
 - **The sound.** Each request of the module's `SoundCalls` (`Play`, `PlayFile`, `StopAll`, `StopStream` and the plain-path
   requests) reaches the host as the log-level request of `specs/host-display.md`, section 4.8, "The requests": its kind, its
-  name, its volume and, for a placed one, a position. The stream request reaches it with the path as the mission data gives
-  it. The host plays them as that section says; the core reads no sound file.
-- **The music.** The module has no music call (`kit:docs/presentation-interface.md`, section 5). A live core makes no
-  `host_music_*` or `host_mixer_*` call of its own and raises no music category: no music plays (the music is out of scope of the presentation interface, `kit:docs/presentation-interface.md`, section 5).
+  name, its volume and, for a placed one, a position. The stream request reaches it with the path the request gives (since interface 1.18 the
+  path of `StartNarration`, which the module builds, `specs/presentation-music.md`, 4.10). The host plays them as that section says; the core reads no sound file.
+- **The music.** Since interface 1.18 the module asks for its music with `MusicCalls` (`specs/presentation-music.md`, section 2),
+  taken with its other calls in the order it made them, `TrackCount` at `Load` included. `TrackCount` and `Playing` are answered at
+  once, and `SetCategory`, `PlayTrack`, `StartNarration` and, since 1.19, `StopMusic`, `PauseMusic`, `ResumeMusic` and
+  `SetMusicVolume` are handed over, by the music player of `specs/host-display.md`,
+  section 4.8, "Music", which plays them on the `host_music_*` and `host_mixer_*` slots as that section says (its own choices
+  carry their labels there), and opens the music device before the module's `Load` (Decision, that section's "The device"). Each end the player reports (a track's end, or a fade's with the gap
+  that follows it, one end for the two: `kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`) becomes
+  an input of kind 12, `PRESENTATION_INPUT_TRACK_END`, with `a` the track's number (0 after a fade that ended none) and `b` 0.
+  The gate's host sends each fade's end 38 frames after the frame of the `SetCategory` (159 after one to category 0) as the last input of its frame
+  (`kit:docs/presentation-gate.md`, "The music's fades": a later `SetCategory` with `fade` 1 replaces the pending end, a `StopMusic` drops it and a change with `fade` 0 leaves it, and the frames are the frames the core runs); for the ends of a host that plays, which the kit leaves to the host, three rules are this spec's (Decision): each end is one input, in the
+  order the ends came; the inputs of a frame's ends come after that frame's other inputs, which is the kit's place for the gate's host; and an end that comes while no
+  frame runs is delivered in the next frame that runs. The core
+  makes no music request of its own and raises no music category of its own: what is heard follows the module's requests.
+  **A refused call.** The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount`, a volume outside 0 to 64
+  and a narration path of over 255 bytes or with a byte outside 0x20 to 0x7e (`kit:docs/module-abi.md`, section 17;
+  `kit:docs/presentation-interface.md`, section 4, "`music`"). What a refusal does is the kit's rule (`kit:docs/presentation-interface.md`,
+  section 4, "What a refused call does"): every
+  refusal of a call ends the run, the call does not return to the module, and the host's refusal is one line,
+  `import <name>: <text>`, which the gate answers as `refused`; the refused call has no line of its own in any log, and the lines of the calls before it stay as they were written (`kit:docs/presentation-interface.md`, section 4, "What a refusal leaves"; no stored run and no vector ends in a refusal, so what a core writes before such a run ends is its own). The one exception is `StartMatch`'s refusal of a setup, which
+  returns 1, changes nothing and lets the run go on (4.7); a `StartMatch` whose record, or a name in it, lies outside the
+  module's memory ends the run like any other call. The name in the line is the call the host was running, but for a `Model`
+  and its `Cargo` items, which are drawn at the next display call other than `Cargo` (`FrameEnd` included), and the cursor, which is checked at
+  `FrameEnd`: a fault found there bears that call's name. Never refused are `Clip`, `Speed` (clamped to 1 to 20), `Scroll`,
+  `View`, `Pause`, `RestoreSpeed`, `LeaveMatch`, `GraphicsRuntimeTooOld`, `StopAll`, `StopStream`, `TrackCount`, `Playing`,
+  `StopMusic`, `PauseMusic` and `ResumeMusic`; `SetMusicVolume` refuses a volume outside 0 to 64. So a core ends the run with
+  that line where a music call is refused. The module never makes such a call (its
+  rules, 4.3 to 4.10 of `specs/presentation-music.md`, ask for no value outside those ranges and drop a narration path the kit
+  would refuse), so no run of this spec reaches it.
 - **The input.** At the start of each pass the core takes the events of `host_event_next` (4.11) and turns them into the frame's
-  `inputs`; it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
+  `inputs`, followed by the music player's ends ("The music" above; their place is a Decision); it reads `host_key_state` for no module. The module's own held-key state comes from the key events.
 
 The test-mode gate's files and a live session's path to the host are two views of the same calls: `display.txt` records the
 list a live frame draws, and `sound.txt` the requests a live host receives.
@@ -1059,3 +1135,5 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
+
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The cursor of a `Console` line (4.12, `Console`) is stated at `interfaces-v252` and `reference-traces-v120`. The loader's rules for the presentation module and the lines of a repeated or refused music call (4.12, "The groups the core provides" and "The music") are stated at `interfaces-v253` and `reference-traces-v120`. The pin above holds for the rest of this spec.

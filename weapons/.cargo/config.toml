@@ -1,0 +1,5 @@
+# Host builds of this crate are its unit tests, which map the module's memory at fixed addresses below 0x30000000 so
+# that its 32-bit addresses reach it. The binary is linked above them, not position-independent, so that its statics
+# are below 4 GiB too and its heap, which the kernel places at random within 1 GiB after it, never meets them.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "relocation-model=static", "-C", "link-arg=-no-pie", "-C", "link-arg=-Wl,--image-base=0x30000000"]

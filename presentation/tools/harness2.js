@@ -542,7 +542,18 @@ if (flag('--trace-files')) {
     };
   }
 }
-const impl = { display, sound, interface: iface, commands, files };
+const music = {
+  TrackCount: () => (mapName.some((b) => b !== 0) ? 0 : 16),
+  Playing: () => 0,
+  SetCategory: (c, f) => snd('music_category', String(c), f, 0),
+  PlayTrack: (t) => snd('music_track', String(t), null, 0),
+  StartNarration: (p) => snd('narration', cstr(p).split(/[\\/]/).pop() || '-', null, 0),
+  StopMusic: () => snd('music_stop', '-', null, 0),
+  PauseMusic: () => snd('music_pause', '-', null, 0),
+  ResumeMusic: () => snd('music_resume', '-', null, 0),
+  SetMusicVolume: (v) => snd('music_volume', String(v), null, 0),
+};
+const impl = { display, sound, interface: iface, commands, files, music };
 const imports = { env: { memory, __indirect_function_table: table } };
 const missing = [];
 for (const im of WebAssembly.Module.imports(mod)) {
@@ -657,7 +668,7 @@ const frameStats = [];
 while (bo < bin.length && !ended) {
   let [frame, tick, steps, me, hasView, nin, nev, nrad, nposes, nruns] = Array.from({ length: 10 }, (_, i) => bin.readUInt32LE(bo + 4 * i)); bo += 40;
   // the arrays, one after the other from the base of the scratch area (laid out as the gate does)
-  let at = SCR + 52;
+  let at = SCR + 56;
   // --close-at F: the window's close request (input kind 11, a and b 0) is added to the inputs of frame F
   const closeIn = opt('--close-at') !== null && frame === +opt('--close-at') ? 1 : 0;
   const inA = at; M8.set(bin.subarray(bo, bo + 12 * nin), inA); bo += 12 * nin;
@@ -678,7 +689,7 @@ while (bo < bin.length && !ended) {
   }
   if (opt('--gametype') && hasView) M8[VIEW + 10] = +opt('--gametype'); // a made-up game type for the whole run
   const w = [frame, tick, steps, nin, inA, nev, evA, hasView ? VIEW : 0, me, nrad, radA, nposes, poA];
-  w.forEach((v, i) => DV.setInt32(SCR + 4 * i, v, true));
+  w.push(0); w.forEach((v, i) => DV.setInt32(SCR + 4 * i, v, true));
   curFrame = frame; curTick = tick; curSteps = steps; frameHasView = !!hasView; frameSounds = 0; sawBegin = sawEnd = false;
   stat.bc = stat.bq = stat.ic = stat.fc = stat.items = stat.dropped = 0; letters = [];
   const inRange = frame >= fromFrame && frame <= toFrame;

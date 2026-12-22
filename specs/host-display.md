@@ -37,7 +37,7 @@ data. (The audio part reads the host's millisecond clock for the 100 ms notice o
 
 **The presenting path.** The host provides every slot of `kit:interfaces/host.h` (the engine calls them, the sound and music slots too). The display slots (the `host_display_*`, `host_frame_*` and `host_palette_*` slots) carry the frame to the player. For a 640 by 480, 8-bit frame they do this. `host_display_mode_set(640, 480, flags, palette)` sets up an 8-bit mode with a back frame of 640 by 480 and a palette of 256 four-byte entries (red, green, blue, 0; `NULL` for none), and with `HOST_DISPLAY_WINDOWED` makes the back frame an 8-bit bitmap of the window's size instead. `host_frame_lock(HOST_FRAME_BACK, &frame)` gives the first pixel, the pitch (the distance in bytes from a row to the next, at least 640), the width 640 and the height 480 of the frame, for drawing into until `host_frame_unlock`. `host_frame_present(flip)` shows the back frame, by swapping it with the frame on the screen or by copying it to the window, and `host_frame_present_rect` (a rectangle: its left, top, width and height) copies a rectangle of the windowed bitmap to the same place in the window (the frame's present asks for the whole 640 by 480 rectangle; the cursor's overlay of a windowed display asks for small rectangles). The palette slots set the display palette: `host_palette_create` all 256 entries, `host_palette_set(start, count, entries)` a run of them, `host_palette_get` reads them back and `host_palette_apply` attaches the palette to the frame on the screen again. `host_frame_fill` fills a frame with one palette index, `host_frame_text` writes a string in the host's own font, and `host_frame_is_lost` and `host_frame_restore` report and mend lost frames. The `raster` calls judge the frame the rasteriser makes (its pixels and its palette, section 2.2), not this presenting path: how the frame reaches a window (flip or copy, scale, palette handling) is not judged.
 
-**How the other requests reach the host.** The display list, the sound requests and the stream request are not calls of a slot of `kit:interfaces/host.h` (the host provides every slot of it, "The presenting path"). How a display list, a sound request and the stream request reach the host is the interface between the presentation and the host, which this spec does not define (the kit holds no header for it) and which is out of this spec's scope. This spec defines what each request means; the `raster` calls of section 2.2 are the only judged entry. The host must receive: for the display list, the lines of `kit:docs/display-log.md`; for a sound request, the fields of a line of `kit:docs/sound-log.md` (kind, name, volume and, for a placed sound, a position); for the stream request, the file path exactly as the mission data gives it (read through the files layer as written, with no directory or extension added), the volume 0 (attenuation in hundredths of a decibel as in the sound requests: 0 is full volume, unattenuated) and no delay (the game's own timer of 60 ticks, two seconds at 30 ticks a second, runs before the request is made, and the host starts the file when it is asked; the stream request is not logged and not judged; a `stop_stream` reaches the host whether or not a stream plays, and a stop that comes before the timer has run out cancels the timer, so that no stream request is made). The music requests are the `host_music_*` and `host_mixer_*` slots of `kit:interfaces/host.h` (section Audio, "Music").
+**How the other requests reach the host.** The display list, the sound requests and the stream request are not calls of a slot of `kit:interfaces/host.h` (the host provides every slot of it, "The presenting path"). How a display list, a sound request and the stream request reach the host is the interface between the presentation and the host, which this spec does not define (the kit holds no header for it) and which is out of this spec's scope. This spec defines what each request means; the `raster` calls of section 2.2 are the only judged entry. The host must receive: for the display list, the lines of `kit:docs/display-log.md`; for a sound request, the fields of a line of `kit:docs/sound-log.md` (kind, name, volume and, for a placed sound, a position); for the stream request, the file path exactly as the request gives it (read through the files layer as written, with no directory or extension added by the host; since interface 1.18 it is the path of `StartNarration`, which the module builds from the mission data, `camps\briefs\` and the key's value with `.WAV`, `specs/presentation-music.md`, 4.10), the volume 0 (attenuation in hundredths of a decibel as in the sound requests: 0 is full volume, unattenuated) and no delay of its own: the request is made when the narration's delay has run out, and the host starts the file when it is asked (the stream request is not logged and not judged; a `stop_stream` reaches the host whether or not a stream plays). Since interface 1.18 the delay is the host's: the narration reaches the host as the request `StartNarration`, and the host's music player times the delay and makes the stream request when it has run out, unless a `stop_stream` comes first (section Audio, "Music", "The narration"). The music requests are, since interface 1.18, the five calls of `MusicCalls`, which reach the host as the sound requests do; the host's music player plays them on the `host_music_*` and `host_mixer_*` slots of `kit:interfaces/host.h` (section Audio, "Music").
 
 ### 2.2 What the core gate asks (the `raster` group)
 
@@ -145,12 +145,13 @@ tie).
 #### Audio
 
 A host that mixes at another rate or format, or through another API, may play the same requests with the same meaning. A
-host that cannot place a sound plays every placed request unplaced at -585. A host that has no music device may play no
-music; it then gives the answers of "The answers a host gives" (section Audio), so the game's draws from the view stream do not change.
+host that cannot place a sound plays every placed request unplaced at -585. A host that has no music device answers
+`TrackCount` 0 and plays no music; the presentation then asks for no track and makes no draw for the music (section Audio,
+"Music", the `TrackCount` row; a host that is judged on the stored logs gives the answers of "The gate's host" instead).
 
 #### Input
 
-A host that has another window size, a scaled window or a touch screen maps its pointer to the 640 by 480 space of the game before it
+A host that has another window size, a scaled window or a touch screen maps its pointer to the game's screen space (640 by 480 unless the scenario has a `screen` line: `kit:docs/scenario-format.md`, section 3.7) before it
 makes an event, rounding down; the rules above hold in that space. A host without a right button, an Alt key or a Ctrl key gives the game the
 same events by whatever input it has instead: the rules above are about the events and the key state the game sees. A host that has no key
 auto-repeat of its own sends no repeats, and the game does not notice.
@@ -163,8 +164,8 @@ Nothing in the kit judges any of the following, so a host is free in them and no
 and every sample of it; the resampling; the placement curves and the pan; the exact moment a voice starts or ends; which
 sounds are cut when the count is full (the audible rule of "What is heard" is what must hold: the sound that is cut is the one it names; the voice mechanism that gives it is informative, and the sound log does not record
 the cuts); the moments at which finished sounds stop
-counting; the narration stream (`kit:docs/sound-log.md` calls it the music stream; its start, its content and its end); every music
-request and every mixer value; the plain path; the order of voices within one tick; and the loudness.
+counting; the narration stream (`kit:docs/sound-log.md` calls it the music stream; its start, its content and its end); what the
+music player does with every music request (the requests themselves are the presentation's, in its sound log), and every mixer value; the plain path; the order of voices within one tick; and the loudness.
 
 #### Input
 
@@ -1216,7 +1217,7 @@ All three draw faces straight on the target, with the polygon and quad rules bel
 
 *The projection.* Each vertex `v` of the model piece is rotated, `(rx, ry, rz) = rot(v, a0, a1, a2)`, with the item's
 `ax ay az` as `a0 a1 a2`; with the item's offset `(ox, oy, oz)` the **point** is
-`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`. The origin `(128, 32)` is a constant: the top left corner, on the 640 by 480 screen, of the game's main view (512 by 416 pixels), to which the offset `ox oy oz` is relative. It is not derived from the item's area, which is the clip rectangle; in every stored item of these five kinds (and of `model` and `cargo`) the area happens to be `128 32 640 448`, and its `x0 y0` equals the constant (`debris screen 128 32 640 448 armsolar:dish1 0 22370587 533499 16236923 2896 1434 371` is a stored debris), and a host uses the constant.
+`(whole(rx + ox) + 128, whole(oz - rz) - (whole(ry + oy) >> 1) + 32)`. The origin `(128, 32)` is a constant: the top left corner of the game's main view on a screen of any size (`kit:docs/scenario-format.md`, section 3.7, "The battle view"; 512 by 416 pixels at 640 by 480), to which the offset `ox oy oz` is relative. It is not derived from the item's area, which is the clip rectangle; in every stored item of these five kinds (and of `model` and `cargo`) at 640 by 480 the area happens to be `128 32 640 448`, and its `x0 y0` equals the constant (`debris screen 128 32 640 448 armsolar:dish1 0 22370587 533499 16236923 2896 1434 371` is a stored debris), and a host uses the constant.
 
 - **`projectile <piece> ox oy oz ax ay az`**: `piece` is `<model>:<piece>` of a 3DO model (the piece is found by its name compared without regard to case, the first of that name in the tree order; a name the model lacks is not defined, and no stored list has one; the search is a piece, then its children recursively, then its siblings); its vertices are its mirrored vertices. A projectile whose turn is `- - -` is not drawn (its
   turn is not defined by the item; no stored list holds one). A D-gun's projectile reads the turn `0 0 0` and is drawn with it.
@@ -1251,8 +1252,8 @@ left, and the pixels from the start to the clip's right column exclusive take th
 
 This section says what the host does for each sound and music request of the presentation, and how it reads the sound
 files of the game. The requests are the ones `kit:docs/sound-log.md` records (its kinds `play`, `loop`, `play_file`,
-`stop_all`, `stop_stream`, and the plain-path kinds `wav`, `wav_loop`, `wav_file`), plus the music and stream requests
-that log does not record.
+`stop_all`, `stop_stream`, and the plain-path kinds `wav`, `wav_loop`, `wav_file`), plus the stream request that log does not
+record and, since interface 1.18, the music requests it records as `music_category`, `music_track` and `narration` ("Music").
 
 **There is no stored oracle for the mix.** Nothing in the kit judges the audio that comes out: the sound logs
 (`kit:reference/sounds/*.txt`) hold what the game asked for, never what a device did with it, and no stored file holds a mixed
@@ -1355,7 +1356,7 @@ whatever its distance. A request with a position is placed, and the placement is
 - The distance is `d = sqrt(x*x + z*z)`. The distance gain is 1 for `d <= dmin`, `dmin / d` for `dmin < d <= dmax`
   and `dmin / dmax` beyond.
 - The pan is `p = x / d` (0 when `d` is 0), and the gains are `left = sqrt((1 - p) / 2)` and `right = sqrt((1 + p) / 2)`.
-- A placed request has the position `x y z` of the log (three numbers, `y` 0) and two distance limits that the sound log does not record: `dmin = ((cx + cy) / 2) * 16` (integer division) and `dmax = (mw + mh) * 16`, with `cx` and `cy` the width and height of the main view in cells of 16 world units and `mw` and `mh` the map's width and height in the same cells. The view is a constant of the 640 by 480 game screen: 512 by 416 pixels (the area `128 32 640 448`), so `cx` is 32, `cy` is 26 and `dmin` is 464. The map's width and height are the words 1 and 2 of the header of the map file of the game in progress ("The map file", section Terrain), which the host reads through the files layer, so `dmax` is 5216 for `The Pass` (224 by 102). The position comes with the placed request; neither limit does, and the log carries none of the three inputs beyond the position, so the placement is not judged. (The platform's placing call takes the limits as `min_distance` and `max_distance` with each placed play.)
+- A placed request has the position `x y z` of the log (three numbers, `y` 0) and two distance limits that the sound log does not record: `dmin = ((cx + cy) / 2) * 16` (integer division) and `dmax = (mw + mh) * 16`, with `cx` and `cy` the width and height of the main view in cells of 16 world units and `mw` and `mh` the map's width and height in the same cells. The view is the battle view of the scenario's screen, the area `128 32 <width> <height - 32>` (`kit:docs/scenario-format.md`, section 3.7, "The battle view"), and `cx` and `cy` are its width and height in whole cells, `(width - 128) / 16` and `(height - 64) / 16` (integer division, this spec's definition, as the placement is): on the 640 by 480 screen the view is 512 by 416 pixels, so `cx` is 32, `cy` is 26 and `dmin` is 464. The map's width and height are the words 1 and 2 of the header of the map file of the game in progress ("The map file", section Terrain), which the host reads through the files layer, so `dmax` is 5216 for `The Pass` (224 by 102). The position comes with the placed request; neither limit does, and the log carries none of the three inputs beyond the position, so the placement is not judged. (The platform's placing call takes the limits as `min_distance` and `max_distance` with each placed play.)
 
 The position itself is computed by the presentation (`x = wx - sx - (cx / 2) * 16` and
 `z = sy + (cy / 2) * 16 + (wy >> 1) - wz`, with `(wx, wy, wz)` the sound's world position, `wy` its height and `(sx, sy)` the
@@ -1407,63 +1408,135 @@ each frame, without replacing a sound that is playing, `wav_file` reads the name
 placement and no count of sounds apply on this path. No stored log has a plain-path line (Unreached).
 
 **Master volumes.** The effects volume setting `e` and the music volume setting `m` (integers; the game's defaults are 27 and
-32; a negative setting gives 0 by the clamp) reach the host as the volume of a mixer line: the value `v = min(setting * 1024, 65535)` (clamped to 0 to 65535) is put in both halves of the packed value `host_mixer_set` takes, `(v << 16) | v`, so left and right are equal and each is 0 to 65535 (the default settings give 27648 and 32768). The effects setting is the volume of the logical line `HOST_MIXER_WAVE` and the music setting the volume of `HOST_MIXER_CD` (`kit:interfaces/host.h`). **A host applies them to its own
+32; a negative setting gives 0 by the clamp; since interface 1.19 `m` is the `volume` of the presentation's latest
+`SetMusicVolume`, 0 to 64, "Music") reach the host as the volume of a mixer line: the value `v = min(setting * 1024, 65535)` (clamped to 0 to 65535) is put in both halves of the packed value `host_mixer_set` takes, `(v << 16) | v`, so left and right are equal and each is 0 to 65535 (the default settings give 27648 and 32768). The effects setting is the volume of the logical line `HOST_MIXER_WAVE` and the music setting the volume of `HOST_MIXER_CD` (`kit:interfaces/host.h`). **A host applies them to its own
 output only and never changes the machine's mixer**: the two lines are the host's own, not the machine's. The effects line scales every sound
 voice and the stream by `value / 65535` in amplitude, the music line scales the music by the same. An effects setting of 0
 is a request filter, not a gain (the first condition above).
 
-**The stream.** The campaign briefing and the glamour sound of a mission are played as a stream, not as one of the counted sounds: when a screen opens the game starts a timer of its own of 60 ticks (two seconds at 30 ticks a second), and when it has run out the game asks the host to play the file the mission data
-names, as a stream, at volume 0 (hundredths of a decibel: full, unattenuated), unplaced; the request carries no delay, and the host starts the file when it is asked. A `stop_stream` that comes before the timer has run out cancels the timer, so that no request is made. The file's path is the mission's own and is read through the files
-service; the layouts are those of "The sound files". It plays once and the stream ends by itself at the end of the
-file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. The start of a stream
-has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has either.
+**The stream.** The campaign briefing and the glamour sound of a mission are played as a stream, not as one of the counted sounds. Since interface 1.18 the delay before it is the host's: the module asks with `StartNarration`, and the host's music player makes the stream request when the narration's delay has run out ("Music", "The narration"), to play the file the request names, as a stream, at volume 0 (hundredths of a decibel: full, unattenuated), unplaced; the stream request carries no delay of its own, and the host starts the file when it is asked. A `stop_stream` that comes before the delay has run out cancels it, so that no request is made. The file's path is the one the request gives (since interface 1.18 the path of `StartNarration`, which the module builds from
+the mission's key, `specs/presentation-music.md`, 4.10), read through the files service as written; the layouts are those of "The sound files". It plays once and the stream ends by itself at the end of the
+file. `stop_stream` stops it at once. Starting a stream while one plays stops the first. (Decision: the kit says only that
+the host streams the file the request names and that `stop_stream` ends it, `kit:interfaces/presentation.h`,
+`StartNarration`; the stream's volume, its playing once and the replacement of a stream that plays are this spec's, judged
+by ear only.) The start of a stream
+has no line in the sound log (Unjudged), and a `stop_stream` has one, tick and name `-`, volume `-`. No stored log has a
+stream's start; `frontend-endmission` and `frontend-cc-mission` hold `stop_stream` lines.
+Since interface 1.18 the narration's request is `StartNarration`, logged as a `narration` line; `frontend-cc-mission` and `frontend-endmission` hold `narration` and `stop_stream`
+lines (`specs/presentation-music.md`, example 2).
 
 #### Music
 
-**The level.** The game plays music as a numbered-track music device: it never reads, decodes or mixes music samples. It
-asks the host to open the device, to report the tracks, and to play, pause or stop a track range or a time range of the
-device, and it expects a "finished" event when a play it started with a notification ends. What the host's music device
-is made of (a disc drive, files such as the retail game directory's `music` folder, a stream) is the host's
-choice. The retail directory holds `music/0.mp3` to `music/17.mp3` (18 files, 2.5 to 8.2 MB). The game never names them, and the kit
-does not say which file is which track; a host may map the tracks as it pleases. The requests, in the order the game
-uses them:
+**The requests.** Since interface 1.18 the presentation asks for its music with the calls of `MusicCalls`
+(`specs/presentation-music.md`, section 2): `TrackCount`, `Playing`, `SetCategory(category, fade)`, `PlayTrack(track)` and
+`StartNarration(name)`, and since 1.19 `StopMusic`, `PauseMusic`, `ResumeMusic` and `SetMusicVolume(volume)`, and it is told of each end of the music by one input, `PRESENTATION_INPUT_TRACK_END` (kind 12), and since 1.20 of the console's music commands by three more (kinds 13 to 15, "The gate's host"). Like
+the sound requests they are not slots of `kit:interfaces/host.h`: the core hands them over in the order the module made them
+and delivers the ends (`specs/engine-play.md`, 4.12). The host's part is a **music player** that runs on a clock of 30
+units a second (`kit:docs/presentation-interface.md`, section 4, "`music`": the fade and its gap are counted in timer
+units, a timer unit being a thirtieth of a second): it answers the two questions at once, plays tracks on the music device of the
+`host_music_*` slots, fades the music line with `host_mixer_set`, times the gap after a fade and the delay of a narration, and
+reports each end. None of this reads or moves the game clock. The requests are the module's and are judged in its sound log;
+what the player does with them is judged by listening only (section 2.5). Each rule of the player below either follows
+the kit, the text of its call or input (`kit:interfaces/presentation.h`, `MusicCalls` and `PRESENTATION_INPUT_TRACK_END`) or `kit:docs/presentation-interface.md`, section 4, "`music`", and cites it, or is
+this spec's choice where the kit leaves the host free, and carries a Decision label.
 
-| Request (slot of `kit:interfaces/host.h`) | Meaning |
+**The device.** The music device is the numbered-track device of the `host_music_*` slots; the native host's is
+`specs/host-window.md`, section 4.7 (the retail directory's `music/0.mp3` to `music/17.mp3`, 18 tracks, every one audio). The
+player calls `host_music_open` once, before the module's `Load` (Decision: the kit does not say when the device opens; the
+module asks `TrackCount` at `Load`), and uses the slots only as the table below and "The focus and
+a device change" say: it never calls the disc and CD player window slots (Decision). The module's tracks start at the device's first audio
+track (`kit:interfaces/presentation.h`, `TrackCount` and `PlayTrack`): `first`, the **first audio track**, is the lowest track 1 to
+`host_music_track_count()` for which `host_music_track_is_audio` returns 1, found once, after `host_music_open`. The native device's
+tracks are all audio, so its `first` is 1, and the module's track k is the device's track `first + k - 1`: with the native
+device, `music/<k-1>.mp3`, so the module's track 1 is `music/0.mp3` (`specs/host-window.md`, section 4.7). (Decision: the kit says "the host's first audio track"; the lowest one is this spec's reading.)
+
+| Request | What the player does |
 | --- | --- |
-| `host_music_open` | Open the device with positions in milliseconds: 1 when open, 0 when it could not be opened, -1 when open but its positions could not be put in milliseconds. |
-| `host_music_track_count`, `host_music_track_is_audio(track)` | The number of tracks (a data track counts) and whether a track, counted from 1, is audio. When track 1 is not audio the game treats it as a data track and counts one track fewer. |
-| `host_music_track_length(track)`, `host_music_track_start(track)` | Milliseconds, or -1. Used to resume a paused play. |
-| `host_music_play_tracks(first, last)` | Play from the start of track `first` to the start of track `last` (to the end when `last` is 0); report 1 when started, and post the finished event when it ends. The game always asks for one track, `last = first + 1`, or 0 when `first` (one more than the game's own track number when track 1 is a data track) is at or above the number of tracks the game counts. |
-| `host_music_play_range(from_ms, to_ms)` | Play from `from_ms` (from the current position when -1) to `to_ms` (to the end when -1); used to resume after a pause. |
-| `host_music_pause`, `host_music_stop`, `host_music_playing` | Pause (play resumes with `host_music_play_range`), stop, and 1 or 0 or -1 for playing, not playing, failure. |
-| `host_music_current_track`, `host_music_position` | The track and the position in milliseconds of the play position, -1 on failure. |
-| `host_music_close` | Stop and close. |
-| `host_mixer_set` of the CD line | The music volume ("Master volumes"), and the fade below. |
+| `TrackCount()` | Answers 0 in a session that starts in a match (`PresentationLoad.map` set), for the whole of it. Otherwise it answers the number of tracks from the first audio track, `host_music_track_count() - first + 1`, when `host_music_open` gave 1 and the device has an audio track, and 0 otherwise, as no music plays then (Decision: `host_music_open` gives -1 when the device opened but its positions could not be set to milliseconds, `kit:interfaces/host.h`; the player then answers 0 and plays nothing, since its resume after a focus loss works in milliseconds; the device stays open, unused). The same answer for the whole run, a device change included (`kit:interfaces/presentation.h`, `TrackCount`; `kit:docs/presentation-interface.md`, section 4, "`music`"). With the native device it answers 18. |
+| `Playing()` | Answers 1 when `host_music_playing()` returns 1, and 0 otherwise (Decision: the kit gives the meaning, 1 while a track the module asked for still plays, `kit:interfaces/presentation.h`, `Playing`; taking it from the device's playing state is this spec's choice). |
+| `PlayTrack(k)` | Ends a fade or a gap that runs and reports its one end at once, with the track that was faded out, or 0 when none played, as the fade's end below does (the kit's one end for each fade, `kit:interfaces/presentation.h`, `SetCategory`; Decision: the kit does not say what a `PlayTrack` does to a fade that runs, and a fade that ran on would lower and stop the track just asked for); sets the music line to the music volume (Decision); plays the module's track k from its start (`kit:interfaces/presentation.h`, `PlayTrack`: track 1 is the host's first audio track): it calls `host_music_play_tracks(first + k - 1, first + k)`, and when `first + k` is above `host_music_track_count()`, the device's count (k is then `TrackCount()`), it calls `host_music_play_tracks(first + k - 1, 0)` instead, whose `last` 0 plays to the end of the device (`kit:interfaces/host.h`, `host_music_play_tracks`). When that play reaches its end by itself (`HOST_EVENT_MEDIA_NOTIFY` with `a` 1: the kit leaves an event's `a` and `b` to the platform, and `specs/host-window.md`, section 4.7, gives this one for the native device), the player reports an end with the track `k` (the same call, and `PRESENTATION_INPUT_TRACK_END`). A play that does not start (the slot returns 0) leaves a play that it would have replaced going on, as the device's does; with none, the player reports an end with the track `k` 30 units later, unless a `PlayTrack` or a `StopMusic` comes first (Decision: the module waits for an end before it picks again, so a file that cannot be decoded would silence the music, and the delay keeps the module from asking in every frame). |
+| `SetCategory(category, 0)` | Nothing: what plays goes on (`kit:interfaces/presentation.h`, `SetCategory`). |
+| `SetCategory(category, 1)` | The fade below. A fade or a gap that runs is replaced by the new fade, which starts from the music volume `v`, and only the new one reports an end. The module can ask for a fade while an earlier one or its gap still runs here, after a change of category with `fade` 0 has ended its own fade in progress before the end came (`specs/presentation-music.md`, 4.3); the new fade replaces it (`kit:docs/presentation-interface.md`, section 4, "When a fade ends"; `kit:interfaces/presentation.h`, `SetCategory`). |
+| `StartNarration(name)` | The narration below. |
+| `StopMusic()` | Stops the track that plays, if any, with `host_music_stop`, and ends a fade or a gap that runs, with no end reported for either, an end that came before and was not yet delivered included (Decision: the kit does not say what a stop does to one); then plays nothing, a fade or a gap included, until the next `PlayTrack` (`kit:interfaces/presentation.h`, `StopMusic`; `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume"). The line goes back to `v` (Decision: the kit does not say where a fade it ends leaves the line). |
+| `PauseMusic()` | Pauses the track that plays where it is, with `host_music_pause` when `host_music_playing()` returns 1 (a play the focus has paused stays paused, "The focus and a device change"); no end comes while it is paused (`kit:interfaces/presentation.h`, `PauseMusic`). A fade or a gap that runs goes on (Decision: the kit says what the pause does to the track only). The ends that have come and are not yet delivered, and those that come later, are kept until the next `ResumeMusic` or `PlayTrack`, whether or not a track plays, and a `StopMusic` drops them (Decision: the module picks nothing at an end while it is paused, nor at its resume, `specs/presentation-music.md`, 4.6 and 4.9, so an end delivered then would leave the music silent). |
+| `ResumeMusic()` | Plays the paused track on from where it paused, by the rule of "The focus and a device change" for a paused play, and reports its end by itself as the end of its track; with nothing paused it changes nothing it plays, and the ends kept since the pause are delivered (`kit:interfaces/presentation.h`, `ResumeMusic`; `kit:docs/presentation-interface.md`, section 4, "`music`", "Stops, pauses and the volume"). |
+| `SetMusicVolume(volume)` | The music volume setting `m` := `volume` ("Master volumes"), and the line is set to the new `v` at once with `host_mixer_set` (`kit:interfaces/presentation.h`, `SetMusicVolume`), with a fade that runs included: its later steps lower the line from there, each by the step of the `v` the fade started from, until it reaches 0; a fade that started from a `v` of 0 has no step and ends at its first one, whatever the volume is then (Decision: the kit says that a later fade starts from the volume, and not what the volume does to a fade that runs). |
 
-The "finished" event (`HOST_EVENT_MEDIA_NOTIFY`, first detail 1 for a successful finish) makes the game start the next
-track when it has not stopped itself and nothing is playing. A device change event (`HOST_EVENT_DEVICE_CHANGE`) makes the game stop,
-and, when its first detail is 0x8000, query the tracks again.
+The host refuses a category outside 0 to 4, a track outside 1 to `TrackCount` and a volume outside 0 to 64 (`a music
+volume is outside 0 to 64`; the presentation interface's section 4, "`music`").
 
-**The answers a host gives.** Which tracks the game picks, and how many draws that takes from the view random stream, depends on
-the host's answers. The stored runs were made with the answers of a machine with no music disc: `host_music_open` 1, 17
-tracks, no track audio (`host_music_track_is_audio` 0 for every track, so the game counts 16 tracks), `host_music_playing`
-0 always, `host_music_current_track` -1, `host_music_position` 0, track lengths and starts -1, every play and stop and pause 1, the
-disc serial 0, no CD player window. `kit:docs/reference-traces.md` (v50) notes the one effect the stored logs show: the
-battle music the menus leave on makes two draws from the view stream at tick 2 of `frontend-skirmish` (and of `frontend-endgame`, whose UI log shows the same step of 2 in the view counter at tick 2). A host that
-answers otherwise changes the `view` records of the UI logs; a host that is judged on them gives the same answers.
+**The fade.** The music line's volume `v` is the music volume setting's ("Master volumes"), which `SetMusicVolume` sets; the
+module calls it at the session's start, before any other request (`specs/presentation-music.md`, 4.6), and before a first
+call `v` is the default setting's, 32 × 1024 = 32768 (Decision). A fade starts from the `v` of the latest call
+(`kit:interfaces/presentation.h`, `SetMusicVolume`). The fade lowers
+the line every 2 units of the clock by a step of `v` divided by 18, rounded down, `v` being the line's volume when the
+fade starts, until it reaches 0 or below, when it is set to 0: 19 steps, about 1.3 seconds, but 18 when the music volume
+setting is a multiple of 9 above 0, and one when it is 0 (`kit:docs/presentation-interface.md`, section 4, "`music`"). Each step is one
+`host_mixer_set` of the CD line (the step works on the 16-bit volume, and each call passes the new volume in both halves of
+the packed value, as "Master volumes" says; every `host_mixer_set` of the player passes the line `HOST_MIXER_CD` and,
+as the device, the answer of `host_mixer_cd_device()`, read once when the player starts (Decision); the native host answers 0, `specs/host-window.md`, section 4.7). After the last step `host_music_stop` ends the track that played (Decision: the kit says that the fade lowers the
+music and not whether the faded track plays on, and one that did would be heard again when the line comes back. The
+consequence: after a fade on this host `Playing` answers 0, so the module's rule that keeps a playing track of its category,
+`specs/presentation-music.md`, 4.4 step 5, does not apply after a fade; it still applies to a track started outside a fade,
+such as one the music page's `CDPLAY` started in a match, which plays on at the pick of the page's close,
+`specs/presentation-music.md`, 4.7). When the new category is 0 the player then waits 120 units more (`kit:docs/presentation-interface.md`, section 4, "`music`": the gap of 120 units after a fade to
+category 0). Then it sets the line back to `v` (Decision) and reports one end for the fade and its gap, with the track that
+was faded out, or 0 when none played; a fade runs, and reports its end, whether or not a track plays (`kit:interfaces/presentation.h`, `SetCategory` and
+`PRESENTATION_INPUT_TRACK_END`). A track that ends by itself while a fade or its gap runs reports its end at once, and the
+fade goes on, unless a `PlayTrack` ends it (its row), and reports its own end too: the kit's end of a track
+and its end of a fade are two ends (`kit:interfaces/presentation.h`, `PlayTrack` and `SetCategory`).
 
-**Fading.** (These are the game's own mixer sets; the host's part is that each `host_mixer_set` takes effect.) When the category of the music changes (the categories are numbered) and either the track order is 4 (the order
-that plays tracks by category, which is the default of the track-order setting) or the new category is 2 or 3, the music line is
-lowered in equal steps before the next track starts, unless the old category was 4: the step is the current music volume divided by
--18 (integer division, truncating toward zero), one step every 2 ticks of 30 a second, until the value is 0 or below (a volume below 18 has the step 0 and is not reached: the settings give multiples of 1024); then the line is
-set to 0, the next track starts (when the new category is 0, after a further wait of 120 ticks) and the volume is set back. The
-line goes down in 18 steps when the volume is a multiple of 18 and in 19 otherwise (19 with the default music volume setting, whose
-line value is 32 * 1024). These are mixer sets and no more. A change from category 4 is not faded: the line is set to the music
-volume and the next track starts at once. A category change under the same condition while a fade is running cancels the fade and starts the next track at once.
+**The narration.** `StartNarration` starts a timer of 60 units, two seconds (Decision: the kit says only "the host's own
+short delay", `kit:interfaces/presentation.h`, `StartNarration`, and a stream's start is
+not judged); when it runs out the player makes the stream
+request of "The stream" with the name as the module gave it (`kit:interfaces/presentation.h`, `StartNarration`). When no file of that name opens, the request plays nothing
+and leaves a stream that is playing as it is (Decision). A `stop_stream` before then cancels the timer, and no stream
+request is made (the `stop_stream` request ends the narration: `kit:interfaces/presentation.h`, `StartNarration`). No sequence of the module's calls makes a second `StartNarration` while the timer runs: each call is the
+session's first or comes after a `stop_stream` (the briefing's `Start` and `PrevMenu` and its `SHUTUP` to stage 0, which comes
+before `SHUTUP` to stage 1 asks again, and the glamour screen's key: the frontend spec's 4.B.6.4 and 4.F.6), so what the host
+does with one is free.
 
-**Focus.** (The game's own behaviour; the host's part is the focus events and the slots' answers.) When the game window loses the focus, the game remembers its music state, closes the music device and stops
-drawing frames; when it has the focus again it opens the device, restores the track order, the category and whether music is on,
-and plays on.
+**The ends.** Each end the player reports reaches the core, which delivers it to the module as `PRESENTATION_INPUT_TRACK_END`
+with `a` the track's number (0 after a fade that ended none) and `b` 0 (`kit:interfaces/presentation.h`, `PRESENTATION_INPUT_TRACK_END`), in the next
+frame (`specs/engine-play.md`, 4.12).
+
+**The focus and a device change.** Both are the host's, not the module's: the module makes no request for either, the host
+pauses its music while the window lacks the focus and resumes it after, and `TrackCount` keeps
+its answer for the run, a device change included (the presentation interface's section 4, "`music`", "The window's focus
+and the music device are the host's"). The module's `PauseMusic` and `ResumeMusic` are its in-match options menu's, not
+the focus's (`specs/presentation-music.md`, 4.6). What the player does at either is not judged
+(the same section). The player's rule (Decision: the kit says only that the host pauses its music while the window lacks the
+focus and resumes it after; how, and the rest of this rule, are this spec's choice): when the window loses the focus (`HOST_EVENT_FOCUS` with `a` 0) and `host_music_playing()` returns 1,
+it pauses the play with `host_music_pause`; a play that `PlayTrack` starts while the window lacks the focus is paused at once
+the same way. When the window has the focus back, a play it paused, and has not stopped or replaced since, goes on with
+`host_music_play_range(-1, host_music_track_start(first + k))`, k being the track of that play, or with `host_music_play_range(-1, -1)` when
+`first + k` is above `host_music_track_count()` (`kit:interfaces/host.h`, `host_music_play_range`: `to_ms` -1 plays to the end), so that it ends where the
+play would have ended; its end by itself (the `MEDIA_NOTIFY` of the `PlayTrack` row) is reported as the end of track k. A play that was paused at its very end, so that the slot returns 0, ends then, and its end is reported the same way. The two pauses are kept
+apart (Decision: the kit does not say how the host's pause and the module's meet): a play that `PauseMusic` paused stays
+paused when the focus comes back, and a `ResumeMusic` while the window lacks the focus leaves it paused until the focus
+is back, when it goes on by the rule above. The fade, the gap and the narration's timer go on
+while the focus is lost, and an end that comes while no frame runs is delivered in the next frame that runs
+(`specs/engine-play.md`, 4.12). The player ignores a device change event (`HOST_EVENT_DEVICE_CHANGE`), so the music goes on
+and `TrackCount`'s answer does not change.
+
+**The gate's host.** In a test-mode run the gate's host answers `TrackCount` 16 in a session that starts at the menus and 0
+in one that starts in a match, and `Playing` 0, and plays nothing (`kit:interfaces/presentation.h`, `TrackCount` and `Playing`;
+`kit:docs/module-abi.md`, section 17, "What the host does with a call"); it makes no mixer set, and it sends the end of each fade it is asked for as a
+`PRESENTATION_INPUT_TRACK_END` (`a` 0, `b` 0) on its frame clock, 38 frames after the frame of the `SetCategory` and 159 frames
+after one to category 0, as the last input of its frame; a later `SetCategory` with `fade` 1 replaces the end with its own, a
+`StopMusic` drops it and a change with `fade` 0 leaves it running (`kit:docs/presentation-gate.md`, "The music's fades"); it passes the
+console's `musicmode`, `cdplay` and `cdstop` lines to the module as the inputs of kinds 13 to 15 (`kit:docs/presentation-interface.md`,
+section 4, "The console's music commands"); it refuses a volume outside 0 to 64 and writes the `music_category`, `music_track`, `narration`, `music_stop`,
+`music_pause`, `music_resume` and `music_volume` lines of the sound log from the calls (`kit:docs/module-abi.md`,
+section 17, "What the host does with a call"; `specs/engine-play.md`, 4.10). The draws the module makes from the view random stream for its picks depend on these
+answers: `Playing` decides whether a pick is made, and `TrackCount`'s answer which track a pick names
+(`specs/presentation-music.md`, 4.4). A host that answers otherwise changes the module's `view` records and `music_track`
+lines, so a host that is judged on the stored logs gives the gate's host's answers.
+
+**What the player does not do.** It stops, pauses, resumes and sets the volume of the music only at the module's requests
+and by its own rules above (the stop at a fade's end, the pause while the window lacks the focus). The console's music
+commands reach it only as the module's requests: the module's rules for them are `specs/presentation-music.md`, 4.12, and a command makes no call of its own.
 
 ### 4.9 Input
 
@@ -1493,10 +1566,10 @@ each frame, in the order they arrived, and handles all of them at once.
 | `HOST_EVENT_MOUSE_MOVE` | `x y buttons time_ms` | The game, reading it, replaces the *latest move* of the mouse ("The mouse"). |
 | `HOST_EVENT_LBUTTON_DOWN`, `HOST_EVENT_LBUTTON_UP`, `HOST_EVENT_RBUTTON_DOWN`, `HOST_EVENT_RBUTTON_UP` | `x y buttons time_ms` | Adds the event to the mouse queue. |
 | `HOST_EVENT_LBUTTON_DOUBLE`, `HOST_EVENT_RBUTTON_DOUBLE` | same | Adds the event to the mouse queue, with the double-click flag set. |
-| `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events (unless a game flag keeps it running), and it closes the music device ("Music"). |
+| `HOST_EVENT_FOCUS` | `a`: 0 lost, nonzero gained | While the game does not have the focus it runs no frame, only events, unless it is a network game (`specs/engine-play.md`, 4.11, "The loop", step 2). Since interface 1.18 the music player pauses its play while the focus is lost and resumes it after ("Music", "The focus and a device change"). |
 | `HOST_EVENT_CLOSE` | none | The player asked to close the window: the game's own close handler runs, or the window closes. |
 | `HOST_EVENT_DESTROY` | none | The game quits. |
-| `HOST_EVENT_DEVICE_CHANGE`, `HOST_EVENT_MEDIA_NOTIFY` | `a b` | Passed to the music code ("Music"). |
+| `HOST_EVENT_DEVICE_CHANGE`, `HOST_EVENT_MEDIA_NOTIFY` | `a b` | Taken by the music player ("Music"): a `MEDIA_NOTIFY` with `a` 1 is the end of the track it started (`specs/host-window.md`, section 4.7, for the native device); a `DEVICE_CHANGE` is ignored (Decision, "The focus and a device change"). |
 | `HOST_EVENT_PALETTE_QUERY`, `HOST_EVENT_PALETTE_CHANGED` | `a` | The game realises its palette again, except when `a` is nonzero on a `PALETTE_CHANGED`. |
 | `HOST_EVENT_MBUTTON_DOWN`, `HOST_EVENT_MBUTTON_UP`, `HOST_EVENT_WHEEL` | | **Ignored.** The game uses no wheel and no middle button, and every other event type is ignored. |
 
@@ -1512,26 +1585,23 @@ the game reads.
 
 **The frame time.** The presentation's frame time is, in a stored run, the frame's steps, "the number of game ticks run
 since the frame before it" (`kit:docs/display-log.md`, "Frames"): the particles, camera and picture animation advance one step
-for each tick. Everything else the game reads of time it reads from the host's clock: the tick counter of
-30 a second (`host_time_ms() * 30 / 1000`, unsigned 32 bits) for its timers (the 2-tick steps of the music fade, the
-60-tick delay of the stream, the 120-tick delay between tracks), for the decay of the score panel's kill and loss flashes (once
-for each tick) and for the number of ticks that passed since the previous frame, which
-is the factor of the camera's scroll by the keys and the screen edge (section 9, "Edge and key scroll"); and the millisecond clock
-for the slide of the status panel (a step at most every 15 ms; the score panel steps in every frame it is drawn). A test-mode run does not read
+for each tick. The scroll by the keys and the screen edge reads the clock units of 1/30 s since the previous frame, the
+module's `frameTime`, which the core passes (section 9, "Edge and key scroll"; `specs/engine-play.md`, 4.11). A test-mode run does not read
 the clock for the frame rate and the animated cursor: it advances a clock by 33 ms for each frame it draws
 (`kit:docs/display-log.md`), so the animated cursor of the menus is the same picture at a given frame on every run. In a test-mode run
-the number of ticks since the previous frame is 0, so the scroll by the keys and
+the number of units since the previous frame is 0 (`kit:docs/presentation-interface.md`, section 2, `frameTime`), so the scroll by the keys and
 by the screen edge never moves the camera in a stored run: no stored scenario shows it (Unreached).
 
 #### The mouse
 
 - **Position.** `x` and `y` are the pointer's position in the game's window, in pixels from the window's top left corner, in the
-  640 by 480 display of the stored runs: `x` from 0 to 639 and `y` from 0 to 479. The pointer cannot leave the window in a
+  game's screen, which is 640 by 480 unless the scenario has a `screen` line (`kit:docs/scenario-format.md`, section 3.7): `x` from 0 to the width less 1 and `y` from 0 to the height less 1 (639 and 479 at
+  640 by 480). The pointer cannot leave the window in a
   full-screen display; a position outside it is whatever the platform reports (16-bit values, taken unsigned).
 - **The pointer the game reads.** The game also asks the host for the pointer's current position (`host_cursor_get`) to draw
   the cursor and to scroll at the screen edge, and moves the pointer (`host_cursor_set`) when it scrolls by dragging
   ("Modifiers"). Both are in the screen's coordinates, whereas the `x y` of an event are measured from the window's top left corner;
-  a host maps both to the 640 by 480 display's space. In a test-mode run the host's own pointer never reaches the game: the mouse is the harness's, it starts at
+  a host maps both to the screen's space (the size of "Position"). In a test-mode run the host's own pointer never reaches the game: the mouse is the harness's, it starts at
   320 240 (`kit:docs/display-log.md`, "The display list") and each mouse event of the scenario moves it to the event's `x y`. A move
   made by the game takes effect at once.
 - **`buttons`.** Bit 0x01 (`HOST_BUTTON_LEFT`): the left button is held. 0x02 (`RIGHT`): the right button is held. 0x04
@@ -2297,6 +2367,13 @@ Where a tick has several frames in the list (a dialog open), the stored frame is
 
 Kit `interfaces-v202` and `reference-traces-v103`.
 
+A scenario's `screen` line came after this pin (`kit:docs/scenario-format.md`, section 3.7): every stored run at `interfaces-v202` is
+640 by 480, and where a passage stated at this pin says 640 by 480 of the stored runs, a later scenario with a `screen` line has
+its own size, `PresentationLoad.width` and `height`. The pointer's space (section Input, "The mouse") and the edges of section 9,
+"Edge and key scroll", are stated with that line.
+
+The music (section 4.8, "Music", and the passages that point to it) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, where the presentation asks for its music with `MusicCalls` (`specs/presentation-music.md`); that statement replaces this spec's earlier one of the game's own use of the music slots. The pin above holds for the rest of this spec.
+
 Judged against the kit tags `interfaces-v202` and `reference-traces-v103`; `kit:interfaces/host.h` version 3.2. The pair moves when the maintainer merges (the tag is set at merge).
 
 ## 9. Appendix: where the interface reads input (informative)
@@ -2398,4 +2475,4 @@ Every place the game's interface reads a modifier or another key state is in the
 
 #### Edge and key scroll
 
-The host's part is the pointer position and the polled arrow keys of section Input. In each frame, the camera moves by `min(scroll_speed * ticks_since_the_last_frame, 128)` world units in each direction asked, where `scroll_speed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key that is held (and no chat) or by the pointer at the edge of the screen: `x` = 0 and `y` above the bottom row of the screen for left, `x` one less than the screen's width for right, `y` = 0 and `x` inside the screen's width for up, `y` one less than the screen's height for down (the screen is 640 by 480 in the stored runs). Left wins over right and up over down. A camera moved this way stops following a unit. (The game's own rule for a windowed display: a pointer that lies past the right or bottom edge of the game area, by up to 99 pixels, while the window has the focus and the other coordinate is inside the limit plus 99 too, counts as being at the last column or row; a pointer further out is not at the edge.)
+The host's part is the pointer position and the arrow keys' events of section Input. In each frame, the camera moves by `min(scrollSpeed * frameTime, 128)` pixels in each direction asked (`kit:docs/presentation-interface.md`, section 2, `frameTime`), where `frameTime` is the frame time the core passes (`specs/engine-play.md`, 4.11, "Scrolling"; the core passes it by the same rule at every frame, and the frames where the module scrolls by 0 whatever it holds are the module's, `specs/presentation-battle.md`, "Edge and arrow scrolling") and `scrollSpeed` is the scroll-speed setting (default 32) and the direction is asked by an arrow key that is held (and no chat) or by the pointer at an edge of the screen, as `specs/presentation-battle.md`, "Edge and arrow scrolling", gives them: on the 640 by 480 screen `x` 0 for left, `x` 639 for right, `y` 0 for up and `y` 479 for down; on a screen of another size, which a scenario's `screen` line gives (`kit:docs/scenario-format.md`, section 3.7), which positions count as its edges is the module's choice (Unrecorded). The host's part, the pointer in the screen's space, is the same at every size. Left wins over right and up over down. A camera moved this way stops following a unit. A pointer outside the screen reaches the module as the platform reports it, mapped into the screen's space ("The mouse"); no stored pointer lies outside the scenario's screen (`kit:docs/ui-log.md`; `kit:docs/scenario-format.md`, section 3.7), so what the module makes of one is not judged (Unrecorded).

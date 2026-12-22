@@ -13,8 +13,8 @@ class Manifest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
 
-    def file(self, text):
-        path = os.path.join(self.dir.name, "file.json")
+    def file(self, text, name="file.json"):
+        path = os.path.join(self.dir.name, name)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         return path
@@ -41,6 +41,19 @@ class Manifest(unittest.TestCase):
         twice = manifest.embed(once, {"name": "b"})
         self.assertEqual(twice, manifest.embed(bare, {"name": "b"}))
         self.assertTrue(twice.endswith(json.dumps({"name": "b"}, separators=(",", ":")).encode()))
+
+    def test_merge_adds_groups_and_appends_data_words(self):
+        base = self.file('{"majors": {"a": 1}, "imports": {"a": {"F": [[], "int"]}}, "data": ["g_game"]}', "base.json")
+        extra = self.file('{"majors": {"b": 2}, "imports": {"b": {"G": [["linear"], "void"]}}, "data": ["g_modRegion"]}', "extra.json")
+        out = os.path.join(self.dir.name, "out.json")
+        manifest.main(["merge", base, extra, out])
+        merged = manifest.read(out)
+        self.assertEqual(merged["majors"], {"a": 1, "b": 2})
+        self.assertEqual(sorted(merged["imports"]), ["a", "b"])
+        self.assertEqual(merged["data"], ["g_game", "g_modRegion"])
+        for bad in ('{"majors": {"a": 2}}', '{"data": ["g_game"]}', '{"data": {"g_x": 1}}'):
+            with self.assertRaises(SystemExit):
+                manifest.main(["merge", base, self.file(bad, "bad.json"), out])
 
 
 if __name__ == "__main__":

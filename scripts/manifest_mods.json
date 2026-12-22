@@ -1,0 +1,24 @@
+{
+  "majors": {
+    "mission": 2,
+    "hooks": 1
+  },
+  "imports": {
+    "mission": {
+      "GetMissionParams": [
+        [
+          "linear"
+        ],
+        "void"
+      ]
+    },
+    "hooks": {
+      "Raise": [["int", "linear", "int", "linear"], "int"]
+    }
+  },
+  "data": [
+    "g_modRegion",
+    "g_hookWords"
+  ],
+  "raises": ["CobGetValue", "CobSetValue"]
+}

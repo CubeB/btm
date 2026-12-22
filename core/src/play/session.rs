@@ -81,7 +81,13 @@ struct Sess<'a> {
     /// The local player's selection as the module last reported it, and the unit the camera follows (the `t` and `T` keys, 4.E.6).
     selected: Vec<i32>,
     followed: Option<i32>,
-    keys_in_frame: Vec<i32>,    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
+    keys_in_frame: Vec<i32>,
+    /// The position of the last mouse event delivered and the scroll the module's `Scroll` calls last set (the cursor of a chat line's console command).
+    mouse: (i32, i32),
+    scroll: (i32, i32),
+    /// The scroll before the latest `draw`: a chat line sees the frames before its own (4.12).
+    scroll_prev: (i32, i32),
+    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
     pub net: Option<Vec<super::lockstep_hook::Cmd>>,
 }
 
@@ -101,9 +107,12 @@ struct Snap {
     selected: Vec<i32>,
     followed: Option<i32>,
     keys_in_frame: Vec<i32>,
+    mouse: (i32, i32),
+    scroll: (i32, i32),
     first_view: bool,
     disp: super::present::display::Display,
     lens: [usize; 5],
+    fade_end: Option<i32>,
 }
 
 impl Sess<'_> {
@@ -125,9 +134,12 @@ impl Sess<'_> {
             selected: self.selected.clone(),
             followed: self.followed,
             keys_in_frame: self.keys_in_frame.clone(),
+            mouse: self.mouse,
+            scroll: self.scroll,
             first_view: self.first_view,
             disp: st.disp.clone(),
             lens: [st.display.len(), st.sound.len(), st.ui.len(), st.commands.len(), st.scopes.len()],
+            fade_end: st.fade_end,
         }
     }
 
@@ -143,6 +155,7 @@ impl Sess<'_> {
         st.ui.truncate(s.lens[2]);
         st.commands.truncate(s.lens[3]);
         st.scopes.truncate(s.lens[4]);
+        st.fade_end = s.fade_end;
         st.requests.clear();
         st.closed = None;
         st.in_frame = false;
@@ -157,6 +170,8 @@ impl Sess<'_> {
         self.selected = s.selected;
         self.followed = s.followed;
         self.keys_in_frame = s.keys_in_frame;
+        self.mouse = s.mouse;
+        self.scroll = s.scroll;
         self.first_view = s.first_view;
     }
 }
@@ -204,8 +219,18 @@ impl Sess<'_> {
         let mut inputs: Vec<FInput> = pending.into_iter().map(|p| p.0).collect();
         inputs.append(&mut self.host_events);
         input_ticks.resize(inputs.len(), 0);
+        if let Some(m) = inputs.iter().rev().find(|i| (4..=8).contains(&i.kind)) {
+            self.mouse = (m.a, m.b);
+        }
         self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, input_ticks, parts })?;
+        // every call of the module counts, whatever the caller does with the outcome
+        self.scroll_prev = self.scroll;
+        for r in &out.requests {
+            if let Request::Scroll { x, z, .. } = r {
+                self.scroll = (*x, *z);
+            }
+        }
         if with_view {
             for &slot in &out.drawn_units {
                 self.view.note_model_drawn(c, slot);
@@ -273,6 +298,7 @@ impl Sess<'_> {
             }
             return Ok(());
         }
+        let scroll_before = self.scroll_prev;
         for r in &out.requests {
             match r {
                 Request::Pause(p) => {
@@ -287,13 +313,16 @@ impl Sess<'_> {
                 Request::Console(line) => {
                     let t = line.strip_prefix(b"+").unwrap_or(line);
                     let before = host(c).g16(L::Game::uiOptionFlags);
-                    cmds::console_line(c, t)?;
+                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1))?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
                     }
                     if let Some(a) = iface_arg(t) {
                         self.host_events.push(FInput { kind: 9, a, b: 0 });
+                    }
+                    if let Some(ev) = music_event(t) {
+                        self.host_events.push(ev);
                     }
                 }
                 Request::Send { payload, .. } => {
@@ -324,6 +353,9 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         selected: Vec::new(),
         followed: None,
         keys_in_frame: Vec::new(),
+        mouse: (0, 0),
+        scroll: (0, 0),
+        scroll_prev: (0, 0),
         net: None,
     }
 }
@@ -490,6 +522,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
             run_scripted(c, sc, n, &mut s)?;
             tick::logic(c, digest).map_err(|e| err(c, e))?;
             tick::drain(c, digest, "sharing");
+            super::lockstep::end_of_tick(c, n)?;
             let rows = super::run::rows_for(c)?;
             trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
             super::syncdiag::after_tick(c, n);
@@ -667,6 +700,15 @@ fn iface_arg(line: &[u8]) -> Option<i32> {
     Some(n)
 }
 
+/// The host event of a console line's music command (`musicmode <n>`, `cdplay <n>`, `cdstop`: kinds 13 to 15), `a` the value as `atoi` reads it.
+fn music_event(line: &[u8]) -> Option<FInput> {
+    let mut w = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty());
+    let first = w.next()?;
+    let kind = [(&b"musicmode"[..], 13), (&b"cdplay"[..], 14), (&b"cdstop"[..], 15)].iter().find(|(n, _)| first.eq_ignore_ascii_case(n))?.1;
+    let a = if kind == 15 { 0 } else { crate::console::atoi(w.next().unwrap_or(b"")) };
+    Some(FInput { kind, a, b: 0 })
+}
+
 fn n_check_leave(msg: &mut String, n: u32) {
     *msg = format!("testmode: game over at tick {n}");
 }
@@ -695,6 +737,9 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         }
         if let Some(a) = iface_arg(t.as_bytes()) {
             s.host_events.push(FInput { kind: 9, a, b: 0 });
+        }
+        if let Some(ev) = music_event(t.as_bytes()) {
+            s.host_events.push(ev);
         }
     }
     for l in sc.inputs.iter().filter(|l| l.tick == n && l.frame.is_none()) {

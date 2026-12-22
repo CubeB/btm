@@ -11,6 +11,9 @@ mod imp {
         ValType,
     };
 
+    #[cfg(feature = "mods")]
+    pub use wasmi::{Global, Mutability};
+
     pub const NAME: &str = "wasmi (interpreter)";
 
     pub fn engine() -> Engine {
@@ -43,11 +46,21 @@ mod imp {
         Ref::Func(wasmi::Nullable::Val(f))
     }
 
+    #[cfg(feature = "mods")]
+    pub fn set_global_i32(ctx: impl AsContextMut, g: &Global, value: i32) -> Result<(), String> {
+        g.set(ctx, Val::I32(value)).map_err(|e| e.to_string())
+    }
+
+    #[cfg(feature = "mods")]
+    pub fn global_i32<T>(store: &mut Store<T>, value: i32, mutable: bool) -> Result<Global, String> {
+        Ok(Global::new(store, Val::I32(value), if mutable { Mutability::Var } else { Mutability::Const }))
+    }
+
     pub fn define<T>(linker: &mut Linker<T>, _store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {
         linker.define(group, name, item).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    pub fn instantiate<T>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+    pub fn instantiate<T>(linker: &Linker<T>, store: impl AsContextMut<Data = T>, module: &Module) -> Result<Instance, Error> {
         Ok(linker.instantiate_and_start(store, module)?)
     }
 
@@ -88,6 +101,9 @@ mod imp {
         AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
         ValType,
     };
+
+    #[cfg(feature = "mods")]
+    pub use wasmtime::{Global, Mutability};
 
     pub const NAME: &str = "wasmtime (compiled)";
 
@@ -134,11 +150,22 @@ mod imp {
         Ref::Func(Some(f))
     }
 
+    #[cfg(feature = "mods")]
+    pub fn set_global_i32(ctx: impl AsContextMut, g: &Global, value: i32) -> Result<(), String> {
+        g.set(ctx, Val::I32(value)).map_err(|e| e.to_string())
+    }
+
+    #[cfg(feature = "mods")]
+    pub fn global_i32<T>(store: &mut Store<T>, value: i32, mutable: bool) -> Result<Global, String> {
+        let ty = wasmtime::GlobalType::new(ValType::I32, if mutable { Mutability::Var } else { Mutability::Const });
+        Global::new(store, ty, Val::I32(value)).map_err(|e| e.to_string())
+    }
+
     pub fn define<T: 'static>(linker: &mut Linker<T>, store: &Store<T>, group: &str, name: &str, item: impl Into<Extern>) -> Result<(), String> {
         linker.define(store, group, name, item).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    pub fn instantiate<T: 'static>(linker: &Linker<T>, store: &mut Store<T>, module: &Module) -> Result<Instance, Error> {
+    pub fn instantiate<T: 'static>(linker: &Linker<T>, store: impl AsContextMut<Data = T>, module: &Module) -> Result<Instance, Error> {
         linker.instantiate(store, module)
     }
 

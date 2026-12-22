@@ -2,7 +2,7 @@
 //! Both are off unless their environment variables are set, and neither changes a judged output.
 //!
 //!  * `CORE_STATEDUMP_DIR=DIR` with `CORE_STATEDUMP_TICKS=t1,t2,...`: after each named tick, `DIR/state-<tick>.bin` (the memory from 0 to
-//!    the top of the block) and `DIR/state-<tick>.txt` (where the records are).
+//!    the top of the block) and `DIR/state-<tick>.txt` (where the records are); with a mod region, `DIR/region-<tick>.bin` (its bytes).
 //!  * `CORE_SYNC=FILE`: one line `<tick> <sync hash>` for each tick, the hash of `lockstep::sync_hash`.
 use super::host::*;
 use super::layout_gen as L;
@@ -58,6 +58,10 @@ pub fn after_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
             let _ = std::fs::write(format!("{dir}/state-{tick}.txt"), text);
             let secs: String = super::lockstep::sync_sections(c).iter().map(|(n, v)| format!("{n} {v:016x}\n")).collect();
             let _ = std::fs::write(format!("{dir}/sections-{tick}.txt"), secs);
+            #[cfg(feature = "mods")]
+            if let Some(r) = &host(c).mod_region {
+                let _ = std::fs::write(format!("{dir}/region-{tick}.bin"), host(c).mem.read(r.base, r.layout.size as usize));
+            }
         }
     }
     if let Some(path) = &k.sync {

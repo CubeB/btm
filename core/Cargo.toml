@@ -9,6 +9,8 @@ wasmi = { version = "=2.0.3", default-features = false, features = ["std", "vali
 serde_json = "1"
 wasm-encoder = { version = "0.228", features = ["wasmparser"] }
 wasmparser = "0.228"
+sha2 = { version = "0.10", default-features = false, optional = true }
+blake3 = { version = "1", features = ["pure"], optional = true }
 
 # the compiled runtime of the "jit" feature (docs/performance.md): the modules as machine code in place of the interpreter. Only
 # where Cranelift has a back end (the list is build.rs's too); elsewhere the interpreter stays.
@@ -24,6 +26,10 @@ probe = []
 jit = ["dep:wasmtime"]
 # samples the wasm stacks of the modules into the file BTM_GUEST_PROFILE names (core/src/wasm/guestprof.rs)
 guest-profile = ["jit", "wasmtime?/call-hook"]
+# mods (specs/mods.md): the store, resolving a mod set, the mod region and the sync hash with mods, and the mods builds of
+# scripts (specs/scripts.md, "The value sets"), units and weapons (the custom keys) embedded beside the plain ones; without it
+# only the base set
+mods = ["dep:sha2", "dep:blake3", "files/mods"]
 
 [profile.release]
 opt-level = 3

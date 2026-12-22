@@ -30,6 +30,9 @@ pub fn in_load_region(a: u32) -> bool {
     (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a) || (LOAD_MORE_BASE as u64..LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64).contains(&(a as u64))
 }
 pub const GAME_OFF: u32 = 0x1000;
+/// The 64 zero bytes `g_hookWords` points at with the base set (`specs/mods.md`, section 3.1): below every module's window,
+/// outside the block, written by nothing.
+pub const HOOK_ZERO_AREA: u32 = 65536;
 pub const ARENA_SIZE: u32 = 2 << 20;
 pub const INBOX_CAP: usize = 1024;
 pub const CALL_CAP: usize = 16;
@@ -71,6 +74,9 @@ pub struct Host {
     pub pose_epoch: u64,
     pub sweet_hits: u64,
     pub sweet_calls: u64,
+    /// A unit script of a mod set's data, or a replacement scripts module, can make a sweet-spot query depend on more than the
+    /// memo's key (a random draw, another unit), so then every query runs its script.
+    pub sweet_memo_off: bool,
     /// The loaded model-texture GAF files (their base addresses), in the order a face's texture is searched.
     pub tex_gafs: Vec<u32>,
     pub mem: Mem,
@@ -120,6 +126,15 @@ pub struct Host {
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
     pub collect: bool,
     pub collected: Vec<(crate::events::Rec, Vec<u8>)>,
+    /// The mod region of the match (`specs/mods.md`, section 3): none with the base set.
+    #[cfg(feature = "mods")]
+    pub mod_region: Option<Box<crate::mods::region::Region>>,
+    /// The match's ticks between sync ticks (`lockstep::is_sync_tick`), which the mods' digest step follows.
+    #[cfg(feature = "mods")]
+    pub hash_every: u32,
+    /// The hook dispatch of a set other than the base set (`specs/hooks.md`).
+    #[cfg(feature = "mods")]
+    pub hooks: Option<Box<crate::mods::hooks::Hooks>>,
 }
 
 impl Host {
@@ -138,6 +153,7 @@ impl Host {
             pose_epoch: 0,
             sweet_hits: 0,
             sweet_calls: 0,
+            sweet_memo_off: false,
             tick: 0,
             in_tick: false,
             alloc_top: 0,
@@ -167,6 +183,12 @@ impl Host {
             present: None,
             collect: false,
             collected: Vec::new(),
+            #[cfg(feature = "mods")]
+            mod_region: None,
+            #[cfg(feature = "mods")]
+            hash_every: 30,
+            #[cfg(feature = "mods")]
+            hooks: None,
         }
     }
 
@@ -289,6 +311,8 @@ impl Host {
         self.tick = t;
         self.gw32(super::layout_gen::Game::ticks, t);
         self.queue.tick = t;
+        #[cfg(feature = "mods")]
+        crate::mods::hooks::new_tick(self);
     }
     /// A block offset to a linear address (0 stays 0).
     pub fn blk(&self, off: u32) -> u32 {

@@ -30,10 +30,12 @@ for crate; do
   lint $args
   # Not core's probe feature: it includes a table generated from the kit.
   case "$crate" in
-    files) lint --target wasm32-unknown-unknown --no-default-features ;;
+    files) lint --target wasm32-unknown-unknown --no-default-features; lint $args --features mods ;;
+    netplay) lint $args --features mods ;;
     presentation) lint $args --features mp ;;
+    orders | scripts | targeting | units | weapons) lint $args --features mods ;;
     # the interpreter, which builds for the architectures Cranelift lacks use
-    core | playtest) lint $args --no-default-features ;;
+    core | playtest) lint $args --no-default-features; lint $args --features mods; lint $args --no-default-features --features mods ;;
     host) lint $args --features testhooks ;;
   esac
 done

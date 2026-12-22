@@ -1987,3 +1987,117 @@ Fixes in code: (1) once the leave is made in a frame, `frame_begin` returns (aft
 ### Left-out scenarios
 
 None. Unclear: the spec says the frame in which the close request is handled is the module's choice; the kit has no `wasm_nan.py` where `build.sh` looks by default.
+
+## Mission file by name (btm#192)
+
+Changed: `fe_camp::mission_stem_by_name` finds a `gameType` 1 mission's file stem from `PresentationLoad.map` by scanning the campaigns; `lib::battle_first_view` calls it when the match was not started by the module (`G.file_kept` is 0, set by the start branch). `map_file` then feeds the `.tnt`, `.ota` and radar picture reads.
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`.
+
+The radar's first event comes in the load frame, which has no view and so no game type: `battle_load_frame` therefore takes a name that a campaign's mission has for the mission's, and `battle_first_view` settles it by the game type (type 1: the mission's file or none; other types: the map's name).
+
+Verdicts in order: req1 (baseline, `all`): differs: battle and display of both mission scenarios, `frontend-cc-mission` (display, frontend), `frontend-console-music` (interface), sound in 171 scenarios (count at frame 1). req2 (first fix, `all`): battle equal; display, frontend and interface of both mission scenarios still differ from frame 2 (the radar picture is made in the load frame). req3 (`all`): both mission scenarios equal in battle, display, frontend and interface; no new difference against req1. Left as in the baseline, not this change: `frontend-cc-mission` display/frontend at frame 96, `frontend-console-music` interface at frame 725, and the sound scope's count at frame 1 in 171 scenarios, the mission scenarios' among them (their sound differs the same way in the baseline, in every scenario at frame 1; not caused by the file, and I could not find a cause from the verdict).
+
+Unclear in spec/kit: the spec does not say how the module knows `gameType` in the load frame (radar picture, 4.E.10); I used the name lookup there (NONCONFORMANT.md).
+
+### Answers to the review of the mission-file change
+
+- Finding 1 (`file_kept` sticky): fixed. `file_kept` now says where `map_file` comes from: 0 the run began in a match (by name), 1 the menus' campaign start, 2 a match the module started otherwise (`fe_skirm`, `fe_save` set it); `Load` sets 0.
+- Finding 2 (load frame guesses for module-started matches): fixed by the same flag: the by-name lookup runs only for 0.
+- Finding 3 (oversized campaign file traps): fixed; `fs::read_with` returns None for a temporary read that does not fit the arena (`mem::tmp_left`).
+- Finding 4 (two scans) and 5 (stack copies): kept. The load frame has no game type, so the scan there is needed for the radar picture; the stack stays at 1344 of 4096.
+
+Build after these changes: `sh build.sh` exit status 0, last line `worst stack depth 1344`.
+
+### Verdicts of this hand-over
+
+req1 (baseline module as found, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725), and sound (count at frame 1) in many scenarios. req2 (this branch, `all`): `mission-cc-skeeters` and `mission-core-tanks` equal in every scope; no difference that req1 lacks; battle equal. The remaining differences are those of req1 and not caused by this change.
+
+## Mission file chosen by name at Load (btm#192, spec 4.B.2 of `f15c962`)
+
+Changed: merged the spec branch (the choice is now by name alone at `Load`, whatever the game type). `lib::Load`'s load frame finds the mission by `PresentationLoad.map` (`fe_camp::mission_stem_by_name`) when the run began in a match, and `map_file` is the mission's file when found with a non-empty `missionfile`, else the map's name; `battle_first_view` no longer re-chooses. Review answers: a mission without `missionname` is `Error -- Unnamed Mission` (finding 1); the scan stops at 1000 missions (2); finding 3 is moot, the spec now chooses at load for every game type; the `fs::read_with` guard is reverted and the size check is local to the campaign scan (4); the 256-byte copy is gone (5).
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+Verdicts in order: req1 (module as found on `main`, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725) and sound (count, frame 1) in many scenarios. req2 (this branch, `all`): both mission scenarios equal in every scope; no difference that req1 lacks; the rest as in req1 and not caused by this change.
+
+Unclear: why sound differs at frame 1 in every scenario of the baseline (not this change); the spec's claim that `frontend-cc-mission` agrees is not what the baseline verdict shows at frame 96.
+
+## Answers to the review of the by-name choice (btm#192)
+
+- Finding 1 (node table overruns the arena): fixed. `tdf::load_tmp` and `load_perm` return None for a file longer than a 34th of the room left in the arena (text plus at most 32 bytes of node per byte of text), so the campaign scan skips a file that big instead of trapping. Still a limit the spec does not set (NONCONFORMANT.md).
+- Finding 2 (`read_with` guard): restored for both arenas: a file that does not fit is unreadable (None), not a trap; this covers the `.ota` reads of `fe_end` and `defs`.
+- Finding 3 (cost per lookup): fixed. The scan walks the campaign file's root once and keeps the first `MISSION<n>` section of each n below 1000; the cost is linear in the file, which the size guard bounds.
+- Finding 4 (choice after other match starts): fixed. The lookup is now the first thing in `battle_load_frame`, before every `match_start`.
+- Finding 5 (`list_camps` rewrites frontend names): kept; a run that begins in a match has no frontend state to lose, and the campaign page re-lists on entry.
+- Finding 6 (`file_kept` tri-state): kept; the values are documented at the field, and 1 and 2 are set by distinct start branches.
+- Finding 7 (stale section): the first "Mission file by name" section is superseded by the sections after it; left as the history it is.
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+Verdicts in order: req1 (module as found on `main`, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (frame 96), `frontend-console-music` (interface, frame 725), and sound (count, frame 1) in many scenarios. req2 (this branch after the review's fixes, `all`): both mission scenarios equal in battle, display, frontend and interface; no difference that req1 lacks (174 against 182). The sound scope's count at frame 1 still differs, as in the baseline for every scenario with sound; I found no cause from the verdict and it is not caused by this change.
+
+Unclear: the spec says `frontend-cc-mission` agrees; the baseline verdict differs at frame 96 (display, frontend) and so does this branch (not this change). The sound difference at frame 1.
+## Music part (`specs/presentation-music.md`, kit `interfaces-v249`, presentation 1.20)
+
+### What I built
+
+- `src/music.rs`: the music player (N from `TrackCount` at `Load`, the current track, the play state, the category, the player's order and switch, the fade flag), the category change (4.3), the pick (4.4), plays, stops, pauses and selections (4.5), the music page's controls (4.7), the mood sampler (4.8), the ends of tracks and fades (4.9), the narration path (4.10) and the console's music commands (4.12). Its state is in the page after the globals, `R_G + 0x1000` (`mem::R_MUSIC`). The category table, the locked track, the selected track and the options stay the options part's (`dlg::D`), which the music page shares.
+- `lib.rs`: the `music` import group (nine calls, kept by `keep_all`), and the hooks `music::load`, `frame_start` (clock, frame 1's `SetMusicVolume`, the requests of a match's load and end, ends with no fade in progress, the console's commands), `ends_late` (after the speech step), `frame_end` (what the next frame starts with, the controller's unit count), `shutdown` (the desktop leave's stop). `frame.rs`: the sampler after the pass before step 1, and each `SIM_EVENT_CD_ACTIVITY` into the meter. `cap.rs`: the music requests of a control's pass are kept with its sounds (`MUS_*`).
+- The other parts call it where the spec says and nowhere else: `fe_main` (the main menu's opening), `fe.rs` (`StartMatch` accepted: the meter is reset and sampling begins), `fe_camp` (the briefing's narration, `SHUTUP`, the glamour sound; the narration and glamour name buffers are 256 bytes), `fe_opt` and `dlg` (the options panel and its pages: volume calls, `NOTRAK`, `TRACKMODE`, the disc buttons, `UNDO`, `RESTORE`, `CANCEL`, the page's close; the in-match options menu's pause and resume; the exit question's `Yes`). The old `fe::first_view_draws` (two draws counted at a match's first view) is gone: the draws are now the picks of the match's load.
+- `manifest.json` has the `music` major and group (same imports and majors as the kit's entry: checked by a script against `/data/wasm/modules.json`); `core/src/play/manifest.json` was regenerated with `tools/manifest.py combine`.
+- `tools/harness2.js` hosts the `music` group (the gate host's `TrackCount`: 16 at the menus, 0 in a match; `Playing` 0) and puts the frame input's arrays after its 14 ints (`frameTime` 0), as the gate does.
+
+### Verdicts, in order
+
+The first requests went out while long local scenarios ran on the same machine, and failed in the host (`the game exited with code 53` in many scenarios, requests with no usable result): the host and my local runs share the machine, so I ran no local scenario while a request was out afterwards.
+
+1. req1, req2 (`tier`, the first full module): `error`, "the gate wrote no usable result (exit 1)" (the machine was busy with my local runs).
+2. req3 (`tier`, the module of the branch's base, no `music` imports): `error`, `no-run`.
+3. req4, req5, req6 (`tier`, probes of the module's own state: my module with its music calls made no-ops; the base plus the imports; frame 1's `music_volume` only): `no-run`, `no-run`, then `differs` with 45 scenarios `the game exited with code 53` (the machine busy). Probes only; their code is not in the branch.
+4. req7 (`tier`, the full module, nothing else running): `equal` in battle, display, frontend, interface and sound.
+5. req8, req9 (`all`, the module with the music state in the last 64 KiB of the presentation memory, sha256 `b68a740e...`): `differs`: `mission-cc-skeeters` (battle, interface: frame 4, tick 1, `count`; display: frame 2, `digest line 4`; frontend: frame 2, `count`; sound: frame 73, tick 70, `line 6`, the unit speech `play_file`), `mission-core-tanks` (battle frame 4 `count`, interface frame 4 `ordered`, display frame 2 `digest line 4`, frontend frame 2 `count`, sound frame 98, tick 95, `line 4`), `frontend-cc-mission` (display frame 96 `digest line 98`, frontend frame 96 `count`; its sound is equal), and `failed`: `quad-king-of-the-hill` and `ten-ring-atoll`, `the game exited with code 2`.
+6. req10 (`all`, the module of the last commit, sha256 `6d0dc690...`, the music state at `R_G + 0x1000`): `differs` in the same three scenarios (and 121 scenarios `the host could not run the scenario`, the host failing late in the request, not the module: req11 ran them all).
+7. req11 (`all`, the same bytes): `differs` as req8: battle, display, frontend, interface and sound `equal` on every scenario but `mission-cc-skeeters`, `mission-core-tanks` and `frontend-cc-mission`; `failed`: `quad-king-of-the-hill` and `ten-ring-atoll` (`the game exited with code 2`). The module of this verdict is the module of the last commit's source (rebuilt, identical bytes).
+8. req12 (`all`, probe: the full module's code with every music request but frame 1's `music_volume` turned off) and req13 (`all`, probe: the branch's base source plus the `music` imports, frame 1's `SetMusicVolume` and `TrackCount` at `Load`, nothing else): the same differences and the same two `failed` scenarios as req11 (and the `sound` count differences of the missing music lines). So those five scenarios are not caused by this part: req13 has none of its code.
+
+### Left-out scenarios
+
+All of these differ identically with the branch's base source (req13), and none is a rule of the music spec; none is marked `(Unrecorded)` or `(Decision)` there, so they are not a permitted exclusion and are not claimed as one: they are left unfixed because the cause lies in other parts and I could not find it without the game's data.
+
+- `mission-cc-skeeters`: first differences battle/interface frame 4, tick 1, `count`; display frame 2, `digest line 4`; frontend frame 2, `count`; sound frame 73, tick 70, `line 6` (stored: `play_file sharmmov.WAV`, a unit speech). Reason unknown; they are the first differences listed for this scenario by every earlier session of the crate (the campaign missions' loading).
+- `mission-core-tanks`: battle frame 4 `count`, interface frame 4 `ordered`, display frame 2 `digest line 4`, frontend frame 2 `count`, sound frame 98, tick 95, `line 4`. Same.
+- `frontend-cc-mission`: display frame 96 `digest line 98`, frontend frame 96 `count`. Its sound scope is `equal` (the narration line at frame 208 included).
+- `quad-king-of-the-hill`, `ten-ring-atoll`: the host cannot run them (`the game exited with code 2`), so no scope is judged; the unmodified base fails them the same way (req13). They have the two largest maps of the recordings (526 by 532 and 664 by 670) and the most features after the long ones; the cause could not be found without their data (the local harness runs them to the end on its fake game).
+
+### Where the spec or kit was unclear
+
+SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (the sampler and a captured control's request). The kit's `wasm/modules.json` has `signatures.music`, which `core/manifest.json` lacks; I did not touch the core's host side.
+
+### Build
+
+`presentation/build.sh` (`FUEL_PASS=/data/tools/wasm_fuel.py`) on the last commit: exit status 0, last line `worst stack depth 1376`; `wasm-tools validate` and `wasm_fuel.py --check` pass; the imports and exports of `module.wasm` equal the kit's entry (checked with a script against `/data/wasm/modules.json`), `__stack_pointer` 714144 (inside the window).
+`/code-review high` on the changes: eight findings, answered in the commit "Fix: Answer the review of the music part" (the narration goes through the kept requests; the dead `fe().play_order` and the sticky `menus_match` are gone; `match_started` only after an accepted `StartMatch`; comments; the combined manifest regenerated); the core's missing host side of the `music` group and the kit manifests of earlier pins are not this change's (see NONCONFORMANT.md).
+
+## Second session: answers to the review of c9b664e
+
+1. **Bug, UNDO/CANCEL wrote entries above N: fixed.** `undo_music` (`fe_opt.rs`) and `restore_music` (`dlg.rs`) write tracks 1 to N only (track i takes the backup's i−1), nothing when N is 0.
+2. **Risk, the table cap: answered, recorded.** The category table is the options part's fixed 104 entries, so it cannot grow with N. `music::load` holds the `TrackCount` answer to 103 and the page's clamps are 103 too, so the pick reads only entries the page can write and its loops stay bounded. A host answering above 103 gets 103 tracks (NONCONFORMANT.md, rewritten).
+3. **Risk, disc redraw with N 0: fixed.** `music::disc` returns true for every disc button, so the page's write follows each click (spec 4.7); NONCONFORMANT.md says what that does under the order 3.
+4. **Risk, order of controls, sampler and console: answered, recorded.** (a) The sampler stays before the replay of a captured pass's sounds, (b) the console's commands are taken at the frame's start. Both need the UI part's pass mechanism reordered, which is outside the music part, and moving the sampler moves its draws in the shared view stream. Both are Unrecorded in the spec; NONCONFORMANT.md records them (SPEC-QUESTIONS M-Q2 stands).
+5. **Nit, narration buffer: answered.** A kept request holds a pointer, not the string; the `cap.rs` comment now says so, and the aliasing is in NONCONFORMANT.md. One pass asks one mission's path.
+6. **Nit, two latches: fixed.** The music clock reads `frame::live()`; `frame::note_time()` sets it before `music::frame_start`, and `music::load` clears it. The latch tests `frameTime != 0` as the frame part did (the field is unsigned).
+7. **Nit, stale comment in `fe.rs`: fixed.**
+
+`/code-review high` on the changes: the latch reset (fixed: `Load` clears it; the stale doc comment removed), the `!= 0` test (kept, unsigned field), the restore loops (kept: spec 4.7 says tracks 1 to N), the cap, the narration pointer and the console order (all recorded in NONCONFORMANT.md).
+
+### Verdicts of the second session, in order
+- req1, `tier`, module of the first fix commit (sha256 6f6294ac…): `equal` in battle, display, frontend, interface and sound.
+- req2, `all`, module b9743606… (built by `sh build.sh` at the commit before this note; exit status 0, last line `worst stack depth 1376`): `differs` only in the scenarios of the first session's last verdict: `mission-cc-skeeters`, `mission-core-tanks` (battle, display, frontend, interface, sound) and `frontend-cc-mission` (display, frontend), and the runs of `quad-king-of-the-hill` and `ten-ring-atoll` that end with code 2 before the first frame. Every other scenario is `equal` in every scope; none is worse than on `c9b664e`.
+- Final build check on the handed-over commit: `presentation/build.sh` exit status 0, last line `worst stack depth 1376`; the module is the one of req2.
+
+## Merge of main (music part)
+
+Merged `main` into this branch; the notes and NONCONFORMANT conflicts kept both sides. The mission-file code (`fe_camp::mission_stem_by_name`, `lib::battle_first_view`) is untouched by main's changes. Build: `sh build.sh` exit status 0, last line `worst stack depth 1376`.
+
+Verdict (merge, req1, `all`, module of the merge commit): `differs` only in `frontend-cc-mission` (display frame 96 `digest line 98`, frontend frame 96 `count`), which differs the same way on `main`. `mission-cc-skeeters` and `mission-core-tanks` are `equal` in every scope, sound included; battle, interface and sound `equal` everywhere; no difference that `main`'s module lacks. The gate took about 30 minutes to answer.

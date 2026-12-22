@@ -17,6 +17,7 @@ getrandom = "0.2"
 default = ["jit"]
 # the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
 jit = ["engine-core/jit"]
+mods = ["engine-core/mods"]
 
 [profile.release]
 opt-level = 3

@@ -33,6 +33,9 @@ fn add_weapon(table: &mut Table, file: String) {
 pub fn set_table(game: &str) -> usize {
     let mut f = GameFiles::new(game);
     engine_core::play::session::live::mount_all(&mut f);
+    // the sounds the presentation names are of its own view of the mods' files
+    #[cfg(feature = "mods")]
+    f.set_mod_files(engine_core::mods::session::view_files());
     let load = |n: &[u8]| match f.load(n) {
         LoadOutcome::Data(d) => Document::parse(&d).ok(),
         _ => None,
@@ -64,7 +67,8 @@ pub fn set_table(game: &str) -> usize {
 /// Plays one line of the sound log: `<tick> <kind> <name> <volume> <x> <y> <z>`, whose name may hold spaces.
 pub fn play(line: &str) {
     let w: Vec<&str> = line.split(' ').collect();
-    if w.len() < 7 {
+    // the music player has taken these from the module's calls (music.rs)
+    if w.len() < 7 || w[1] == "narration" || w[1].starts_with("music_") {
         return;
     }
     let n = w.len();

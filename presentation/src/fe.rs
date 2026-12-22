@@ -120,8 +120,6 @@ pub struct Fe {
     pub side: i32,
     pub difficulty: i32,
     pub any_mission: i32,
-    /// The play order option (4.D.2): 1 play all, 2 random, 3 repeat, 4 custom.
-    pub play_order: i32,
     /// The display's current FNT font: 0 `comix` (the frontend's), 1 `console` (a side's panel font, after a match).
     pub fnt: i32,
     /// The message box asked for and not yet opened (`fe_msg.rs`); `msg.n` is 0 when none waits.
@@ -149,7 +147,6 @@ pub unsafe fn load() {
     let f = fe();
     f.cursor = 19;
     f.opened = 1;
-    f.play_order = 4;
     f.side = 0;
     f.difficulty = 1;
     f.mode = if g().at_menus != 0 { MODE_MENUS } else { MODE_LOADING };
@@ -469,24 +466,7 @@ pub unsafe fn match_frame() {
     // the frame of a leave has a view and is the menus' already (4.F.1)
     if g().left == 0 && (f.mode == MODE_LOADING || f.mode == MODE_MENUS) {
         f.mode = MODE_MATCH;
-    }
-}
-
-/// The music's draws of a match the menus started (4.A.6.4), after everything the first frame with a view draws.
-#[inline(never)]
-pub unsafe fn first_view_draws() {
-    let f = fe();
-    if f.menus_match == 0 {
-        return;
-    }
-    f.menus_match = 0;
-    let n = match f.play_order {
-        4 => 2,
-        2 => 1,
-        _ => 0,
-    };
-    for _ in 0..n {
-        crate::draw();
+        f.menus_match = 0;
     }
 }
 
@@ -938,11 +918,13 @@ unsafe fn light_bars() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The start of a match from the menus: the `PresentationMatch` record is the screens' (fe_skirm.rs).
 
-/// Calls `StartMatch` with the record at `rec`; the result is not examined (4.A.6.1).
+/// Calls `StartMatch` with the record at `rec`; a refused call is not a started match (4.A.6.1).
 pub unsafe fn start_match(rec: usize) {
     crate::fe_opt::keep_record(rec);
     crate::ui::unpause_for_match();
-    interface::StartMatch(rec as i32);
+    if interface::StartMatch(rec as i32) == 0 {
+        crate::music::match_started();
+    }
     // the menus' state of a leave ends at this call (4.F.1)
     g().left = 0;
 }

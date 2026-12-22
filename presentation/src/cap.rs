@@ -79,6 +79,28 @@ pub const STOPALL: u8 = 23;
 pub const QUADA: u8 = 24;
 pub const QUADB: u8 = 25;
 pub const QUADC: u8 = 26;
+// the music requests of a control (music.rs), kept with the pass's sounds
+pub const MUS_CAT: u8 = 27;
+pub const MUS_TRACK: u8 = 28;
+pub const MUS_STOP: u8 = 29;
+pub const MUS_PAUSE: u8 = 30;
+pub const MUS_RESUME: u8 = 31;
+pub const MUS_VOL: u8 = 32;
+pub const MUS_NARR: u8 = 33;
+
+/// Makes a music request now.
+pub unsafe fn make_music(op: u8, a: i32, b: i32) {
+    use crate::musicraw as r;
+    match op {
+        MUS_CAT => r::SetCategory(a, b),
+        MUS_TRACK => r::PlayTrack(a),
+        MUS_STOP => r::StopMusic(),
+        MUS_PAUSE => r::PauseMusic(),
+        MUS_RESUME => r::ResumeMusic(),
+        MUS_NARR => r::StartNarration(a),
+        _ => r::SetMusicVolume(a),
+    }
+}
 
 #[inline(always)]
 pub fn on() -> bool {
@@ -120,8 +142,8 @@ pub unsafe fn rec_quad(a: [i32; 8], b: [i32; 8], c: i32) {
 /// It needs a pass of 12286 captured calls or more; no stored recording comes near it.
 #[inline(never)]
 pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
-    if matches!(op, PLAY | PLAYFILE | STOPALL) {
-        // the names are those of the sound table or literals of the module, which stay
+    if matches!(op, PLAY | PLAYFILE | STOPALL | MUS_CAT..=MUS_NARR) {
+        // the names are those of the sound table or literals of the module, which stay (a narration's path is in the music state's one buffer, rewritten by each request)
         if st().sn as usize >= SND_MAX {
             // a full buffer is made now, in order
             replay_sound();
@@ -187,6 +209,7 @@ pub unsafe fn replay_sound() {
         match r32(e) as u8 {
             PLAY => crate::sound::Play(a[0], a[1], a[2], a[3], a[4], a[5]),
             PLAYFILE => crate::sound::PlayFile(a[0], a[1]),
+            op @ MUS_CAT..=MUS_NARR => make_music(op, a[0], a[1]),
             _ => crate::sound::StopAll(),
         }
     }

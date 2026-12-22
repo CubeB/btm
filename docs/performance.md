@@ -38,6 +38,8 @@ Both builds wrote identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, 
 
 `bench/battle.txt` is a large fight instead: 40 ARMSTUMP against 40 CORRAID spawned on Painted Desert and ordered into
 each other, 1800 ticks. It is the case a player notices (btm#222), and where the modules' own maths costs most.
+`bench/air-battle.txt` adds 16 aircraft a side to a mixed fight of 40 ground units a side; the ignored test `cost` of
+`core/tests/tadr_keys.rs` measures the `nottoair` script of `mods/tadr-keys` in it.
 
 ## Where the modules' time goes
 

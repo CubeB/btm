@@ -33,6 +33,7 @@
     "pathworld": 4,
     "display": 1,
     "sound": 1,
+    "music": 1,
     "interface": 1,
     "commands": 1
   },
@@ -214,6 +215,17 @@
       "WavFile": [["linear"], "void"],
       "StopAll": [[], "void"],
       "StopStream": [[], "void"]
+    },
+    "music": {
+      "TrackCount": [[], "int"],
+      "Playing": [[], "int"],
+      "SetCategory": [["int", "int"], "void"],
+      "PlayTrack": [["int"], "void"],
+      "StartNarration": [["linear"], "void"],
+      "StopMusic": [[], "void"],
+      "PauseMusic": [[], "void"],
+      "ResumeMusic": [[], "void"],
+      "SetMusicVolume": [["int"], "void"]
     }
   },
   "calls": {

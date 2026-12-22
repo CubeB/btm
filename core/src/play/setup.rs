@@ -102,10 +102,12 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     };
     st.player_count = count;
     // the players' controllers, sides, groups, colours and resources
+    // a campaign mission has two players whatever the count, which is 0 for one the menus start
+    let mission_slots = if sc.game_type == 1 { 2 } else { 0 };
     let mut num_players = 0;
-    for i in 0..count as usize {
+    for i in 0..count.max(mission_slots) as usize {
         let k = &sc.slots[i];
-        let t = if k.named {
+        let t = if k.named && i < count as usize {
             match k.controller.as_deref() {
                 Some("human") => 1,
                 _ => 2,
@@ -120,7 +122,7 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
         let nsides = st.sides.len().max(1) as u32;
         let def_side = if (i as u32 % 2) < nsides { i as u32 % 2 } else { 0 };
         let side = match &k.side {
-            Some(name) => match st.sides.iter().position(|s| s.name.eq_ignore_ascii_case(name.as_bytes())) {
+            Some(name) => match st.sides.iter().position(|s| String::from_utf8_lossy(&s.name).eq_ignore_ascii_case(name)) {
                 Some(p) => p as u32,
                 None => return Err(format!("testmode: the game has no side \"{name}\"")),
             },
@@ -179,39 +181,6 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     Ok(st)
 }
 
-/// Sets slot `i` up (players' `SetupPlayerSlot`, engine-play 4.2 item 5).
-pub fn setup_slot(h: &Host, st: &Setup, i: usize) {
-    let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
-    let t = st.types[i];
-    let m = h.mem;
-    for (off, _) in [(L::Player::allied, 0), (L::Player::alliedBy, 0), (L::Player::shareLos, 0), (L::Player::shareVision, 0), (L::Player::shareMapping, 0)] {
-        m.fill(p + off, 11, 0);
-    }
-    m.w8(p + L::Player::type_, if t == 3 { 3 } else { t });
-    m.w8(p + L::Player::allied + i as u32, 1);
-    m.w8(p + L::Player::alliedBy + i as u32, 1);
-    m.w32(p + L::Player::ai, 0);
-    m.w8(p + L::Player::index, i as u8);
-    m.w8(p + L::Player::rank, i as u8);
-    m.w8(p + L::Player::startPos, i as u8);
-    m.w32(p + L::Player::active, 1);
-    m.w8(p + L::Player::alliance, 5);
-    m.w32(p + L::Player::id, i as u32);
-    m.w32(p + L::Player::lobbyDataSynced, 0);
-    m.w8(p + L::Player::rejectReason, 0);
-    if (t == 1 || t == 2) && st.game_type != 3 {
-        let text: Vec<u8> = if t == 1 {
-            b"Player".to_vec()
-        } else if st.slot_side[i] == 0 {
-            b"Arm".to_vec()
-        } else {
-            b"Core".to_vec()
-        };
-        put_name(h, p, L::Player::name, &text);
-        put_name(h, p, L::Player::fullName, &text);
-    }
-}
-
 /// The sides of a campaign mission the menus start, whose record names none (engine-play 4.2 item 8): slot 0, the human, has the side
 /// `campaignside` names (exact case), slot 1 the other one; `ALL`, a missing key or an unknown name gives the human side 0.
 pub fn menu_mission_sides(slots: &mut [SlotKeys], sides: &[Side], campaignside: Option<&[u8]>) {
@@ -239,76 +208,6 @@ pub fn put_player_names(h: &Host, sc: &Scenario, game_type: u32) {
             put_name(h, p, L::Player::fullName, name.as_bytes());
         }
     }
-}
-
-/// The player record's fields that depend on the options, set for the slots below the count (items 5 and 6).
-pub fn apply_players<C: AsContextMut<Data = Host>>(c: &mut C, st: &mut Setup, sc: &Scenario) {
-    let h = host(c);
-    let mut local = None;
-    for i in 0..st.player_count as usize {
-        let t = st.types[i];
-        // an open slot is set up as type 0, with no colour or side taken
-        setup_slot(h, st, i);
-        let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
-        let info = h.blk(h.mem.r32(p + L::Player::info));
-        if t != 0 {
-            h.mem.w8(info + L::PlayerInfo::side, st.slot_side[i] as u8);
-            h.mem.w8(info + L::PlayerInfo::color, st.slot_color[i] as u8);
-        }
-        if t == 1 {
-            local = Some(i as u32);
-        }
-    }
-    // the ally groups
-    for i in 0..st.player_count as usize {
-        if st.types[i] == 0 || st.slot_team[i] == 5 || st.game_type == 1 {
-            continue;
-        }
-        let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
-        for k in 0..st.player_count as usize {
-            if st.types[k] != 0 && st.slot_team[k] == st.slot_team[i] {
-                h.mem.w8(p + L::Player::allied + k as u32, 1);
-            }
-        }
-    }
-    if st.game_type == 1 {
-        // a campaign mission has two players
-        st.num_players = 2;
-        for i in 0..2usize {
-            st.types[i] = if i == 0 { 1 } else { 2 };
-            let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
-            let nsides = st.sides.len().max(1) as u32;
-            let side = sc.slots[i].side.as_ref().and_then(|n| st.sides.iter().position(|s| s.name.eq_ignore_ascii_case(n.as_bytes())).map(|p| p as u32)).unwrap_or(if (i as u32 % 2) < nsides { i as u32 % 2 } else { 0 });
-            st.slot_side[i] = side;
-            st.slot_color[i] = sc.slots[i].color.map(|v| v as u32).unwrap_or(i as u32);
-            setup_slot(h, st, i);
-            h.mem.fill(p + L::Player::allied, 11, 0);
-            h.mem.fill(p + L::Player::alliedBy, 11, 0);
-            h.mem.w8(p + L::Player::allied + i as u32, 1);
-            h.mem.w8(p + L::Player::alliedBy + i as u32, 1);
-            let info = h.blk(h.mem.r32(p + L::Player::info));
-            h.mem.w8(info + L::PlayerInfo::side, side as u8);
-            h.mem.w8(info + L::PlayerInfo::color, st.slot_color[i] as u8);
-        }
-        for i in 2..10u32 {
-            let p = h.game + L::Game::players + L::Player::SIZE * i;
-            h.mem.w32(p + L::Player::active, 0);
-            h.mem.w8(p + L::Player::type_, 0);
-            h.mem.w8(p + L::Player::index, 10);
-            h.mem.w32(p + L::Player::id, 0xffff_ffff);
-        }
-    }
-    // the local player
-    let lp = match sc.local_player {
-        Some(l) => l,
-        None => (0..st.player_count as usize).find(|i| st.types[*i] == 1).map(|i| i as u32).unwrap_or(0),
-    };
-    let _ = local;
-    st.local_player = lp;
-    h.gw8(L::Game::localPlayer, lp as u8);
-    h.gw8(L::Game::playerIndex, lp as u8);
-    h.mem.w16(h.game + L::Game::numPlayers, st.num_players as u16);
-    h.gw32(L::Game::playerCount, st.player_count);
 }
 
 /// Game type 3 fills in the lobby state the game expects (engine-play 4.2 item 7): the slot table, and the host record of each named slot, which

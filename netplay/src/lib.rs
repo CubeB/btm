@@ -89,6 +89,9 @@ pub struct Args {
     pub cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// a host over the internet does not ask its router to forward its port (`portmap.rs`)
     pub no_portmap: bool,
+    /// the mod arguments (`specs/mods.md`, section 4.1), handed on to the core
+    #[cfg(feature = "mods")]
+    pub mods: engine_core::mods::input::LaunchArgs,
 }
 
 pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
@@ -377,6 +380,8 @@ impl Args {
             typed: None,
             cancel: None,
             no_portmap: false,
+            #[cfg(feature = "mods")]
+            mods: Default::default(),
         }
     }
 }
@@ -399,6 +404,11 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
                 Some(n) if !n.starts_with("--") && !n.ends_with(".txt") => it.next().cloned().unwrap_or_default(),
                 _ => String::new(),
             });
+            continue;
+        }
+        #[cfg(feature = "mods")]
+        if engine_core::mods::input::LaunchArgs::FLAGS.contains(&opt.as_str()) {
+            a.mods.take(opt, it.next().map(String::as_str))?;
             continue;
         }
         let mut val = || -> Result<String, String> { it.next().cloned().ok_or_else(|| format!("{opt} needs a value")) };
@@ -604,6 +614,11 @@ pub fn check_ai_mod(text: &str, file: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a join ended because the guest's mod set is not the host's (`specs/mods.md`, section 4.11): it exits with status 2.
+pub fn is_mods_refusal(msg: &str) -> bool {
+    cfg!(feature = "mods") && msg.starts_with("mods: ")
+}
+
 /// The digest a match names a file by, as hex.
 pub fn file_digest(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
@@ -721,6 +736,9 @@ struct Room {
     fixed: Option<([u8; 32], u16)>,
     /// once the match is fixed: the slots of the people in it, the host's among them
     people: Vec<u8>,
+    /// the lines the host's mod arguments add to the match text, and those arguments, for its client mods' lines
+    #[cfg(feature = "mods")]
+    mods: (String, engine_core::mods::input::LaunchArgs),
 }
 
 impl Room {
@@ -967,6 +985,8 @@ struct Inner {
     done: bool,
     /// the match's thread is done: the other end is told before the socket closes
     leaving: bool,
+    /// the last tick this machine's match played, fixed when it starts to leave
+    end_tick: u32,
     byes: u32,
     /// the host left its lobby (the game's menus): since when its guests are told so
     closing: Option<Instant>,
@@ -1184,6 +1204,11 @@ impl Inner {
         if fin.len() > join::MAX_MATCH_TEXT {
             self.notes.push("netplay: the scenario leaves no room for the players' names: they keep the default name".to_string());
             fin = base.clone();
+        }
+        #[cfg(feature = "mods")]
+        {
+            fin.push_str(&room.mods.0);
+            fin.push_str(&engine_core::mods::session::client_mod_lines(&room.mods.1, me));
         }
         room.people = names.iter().map(|(s, _)| *s).collect();
         match &mut room.base {
@@ -1469,7 +1494,7 @@ impl Inner {
                 if self.leaving {
                     // a guest that has every bundle is told at once; after a moment, every guest
                     self.byes += 1;
-                    for (to, d) in host.bye(self.byes > 60) {
+                    for (to, d) in host.leave(self.byes > 60, now, self.end_tick) {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1485,7 +1510,8 @@ impl Inner {
                     let period = Duration::from_micros(self.tick_ms * 10_000 / self.speed.clamp(1, 20) as u64);
                     let mut n = 0;
                     // never more than five in one go, and not far ahead of what this machine has played
-                    while Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
+                    // a host that leaves closes no more ticks: its match ended at `end_tick`, which its guests play to
+                    while !self.leaving && Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
                         let (t, b) = host.close_tick();
                         let cmds = decode(&b);
                         for c in &cmds {
@@ -1532,7 +1558,8 @@ impl Inner {
             Role::Guest { guest } => {
                 if self.leaving && self.byes < 3 {
                     self.byes += 1;
-                    for (to, d) in guest.bye() {
+                    let out = if self.byes == 1 { guest.leave(now) } else { guest.bye() };
+                    for (to, d) in out {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1768,8 +1795,12 @@ impl Drop for NetHook {
         if let Some(r) = self.record.as_mut() {
             r.end(self.last);
         }
-        // let the last acknowledgements and hashes go out, and tell the other end, before the socket closes
-        self.inner.lock().unwrap().leaving = true;
+        // the last acknowledgements and hashes go out, then the `Bye`, before the socket closes
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.leaving = true;
+            g.end_tick = self.last;
+        }
         std::thread::sleep(Duration::from_millis(400));
         self.inner.lock().unwrap().done = true;
     }
@@ -2043,6 +2074,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     let mut held: Option<portmap::Mapping> = None;
     let (sock, role, secret, raw, delay, hash_every, nonce);
     let (mut shared, mut slot): (String, u8);
+    #[cfg(feature = "mods")]
+    let mut guest_session: Option<engine_core::mods::session::Session> = None;
     if a.host {
         // first, so that the rest of stdin is the host's terminal
         let stdin_secret = if a.secret_stdin { Some(read_secret(&mut std::io::stdin().lock()).map_err(|e| format!("netplay: {e}"))?) } else { None };
@@ -2070,6 +2103,14 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             return Err(format!("netplay: the scenario is longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
         }
         check_ai_mod(&shared, a.ai_mod.as_deref()).map_err(|e| format!("netplay: {e}"))?;
+        #[cfg(feature = "mods")]
+        let mod_lines = {
+            let lines = engine_core::mods::session::host_lines(&a.mods, own_text.as_deref())?;
+            if shared.len() + lines.len() + engine_core::mods::session::client_mod_lines(&a.mods, 9).len() > join::MAX_MATCH_TEXT {
+                return Err(format!("netplay: the scenario and the mod set are longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
+            }
+            lines
+        };
         // every seat of a match of the flags is a person's or a computer player's, and `open SLOT` may turn one into the other
         let humans: Vec<u8> = match &base {
             Base::Generated(g) => (0..g.sides.len() as u8).collect(),
@@ -2195,7 +2236,19 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             expected,
             joined: Vec::new(),
             humans,
-            room: Room { rev: 1, base, base_config, auto_start: a.auto_start, host_name: join::clean_name(&a.name), maps, kicked: Vec::new(), fixed: None, people: Vec::new() },
+            room: Room {
+                rev: 1,
+                base,
+                base_config,
+                auto_start: a.auto_start,
+                host_name: join::clean_name(&a.name),
+                maps,
+                kicked: Vec::new(),
+                fixed: None,
+                people: Vec::new(),
+                #[cfg(feature = "mods")]
+                mods: (mod_lines.clone(), a.mods.clone()),
+            },
             text: Vec::new(),
             loaded: false,
             started: None,
@@ -2279,6 +2332,22 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             }
             return Ok(Start::Failed(msg));
         }
+        // every refusal of the guest's mods comes before it loads, so that it leaves as section 4.11 says
+        #[cfg(feature = "mods")]
+        match engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)) {
+            Ok(s) => guest_session = Some(s),
+            Err(why) => {
+                eprintln!("{why}");
+                write_reason(&a.out, &format!("lockstep: ended before tick 1: {why}"));
+                let mut g = j.guest;
+                for _ in 0..3 {
+                    for (to, d) in g.bye() {
+                        let _ = sock.send_to(&d, to);
+                    }
+                }
+                return Ok(Start::Failed(why));
+            }
+        }
         shared = j.text;
         secret = key.to_vec();
         raw = sec;
@@ -2286,7 +2355,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -2330,6 +2399,17 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     let replays = format!("{}/replays", a.out);
     std::fs::create_dir_all(&replays).map_err(|e| e.to_string())?;
     let rec_path = format!("{replays}/match-{}-slot{slot}.btmrec", stamp());
+    #[cfg(feature = "mods")]
+    {
+        use engine_core::mods::session;
+        session::set_launch(a.mods.clone());
+        let s = match guest_session.take() {
+            Some(s) => s,
+            None => session::start(&a.mods, Some(&shared), None)?,
+        };
+        session::activate(Some(s));
+        session::note_game_data_of(std::path::Path::new(&a.game))?;
+    }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
     Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0 }, net, shared, slot, hash_every })))
@@ -2420,7 +2500,19 @@ mod tests {
     }
 
     fn room_of(g: Generated) -> Room {
-        Room { rev: 1, base: Base::Generated(g), base_config: [0; 32], auto_start: false, host_name: "A".to_string(), maps: Vec::new(), kicked: Vec::new(), fixed: None, people: Vec::new() }
+        Room {
+            rev: 1,
+            base: Base::Generated(g),
+            base_config: [0; 32],
+            auto_start: false,
+            host_name: "A".to_string(),
+            maps: Vec::new(),
+            kicked: Vec::new(),
+            fixed: None,
+            people: Vec::new(),
+            #[cfg(feature = "mods")]
+            mods: Default::default(),
+        }
     }
 
     #[test]

@@ -13,12 +13,21 @@ pub struct Args {
     pub game: String,
     pub scenario: String,
     pub out: String,
+    #[cfg(feature = "mods")]
+    pub mods: crate::mods::input::LaunchArgs,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let (mut game, mut scenario, mut out) = (None, None, None);
+    #[cfg(feature = "mods")]
+    let mut mods = crate::mods::input::LaunchArgs::default();
     let mut i = 0;
     while i < args.len() {
+        #[cfg(feature = "mods")]
+        if mods.take(&args[i], args.get(i + 1).map(String::as_str))? {
+            i += 2;
+            continue;
+        }
         match args[i].as_str() {
             "--game" => {
                 game = args.get(i + 1).cloned();
@@ -34,7 +43,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             }
         }
     }
-    Ok(Args { game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?, scenario: scenario.ok_or("no scenario")?, out: out.ok_or("no --out")? })
+    Ok(Args {
+        game: game.ok_or("usage: core play --game DIR scenarios/NAME.txt --out DIR")?,
+        scenario: scenario.ok_or("no scenario")?,
+        out: out.ok_or("no --out")?,
+        #[cfg(feature = "mods")]
+        mods,
+    })
 }
 
 struct Files {
@@ -100,6 +115,17 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
     let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
     let sc = scenario::parse(&a.scenario, &text)?;
+    #[cfg(feature = "mods")]
+    {
+        use crate::mods::session;
+        session::set_launch(a.mods.clone());
+        let replayed = match std::env::var("CORE_LOCKSTEP").ok().as_deref().and_then(|m| m.strip_prefix("replay:")) {
+            Some(path) => super::lockstep_hook::read_record(path)?.mods,
+            None => None,
+        };
+        session::activate(Some(session::start(&a.mods, Some(&text), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
+        session::expect_game_data(replayed.map(|m| m.game_data));
+    }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
     let mut m = Machine::new_with(use_pres)?;
     {
@@ -146,6 +172,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     {
         let mut files = files::vfs::GameFiles::new(&a.game);
         files.mount();
+        #[cfg(feature = "mods")]
+        crate::mods::session::layer(&mut files)?;
         host(store).files = Some(files);
         host(store).rng.main = sc.crt_seed;
         host(store).gw16(L::Game::uiOptionFlags, 0x000c);
@@ -222,6 +250,14 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     dbg_phase("load_match");
     // the load (4.3)
     load::load_match(store, &sc, &st, &mut digest)?;
+    // `CORE_MOD_REGION_DUMP=FILE`: the mod region's bytes after the match load, for the tests that read it back
+    #[cfg(feature = "mods")]
+    if let Some(path) = std::env::var_os("CORE_MOD_REGION_DUMP") {
+        let h = host(store);
+        if let Some(r) = &h.mod_region {
+            std::fs::write(&path, h.mem.read(r.base, r.layout.size as usize)).map_err(|e| format!("mods: cannot write the region: {e}"))?;
+        }
+    }
     let mut files = Files { trace: String::new() };
     files.trace.push_str(&format!(
         "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
@@ -232,6 +268,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let mode = std::env::var("CORE_LOCKSTEP").unwrap_or_default();
         let (msg, trace) = lockstep_run(store, &sc, st.game_type, &mut digest, &mode, &text)?;
         eprintln!("{msg}");
+        print_profile(store);
         files.trace.push_str(&trace);
         write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;
@@ -252,6 +289,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let t_l = std::time::Instant::now();
         tick::logic(store, &mut digest).map_err(|e| host(store).fatal.clone().unwrap_or_else(|| e.to_string()))?;
         tick::drain(store, &mut digest, "sharing");
+        super::lockstep::end_of_tick(store, n)?;
         let t_h = std::time::Instant::now();
         let rows = rows_for(store)?;
         host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
@@ -492,7 +530,10 @@ pub(crate) fn print_profile(store: &mut Store<Host>) {
             probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, host(store).prof_hash_ns / 1_000_000_000, host(store).prof_logic_ns / 1_000_000_000, t.join(" ")));
         }
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
-        for (k, e) in v.iter().take(70) {
+        // `CORE_PROFILE_SHOW=name,...`: those entries too, wherever they rank
+        let show = std::env::var("CORE_PROFILE_SHOW").unwrap_or_default();
+        let show: Vec<&str> = show.split(',').filter(|s| !s.is_empty()).collect();
+        for (k, e) in v.iter().enumerate().filter(|(i, (k, _))| *i < 70 || show.contains(&k.as_str())).map(|(_, x)| x) {
             eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
         }
         eprintln!("  GetSweetSpot: {} calls, {} answered from the memo", host(store).sweet_calls, host(store).sweet_hits);
@@ -871,7 +912,8 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     }
     em::set_mission_type(host(c), st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
-    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote);
+    let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
+    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);
     setup::put_player_names(host(c), sc, st.game_type);
     let map = st.map.clone();
     let campaign = st.campaign.clone();

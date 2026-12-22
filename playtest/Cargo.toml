@@ -11,11 +11,15 @@ btm_raster = { package = "core", path = "../host" }
 files = { package = "btm-files", path = "../files" }
 btm-netplay = { path = "../netplay", default-features = false }
 png = "0.17"
+toml = "0.9"
+dirs = "6"
+serde_json = "1"
 
 [features]
 default = ["jit"]
 # the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
 jit = ["engine-core/jit", "btm-netplay/jit"]
+mods = ["engine-core/mods", "btm-netplay/mods"]
 
 [profile.release.package.core]
 overflow-checks = false
