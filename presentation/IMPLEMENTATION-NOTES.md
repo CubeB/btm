@@ -2099,3 +2099,5 @@ SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (t
 ## Merge of main (music part)
 
 Merged `main` into this branch; the notes and NONCONFORMANT conflicts kept both sides. The mission-file code (`fe_camp::mission_stem_by_name`, `lib::battle_first_view`) is untouched by main's changes. Build: `sh build.sh` exit status 0, last line `worst stack depth 1376`.
+
+Verdict (merge, req1, `all`, module of the merge commit): `differs` only in `frontend-cc-mission` (display frame 96 `digest line 98`, frontend frame 96 `count`), which differs the same way on `main`. `mission-cc-skeeters` and `mission-core-tanks` are `equal` in every scope, sound included; battle, interface and sound `equal` everywhere; no difference that `main`'s module lacks. The gate took about 30 minutes to answer.
