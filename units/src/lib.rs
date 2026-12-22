@@ -1231,7 +1231,7 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     while r32(u + U_CARGO) != 0 && n < 1000 {
         let cg = ad(r32(u + U_CARGO));
         damage(a, cg, 30000, if k == 3 { 3 } else { 6 });
-        attach(cg, 0, -1, 1);
+        let_go(cg);
         n += 1;
     }
     unit_msg(162, u);
@@ -2379,15 +2379,33 @@ unsafe fn capture(u: u32, ev: u32) -> i32 {
 }
 
 /// Whether a dying unit counts as carried (specs/units.md, "The `DeathWeapon` hook"). A dying transport lets its cargo go before
-/// the cargo dies, so the kill type the transport's death gave stands for the carrier.
+/// the cargo dies, so the kill type the transport's death gave, or the mark of `let_go`, stands for the carrier.
 #[cfg(feature = "mods")]
 unsafe fn carried(u: u32, k: u32) -> bool {
-    r32(u + U_CARRIER) != 0 || k == 6 || k == 3 && r32(u + U_ATTACKER) != of(u)
+    r32(u + U_CARRIER) != 0 || r8(u + U_TPIECE) == LET_GO || k == 6 || k == 3 && r32(u + U_ATTACKER) != of(u)
 }
 #[cfg(not(feature = "mods"))]
 #[inline(always)]
 unsafe fn carried(_u: u32, _k: u32) -> bool {
     false
+}
+
+/// The `transportPiece` of a unit that was dying when its dying transport let it go. Only a carried unit's is read as a piece.
+#[cfg(feature = "mods")]
+const LET_GO: u32 = 254;
+
+/// A dying transport lets one of its cargo go.
+#[cfg(feature = "mods")]
+unsafe fn let_go(cg: u32) {
+    attach(cg, 0, -1, 1);
+    if flags(cg) & 0x4000 != 0 {
+        w8(cg + U_TPIECE, LET_GO);
+    }
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn let_go(cg: u32) {
+    attach(cg, 0, -1, 1);
 }
 
 /// DETONATE(u, s), the weapon as `DeathWeapon` answers it.

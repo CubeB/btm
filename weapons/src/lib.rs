@@ -1050,7 +1050,7 @@ fn weapon_damage(wd: u32, pos: &V3, att: u32, unit: u32, scale: f32) -> i32 {
     }
     let mut amt = scaled(base, scale);
     if att != 0 {
-        let a = hooks::damage_level(att);
+        let a = hooks::damage_level(att, amt);
         amt = sdiv((a * 6 + 100).wrapping_mul(amt), 100);
     }
     let ui = r16u(game(G_UIFLAGS));
@@ -2528,7 +2528,7 @@ pub extern "C" fn UpdateUnitWeapons(u: u32) {
             continue;
         }
         let wd = lin(r32(slot + SL_WEAPON));
-        if r32(wd + W_FIRE) == 0 || !hooks::may_act(u, cur, wd, slot) {
+        if r32(wd + W_FIRE) == 0 || !hooks::may_act(u, cur, wd, slot, &pos) {
             continue;
         }
         let fl = wflags(wd);

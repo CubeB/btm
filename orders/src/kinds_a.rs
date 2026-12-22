@@ -932,7 +932,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
         1 => {
             let a = lin(r32(g + U_ATTACKER));
             if a != 0 && !allied(unit_player(a), player_index(unit_player(u))) && has(c, 0x10) && !def_categories_contain(d, r16(a + U_DEF_INDEX)) {
-                if crate::hooks::can_target(u, 0, a) && attack_order(r, a, true) {
+                if crate::hooks::can_attack(u, a) && attack_order(r, a, true) {
                     set_oflags(o, 0);
                     return 3;
                 }

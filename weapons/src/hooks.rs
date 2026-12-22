@@ -11,6 +11,8 @@ extern "C" {
 pub static mut g_hookWords: u32 = 0;
 
 const U_DEFIDX: u32 = 166;
+const U_LIST: u32 = 92;
+const O_TARGET: u32 = 22;
 const CAN_TARGET: u32 = 1;
 const CAN_FIRE: u32 = 6;
 const CAN_REACH_OUT_OF_WATER: u32 = 7;
@@ -48,7 +50,7 @@ fn number(u: u32) -> i32 {
 }
 
 /// Whether slot `w`, ready to fire, keeps its target (`CanTarget`, for a slot no order holds) and may act (`CanFire`).
-pub fn may_act(u: u32, w: u32, wd: u32, slot: u32) -> bool {
+pub fn may_act(u: u32, w: u32, wd: u32, slot: u32, pos: &V3) -> bool {
     if r16u(slot + SL_RELOAD) != 0 {
         return true;
     }
@@ -58,17 +60,28 @@ pub fn may_act(u: u32, w: u32, wd: u32, slot: u32) -> bool {
     if !chase && !fire {
         return true;
     }
-    let t = number(unsafe { tg_target_unit(u, w as i32) });
-    if chase && t >= 0 && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
+    let target = unsafe { tg_target_unit(u, w as i32) };
+    let t = number(target);
+    if chase && t >= 0 && !ordered(u, target) && ask(CAN_TARGET, [number(u), w as i32, id, t], 1) == 0 {
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
         emit_words([E_CLEAR, boff(u), w as i32]);
         return false;
     }
     if fire && ask(CAN_FIRE, [number(u), w as i32, id, t], 1) == 0 {
         w8(slot + SL_FLAGS, r8(slot + SL_FLAGS) & !1);
+        // an attack order waits for this to follow its target
+        if reach_pos(u, u + U_POS, pos.as_ptr() as u32, w) == 0 {
+            emit_words([E_OUT_OF_REACH, boff(u)]);
+        }
         return false;
     }
     true
+}
+
+/// Whether the unit's current order names the target. Attack_Chase leaves slot 1 released even when it aims it.
+fn ordered(u: u32, target: u32) -> bool {
+    let o = lin(r32(u + U_LIST));
+    o != 0 && lin(r32(o + O_TARGET)) == target
 }
 
 /// Whether a water weapon reaches a target above the water, which the engine refuses.
@@ -100,8 +113,12 @@ fn level(u: u32, use_: i32, engine: i32, max: i32) -> i32 {
     ask(VETERANCY_LEVEL, [number(u), use_, ty], engine).clamp(0, max)
 }
 
-pub fn damage_level(u: u32) -> i32 {
-    level(u, 0, veteran(r16u(u + U_KILLS)), 1000)
+/// The level is held to a damage that stays below 30000 when the game's option doubles it: a larger one skips the armour, and one
+/// past 32767 wraps the health.
+pub fn damage_level(u: u32, amount: i32) -> i32 {
+    let engine = veteran(r16u(u + U_KILLS));
+    let most = if amount > 0 { (14_999 * 100 / amount - 100) / 6 } else { 1000 };
+    level(u, 0, engine, 1000).min(most.max(engine))
 }
 /// A damage of 30000 or more is a death the engine orders, which no level may weaken further.
 pub fn armour_level(u: u32, amount: i32) -> i32 {
