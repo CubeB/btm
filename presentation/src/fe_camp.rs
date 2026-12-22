@@ -294,25 +294,44 @@ pub unsafe fn mission_stem_by_name(name: &[u8], dst: &mut [u8; 256]) {
         let mut p = Sb::new();
         p.s(text!("camps/")).s(cz(&el!(st().names, i))).s(text!(".tdf"));
         let mut found = false;
-        // a campaign file too large for the temporary arena is skipped (it would trap)
-        let fits = crate::fs::length(p.bytes()) as usize + 16 <= crate::mem::tmp_left();
-        if let Some(t) = if fits { tdf::load_tmp(p.bytes()) } else { None } {
-            let mut n = 0;
-            while n < 1000 {
-                let mut nb = Sb::new();
-                nb.s(text!("MISSION")).i(n);
-                let sec = t.sec(0, nb.bytes());
-                if sec == 0 {
-                    break;
+        // a campaign file too large for the temporary arena is not read (`tdf::load_tmp` returns None)
+        if let Some(t) = tdf::load_tmp(p.bytes()) {
+            // one walk over the root's children finds `MISSION<n>` for n below 1000 (the first of each name)
+            let slots = if crate::mem::tmp_left() >= 4096 { crate::mem::tmp_alloc(4000) } else { 0 };
+            if slots != 0 {
+                crate::mem::zero(slots, 4000);
+                let mut c = t.first(0);
+                while c != 0 {
+                    if t.is_sec(c) {
+                        let nm = t.name(c);
+                        if nm.len() > 7 && nm.len() <= 10 && eq_ci(&nm[..7], text!("MISSION")) {
+                            let d = &nm[7..];
+                            if d.iter().all(|x| x.is_ascii_digit()) && (d[0] != b'0' || d.len() == 1) {
+                                let k = d.iter().fold(0usize, |a, x| a * 10 + (x - b'0') as usize);
+                                let slot = (slots + k * 4) as *mut u32;
+                                if k < 1000 && *slot == 0 {
+                                    *slot = c;
+                                }
+                            }
+                        }
+                    }
+                    c = t.next(c);
                 }
-                if eq_ci(t.get(sec, text!("missionname")).unwrap_or(text!("Error -- Unnamed Mission")), name) {
-                    let b = base_name(t.get(sec, text!("missionfile")).unwrap_or(b""));
-                    *dst = [0; 256];
-                    copy(dst.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
-                    found = true;
-                    break;
+                let mut n = 0;
+                while n < 1000 {
+                    let sec = *((slots + n * 4) as *const u32);
+                    if sec == 0 {
+                        break;
+                    }
+                    if eq_ci(t.get(sec, text!("missionname")).unwrap_or(text!("Error -- Unnamed Mission")), name) {
+                        let b = base_name(t.get(sec, text!("missionfile")).unwrap_or(b""));
+                        *dst = [0; 256];
+                        copy(dst.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
+                        found = true;
+                        break;
+                    }
+                    n += 1;
                 }
-                n += 1;
             }
         }
         tmp_release(m);

@@ -221,6 +221,12 @@ pub unsafe fn tmp_alloc(n: usize) -> usize {
     }
     a
 }
+/// The bytes left in the permanent arena.
+pub unsafe fn perm_left() -> usize {
+    let gg = g();
+    let top = if gg.arena_top == 0 { R_ARENA } else { gg.arena_top };
+    R_FE.saturating_sub(top)
+}
 /// The bytes left in the temporary arena.
 pub unsafe fn tmp_left() -> usize {
     let gg = g();

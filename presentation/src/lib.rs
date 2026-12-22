@@ -1523,13 +1523,6 @@ pub(crate) unsafe fn battle_load_frame() {
     mem::zero(mem::R_DEFS, core::mem::size_of::<defs::Defs>());
     gg.prev_rows = mem::alloc(5016 * 12);
     gg.prev_n = 0;
-    a::match_start();
-    d::match_start();
-    e::match_start();
-    radar::match_start();
-    c::match_start();
-    panels::match_start();
-    ui::match_start();
     if gg.file_kept == 0 && gg.map[0] != 0 {
         // a run that began in a match chooses its files by the name alone (4.B.2): the mission's when a campaign has it with a file
         // (the radar picture of the load frame needs them before the first view)
@@ -1539,6 +1532,13 @@ pub(crate) unsafe fn battle_load_frame() {
             gg.map_file = file;
         }
     }
+    a::match_start();
+    d::match_start();
+    e::match_start();
+    radar::match_start();
+    c::match_start();
+    panels::match_start();
+    ui::match_start();
     gg.in_match = 1;
 }
 

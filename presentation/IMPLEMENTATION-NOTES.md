@@ -2022,3 +2022,19 @@ Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`; `wasm-to
 Verdicts in order: req1 (module as found on `main`, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725) and sound (count, frame 1) in many scenarios. req2 (this branch, `all`): both mission scenarios equal in every scope; no difference that req1 lacks; the rest as in req1 and not caused by this change.
 
 Unclear: why sound differs at frame 1 in every scenario of the baseline (not this change); the spec's claim that `frontend-cc-mission` agrees is not what the baseline verdict shows at frame 96.
+
+## Answers to the review of the by-name choice (btm#192)
+
+- Finding 1 (node table overruns the arena): fixed. `tdf::load_tmp` and `load_perm` return None for a file longer than a 34th of the room left in the arena (text plus at most 32 bytes of node per byte of text), so the campaign scan skips a file that big instead of trapping. Still a limit the spec does not set (NONCONFORMANT.md).
+- Finding 2 (`read_with` guard): restored for both arenas: a file that does not fit is unreadable (None), not a trap; this covers the `.ota` reads of `fe_end` and `defs`.
+- Finding 3 (cost per lookup): fixed. The scan walks the campaign file's root once and keeps the first `MISSION<n>` section of each n below 1000; the cost is linear in the file, which the size guard bounds.
+- Finding 4 (choice after other match starts): fixed. The lookup is now the first thing in `battle_load_frame`, before every `match_start`.
+- Finding 5 (`list_camps` rewrites frontend names): kept; a run that begins in a match has no frontend state to lose, and the campaign page re-lists on entry.
+- Finding 6 (`file_kept` tri-state): kept; the values are documented at the field, and 1 and 2 are set by distinct start branches.
+- Finding 7 (stale section): the first "Mission file by name" section is superseded by the sections after it; left as the history it is.
+
+Build: `sh build.sh` exit status 0, last line `worst stack depth 1344`; `wasm-tools validate` passes.
+
+Verdicts in order: req1 (module as found on `main`, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (frame 96), `frontend-console-music` (interface, frame 725), and sound (count, frame 1) in many scenarios. req2 (this branch after the review's fixes, `all`): both mission scenarios equal in battle, display, frontend and interface; no difference that req1 lacks (174 against 182). The sound scope's count at frame 1 still differs, as in the baseline for every scenario with sound; I found no cause from the verdict and it is not caused by this change.
+
+Unclear: the spec says `frontend-cc-mission` agrees; the baseline verdict differs at frame 96 (display, frontend) and so does this branch (not this change). The sound difference at frame 1.
