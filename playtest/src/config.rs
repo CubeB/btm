@@ -187,8 +187,14 @@ pub fn command(argv: &[String]) -> Option<Result<String, String>> {
 }
 
 fn write_default(path: &Path) -> Result<String, String> {
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::io::Write::write_all(&mut f, default_text().as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let write = || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+        std::io::Write::write_all(&mut f, default_text().as_bytes())
+    };
+    write().map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(String::new())
 }
 
@@ -228,6 +234,19 @@ mod tests {
         let (l, problems) = parse("fps = true\nsize = \nfullscreen = = true\n");
         assert_eq!(l, Layer::default());
         assert!(problems.iter().any(|p| p.starts_with("2: ")) && problems.iter().any(|p| p.starts_with("3: ")), "{problems:?}");
+    }
+
+    #[test]
+    fn the_default_file_is_written_in_a_new_directory_and_never_over_a_file() {
+        let dir = std::env::temp_dir().join(format!("btm-playtest-default-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("btm").join("c.toml");
+        write_default(&path).unwrap();
+        assert!(check(&path).is_ok());
+        std::fs::write(&path, "fps = true\n").unwrap();
+        assert!(write_default(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fps = true\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

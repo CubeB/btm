@@ -379,7 +379,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         // `--join` may stand with no code: it is then asked for on the terminal
         if k == "--join" {
             n.join = Some(match it.peek() {
-                Some(x) if !x.starts_with("--") => it.next().unwrap_or_default(),
+                Some(x) if !x.starts_with("--") && x != "-c" => it.next().unwrap_or_default(),
                 _ => String::new(),
             });
             continue;
@@ -726,7 +726,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
-        Size::Native => return Err("--size native needs a window".into()),
+        Size::Native => return Err("the size native, from --size or the settings file, needs a window: give --size WxH".into()),
     };
     if !a.headless {
         // before the game's thread, which reads the music from it
@@ -964,6 +964,7 @@ mod tests {
         assert_eq!(run("--headless", true), defaults);
         assert_eq!(run("--headless --config FILE", false), of_file);
         assert!(run("--config missing.toml", true).is_err());
+        assert_eq!(run("--join -c FILE", false), of_file);
         assert!(run("--check-config", true).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
