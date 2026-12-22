@@ -50,7 +50,7 @@ use crate::{sight, terrain};
 
 /// 0: no sea arm. 1: on maps where water splits the land. 2: also where the land is joined: the sea economy by the
 /// base, and a shipyard after the first factory where ships reach the enemy.
-const SEA: u32 = knob!("SEA", 0) as u32;
+const SEA: u32 = knob!("SEA", 1) as u32;
 pub const ON: bool = SEA > 0;
 /// Whether the shipyard is the first factory where the land is split (0: it is built after the first).
 const FIRST: bool = knob!("SEA_FIRST", 1) != 0.0;
