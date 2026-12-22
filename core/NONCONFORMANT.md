@@ -24,3 +24,7 @@
   than `memory_pages`. 3.1c has no fixed load region; the stored scenarios use the retail data and never reach the second region.
 
 - **The music group is the gate's host only.** The core answers the presentation module's `music` imports as the gate's host does (host-display.md 4.8, "The gate's host"): `TrackCount` 16 (0 in a session that starts in a match), `Playing` 0, nothing plays, the fade's end comes on the frame clock (38 frames, 159 to category 0), the console's `musicmode`, `cdplay` and `cdstop` reach the module as inputs 13 to 15. A live session's music player (the `host_music_*` and `host_mixer_*` slots, real track ends, the narration's delay and stream) is not built here.
+- Chat-line console cursor: the pointer is the last mouse event's position (0 0 before any), never the menu cursor's and never the
+  minimap's point (Unrecorded in the spec); a `Scroll` request of the same frame as the `Console` is not applied to that line.
+  The position of the unit `pos` is `(cx, ch, z)` in 16.16 and the unit's own snapped position is the footprint snap's.
+- `assign`'s `target` still ignores the cursor (spec: the hovered unit, Unrecorded).

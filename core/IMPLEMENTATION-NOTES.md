@@ -495,3 +495,20 @@ Main had no commits the branch lacked (merge: already up to date).
 1. req1, core built from 4237789 (this change, modules from `build_modules.sh`): commands 9, console 19, events 19, fuel 12, hash 9, host 64, loader 164, rand 34, runtime 41 equal; play 891 equal, 69 differ, 10 failed (the 10 are the `events` and `trace` files of five `screen-*` scenarios); files, raster, raster-made failed on every vector as before. The three named scenarios now write their files: `mission-radius` and `ai-antinuke-intercept` equal in every file, `mission-cheats-locked` equal but `display`, `events`, `trace` (differ at tick 5, not a link fault).
 2. req2, core built from the worktree of 601dc3f (the baseline, to compare per vector): play 741 equal, 219 differ, 10 failed, the same 10 failed. Against it req1 differs on 121 vectors, every one better (`differs` to `equal`: the `sound` file of 120 scenarios, and `frontend-console-music`'s `ui`) and none worse.
 The final head adds only this section; its core binary is the one of req1 (same sha256, checked).
+
+## Console lines of the chat take the pointer's ground point (engine-play 4.12 `Console(line)`)
+
+Changed `src/play/cmds.rs` and `src/play/session.rs`. The session keeps the position of the last mouse event delivered
+(`mouse`, `0 0` at first) and the scroll of the module's `Scroll` requests (`scroll`; a `Console` of the same frame sees the
+scroll of the frames before). `cmds::pointer_point` makes the point of 4.E.8 (clamp to the view, clamp to the map, the row
+search and the 16.16 `z`, the height from `GetGroundHeight` raised to the sea level). While a chat line runs `cmds::CURSOR`
+holds it: a unit name typed alone creates its unit at `(cx<<16, ch<<16, z16)` before the footprint snap, and `burnone`,
+`feature` and the cell feature use cell `(cx>>4, cz>>4)`. A scenario's `console` line keeps the fixed point 640 260 / cell (40, 16).
+`move` stays a no-op (it changes nothing a later line sees).
+
+Checked here only on the synthetic game: the chat does not open there (the module's `view 1` and the Enter key do not behave as in
+the stored ui log), so I forced a `Console` request in a scratch build: the point came out as the spec's example (x = scroll + 200 - 128,
+projected row = scroll + 150 - 32). Not run against real data: the verdict is the check.
+
+Unclear: a pointer over the minimap and the menu cursor's position are not handled (the point is always the view's clamp of the last
+mouse event); a scroll step of the same frame before the call is not seen.

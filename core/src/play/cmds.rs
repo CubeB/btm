@@ -131,7 +131,7 @@ pub fn scratch_str(h: &mut Host, s: &[u8]) -> u32 {
 }
 
 /// The ground height at a world position (16.16) raised to the sea level, as the commands take it.
-fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
+fn ground_height_raw<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -140,11 +140,13 @@ fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Res
     v.extend_from_slice(&z.to_le_bytes());
     let p = h.scratch_put(&v).unwrap_or(0);
     let r = call_i(c, Module::Map, "GetGroundHeight", &[p as i32]);
-    let h = host(c);
-    h.scratch_top = mark;
-    let g = r?;
-    let sea = h.g8(L::Game::seaLevel) as i32;
-    Ok(g.max(sea))
+    host(c).scratch_top = mark;
+    r
+}
+
+fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
+    let g = ground_height_raw(c, x, z)?;
+    Ok(g.max(host(c).g8(L::Game::seaLevel) as i32))
 }
 
 /// `spawn <slot> <unit type> <x> <z>`: UNITS_CREATE.
@@ -173,6 +175,10 @@ pub fn spawn<C: AsContextMut<Data = Host>>(c: &mut C, text: &str) -> Result<(), 
 
 fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32) -> Result<(), crate::wasm::Error> {
     let gh = ground_height(c, px, pz)?;
+    create_unit_event_at(c, slot, t, px, pz, gh)
+}
+
+fn create_unit_event_at<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32, gh: i32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -187,6 +193,58 @@ fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32,
     h.scratch_top = mark;
     let ev = Ev::new(kind::UNITS_CREATE).u("player", slot).u("type", t).u("pos[0]", pos[0]).u("pos[1]", pos[1]).u("pos[2]", pos[2]);
     publish_ev(c, ev)
+}
+
+thread_local! {
+    /// The pointer's ground point of a chat line's frame while the line runs (4.E.8): `(cx, z as 16.16, ch)`. None: the fixed point of a scenario's `console` line.
+    pub static CURSOR: std::cell::Cell<Option<(i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` (presentation spec 4.E.8, outside the minimap): `(cx, z as 16.16, ch)`.
+pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, sx: i32, sy: i32) -> Result<(i32, i32, i32), crate::wasm::Error> {
+    let h = host(c);
+    let (mw, mh) = (h.g32(L::Game::mapWidth) as i32, h.g32(L::Game::mapHeight) as i32);
+    let sea = h.g8(L::Game::seaLevel) as i32;
+    let px = sx.wrapping_add(mx.clamp(128, 639)).wrapping_sub(128);
+    let ps = sy.wrapping_add(my.clamp(32, 447)).wrapping_sub(32);
+    let x = px.clamp(0, 16 * mw - 1);
+    let y = ps.clamp(0, 16 * mh - 1);
+    let g = |c: &mut C, z: i32| -> Result<i32, crate::wasm::Error> { Ok(ground_height_raw(c, x << 16, z << 16)?.max(sea)) };
+    let t = y & !15;
+    let mut found = None;
+    let mut last = (t, 0, 0);
+    for i in (0..=8).rev().map(|k| k * 16) {
+        let z = t + i;
+        let hz = g(c, z)?;
+        let s1 = z - (hz >> 1);
+        last = (z, s1, hz);
+        if s1 <= y {
+            found = Some(last);
+            break;
+        }
+    }
+    let (z, s1, hz) = found.unwrap_or(last);
+    let mut z16 = z << 16;
+    let mut height = hz;
+    if found.is_some() {
+        let z2 = z + 16;
+        let s2 = z2 - (g(c, z2)? >> 1);
+        if (s1 < s2 && y >= s1) || y <= s2 {
+            if s2 != s1 {
+                z16 = (z << 16).wrapping_add((((y - s1) as i64 * 1048576) / (s2 - s1) as i64) as i32);
+            }
+            height = g(c, z16 >> 16)?;
+        }
+    }
+    Ok((x, z16, height))
+}
+
+/// The cell the cursor is on: the chat line's pointer cell, else (40, 16).
+fn cursor_cell() -> (u32, u32) {
+    match CURSOR.with(|k| k.get()) {
+        Some((cx, z16, _)) => ((cx >> 4) as u32, ((z16 >> 16) >> 4) as u32),
+        None => (40, 16),
+    }
 }
 
 /// The console: the cheat code and the commands of docs/commands.md section 4.
@@ -357,13 +415,13 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(
         "burnone" => {
             let f = cursor_feature(c)?;
             if f < 0xfffb {
-                publish_ev(c, Ev::new(kind::FEATURES_REMOVE).u("x", 40).u("z", 16).u("force", 1))?;
+                publish_ev(c, Ev::new(kind::FEATURES_REMOVE).u("x", cursor_cell().0).u("z", cursor_cell().1).u("force", 1))?;
             }
         }
         "feature" => {
             let name = w.get(1).copied().unwrap_or(b"");
             if let Some(n) = find_feature_by_name(host(c), name) {
-                publish_ev(c, Ev::new(kind::FEATURES_PLACE).u("x", 40).u("z", 16).u("feature", n).u("flags", 0).u("owner", 10))?;
+                publish_ev(c, Ev::new(kind::FEATURES_PLACE).u("x", cursor_cell().0).u("z", cursor_cell().1).u("feature", n).u("flags", 0).u("owner", 10))?;
             }
         }
         "selectable" => {
@@ -429,7 +487,8 @@ fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, crate:
     // GetCellFeature(cell (40, 16)): the cell as a Point16 of the scratch area
     let h = host(c);
     let mark = h.scratch_top;
-    let p = h.scratch_put(&[40, 0, 16, 0]).unwrap_or(0);
+    let (cx, cz) = cursor_cell();
+    let p = h.scratch_put(&[(cx as u16).to_le_bytes(), (cz as u16).to_le_bytes()].concat()).unwrap_or(0);
     let r = call_i(c, Module::Features, "GetCellFeature", &[p as i32]);
     host(c).scratch_top = mark;
     Ok(r? as u32 & 0xffff)
@@ -440,7 +499,10 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
     let n = h.g32(L::Game::unitDefCount);
     let matches: Vec<u32> = (1..n).filter(|t| files::vfs::match_wildcard(&type_name(h, *t), word)).collect();
     for t in matches {
-        create_unit_event(c, player, t, 640 << 16, 260 << 16)?;
+        match CURSOR.with(|k| k.get()) {
+            Some((cx, z16, ch)) => create_unit_event_at(c, player, t, cx << 16, z16, ch)?,
+            None => create_unit_event(c, player, t, 640 << 16, 260 << 16)?,
+        }
     }
     Ok(())
 }

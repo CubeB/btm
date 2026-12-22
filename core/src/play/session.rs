@@ -81,7 +81,11 @@ struct Sess<'a> {
     /// The local player's selection as the module last reported it, and the unit the camera follows (the `t` and `T` keys, 4.E.6).
     selected: Vec<i32>,
     followed: Option<i32>,
-    keys_in_frame: Vec<i32>,    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
+    keys_in_frame: Vec<i32>,
+    /// The position of the last mouse event delivered and the scroll the module's `Scroll` calls last set (the cursor of a chat line's console command).
+    mouse: (i32, i32),
+    scroll: (i32, i32),
+    /// A match between people (live.rs, `run_match`): what the player asks goes here and to the lockstep hook, not to the match.
     pub net: Option<Vec<super::lockstep_hook::Cmd>>,
 }
 
@@ -101,6 +105,8 @@ struct Snap {
     selected: Vec<i32>,
     followed: Option<i32>,
     keys_in_frame: Vec<i32>,
+    mouse: (i32, i32),
+    scroll: (i32, i32),
     first_view: bool,
     disp: super::present::display::Display,
     lens: [usize; 5],
@@ -126,6 +132,8 @@ impl Sess<'_> {
             selected: self.selected.clone(),
             followed: self.followed,
             keys_in_frame: self.keys_in_frame.clone(),
+            mouse: self.mouse,
+            scroll: self.scroll,
             first_view: self.first_view,
             disp: st.disp.clone(),
             lens: [st.display.len(), st.sound.len(), st.ui.len(), st.commands.len(), st.scopes.len()],
@@ -160,6 +168,8 @@ impl Sess<'_> {
         self.selected = s.selected;
         self.followed = s.followed;
         self.keys_in_frame = s.keys_in_frame;
+        self.mouse = s.mouse;
+        self.scroll = s.scroll;
         self.first_view = s.first_view;
     }
 }
@@ -207,6 +217,9 @@ impl Sess<'_> {
         let mut inputs: Vec<FInput> = pending.into_iter().map(|p| p.0).collect();
         inputs.append(&mut self.host_events);
         input_ticks.resize(inputs.len(), 0);
+        if let Some(m) = inputs.iter().rev().find(|i| (4..=8).contains(&i.kind)) {
+            self.mouse = (m.a, m.b);
+        }
         self.keys_in_frame = inputs.iter().filter(|i| i.kind == 3).map(|i| i.a).collect();
         let out = present::frame(c, &FrameInput { frame: self.frame, tick, steps, view: with_view, match_event, frame_time: self.frame_time, inputs, input_ticks, parts })?;
         if with_view {
@@ -276,6 +289,12 @@ impl Sess<'_> {
             }
             return Ok(());
         }
+        let scroll_before = self.scroll;
+        for r in &out.requests {
+            if let Request::Scroll { x, z, .. } = r {
+                self.scroll = (*x, *z);
+            }
+        }
         for r in &out.requests {
             match r {
                 Request::Pause(p) => {
@@ -290,7 +309,11 @@ impl Sess<'_> {
                 Request::Console(line) => {
                     let t = line.strip_prefix(b"+").unwrap_or(line);
                     let before = host(c).g16(L::Game::uiOptionFlags);
-                    cmds::console_line(c, t)?;
+                    let pt = cmds::pointer_point(c, self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1).ok();
+                    cmds::CURSOR.with(|k| k.set(pt));
+                    let r = cmds::console_line(c, t);
+                    cmds::CURSOR.with(|k| k.set(None));
+                    r?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
@@ -330,6 +353,8 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
         selected: Vec::new(),
         followed: None,
         keys_in_frame: Vec::new(),
+        mouse: (0, 0),
+        scroll: (0, 0),
         net: None,
     }
 }
