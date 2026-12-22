@@ -1,6 +1,8 @@
 #![no_std]
 
 mod math;
+#[cfg(feature = "mods")]
+mod values;
 
 use core::ptr::{addr_of, read_unaligned, read_volatile, write_unaligned};
 use math::TrigCache;
@@ -25,6 +27,13 @@ extern "C" {
     fn length_by_name(name: u32) -> i32;
     #[link_name = "ReadAt"]
     fn read_at(name: u32, buf: u32, offset: i32, size: i32) -> u32;
+}
+
+#[cfg(feature = "mods")]
+#[link(wasm_import_module = "mission")]
+extern "C" {
+    #[link_name = "GetMissionParams"]
+    fn get_mission_params(out: *mut u32);
 }
 
 #[link(wasm_import_module = "services")]
@@ -55,6 +64,9 @@ pub static mut g_simGlobals: u32 = 0;
 pub static mut g_extTdf: u32 = 0;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -760,7 +772,47 @@ fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
         18 => ((r8(unit + U_COB_FLAGS) >> 2) & 1) as i32,
         19 => ((r8(unit + U_COB_FLAGS) >> 3) & 1) as i32,
         20 => ((r8(unit + U_ACTIVATE) >> 1) & 1) as i32,
+        #[cfg(feature = "mods")]
+        _ => other_value(unit, num, a, b),
+        #[cfg(not(feature = "mods"))]
         _ => 0,
+    }
+}
+
+/// A unit value outside 1 to 20: a value set's answer, or 0.
+#[cfg(feature = "mods")]
+fn other_value(unit: u32, num: i32, a: i32, b: i32) -> i32 {
+    if let Some(v) = values::value(&mut Shared, unit, num, a, b) {
+        return v;
+    }
+    0
+}
+
+#[cfg(feature = "mods")]
+struct Shared;
+
+#[cfg(feature = "mods")]
+impl values::World for Shared {
+    fn r8(&self, a: u32) -> u8 {
+        r8(a)
+    }
+    fn r16(&self, a: u32) -> u16 {
+        r16(a)
+    }
+    fn r32(&self, a: u32) -> u32 {
+        r32(a)
+    }
+    fn block_base(&self) -> u32 {
+        blk()
+    }
+    fn game(&self) -> u32 {
+        game()
+    }
+    fn mod_region(&self) -> u32 {
+        unsafe { read_volatile(addr_of!(g_modRegion)) }
+    }
+    fn mission_params(&mut self, out: &mut [u32; 31]) {
+        unsafe { get_mission_params(out.as_mut_ptr()) }
     }
 }
 
@@ -1112,13 +1164,7 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                     0x1000 => b.wrapping_add(a),
                     0x2000 => b.wrapping_sub(a),
                     0x3000 => b.wrapping_mul(a),
-                    0x4000 => {
-                        if a == 0 {
-                            0
-                        } else {
-                            b.wrapping_div(a)
-                        }
-                    }
+                    0x4000 => math::cob_div(b, a),
                     0x5000 => b & a,
                     0x6000 => b | a,
                     _ => b ^ a,

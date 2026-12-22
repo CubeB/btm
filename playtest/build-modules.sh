@@ -34,4 +34,18 @@ rm -f "$m/.playtest-manifest-mp.json"
 # The file as it ships: the manifest was embedded after the build's own check.
 python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "presentation_mp breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" "core/modules/presentation_mp.wasm"
+# The mods build of the scripts module (specs/scripts.md, "The value sets"), as core/build_modules.sh builds it: the feature mods, and the
+# plain manifest with scripts/manifest_mods.json's additions. Core embeds it with its feature mods; nothing loads it yet.
+m=scripts
+sed "$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
+[ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
+if ! (cd "$m" && CARGO_FLAGS="--features mods" sh ./.playtest-build.sh) > "core/modules/scripts_mods.log" 2>&1; then
+  rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"; echo "build of scripts_mods failed" >&2; tail -20 "core/modules/scripts_mods.log" >&2; exit 1
+fi
+rm -f "$m/.playtest-build.sh" "$m/.playtest-ld-wrap.cmd"
+python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mods.json" "$m/.playtest-manifest-mods.json"
+python3 -I tools/manifest.py embed "$m/.playtest-manifest-mods.json" "$m/module.wasm"
+rm -f "$m/.playtest-manifest-mods.json"
+python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "scripts_mods breaks the canonical-NaN rule" >&2; exit 1; }
+cp "$m/module.wasm" "core/modules/scripts_mods.wasm"
 ls -l core/modules/*.wasm

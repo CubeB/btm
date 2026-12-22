@@ -18,4 +18,13 @@ rm -f "$m/.manifest-mp.json"
 # The file as it ships (docs/module-abi.md, section 3.3): the manifest was embedded after build.sh checked its own.
 python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "presentation_mp breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" core/modules/presentation_mp.wasm
+# The mods build of the scripts module (specs/scripts.md, "The value sets"), embedded beside the plain one in the same way: the
+# feature mods, and the plain manifest with scripts/manifest_mods.json's additions.
+m=scripts
+(cd "$m" && CARGO_FLAGS="--features mods" sh ./build.sh >/dev/null 2>&1) || { echo "build of scripts_mods failed" >&2; (cd "$m" && CARGO_FLAGS="--features mods" sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
+python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mods.json" "$m/.manifest-mods.json"
+python3 -I tools/manifest.py embed "$m/.manifest-mods.json" "$m/module.wasm"
+rm -f "$m/.manifest-mods.json"
+python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "scripts_mods breaks the canonical-NaN rule" >&2; exit 1; }
+cp "$m/module.wasm" core/modules/scripts_mods.wasm
 ls -l core/modules
