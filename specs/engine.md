@@ -265,7 +265,7 @@ A size of 0 reserves nothing and returns the address at `used`.
   the run with `Fail` and `load_data: the region is full`. Otherwise it zeroes the allocation's bytes at the region's offset equal to
   the fill mark, adds the size to the fill mark and returns the region's base plus the old fill mark. The bytes of the region the
   module has not allocated are not touched. Any `size` from 0 to 4294967295 is in the contract (the kit's vectors give 2147483647 and 4294967295, which the region
-  cannot hold): the rounded size is the size rounded up as a number of at least 33 bits, so a size near 4294967295 is full, not 0.
+  cannot hold): a size the region cannot hold, 4294967295 included, is full.
 
 Each time the outermost bracket of kind 0 closes the mark is taken again; `LoadEnd` acts on the `kind` it is given, and a `kind` different
 from its `LoadBegin`'s is outside the contract. The module reads the load words from the block at each call, so a block restored from a
