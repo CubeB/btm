@@ -31,6 +31,12 @@ extern "C" {
     #[link_name = "Emit"]
     fn emit(effect: u32, size: i32);
 }
+#[cfg(feature = "mods")]
+#[link(wasm_import_module = "hooks")]
+extern "C" {
+    #[link_name = "Raise"]
+    fn hooks_raise(hook: i32, args: u32, count: i32, answers: u32) -> i32;
+}
 
 #[no_mangle]
 pub static mut g_game: u32 = 0;
@@ -40,6 +46,12 @@ pub static mut g_simGlobals: u32 = 0;
 pub static mut g_extTdf: u32 = 0x0066_6474;
 #[no_mangle]
 pub static mut g_blockBase: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_modRegion: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_hookWords: u32 = 0;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -357,6 +369,8 @@ fn search(u: u32, w: u32, use_range: i32) -> u32 {
     };
     let mut rem = if count < 0 { 0 } else { (count as usize).min(CAP) };
     let total = rem;
+    #[cfg(feature = "mods")]
+    can_target(u, w, list, total);
 
     let player = blk(ru32(u + U_PLAYER));
     let computer = player != 0 && ri32(player) != 0 && ru8(player + 115) == 2;
@@ -379,6 +393,9 @@ fn search(u: u32, w: u32, use_range: i32) -> u32 {
         k += 1;
         let i = unsafe { random_int(rem as i32) } as usize;
         let cand = unsafe { *list.add(i) };
+        // a candidate CanTarget refused carries bit 31: block offsets stay below 2^28
+        #[cfg(feature = "mods")]
+        let (cand, refused) = (cand & 0x7fff_ffff, cand >> 31 != 0);
         unsafe { *list.add(i) = *list.add(rem - 1) };
         rem -= 1;
         let t = blk(cand);
@@ -398,6 +415,10 @@ fn search(u: u32, w: u32, use_range: i32) -> u32 {
             continue;
         }
         if paralyzer && ru8(t + U_ACT) & 0x10 != 0 {
+            continue;
+        }
+        #[cfg(feature = "mods")]
+        if refused {
             continue;
         }
         let up = u + U_POS;
@@ -420,6 +441,63 @@ fn search(u: u32, w: u32, use_range: i32) -> u32 {
     }
     let best = if best_pref != 0 { best_pref } else { best_fall };
     blk(best)
+}
+
+/// The `CanTarget` hook's chunk area (specs/targeting.md): a chunk's 3 + 64 argument words, then its 64 answer words.
+#[cfg(feature = "mods")]
+static mut CHUNK: [u32; 131] = [0; 131];
+
+/// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
+#[cfg(feature = "mods")]
+fn hook_wanted(hook: u32, subject: i32, range: u32) -> bool {
+    let words = unsafe { read_volatile(&raw const g_hookWords) };
+    if ru32(words + 4 * hook) == 0 {
+        return false;
+    }
+    if subject < 0 || subject as u32 >= range {
+        return true;
+    }
+    let bits = ru32(words + 4 * (ru32(words) + hook));
+    ru8(bits + subject as u32 / 8) >> (subject as u32 % 8) & 1 != 0
+}
+
+/// Raises `CanTarget` over the candidate list in chunks of 64, and marks each candidate whose result is refused.
+#[cfg(feature = "mods")]
+fn can_target(u: u32, w: u32, list: *mut u32, total: usize) {
+    const G_WEAPONS: u32 = 11507;
+    const WEAPON_SIZE: u32 = 277;
+    let wd = blk(ru32(slot(u, w) + 12));
+    let weapons = game() + G_WEAPONS;
+    let id = if wd >= weapons && wd < weapons + 256 * WEAPON_SIZE { ((wd - weapons) / WEAPON_SIZE) as i32 } else { -1 };
+    if total == 0 || !hook_wanted(1, id, 256) {
+        return;
+    }
+    let units = units_off();
+    let number = |off: u32| (off.wrapping_sub(units) as i32) / UNIT_SIZE as i32;
+    let c = addr_of_mut!(CHUNK) as *mut u32;
+    let mut at = 0;
+    while at < total {
+        let n = (total - at).min(64);
+        unsafe {
+            *c = number(u.wrapping_sub(base())) as u32;
+            *c.add(1) = w;
+            *c.add(2) = id as u32;
+            for j in 0..n {
+                *c.add(3 + j) = number(*list.add(at + j)) as u32;
+                *c.add(67 + j) = 1;
+            }
+            hooks_raise(1, c as u32, n as i32, c.add(67) as u32);
+            for j in 0..n {
+                if *c.add(67 + j) == 0 {
+                    *list.add(at + j) |= 0x8000_0000;
+                }
+            }
+            for j in 0..131 {
+                *c.add(j) = 0;
+            }
+        }
+        at += n;
+    }
 }
 
 #[no_mangle]

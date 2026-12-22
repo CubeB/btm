@@ -36,6 +36,13 @@ extern "C" {
     fn get_mission_params(out: *mut u32);
 }
 
+#[cfg(feature = "mods")]
+#[link(wasm_import_module = "hooks")]
+extern "C" {
+    #[link_name = "Raise"]
+    fn hooks_raise(hook: i32, args: u32, count: i32, answers: u32) -> i32;
+}
+
 #[link(wasm_import_module = "services")]
 extern "C" {
     #[link_name = "SimAlloc"]
@@ -67,6 +74,12 @@ pub static mut g_blockBase: u32 = 0;
 #[cfg(feature = "mods")]
 #[no_mangle]
 pub static mut g_modRegion: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_hookWords: u32 = 0;
+/// GET_UNIT_VALUE_4's arguments *c* and *d* during its read, for `CobGetValue`; 0 at every other time.
+#[cfg(feature = "mods")]
+static mut COB_CD: [i32; 2] = [0; 2];
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -779,13 +792,53 @@ fn unit_value(unit: u32, num: i32, a: i32, b: i32, tc: &mut TrigCache) -> i32 {
     }
 }
 
-/// A unit value outside 1 to 20: a value set's answer, or 0.
+/// A unit value outside 1 to 20: a value set's answer, or else the answer of `CobGetValue` (0 without a handler).
 #[cfg(feature = "mods")]
 fn other_value(unit: u32, num: i32, a: i32, b: i32) -> i32 {
     if let Some(v) = values::value(&mut Shared, unit, num, a, b) {
         return v;
     }
-    0
+    if !hook_wanted(2, num, 65536) {
+        return 0;
+    }
+    let [c, d] = unsafe { read_volatile(addr_of!(COB_CD)) };
+    let args = [unit_number(unit) as i32, num, a, b, c, d];
+    let mut answer = [0i32];
+    unsafe { hooks_raise(2, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32) };
+    unsafe { read_volatile(&answer[0]) }
+}
+
+/// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
+#[cfg(feature = "mods")]
+fn hook_wanted(hook: u32, subject: i32, range: u32) -> bool {
+    let words = unsafe { read_volatile(addr_of!(g_hookWords)) };
+    if r32(words + 4 * hook) == 0 {
+        return false;
+    }
+    if subject < 0 || subject as u32 >= range {
+        return true;
+    }
+    let bits = r32(words + 4 * (r32(words) + hook));
+    (r8(bits + subject as u32 / 8) >> (subject as u32 % 8)) & 1 != 0
+}
+
+/// A unit's number (specs/hooks.md, section 1), -1 for no unit.
+#[cfg(feature = "mods")]
+fn unit_number(unit: u32) -> u32 {
+    if unit == 0 {
+        return u32::MAX;
+    }
+    ((unit.wrapping_sub(rf(game() + G_UNITS)) as i32) / UNIT_SIZE as i32) as u32
+}
+
+/// `CobSetValue` for a SET_UNIT_VALUE of a number outside 1 to 20, after the effects the set publishes.
+#[cfg(feature = "mods")]
+fn cob_set_value(unit: u32, which: i32, value: i32) {
+    if (1..=20).contains(&which) || !hook_wanted(3, which, 65536) {
+        return;
+    }
+    let args = [unit_number(unit) as i32, which, value];
+    unsafe { hooks_raise(3, args.as_ptr() as u32, 1, 0) };
 }
 
 #[cfg(feature = "mods")]
@@ -1197,7 +1250,15 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                 let e = pop!();
                 let f = pop!();
                 flush!();
+                #[cfg(feature = "mods")]
+                unsafe {
+                    COB_CD = [b, a];
+                }
                 let v = unit_value(unit, f, e, d, tc);
+                #[cfg(feature = "mods")]
+                unsafe {
+                    COB_CD = [0; 2];
+                }
                 let _ = (a, b);
                 push!(v);
                 pc += 1;
@@ -1344,6 +1405,8 @@ fn run_channel(sc: u32, i: u32, elapsed: i32, tc: &mut TrigCache) {
                     }
                     script_value(unit, b, a);
                 }
+                #[cfg(feature = "mods")]
+                cob_set_value(unit, b, a);
             }
             0x1008_3000 => {
                 let a = pop!();

@@ -1,6 +1,7 @@
 {
   "majors": {
-    "mission": 2
+    "mission": 2,
+    "hooks": 1
   },
   "imports": {
     "mission": {
@@ -10,9 +11,14 @@
         ],
         "void"
       ]
+    },
+    "hooks": {
+      "Raise": [["int", "linear", "int", "linear"], "int"]
     }
   },
   "data": [
-    "g_modRegion"
-  ]
+    "g_modRegion",
+    "g_hookWords"
+  ],
+  "raises": ["CobGetValue", "CobSetValue"]
 }

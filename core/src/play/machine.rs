@@ -25,6 +25,7 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     #[cfg(feature = "mods")]
     v.extend([
         ("scripts_mods", wasm_bytes!("scripts_mods")),
+        ("targeting_mods", wasm_bytes!("targeting_mods")),
         ("units_mods", wasm_bytes!("units_mods")),
         ("weapons_mods", wasm_bytes!("weapons_mods")),
     ]);
@@ -59,6 +60,7 @@ fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
         "scripts" => Some(wasm_bytes!("scripts_mods")),
+        "targeting" => Some(wasm_bytes!("targeting_mods")),
         "units" => Some(wasm_bytes!("units_mods")),
         "weapons" => Some(wasm_bytes!("weapons_mods")),
         _ => None,
@@ -270,6 +272,11 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     let h = host(c);
     h.sweet_calls += 1;
+    // the query script can read or set a value a handler answers, and every raise must happen as the script makes it
+    #[cfg(feature = "mods")]
+    if h.mod_region.as_ref().is_some_and(|r| h.mem.r32(r.hook_words() + 8) != 0 || h.mem.r32(r.hook_words() + 12) != 0) {
+        return real_sweet(c, args, results);
+    }
     let k = pose_inputs_key(h, unit);
     let hit = match (h.sweet_memo.get(&unit), h.pose_key.get(&unit)) {
         (Some((mk, bytes)), Some(pk)) if *mk == k && *pk == k => Some(*bytes),
@@ -419,6 +426,11 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
         if h.fatal.is_none() {
             h.fatal = Some(format!("{} trapped at tick {}: {}", m.name(), h.tick, e));
         }
+    }
+    // the effects mods' handlers sent are applied once the module run is over (specs/hooks.md, section 4.5)
+    #[cfg(feature = "mods")]
+    if r.is_ok() && h.stack.is_empty() {
+        crate::mods::hooks::deliver(c)?;
     }
     r
 }
@@ -657,14 +669,15 @@ impl Machine {
         crate::wasm::guestprof::attach(&engine, &mut store);
         let tsize = manifest["table_size"].as_u64().unwrap_or(560) as u32;
         #[cfg(feature = "mods")]
-        let (region, table_extra) = match crate::mods::session::active() {
+        let (region, table_extra, set) = match crate::mods::session::active() {
             Some(r) => {
                 let window = manifest["window"].as_u64().unwrap_or(32768) as u32;
                 let region = crate::mods::region::Region::new(&r, HOST_PAGES * 65536, window, tsize)?;
-                let extra = 32 * (r.handler_modules().len() as u32 + r.has_lua as u32);
-                (Some((region, r.options)), extra)
+                let extra = crate::mods::region::LUA_TABLE_SLOTS * r.has_lua as u32;
+                crate::mods::hooks::declare(&mut manifest);
+                (Some((region, r.options)), extra, Some(r))
             }
-            None => (None, 0),
+            None => (None, 0, None),
         };
         #[cfg(not(feature = "mods"))]
         let table_extra = 0;
@@ -681,10 +694,20 @@ impl Machine {
             r.write(&store.data().mem, &options);
             store.data_mut().mod_region = Some(Box::new(r));
         }
+        #[cfg(feature = "mods")]
+        if let Some(s) = &set {
+            let names = s.mods.iter().map(|m| m.manifest.name.clone()).collect();
+            let sends = s.mods.iter().map(|m| m.manifest.sends.clone()).collect();
+            store.data_mut().hooks = Some(Box::new(crate::mods::hooks::Hooks::new(names, sends)));
+        }
         let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
         m.load_modules(table, ptable, mp)?;
+        #[cfg(feature = "mods")]
+        if let Some(s) = &set {
+            m.load_handler_modules(s)?;
+        }
         Ok(m)
     }
 
@@ -846,6 +869,12 @@ impl Machine {
                 on_stack: 0,
                 handles: 0,
             });
+            #[cfg(feature = "mods")]
+            if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
+                for id in raises.iter().filter_map(|n| n.as_str().and_then(crate::mods::hooks::id_of)) {
+                    k.raises[module as usize] |= 1 << id;
+                }
+            }
             instances.push((module, instance, exports, data));
         }
         let all = Module::INBOX_ORDER.iter().copied().chain([Module::Mission, Module::Presentation]);
@@ -881,6 +910,122 @@ impl Machine {
     }
 }
 
+#[cfg(feature = "mods")]
+impl Machine {
+    /// Loads the handler modules of a mod set (`specs/hooks.md`, section 2) into their windows of the mod region, and lists
+    /// the set's handlers in the hook handler order.
+    fn load_handler_modules(&mut self, set: &crate::mods::resolve::Resolved) -> Result<(), String> {
+        use crate::mods::hooks::{Answer, Handler, HandlerModule};
+        use crate::mods::manifest::PartKind;
+        use crate::mods::resolve::Source;
+        let window = self.manifest["window"].as_u64().unwrap_or(32768) as u32;
+        let (base, filters, bases): (u32, Vec<u32>, Vec<u32>) = {
+            let r = self.store.data().mod_region.as_deref().ok_or("mods: no mod region")?;
+            (r.base, r.layout.filters.clone(), (0..r.layout.handler_windows.len()).map(|j| r.handler_base(j)).collect())
+        };
+        let mut loaded: Vec<(usize, usize, HashMap<String, Func>)> = Vec::new();
+        let mut modules = Vec::new();
+        for hm in set.handler_modules() {
+            let Source::Handler { mod_index, part, j } = hm.source else { continue };
+            let m = &set.mods[mod_index];
+            let PartKind::Module { fuel_budget, imports, name: part_name, .. } = &m.manifest.parts[part].kind else { continue };
+            let who = format!("mods: {}: module {}", m.label(), part_name);
+            let mut exports: Vec<String> = Vec::new();
+            for h in m.manifest.hooks.iter().filter(|h| h.part == *part_name) {
+                if let Some(e) = h.export.as_ref().filter(|e| !exports.contains(e)) {
+                    exports.push(e.clone());
+                }
+            }
+            let wasm: &[u8] = &m.files[part];
+            let base = bases[j];
+            wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
+            if !crate::nan::is_core_module(wasm) {
+                return Err(format!("{who}: compile: not a core module"));
+            }
+            if let Some(why) = crate::nan::refusal(wasm) {
+                return Err(format!("{who}: nan_unwrapped: {why}"));
+            }
+            let entry = crate::mods::handler_module::Entry { imports, exports: &exports, window };
+            let shape = crate::mods::handler_module::check(wasm, &entry).map_err(|e| format!("{who} {e}"))?;
+            let word = |n: &str| shape.words.iter().find(|(w, _)| w == n).map(|(_, off)| base + off);
+            let wm = crate::wasm::module(&self.engine, &hm.name, wasm).map_err(|e| format!("{who}: compile: {e}"))?;
+            self.store.data().mem.fill(base, window as usize, 0);
+            let mut linker = <Linker<Host>>::new(&self.engine);
+            crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
+            let mut stack = None;
+            for imp in wm.imports() {
+                let (group, n) = (imp.module(), imp.name());
+                let ext: Extern = match (group, n) {
+                    ("env", "memory") => continue,
+                    ("env", "__memory_base") => crate::wasm::global_i32(&mut self.store, base as i32, false)?.into(),
+                    ("env", "__table_base") => crate::wasm::global_i32(&mut self.store, 0, false)?.into(),
+                    ("env", "__stack_pointer") => {
+                        let g = crate::wasm::global_i32(&mut self.store, (base + window) as i32, true)?;
+                        stack = Some((g, base + window));
+                        g.into()
+                    }
+                    ("env", "__indirect_function_table") => crate::wasm::func_table(&mut self.store, shape.table.unwrap_or(0))?.into(),
+                    ("GOT.mem", w) => {
+                        let mutable = imp.ty().global().is_some_and(|g| matches!(g.mutability(), crate::wasm::Mutability::Var));
+                        crate::wasm::global_i32(&mut self.store, word(w).ok_or_else(|| format!("{who}: imports GOT.mem.{w}"))? as i32, mutable)?.into()
+                    }
+                    _ => {
+                        let Some(fty) = imp.ty().func().cloned() else { return Err(format!("{who}: import {group}.{n} is not a function")) };
+                        let native = crate::mods::hooks::resolve(n).filter(|_| group == "hooks" && n != "Raise").ok_or_else(|| format!("{who}: imports {group}.{n}"))?;
+                        let d = ImportDesc { group: group.to_string(), name: n.to_string(), ty: fty };
+                        import_func(&mut self.store, &d, Target2::Native(native)).into()
+                    }
+                };
+                crate::wasm::define(&mut linker, &self.store, group, n, ext).map_err(|e| format!("{who}: {e}"))?;
+            }
+            let instance = crate::wasm::instantiate(&linker, &mut self.store, &wm).map_err(|e| format!("{who}: instantiate: {e}"))?;
+            let mut funcs = HashMap::new();
+            for ex in &exports {
+                match instance.get_export(&mut self.store, ex) {
+                    Some(Extern::Func(f)) => {
+                        funcs.insert(ex.clone(), f);
+                    }
+                    _ => return Err(format!("{who}: missing export {ex}")),
+                }
+            }
+            let data_words: Vec<(String, u32)> = shape.words.iter().map(|(n, off)| (n.clone(), base + off)).collect();
+            let fuel_set = match instance.get_export(&mut self.store, "__fuel_set") {
+                Some(Extern::Func(f)) => Some(f),
+                _ => None,
+            };
+            for call in crate::mods::handler_module::LOAD_CALLS {
+                let Some(Extern::Func(f)) = instance.get_export(&mut self.store, call) else { continue };
+                if let Some((g, top)) = stack {
+                    crate::wasm::set_global_i32(&mut self.store, &g, top as i32)?;
+                }
+                let budget = [Val::I64(*fuel_budget as i64)];
+                let run = match fuel_set {
+                    Some(fs) => fs.call(&mut self.store, &budget, &mut []).and_then(|_| f.call(&mut self.store, &[], &mut [])),
+                    None => f.call(&mut self.store, &[], &mut []),
+                };
+                run.map_err(|e| format!("{who} traps in {call}: {e}"))?;
+            }
+            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64, stack });
+            loaded.push((mod_index, part, funcs));
+        }
+        let mut handlers = Vec::new();
+        for (k, hr) in set.handlers.iter().enumerate() {
+            let m = &set.mods[hr.mod_index];
+            let h = &m.manifest.hooks[hr.index];
+            let part = m.manifest.parts.iter().position(|p| p.name() == Some(h.part.as_str()));
+            let answer = match (&h.export, loaded.iter().position(|(mi, p, _)| *mi == hr.mod_index && Some(*p) == part)) {
+                (Some(ex), Some(j)) => Answer::Wasm { module: j, func: loaded[j].2[ex] },
+                _ => Answer::Lua,
+            };
+            handlers.push(Handler { hook: hr.hook, mod_index: hr.mod_index as u32, filter: base + filters[k], answer });
+        }
+        let k = self.store.data_mut().hooks.as_deref_mut().ok_or("mods: no hook dispatch")?;
+        k.modules = modules;
+        k.handlers = handlers;
+        Ok(())
+    }
+}
+
 const MODULE_NAMES: [&str; 17] = [
     "engine", "economy", "units", "orders", "players", "features", "weapons", "map", "wind_meteors", "targeting", "ai", "los_radar", "pathfinding", "scripts", "movement", "mission",
     "presentation",
@@ -889,7 +1034,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" => None,
         g => Module::from_name(g),
     }
 }
@@ -913,6 +1058,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
         // only the multiplayer build of the presentation module imports it
         "netlobby" => super::netlobby::resolve(n),
+        #[cfg(feature = "mods")]
+        "hooks" => crate::mods::hooks::resolve(n),
         _ => None,
     };
     match native {
@@ -977,7 +1124,8 @@ mod tests {
     #[cfg(feature = "mods")]
     #[test]
     fn the_mods_scripts_fits() {
-        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        crate::mods::hooks::declare(&mut core);
         let set: Vec<(&str, &[u8])> = core["modules"]
             .as_array()
             .unwrap()
@@ -997,13 +1145,15 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of units and weapons fit in the plain set in place of the plain ones, with the data word
-    /// g_modRegion and no import the plain ones lack, and the plain builds have no such word.
+    /// The mods builds of targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
-    fn the_mods_units_and_weapons_fit() {
-        let core: Value = serde_json::from_str(MANIFEST).unwrap();
+    fn the_mods_targeting_units_and_weapons_fit() {
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
+            "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
             "weapons" => Some(wasm_bytes!("weapons_mods")),
             _ => None,
@@ -1017,13 +1167,18 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["units", "weapons"] {
+        for (name, last, raises) in [("targeting", "g_hookWords", true), ("units", "g_hookWords", true), ("weapons", "g_modRegion", false)] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
-            assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_modRegion");
+            assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), last);
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));
-            assert!(with.globals.contains_key("g_modRegion"));
-            assert!(!plain.globals.contains_key("g_modRegion"));
-            assert_eq!(with.imports.into_keys().collect::<Vec<_>>(), plain.imports.into_keys().collect::<Vec<_>>());
+            assert!(with.globals.contains_key(last));
+            assert!(!plain.globals.contains_key("g_modRegion") && !plain.globals.contains_key("g_hookWords"));
+            let mut want: Vec<_> = plain.imports.into_keys().collect();
+            if raises {
+                want.push(("hooks".to_string(), "Raise".to_string()));
+                want.sort();
+            }
+            assert_eq!(with.imports.into_keys().collect::<Vec<_>>(), want);
         }
     }
 

@@ -105,6 +105,12 @@ extern "C" {
     #[link_name = "RequestGranted"]
     fn economy_request_granted(u: i32, r: i32) -> i32;
 }
+#[cfg(feature = "mods")]
+#[link(wasm_import_module = "hooks")]
+extern "C" {
+    #[link_name = "Raise"]
+    fn hooks_raise(hook: i32, args: u32, count: i32, answers: u32) -> i32;
+}
 #[link(wasm_import_module = "services")]
 extern "C" {
     #[link_name = "RandomInt"]
@@ -138,6 +144,9 @@ pub static mut g_blockBase: u32 = 0;
 #[cfg(feature = "mods")]
 #[no_mangle]
 pub static mut g_modRegion: u32 = 0;
+#[cfg(feature = "mods")]
+#[no_mangle]
+pub static mut g_hookWords: u32 = 0;
 
 // A function pointer in a static keeps the table import and its element segment (ABI 9.1).
 extern "C" fn table_anchor() {}
@@ -1603,7 +1612,60 @@ pub unsafe extern "C" fn CanReclaim(u: u32, t: u32) -> i32 {
     }
     let d = udef(u);
     let e = udef(t);
+    #[cfg(feature = "mods")]
+    if let Some(a) = allow_reclaim(u, t, d, e) {
+        return a;
+    }
     (f2(d) & 0x400 != 0 && flags(t) & 3 != 2 && f2(e) & 0x1000 == 0) as i32
+}
+
+/// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
+#[cfg(feature = "mods")]
+unsafe fn hook_wanted(hook: u32, subject: i32, range: u32) -> bool {
+    let words = read_volatile(&raw const g_hookWords);
+    if r32(words + 4 * hook) == 0 {
+        return false;
+    }
+    if subject < 0 || subject as u32 >= range {
+        return true;
+    }
+    let bits = r32(words + 4 * (r32(words) + hook));
+    r8(bits + subject as u32 / 8) >> (subject as u32 % 8) & 1 != 0
+}
+
+#[cfg(feature = "mods")]
+unsafe fn unit_number(u: u32) -> u32 {
+    ((u.wrapping_sub(units_base()) as i32) / U_SIZE as i32) as u32
+}
+
+/// The `UnitCreated` raise of a unit `CreateUnit` returns (specs/units.md).
+#[cfg(feature = "mods")]
+unsafe fn unit_created(u: u32) {
+    let ty = r16(u + U_DEFINDEX);
+    if hook_wanted(4, ty as i32, 65536) {
+        let args = [unit_number(u), ty, r8(u + U_PINDEX)];
+        hooks_raise(4, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+/// `CanReclaim`'s `AllowReclaim` raise (specs/units.md): the answer word `Raise` wrote back, or None when nothing is raised.
+#[cfg(feature = "mods")]
+unsafe fn allow_reclaim(u: u32, t: u32, d: u32, e: u32) -> Option<i32> {
+    let ty = r16(u + U_DEFINDEX);
+    if !hook_wanted(5, ty as i32, 65536) {
+        return None;
+    }
+    let engine = if flags(t) & 3 == 2 {
+        0
+    } else if f2(d) & 0x400 == 0 || f2(e) & 0x1000 != 0 {
+        2
+    } else {
+        1
+    };
+    let args = [unit_number(u), unit_number(t), ty];
+    let mut answer = [engine];
+    hooks_raise(5, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+    Some(read_volatile(&answer[0]) as i32)
 }
 #[no_mangle]
 pub unsafe extern "C" fn CanRepair(u: u32, t: u32) -> i32 {
@@ -1843,7 +1905,16 @@ pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mo
     if !mem_ok(pos, 12) {
         return 0;
     }
-    create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff)
+    #[cfg(not(feature = "mods"))]
+    return create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff);
+    #[cfg(feature = "mods")]
+    {
+        let u = create(player & 0xff, ty & 0xffff, [r32(pos), r32(pos + 4), r32(pos + 8)], fin as u32, mode as u32, id & 0xffff);
+        if u != 0 {
+            unit_created(u);
+        }
+        u
+    }
 }
 
 #[no_mangle]
@@ -2224,7 +2295,12 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if p > 10 || ty >= r32(game() + G_DEFCOUNT) {
                 return 0;
             }
-            (create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0) != 0) as i32
+            let u = create(p, ty, [r32(ev + 16), r32(ev + 20), r32(ev + 24)], 1, 1, 0);
+            #[cfg(feature = "mods")]
+            if u != 0 {
+                unit_created(u);
+            }
+            (u != 0) as i32
         }
         396 => {
             let mut x = units_base();

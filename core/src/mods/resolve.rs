@@ -85,6 +85,7 @@ pub struct Base {
     pub digest: Digest,
     pub mods_digest: Option<Digest>,
     pub raises: Vec<String>,
+    pub imports_raise: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -242,6 +243,9 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         mods.push(Mod { digest: e.digest, manifest, values, files });
     }
     let modules = module_set(&mods, base)?;
+    if let Some(b) = base.iter().find(|b| !mods.is_empty() && !b.raises.is_empty() && !b.imports_raise) {
+        return refuse(format!("module {} lists hooks in raises and does not import hooks.Raise", b.name));
+    }
     let mut handlers = Vec::new();
     for (i, m) in mods.iter().enumerate() {
         for (k, h) in m.manifest.hooks.iter().enumerate() {
@@ -429,21 +433,23 @@ pub fn first_difference(a: &Resolved, b: &Resolved) -> Option<usize> {
     None
 }
 
-/// The base modules of this build: every module but the presentation, each with the digest of its file and the hooks its
-/// manifest entry raises.
+/// The base modules of this build: every module but the presentation, each with the digest of its file and the hooks the
+/// manifest entry of its mods build raises (`specs/hooks.md`, section 2), which a set other than the base set loads.
 pub fn build_base() -> Vec<Base> {
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../manifest.json")).unwrap_or(serde_json::Value::Null);
-    let raises = |name: &str| -> Vec<String> {
-        manifest["modules"]
-            .as_array()
-            .and_then(|a| a.iter().find(|e| e["name"] == name))
-            .and_then(|e| e["raises"].as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-            .unwrap_or_default()
+    let entry = |name: &str| -> serde_json::Value {
+        crate::play::machine::mods_build(name)
+            .and_then(|b| crate::linkcheck::Binary::read(b).manifest)
+            .and_then(|t| serde_json::from_slice(&t).ok())
+            .unwrap_or(serde_json::Value::Null)
     };
     crate::play::machine::builtin_modules()
         .into_iter()
         .filter(|(n, _)| !n.starts_with("presentation") && !n.ends_with("_mods"))
-        .map(|(n, b)| Base { name: n.to_string(), digest: sha256(b), mods_digest: crate::play::machine::mods_build(n).map(sha256), raises: raises(n) })
+        .map(|(n, b)| {
+            let e = entry(n);
+            let raises = e["raises"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let imports_raise = e["imports"]["hooks"].get("Raise").is_some();
+            Base { name: n.to_string(), digest: sha256(b), mods_digest: crate::play::machine::mods_build(n).map(sha256), raises, imports_raise }
+        })
         .collect()
 }
