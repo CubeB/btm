@@ -9,8 +9,13 @@ use crate::game::{self, Def, Player, Unit};
 pub const FOCUS: bool = crate::knob::knob!("FOCUS", 0) != 0.0;
 /// A unit is turned only in a fight: to an armed enemy or the enemy commander, never to a building that cannot fire.
 pub const FOCUS_ARMED_ONLY: bool = crate::knob::knob!("FOCUS_ARMED_ONLY", 0) != 0.0;
-/// The commander fires its D-gun when it is in danger (`dgun`).
-pub const DGUN: bool = crate::knob::knob!("DGUN", 0) != 0.0;
+/// The commander fires its D-gun (`dgun`): at 1 when it is in danger, at 2 at any armed enemy in its reach, at 3 it
+/// also walks up to `HUNT` world units to one, while the enemies it sees would take longer than `HUNT_DANGER` ticks
+/// to kill it.
+pub const DGUN: bool = DGUN_LEVEL != 0;
+const DGUN_LEVEL: u32 = crate::knob::knob!("DGUN", 0) as u32;
+const HUNT: i32 = crate::knob::knob!("HUNT", 240) as i32;
+const HUNT_DANGER: f32 = crate::knob::knob!("HUNT_DANGER", 450);
 
 /// How many of the player's fighting units, and of the enemy's units near them, are looked at in a pass.
 const FIGHTERS: usize = 256;
@@ -176,7 +181,6 @@ fn focus(slot: u32) {
         }
         if game::can_attack(unit, foe.unit) && game::order_attack_unit(unit, foe.unit) {
             foe.assigned += fp;
-            game::note(0, 1000); // DEBUG
             if let Some(old) = current.and_then(|c| foes.iter_mut().flatten().find(|o| o.unit == c)) {
                 old.assigned = (old.assigned - fp).max(0.0);
             }
@@ -200,20 +204,22 @@ fn dgun(slot: u32) {
     let at = place(commander);
     let sight = def.sight().max(range);
     let threat: f32 = foes.iter().flatten().filter(|foe| foe.armed && within(at, foe.pos, sight)).map(|foe| foe.firepower).sum();
-    if threat * DANGER < commander.health() as f32 {
+    let health = commander.health() as f32;
+    if DGUN_LEVEL < 2 && threat * DANGER < health {
         return;
     }
+    // At will, only armed enemies are fired at; a few of them are walked up to, a wave is not.
+    let reach = range + if DGUN_LEVEL >= 3 && threat * HUNT_DANGER < health { HUNT } else { MARGIN };
     let blast = foes
         .iter()
         .flatten()
         .filter(|foe| foe.commander)
         .any(|foe| within(at, foe.pos, def.death_blast().max(foe.unit.def().death_blast()).max(range + GROUP)));
-    game::note(7, 1000); // DEBUG
     if blast {
         return;
     }
     let mut best: Option<(f32, Unit)> = None;
-    for foe in foes.iter().flatten().filter(|foe| !foe.commander && within(at, foe.pos, range + MARGIN)) {
+    for foe in foes.iter().flatten().filter(|foe| !foe.commander && (DGUN_LEVEL < 2 || foe.armed) && within(at, foe.pos, reach)) {
         let group: f32 = foes.iter().flatten().filter(|o| o.armed && within(o.pos, foe.pos, GROUP)).map(|o| o.firepower).sum();
         if group > 0.0 && best.is_none_or(|(b, _)| group > b) {
             best = Some((group, foe.unit));
@@ -221,7 +227,7 @@ fn dgun(slot: u32) {
     }
     let Some((_, target)) = best else { return };
     if commander.order_target() != Some(target) {
-        if game::order_special(commander, target) { game::note(0, 1000000); } // DEBUG
+        game::order_special(commander, target);
     }
 }
 
