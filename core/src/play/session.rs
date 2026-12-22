@@ -309,8 +309,7 @@ impl Sess<'_> {
                 Request::Console(line) => {
                     let t = line.strip_prefix(b"+").unwrap_or(line);
                     let before = host(c).g16(L::Game::uiOptionFlags);
-                    let pt = cmds::pointer_point(c, self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1).map_err(|e| e.to_string())?;
-                    cmds::chat_console_line(c, t, pt)?;
+                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1))?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });

@@ -3,7 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::{self, kind, Module};
-use crate::wasm::{AsContextMut};
+use crate::wasm::AsContextMut;
 
 /// An event payload under construction: the kind, and fields set by the names of the header's layout.
 pub struct Ev {
@@ -198,6 +198,29 @@ fn create_unit_event_at<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u
 thread_local! {
     /// The pointer's ground point of a chat line's frame while the line runs (4.E.8): `(cx, z as 16.16, ch)`. None: the fixed point of a scenario's `console` line.
     pub static CURSOR: std::cell::Cell<Option<(i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+    /// The pointer and scroll `(mx, my, sx, sy)` of a chat line's frame: the point is made from it only when a command reads it.
+    pub static POINTER: std::cell::Cell<Option<(i32, i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The chat line's ground point, made on the first read (None: a scenario's `console` line, the fixed point).
+fn cursor_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<Option<(i32, i32, i32)>, crate::wasm::Error> {
+    if let Some(p) = CURSOR.with(|k| k.get()) {
+        return Ok(Some(p));
+    }
+    match POINTER.with(|k| k.get()) {
+        Some((mx, my, sx, sy)) => {
+            let p = pointer_point(c, mx, my, sx, sy)?;
+            CURSOR.with(|k| k.set(Some(p)));
+            Ok(Some(p))
+        }
+        None => Ok(None),
+    }
+}
+
+/// `x` (16.16) kept inside the map: at most the map's last pixel column.
+fn clamp_x16(h: &Host, x: i32) -> i32 {
+    let xmax = (16 * h.g32(L::Game::mapWidth) as i64 - 1).clamp(0, i32::MAX as i64) as i32;
+    x.clamp(0, xmax.wrapping_shl(16))
 }
 
 /// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` (presentation spec 4.E.8, outside the minimap): `(cx, z as 16.16, ch)`.
@@ -238,8 +261,13 @@ pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, 
             height = g(c, z16 >> 16)?;
         }
     }
-    // the search may stop below the last row: the point never leaves the map (4.E.8)
-    Ok((x, z16.min(ymax.wrapping_shl(16)), height))
+    // the search may stop below the last row: the point never leaves the map (4.E.8); its height is that of the clamped row
+    let zmax = ymax.wrapping_shl(16);
+    if z16 > zmax {
+        z16 = zmax;
+        height = g(c, ymax)?;
+    }
+    Ok((x, z16, height))
 }
 
 /// The window of the presentation the core always loads (`session.rs`): the pointer's clamp is `W - 1` and `H - 33` (4.E.8, step 1).
@@ -247,11 +275,11 @@ const VIEW_W: i32 = 640;
 const VIEW_H: i32 = 480;
 
 /// The cell the cursor is on: the chat line's pointer cell, else (40, 16).
-fn cursor_cell() -> (u32, u32) {
-    match CURSOR.with(|k| k.get()) {
+fn cursor_cell<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(u32, u32), crate::wasm::Error> {
+    Ok(match cursor_point(c)? {
         Some((cx, z16, _)) => ((cx >> 4) as u32, ((z16 >> 16) >> 4) as u32),
         None => (40, 16),
-    }
+    })
 }
 
 /// The console: the cheat code and the commands of docs/commands.md section 4.
@@ -299,12 +327,14 @@ struct CursorGuard;
 impl Drop for CursorGuard {
     fn drop(&mut self) {
         CURSOR.with(|k| k.set(None));
+        POINTER.with(|k| k.set(None));
     }
 }
 
-/// A typed chat line at the pointer's ground point `pt` (`pointer_point`): the class `ai` is the harness's alone (commands.md, section 3), so it is off.
-pub fn chat_console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], pt: (i32, i32, i32)) -> Result<(), String> {
-    CURSOR.with(|k| k.set(Some(pt)));
+/// A typed chat line at the pointer's ground point (the pointer `(mx, my, sx, sy)`, read by `cursor_point`): the class `ai` is the harness's alone (commands.md, section 3), so it is off.
+pub fn chat_console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], pointer: (i32, i32, i32, i32)) -> Result<(), String> {
+    CURSOR.with(|k| k.set(None));
+    POINTER.with(|k| k.set(Some(pointer)));
     let _guard = CursorGuard;
     run_console(c, text, false).map_err(|e| e.to_string())
 }
@@ -436,14 +466,14 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], harness: bo
         "burnone" => {
             let f = cursor_feature(c)?;
             if f < 0xfffb {
-                let (cx, cz) = cursor_cell();
+                let (cx, cz) = cursor_cell(c)?;
                 publish_ev(c, Ev::new(kind::FEATURES_REMOVE).u("x", cx).u("z", cz).u("force", 1))?;
             }
         }
         "feature" => {
             let name = w.get(1).copied().unwrap_or(b"");
             if let Some(n) = find_feature_by_name(host(c), name) {
-                let (cx, cz) = cursor_cell();
+                let (cx, cz) = cursor_cell(c)?;
                 publish_ev(c, Ev::new(kind::FEATURES_PLACE).u("x", cx).u("z", cz).u("feature", n).u("flags", 0).u("owner", 10))?;
             }
         }
@@ -508,9 +538,9 @@ fn find_feature_by_name(h: &Host, name: &[u8]) -> Option<u32> {
 
 fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, crate::wasm::Error> {
     // GetCellFeature(cell (40, 16)): the cell as a Point16 of the scratch area
+    let (cx, cz) = cursor_cell(c)?;
     let h = host(c);
     let mark = h.scratch_top;
-    let (cx, cz) = cursor_cell();
     let p = h.scratch_put(&[(cx as u16).to_le_bytes(), (cz as u16).to_le_bytes()].concat()).unwrap_or(0);
     let r = call_i(c, Module::Features, "GetCellFeature", &[p as i32]);
     host(c).scratch_top = mark;
@@ -524,9 +554,16 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
     // a second match starts one footprint width (cells of 16 pixels) further along x than the previous unit (4.2; Unrecorded which width, NONCONFORMANT.md)
     let mut shift = 0i32;
     for t in matches {
-        match CURSOR.with(|k| k.get()) {
-            Some((cx, z16, ch)) => create_unit_event_at(c, player, t, cx.wrapping_shl(16).wrapping_add(shift), z16, ch)?,
-            None => create_unit_event(c, player, t, (640 << 16) + shift, 260 << 16)?,
+        match cursor_point(c)? {
+            Some((cx, z16, ch)) if shift == 0 => create_unit_event_at(c, player, t, cx.wrapping_shl(16), z16, ch)?,
+            Some((cx, z16, _)) => {
+                let x16 = clamp_x16(host(c), cx.wrapping_shl(16).wrapping_add(shift));
+                create_unit_event(c, player, t, x16, z16 & !0xffff)?
+            }
+            None => {
+                let x16 = clamp_x16(host(c), (640i32 << 16).wrapping_add(shift));
+                create_unit_event(c, player, t, x16, 260 << 16)?
+            }
         }
         let h = host(c);
         let def = h.off(defs_base(h) + L::UnitDef::SIZE * t) + BLOCK_BASE;
@@ -849,4 +886,3 @@ fn build_order<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
     let ev = group_event(h, slot, 14, 0, 0, 0, 1, pos, [t, 0], units);
     publish_ev(c, ev).map_err(e)
 }
-

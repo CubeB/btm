@@ -542,3 +542,11 @@ req2 (same core, the right module): hash, rand, events, commands, loader, fuel, 
 raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` equal in every kind. Play per kind:
 commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ);
 sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as a763656, nothing worse than the baseline.
+
+## Second review of 794d59b
+
+Fixed: 1 (the chat line's point is made on the first read by `burnone`, `feature`, `cursor_feature` or a unit name, `cmds::cursor_point`; a line that reads no cursor makes no point, calls no module and cannot fail on one; a failure of the point fails that line like any console failure; the NONCONFORMANT.md entry now says so). 3 (a later unit of a wildcard word is moved along x, kept inside the map, and takes the ground height of its own point, in the chat path and in the scenario `console` path alike; the width choice stays recorded). 6 (the `use` and the trailing blank line). 7 (the clamped point takes the height of its clamped row).
+
+Answers: 2 (last mouse event of a frame): Unrecorded; the stored vector has one event, so the core keeps the newest event and does not check which one the module has read. 4 (pointer over the minimap): Unrecorded in engine-play.md 4.12; the core uses the view clamp, as NONCONFORMANT.md says. 5 (run started in the menus): the pointer is the last mouse event seen, `0 0` if none, not the menu cursor's position; recorded in NONCONFORMANT.md, not handled.
+
+Unclear: which width commands.md 4.2 means for a second match. No local run of the play mode is possible (no game data); the build is checked only by compiling and by the static link. Verdicts: see below.
