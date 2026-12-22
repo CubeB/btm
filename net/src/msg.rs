@@ -304,6 +304,18 @@ pub fn decode_bye(b: &[u8]) -> Option<(u32, u32)> {
     Some(v)
 }
 
+/// The host's `Bye`: the last tick it has sent that guest, which the guest waits for before its match ends. An empty one names none.
+pub fn encode_end(last_tick: u32) -> Vec<u8> {
+    last_tick.to_le_bytes().to_vec()
+}
+
+pub fn decode_end(b: &[u8]) -> Option<u32> {
+    let mut r = Rd::new(b);
+    let t = r.u32()?;
+    r.end()?;
+    Some(t)
+}
+
 /// `Ping` and `Pong`: the sender's clock, echoed.
 pub fn encode_time(t: u64) -> Vec<u8> {
     t.to_le_bytes().to_vec()

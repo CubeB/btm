@@ -911,6 +911,57 @@ fn a_guest_told_bye_with_every_bundle_gets_nothing_but_byes() {
 }
 
 #[test]
+fn a_guest_told_bye_plays_to_the_hosts_last_tick_first() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    // the last tick is closed and the host leaves at once (a forced Bye); the Bye overtakes the bundle on the way
+    host.close_tick();
+    let out = host.leave(true, 2);
+    let (bye, rest): (Vec<_>, Vec<_>) = out.into_iter().partition(|(_, d)| packet::peek(d).unwrap().0 == Type::Bye);
+    for (_, d) in bye {
+        g.receive(&0, &d, 3);
+    }
+    assert_eq!(g.poll(4, false).len(), 1, "it still acknowledges");
+    assert_eq!(g.ended, None, "tick 3 is not here yet");
+    for (_, d) in rest {
+        g.receive(&0, &d, 5);
+    }
+    assert_eq!(g.ended, Some("the host ended the match"));
+    let mut played = Vec::new();
+    while let Some((t, _)) = g.take_bundle() {
+        played.push(t);
+    }
+    assert_eq!(played, [1, 2, 3]);
+
+    // the bundle the Bye names never comes: the match ends END_WAIT_MS after the Bye
+    let (to_host, to_guest) = keys(2);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(2, 1002, 2, to_host, to_guest, 0);
+    let mut g = Guest::new(1002, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.bye(true) {
+        g.receive(&0, &d, 10);
+    }
+    g.poll(10 + crate::session::END_WAIT_MS - 1, false);
+    assert_eq!(g.ended, None);
+    g.poll(10 + crate::session::END_WAIT_MS, false);
+    assert_eq!(g.ended, Some("the host ended the match"));
+
+    // an empty Bye names no tick: the guest waits only for what the host said it closed
+    let (to_host, to_guest) = keys(3);
+    let mut g = Guest::new(1003, 0usize, to_guest, to_host, 1, 0);
+    g.receive(&0, &packet::seal(&to_guest, Type::Bye, 1003, 0, &[]).unwrap(), 1);
+    assert_eq!(g.ended, Some("the host ended the match"));
+}
+
+#[test]
 fn a_guest_dropped_before_it_loaded_is_not_waited_for() {
     let mut m = Match::new(2, Net::new(41, 0, 0, 10, 0));
     m.host.drop_ms = 1_000;

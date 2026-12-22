@@ -20,6 +20,9 @@ pub const BEHIND_TICKS: u32 = 90;
 pub const BEHIND_DROP_MS: u64 = 30_000;
 /// How long the host waits, after a guest's `Bye`, for the commands and sync hashes the `Bye` says were sent before it.
 pub const BYE_WAIT_MS: u64 = 500;
+/// How long a guest told `Bye` waits for the bundles up to the last tick the host names, which the host goes on sending while its
+/// socket stays open (400 ms after its match ends).
+pub const END_WAIT_MS: u64 = 500;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
@@ -65,6 +68,8 @@ struct Link<A> {
     told_bye: bool,
     /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
     settled: bool,
+    /// the last tick it was sent when it was settled, which its `Bye`s name
+    end_tick: u32,
     /// its `Bye` arrived before what it says was sent first: the next command and hash numbers awaited, and when it arrived
     bye_wait: Option<(u32, u32, u64)>,
 }
@@ -90,6 +95,15 @@ pub struct Host<A> {
     pub drop_ms: u64,
     /// datagrams that were not a packet of a link of this match
     pub rejected: u64,
+}
+
+impl<A> Link<A> {
+    fn settle(&mut self) {
+        if !self.settled {
+            self.settled = true;
+            self.end_tick = self.out.next().wrapping_sub(1);
+        }
+    }
 }
 
 impl<A: Clone + PartialEq> Host<A> {
@@ -135,6 +149,7 @@ impl<A: Clone + PartialEq> Host<A> {
             loaded: false,
             told_bye: false,
             settled: false,
+            end_tick: 0,
             bye_wait: None,
         });
     }
@@ -351,7 +366,9 @@ impl<A: Clone + PartialEq> Host<A> {
         for i in 0..self.links.len() {
             let l = &mut self.links[i];
             // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them until it has
-            l.settled |= l.told_bye && l.out.is_empty();
+            if l.told_bye && l.out.is_empty() {
+                l.settle();
+            }
             if l.gone || l.settled || l.bye_wait.is_some() {
                 continue;
             }
@@ -445,10 +462,13 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
         for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.out.is_empty())) {
-            if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &[]) {
+            if l.out.is_empty() {
+                l.settle();
+            }
+            let last = if l.settled { l.end_tick } else { l.out.next().wrapping_sub(1) };
+            if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &msg::encode_end(last)) {
                 l.number += 1;
                 l.told_bye = true;
-                l.settled |= l.out.is_empty();
                 out.push((l.addr.clone(), d));
             }
         }
@@ -516,6 +536,8 @@ pub struct Guest<A> {
     pub rejected: u64,
     /// it has said `Bye`: nothing but `Bye` goes to the host after that
     left: bool,
+    /// the host said `Bye`: the last tick it named, and when; the match ends once every bundle up to it is here, or after END_WAIT_MS
+    ending: Option<(u32, u64)>,
 }
 
 impl<A: Clone + PartialEq> Guest<A> {
@@ -544,6 +566,7 @@ impl<A: Clone + PartialEq> Guest<A> {
             round_trip: None,
             rejected: 0,
             left: false,
+            ending: None,
         }
     }
 
@@ -612,6 +635,7 @@ impl<A: Clone + PartialEq> Guest<A> {
                 if self.ready.len() > MAX_AHEAD {
                     self.ended = Some("this machine is too far behind the host");
                 }
+                self.check_end(now);
             }
             Type::State => {
                 let Some(m) = State::decode(p.body) else { return };
@@ -629,8 +653,23 @@ impl<A: Clone + PartialEq> Guest<A> {
                     self.round_trip = Some(now.saturating_sub(t));
                 }
             }
-            Type::Bye => self.ended = Some(HOST_ENDED),
+            // a Bye can overtake the last bundles, or come while some are lost and sent again: they are waited for
+            Type::Bye => {
+                let last = msg::decode_end(p.body).unwrap_or(0).max(self.host_tick);
+                self.host_tick = last;
+                let at = self.ending.map_or(now, |(_, at)| at);
+                self.ending = Some((last, at));
+                self.check_end(now);
+            }
             _ => {}
+        }
+    }
+
+    fn check_end(&mut self, now: u64) {
+        if let Some((last, at)) = self.ending {
+            if self.ended.is_none() && (self.bundles.next() > last || now.saturating_sub(at) >= END_WAIT_MS) {
+                self.ended = Some(HOST_ENDED);
+            }
         }
     }
 
@@ -658,6 +697,7 @@ impl<A: Clone + PartialEq> Guest<A> {
 
     /// What to send now. Call it every few milliseconds. `ping` adds a round-trip probe.
     pub fn poll(&mut self, now: u64, ping: bool) -> Vec<(A, Vec<u8>)> {
+        self.check_end(now);
         let since = now.saturating_sub(self.last_sent);
         if self.left || (!(self.dirty && since >= SEND_MIN_MS) && since < SEND_MAX_MS && self.last_sent != 0) {
             return Vec::new();
