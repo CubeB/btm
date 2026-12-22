@@ -310,7 +310,8 @@ order (in its wire form), each sync hash the peer computed, and the last tick pl
 in `lockstep_hook.rs`.
 
 `btm-netplay --game DIR --out DIR --replay FILE [--slot N]` plays a record with no network, as any player of the
-match, and compares every recorded sync hash. Two peers' records of one match are equal as far as both go.
+match, and compares every recorded sync hash. It exits 0 when the whole record was played and every hash is equal, and 3
+when one differs. A record cut off by a crash has no `end` line and is played to the last tick it names. Two peers' records of one match are equal as far as both go.
 
 ### 4.9 Pause and speed
 

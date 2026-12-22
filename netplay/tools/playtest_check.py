@@ -276,7 +276,7 @@ def main():
         r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", paths["host"], "--slot", "1"], capture_output=True, text=True)
         line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
         all_h = sum(1 for l in recs["host"] if l[0] == "h")
-        res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+        res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and r.returncode == 0, "exit %d, %s" % (r.returncode, line)))
     res += end_case(a, out)
     res += size_case(a, out)
     bad = 0
