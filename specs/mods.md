@@ -679,6 +679,22 @@ switch is the player's own preference: it is not in the canonical encoding, the 
 record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced part runs
 either way (section 4.16).
 
+### 4.18 The reference mods
+
+Two mods live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
+base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
+here: the **nottoair** rule.
+
+- A weapon whose custom key `nottoair` reads, by Lua's `tonumber`, as a number other than 0 answers no to every
+  `CanTarget` candidate whose `Unit.flying` is `true` (specs/lua.md), and gives no opinion on every other candidate.
+  A weapon with any other value of the key, or without it, gives no opinion.
+- A landed aircraft is not flying, and stays a target. Blast damage is unchanged.
+- A player's attack order naming a flying unit is obeyed, since `CanTarget` is not raised for it (specs/hooks.md,
+  `CanTarget`).
+- At hooks catalogue 1.0 the key applies only where `CanTarget` is raised: in targeting's search, and not yet in
+  retaliation, guarding or chasing.
+
 ## 5. Exactness
 
 Every integer is little-endian. A **string** is its byte length as a 32-bit unsigned integer, then its bytes.
