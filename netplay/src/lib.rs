@@ -31,7 +31,6 @@ use btm_net::msg::Verdict;
 use btm_net::packet::{self, Type};
 use btm_net::session::{Event, Guest, Host};
 use btm_net::stun;
-use engine_core::play::scenario::Limits;
 use engine_core::play::lockstep_hook::{self as ls, Cmd, Command, Gate, Lockstep, RecordWriter};
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
@@ -95,7 +94,7 @@ pub struct Args {
     pub mods: engine_core::mods::input::LaunchArgs,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1] [--max-units N] [--search-steps N] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -114,8 +113,6 @@ pub struct Generated {
     pub fixed: bool,
     pub mapping: u32,
     pub los: u8,
-    /// the unit limit and the search steps
-    pub limits: Limits,
     /// by lobby slot, as `sides`: the colour (0 to 9, distinct among the seats taken), the team (0 none, 1 to 4: the same team is
     /// allies) and whether the seat is a computer player's (the game's battle room sets these; a match of the command line has the
     /// defaults: colour of the slot, no team, nobody a computer)
@@ -156,7 +153,6 @@ impl Generated {
             fixed: true,
             mapping: 1,
             los: 0,
-            limits: Limits::default(),
         })
     }
 
@@ -232,7 +228,6 @@ impl Generated {
             2 => t.push_str("line_of_sight 0\n"),
             _ => {}
         }
-        t.push_str(&self.limits.text());
         for (p, s) in lobby_slots.iter().enumerate() {
             let side = self.sides.get(*s as usize).map(|x| x.as_str()).unwrap_or(if p % 2 == 0 { "ARM" } else { "CORE" });
             let who = if self.ai.get(*s as usize).copied().unwrap_or(false) { "ai" } else { "human" };
@@ -401,7 +396,6 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
     let mut a = Args::new();
     let (mut map, mut sides, mut commander_death, mut ticks): (Option<String>, Vec<String>, u32, Option<u32>) = (None, Vec::new(), 1, None);
     let (mut teams, mut colors, mut ai): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new(), Vec::new());
-    let mut limits = Limits::default();
     let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
         // `--join` may stand with no value
@@ -452,8 +446,6 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--colors" => colors = seat_numbers(opt, &val()?)?,
             "--ai" => ai = seat_numbers(opt, &val()?)?,
             "--commander-death" => commander_death = num(val()?)?.min(100) as u32,
-            "--max-units" => limits.set("max_units", &val()?)?,
-            "--search-steps" => limits.set("search_steps", &val()?)?,
             "--ticks" => ticks = Some(num(val()?)?.clamp(1, u32::MAX as u64) as u32),
             "--lobby" => a.auto_start = false,
             "--auto-start" => a.auto_start = true,
@@ -473,13 +465,10 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         }
         let mut g = Generated::new(m, a.players, &sides, commander_death, ticks)?;
         g.set_seats(&teams, &colors, &ai)?;
-        g.limits = limits;
         g.check_host_slot(a.slot)?;
         a.generate = Some(g);
     } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty()) {
         return Err("--teams, --colors and --ai are for a host with --map".to_string());
-    } else if limits != Limits::default() {
-        return Err("--max-units and --search-steps are for a host with --map: a scenario file has its own keys".to_string());
     }
     if a.host == a.join.is_some() || (a.host && a.scenario.is_none() && a.generate.is_none()) {
         return Err(USAGE.to_string());
@@ -884,8 +873,8 @@ fn lobby_message(room: &Room, joined: &[Member], humans: &[u8], host_slot: u8, s
 
 /// What a guest's menus show of a match of the flags beside the seats and the map (menu.rs): commander death, fixed start positions,
 /// the mapping, the line of sight as the room's button has it, the number of seats, then for each lobby slot its side (0 ARM, 1
-/// CORE), its colour (0 to 9), its team (0 none, 1 to 4) and whether it is a computer player's (0, 1), and last, when they are not the
-/// stock ones, the unit limit (2 bytes) and the search steps (4). Empty for a scenario file's match.
+/// CORE), its colour (0 to 9), its team (0 none, 1 to 4) and whether it is a computer player's (0, 1). Empty for a scenario file's
+/// match.
 fn room_extra(room: &Room) -> Vec<u8> {
     match &room.base {
         Base::Generated(g) => {
@@ -893,10 +882,6 @@ fn room_extra(room: &Room) -> Vec<u8> {
             let mut v = vec![g.commander_death.min(255) as u8, g.fixed as u8, g.mapping.min(255) as u8, g.los, n as u8];
             for s in 0..n {
                 v.extend([(g.sides[s] == "CORE") as u8, g.colors.get(s).copied().unwrap_or(s as u8), g.teams.get(s).copied().unwrap_or(0), g.ai.get(s).copied().unwrap_or(false) as u8]);
-            }
-            if g.limits != Limits::default() {
-                v.extend((g.limits.max_units as u16).to_le_bytes());
-                v.extend(g.limits.search_steps.to_le_bytes());
             }
             v
         }
@@ -915,25 +900,10 @@ pub(crate) fn seat_extra(extra: &[u8], slot: u8) -> (u8, u8, u8, bool) {
     }
 }
 
-/// The unit limit and the search steps the lobby's extra bytes say (`room_extra`), None when they are the stock ones.
-pub(crate) fn limits_extra(extra: &[u8]) -> Option<Limits> {
-    let b = extra.get(5 + 4 * *extra.get(4)? as usize..)?;
-    Some(Limits { max_units: u16::from_le_bytes(b.get(..2)?.try_into().ok()?) as u32, search_steps: u32::from_le_bytes(b.get(2..6)?.try_into().ok()?) })
-}
-
-/// The limits of a match for its players to read.
-pub(crate) fn limits_line(l: &Limits) -> String {
-    let steps = if l.search_steps == 0 { String::new() } else { format!(", {} pathfinding steps a tick", l.search_steps) };
-    format!("{} units a player{steps}", l.max_units)
-}
-
 /// The lines that show a lobby on a terminal. `me` is this machine's slot.
 fn roster_lines(l: &Lobby, me: u8, host: bool) -> Vec<String> {
     let taken = l.seats.iter().filter(|s| s.taken).count();
     let mut v = vec![format!("netplay: the lobby: map {}, {} of {} slots taken", if l.map.is_empty() { "(none)" } else { &l.map }, taken, l.seats.len())];
-    if let Some(x) = limits_extra(&l.extra) {
-        v.push(format!("netplay:     {}", limits_line(&x)));
-    }
     for s in &l.seats {
         let who = if !s.taken {
             "free".to_string()
@@ -1401,20 +1371,13 @@ impl Inner {
                         g.los = val.parse().unwrap_or(0);
                         true
                     }
-                    ("max_units" | "search_steps", _) => match g.limits.set(&key, &val) {
-                        Ok(()) => true,
-                        Err(e) => {
-                            self.notes.push(format!("netplay: {e}"));
-                            return;
-                        }
-                    },
                     _ => false,
                 };
                 if ok {
                     self.notes.push(format!("netplay: the option {key} is now {val}"));
                     room.rev += 1;
                 } else {
-                    self.notes.push("netplay: option commander_death 0|1, option start_positions fixed|random, option mapping 0|1, option los 0|1|2, option max_units 20-3200, option search_steps 0-100000".to_string());
+                    self.notes.push("netplay: option commander_death 0|1, option start_positions fixed|random, option mapping 0|1, option los 0|1|2".to_string());
                 }
             }
             "kick" => {
@@ -2549,26 +2512,6 @@ mod tests {
         assert!(Generated::new("Painted Desert", 11, &[], 0, None).is_err());
         assert!(Generated::new("  ", 2, &[], 0, None).is_err());
         assert_eq!(Generated::new("\"Red Hot Lava\"", 2, &[], 0, None).unwrap().map, "Red Hot Lava");
-    }
-
-    #[test]
-    fn the_limits_of_a_match_reach_its_text_and_its_lobby() {
-        let args = |more: &str| parse_args(&format!("--game g --out o --host --map X --lan {more}").split_whitespace().map(str::to_string).collect::<Vec<_>>());
-        let g = args("").unwrap().generate.unwrap();
-        assert!(!g.full_text().contains("max_units") && !g.full_text().contains("search_steps"));
-        assert_eq!(limits_extra(&room_extra(&room_of(g))), None);
-        let g = args("--max-units 3200 --search-steps 6665").unwrap().generate.unwrap();
-        assert!(g.full_text().contains("max_units 3200\nsearch_steps 6665\n"));
-        let r = room_of(g);
-        let extra = room_extra(&r);
-        assert_eq!(limits_extra(&extra), Some(Limits { max_units: 3200, search_steps: 6665 }));
-        assert_eq!(seat_extra(&extra, 1), (1, 1, 0, false));
-        let mut full = Generated::new("X", 10, &[], 1, None).unwrap();
-        full.limits.max_units = 1000;
-        assert!(room_extra(&room_of(full)).len() <= join::MAX_LOBBY_EXTRA);
-        assert!(args("--max-units 3201").is_err() && args("--max-units 5").is_err() && args("--search-steps -1").is_err());
-        let file = |more: &str| parse_args(&format!("--game g --out o --host s.txt --lan {more}").split_whitespace().map(str::to_string).collect::<Vec<_>>());
-        assert!(file("").is_ok() && file("--max-units 1000").is_err());
     }
 
     #[test]

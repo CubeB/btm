@@ -186,7 +186,7 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    slot's `info` record, `PlayerInfo`; the slot table above is only the lobby's list of slot ids) holds
    the map name, the host flag (set for the local player's slot only), the scenario's `mapping`, `line_of_sight`, `los_type`,
    `commander_death` and start-position setting, `cheating` 0, the unit limit (the game's unit-limit setting, 250 when
-   nothing sets it, kept in 16 bits; btm's `max_units` key sets it, 4.14), and the slot's `metal` and `energy` (the scenario's values, 1000 by default, kept in 16
+   nothing sets it, kept in 16 bits; a mod can raise it, 4.14), and the slot's `metal` and `energy` (the scenario's values, 1000 by default, kept in 16
    bits, not times 100). The host slot that the start resources read is the first slot from 0 to 9 whose type is not 0 and
    whose host flag is set, or the slot itself when none has it. A **watching**
    slot is one whose record has its watching bit set; no scenario key sets it, and the load skips such a slot after its two draws
@@ -1040,21 +1040,16 @@ format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
-### 4.14 Matches above the game's unit limit (btm's own)
+### 4.14 Matches of a mod with a higher unit limit (btm's own)
 
-This section is btm's own: the original game stops at 500 units a player and the kit's `PlayerView` holds no more. A match that names
-neither key below plays exactly as the rest of this spec says, with the same bytes in every log.
+This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.6): the original game stops at 500 units a player and the kit's
+`PlayerView` holds no more. Without such a mod a match plays exactly as the rest of this spec says, with the same bytes in every log.
 
-**The keys.** Two keys of the match text, the same for every player and kept in the match's record:
-
-| Key | Values | Default | Meaning |
-| --- | --- | --- | --- |
-| `max_units` | 20 to 3200 | 250 | the units each player can have: `Game.maxUnits` and `maxUnitsSetting`, from which `units.AllocateUnitMemory` sizes the unit table |
-| `search_steps` | 0 to 100000 | 0 | what `pathworld.SearchStepLimit` answers from the load on; 0 leaves pathfinding its own 1333 steps a tick |
-
-Another value is an error of the scenario (4.13). A campaign mission (game type 1) takes no `max_units`: its limit is 250 here and its own
-`maxunits`. The highest limit is 3,200 because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its
-target's number as a signed 16-bit value, and a cell of the view keeps a unit's in 15 bits.
+- **The unit limit** is the options record's `maxUnits` when it is not 0: `Game.maxUnits` and `maxUnitsSetting`, from which
+  `units.AllocateUnitMemory` sizes the unit table. A campaign mission (game type 1) keeps 250, and its own `maxunits`. The highest limit is 3,200
+  because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its target's number as a signed 16-bit value, and a
+  cell of the view keeps a unit's in 15 bits.
+- **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on.
 
 **At the default limit or below** every table and area is where the kit puts it, with the kit's size.
 

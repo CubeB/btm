@@ -794,7 +794,9 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
         if h.load_top > h.load_end {
             return Err("load_data: the region is full".to_string());
         }
-        h.pathfinding_search_steps = sc.search_steps;
+        if h.mod_search_steps != 0 {
+            h.pathfinding_search_steps = h.mod_search_steps;
+        }
     }
     super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);

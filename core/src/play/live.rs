@@ -38,10 +38,6 @@ pub trait Front {
     /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
     /// say. Called when it changes; a front with nowhere to show it ignores it.
     fn status(&mut self, _text: Option<&str>) {}
-    /// The unit limit and the search steps of the skirmishes started from the menus.
-    fn limits(&self) -> scenario::Limits {
-        Default::default()
-    }
     /// The music player of a session that starts at the menus, asked for once, before the module's `Load`. None: nothing plays.
     fn music(&mut self) -> Option<Box<dyn present::MusicPlayer>> {
         None
@@ -349,8 +345,6 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     crate::mods::session::layer(&mut files)?;
     let mut sc = scenario::parse("live", &format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1))?;
     sc.after_end = Some(1);
-    let limits = front.limits();
-    (sc.max_units, sc.search_steps) = (limits.max_units, limits.search_steps);
     {
         let h = host(c);
         h.files = Some(files);

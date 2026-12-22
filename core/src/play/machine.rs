@@ -711,6 +711,8 @@ impl Machine {
         #[cfg(feature = "mods")]
         if let Some((r, options)) = region {
             r.write(&store.data().mem, &options);
+            store.data_mut().mod_max_units = options[crate::mods::resolve::OPTION_MAX_UNITS];
+            store.data_mut().mod_search_steps = options[crate::mods::resolve::OPTION_SEARCH_STEPS];
             store.data_mut().mod_region = Some(Box::new(r));
         }
         #[cfg(feature = "mods")]

@@ -128,6 +128,9 @@ pub struct Host {
     /// the engine-side hooks the router needs (set by the match setup)
     pub quiet_fuel: bool,
     pub pathfinding_search_steps: u32,
+    /// what the mod set asks for (its options record), 0 for the stock value: the unit limit and the pathfinding steps of a tick
+    pub mod_max_units: u32,
+    pub mod_search_steps: u32,
     pub present: Option<Box<super::present::PresentState>>,
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
     pub collect: bool,
@@ -189,6 +192,8 @@ impl Host {
             emit_log: None,
             quiet_fuel: true,
             pathfinding_search_steps: 0,
+            mod_max_units: 0,
+            mod_search_steps: 0,
             present: None,
             collect: false,
             collected: Vec::new(),

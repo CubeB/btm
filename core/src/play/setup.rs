@@ -95,8 +95,11 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     let mut st = Setup { game_type: sc.game_type, sides, start_random: sc.start_random, difficulty: sc.difficulty, ..Default::default() };
     st.map = sc.map.clone().unwrap_or_default();
     st.campaign = sc.campaign.clone();
-    // a campaign mission keeps the stock tables: its own `maxunits` is the mission's
-    st.max_units = if sc.game_type == 1 { DEFAULT_LIMIT } else { sc.max_units };
+    // only a mod raises the limit, and not a campaign mission's, whose own `maxunits` is the mission's
+    st.max_units = match host(c).mod_max_units {
+        n if n != 0 && sc.game_type != 1 => n,
+        _ => DEFAULT_LIMIT,
+    };
     let highest = (0..10).filter(|i| sc.slots[*i].named).max();
     let count = match sc.player_slots {
         Some(n) => n.min(10),
