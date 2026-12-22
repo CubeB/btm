@@ -355,6 +355,20 @@ pub fn energy_wanted() -> bool {
     AIR > 0 && seen().energy_wanted
 }
 
+/// The bomber a plant of the air arm makes, for what the plant draws (`energy.rs`): none for a factory that is no
+/// such plant.
+pub fn bomber_of(def: Def) -> Option<u32> {
+    if AIR == 0 || !is_plant(def) {
+        return None;
+    }
+    best_of(def, is_bomber, |d| d.firepower() / d.metal_cost().max(1.0))
+}
+
+/// Whether the player has fewer bombers than it keeps, counting those begun.
+pub fn bombers_due() -> bool {
+    AIR > 0 && seen().bombers < AIR
+}
+
 /// Whether the player's next factory is to be an aircraft plant.
 pub fn plant_wanted() -> bool {
     AIR > 0 && seen().plant_wanted
@@ -381,7 +395,8 @@ pub fn produce(factory: Unit, player: Player, world: &World) -> Option<Option<u3
     let seen = seen();
     let def = factory.def();
     if AIR > 0 && !world.split && is_plant(def) {
-        if seen.bombers >= AIR || short_of_energy(player) {
+        // Energy: nor without the energy coming in for it (`energy::BOMBER_SPARE`).
+        if seen.bombers >= AIR || short_of_energy(player) || crate::energy::bomber_waits(def, player) {
             return Some(None);
         }
         seen.bombers += 1;

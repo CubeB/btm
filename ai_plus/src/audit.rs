@@ -64,6 +64,7 @@ pub fn class_of(want: Want) -> u32 {
         Want::Factory => 3,
         Want::Maker => 4,
         Want::Tower => 5,
+        Want::Storage => 6,
     }
 }
 

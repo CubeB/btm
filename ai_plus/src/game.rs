@@ -30,6 +30,11 @@ extern "C" {
     #[link_name = "Emit"]
     fn emit(effect: *const i32, size: i32);
 }
+#[link(wasm_import_module = "economy")]
+extern "C" {
+    #[link_name = "UnitAccount"]
+    fn unit_account(unit: u32, out: *mut f32);
+}
 
 // The data words: the core writes them before every call.
 #[no_mangle]
@@ -53,7 +58,7 @@ pub static mut g_ownOrders: i32 = crate::knob::knob!("OWN_ORDERS", 1) as i32;
 
 /// Adds to a debug number.
 pub fn note(index: usize, add: i32) {
-    if crate::audit::ON {
+    if crate::audit::ON || crate::energy_audit::ON {
         return;
     }
     // SAFETY: the module runs on one thread; the write is volatile because only the core reads the words.
@@ -65,14 +70,15 @@ pub fn note(index: usize, add: i32) {
 
 /// Sets a debug number.
 pub fn mark(index: usize, value: i32) {
-    if crate::audit::ON {
+    if crate::audit::ON || crate::energy_audit::ON {
         return;
     }
     // SAFETY: as `note`.
     unsafe { (&raw mut g_debug).cast::<i32>().add(index % 16).write_volatile(value) }
 }
 
-/// Sets all the debug numbers at once: the builders' account (`audit`), which has them to itself.
+/// Sets all the debug numbers at once: the builders' account (`audit`) or the energy account (`energy_audit`), which
+/// has them to itself.
 pub fn trace(words: &[i32; 16]) {
     for (index, &word) in words.iter().enumerate() {
         // SAFETY: as `note`.
@@ -902,4 +908,48 @@ pub fn order_reclaim(builder: Unit, target: Unit) -> bool {
     }
     publish(&[EFFECT_ADD_ORDER, offset(builder.0) as i32, order, 0, offset(target.0) as i32, 0, 0, 0, 0, 0, 0]);
     true
+}
+
+/// What the energy account (`energy_audit.rs`) reads: a unit's account of the second the game last settled
+/// (`specs/economy.md`, `UnitAccount`): what it made, what it asked for, and what it owes and is held back for.
+pub struct Account {
+    pub energy_made: f32,
+    pub energy_asked: f32,
+    pub energy_owed: f32,
+    pub metal_made: f32,
+    pub metal_owed: f32,
+}
+
+impl Unit {
+    pub fn account(self) -> Account {
+        // An account is two ledgers of six floats, energy then metal: made, asked, paid, owed, and the first two
+        // of the second before.
+        let mut ledger = [0f32; 12];
+        // SAFETY: the slot reads the unit's record and writes the twelve floats of `ledger`.
+        unsafe { unit_account(offset(self.0), ledger.as_mut_ptr()) };
+        Account { energy_made: ledger[4], energy_asked: ledger[5], energy_owed: ledger[3], metal_made: ledger[10], metal_owed: ledger[9] }
+    }
+}
+
+impl Def {
+    /// Makes its energy from the wind.
+    pub fn is_wind(self) -> bool {
+        rf(self.0 + L::UnitDef::windgenerator) > 0.0
+    }
+}
+
+/// What the energy rules (`energy.rs`) read of a type.
+impl Def {
+    /// The energy the unit gives now: as `energy_out`, with the wind as it blows at this moment.
+    pub fn energy_now(self) -> f32 {
+        let made = rf(self.0 + L::UnitDef::energymake);
+        let used = rf(self.0 + L::UnitDef::energyuse);
+        let wind = rf(self.0 + L::UnitDef::windgenerator).max(0.0) * rf(game() + L::Game::windStrength);
+        made + if used < 0.0 { -used } else { 0.0 } + wind
+    }
+
+    /// The energy the unit adds to what the player's store holds.
+    pub fn energy_storage(self) -> f32 {
+        rf(self.0 + L::UnitDef::energystorage)
+    }
 }

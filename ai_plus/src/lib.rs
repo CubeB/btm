@@ -8,6 +8,8 @@
 mod air;
 mod army;
 mod audit;
+mod energy;
+mod energy_audit;
 mod fight;
 mod game;
 mod knob;
