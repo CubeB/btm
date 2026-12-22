@@ -2008,3 +2008,7 @@ Unclear in spec/kit: the spec does not say how the module knows `gameType` in th
 - Finding 4 (two scans) and 5 (stack copies): kept. The load frame has no game type, so the scan there is needed for the radar picture; the stack stays at 1344 of 4096.
 
 Build after these changes: `sh build.sh` exit status 0, last line `worst stack depth 1344`.
+
+### Verdicts of this hand-over
+
+req1 (baseline module as found, `all`): differs in battle, display, frontend and interface of both mission scenarios, `frontend-cc-mission` (display, frontend, frame 96), `frontend-console-music` (interface, frame 725), and sound (count at frame 1) in many scenarios. req2 (this branch, `all`): `mission-cc-skeeters` and `mission-core-tanks` equal in every scope; no difference that req1 lacks; battle equal. The remaining differences are those of req1 and not caused by this change.
