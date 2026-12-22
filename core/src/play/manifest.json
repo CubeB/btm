@@ -49,6 +49,7 @@
   "map": 9,
   "mission": 2,
   "movement": 5,
+  "music": 1,
   "network": 2,
   "orders": 6,
   "pathfinding": 4,
@@ -1392,6 +1393,53 @@
      "block"
     ],
     "int"
+   ]
+  },
+  "music": {
+   "TrackCount": [
+    [],
+    "int"
+   ],
+   "Playing": [
+    [],
+    "int"
+   ],
+   "SetCategory": [
+    [
+     "int",
+     "int"
+    ],
+    "void"
+   ],
+   "PlayTrack": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "StartNarration": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "StopMusic": [
+    [],
+    "void"
+   ],
+   "PauseMusic": [
+    [],
+    "void"
+   ],
+   "ResumeMusic": [
+    [],
+    "void"
+   ],
+   "SetMusicVolume": [
+    [
+     "int"
+    ],
+    "void"
    ]
   },
   "network": {

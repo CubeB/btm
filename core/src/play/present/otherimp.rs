@@ -259,6 +259,75 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             s.sound.push(format!("{t} stop_stream - - - - -"));
             Ok(())
         },
+        // the gate's host (host-display.md, 4.8, "Music"): nothing plays; the fade's end comes on the frame clock
+        ("music", "TrackCount") => |c, _, r| {
+            let n = st(c).track_count;
+            ret_i32(r, n);
+            Ok(())
+        },
+        ("music", "Playing") => |_, _, r| {
+            ret_i32(r, 0);
+            Ok(())
+        },
+        ("music", "SetCategory") => |c, p, _| {
+            let (cat, fade) = (ai32(p, 0), ai32(p, 1));
+            if !(0..=4).contains(&cat) {
+                return refuse(c, "SetCategory", "a music category is outside 0 to 4");
+            }
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} music_category {cat} {fade} - - -"));
+            if fade != 0 {
+                s.fade_end = Some(s.cur_frame + if cat == 0 { 159 } else { 38 });
+            }
+            Ok(())
+        },
+        ("music", "PlayTrack") => |c, p, _| {
+            let k = ai32(p, 0);
+            if k < 1 || k > st(c).track_count {
+                return refuse(c, "PlayTrack", "a music track is outside 1 to TrackCount");
+            }
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} music_track {k} - - - -"));
+            Ok(())
+        },
+        ("music", "StartNarration") => |c, p, _| {
+            let name = sound_name(c, "StartNarration", au32(p, 0))?;
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} narration {name} - - - -"));
+            Ok(())
+        },
+        ("music", "StopMusic") => |c, _, _| {
+            let s = st(c);
+            let t = s.cur_tick;
+            s.fade_end = None;
+            s.sound.push(format!("{t} music_stop - - - - -"));
+            Ok(())
+        },
+        ("music", "PauseMusic") => |c, _, _| {
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} music_pause - - - - -"));
+            Ok(())
+        },
+        ("music", "ResumeMusic") => |c, _, _| {
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} music_resume - - - - -"));
+            Ok(())
+        },
+        ("music", "SetMusicVolume") => |c, p, _| {
+            let v = ai32(p, 0);
+            if !(0..=64).contains(&v) {
+                return refuse(c, "SetMusicVolume", "a music volume is outside 0 to 64");
+            }
+            let s = st(c);
+            let t = s.cur_tick;
+            s.sound.push(format!("{t} music_volume {v} - - - -"));
+            Ok(())
+        },
         ("interface", "Scroll") => |c, p, _| {
             let s = st(c);
             let (t, x, z) = (ai32(p, 0), ai32(p, 1), ai32(p, 2));
