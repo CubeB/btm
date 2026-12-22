@@ -947,6 +947,16 @@ In a live session the core calls the slots of `kit:interfaces/host.h` (the host 
 2.1) and hands the host what the module drew and asked for. The module's calls inside `Frame` are taken as these, in the order
 the module made them, and handed over before the frame is presented:
 
+- **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
+  import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core is the host of every one of them, so the
+  manifest the core runs the game with names the major of each group and, for each, the signature of every call the module imports, as the
+  kit's manifest gives them (`kit:wasm/modules.json`, `majors` and `signatures`; for `music`, major 1 and its nine calls,
+  `kit:docs/module-abi.md`, section 17). The core's set of modules is checked before any call is made: an import that no group of the set
+  provides, or whose signature differs from the group's, refuses the module and with it the run, and a core that leaves one group
+  out plays no scenario. What each call of the `music` group does is the next item and 4.10; in a test-mode run, which has no music
+  device, the core answers all nine as the gate's host does (`kit:docs/presentation-interface.md`, section 4, "`music`";
+  `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a session that starts in a match), `Playing` 0, the
+  other calls written as the sound log's music lines (`kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says.
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
@@ -1105,4 +1115,4 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The pin above holds for the rest of this spec.
