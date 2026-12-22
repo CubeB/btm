@@ -265,8 +265,9 @@ struct Census {
     constructors: u32,
     /// Fighting units that cannot cross water.
     land_fighters: u32,
-    /// Fighting units of every kind.
+    /// Fighting units of every kind, and those among them that outrange a commander (`SIEGE_RANGE`).
     fighters: u32,
+    siege: u32,
     commander: Option<Unit>,
     idle_builders: Some8,
     idle_factories: Some8,
@@ -284,6 +285,7 @@ fn census(player: Player, memory: &mut Memory, now: u32) -> Census {
         constructors: 0,
         land_fighters: 0,
         fighters: 0,
+        siege: 0,
         commander: None,
         idle_builders: Some8::NONE,
         idle_factories: Some8::NONE,
@@ -327,6 +329,7 @@ fn census(player: Player, memory: &mut Memory, now: u32) -> Census {
                 }
             } else if is_fighter(def) {
                 c.fighters += 1;
+                c.siege += (def.steady_range() >= crate::army::SIEGE_RANGE) as u32;
                 if !terrain::crosses(def) {
                     c.land_fighters += 1;
                 }
@@ -901,6 +904,8 @@ const CONSTRUCTORS: u32 = knob!("CONSTRUCTORS", 2) as u32;
 /// The constructors made before the first fighting units, and the fighting units that come before the rest.
 const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 2) as u32;
 const FIGHTERS_FIRST: u32 = knob!("FIGHTERS_FIRST", 3) as u32;
+/// The fighting units a player has before it makes units that outrange a commander.
+const SIEGE_AFTER: u32 = knob!("SIEGE_AFTER", 6) as u32;
 /// The ground units kept at home where the land is split by water and they cannot reach the enemy.
 const HOME_GUARD: u32 = 4;
 
@@ -936,6 +941,12 @@ fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u
         return None;
     }
     let wanted = |d: Def| is_wanted_fighter(d, world);
+    // Units that outrange a commander's D-gun, for the strike on it: a share of the army once it has some size.
+    if crate::army::SIEGE_SHARE > 0.0 && c.fighters >= SIEGE_AFTER && (c.siege as f32) < crate::army::SIEGE_SHARE * c.fighters as f32 {
+        if let Some(kind) = best_of(factory, |d| wanted(d) && d.steady_range() >= crate::army::SIEGE_RANGE, |_, d| worth(d)) {
+            return Some(kind);
+        }
+    }
     let top = factory.def().builds().map(Def::of_kind).filter(|&d| wanted(d)).map(worth).fold(0.0, f32::max);
     if top > 0.0 {
         return best_of(factory, |d| wanted(d) && worth(d) >= WORTH_MADE * top, |kind, d| worth(d) / (owned(kind) + 1) as f32);

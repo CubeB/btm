@@ -228,6 +228,13 @@ pub struct World {
     pub chance: f32,
 }
 
+/// A siege: this share of the army is units whose weapon reaches `SIEGE_RANGE` world units or more, beyond a
+/// commander's D-gun and its walk towards an enemy; the strike on the commander is theirs alone, when the wave has
+/// `SIEGE_STRIKE` of them, and the units of shorter reach keep to the buildings. 0: no siege.
+pub const SIEGE_SHARE: f32 = crate::knob::knob!("SIEGE_SHARE", 0);
+pub const SIEGE_RANGE: i32 = crate::knob::knob!("SIEGE_RANGE", 400) as i32;
+const SIEGE_STRIKE: u32 = crate::knob::knob!("SIEGE_STRIKE", 5) as u32;
+
 /// Whether a wave gathers `STAGE_OUT` cells short of its target before it attacks: until `STAGE_SHARE` tenths of it
 /// stand within `STAGE_NEAR` cells of the place, or `STAGE_WAIT` ticks after it left. A target nearer the base than
 /// that is attacked at once.
@@ -471,7 +478,11 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     // while its health keeps falling, losses or not: a wave that turned back to a building as it was worn down left
     // the commander to repair itself, and split itself between the two. A strike that gets nowhere is given up for
     // the buildings, which a wave can win by.
-    let strength: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(power).sum();
+    // With a siege, the strike on the commander is made by the units that outrange it; the rest keep to the buildings.
+    let sieging = SIEGE_SHARE > 0.0;
+    let outranges = |u: &Unit| !sieging || u.def().steady_range() >= SIEGE_RANGE;
+    let strength: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def()) && outranges(u)).map(power).sum();
+    let strikers = if sieging { army().filter(|u| memory.in_wave(*u) && goes(u.def()) && outranges(u)).count() as u32 } else { wave };
     let wave_metal: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(|u| metal(u.def())).sum();
     let health = world.commander.map_or(0, Unit::health_percent);
     let rested = memory.gave_up_at.is_none_or(|t| now.wrapping_sub(t) >= STRIKE_REST);
@@ -479,7 +490,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let begins = memory.attacking
         && !memory.striking
         && rested
-        && wave >= least
+        && strikers >= if sieging { SIEGE_STRIKE } else { least }
         && world.commander.is_some_and(|c| wave_metal >= STRIKE_METAL * metal(c.def()))
         && strength >= ODDS * world.guard_commander;
     if begins {
@@ -499,7 +510,10 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         memory.gave_up_at = Some(now);
     }
     memory.striking = (memory.striking || begins) && !gives_up && world.commander.is_some();
+    let building = target;
     let target = world.commander.filter(|_| memory.striking).unwrap_or(target);
+    let striking = memory.striking;
+    let aim = |unit: Unit| if striking && sieging && unit.def().steady_range() < SIEGE_RANGE { building } else { target };
     // The wave is sent afresh when it turns to the commander or away from it.
     let mut turns = begins || gives_up;
     // A wave gathers short of its target before it attacks, so that it arrives together and not strung out by its
@@ -524,7 +538,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
                 game::order_move(unit, world_pos(at));
             }
         }
-        _ => strike(unit, target),
+        _ => strike(unit, aim(unit)),
     };
     game::mark(12, strength as i32);
     game::mark(13, world.guard_commander as i32);
@@ -553,7 +567,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         }
         // A unit with an order it was given is left to it: an order is given once, but for a wave that turns.
         if turns && goes && memory.in_wave(unit) {
-            strike(unit, target);
+            strike(unit, aim(unit));
             continue;
         }
         if !unit.free() {

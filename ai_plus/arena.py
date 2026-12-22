@@ -34,7 +34,9 @@ MAPS = (
 )
 # The minutes the economy and the army are read at, in ticks (30 a second).
 MARKS = (5400, 10800, 18000)
-FIELDS = ["map", "seed", "seat", "result", "end", "left", "their_left", "lost", "their_lost", "first_armed"] + [
+# The metal made in the last `LATE` ticks of a match (3 minutes) is its income at the end.
+LATE = 5400
+FIELDS = ["map", "seed", "seat", "result", "end", "left", "their_left", "lost", "their_lost", "first_armed", "armed_end", "their_armed_end", "late_metal", "their_late_metal"] + [
     f"{what}{m // 1800}" for m in MARKS for what in ("metal", "armed", "their_metal", "their_armed")
 ]
 
@@ -94,6 +96,11 @@ def read_match(log, seat, cap):
     # the commander is armed from the start: the first fighting unit is the second armed one
     first = next((t for t in sorted(rows) if rows[t].get(seat, {}).get("armed", 0) > 1), "")
     row = dict(result=result, end=end, left=me["units"], their_left=them["units"], lost=me["losses"], their_lost=them["losses"], first_armed=first)
+    # how the two stand at the end: the armed units, and the metal made in the last minutes
+    before = rows[max((t for t in rows if t <= max(rows) - LATE), default=min(rows))]
+    for who, slot, p in (("", seat, me), ("their_", 1 - seat, them)):
+        row[f"{who}armed_end"] = p["armed"]
+        row[f"{who}late_metal"] = p["metal"] - before.get(slot, {}).get("metal", 0)
     for mark in MARKS:
         # the last report at or before the mark: a match that ended sooner keeps what it had
         at = max((t for t in rows if t <= mark), default=None)
@@ -207,6 +214,24 @@ def league(a):
         print(lines[-1], flush=True)
 
 
+def reread(a):
+    """Reads a kept run's logs again, for a run made before a column was added."""
+    out = os.path.join(RESULTS, a.name)
+    cap = 30000
+    with open(os.path.join(out, "about.txt"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("ticks "):
+                cap = int(line.split()[1])
+    old = load(a.name)
+    with open(os.path.join(out, "matches.tsv"), "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write(chr(9).join(FIELDS) + chr(10))
+        for r in old:
+            log = os.path.join(out, "logs", f"{r['map'].replace(' ', '_')}.{r['seed']}.{r['seat']}.log")
+            row = dict(map=r["map"], seed=r["seed"], seat=r["seat"], **(read_match(log, int(r["seat"]), cap) or dict(result="F", end=cap)))
+            f.write(chr(9).join(str(row.get(k, "")) for k in FIELDS) + chr(10))
+    print(totals(a.name, load(a.name)))
+
+
 def load(name):
     path = os.path.join(RESULTS, name, "matches.tsv")
     if not os.path.exists(path):
@@ -235,12 +260,17 @@ def totals(name, rows):
     score = sum(POINTS[r["result"]] for r in rows) / max(n, 1)
     won = [r for r in rows if r["result"] == "W"]
 
-    # A match not ended counts by the share of the units left that are the mod's, kept between a quarter and three.
+    # A match not ended counts by who is ahead at the end, kept between a quarter and three quarters.
     def soft_points(r):
         if r["result"] != "T":
             return POINTS[r["result"]]
-        mine, theirs = num(r, "left") or 0, num(r, "their_left") or 0
-        return min(0.75, max(0.25, mine / (mine + theirs))) if mine + theirs else 0.5
+        share = lambda mine, theirs: mine / (mine + theirs) if mine + theirs else 0.5
+        if num(r, "late_metal") is None:
+            lead = share(num(r, "left") or 0, num(r, "their_left") or 0)
+        else:
+            # who is ahead: half by the armed units, half by the metal coming in
+            lead = (share(num(r, "armed_end"), num(r, "their_armed_end")) + share(max(num(r, "late_metal"), 0), max(num(r, "their_late_metal"), 0))) / 2
+        return min(0.75, max(0.25, lead))
 
     soft = sum(soft_points(r) for r in rows) / max(n, 1)
     text = (
@@ -354,6 +384,9 @@ def main():
     g.add_argument("--game")
     g.add_argument("--core")
     g.set_defaults(fn=league)
+    rr = sub.add_parser("reread")
+    rr.add_argument("name")
+    rr.set_defaults(fn=reread)
     l = sub.add_parser("list")
     l.set_defaults(fn=list_runs)
     a = p.parse_args()
