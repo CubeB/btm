@@ -2,6 +2,8 @@
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
+mod passbuild;
+
 #[link(wasm_import_module = "los_radar")]
 extern "C" {
     #[link_name = "GetMapCell"]
@@ -1427,6 +1429,26 @@ fn full_build(k: u32, scratch: u32) {
     let h = c.height as i32;
     let (fx, fz) = (c.fx, c.fz);
     if fx < 1 || fz < 1 {
+        return;
+    }
+    if fz <= passbuild::MAX_FZ {
+        let words = c.cells.wrapping_add(base());
+        passbuild::build(
+            (w, h),
+            (fx, fz),
+            #[inline(always)]
+            |x, y| pass_value(&e, &c, x, y),
+            #[inline(always)]
+            |x| r8(scratch + x as u32),
+            #[inline(always)]
+            |x, v| w8(scratch + x as u32, v),
+            // the words are zeroed when they are allocated, and each value is put once
+            #[inline(always)]
+            |x, y, v| {
+                let wa = words.wrapping_add((((y >> 4) * w + x) as u32).wrapping_mul(4));
+                w32(wa, r32(wa) | v << (2 * (y & 15)));
+            },
+        );
         return;
     }
     // column x' in -1 ..= w + fx - 1 lives at scratch[x' + 1]
