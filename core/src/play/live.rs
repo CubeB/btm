@@ -163,7 +163,9 @@ struct Live<'f, F: Front> {
     map: Option<String>,
     /// The last match between people was decided (not ended by a fault or by the player closing the window).
     decided: bool,
-    /// The front ended the session (the window was closed).
+    /// The player left the last match between people by the exit question.
+    left: bool,
+    /// The session ends: the window was closed, or the player left a match for the desktop.
     closed: bool,
 }
 
@@ -370,7 +372,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     let (width, height) = front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false };
     let mut s = new_sess(&sc);
     let mut last_tick = 0;
     let mut played = false;
@@ -396,7 +398,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
                 let (why, failed) = match &r {
                     Ok((why, frame)) => {
                         s.frame = *frame;
-                        (format!("{why}; {status}"), !live.decided)
+                        (format!("{why}; {status}"), !live.decided && !live.left)
                     }
                     Err(e) => (e.clone(), true),
                 };
@@ -623,6 +625,7 @@ impl<F: Front> Live<'_, F> {
             }
             s.first_view = false;
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
+            self.see_leave(&out);
             // what the player asked in this frame travels to every machine
             if let Some(asked) = s.net.replace(Vec::new()) {
                 for cmd in asked {
@@ -636,7 +639,7 @@ impl<F: Front> Live<'_, F> {
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
                 eprintln!("lockstep: the match is over after tick {n}");
-                loop {
+                while !self.left {
                     if self.front.realtime() {
                         let now = Instant::now();
                         if now < self.next {
@@ -651,10 +654,12 @@ impl<F: Front> Live<'_, F> {
                     }
                     match self.frame(c, s, n, 0, false, 0)? {
                         Next::Quit => break,
-                        Next::Go(out) if out.ret != 0 => break,
                         // the multiplayer build's menus: the player left the score screen, and the session's menus take over
                         Next::Go(_) if netlobby::with(|b| b.left_score()).unwrap_or(false) => break,
-                        Next::Go(_) => s.net = Some(Vec::new()),
+                        Next::Go(out) => {
+                            self.see_leave(&out);
+                            s.net = Some(Vec::new());
+                        }
                     }
                 }
                 return Ok(format!("the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") }));
@@ -662,7 +667,7 @@ impl<F: Front> Live<'_, F> {
             if let Some(why) = ended {
                 return Ok(why);
             }
-            if out.ret != 0 {
+            if self.left {
                 ls.submit(Command { slot: seat, cmd: Cmd::Leave });
                 return Ok("the player left the match".to_string());
             }
@@ -673,7 +678,7 @@ impl<F: Front> Live<'_, F> {
 /// Plays one match between people against the game in `game`, with no menus: the match is the scenario every machine agreed on, and
 /// `ls` carries the players' commands. Returns why the match ended.
 pub fn run_match<F: Front>(game: &str, front: &mut F, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep) -> Result<String, String> {
-    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, closed: false };
+    let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false };
     live.net_match(game, m, ls, 0).map(|(why, _)| why)
 }
 
@@ -682,11 +687,22 @@ impl<F: Front> Live<'_, F> {
     /// (run.rs, then `play`), so that its record replays there. `frame` is the number of the session's frame before it (the menus'
     /// frames go on counting through it). Returns why the match ended and the session's last frame.
     fn net_match(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
-        self.decided = false;
+        (self.decided, self.left) = (false, false);
         let r = self.net_match_on(game, m, ls, frame);
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
+        // what the player was told of the match (paused, waiting) is over with it
+        self.front.status(None);
         r
+    }
+
+    /// The exit question's Yes in a match between people: to the main menu (`LeaveMatch`), or to the desktop (`Frame` returned 1),
+    /// which ends the session too.
+    fn see_leave(&mut self, out: &present::FrameOutcome) {
+        if out.ret != 0 || out.requests.iter().any(|r| matches!(r, Request::LeaveMatch)) {
+            self.left = true;
+            self.closed = out.ret != 0;
+        }
     }
 
     fn net_match_on(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {

@@ -785,6 +785,8 @@ fn sentence(t: &str) -> String {
 /// What failed, in the words of a player: the network side's reasons, and what to do about them.
 pub fn friendly(why: &str) -> String {
     let w = why.trim_start_matches("netplay: ").trim_start_matches("lockstep: ").trim_start_matches("ended before tick 1: ");
+    // the session's own count is for the log
+    let w = w.strip_suffix(" datagrams refused").and_then(|r| r.rsplit_once("; ")).map_or(w, |(said, _)| said);
     let has = |s: &str| w.contains(s);
     if has("no answer from the host's address") {
         "The host does not answer. Check that the code is the one the host gave and that the host's game is still open. On one network, the host's firewall must let btm-playtest in on private networks.".to_string()
@@ -992,5 +994,12 @@ mod tests {
         for t in ["Bob", "Btm", "BTMfan", "Alice (you)", "BT-M"] {
             assert!(!looks_like_code(t), "{t}");
         }
+    }
+
+    #[test]
+    fn a_player_is_not_told_of_datagrams() {
+        assert_eq!(friendly("the host ended the match; 0 datagrams refused"), "The host ended the match.");
+        assert_eq!(friendly("lockstep: this machine is too far behind the host; 12 datagrams refused"), "This machine is too far behind the host.");
+        assert_eq!(friendly("one thing; another"), "One thing; another.");
     }
 }

@@ -72,6 +72,9 @@ struct Link<A> {
     bye_wait: Option<(u32, u32, u64)>,
 }
 
+/// The host's own bit of `Host::pausing`.
+const HOST_BIT: u32 = 1 << 31;
+
 pub struct Host<A> {
     seq: Sequencer,
     host_slot: u8,
@@ -87,6 +90,9 @@ pub struct Host<A> {
     /// how many guests' hashes of a tick were compared with the host's
     reported: BTreeMap<u32, usize>,
     pause_requests: u32,
+    /// whose pause it is: a bit for each slot with an odd number of requests, the last bit for the host. The match is paused when
+    /// the number of bits is odd.
+    pausing: u32,
     /// whether a player has paused the match: the guests are told in every `State`
     pub paused: bool,
     /// 0 waits for ever
@@ -112,6 +118,7 @@ impl<A: Clone + PartialEq> Host<A> {
             events: Vec::new(),
             reported: BTreeMap::new(),
             pause_requests: 0,
+            pausing: 0,
             paused: false,
             drop_ms: DROP_MS,
             rejected: 0,
@@ -149,6 +156,7 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn submit(&mut self, cmd: Command) {
         if cmd == crate::sequencer::PAUSE {
             self.pause_requests += 1;
+            self.pausing ^= HOST_BIT;
         } else {
             self.seq.push_host(cmd);
         }
@@ -157,6 +165,22 @@ impl<A: Clone + PartialEq> Host<A> {
     /// How many times a player asked to pause or to go on since the last call. Each request turns the pause over.
     pub fn take_pause_requests(&mut self) -> u32 {
         std::mem::take(&mut self.pause_requests)
+    }
+
+    /// The guest of `slot` is gone, and its share of the pause with it. True when the match was paused by it and goes on now; its going
+    /// never pauses a match that runs.
+    pub fn pause_left(&mut self, slot: u8) -> bool {
+        let bit = 1 << (slot % 31);
+        if self.pausing & bit == 0 {
+            return false;
+        }
+        self.pausing &= !bit;
+        if self.pausing.count_ones() % 2 == 1 {
+            // its request had let go on what another one paused: the two go together
+            self.pausing &= self.pausing - 1;
+            return false;
+        }
+        true
     }
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
@@ -294,6 +318,7 @@ impl<A: Clone + PartialEq> Host<A> {
                     // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than that waiting here is not an honest guest
                     if c == crate::sequencer::PAUSE {
                         self.pause_requests += 1;
+                        self.pausing ^= 1 << (slot % 31);
                     } else if self.seq.waiting(slot) < MAX_PENDING_COMMANDS * 2 {
                         self.seq.push(slot, c);
                     }
