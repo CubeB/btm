@@ -25,6 +25,8 @@ pub enum Want {
     Maker,
     /// A gun tower in front of the base.
     Tower,
+    /// An energy storage building (`energy::STORE`).
+    Storage,
 }
 
 /// A site that was ordered built on: kept for a while so that a second builder is not sent to it, and so that a site
@@ -494,6 +496,14 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     // Extractors have no ceiling. With nowhere left for one: energy to spare made into metal, and then the energy to run
     // more of everything. A full store needs no more: what the metal makers take is energy that was to spare.
     add(Want::Extractor);
+    // Energy: a storage building while the store is full (`energy::STORE`); more energy by what will be drawn, or
+    // for a bomber that waits for it (`energy::AHEAD`, `energy::BOMBER_SPARE`).
+    if crate::energy::store_wanted(player) {
+        add(Want::Storage);
+    }
+    if crate::energy::wanted() {
+        add(Want::Energy);
+    }
     if energy_full && income - usage >= MAKER_SPARE && !metal_rich && makers < MAKERS {
         add(Want::Maker);
     }
@@ -535,6 +545,7 @@ pub fn fits(def: Def, want: Want) -> bool {
         Want::Factory => def.is_builder(),
         Want::Maker => def.makes_metal(),
         Want::Tower => !def.is_builder() && !def.extracts_metal() && !def.makes_metal() && !is_energy(def) && def.firepower() > 0.0,
+        Want::Storage => crate::energy::is_store(def),
     }
 }
 
@@ -544,7 +555,7 @@ pub fn fits(def: Def, want: Want) -> bool {
 fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
     let cost = def.metal_cost().max(1.0);
     match want {
-        Want::Extractor | Want::Maker => -cost,
+        Want::Extractor | Want::Maker | Want::Storage => -cost,
         // The cheapest (an anti-air tower, where a constructor has one), or by what it is worth in a fight for its metal.
         Want::Tower if TOWER_BY_WORTH => crate::army::sqrt(def.max_health() as f32 * def.firepower()) / cost,
         Want::Tower => -cost,
@@ -723,8 +734,10 @@ fn extractor_site_within(def: Def, builder: Unit, reach: i32, open: bool, memory
 const BASE_RINGS: i32 = 20;
 /// The cells from one site of the grid to the next.
 const PITCH: i32 = 4;
-/// The placement tests one search may make.
-const SITE_TESTS: u32 = 96;
+/// The placement tests one search may make. Energy: on wooded ground 96 are used up within some twenty cells of
+/// the base, and once that ground is built on a building for the base has no site: on Greenhaven a builder that was
+/// idle with energy the first want found none for it one time in three, and built an extractor.
+const SITE_TESTS: u32 = knob!("SITE_TESTS", 96) as u32;
 
 /// The clear cells kept between two buildings: room for units to pass.
 const GAP: i32 = 3;
@@ -864,10 +877,11 @@ const HELP_REACH: i32 = knob!("HELP_REACH", 32) as i32;
 /// walked 70 to 140 seconds to build a tower or a factory, with the commander at the base.
 const BASE_NEARER: i32 = knob!("BASE_NEARER", 40) as i32;
 
-/// Whether a want to build at a place of the base is another builder's (`BASE_NEARER`).
-fn left_to_nearer(builder: Unit, place: Cell, player: Player) -> bool {
+/// Whether a want to build at a place of the base is another builder's: one that is `nearer` cells and more nearer
+/// to it (`BASE_NEARER`; 0: never).
+fn left_to_nearer(builder: Unit, place: Cell, player: Player, nearer: i32) -> bool {
     let mine = distance(builder.cell(), place);
-    BASE_NEARER > 0 && player.units().any(|u| u != builder && !u.unfinished() && is_constructor(u.def()) && distance(u.cell(), place) + BASE_NEARER < mine)
+    nearer > 0 && player.units().any(|u| u != builder && !u.unfinished() && is_constructor(u.def()) && distance(u.cell(), place) + nearer < mine)
 }
 
 /// Orders the builder to build for the want, if it has a type for it and there is a site. With `far` the commander
@@ -878,7 +892,13 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
         Want::Factory => Some(world.home),
         _ => None,
     };
-    let tries = if place.is_some_and(|place| left_to_nearer(builder, place, player)) { 0 } else { CHOICES };
+    let out = distance(builder.cell(), world.home);
+    let passed = place.is_some_and(|place| left_to_nearer(builder, place, player, BASE_NEARER))
+        // Energy: an energy building is left for a builder nearer the base (`energy::NEARER`), and a storage
+        // building for one that is at the base.
+        || (want == Want::Energy && left_to_nearer(builder, world.home, player, crate::energy::NEARER))
+        || (want == Want::Storage && out > crate::energy::AT_BASE);
+    let tries = if passed { 0 } else { CHOICES };
     for skip in 0..tries {
         let Some(kind) = choose(builder, want, skip, world) else { break };
         let def = Def::of_kind(kind);
@@ -901,9 +921,9 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
                 site
             }
             Want::Tower => base_site(def, world.front, builder, player, memory, now),
-            Want::Factory => base_site(def, world.home, builder, player, memory, now),
+            Want::Factory | Want::Storage => base_site(def, world.home, builder, player, memory, now),
             Want::Energy | Want::Maker => {
-                let afield = BUILD_AFIELD > 0 && distance(builder.cell(), world.home) > BUILD_AFIELD;
+                let afield = BUILD_AFIELD > 0 && out > BUILD_AFIELD;
                 base_site(def, if afield { builder.cell() } else { world.home }, builder, player, memory, now)
             }
         };
@@ -1113,6 +1133,8 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         tier::look(player, memory, world, now);
     }
     let c = census(player, memory, now);
+    // Energy: what the player's units make and draw (`energy::AHEAD`, `energy::BOMBER_SPARE`).
+    crate::energy::look(slot, now);
     if SITE_DEAD {
         memory.forget_dead(player, slot, now);
     }
@@ -1165,6 +1187,11 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     }
     if audit::ON {
         audit::end();
+    }
+    // The energy account: the second that was last settled, and what this pass wanted.
+    if crate::energy_audit::ON {
+        let wanted = wants(player, &c, memory, now).map(|w| w.map_or(0, audit::class_of));
+        crate::energy_audit::pass(slot, player, wanted, memory.makers_on, now);
     }
     // Second tier: its account of the metal, and work for the advanced constructor.
     if tier::ON {

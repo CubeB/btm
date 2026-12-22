@@ -66,6 +66,10 @@ came out. `audit.py` adds it up from a run that reports every pass (see "Where t
     python3 ai_plus/audit.py LOG              # a player's account; --orders lists every order
     python3 ai_plus/audit.py --sum LOG ...    # a row a player and one for all
 
+Built with the knob `ENERGY_AUDIT`, it puts the energy account there instead (`src/energy_audit.rs`): the last second
+of the player's energy as the game settled it, by what made it and what asked for it. `energy_audit.py` adds that
+up (see "Where the energy goes").
+
 A run with fixed seeds is the same every time, but one match says little: a small change to the mod changes a whole
 match. A change is judged over many matches, by `arena.py`:
 
@@ -341,7 +345,9 @@ What follows from the numbers:
   constructor is the dearest thing in a first factory by energy: 2030 to 2410, three Peewees' worth. A solar collector
   gives 20 for 145 metal. A wind generator costs 52 and gives the map's wind: between the map's two limits over 5000,
   times 30, so 12 on average on Painted Desert (1.7 times a solar collector's energy for its metal), 8 on Red Hot Lava
-  and 9 on Greenhaven (about the same as solar).
+  and 9 on Greenhaven (about the same as solar). These are what the units' files say: a computer player at the
+  middle level of play is given 0.7 of what its units make, so that a solar collector gives it 14 and a factory
+  still takes its 50 (see "Where the energy goes").
 - **A metal maker** costs no metal and turns 60 energy a second into 1 metal: three solar collectors, 435 metal, for
   what one extractor gives for 50. It is for when no site is left.
 - **The second tier.** A moho mine (1508 metal, from an advanced constructor) takes three times an extractor's metal
@@ -999,6 +1005,204 @@ Seen and left: `UNSTICK` finds a place that cannot be reached only by sending a 
 the plateau a constructor was sent to five such deposits in turn, ten seconds each; the idle builder whose turn it is
 gets nothing when it is the commander on its way home, though another is idle; a constructor with no deposit within
 160 cells builds makers while one is free 164 to 191 cells off.
+
+## Where the energy goes
+
+The mod against itself on four maps (seed 1, both players, to tick 30000, 16 minutes 40; Ashap Plateau ended at
+27180), by the energy account (`ENERGY_AUDIT`, `src/energy_audit.rs`), from 2026-12-22. The account reads, after each
+pass, every unit's own account of the second the game last settled (`economy.UnitAccount`: what the unit made, what
+it asked for, what it owes), and only reads: a build with it on plays as one without. `energy_audit.py` adds it up:
+
+    KNOB_ENERGY_AUDIT=1 sh ai_plus/build.sh
+    core play ... --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 0 --ai-mod2 ai_plus/ai_plus.wasm --ai-mod2-players 1 --report 30 > LOG 2>&1
+    python3 ai_plus/energy_audit.py LOG ...           # each player, five minutes a row (--minutes 1: every minute)
+    python3 ai_plus/energy_audit.py --sum LOG ...     # the tables below
+    python3 ai_plus/energy_audit.py --spells LOG ...  # every spell of a store below 400
+
+**How the game shares energy that is short** (`specs/economy.md`, "The player" and "Settlement"), as the account
+shows it:
+
+- **A computer player is given less.** At the middle level of play, which the scenarios run at, it gets 0.7 of what
+  its units make (0.5 at the lowest, all of it at the highest), of energy and of metal: the commander gives 17.5 and
+  not 25, a solar collector 14 and not 20, a wind generator on Painted Desert 9 and not 12. What things cost is not
+  scaled. A factory at work asks for 47 a second: the whole of 3.4 solar collectors, 490 metal of them.
+- **A unit that was not paid does nothing in the next second.** The game settles once a second. With the store at
+  nothing it pays what was asked in part, and every unit it could not pay in full is refused all it asks for in the
+  second after: the factories and the builders do no work, and the extractors make no metal. Then what is owed is paid
+  and they work again, until the store is at nothing again. So while less comes in than is asked for, the store
+  goes from 0 to one second's income and down again, and never comes near a D-gun shot's 400: 97 coming in against
+  121 asked for is one second in five lost, by every factory, builder and extractor at once, for as long as it lasts.
+- **`energyUsage` is what was asked for, paid or not.** It stays up while units are held back, for energy or for
+  metal. So income below usage does hold all through a shortage of energy; but it also holds while the store is full
+  and metal is what is short, and a rule that waits for energy to spare by income less usage (the metal makers') does
+  not see the energy that is being lost.
+
+**Where it comes from and goes** (energy a second, the mean of the match; `fig`, `con`, `air` are the factories at
+a fighting unit, a constructor and an aircraft, `b-ex`, `b-en`, `b-fa`, `b-o` the builders at an extractor, an energy
+building, a factory and anything else, `mak` the metal makers, `ext` the extractors, `oth` every other unit):
+
+| Player | Store holds | In | solar | wind | commander | A wind generator: least/mean/most | Asked | fig | con | air | b-ex | b-en | b-fa | b-o | mak | ext | oth | D-gun | shots |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Greenhaven 0 | 1213 | 104 | 74 | 0 | 18 | | 110 | 24 | 10 | 18 | 13 | 14 | 2 | 7 | 0 | 15 | 4 | 1 | 2 |
+| Greenhaven 1 | 1213 | 90 | 61 | 0 | 18 | | 109 | 21 | 10 | 21 | 16 | 10 | 6 | 7 | 0 | 14 | 3 | 1 | 3 |
+| Painted Desert 0 | 1202 | 91 | 0 | 63 | 18 | 0/9/17 | 113 | 21 | 13 | 18 | 21 | 12 | 3 | 8 | 0 | 13 | 2 | 0 | 0 |
+| Painted Desert 1 | 1205 | 100 | 0 | 72 | 18 | 0/9/17 | 119 | 19 | 13 | 22 | 17 | 16 | 6 | 10 | 0 | 11 | 2 | 2 | 4 |
+| Red Hot Lava 0 | 1208 | 82 | 55 | 0 | 18 | | 145 | 22 | 14 | 25 | 21 | 40 | 5 | 6 | 0 | 8 | 1 | 2 | 6 |
+| Red Hot Lava 1 | 1201 | 72 | 43 | 0 | 18 | | 107 | 22 | 10 | 17 | 13 | 8 | 5 | 17 | 0 | 12 | 2 | 0 | 0 |
+| Ashap Plateau 0 | 1099 | 65 | 0 | 42 | 18 | 0/8/17 | 74 | 8 | 13 | 0 | 17 | 9 | 13 | 0 | 0 | 6 | 1 | 4 | 9 |
+| Ashap Plateau 1 | 1191 | 81 | 0 | 53 | 18 | 0/8/17 | 98 | 22 | 6 | 16 | 12 | 17 | 3 | 1 | 0 | 16 | 2 | 1 | 3 |
+| all | 1193 | 86 | 30 | 28 | 18 | 0/9/17 | 110 | 20 | 11 | 17 | 16 | 16 | 5 | 7 | 0 | 12 | 2 | 1 | 27 |
+
+**The store** (the share of the match, in percent, and the spells below 400; two spells no more than three seconds
+apart are one):
+
+| Player | Below 400 | Below a tenth | At 0 | Full | Spells | Median, s | Mean, s | Longest, s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Greenhaven 0 | 29 | 17 | 4 | 38 | 5 | 40 | 58 | 166 |
+| Greenhaven 1 | 43 | 29 | 8 | 24 | 6 | 31 | 72 | 286 |
+| Painted Desert 0 | 37 | 28 | 12 | 30 | 4 | 96 | 94 | 178 |
+| Painted Desert 1 | 24 | 18 | 8 | 46 | 3 | 46 | 83 | 183 |
+| Red Hot Lava 0 | 18 | 9 | 4 | 46 | 5 | 37 | 37 | 59 |
+| Red Hot Lava 1 | 34 | 22 | 8 | 27 | 3 | 123 | 113 | 135 |
+| Ashap Plateau 0 | 24 | 16 | 9 | 45 | 6 | 9 | 37 | 162 |
+| Ashap Plateau 1 | 38 | 25 | 11 | 13 | 5 | 37 | 70 | 145 |
+| all | 31 | 21 | 8 | 34 | 37 | 37 | 66 | 286 |
+
+| When | Seconds | Below 400 | % |
+| --- | --- | --- | --- |
+| the first four minutes | 1920 | 1037 | 54 |
+| later, with a bomber in the plant | 2785 | 843 | 30 |
+| later, with none | 3107 | 542 | 17 |
+
+**What was asked for as a spell began** (the mean of the five seconds before it, energy a second), and how long
+more energy took, from the start of a spell of 30 seconds and more:
+
+| Spells | Count | In | fig | con | air | b-ex | b-en | b-fa | b-o | ext | oth | D-gun | A shot just before |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all | 37 | 65 | 17 | 10 | 18 | 15 | 25 | 3 | 2 | 13 | 2 | 7 | 4 |
+| of 30 s and more | 22 | 59 | 15 | 7 | 15 | 10 | 27 | 5 | 4 | 14 | 2 | 3 | 1 |
+| shorter | 15 | 74 | 19 | 16 | 23 | 22 | 22 | 1 | 0 | 12 | 2 | 13 | 3 |
+
+| Spell of 30 s and more | Count | Ordered after, s (median) | The builder's walk, cells (median) | Finished after, s (median) | None finished |
+| --- | --- | --- | --- | --- | --- |
+| an energy building was on its way already | 13 | | | 13 | 0 |
+| none was | 9 | 22 | 54 | 64 | 3 |
+
+**What it cost** (a second counts as held when the unit was owed for at the end of the one before):
+
+| At work | Seconds | Held for energy | % | Held for metal | % |
+| --- | --- | --- | --- | --- | --- |
+| factories | 6296 | 545 | 9 | 1587 | 25 |
+| builders | 5745 | 576 | 10 | 1843 | 32 |
+
+The extractors did not make 432 of 39932 metal (1%) in the seconds they were held. 65939 of the 671556 energy made
+(10%) was lost at a full store, and 97766 (15%) was asked for and not had with the store below a tenth.
+
+What the numbers say:
+
+- **The store is below a shot for a third of a match (31%), and it is not spikes.** 37 spells in eight
+  player-matches, 66 seconds on average and up to 286; the spells shorter than 30 seconds are 238 of the 2447 seconds.
+  At the start of a spell 65 came in and 113 was asked for: the store's 1200 is 25 seconds of that. The D-gun took
+  1 energy a second of the 110 asked for (27 shots by eight players), and four spells began with a shot: the D-gun
+  does not empty the store, the empty store takes the D-gun away.
+- **The opening is 43% of it** (1037 of 2422 seconds): the commander builds at 87 to 95 energy a second with 17.5
+  coming in, and the first constructors are 37 a second each from a factory with 45 coming in. Everything in it is
+  held for energy, and nothing in it is waste; more energy there is what lost in the arena.
+- **After the opening, the bomber is two thirds of it.** A Thunder asks for 49 a second for 100 seconds, and three
+  are made one after another: 17 of the 110 asked for over a whole match, as much as the ground factory's fighting
+  units take (20). It is begun with a quarter of the store, 300, and nothing coming in for it. Of the 23 spells
+  after minute four, 14 began with a bomber in the plant, 953 of their 1409 seconds; with a bomber in the plant the
+  store is below 400 for 30% of the time, without one 17%.
+- **More energy comes late, because of who builds it and where.** The stall rule gives the energy building to
+  whichever builder is idle next. Where none was on its way when the store ran out it was ordered after 22 seconds,
+  of a builder 54 cells from the site (up to 193 and 379: a constructor at the far extractors), and stood after 64
+  seconds; three times it never did. In the longest spell (Greenhaven 1, 286 seconds) one constructor walked 122
+  seconds to build one solar collector, and that was all the energy built in it.
+- **On wooded ground an energy building has no site.** A site at the base is looked for by 96 placement tests
+  (`SITE_TESTS`), which trees use up within some twenty cells of it. By the builders' account (`AUDIT`, the same
+  four maps to tick 24000) a builder that was given work with energy wanted found no site for it 7 times of 22 on
+  Greenhaven, and built an extractor, which asks for 3 more; never in 60 times on the other three maps. Six of the
+  seven are in that longest spell, the commander 190 cells from home among them. With 1600 tests none of 15 failed.
+- **Wind is not it.** The store is below 400 for 31% of the time on the two maps with wind generators and 31% on
+  the two with solar collectors. A generator gives 9 on Painted Desert against the 12.3 it is rated at, which is the
+  0.7 of the level of play and nothing of the wind; it swings (a tenth of the time below 2.5, a tenth above 15.8,
+  lulls of 10 to 40 seconds), and a base of eight goes from 20 to 130 with it, which a store of 1200 does not ride out.
+- **Metal makers are not it**: none was built by any of the eight players. An extractor's site is nearly always there,
+  and the rule for a maker waits for income 60 above usage, which is never so while units are held for metal.
+- **Energy is lost while metal is short.** The store is full for 34% of the time, the factories are held for metal in
+  25% of their seconds and for energy in 9%: 10% of all the energy made runs over, while 15% is wanted and not there
+  at other times. Made into metal by makers it would be 137 metal a player in a match (at 60 for 1), 3% of what is made.
+
+**What was built from it** (`src/energy.rs`), each behind a knob that is off, and none of them an energy building
+before an extractor: that lost in the arena as `ENERGY_RESERVE` (0.45) and as `ENERGY_KEEP` (0.41). Each build
+played the build with no knob on the four maps in both seats, eight matches to tick 30000, with the account on in
+both. "Before" is the build with no knob in the same seat against itself; the seconds are counted to minute 15 or
+the end of the match; metal made and fighting units (finished units that move and have a weapon, bombers among
+them) are the opponent's and the build's in the same match, summed over the matches that got that far. The build
+with no knob against itself wins one of these eight and loses one (Ashap Plateau, by seat): eight matches say what
+a knob does to the store, not whether it wins.
+
+| Build | s below 400: before, after | After minute 4: before, after | At 0: before, after | Metal by 10 min: opponent, build | By 15 min | Fighting units at 10 min: opponent, build | At 15 min | D-gun shots: opponent, build | Won, lost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ENERGY_STORE=1`: one storage building, by a builder at the base, while the store is full | 2331, 1992 | 1294, 955 | 619, 547 | 25395, 25106 | 36204, 37651 | 88, 82 | 81, 85 | 33, 34 | 1, 1 |
+| `BOMBER_SPARE=1`: a bomber is begun with its energy coming in to spare, or with the store full | 2331, 2070 | 1294, 1033 | 619, 554 | 25563, 25530 | 30921, 30855 | 89, 89 | 73, 63 | 37, 30 | 0, 3 |
+| `ENERGY_STORE=1 BOMBER_SPARE=1` | 2331, 1759 | 1294, 722 | 619, 500 | 25401, 25038 | 35974, 37701 | 88, 81 | 81, 86 | 34, 36 | 0, 1 |
+| `BOMBER_SPARE=1 BOMBER_FULL=0`: not with the store full either | 2331, 1666 | 1294, 629 | 619, 442 | 25718, 25930 | 33101, 32898 | 88, 90 | 64, 75 | 41, 37 | 1, 2 |
+| `ENERGY_NEARER=40`: energy is left to a builder 40 cells nearer the base | 2331, 3025 | 1294, 1973 | 619, 836 | 24776, 26626 | 33570, 38262 | 91, 94 | 78, 95 | 34, 31 | 1, 1 |
+| `ENERGY_AHEAD=1`: energy after another extractor by what will be drawn, whatever the store holds | 2331, 1552 | 1294, 515 | 619, 423 | 25545, 24321 | 36667, 33625 | 92, 77 | 80, 67 | 27, 37 | 0, 1 |
+| `SITE_TESTS=1600`: a site is looked for over all twenty rings | 2331, 2370 | 1294, 1295 | 619, 750 | 25424, 24143 | 31566, 29947 | 88, 80 | 72, 65 | 23, 26 | 1, 3 |
+| `SITE_TESTS=1600 ENERGY_STORE=1 ENERGY_NEARER=40` | 2331, 2965 | 1294, 1875 | 619, 914 | 24490, 25582 | 33496, 37097 | 87, 90 | 77, 83 | 31, 33 | 0, 2 |
+
+The two to turn on together, match by match (`ENERGY_STORE=1 BOMBER_SPARE=1`; the map and the build's seat):
+
+| Match | s below 400: before, after | After minute 4: before, after | Metal by 10 min: opponent, build | By 15 min | Fighting units at 10 min: opponent, build | At 15 min | Bombers at most: before, after | Shots: opponent, build | Ended |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Greenhaven 0 | 292, 200 | 211, 119 | 3671, 4116 | 5326, 6302 | 11, 14 | 12, 18 | 3, 3 | 4, 3 | not |
+| Greenhaven 1 | 434, 112 | 322, 0 | 4327, 3371 | 5964, 5056 | 17, 7 | 10, 16 | 3, 3 | 1, 12 | not |
+| Painted Desert 0 | 369, 343 | 192, 166 | 3167, 3228 | 4384, 4889 | 12, 12 | 12, 12 | 3, 2 | 5, 0 | not |
+| Painted Desert 1 | 244, 203 | 61, 20 | 3037, 3197 | 4461, 5072 | 11, 12 | 16, 13 | 3, 2 | 3, 5 | not |
+| Red Hot Lava 0 | 176, 169 | 92, 85 | 2972, 3264 | 3962, 4321 | 12, 8 | 9, 5 | 2, 3 | 2, 4 | not |
+| Red Hot Lava 1 | 257, 257 | 134, 134 | 3337, 2972 | 3794, 4338 | 8, 11 | 5, 10 | 2, 2 | 6, 0 | not |
+| Ashap Plateau 0 | 212, 212 | 47, 47 | 2858, 2032 | 4901, 3136 | 13, 4 | 13, 4 | 0, 0 | 3, 9 | lost at 27180, as before |
+| Ashap Plateau 1 | 347, 263 | 235, 151 | 2032, 2858 | 3182, 4587 | 4, 13 | 4, 8 | 3, 2 | 10, 3 | not (won at 27180 before) |
+
+What each did:
+
+- **A storage building** (ARM: 240 metal, 2430 energy, 3000 held; 42 seconds of the commander) is built by five
+  players of eight, by four of them inside ten minutes, and the store is below 400 for 15% less of the time, 26%
+  less after the opening, with the metal and the army where they were. It is the energy that ran over, kept: the
+  recorded seconds played again with 3000 more room from minute four said a quarter less before it was built. Asked
+  to wait for metal to spare as well (`ENERGY_STORE_METAL=0.15`), no player built one: the store is full because
+  metal is short.
+- **The bomber with energy to spare** counts what the player's units make as they are rated, at the share of it
+  that comes in, against what its factories, steady users and builders draw at work, and begins a bomber when the
+  bomber's 54 fits, or when the store is full, which is when the count is wrong for want of metal. The store is
+  below 400 for a fifth less of the time after the opening, and the players had 13 bombers at their most where
+  they had 19. Without the full store (`BOMBER_FULL=0`) the store does best of all and the plant makes no bomber in
+  five player-matches of seven: nothing builds the energy it waits for while a deposit is free. A rule that keeps
+  the store up by building nothing.
+- **The two together** take a quarter off the time below 400 and 44% off it after the opening, with 17 bombers at
+  most for 19, the same metal, and as many fighting units.
+- **Energy left to the nearer builder** is the walk home taken away: a tenth more metal (7% by ten minutes, 14% by
+  fifteen) and more fighting units at fifteen minutes, and the store below 400 for 30% more of the time, half as
+  much again after the opening. The far
+  constructors go on to the next deposit, each extractor asks for 3 more, and the commander, now the one to build
+  energy, is at a factory or a tower or has walked off to a deposit itself (`IDLE_FAR`): on Greenhaven nobody built
+  energy from minute eight to minute twelve with the store at nothing. It is a knob for the metal, not for the store.
+- **Energy by what will be drawn**, in the place of the rule that waits for a half-empty store, does what it says
+  (60% less of the time below 400 after the opening) and costs what energy sooner cost before: 5% and 8% of the
+  metal and a sixth of the fighting units.
+- **More placement tests** end the missing sites on Greenhaven and change every search for a factory's and a
+  tower's site as well: the store is no better over the eight matches, and the army no better either. Left at 96.
+- Tried and taken out again, for no change that could be told: energy counted as short for ten seconds after it
+  was (2331 to 2366 seconds), and `BUILD_AFIELD` for an energy building only while building has stalled (2331 to
+  2269; most of the eight matches were the same match).
+
+Seen and left: the opening, which is 43% of the time below 400 and wants the energy sooner that loses; the
+commander away from the base when the store runs out, where a D-gun shot is wanted least and energy is built
+latest; the rule for a metal maker, which waits for income above usage and so never sees a full store while units
+are held for metal; and that the builders' account shows a tower ordered twice and passed over or left without a
+site six times in eight player-matches of thirteen minutes.
 
 ## Plan
 
