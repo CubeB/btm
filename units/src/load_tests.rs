@@ -414,3 +414,55 @@ fn a_load_keeps_every_load_region_address_with_or_without_the_area() {
         assert_eq!(r32(REGION + 52), 0);
     }
 }
+
+/// The value of a field as `find` reads it from the text and as `fld` does with the section's list, for every key.
+unsafe fn same_fields(text: &str, keys: &[&str]) -> usize {
+    let s = unitinfo(text);
+    index(s);
+    let listed = IDX_OF.0 == s.0 && s.a() != 0;
+    let mut found = 0;
+    for key in keys {
+        let want = find(s, 1, key.as_bytes());
+        assert!(fld(s, key.as_bytes()).0 == want.0, "{key} in {text}");
+        found += (want.0 != 0) as usize;
+    }
+    // another section of the same text is read as it is
+    let other = mk(s.a(), s.a().max(s.b().wrapping_sub(1)));
+    assert!(fld(other, b"a").0 == find(other, 1, b"a").0);
+    IDX_OF = NOR;
+    if listed { found } else { usize::MAX }
+}
+
+#[test]
+fn a_listed_section_answers_as_its_text_does() {
+    let _g = setup();
+    unsafe {
+        let keys = ["a", "A", "b", "", "a b", "name", "NAME", "x", "sub", "]", "none"];
+        assert_eq!(same_fields("[UNITINFO]{a=1;b=2;A = 3 ;name=;}", &keys), 5);
+        assert_eq!(same_fields("[UNITINFO]{a=1;[sub]{a=2;x=9;}b=4;}", &keys), 3);
+        // a body that ends early: no value's end, a section with no body, a stray brace
+        assert_eq!(same_fields("[UNITINFO]{a=1;b=2", &keys), 2);
+        assert_eq!(same_fields("[UNITINFO]{a=1;[sub] b=2;x=3;}", &keys), 2);
+        assert_eq!(same_fields("[UNITINFO]{a=1;}x=3;}", &keys), 2);
+        assert_eq!(same_fields("[UNITINFO]{=5; a b =6;}", &keys), 2);
+        // any texts of these pieces
+        let parts = ["a", "b", "x", "name", "=", "=", ";", ";", "{", "}", "[", "]", "[sub]{", " ", "\n", "1", "// a=7;\n", "/* b=8; */"];
+        let mut seed = 1u64;
+        for _ in 0..20_000 {
+            let mut text = String::from("[UNITINFO]{");
+            for _ in 0..seed % 40 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                text.push_str(parts[(seed >> 33) as usize % parts.len()]);
+            }
+            seed = seed.wrapping_add(12_345);
+            same_fields(&text, &keys);
+        }
+        // more fields than the list holds: read from the text
+        let mut long = String::from("[UNITINFO]{");
+        for i in 0..256 {
+            long.push_str(&std::format!("k{i}={i};"));
+        }
+        assert_eq!(same_fields(&std::format!("{long}}}"), &["k0", "k255"]), 2);
+        assert_eq!(same_fields(&std::format!("{long}a=1;}}"), &["k0", "k255", "a"]), usize::MAX);
+    }
+}
