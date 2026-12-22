@@ -139,6 +139,20 @@ either side and added units work.
   six in all (`AA_TOWERS`); the anti-air units stand between the base and its front and go in no wave; and the
   commander goes home while an armed aircraft is within 40 cells of it. An anti-air weapon is one that tracks its
   target (but a torpedo, or a missile that shoots down missiles) or that fires at aircraft only.
+- **Second tier** (`src/tier.rs`; `TIER2`, off: see "The second tier"). An advanced constructor is a mobile builder
+  whose best extractor takes more of a deposit than those of the player's own builders, and an advanced factory a
+  building that makes one. Once the first tier is running (eight extractors, `TIER2_EXTRACTORS`, or no deposit left
+  in a constructor's reach; 16 metal a second as a mean over 20 seconds, `TIER2_INCOME`; a factory, and three
+  fighting units standing) and no enemy fighting unit has been near the base for half a minute, the next
+  constructor that can builds the advanced factory. The factory makes one advanced constructor, again when it is lost, and nothing else. That constructor
+  reclaims the player's extractor on the deposit where a better one gains most, builds the better one where it
+  stood, and goes on to the next, each begun only with the energy for it coming in (the plan's builders build
+  energy first while it waits) and no enemy at the base. From `TIER2_FUSION` metal a second it builds its energy
+  building first, where that with its metal makers pays for itself sooner than the next extractor, and a maker
+  whenever the energy for one is to spare. While any of this is being built the factories go by its account and not
+  by the metal to spare: they start no unit while it has had less than `TIER2_SHARE` of the metal made, start one
+  as soon as it has, and when it has had more, the second tier begins nothing new until the rest has caught up.
+  With less than half of `TIER2_INCOME` coming in, what is being built is given up.
 
 It reads the enemy's units from the game's records with no test of what the player has seen, as `ai` does, unless
 built with the switch below.
@@ -226,6 +240,16 @@ What follows from the numbers:
   from the same deposit, and a fusion reactor (5130) gives 1000 energy. Its fighting units are worth no more for
   their metal than a Peewee, but have the health and range to stand against towers and area weapons. In a long match
   the moho mines are what the second tier is for.
+- **What the second tier costs and gives.** The way in is an advanced vehicle plant (1984 metal, from a
+  constructor) and its advanced construction vehicle (481): 2465 metal before the first moho mine, four minutes of
+  all the metal a player makes at 10 a second. A moho mine takes 0.003 of the metal under 5 by 5 cells where an
+  extractor takes 0.001 of that under 3 by 3, costs 8700 energy and 15 a second, and takes the advanced constructor
+  three minutes with nothing short. On the usual deposit of these maps an extractor gives 2.1 metal a second and
+  the moho mine 6.3: 1508 metal for 4.2 a second more (2.2 to 5.0 over the deposits seen), six minutes to pay for
+  itself, where an extractor on a free deposit takes one. A moho metal maker (58 metal, 9350 energy) turns 800
+  energy a second into 16 metal: 50 energy for 1 metal against the first tier's 60 (CORE: 625 into 12). A fusion
+  reactor runs one and a quarter of them: 5200 metal for 20 metal a second, more for its metal than a moho mine
+  gives, but all of it paid before any comes back.
 - **Bombers.** A Thunder (130 metal, but 5496 energy, and 100 seconds of an aircraft plant of 850 metal) drops a row
   of bombs of 158 damage each, of which one or two hit a building: an extractor takes one or two passes, a solar
   collector two or three, a constructor about five. A D-gun cannot hit it. An anti-air weapon is one that tracks
@@ -492,6 +516,143 @@ large map, and out again when one shows; the bombers are sent each on its own, s
 extractor and the second turn to another when it is there; nothing has the builders help the plant, which is what
 would bring the bombers sooner; the anti-air towers count among the plan's gun towers, so a base that has them
 builds fewer of those; and focus fire (`FOCUS`), which orders every armed unit, has not been kept from the bombers.
+
+### The second tier
+
+`TIER2` (`src/tier.rs`), from 2026-12-22. Not yet played in the arena: what follows is twelve matches a build
+against the build without it (the six maps of the air arm, seed 1, both seats), read at 25 minutes and played on to
+40, which tells a knob that works from one that does not and no more.
+
+**The types** come from the definitions, on either side: for ARM the advanced vehicle plant, its construction
+vehicle, the moho mine, the fusion reactor and the moho metal maker, and for CORE theirs (CORE against CORE on
+Greenhaven: the plant begun at 8.3 minutes, the constructor at 13, the first moho mine at 15.3). An advanced
+constructor that flies is not used, nor a factory that stands on water.
+
+**How a better extractor gets onto a deposit.** It cannot be built on one that has an extractor: the game's test of
+a site refuses a cell that a unit holds (`specs/map.md`, the build test). The old one has to go first, and the mod
+can order that: `orders.GetOrderType` in mode 12 with the extractor as its target gives the order to reclaim a unit
+(`ReclaimUnit`, `specs/orders.md`), and published as `ADD_ORDER` it has the constructor walk there and take the
+extractor apart, with no wreck left (`specs/units.md`, Kill: the reclaiming kind leaves none). On Greenhaven:
+ordered at tick 26220, at work at 26700, the ground bare at 26760 and the moho mine ordered onto the same middle in
+that pass, begun at 26880. The site is not tested before that order: the test fails just after the extractor has
+gone (two cells of the moho mine's 5 by 5 were still held by a unit), and the order goes through all the same. A
+deposit is taken only if the ring the larger footprint adds holds no unit and no feature; one where the order
+fails three times, or that the constructor cannot get to in 20 seconds of standing, is given up and left to the
+plan's builders. From the reclaiming to the finished moho mine the deposit gives nothing: 160 seconds with 14
+metal a second coming in, 210 with 10 to 14, and more than five minutes with 7.
+
+**The metal for it.** Nothing has to be saved up: the game takes a building's cost as it is built. But the plan's
+factories wait for metal to spare, and a dear building leaves none: with nothing done about it the advanced
+factory took more than nine tenths of all the metal for the four minutes it was built in, and no unit was made.
+The second tier therefore keeps an account: `TIER2_SHARE` of the metal made while it builds is its. While it has
+had less, the factories start no unit; once it has had its share they start one without the wait; and when it has
+had more, nothing new of it is begun (the constructor stands, the factory does not make it) until the rest of the
+plan has caught up. No builder of the plan helps a building of the second tier while no metal is stored: each one
+that helps asks for metal too. A builder cannot be held back to keep the share exact (a building left alone is
+taken down, below), so a building in hand takes what its builder asks for, some 60 to 75% with the factories
+running, and the share is put right by the rest that follows it.
+
+`TIER2_SAVE` (off) saves first: the factories leave the second tier's share in the store until that part of a
+thing's cost lies there, and the thing is then built fast, with its builder away from the extractors for two
+minutes and not six. As measured the store does not fill: the plan's builders spend what is saved on energy
+buildings and a tower (on Greenhaven the store stood at 220 to 320 while the account held 900), the factories wait
+all the same, and on Dark Side the advanced factory was begun twelve minutes after the saving for it.
+
+**A building left alone is taken down.** With no builder at it, an unfinished building loses what it has in some
+14 seconds, and the game gives the metal back (the figure for the metal coming in showed 19 to 24 a second for
+9.8 while one fell). That was found by a fault: the game's figure for the metal coming in falls to the
+commander's 1 for a moment whenever the energy runs out and the extractors stand still, a rule that calls the
+builders off when the first tier has broken down took that for a breakdown, and factories were taken down a
+tenth built. The rule now goes by a mean over 20 seconds, and is kept for what it was meant for: with less than half of
+`TIER2_INCOME` coming in, the builders are called off, the building falls, and its metal comes back to rebuild
+the first tier with.
+
+**What it cost and what it gave.** The side with the second tier, its opponent (the build without it) in the same
+matches, and the build without it against itself (six matches, both players). A thing is counted from the report
+it is first in, begun; the means at a minute are over the matches still on, and the last columns are matches won,
+lost and not ended. The last three rows are of a build that differed only in when a metal maker is built, which
+changed no match of the rows above them.
+
+| Twelve players | Factory, constructor, first moho mine begun by 25 min: players, mean minute | Metal a second at 10, 15, 20, 25 min | Metal made by then | Fighting units | By 25 min | By 40 min |
+| --- | --- | --- | --- | --- | --- | --- |
+| the build against itself | | 8.3, 9.8, 10.8, 9.9 | 3467, 6349, 9467, 11920 | 9.8, 10.0, 13.5, 13.5 | 2, 2, 8 | 4, 4, 4 |
+| `TIER2_INCOME` 8: from 8 extractors and 8 metal a second | 11 at 9.5; 6 at 15.3; 6 at 18.1 | 7.9, 8.5, 10.6, 10.7 | 3405, 5889, 8791, 11602 | 9.2, 8.0, 7.7, 6.3 | 0, 2, 10 | 0, 9, 3 |
+| its opponent | | 9.5, 11.3, 12.8, 16.9 | 3538, 6436, 10115, 13893 | 9.6, 9.2, 12.8, 17.9 | 2, 0, 10 | 9, 0, 3 |
+| **`TIER2_INCOME` 16 (the default)** | 4 at 20.8; 2 at 24.2; none | 8.3, 9.8, 10.8, 9.1 | 3467, 6349, 9459, 11774 | 9.8, 10.0, 13.3, 10.6 | 2, 2, 8 | 3, 3, 6 |
+| `TIER2_EXTRACTORS` 99: only with no deposit left in reach | 3 at 17.6; 1 at 13.7; 1 at 16.0 | 8.2, 9.7, 11.0, 10.6 | 3469, 6320, 9395, 11905 | 9.7, 9.7, 13.2, 11.6 | 2, 2, 8 | 2, 5, 5 |
+| `TIER2_INCOME` 12, `TIER2_SHARE` 0.4 | 9 at 14.5; 7 at 20.5; 6 at 22.2 | 8.3, 10.2, 12.4, 12.4 | 3467, 6439, 9727, 13244 | 10.2, 9.8, 10.0, 13.0 | 0, 0, 12 | 1, 5, 6 |
+| that, with `TIER2_SPARE` 1 | 9 at 15.5; 6 at 19.3; 4 at 22.2 | 8.3, 10.4, 10.5, 11.2 | 3466, 6533, 9892, 13343 | 9.7, 9.7, 10.0, 12.5 | 0, 1, 11 | 0, 4, 8 |
+
+What these say. Begun from 8 metal a second, as a first tier of eight or nine extractors gives it, the second
+tier loses: nine matches of twelve by 40 minutes, where the build against itself loses four. The factory and the
+constructor are 2465 metal, more than a quarter of all that such a player makes in its first twenty minutes, and
+the factory is five to seven minutes in the building, with one of the two constructors kept at it and the army at
+a third of the metal. At 15 minutes the player has two fighting units fewer and 1.3 metal a second less than the
+build without it, at 25 minutes seven units fewer (6.3 for 13.5) and 0.8 a second more: the moho mines have not
+yet given back what the extractors and the army not built would have. Its opponent, left alone, grows to 16.9 a
+second by taking the map: on Greenhaven the build without the second tier has thirty-five extractors and 40 metal
+a second at 35 minutes. An extractor on a free deposit pays for itself in a minute, a moho mine in six, after the
+2465: on these maps the first tier is nowhere near used up, and there is always something better to do with the
+metal. Of eleven factories begun by 25 minutes, five never made a constructor: given up when the first tier broke
+down under them, or lost with the match.
+
+Where it did pay: on Dark Side the second player has thirteen extractors and 12 metal a second at ten minutes. It
+began the factory at 7.7 minutes, had its constructor at 12.3 and three moho mines by 25: 21 metal a second at 20
+and at 25 minutes for the 14 of the same player without it, 18400 metal made by 25 minutes for 16000 and 34400 by
+40, and a match not lost that the build without it loses at 31 minutes. It still had four to eleven fighting
+units: one vehicle plant does not spend 20 metal a second, and nothing in the plan yet does (Plan, item 1).
+
+From 12 metal a second and with a share of 0.4 it is begun at 14.5 minutes by nine players of twelve, and costs
+neither metal nor, by 25 minutes, units: 12.4 metal a second at 20 and 25 minutes for 10.8 and 9.9, 13200 metal
+made by 25 minutes for 11900, and at 40 minutes, in the six matches still on, 17 a second for its opponent's 10.5
+and 23100 made for 19800. It wins nothing with that. The two matches that the build against itself ends by force
+at 23 minutes go on to 28 and 30 (three fighting units fewer at 20 minutes), and by 40 minutes it has won one and
+lost five: what the second tier gives is metal, and the plan does not turn metal into an army.
+
+So the default begins it from 16 metal a second, which a player of these matches seldom has before 20 minutes:
+by 25 minutes the build then plays as the one without it in eight matches of twelve, and by 40 it has won three
+and lost three. Begun only when no deposit is left in a constructor's reach, it comes as late and as seldom, and
+turned two matches that the build without it wins by force (Painted Desert, Dark Side, first player) into losses:
+a player that is winning with its army should not stop to build. Twelve matches cannot tell 3 and 3 from 4 and 4,
+nor 1 and 5; they can tell 0 and 9.
+
+**The knobs** are `TIER2` (0), `TIER2_EXTRACTORS` (8), `TIER2_INCOME` (16), `TIER2_FIGHTERS` (3), `TIER2_CALM`
+(30), `TIER2_SHARE` (0.6), `TIER2_SAVE` (0), `TIER2_SPARE` (0), `TIER2_AHEAD` (0) and `TIER2_FUSION` (20). What
+else was tried on the same twelve matches, some of it on earlier builds of the knob:
+
+- `TIER2_SHARE` 1 (the factories make nothing while the second tier builds), from 8 a second: four lost and none
+  won by 25 minutes, five fighting units at 15 minutes for the opponent's eleven. 0.3: one won and five lost by
+  40. The factory is not slowed by a smaller share, since its builder cannot be held back; what the share changes
+  is how long the constructor then stands before its next moho mine.
+- `TIER2_AHEAD` 0.5 (begun only with an even chance of winning or better by the metal of the two sides' units),
+  from 12 a second: four won and five lost by 40, with a fault since put right (the builders called off by a dip
+  in the metal coming in), so not to be set beside the others.
+- `TIER2_SAVE` 0.6: above; the one match traced to its end was lost at 12.5 minutes.
+- `TIER2_FUSION` (20): the metal a second from which the constructor builds its energy building first, where that
+  with its makers pays for itself sooner than the next moho mine (260 seconds against 360 on the usual deposit).
+  At 20 no reactor stands within 40 minutes of these matches. Seen to its end on Dark Side, second player, from 8
+  a second and with `TIER2_FUSION` 14, played to 50 minutes: the reactor begun at 20.3 minutes after two moho
+  mines and standing at 29.5 (nine minutes, with 15 to 20 metal a second coming in), the moho maker begun at 31
+  and standing at 35.5, and 26 to 28 metal a second from then for 16.5. With the reactor first whatever comes in
+  (`TIER2_FUSION` 1, share 1, from 8 a second), two matches played to an hour had it begun at 19 and at 36 minutes
+  and never finished; both were lost. A maker is built when the energy store is four fifths full and the energy
+  to spare runs the maker a quarter of the time: the plan switches the makers by the store, and a reactor's 1000
+  less what the base takes (750 with metal stored and every builder at work) is short of a moho maker's 800, so
+  that with a full maker's energy asked for a constructor began a second reactor before its first maker.
+- `TIER2_SPARE` 1 (the plan keeps a third constructor while one of its two is at the advanced factory): the last
+  row of the table. Nothing that twelve matches can tell from the row above it.
+- `TIER2_FIGHTERS` (3) and `TIER2_CALM` (30 seconds) were not varied.
+
+Seen and left: the advanced factory makes nothing but its constructor, and stands idle after it; the advanced
+constructor walks to its deposits with no guard, and the better extractor of a deposit far out is what a raid
+kills (the near deposits are taken first for that); a deposit whose larger footprint holds a tree or a rock is
+passed over, though the game might build there; the player's whole first tier is counted as running by its
+extractors and its metal, not by whether it is winning, and a player ahead on the field begins the second tier
+all the same; a flying advanced constructor and the second tier at sea are not used; and the plan's own rule for
+more factories builds an advanced factory as its fourth or fifth when metal piles up, with the knob off as with it
+on: with it off that factory makes fighting units of its own (twelve of one kind by 35 minutes on Greenhaven),
+with it on the constructor and nothing else.
+
 ## Where the builders' time goes
 
 The mod against itself on four maps (seed 1, both players, ten minutes), by the builders' account (`AUDIT`), from
@@ -615,7 +776,10 @@ when it beats the build without it.
 6. **A bigger economy.** Wind in place of solar where the map's wind is worth it (`WIND`: no gain yet as measured,
    to be tried again once the metal is the limit); energy built by what the factories will take, not by a stall;
    constructors by the sites left; and the second tier when the sites are used up: moho mines first (three times the
-   metal of a site), then fusion.
+   metal of a site), then fusion. The second tier is built (`TIER2`, see "The second tier"): begun from the eight
+   or nine extractors the mod has now it loses, and where it pays it gives metal that one factory does not spend.
+   It waits for a first tier that takes the map's deposits (the builders' knobs of "Where the builders' time
+   goes") and for item 1.
 7. **The commander.** It builds three times as fast as a factory: helping the factory while at home, building the
    dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
 8. **Fair play by default.** Seeing only what it has seen (`FOG`) costs almost nothing against itself (0.48). To

@@ -840,3 +840,66 @@ pub fn order_build(builder: Unit, kind: u32, at: Cell) {
 pub fn queue_build(factory: Unit, kind: u32) {
     publish(&[EFFECT_QUEUE_BUILD, offset(factory.0) as i32, kind as i32, 1]);
 }
+
+/// What the second tier (`tier.rs`) reads of a type.
+impl Def {
+    /// The share of the metal under its footprint that an extractor takes a second (`extractsMetal`).
+    pub fn extraction(self) -> f32 {
+        rf(self.0 + L::UnitDef::extractsMetal)
+    }
+
+    /// The metal a metal maker makes a second while it has its energy (`makesMetal`, `specs/economy.md`).
+    pub fn metal_made(self) -> f32 {
+        r8(self.0 + L::UnitDef::makesMetal) as f32
+    }
+
+    pub fn energy_cost(self) -> f32 {
+        rf(self.0 + L::UnitDef::energyCost)
+    }
+
+    /// The seconds a builder of this type takes to build one of another with nothing short: the work the building
+    /// takes over the work the builder does a second.
+    pub fn seconds_to_build(self, built: Def) -> f32 {
+        r32(built.0 + L::UnitDef::buildtime) as f32 / ru16(self.0 + L::UnitDef::buildRate).max(1) as f32
+    }
+}
+
+/// What the second tier reads of a unit, a player and the map.
+impl Unit {
+    /// The metal an extractor takes a second, as the game worked it out when it was placed.
+    pub fn extraction(self) -> f32 {
+        rf(self.0 + L::Unit::extraction)
+    }
+}
+
+impl Player {
+    /// All the metal the player has made so far.
+    pub fn metal_made(self) -> f32 {
+        let at = self.0 + L::Player::totalMetalProduced;
+        f64::from_bits(r32(at) as u64 | (r32(at + 4) as u64) << 32) as f32
+    }
+}
+
+impl MetalRow {
+    /// The mark of the unit that holds the row's cell `x`, which must be on the map: 0 where none does.
+    pub fn holder(&self, x: i32) -> u32 {
+        ru16(self.0 + L::Cell::SIZE * x as u32 + L::Cell::unit)
+    }
+}
+
+/// The relation `orders.GetOrderType` gives the order to reclaim a unit for (`specs/orders.md`, mode 12), and the
+/// kind of that order (`ReclaimUnit`): on its way to the unit at 0 and 1, as an order to build is.
+const MODE_RECLAIM: i32 = 12;
+pub const ORDER_RECLAIM: u32 = 33;
+
+/// Orders a builder to reclaim a unit, in place of what it was doing: the unit is taken apart, and its ground is free
+/// when it is gone. Whether it can.
+pub fn order_reclaim(builder: Unit, target: Unit) -> bool {
+    // SAFETY: the slot reads the two units' records; with no place given it looks for no feature.
+    let order = unsafe { get_order_type(MODE_RECLAIM, builder.0, target.0, core::ptr::null()) };
+    if order == 0 {
+        return false;
+    }
+    publish(&[EFFECT_ADD_ORDER, offset(builder.0) as i32, order, 0, offset(target.0) as i32, 0, 0, 0, 0, 0, 0]);
+    true
+}

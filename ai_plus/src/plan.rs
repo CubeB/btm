@@ -10,6 +10,11 @@ use crate::game::{self, Cell, Def, Player, Unit};
 use crate::knob::knob;
 use crate::terrain;
 
+/// Second tier (`tier::ON`): the advanced factory, its constructor and what that builds. A part of the plan, so that
+/// it uses the plan's sites and census; every place that asks it is marked "Second tier".
+#[path = "tier.rs"]
+mod tier;
+
 /// What a builder may be asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Want {
@@ -101,6 +106,8 @@ pub struct Memory {
     walkers: [Walker; WALKERS],
     bars: [Bar; BARS],
     next_bar: usize,
+    /// Second tier: what it keeps.
+    tier: tier::Memory,
 }
 
 pub const NO_MEMORY: Memory = Memory {
@@ -114,6 +121,7 @@ pub const NO_MEMORY: Memory = Memory {
     walkers: [NO_WALKER; WALKERS],
     bars: [NO_BAR; BARS],
     next_bar: 0,
+    tier: tier::NO_MEMORY,
 };
 
 impl Memory {
@@ -309,6 +317,10 @@ fn census(player: Player, memory: &mut Memory, now: u32) -> Census {
             c.commander = Some(unit);
         }
         if def.mobile() {
+            // Second tier: an advanced constructor is given its work there, and is none of the plan's builders.
+            if tier::advanced(def) {
+                continue;
+            }
             if is_constructor(def) {
                 if !def.is_commander() {
                     c.constructors += 1;
@@ -380,9 +392,10 @@ const MAKERS: u32 = knob!("MAKERS", 4) as u32;
 /// The energy that must be coming in beyond what is used before a metal maker is built.
 const MAKER_SPARE: f32 = 60.0;
 
-/// Metal is piling up: more than the player is spending, with the store well filled.
+/// Metal is piling up: more than the player is spending, with the store well filled. (Second tier: but not metal
+/// that is being saved.)
 fn metal_rich(player: Player) -> bool {
-    player.metal() >= 0.6 * player.metal_capacity()
+    player.metal() >= 0.6 * player.metal_capacity() && !tier::saving()
 }
 
 /// Whether the first factory is chosen by what its best unit is worth, not by its own cost; only among factories
@@ -438,6 +451,10 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     }
     if factories == 0 {
         add(Want::Factory);
+    }
+    // Second tier: the energy the advanced constructor waits for before a better extractor.
+    if tier::energy_wanted(memory) {
+        add(Want::Energy);
     }
     // Air arm: the energy a plant waits for, then an aircraft plant as the second factory (`air::AIR`).
     if crate::air::energy_wanted() {
@@ -888,6 +905,10 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
     if audit::ON {
         audit::failed(want);
     }
+    // Second tier: a constructor with no deposit left in its reach is one of the signs that the first tier is built.
+    if tier::ON && want == Want::Extractor {
+        tier::no_deposit(builder, memory, now);
+    }
     false
 }
 
@@ -950,11 +971,16 @@ fn best_of(factory: Unit, test: impl Fn(Def) -> bool, rating: impl Fn(u32, Def) 
 /// What an idle factory makes next: a constructor while the player is short of them, then of the fighting units worth
 /// making the one the player has fewest of for its worth.
 fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u32> {
+    // Second tier: an advanced factory makes its one constructor and nothing else.
+    if let Some(made) = tier::produce(factory) {
+        return made;
+    }
     // The first constructors come before any fighting unit, the rest once some stand.
     let more = if CONSTRUCTORS_PER > 0 { c.extractors / CONSTRUCTORS_PER } else { 0 };
     let kept = (CONSTRUCTORS + more).min(CONSTRUCTORS_MOST.max(CONSTRUCTORS));
     let constructors = if c.fighters < FIGHTERS_FIRST { EARLY_CONSTRUCTORS.min(CONSTRUCTORS) } else { kept };
-    if c.constructors < constructors + metal_rich(player) as u32 {
+    // Second tier: one more while a constructor is kept at the advanced factory (`tier::spare`).
+    if c.constructors < constructors + metal_rich(player) as u32 + tier::spare() {
         if let Some(kind) = best_of(factory, |d| is_constructor(d) && !d.flies(), |_, d| -d.metal_cost()) {
             return Some(kind);
         }
@@ -963,8 +989,13 @@ fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u
     if let Some(made) = crate::air::produce(factory, player, world) {
         return made;
     }
+    // Second tier: while a building of it is being built the metal is shared by its account, not by what is to spare.
+    let shared = tier::shared(player);
+    if shared == Some(false) {
+        return None;
+    }
     // Units are made while there is metal to spare or more coming in than going out.
-    if PRODUCE_GATE && player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
+    if shared.is_none() && PRODUCE_GATE && player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
         return None;
     }
     let wanted = |d: Def| is_wanted_fighter(d, world);
@@ -1055,6 +1086,10 @@ fn run_makers(player: Player, c: &Census, memory: &mut Memory, now: u32) {
 /// One pass of the plan for a player.
 pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let player = Player::of_slot(slot);
+    // Second tier: which of the player's units are of it, before the census leaves them out.
+    if tier::ON {
+        tier::look(player, memory, world, now);
+    }
     let c = census(player, memory, now);
     if SITE_DEAD {
         memory.forget_dead(player, slot, now);
@@ -1083,10 +1118,13 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             }
             // Air arm: an anti-air tower comes before the wants where the enemy flies (`air::AA`).
             let tower = crate::air::tower(builder, world).is_some_and(|(kind, around)| build_around(builder, kind, around, player, memory, now));
+            // Second tier: the advanced factory comes before the wants once the first tier is running.
+            let tower = tower || tier::factory(builder, player, memory, &c, world, now);
             let mut busy = tower || wants(player, &c, memory, now).into_iter().flatten().any(|want| build(builder, want, false, player, memory, world, now));
             if !busy {
-                // Nothing to build: the nearest building that is not finished is helped along.
-                let near = |u: &Unit| (HELP_REACH == 0 || distance(u.cell(), builder.cell()) <= HELP_REACH) && !memory.barred(u.cell(), builder.kind());
+                // Nothing to build: the nearest building that is not finished is helped along. (Second tier: but not
+                // the one that is waiting for its share of the metal.)
+                let near = |u: &Unit| (HELP_REACH == 0 || distance(u.cell(), builder.cell()) <= HELP_REACH) && !memory.barred(u.cell(), builder.kind()) && !tier::left_alone(*u, player);
                 let nearest = c.unfinished.iter().filter(near).min_by_key(|u| distance(u.cell(), builder.cell()));
                 if let Some(unfinished) = nearest {
                     if game::order_help(builder, unfinished) {
@@ -1105,6 +1143,10 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     }
     if audit::ON {
         audit::end();
+    }
+    // Second tier: its account of the metal, and work for the advanced constructor.
+    if tier::ON {
+        tier::pass(player, memory, &c, world, now);
     }
     for factory in c.idle_factories.iter() {
         if let Some(kind) = produce(factory, player, &c, world) {
