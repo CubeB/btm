@@ -44,10 +44,6 @@ unsafe fn read_with(path: &[u8], perm: bool) -> Option<(usize, usize)> {
         return None;
     }
     let len = len as usize;
-    if !perm && tmp_left() < len + 16 {
-        files::Close(h);
-        return None;
-    }
     // a NUL after the data, so that a parser can stop at the end
     let a = if perm { alloc(len + 8) } else { tmp_alloc(len + 8) };
     let mut got = 0usize;

@@ -284,7 +284,8 @@ unsafe fn list_camps() {
 }
 
 /// The stem of the file of the mission named `name` (4.B.2): the first mission, in the campaigns' order, whose `missionname` equals it
-/// without regard to case. Empty when no campaign has it or its `missionfile` is empty.
+/// without regard to case (`Error -- Unnamed Mission` for a mission without the key). `dst` is empty when no campaign has it or its
+/// `missionfile` is missing or empty.
 #[inline(never)]
 pub unsafe fn mission_stem_by_name(name: &[u8], dst: &mut [u8; 256]) {
     list_camps();
@@ -293,16 +294,18 @@ pub unsafe fn mission_stem_by_name(name: &[u8], dst: &mut [u8; 256]) {
         let mut p = Sb::new();
         p.s(text!("camps/")).s(cz(&el!(st().names, i))).s(text!(".tdf"));
         let mut found = false;
-        if let Some(t) = tdf::load_tmp(p.bytes()) {
+        // a campaign file too large for the temporary arena is skipped (it would trap)
+        let fits = crate::fs::length(p.bytes()) as usize + 16 <= crate::mem::tmp_left();
+        if let Some(t) = if fits { tdf::load_tmp(p.bytes()) } else { None } {
             let mut n = 0;
-            loop {
+            while n < 1000 {
                 let mut nb = Sb::new();
                 nb.s(text!("MISSION")).i(n);
                 let sec = t.sec(0, nb.bytes());
                 if sec == 0 {
                     break;
                 }
-                if eq_ci(t.get(sec, text!("missionname")).unwrap_or(b""), name) {
+                if eq_ci(t.get(sec, text!("missionname")).unwrap_or(text!("Error -- Unnamed Mission")), name) {
                     let b = base_name(t.get(sec, text!("missionfile")).unwrap_or(b""));
                     *dst = [0; 256];
                     copy(dst.as_mut_ptr() as usize, b.as_ptr() as usize, b.len().min(255));
