@@ -1,11 +1,12 @@
 //! The army of a player: where its fighting units gather, when they attack, and what they attack.
 //!
 //! Units gather at a rally point in front of the base. When there are enough of them they leave together as a wave for
-//! the nearest enemy building; units made later follow in batches. A wave that is worn down is over, and the gathering
-//! starts again. Units at home go for an enemy that comes near the base.
+//! the nearest enemy building (with `WALK_TARGET`: that they can walk to); units made later follow in batches. A wave
+//! that is worn down is over, and the gathering starts again. Units at home go for an enemy that comes near the base.
 //!
-//! Where water splits the land between the base and the enemy, only units that cross it (aircraft, hovercraft,
-//! amphibious units) go in the waves, and the ground units stay to guard the base.
+//! Where water or a cliff splits the land between the base and the enemy (`look`), only units that cross it
+//! (hovercraft, amphibious units, aircraft that the air arm does not keep) go in the waves, and the ground units
+//! stay to guard the base.
 //!
 //! The enemy's units are read from the game's records with no test of what the player has seen: as the game's own
 //! computer player finds its targets; or, with `sight::FOG`, from what the player has seen (`sight::look` in place of
@@ -32,6 +33,10 @@ const SPENT_HOME: bool = crate::knob::knob!("SPENT_HOME", 0) != 0.0;
 /// and has seen nothing killed or lost is stuck.
 const ARRIVED: i32 = 40;
 const STALLED: u32 = 9000;
+/// Whether a wave is stuck by the way it makes and not by where it is: when for `STALLED_GAIN` ticks (3 minutes)
+/// its nearest unit has come no nearer the target than the wave has been, and nothing was killed or lost.
+const STALL_GAIN: bool = crate::knob::knob!("STALL_GAIN", 1) != 0.0;
+const STALLED_GAIN: u32 = 5400;
 /// A unit that cannot attack its target stays within this many cells of it.
 const ESCORT: i32 = 12;
 /// A wave of at least this many goes for the enemy commander, if it is this many times as strong as what guards it.
@@ -80,6 +85,9 @@ pub struct Memory {
     /// What the player had killed and lost when its wave was last seen fighting or near its target, and when that was.
     fought: u32,
     fought_at: u32,
+    /// The nearest the wave has been to its target, in cells, and the target that was, by its place in the unit table.
+    nearest: i32,
+    aimed: u32,
     /// The waves do not arrive: ground units cannot reach the enemy, whatever the survey of the land says.
     stuck: bool,
     /// The wave has gone for the enemy commander, and keeps at it while the commander's health keeps falling: the
@@ -106,6 +114,8 @@ pub const NO_MEMORY: Memory = Memory {
     since: 0,
     fought: 0,
     fought_at: 0,
+    nearest: i32::MAX,
+    aimed: 0,
     stuck: false,
     striking: false,
     low: 0,
@@ -295,6 +305,66 @@ pub(crate) const SAFE_ODDS: f32 = crate::knob::knob!("SAFE_ODDS", 1.0);
 /// The enemy's armed units that `safe_target` looks at.
 const ARMED_SEEN: usize = 128;
 
+/// Whether the army's target is the nearest enemy building that its ground units can walk to by the survey of the
+/// ways (`terrain::ways_at`) and that is not under water, and the land is split only when there is none. Without it,
+/// and for a player the sea parts from its enemy (`seaborne`), the target is the nearest building of all, and the
+/// land is split when the first survey says that one is.
+const WALK_TARGET: bool = crate::knob::knob!("WALK_TARGET", 0) != 0.0;
+/// The players that have had a target their ground units could walk to, those that had a navy at their last pass
+/// (`navy`), and whether the player of the pass in hand is parted from its enemy by the sea.
+static mut WALKED: [bool; 10] = [false; 10];
+static mut NAVY: [bool; 10] = [false; 10];
+static mut SEABORNE: bool = false;
+
+/// Sea: whether the player of the pass in hand is parted from its enemy by the sea: it has a navy, and its ground
+/// units have never had a target they could walk to. Its ships are its attack, and the army and the air arm leave
+/// it as it was before `WALK_TARGET` and `air::AIR_SPLIT`.
+pub fn seaborne() -> bool {
+    // SAFETY: the module runs on one thread.
+    unsafe { SEABORNE }
+}
+
+/// Sea: notes whether a player has a navy, once the sea arm has looked, for the player's next pass.
+pub fn navy(slot: u32, has: bool) {
+    // SAFETY: the module runs on one thread.
+    unsafe { NAVY[slot as usize % 10] = has };
+}
+
+/// Forgets what is kept of a player outside its `Memory`, for a new match.
+pub fn forget(slot: u32) {
+    // SAFETY: the module runs on one thread.
+    unsafe {
+        WALKED[slot as usize % 10] = false;
+        NAVY[slot as usize % 10] = false;
+    }
+}
+/// While a player has no factory, the factories it will build are taken to stand within this many blocks of the
+/// survey from the middle of its base.
+const BASE_BLOCKS: i32 = crate::knob::knob!("BASE_BLOCKS", 4) as i32;
+
+/// Where a player's ground units set out from, as areas of the survey of the ways: the ground at its factories that
+/// make them, and while it has none the ground around the middle of its base. (Not the middle alone: a commander may
+/// start on a ledge that it walks off and a tank does not, and the factory is then built below it.) None where there
+/// is no such survey.
+fn afoot(me: Player, home: Cell) -> Option<u64> {
+    let walker = |def: Def| is_fighter(def) && !def.flies() && !terrain::crosses(def);
+    let mut areas = 0;
+    for factory in me.units().filter(|u| !u.def().mobile() && u.def().is_builder() && u.def().builds().map(Def::of_kind).any(walker)) {
+        areas |= terrain::ways_at(factory.cell(), 1)?;
+    }
+    if areas == 0 {
+        areas = terrain::ways_at(home, BASE_BLOCKS)?;
+    }
+    Some(areas)
+}
+
+/// Whether ground units that set out from the areas `afoot` can walk to a cell: the first survey joins the base and
+/// the cell, and the survey of the ways, where there is one, has the cell in one of those areas. Each survey errs
+/// only by joining what is apart (the second where small areas share a number), so both are asked.
+fn walks(afoot: Option<u64>, home: Cell, to: Cell) -> bool {
+    terrain::joined(home, to) && afoot.is_none_or(|areas| terrain::ways_at(to, 1).is_some_and(|at| at & areas != 0))
+}
+
 /// The nearest enemy building to `home` whose guard the player's fighting units can beat, if there is one.
 fn safe_target(me: Player, slot: u32, home: Cell) -> Option<Unit> {
     let strength: f32 = me.units().filter(|u| is_fighter(u.def()) && !u.unfinished()).map(power).sum();
@@ -342,6 +412,14 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
     let raided = |at: Cell| mine[..mine_count].iter().any(|c| distance(*c, at) <= DEFEND_NEAR);
     let mut building: Option<(i32, Unit)> = None;
     let mut any: Option<(i32, Unit)> = None;
+    // The same two among the enemy's units that the ground units can walk to (`WALK_TARGET`), and among those that
+    // are not under water, which nothing the army has can fire at.
+    let mut walk_building: Option<(i32, Unit)> = None;
+    let mut walk_any: Option<(i32, Unit)> = None;
+    let mut dry_building: Option<(i32, Unit)> = None;
+    let mut dry_any: Option<(i32, Unit)> = None;
+    let afoot = if WALK_TARGET { afoot(me, home) } else { None };
+    let walks = |to: Cell| walks(afoot, home, to);
     let mut intruder: Option<(i32, Unit)> = None;
     let mut commander: Option<(i32, Unit)> = None;
     for other in (0..10).filter(|&s| s != slot && !me.allied_with(s)) {
@@ -359,6 +437,22 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
             if !def.mobile() && nearer(&building) {
                 building = Some((d, unit));
             }
+            if WALK_TARGET && (nearer(&dry_any) || (!def.mobile() && nearer(&dry_building))) && !unit.submerged() {
+                if nearer(&dry_any) {
+                    dry_any = Some((d, unit));
+                }
+                if !def.mobile() && nearer(&dry_building) {
+                    dry_building = Some((d, unit));
+                }
+                if (nearer(&walk_any) || (!def.mobile() && nearer(&walk_building))) && walks(unit.cell()) {
+                    if nearer(&walk_any) {
+                        walk_any = Some((d, unit));
+                    }
+                    if !def.mobile() && nearer(&walk_building) {
+                        walk_building = Some((d, unit));
+                    }
+                }
+            }
             if def.is_commander() && nearer(&commander) {
                 commander = Some((d, unit));
             }
@@ -368,6 +462,28 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         }
     }
     let mut target = building.or(any).map(|(_, u)| u);
+    // The ground units' target is the nearest building they can walk to, and the land is split when there is none:
+    // a building on a plateau or across the water, built by an aircraft, is passed over for the next, and an army
+    // that cannot walk to any of them is not sent. With no such building, the nearest unit they can walk to, if the
+    // enemy has no building left or the unit is far from the base: one that has come over to the base is the
+    // guard's, and does not make the land joined. Where the land is split the target is the nearest that is not
+    // under water.
+    let mut split = stuck || target.is_some_and(|t| !terrain::joined(home, t.cell()));
+    if WALK_TARGET {
+        let walk = walk_building.or(walk_any.filter(|&(d, _)| dry_building.is_none() || d > DEFEND)).filter(|_| !stuck);
+        // Sea: but a player the sea parts from its enemy (`seaborne`) is left the target as it was, the nearest
+        // building, afloat or under water as it may be: its ships go by it.
+        // SAFETY: the module runs on one thread.
+        let parted = unsafe {
+            WALKED[slot as usize % 10] |= walk.is_some();
+            SEABORNE = NAVY[slot as usize % 10] && !WALKED[slot as usize % 10];
+            SEABORNE
+        };
+        if !parted {
+            split = stuck || (walk.is_none() && target.is_some());
+            target = walk.or(dry_building).or(dry_any).map(|(_, u)| u).or(target);
+        }
+    }
     let commander = commander.map(|(_, u)| u);
     if SAFE_TARGET {
         if let Some(safe) = safe_target(me, slot, home) {
@@ -427,7 +543,7 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         target,
         intruder: intruder.map(|(_, u)| u),
         commander,
-        split: stuck || target.is_some_and(|t| !terrain::joined(home, t.cell())),
+        split,
         guard_target,
         guard_commander,
         chance: chance(armed, total, their_armed, their_total),
@@ -480,13 +596,21 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             waiting += 1;
         }
     }
-    // A wave on the ground that for a long while neither comes near its target nor fights is not going to arrive.
+    // A wave on the ground that for a long while neither gets nearer its target nor fights is not going to arrive.
+    // (Nearer than it has yet been, by its unit that is nearest: on a large map a wave is on its way for longer than
+    // the long while, and one that stands below a cliff has come as near as it will.)
     if memory.attacking && !world.split {
-        let nearest = army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), cell(target))).min().unwrap_or(i32::MAX);
-        if nearest <= ARRIVED || me.fought() != memory.fought {
+        let aim = world.commander.filter(|_| memory.striking).unwrap_or(target);
+        let nearest = army().filter(|u| memory.in_wave(*u)).map(|u| distance(u.cell(), cell(aim))).min().unwrap_or(i32::MAX);
+        let gained = if STALL_GAIN { nearest < memory.nearest || aim.number() != memory.aimed } else { nearest <= ARRIVED };
+        if gained || me.fought() != memory.fought {
             memory.fought = me.fought();
             memory.fought_at = now;
-        } else if now.wrapping_sub(memory.fought_at) >= STALLED {
+            if gained {
+                memory.nearest = nearest;
+                memory.aimed = aim.number();
+            }
+        } else if now.wrapping_sub(memory.fought_at) >= if STALL_GAIN { STALLED_GAIN } else { STALLED } {
             memory.stuck = true;
         }
     }
@@ -522,6 +646,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         memory.regroup = false;
         memory.fought = me.fought();
         memory.fought_at = now;
+        memory.nearest = i32::MAX;
         memory.left_at = now;
         memory.gather_at = now;
         joining = true;
@@ -650,4 +775,94 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             game::order_move(unit, world_pos(rally));
         }
     }
+}
+
+/// Whether the army's account is put in the debug words, over every other part's (`trace`).
+const TRACE: bool = crate::knob::knob!("ARMY_TRACE", 0) != 0.0;
+
+/// With `ARMY_TRACE`, the army's account in the debug words (`core play --report`), after every other pass: where
+/// the fighting units are and what holds them. A cell is written as x times 4096 plus y.
+/// - 0: the seconds played;
+/// - 1: the finished fighting units: on the ground + 100 x those that cross water on or under it + 10000 x aircraft;
+/// - 2: a wave is out + 2 x the land is taken for split + 4 x the waves were found not to arrive + 8 x the survey
+///   joins the base and the target + 16 x the wave is on the enemy commander + 32 x the survey of the ways joins
+///   the base and the target + 64 x that survey was made;
+/// - 3: the target's type, and 4: its cell;
+/// - 5: the units of the wave + 100 x those of them with no order + 10000 x those that found no way;
+/// - 6: the cells from the wave's nearest unit to the target, 7: from its units on average (-1: no wave);
+/// - 8: the cell of the wave's nearest unit;
+/// - 9: the cells from the base to the target;
+/// - 10: the fighting units of no wave within `DEFEND` cells of the base + 100 x those of them at the rally point;
+/// - 11: the air arm's bombers + 100 x the raiders;
+/// - 12: the enemy's units + 1000 x its finished armed units that move + 100000 x its units under water;
+/// - 13: the enemy commander's cell (-1: none), 14: the base's cell;
+/// - 15: what the player has killed and lost together.
+pub fn trace(slot: u32, memory: &Memory, world: &World) {
+    if !TRACE {
+        return;
+    }
+    let me = Player::of_slot(slot);
+    let at = |c: Cell| c.x * 4096 + c.y;
+    let target = world.target;
+    let far = |u: Unit| target.map_or(-1, |t| distance(u.cell(), sight::cell(slot, t)));
+    let (mut ground, mut wet, mut air) = (0, 0, 0);
+    let (mut wave, mut free, mut lost, mut sum) = (0, 0, 0, 0);
+    let (mut home, mut rally, mut bombers, mut raiders) = (0, 0, 0, 0);
+    let mut nearest: Option<(i32, Unit)> = None;
+    for unit in me.units().filter(|u| is_fighter(u.def()) && !u.unfinished()) {
+        let def = unit.def();
+        if def.flies() {
+            air += 1;
+        } else if terrain::crosses(def) {
+            wet += 1;
+        } else {
+            ground += 1;
+        }
+        if crate::air::keeps(def, world) {
+            bombers += def.flies() as i32;
+        } else if crate::raid::holds(slot, unit) {
+            raiders += 1;
+        } else if memory.in_wave(unit) {
+            wave += 1;
+            free += unit.free() as i32;
+            lost += unit.stranded() as i32;
+            sum += far(unit);
+            if nearest.is_none_or(|(d, _)| far(unit) < d) {
+                nearest = Some((far(unit), unit));
+            }
+        } else if distance(unit.cell(), world.home) <= DEFEND {
+            home += 1;
+            rally += (distance(unit.cell(), world.front) <= RALLY_NEAR) as i32;
+        }
+    }
+    let (mut theirs, mut armed, mut under) = (0, 0, 0);
+    for unit in (0..10).filter(|&s| s != slot && !me.allied_with(s)).map(Player::of_slot).filter(|p| p.live()).flat_map(Player::units) {
+        theirs += 1;
+        armed += (unit.def().mobile() && unit.def().armed() && !unit.unfinished()) as i32;
+        under += unit.submerged() as i32;
+    }
+    game::trace(&[
+        (game::ticks() / 30) as i32,
+        ground + 100 * wet + 10000 * air,
+        memory.attacking as i32
+            + 2 * world.split as i32
+            + 4 * memory.stuck as i32
+            + 8 * target.is_some_and(|t| terrain::joined(world.home, t.cell())) as i32
+            + 16 * memory.striking as i32
+            + 32 * target.is_some_and(|t| walks(afoot(me, world.home), world.home, t.cell())) as i32
+            + 64 * afoot(me, world.home).is_some() as i32,
+        target.map_or(-1, |t| t.kind() as i32),
+        target.map_or(-1, |t| at(t.cell())),
+        wave + 100 * free + 10000 * lost,
+        nearest.map_or(-1, |(d, _)| d),
+        if wave > 0 { sum / wave } else { -1 },
+        nearest.map_or(-1, |(_, u)| at(u.cell())),
+        target.map_or(-1, |t| distance(world.home, t.cell())),
+        home + 100 * rally,
+        bombers + 100 * raiders,
+        theirs + 1000 * armed.min(99) + 100000 * under,
+        world.commander.map_or(-1, |c| at(c.cell())),
+        at(world.home),
+        me.fought() as i32,
+    ]);
 }

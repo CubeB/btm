@@ -559,6 +559,11 @@ pub fn yard_wanted() -> bool {
     ON && s.navy && s.yards == 0 && ((FIRST && s.split) || s.factories > 0)
 }
 
+/// Army: whether the player of the pass in hand has a navy, as `look` found (`army::navy`).
+pub fn navy() -> bool {
+    ON && seen().navy
+}
+
 /// Whether a factory makes units that reach the enemy by sea: a shipyard, for a player with a navy. One more is then
 /// built while metal piles up as another factory is, a cheap one before a dear one: a shipyard takes more than two
 /// minutes over a destroyer, whatever the metal.

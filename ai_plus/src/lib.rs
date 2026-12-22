@@ -52,6 +52,7 @@ pub extern "C" fn AiModCreate(player: i32) {
     if let Some(s) = state(player) {
         *s = PlayerState { live: true, ..NO_PLAYER };
         raid::forget(player as u32);
+        army::forget(player as u32);
         sight::forget(player as u32);
     }
 }
@@ -73,13 +74,14 @@ pub extern "C" fn AiModUpdate(player: i32) {
     }
     s.planned = now;
     let Some(home) = s.plan.settle(Player::of_slot(player as u32)) else { return };
-    terrain::survey();
+    terrain::survey(Player::of_slot(player as u32).units().map(|u| u.def()).find(|d| d.is_commander()));
     if sight::FOG {
         sight::update(player as u32, now);
     }
     let world = army::look(player as u32, home, s.army.stuck());
     air::look(player as u32, &mut s.air, &world);
     plan::sea::look(player as u32, &mut s.sea, &world, s.army.stuck(), now);
+    army::navy(player as u32, plan::sea::navy());
     plan::pass(player as u32, &mut s.plan, &world, now);
     raid::pass(player as u32, &s.army, &world, now);
     army::pass(player as u32, &mut s.army, &world, now);
@@ -90,6 +92,7 @@ pub extern "C" fn AiModUpdate(player: i32) {
     sight::trace(player as u32);
     air::trace(&s.air);
     plan::sea::trace(&s.sea, &world);
+    army::trace(player as u32, &s.army, &world);
 }
 
 /// Before `ai.DestroyPlayerAI`.

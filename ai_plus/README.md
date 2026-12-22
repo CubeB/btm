@@ -97,6 +97,12 @@ change goes behind one, off, and is turned on by default when it has won. With n
 is, which a refactor is checked by: a build that plays as the one before gives exactly mirrored results against it,
 as many won as lost.
 
+Built with the knob `ARMY_TRACE`, the mod puts the army's account there (`army::trace`): how many fighting units
+the player has on the ground, on the water and in the air, whether a wave is out and the land is taken for split
+and by which survey, the target and how far the wave's nearest unit and its units on average are from it, where
+that unit is, and the units at home, with the air arm and with the raid. It is what "Where the armies do not meet"
+was read from.
+
 `units.py` reads the lines of `--defs` and rates each unit type (see "What the units are worth").
 
 ## What it does
@@ -136,7 +142,8 @@ either side and added units work.
   played in the arena) it is not sent home from the enemy commander but away from it, wherever the two are, and
   keeps that many cells outside the blast of a commander's death.
 - **Army** (`src/army.rs`). Fighting units gather in front of the base, leave together as a wave of six (three after two
-  minutes) for the nearest enemy building, and are followed by later units in batches of three. A unit is ordered to
+  minutes) for the nearest enemy building (with `WALK_TARGET` the nearest they can walk to: see Water), and are
+  followed by later units in batches of three. A unit is ordered to
   attack the target itself, which takes it there and ends when the target is dead; a unit that cannot attack it goes
   along. A wave of eight or more goes for the enemy commander, if it is half as strong again as what guards it (strength as
   below). Once begun, the strike keeps the commander as the wave's target while the commander's health keeps falling,
@@ -148,11 +155,19 @@ either side and added units work.
   out of its firepower: counted, it made the commander alone worth some fifty fighting units. Units at home go for an
   enemy that comes near. A unit is given an order only when it has none: when it holds its idle order, or the order a
   new unit has to leave its factory's pad.
-- **Water** (`src/terrain.rs`). The map's ground is surveyed once into the areas a land unit can walk between. Where the
-  base and the enemy are in different areas, factories that make units which cross water (aircraft, hovercraft,
-  amphibious units) come first, those units are the ones made and sent, and ground units are made only as a guard of
-  four for the base. A wave on the ground that for five minutes neither arrives nor fights is taken as proof that the
-  land is split, whatever the survey says.
+- **Water and cliffs** (`src/terrain.rs`; see "Where the armies do not meet"). The map's ground is surveyed once
+  into the areas a land unit can walk between, at one cell a block, for the most able land unit of the game. Where
+  the base and the nearest enemy building are in different areas the land is split: factories that make units
+  which cross it (aircraft, hovercraft, amphibious units) come first, those units are the ones made and sent, and
+  ground units are made only as a guard of four for the base. A wave on the ground that for three minutes comes no
+  nearer its target than it has been, with nothing killed or lost, is taken as proof that the land is split,
+  whatever the survey says (`STALL_GAIN`). With `WALK_TARGET` (off) a second survey, of the ways, is gone by as
+  well: it is made cell by cell from the game's own pass map of the land fighter the player makes first (its
+  footprint, the slopes, the water and the features), by the steps the game's route search takes, so that a cliff
+  one cell thick parts two areas. The army's target is then the nearest enemy building that its ground units can
+  walk to from the player's factories by both surveys, and that is not under water, one on a plateau or an island
+  being passed over, and the land is split when there is none. (For a player with a navy whose ground units have
+  never had a target to walk to, the target and the split stay as without it: its ships go by them.)
 - **Sea** (`src/sea.rs`; `SEA`, off: see "The sea"). The map is surveyed into seas as it is into lands, for the
   shallowest of the game's fighting ships. A player's dock is the water nearest its base in which a shipyard can be
   built, within 64 cells (`SEA_DOCK`), and its sea the one the dock is in. Where the land is split and the player
@@ -181,7 +196,15 @@ either side and added units work.
   before anything else, two by the base (`AA_HOME`) and then one by each extractor that has none within 22 cells, to
   six in all (`AA_TOWERS`); the anti-air units stand between the base and its front and go in no wave; and the
   commander goes home while an armed aircraft is within 40 cells of it. An anti-air weapon is one that tracks its
-  target (but a torpedo, or a missile that shoots down missiles) or that fires at aircraft only.
+  target (but a torpedo, or a missile that shoots down missiles) or that fires at aircraft only. Where the land is
+  split the bombers are units of the waves and of the raid. With `AIR_SPLIT` (off; twelve in the matches measured)
+  they are the attack there, but on a sea the player has a navy on: the air arm keeps that many of them there
+  too, the first plant is built as soon as the player has a factory and another while metal piles up
+  (`AIR_PLANTS`, three), every enemy unit on the ground that is not under water is a target, and with nothing that
+  the enemy's anti-air weapons do not reach, and two bombers more than the enemy has such weapons (or six), they
+  go at what the weapons do reach, the least guarded first and the weapons before the rest (`AIR_BRAVE`). A
+  construction aircraft is no target there, nor anywhere with `AIR_GROUND` (off): a bomber ordered at one follows
+  it about and drops nothing.
 - **Second tier** (`src/tier.rs`; `TIER2`, off: see "The second tier"). An advanced constructor is a mobile builder
   whose best extractor takes more of a deposit than those of the player's own builders, and an advanced factory a
   building that makes one. Once the first tier is running (eight extractors, `TIER2_EXTRACTORS`, or no deposit left
@@ -408,8 +431,10 @@ Against `ai`, ARM against ARM, 30000 ticks (about 17 minutes) a match, by `arena
 A match that ends early ends sooner than it did: the fifteen end at about tick 22800 on average (12.7 minutes). Fewer
 units are left and lost on both sides because the matches are shorter. The two water rows are no better than before.
 
-On The Pass the two sides hardly meet inside a match: the survey calls the land joined, the waves do not arrive, and the
-five minutes that prove it leave too little of the match.
+On The Pass the two sides hardly meet inside a match. (Then: "the survey calls the land joined, the waves do not
+arrive". Traced on 2026-12-22, the land is joined and the waves arrive; the first start has two extractors and 7
+metal a second for the whole match, and its first wave leaves in the fifteenth minute. See "Where the armies do not
+meet".)
 
 What the arena decided (matches ended early out of 18, each change on top of the ones before):
 
@@ -893,6 +918,129 @@ place in the list of those it cannot get to; the survey cannot tell a ledge, for
 (the mod's window has 1300 bytes left with `FOG`). At the first starts of Steel Jungle and Town & Country the
 player still makes a fifth and a half of the enemy's metal: the deposits are beyond the commander's reach under
 water, and only the commander builds there. A commander that cannot move is not helped by `FLEE`.
+
+### Where the armies do not meet
+
+2026-12-22. Against the game's own player on every map of the game (68 maps, seed 1, both seats, 20 minutes) the mod
+lost no match and did not end 71 of 136; on the sixteen maps it is tuned on it won 30 of 32. In many of the 71 it had
+40 to 140 units at the end and had killed and lost next to nothing. Thirty-one of them were played again with the
+army's account in the debug words (`KNOB_ARMY_TRACE=1`) and sorted by what held the army. (The table of the 136 was
+made by the build before the sea play was on; with it on, six of the 31 are won as they stand: The Bayou, Flooded
+Glaciers, Pillopeens, Sail Away, The Barrier Reef and Brilliant Cut Lake.)
+
+| What held the army | Maps (the seat the mod played) | What the trace shows |
+| --- | --- | --- |
+| The first survey joins what a cliff parts. It looks at one cell a block, for a unit that climbs as a kbot and wades as a tank. | Higher Ground (0), Cluster Freak (0, 1), Slate Gordon (0, 1), Biggie Biggs (0) | Higher Ground: the first wave leaves at tick 26000 and its nearest unit stands at cell 180, 185, 40 cells below the target at 192, 225, to the end; 40 cells counted as arrived, so the wave was never found stuck. Cluster Freak: waves of 3 to 15 stand at 271, 281, 29 cells from their base, from tick 13400 to 22400. Slate Gordon: the nearest unit wanders 184 to 363 cells from the target for five minutes. Once found stuck, the bombers were units of the waves and the raid: 4 to 8 of them, 1 to 3 kills. |
+| A wave on a large map was found stuck while it walked: five minutes from its start without coming within 40 cells. | Acid Pools (0) | The target is 730 cells off. The nearest unit is 671, 531, 345, 200 and 174 cells from it at ticks 10800 to 18000, and at 19000 the land is taken for split: 15 Flashes at home for the rest of the match. |
+| The nearest building cannot be walked to, or fired at, while others can. | Acid Trip (0), Dire Straits (1), Assault on Suburbia (0), Shore to Shore (1) | Acid Trip: from tick 16800 the nearest building is one an aircraft built on ground apart, and the land is taken for split with the enemy's base joined. Dire Straits: 21 bombers; the wave is 0 to 14 cells from an underwater extractor from tick 28800 to 34200, which no bomb reaches, and kills nothing. Assault on Suburbia: the same, within 7 cells for 6000 ticks. Shore to Shore: 22 of the 24 kills are the raid's three bombers'. |
+| Bombers ordered at construction aircraft (found once the bombers were the air arm's). | Slate Gordon (1), and wherever the enemy has them | Four bombers flew no run in ten minutes against an enemy with three construction aircraft, which the bombers' rule rates above an extractor. |
+| The navy is under way. | Seven Islands (0), East Indeez (0) | East Indeez: 14 destroyers and no kill before tick 26400. See "The sea". |
+| Not the army: the economy, or a factory. | The Pass (0), Ring Atoll (0, 1), Crystal Maze (0), Checker Ponds (0, 1), Coremageddon (0, 1), Over Crude Water (0), Surface Meltdown (1), Core Prime Industrial Area (0), Plains and Passes (0), Acid Foursome (0) | The waves arrive and fight on all of them but Plains and Passes. The Pass: two extractors, 7 metal a second, the first wave at tick 27000. Ring Atoll: 41 extractors on 7 wind generators, 1.2 metal a second from tick 26400. Crystal Maze: 60 metal a second and one vehicle plant, 5 Flashes at the end. Over Crude Water and Coremageddon: targets 540 to 750 cells off, the first fighting unit at tick 10800 and later, 24 and 15 killed for 36 and 28 lost. Core Prime: the vehicle plant makes one Flash from tick 9600 to 16800 with both stores full. Plains and Passes: the plant's first constructor stands in its yard from tick 3000 on, the plant holds its next unit unbegun, and the player has no fighting unit in 20 minutes with 36 metal a second coming in. Acid Foursome: the enemy's last unit dies in the last report. |
+
+What was built for the first four. `STALL_GAIN` is on. `WALK_TARGET` and `AIR_SPLIT` change matches on the tuned
+maps (below) and are off until they have been played in the arena; the matches of this section are of the build
+with both (`KNOB_WALK_TARGET=1 KNOB_AIR_SPLIT=12 sh ai_plus/build.sh`).
+
+- **A survey of the ways** (`terrain::ways_at`). The areas a land fighter can walk between, from the game's pass map
+  of the fighter the player makes first, cell by cell and to the eight cells around, as the route search steps
+  (`specs/pathfinding.md`). Four bits a block beside the first survey: the fourteen largest areas have a number
+  each and the rest share one. A commander may start on a ledge that a tank does not leave (Lava Alley, the first
+  start: the area at its base is the eighteenth in size), so the ground units set out from the player's factories,
+  and before it has one from the ground within four blocks of its base.
+- **A target that can be walked to and fired at** (`WALK_TARGET`, off; `army::look`). The nearest enemy building that
+  both surveys join to where the ground units set out, and that is not under water; the land is split when there
+  is none, and the target is then the nearest that is not under water. At the first look the land is found split
+  on Higher Ground, Cluster Freak, Slate Gordon, The Desert Triad and one start each of Biggie Biggs and Trout
+  Farm, where the first survey joined it, and joined on all sixteen tuned maps and on every map the ground army
+  has won on.
+- **Stuck by the way made** (`STALL_GAIN`, on). A wave is stuck when for three minutes its nearest unit has come no
+  nearer the target than the wave has been, with nothing killed or lost. A wave that walks is not stuck however
+  far it has to go, and one that stands below a cliff is.
+- **The bombers are the attack where the land is split** (`AIR_SPLIT`, off; `AIR_PLANTS`, `AIR_BRAVE`, `air.rs`). The
+  air arm keeps them (twelve, and three plants while metal piles up), each goes as it is made, at every enemy unit
+  on the ground that a bomb can hit, and with two bombers more than the enemy has anti-air weapons (six at most)
+  they go at what the weapons reach. No construction aircraft is a target there.
+  With six bombers at any count of weapons, Biggie Biggs had 4 kills for the 16 here; with four, Cluster Freak
+  had 7 for the 19 here.
+- **A player the sea parts from its enemy is left as it was** (`army::seaborne`: it has a navy, and its ground units
+  have never had a target they could walk to): its target is the nearest building of all, the land is split for it
+  by the first survey, and its bombers are units of the waves and the raid. With the new target and the bombers
+  the air arm's there too, of seven sea matches Flooded Glaciers was won 500 ticks sooner,
+  Sail Away and The Barrier Reef 2700 and 5100 later, and Pillopeens, won before at tick 32130, was not won; with
+  the new target alone neither Pillopeens nor The Barrier Reef was. One seed says little, but the ships go by the
+  army's target (where the fleet gathers, and when the sea arm takes the land for split), and nothing here was
+  meant to move them.
+
+The 31 matches again, before (the build of 2026-12-22 with the sea play on) and after (with `WALK_TARGET` and
+`AIR_SPLIT` 12): how each ended and when, the units left (the mod's and the enemy's), and those lost. "The same
+match" is one whose reports are those of before, byte for byte. (The ten rows from Plains and Passes on, but Ring
+Atoll's second seat, were played with the build before the rule for a player parted by the sea, which they have
+no part in.)
+
+| Map (seat) | Before | After |
+| --- | --- | --- |
+| Higher Ground (0) | not ended; 51 and 16 left; 0 and 0 lost | won at 15390; 16 and 0 left; 3 and 8 lost |
+| Cluster Freak (0) | not ended; 50 and 63 left; 0 and 3 lost | won at 14790; 19 and 0 left; 2 and 12 lost |
+| Cluster Freak (1) | not ended; 50 and 62 left; 3 and 3 lost | not ended; 28 and 6 left; 15 and 21 lost |
+| Slate Gordon (0) | not ended; 56 and 54 left; 3 and 1 lost | won at 14190; 15 and 0 left; 1 and 12 lost |
+| Slate Gordon (1) | not ended; 99 and 36 left; 6 and 7 lost | won at 13410; 20 and 0 left; 2 and 17 lost |
+| Biggie Biggs (0) | not ended; 52 and 38 left; 5 and 3 lost | not ended; 38 and 12 left; 3 and 19 lost |
+| Acid Pools (0) | not ended; 93 and 50 left; 5 and 6 lost | won at 32760; 103 and 0 left; 11 and 43 lost |
+| Acid Trip (0) | not ended; 68 and 60 left; 3 and 5 lost | not ended; 74 and 42 left; 8 and 20 lost |
+| Dire Straits (1) | not ended; 55 and 8 left; 0 and 7 lost | won at 20820; 28 and 0 left; 3 and 12 lost |
+| Shore to Shore (1) | not ended; 57 and 12 left; 0 and 45 lost | won at 20310; 24 and 0 left; 3 and 24 lost |
+| Assault on Suburbia (0) | not ended; 55 and 13 left; 0 and 21 lost | won at 15120; 20 and 0 left; 1 and 5 lost |
+| Seven Islands (0) | not ended; 58 and 15 left; 1 and 22 lost | the same match |
+| East Indeez (0) | not ended; 73 and 50 left; 2 and 22 lost | the same match |
+| The Bayou (0) | won at 16530; 21 and 0 left; 1 and 10 lost | the same match |
+| Flooded Glaciers (1) | won at 23970; 45 and 0 left; 4 and 27 lost | the same match |
+| Pillopeens (1) | won at 32130; 54 and 0 left; 3 and 36 lost | the same match |
+| Sail Away (1) | won at 22500; 38 and 0 left; 1 and 28 lost | the same match |
+| The Barrier Reef (0) | won at 30780; 49 and 0 left; 1 and 49 lost | the same match |
+| Brilliant Cut Lake (1) | won at 29250; 74 and 0 left; 1 and 42 lost | won at 35460; 108 and 0 left; 4 and 76 lost |
+| Acid Foursome (0) | not ended; 79 and 0 left; 21 and 72 lost | the same match |
+| Plains and Passes (0) | not ended; 40 and 73 left; 0 and 0 lost | the same match |
+| Ring Atoll (0) | not ended; 68 and 24 left; 17 and 10 lost | the same match |
+| Ring Atoll (1) | not ended; 69 and 15 left; 8 and 11 lost | not ended; 63 and 15 left; 12 and 11 lost |
+| Checker Ponds (0) | not ended; 88 and 36 left; 25 and 39 lost | the same match |
+| Checker Ponds (1) | not ended; 84 and 31 left; 28 and 43 lost | the same match |
+| Crystal Maze (0) | not ended; 80 and 40 left; 38 and 39 lost | the same match |
+| Core Prime Industrial Area (0) | not ended; 92 and 36 left; 7 and 12 lost | the same match |
+| Surface Meltdown (1) | not ended; 101 and 23 left; 22 and 49 lost | the same match |
+| Coremageddon (0) | not ended; 85 and 56 left; 28 and 32 lost | the same match |
+| Coremageddon (1) | not ended; 118 and 33 left; 28 and 34 lost | the same match |
+| Over Crude Water (0) | not ended; 141 and 65 left; 36 and 27 lost | the same match |
+
+What these say. Of the 31, six were won before and fourteen are after. The twelve of the last cause are as they
+were, match for match, but one (Ring Atoll, the second seat, where a building under water was the target at
+times), and so are the seven of a player parted from its enemy by the sea. Brilliant Cut Lake, where the land is
+joined and the enemy builds on the lake, is won 6200 ticks later: the ground army now goes for the buildings on
+land and kills 76 units for the 42 of before, and the commander, whose death ended the match before, lives longer.
+Where the land is split and the mod has no navy every match but two is won, in 13 to 21 thousand ticks: the plant
+is the first factory or the second, the first bomber flies at tick 6600 to 9000, and what ends the match is the
+enemy commander, bombed where it stands. Cluster Freak (the second seat) and Biggie Biggs are not won: the bombers
+kill 19 and 16 for 15 and 3 of their own and the enemy is left with 6 and 12 units; the mod has four and five
+extractors there, 6 to 7 metal a second, and its commander is its only builder (an aircraft plant makes no
+constructor that the plan uses). Acid Pools is won by the ground army, which is no longer called stuck on its way.
+Acid Trip is fought and not won: the enemy's base is 1150 cells off.
+
+On the tuned maps. With both knobs a match with the mod as the first seat on Greenhaven and on Painted Desert is
+the match of the build before, byte for byte in the reports, and so are 29 of the 32 matches of the sixteen maps
+played CORE against CORE for 30000 ticks. The other three are where an enemy building could not be walked to: Ice
+Scream, not ended from either seat before, is won at ticks 21240 and 29700, and Red Triangle from the first seat is
+won at tick 24000 for 23310. Either knob alone changes the three (`WALK_TARGET`: won at 21240, not ended, won at
+23190; `AIR_SPLIT`: won at 25410, 29760 and 23850), and with both off they are the matches of before: so both are
+off, to be played in the arena. The build as it is, with `STALL_GAIN` alone, plays all 32 as the build before,
+byte for byte, and Greenhaven and Painted Desert as well. Of the 31 above, two were played with it: Acid Pools is
+won at tick 32760, as with the knobs, and Higher Ground is the match of before (its first wave leaves at tick
+27000, and three minutes more leave nothing of the match). `AIR_GROUND` (construction aircraft no target of the
+bombers where the land is joined) is off for the same reason and has not been played.
+
+Seen and left: the survey of the ways is made for one kind of unit, the tank of the first factory, and a map that a
+kbot can cross and a tank cannot is played by air; a factory whose first unit does not leave its yard is not built
+again elsewhere (Plains and Passes, Core Prime); on split maps the commander is the only builder; the bombers of a
+player parted from its enemy by the sea still go in waves at buildings under water; and with `FOG` the land is
+split by the first survey alone (`sight::look`).
 
 ### Against a commander that fights back
 
@@ -1504,6 +1652,54 @@ what should gain most, from what the matches show (2026-12-22):
 8. **Counter production**: range against towers, area weapons against a swarm; anti-air is done.
 9. **Levels** that are further apart, and an easiest one for a first match.
 10. **Teams**: playing with an ally (it plays against several enemies as it is).
+1. **Putting the metal into an army.** At ten minutes the mod has 8 metal a second coming in and 7 fighting units; its
+   first comes at five minutes. One factory at work could have made thirty. A factory waits for metal to spare, and
+   the builders, with extractors and energy always wanted, take it first; 99 of 124 players never build a second
+   factory, because the rule for one is a store 60% full. To do: the factory shares the metal (`PRODUCE_GATE`), a
+   factory for each so much income (`FACTORY_INCOME`), fewer constructors before the first fighting units, and then
+   spending by plan: so much of the income to the army, the rest to growth, shifted by who is ahead.
+2. **Waves that arrive together and finish.** In 11 of 17 matches that did not end, a strike took the commander low
+   and lost it: the wave arrives strung out by its units' speeds and dies in turn (37% of all fighting units lost die
+   while their wave is hurting the commander). In 9 a wave of 16 to 23 never went in: the strike's clock ran while it
+   walked, and it was given up before it arrived. In 12 the units made later stayed home. To do: gather short of the
+   target (`STAGE`), the clock from arrival (`STRIKE_ARRIVE`), joining by number (`JOIN_ANY`), and odds looked at
+   again on arrival, with the wave pulled back when what guards the target has grown.
+3. **Faults.** A factory lost and not rebuilt with the metal store full (17 of 124 players go a minute and more with
+   none), and a factory that stands and makes nothing. Being traced.
+4. **The right unit.** Flashes alone beat the mix of Flashes and Stumpies, and a kbot lab loses to a vehicle plant,
+   whatever the square law says of Peewees. But nothing in these matches fights back from a distance: against a tower
+   (reach 300) or a commander that fires its D-gun (240), the units to send are those that outrange it. To do:
+   counter production by what the enemy has: range against towers and a commander that fights, anti-air only when
+   aircraft are seen, and area weapons against a swarm.
+5. **Raids, and guarding against them.** An extractor has 170 health and pays for itself in a minute. Two or three
+   fast units sent at the extractors nobody guards, from the second minute, and kept away from towers and the
+   commander; and the mod's own outlying buildings defended (`DEFEND_ALL`), with a tower where a raid has been.
+6. **A bigger economy.** Wind in place of solar where the map's wind is worth it (`WIND`: no gain yet as measured,
+   to be tried again once the metal is the limit); energy built by what the factories will take, not by a stall;
+   constructors by the sites left; and the second tier when the sites are used up: moho mines first (three times the
+   metal of a site), then fusion. The second tier is built (`TIER2`, see "The second tier"): begun from the eight
+   or nine extractors the mod has now it loses, and where it pays it gives metal that one factory does not spend.
+   It waits for a first tier that takes the map's deposits (the builders' knobs of "Where the builders' time
+   goes") and for item 1.
+7. **The commander.** It builds three times as fast as a factory: helping the factory while at home, building the
+   dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
+8. **Fair play by default.** Every part now plays from what the player has seen with `FOG`, and a raider scouts
+   (see "Playing from what it has seen"); it costs the raids and the bombers much of what they do (see "Seeing only
+   what it has seen, in every part"). To do before it is turned on: a scout that sees farther than what kills it (a
+   scout plane ahead of the bombers, a radar tower forward), anti-air by the count of bombing runs, and the arena.
+9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies. Built (`AIR`,
+   `AA`, see "The air arm"): to be played in the arena. To do: the builders helping the plant, fighters against the
+   enemy's bombers, and the bombers held back from an enemy that has its anti-air up.
+10. **Ships and sea economy.** On water maps the mod crosses by air and hover only. Built (`SEA`, see "The sea"):
+    a shipyard, destroyers that shell what stands by the sea, tidal generators and underwater extractors. To be
+    played in the arena on water maps. To do: a dock farther from the base than 64 cells (Canal Crossing, Dire
+    Straits, Shore to Shore), the second tier of ships against a base inland, ships that keep out of the reach of
+    the enemy's ships as they do of its towers, and transports.
+11. **A better stuck test.** Built (`STALL_GAIN`, on, and `WALK_TARGET` with `AIR_SPLIT`, off until played in the
+    arena; see "Where the armies do not meet"): a wave judged by the way it makes, and a survey from the game's
+    pass map that knows before the first unit whether the ground units arrive. To do: the same for each kind of
+    unit (a kbot climbs where a tank does not), so that the factory is chosen by what arrives.
+12. **Levels of difficulty** made of the knobs: an easier player by what it does, not by what it is given.
 
 How it is kept honest: a change is played against the build before it on the sixteen maps (64 matches, 20 minutes),
 and against the league (earlier builds, three builds that each play one way to its end, and `ai`); it is kept if it
