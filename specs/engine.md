@@ -126,7 +126,7 @@ walks them. The words the host and the module share, each a 32-bit little-endian
 The other words of the head are the module's own (the allocator's bookkeeping). The words at 0x20, 0x24 and 0x28 are
 the load words of ABI 19, "What it keeps": they outlive a match, and a host that loads the module copies them into the
 next match's block (the rest of a new block is 0, `kit:docs/trace-format.md`, section 11). A block whose head words
-other than those are all 0 is a block the module has not yet used.
+are all 0 but the three load words is a block the module has not yet used.
 
 The word of the generator of `RandomInt` is `SimGlobals.g_randomSeed` (`kit:layout.json`, offset 48172 of the record
 the data word `g_simGlobals` addresses), not a word of the head.
@@ -141,7 +141,7 @@ stores their block offsets at 0x2c and 0x30. A block has both from the end of it
   and "The queue"). A new block's queue is empty: all four words 0.
 - **The arena** is 16 bytes of header followed by 2097152 bytes: the header's first word is `used`, the bytes of the arena
   handed out since it was last emptied, and the second is `dropped`, the snapshots the arena has refused in a live run;
-  the other two words are 0. The bytes follow the header, and an offset `SimCaptureAlloc` writes is counted from the first
+  a host reads only `used` and `dropped`. The bytes follow the header, and an offset `SimCaptureAlloc` writes is counted from the first
   of them. A new block's arena has `used` and `dropped` 0.
 - **The host drains** the queue by reading the records from `head` up to `tail` and setting `head` to `tail`; it empties
   the arena by setting `used` to 0. Neither writes anything else, so what the module finds next is the queue and the arena
@@ -188,11 +188,11 @@ which is below `range`.
 The result is the address (the block's base, the data word `g_blockBase`, plus a block offset) of `size` bytes of the
 block, 8-byte aligned and all 0, which no other live allocation overlaps and which stay until they are freed, across
 ticks. A size of 0 is allocated like any small size: it returns a new address that is never null, which `SimFree` takes
-back. Which free space of the block serves the call is the module's own, since no hashed byte depends on an address
+back. Which free space of the block serves the call is the module's own. No hashed byte depends on an address
 (`specs/engine-core.md`, section 3, "Pointers are IDs").
 
 An allocation holds at least the 8 bytes of a size of 0, and the module keeps with each live allocation the size it
-was asked for, since `SimRealloc` reads it (4.5).
+was asked for (4.5).
 
 A size the block cannot hold (a size above the block's size, or no free space of the block that holds it) ends the run
 without a trap: `Fail` with the message
@@ -247,7 +247,7 @@ number of records, and nothing else changes. When it has not, nothing of the eve
 | live (0) | `dropped` grows by 1 and the call returns; the host's count of dropped events is the queue's `dropped` |
 
 The buffer's size is checked by the host before the call (`kit:docs/module-abi.md`, section 13, "the buffer runs past the
-module memory"); the module reads the `count` words only after the room check.
+module memory").
 
 ### 4.7 `SimCaptureAlloc(bytes, offset)`
 
@@ -259,15 +259,15 @@ module memory"); the module reads the `count` words only after the room check.
   with `Fail` and the message `The sim radar arena is full.`; in a live run it adds 1 to the arena's `dropped`, writes
   nothing and returns 0.
 
-A size of 0 reserves nothing and returns the address at `used`.
+A size of 0 reserves nothing and returns the address at `used`. A `bytes` above 4294967288 never fits (exact arithmetic, as for `LoadAlloc`'s sizes).
 
 ### 4.8 The load: `LoadBegin`, `LoadEnd`, `LoadAlloc`
 
 `LoadBegin(kind)` and `LoadEnd(kind)` take an `EngineLoadKind` (`kit:interfaces/engine.h`): 0 the process-start load, 1 a
 match load, 2 a reload. The host calls them where `kit:docs/module-abi.md`, section 18.4, opens and closes a bracket.
 
-- `LoadBegin(kind)`: when the depth word is 0 and `kind` is 1, the fill mark becomes the mark. Then the depth grows by 1.
-- `LoadEnd(kind)`: the depth falls by 1; when it has become 0 and `kind` is 0, the mark becomes the fill mark. A call at
+- `LoadBegin(kind)`: when the depth word is 0 and `kind` is 1, the fill mark takes the mark's value (0 when no process-start load has closed, which also drops what the region holds). Then the depth grows by 1.
+- `LoadEnd(kind)`: the depth falls by 1; when it has become 0 and `kind` is 0, the mark takes the fill mark's value. A call at
   depth 0 changes nothing.
 - `LoadAlloc(size)`: at depth 0 it ends the run with `Fail` and `load_data: LoadAlloc outside a load`. Otherwise the
   allocation's size is `size` rounded up to a multiple of 8, and 8 when that is 0. When the fill mark plus that size
@@ -323,7 +323,7 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
    leave it. `RandomInt(2)`: *q* = 13509, *t* = 633464266, result 0; the next `RandomInt(2)` gives 1 and leaves 1557480483.
 3. **Two records.** `kit:reference/core/events.json`, `two-record`: at tick 9 (`Game.ticks` 9), an event of kind 3, flags 1 and
    seven arguments leaves `tail` 2 and the records `[3, 1, 9, [18953, ...]]` and `[3, 32769, 9, [68075, 0, 0, 0, 0, 0]]`.
-4. **A full queue.** `test-overflow`: 4095 one-record events and a fifth leave `tail` 4096; the next call, in test mode, ends the run
+4. **A full queue.** `test-overflow`: 4095 one-record events and then one more leave `tail` 4096; the next call, in test mode, ends the run
    with the queue's text; in `play-overflow` it leaves `dropped` 1, then 2.
 5. **The load region.** `kit:reference/core/host/`, vectors `load_alloc_exact` and `load_alloc_full_by_one`: the host's class
    word table (196 bytes, 200 rounded) takes the first 200 bytes, `LoadAlloc(62914560)` the next, and `LoadAlloc(4194104)`
@@ -340,7 +340,7 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
    of a drain interval: `used` is 0, so the offset is 0 and `used` becomes 104.
 
 Not covered by a recording or vector: `SimRealloc` of an address inside the block that is not live, a shrinking `SimRealloc`,
-`LoadEnd` at depth 0, a mark taken with no process-start load, and an arena or queue full in a live run reached by `SimCaptureAlloc`.
+`LoadEnd` at depth 0, a `SimCaptureAlloc` size above 4294967288, a mark taken with no process-start load, and an arena or queue full in a live run reached by `SimCaptureAlloc`.
 
 ## 8. Kit version
 
