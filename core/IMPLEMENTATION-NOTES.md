@@ -564,6 +564,14 @@ Unclear: nothing new. Verdicts: see below.
 
 Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` and `console-units` equal in every kind. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 9c725d1, nothing worse than the head or the baseline.
 
+## Vector integer modules (loader `nan_vector_integer`)
+
+Cause: wasmi was built without its `simd` feature, so `Module::new` refused any module with a vector instruction as `compile`,
+though the module validates and the NaN rule (module-abi 3.3) leaves integer vector code alone. Change: `simd` added to the
+wasmi features in Cargo.toml (same version, Cargo.lock unchanged). The NaN scan still runs before wasmi's compile, so
+`nan_refused_vector` stays `nan_unwrapped`. Local loader group: 165 equal; host group 64 equal.
+Unclear: core-gate.md says nothing of which wasm features the runtime must support; the spec's silence on SIMD was the only hint.
+
 ## Console class by game type (fix)
 
 `class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
