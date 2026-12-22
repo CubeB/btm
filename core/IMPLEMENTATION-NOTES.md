@@ -535,3 +535,10 @@ Outside this change (one line each, code not touched): 2 outside this change. 3 
 25 outside this change.
 
 Unclear: which "width" commands.md 4.2 means for a second match.
+
+Verdicts of this change, in order. req1 (core sha256 f2385a82...): my mistake, `module.wasm` was the raw build of
+`wind_meteors` and not `core/modules/wind_meteors.wasm`, so `host` differed on 3 vectors (`nan_unwrapped`); play was as below.
+req2 (same core, the right module): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster,
+raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` equal in every kind. Play per kind:
+commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ);
+sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as a763656, nothing worse than the baseline.
