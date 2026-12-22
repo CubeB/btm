@@ -150,7 +150,7 @@ the order they are listed in carries no meaning. The module makes no import call
 `Log` and `TestMode`. A call that ends the run with `Fail` does not return to the module; what the module wrote before
 it is not judged.
 
-Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. In `SimAlloc`, `SimRealloc` and `LoadAlloc` a size is rounded up to a multiple of 8 as a
+Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. In `LoadAlloc` a size is rounded up to a multiple of 8 as a
 number, not in 32 bits: the rounding does not wrap, so a size near 4294967295 stays above any region. The ranges below are the
 contract: an argument outside a range a slot states is outside it, and no module and no vector passes one.
 
@@ -178,10 +178,10 @@ block, 8-byte aligned and all 0, which no other live allocation overlaps and whi
 ticks. A size of 0 is allocated like any small size: it returns a new address that is never null, which `SimFree` takes
 back. Which free space of the block serves the call is the module's own (`specs/engine-core.md`, section 3, "Pointers are IDs").
 
-**Capacity.** The block's space for allocations runs from block offset 64 (the end of the head) to the block's size (the word at
-0x18). An allocation takes its size rounded up to a multiple of 8 plus 8 bytes, and at least 16 bytes in all; a request is refused
-only when no free space of the block holds that. A size from 0 to the block's size is in the contract (no vector reads where the first
-allocation lies). One the block cannot hold ends the run without a trap:
+**Capacity.** The block's space for allocations is the space inside the block above its head (the first 64 bytes), up to the block's size
+(the word at 0x18). A size from 0 to the block's size is in the contract. How much space an allocation takes besides its size, which
+free space serves a call and where an allocation lies are the module's own and are not judged, as the allocator's words at 0x00 to 0x0c
+are not. A request the block cannot hold ends the run without a trap:
 `Fail` with the message of `kit:docs/module-abi.md`, section 13, "The sim block runs out", whose `size` is the word at 0x18 and
 whose `ceiling` is `block_max` of the manifest, 268435456; both are printed in decimal.
 
@@ -287,7 +287,7 @@ order.
   for *r* = 0 and, for the others, those bits with 0x8000 set; `tick` as section 3 states; and arguments *6r* to *6r*+5,
   each 0 past `count`.
 - **Ring indices** are `tail` mod 4096; the counters are 32-bit and only grow.
-- **Allocation sizes** are rounded up to a multiple of 8.
+- **Sizes of the arena and the load region** are rounded up to a multiple of 8.
 - **Texts** (observable): the messages of the full queue, the full arena and the absent queue and arena are those of
   `kit:docs/module-abi.md`, section 19, "What each slot does"; the two `load_data:` texts of `LoadAlloc` are section 13's.
 - **Network stubs.** Each network slot sends nothing and writes nothing; `SendScriptCall` and `SendScriptCallByName` return 0.
