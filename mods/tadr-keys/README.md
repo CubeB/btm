@@ -47,8 +47,8 @@ The scripts were written from the keys' descriptions, not from TADR's source, so
 against TADR: a `VeterancyThresholds` level is the number of thresholds reached, and serves every use but accuracy;
 "submerged" means the unit's whole model is under the water; and the cargo of a dying transport counts as carried.
 
-One case is not covered: a unit that attacks a flying unit in retaliation, by an order it gave itself while its target was landed,
-keeps that order when the target takes off, since the engine can't tell the order from a player's.
+One case is not covered: a unit that gave itself an attack order while its target was landed, in retaliation, in guarding, standing by
+or on patrol, keeps shooting when the target takes off, since the engine can't tell the order from a player's.
 
 ## `nottoair`
 

@@ -1219,7 +1219,7 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     }
     let p = uplayer(u);
     let g = game();
-    let (a, held) = (ad(r32(u + U_ATTACKER)), carried(u, k));
+    let (a, held) = (ad(r32(u + U_ATTACKER)), carried(u));
     if r8(p + P_INDEX) == r8(g + G_PLAYERINDEX) {
         let d = udef(u);
         emit(&[131, r32(u + U_POS), r32(u + U_POS + 4), r32(u + U_POS + 8), r16s(d + D_RANGE) as u32, r16s(d + D_MODELMAXYHIGH) as u32, 60]);
@@ -2305,7 +2305,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if r32(ev + 8) == 0 {
                 damage(u, u, 30000, 3);
             } else {
-                detonate(u, 1, carried(u, 0));
+                detonate(u, 1, carried(u));
                 set_flags_bits(u, 0x4000);
                 kill(u, 3);
             }
@@ -2412,14 +2412,14 @@ unsafe fn capture(u: u32, ev: u32) -> i32 {
 }
 
 /// Whether a dying unit counts as carried (specs/units.md, "The `DeathWeapon` hook"). A dying transport lets its cargo go before
-/// the cargo dies, so the kill type the transport's death gave, or the mark of `let_go`, stands for the carrier.
+/// the cargo dies, so the mark of `let_go` stands for the carrier.
 #[cfg(feature = "mods")]
-unsafe fn carried(u: u32, k: u32) -> bool {
-    r32(u + U_CARRIER) != 0 || r8(u + U_TPIECE) == LET_GO || k == 6 || k == 3 && r32(u + U_ATTACKER) != of(u)
+unsafe fn carried(u: u32) -> bool {
+    r32(u + U_CARRIER) != 0 || r8(u + U_TPIECE) == LET_GO
 }
 #[cfg(not(feature = "mods"))]
 #[inline(always)]
-unsafe fn carried(_u: u32, _k: u32) -> bool {
+unsafe fn carried(_u: u32) -> bool {
     false
 }
 

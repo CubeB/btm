@@ -541,15 +541,15 @@ May this weapon pick, or keep, this unit as its target on its own? One raise cov
     with its first slot that has a weapon, and before each free weapon takes the attacker, with that weapon's slot (`specs/orders.md`, "The hooks");
   - guarding, when a guarding unit takes the attacker of the unit it guards as a target: at the same two places
     (`specs/orders.md`, "The hooks");
-  - chasing, when a weapon that no order holds keeps a unit target that its unit's current order doesn't name: each tick that the weapon is ready
+  - chasing, when a weapon that no order holds keeps a unit target that its unit's attack order doesn't aim it at: each tick that the weapon is ready
     (`specs/weapons.md`, "The hooks"). A weapon that is reloading keeps its target unasked, and can't fire at it.
 
   The module spec that owns each place states the exact point and what a refusal does there, which is what the
   engine's own refusal of that unit does at that point. Each place but the search raises with one candidate.
 - **A player's explicit order.** A target that a player's attack order names is not a candidate: `CanTarget` is not
   raised for it, and the order is obeyed whatever a handler would answer. The engine keeps no mark of who gave an order, so an
-  attack order that a unit gave itself in retaliation or guarding is asked about once, when it is given, and not again while it
-  lasts.
+  attack order that a unit gave itself, in retaliation, in guarding or from a target its own search found (standing by or on
+  patrol), is asked about once, when its target is chosen, and not again for the slots the order aims while it lasts.
 - **Up to date.** The search writes nothing before the raise. The shooter is as its slot call found it; other units
   are as the tick's order has left them (`kit:docs/schedule.md`, "Passes"), so some may have been updated in this
   tick and others not.
