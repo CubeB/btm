@@ -208,7 +208,7 @@ at the start of a match except as stated:
 | 4 to 7 | `sent` | unsigned 32-bit | the number of tickets issued in the match (section 4.5) |
 | 8 to 15 | `stream` | unsigned 64-bit | the mod's script stream (section 4.7); set at the match load |
 | 16 to 19 | `tickFirst` | unsigned 32-bit | `sent` as it was when the current tick began |
-| 20 to 23 | reserved | | always 0 |
+| 20 to 23 | `storeMarked` | unsigned 32-bit | 1 when `StoreWrite` has written the mod's store since its store digest was last made, else 0 (`specs/mods.md`, section 3.5) |
 | 24 to 1047 | `outcomes` | 1024 bytes | ticket *t*'s outcome at byte 24 + (*t* − 1) mod 1024: 0 refused, 1 applied, 2 waiting |
 
 ### 3.3 A mod's store
@@ -220,9 +220,9 @@ zero at the start of a match. Only the mod's own handlers write it (section 4.8)
 
 The hook-active words, every mod's hook state record and store, and the state the Lua runtime keeps for each mod
 (specs/lua.md). The records, the stores and the Lua state affect the simulation, so saved games cover all three.
-The sync hash covers the records and the stores' digests every tick, and each mod's Lua arena, which changes only through
-its mod's calls, once in every 30 ticks, the mods taking turns (`specs/mods.md`, section 3.5, places them and gives the
-hash and save). Nothing else of the dispatch lasts past a
+The sync hash, on the sync ticks, covers the records, the stores' digests, made again after a tick that wrote them,
+and each mod's Lua arena's digest, which changes only through its mod's calls and is made again once in every 30 ticks,
+the mods taking turns (`specs/mods.md`, section 3.5, places them and gives the hash and save). Nothing else of the dispatch lasts past a
 module run: the hook buffer (section 4.3) and the queue of sent effects (section 4.5) are empty when each module
 run ends. A handler module keeps nothing of its own between calls: its statics are checked as every module's
 are (ABI section 12).
@@ -479,7 +479,9 @@ draws are exactly those of the module specs.
   `offset`, and returns 1, when `offset` and `size` are not negative and `offset` + `size` is at most the store's
   size; otherwise it writes nothing and returns 0. When `src` runs past the module memory the import refuses the
   call. The write is seen at once by every later read, the same handler's and the other handlers' of the same raise
-  included. Nothing else writes a store.
+  included. A write that returns 1 sets the mod's `storeMarked` to 1 (section 3.2), so its store's digest is made
+  again at the end of the next tick that is not a sync tick (`specs/mods.md`, section 3.5). Nothing else writes a
+  store.
 - **Size, hash and save.** Section 3.3 and `specs/mods.md`.
 
 From Lua, a mod reaches its store and others' through the API of specs/lua.md. A Lua script's other data is
