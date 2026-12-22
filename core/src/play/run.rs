@@ -268,6 +268,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         let mode = std::env::var("CORE_LOCKSTEP").unwrap_or_default();
         let (msg, trace) = lockstep_run(store, &sc, st.game_type, &mut digest, &mode, &text)?;
         eprintln!("{msg}");
+        print_profile(store);
         files.trace.push_str(&trace);
         write_out(&a.out, "trace.txt", files.trace.as_bytes())?;
         write_out(&a.out, "events.txt", digest.text().as_bytes())?;

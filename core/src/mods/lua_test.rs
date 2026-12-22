@@ -1,6 +1,6 @@
 //! The Lua runtime in a machine (`specs/lua.md`): Start, Load and Filter at the mods' load point, Lua handlers of each kind,
 //! a Lua error, a trap that drops only its mod, and a mod's Lua state through a region round trip.
-use super::hooks_test::{get, machine, reclaim, record, region_bytes, relocatable_entry, set, store_bytes, units};
+use super::hooks_test::{get, machine, reclaim, record, region_bytes, relocatable_entry, run_cob, set, store_bytes, units, POP_LOCAL, PUSH, RETURN};
 use super::input::Entry;
 use super::machine_test::ONE_AT_A_TIME;
 use super::resolve::{build_base, resolve, Resolved};
@@ -196,8 +196,47 @@ fn a_trap_in_message_drops_its_mod_and_another_lua_mod_runs_on() {
     assert_eq!(get(&mut m, 5007), 5007);
 }
 
-/// The cost of one call of the nottoair handler of `specs/lua.md`, section 7, example 1, on a raise of four candidates, one in
-/// the air, through the runtime's `Allow`. `cargo test --release --features mods[,jit] -- --ignored --nocapture lua_cost`.
+#[test]
+fn a_value_number_out_of_range_reaches_only_a_handler_of_every_subject() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-cob-range");
+    let listed = lua_mod(&ts, "Listed", r#"Mod.on("CobGetValue", function() return 1 end, {subjects = {5000, 65535}})"#, &["CobGetValue"]);
+    let every = lua_mod(&ts, "Every", r#"Mod.on("CobGetValue", function(u, n, a, b, c, d, current) return current + 10 end)"#, &["CobGetValue"]);
+    let mut m = machine(&set_of(&ts, &[listed.clone(), every]));
+    assert_eq!(get(&mut m, 5000), 11);
+    assert_eq!(get(&mut m, 65535), 11);
+    for n in [5001, 65536, 70000, u32::MAX] {
+        assert_eq!(get(&mut m, n), 10, "value {n}: only the handler of every subject");
+    }
+    let mut m = machine(&set_of(&ts, &[listed]));
+    assert_eq!(get(&mut m, 70000), 0, "an out-of-range number is in no list");
+}
+
+#[test]
+fn a_lua_cob_set_value_send_is_applied_after_the_scripts_run() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-cob-send");
+    let script = r#"
+local t
+Mod.on("CobSetValue", function(u, n, v) t = Mod.send(string.pack("<I4I4I4", 99, v, 0)) end, {subjects = {5000}})
+Mod.on("CobGetValue", function() return t and Mod.outcome(t) or -2 end, {subjects = {5001}})
+"#;
+    let s = ts.put(script.as_bytes());
+    let manifest = format!(
+        r#"{{"format": 1, "name": "Resetter", "version": "0.1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{}", "name": "main.lua"}}], "hooks": [{{"hook": "CobSetValue", "part": "main.lua"}}, {{"hook": "CobGetValue", "part": "main.lua"}}], "sends": [99], "lua_memory": 1048576}}"#,
+        hex(&s)
+    );
+    let mut m = machine(&set_of(&ts, &[Entry { digest: ts.put(manifest.as_bytes()), settings: Vec::new() }]));
+    let us = units(&mut m);
+    let off = m.store.data().off(us[1]);
+    // one script: SET_UNIT_VALUE 5000 to unit 1's offset, then GET_UNIT_VALUE 5001 into its first local
+    let outcome = run_cob(&mut m, &[PUSH, 5000, PUSH, off, 0x1008_2000, PUSH, 5001, 0x1004_2000, POP_LOCAL, 0, PUSH, 0, RETURN, 0]);
+    assert_eq!(outcome, 2, "the reset the SET's handler sent is not yet applied while the script runs");
+    let mem = m.store.data().mem;
+    assert_eq!((mem.r16(us[1] + 4), mem.r16(us[1] + 6)), (0, 0x8000), "it is applied when the scripts run ends");
+    assert_eq!(get(&mut m, 5001), 1);
+}
+
 #[test]
 fn one_relocatable_handler_module_answers_below_and_above_the_lua_window() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +261,8 @@ fn one_relocatable_handler_module_answers_below_and_above_the_lua_window() {
     assert_eq!(seen[1].1 - seen[0].1, 3 * 1024 * 1024, "the Lua window between them");
 }
 
+/// The cost of one call of the nottoair handler of `specs/lua.md`, section 7, example 1, on a raise of four candidates, one in
+/// the air, through the runtime's `Allow`. `cargo test --release --features mods[,jit] -- --ignored --nocapture lua_cost`.
 #[test]
 #[ignore]
 fn lua_cost_of_the_nottoair_handler() {
@@ -316,4 +357,35 @@ fn the_tick_0_hash_covers_what_the_lua_load_left() {
     assert_eq!(h.mem.read(r.base + a.arena_digest, 32), h_sync(&h.mem.read(at, h.mem.r32(at) as usize)));
     assert_eq!(loaded(false).1, v);
     assert_ne!(loaded(true).1, v, "an arena that Load left different gives another tick-0 hash");
+}
+
+/// The cost of one GET_UNIT_VALUE that raises `CobGetValue` to a Lua handler, from the unit script's opcode to the answer on its
+/// stack: a script that reads value 5000 in a loop, timed against the same loop reading a value no handler hears.
+/// `cargo test --release --features mods[,jit] -- --ignored --nocapture lua_cost`.
+#[test]
+#[ignore]
+fn lua_cost_of_a_cob_get_value() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-cob-cost");
+    let n: u32 = 20000;
+    // stack[0] counts the reads: read the value, drop it, add 1, and loop while below n
+    let reads = |value: u32| {
+        vec![PUSH, value, 0x1004_2000, 0x1002_4000, 0x1002_1002, 0, PUSH, 1, 0x1003_1000, POP_LOCAL, 0, 0x1002_1002, 0, PUSH, n, 0x1005_1000, 0x1006_6000, 21, 0x1006_4000, 0, 0, RETURN, 0]
+    };
+    for (what, script) in [
+        ("a constant", r#"Mod.on("CobGetValue", function(u, n) return n end, {subjects = {5000}})"#),
+        ("a store read", r#"Mod.on("CobGetValue", function(u, n) return (string.unpack("<i4", Store.read(Mod.index, 0, 4))) end, {subjects = {5000}})"#),
+    ] {
+        let mut m = machine(&set_of(&ts, &[lua_mod(&ts, "Cost", script, &["CobGetValue"])]));
+        assert_eq!(run_cob(&mut m, &reads(5000)), n as i32);
+        let time = |m: &mut Machine, value: u32| {
+            let t0 = std::time::Instant::now();
+            for _ in 0..5 {
+                run_cob(m, &reads(value));
+            }
+            t0.elapsed().as_nanos() / (5 * n as u128)
+        };
+        let (raised, unheard) = (time(&mut m, 5000), time(&mut m, 6000));
+        eprintln!("CobGetValue to a Lua handler answering {what}, {}: {} ns a read ({raised} ns, less {unheard} ns for a read no handler hears)", crate::wasm::NAME, raised - unheard);
+    }
 }

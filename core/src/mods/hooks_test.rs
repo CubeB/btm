@@ -257,17 +257,18 @@ pub(super) fn machine(set: &Resolved) -> Machine {
 }
 
 /// Runs a one-script COB through scripts' `QueryScript` and returns its first local. The script has no unit.
-fn run_cob(m: &mut Machine, ops: &[u32]) -> i32 {
+pub(super) fn run_cob(m: &mut Machine, ops: &[u32]) -> i32 {
     let h = m.store.data_mut();
     let sc = h.sim_alloc(1348).unwrap();
     let t = h.sim_alloc(48).unwrap();
-    let code = h.sim_alloc(64).unwrap();
+    let size = (4 * ops.len() as u32).max(64);
+    let code = h.sim_alloc(size).unwrap();
     let names = h.sim_alloc(32).unwrap();
     let out = h.sim_alloc(16).unwrap();
     let mem = h.mem;
     mem.fill(sc, 1348, 0);
     mem.fill(t, 48, 0);
-    mem.fill(code, 64, 0);
+    mem.fill(code, size as usize, 0);
     mem.fill(names, 32, 0);
     mem.fill(out, 16, 0);
     for (i, w) in ops.iter().enumerate() {
@@ -285,9 +286,9 @@ fn run_cob(m: &mut Machine, ops: &[u32]) -> i32 {
     m.store.data().mem.r32(out) as i32
 }
 
-const PUSH: u32 = 0x1002_1001;
-const POP_LOCAL: u32 = 0x1002_3002;
-const RETURN: u32 = 0x1006_5000;
+pub(super) const PUSH: u32 = 0x1002_1001;
+pub(super) const POP_LOCAL: u32 = 0x1002_3002;
+pub(super) const RETURN: u32 = 0x1006_5000;
 
 pub(super) fn get(m: &mut Machine, n: u32) -> i32 {
     run_cob(m, &[PUSH, n, 0x1004_2000, POP_LOCAL, 0, PUSH, 0, RETURN, 0])

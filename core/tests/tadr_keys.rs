@@ -1,8 +1,8 @@
 //! The reference TADR keys mod of mods/tadr-keys (#196, `specs/hooks.md`, `specs/lua.md`): it resolves as the repository has it,
 //! its nottoair script keeps a keyed weapon off flying units but not off landed aircraft, and a match with it replays with
 //! equal sync hashes. No game file is in the repository, so the tests add `nottoair=1` to weapons of the game's data at run
-//! time, in a content mod of their own; the match tests need `TA_DIR` and do nothing without it. The ignored test `cost`
-//! measures the script in bench/air-battle.txt:
+//! time, in a content mod of their own; the match tests need `TA_DIR` and do nothing without it. The ignored tests `cost`
+//! and `sync_ticks` measure the script and the sync ticks in bench/air-battle.txt:
 //!
 //!     cargo test --release --features mods[,jit] --test tadr_keys -- --ignored --nocapture
 #![cfg(feature = "mods")]
@@ -317,5 +317,66 @@ fn cost() {
     println!("  tick logic: no mod {:.3} ms a tick; keys kept, no script {:.3} ms; a script with no opinion {:.3} ms; TADR keys {:.3} ms (+{:.3} ms, {:.1}%, over the keys kept)", base / t, kept / t, nulled / t, with / t, (with - kept) / t, 100.0 * (with - kept) / kept);
     println!("  CanTarget raises {raises} ({:.1} a tick), candidates {items} ({:.1} a tick, {:.1} a raise), flying candidates {flying}", raises as f64 / t, items as f64 / t, items as f64 / raises as f64);
     println!("  a raise, the handler included (CORE_PROFILE): {per_raise_us:.2} us, {:.3} ms a tick, {:.1}% of the tick logic with TADR keys", raise_ms / t, 100.0 * raise_ms / with);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The tick times of bench/air-battle.txt as a lockstep match (`CORE_TICK_TIMES`, the least of three runs for each tick), with no
+/// mod, with the keys kept and no script, and with TADR keys: a mod set adds nothing a tick but its digest step, and a sync tick
+/// costs what it costs without mods but the hash of the sync span. Each record has a sync hash on the sync ticks alone.
+#[test]
+#[ignore]
+fn sync_ticks() {
+    let Some(game) = game() else { return };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = scratch("sync-ticks");
+    let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench/air-battle.txt");
+    std::fs::copy(&bench, dir.join("scenario.txt")).unwrap();
+    let store = dir.join("store");
+    let keyed = put_keyed_weapons(&store, &game, &["ARMSTUMP", "ARMSAM", "ARMPW", "CORRAID", "CORMIST", "CORAK"]);
+    let keys = put(&store, br#"{"format": 1, "name": "Keys", "version": "0.1", "parts": [], "data_keys": {"weapon": ["nottoair"]}}"#);
+    let tadr = put_tadr_keys(&store);
+    let sync = |n: u32| n <= 1 || n % 30 == 0;
+    println!("bench/air-battle.txt as a lockstep match, sync ticks every 30; times in ms, the least of three runs for each tick, ticks 0 and 1 left out");
+    println!("  {:<10} {:>14} {:>16} {:>16} {:>16} {:>16} {:>16} {:>16}", "set", "logic a tick", "end, other ticks", "end+hash, sync", "max end+hash", "max tick, sync", "max, sync ± 1", "max tick, other");
+    for (name, extra) in [("no mod", vec![]), ("keys", mod_args(&store, &[&keyed, &keys])), ("TADR keys", mod_args(&store, &[&keyed, &tadr]))] {
+        let mut best: Vec<[u128; 3]> = Vec::new();
+        for k in 0..3 {
+            let times = dir.join(format!("times-{k}.txt"));
+            let run = play_env(&core, &game, &dir, "sync", "", &extra, &[("CORE_TICK_TIMES", times.display().to_string())]);
+            assert!(run.said.contains("reached tick"), "{}", run.said);
+            for h in hashes(&run.record) {
+                let n: u32 = h.split_whitespace().nth(1).unwrap().parse().unwrap();
+                assert!(sync(n), "{name}: a sync hash at tick {n}");
+            }
+            for (i, l) in std::fs::read_to_string(&times).unwrap().lines().enumerate() {
+                let w: Vec<u128> = l.split_whitespace().skip(1).map(|x| x.parse().unwrap()).collect();
+                let t = [w[0], w[1], w[2]];
+                if k == 0 {
+                    best.push(t);
+                } else {
+                    best[i] = [0, 1, 2].map(|j| best[i][j].min(t[j]));
+                }
+            }
+        }
+        let ms = |ns: u128| ns as f64 / 1e6;
+        let rows: Vec<(u32, [u128; 3])> = best.iter().enumerate().map(|(i, t)| (i as u32 + 1, *t)).collect();
+        let pick = |f: &dyn Fn(u32) -> bool| -> Vec<&(u32, [u128; 3])> { rows.iter().filter(|r| r.0 > 1 && f(r.0)).collect() };
+        let (on, off) = (pick(&|n| sync(n)), pick(&|n| !sync(n)));
+        let near = pick(&|n| n % 30 == 1 || n % 30 == 29);
+        let mean = |v: &[&(u32, [u128; 3])], f: &dyn Fn(&[u128; 3]) -> u128| ms(v.iter().map(|(_, t)| f(t)).sum::<u128>()) / v.len() as f64;
+        let max = |v: &[&(u32, [u128; 3])], f: &dyn Fn(&[u128; 3]) -> u128| ms(v.iter().map(|(_, t)| f(t)).max().unwrap_or(0));
+        let all: Vec<&(u32, [u128; 3])> = rows.iter().collect();
+        println!(
+            "  {:<10} {:>14.3} {:>16.4} {:>16.3} {:>16.3} {:>16.3} {:>16.3} {:>16.3}",
+            name,
+            mean(&all, &|t| t[0]),
+            mean(&off, &|t| t[1] + t[2]),
+            mean(&on, &|t| t[1] + t[2]),
+            max(&on, &|t| t[1] + t[2]),
+            max(&on, &|t| t.iter().sum()),
+            max(&near, &|t| t.iter().sum()),
+            max(&off, &|t| t.iter().sum())
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
