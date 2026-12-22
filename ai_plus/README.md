@@ -1373,61 +1373,36 @@ site six times in eight player-matches of thirteen minutes.
 
 ## Plan
 
-The aim is the player that is hardest to beat while seeing and having no more than a person does. What a strong
-player of this game does that the mod does not, from the unit table and from reading its matches against itself
-(124 player-matches, 2026-12-21), in the order of what should gain most. Each item is built behind a knob and kept
-when it beats the build without it.
+The aim is the player that is hardest to beat on any map while having no more than a person does. In the order of
+what should gain most, from what the matches show (2026-12-22):
 
-1. **Putting the metal into an army.** At ten minutes the mod has 8 metal a second coming in and 7 fighting units; its
-   first comes at five minutes. One factory at work could have made thirty. A factory waits for metal to spare, and
-   the builders, with extractors and energy always wanted, take it first; 99 of 124 players never build a second
-   factory, because the rule for one is a store 60% full. To do: the factory shares the metal (`PRODUCE_GATE`), a
-   factory for each so much income (`FACTORY_INCOME`), fewer constructors before the first fighting units, and then
-   spending by plan: so much of the income to the army, the rest to growth, shifted by who is ahead.
-2. **Waves that arrive together and finish.** In 11 of 17 matches that did not end, a strike took the commander low
-   and lost it: the wave arrives strung out by its units' speeds and dies in turn (37% of all fighting units lost die
-   while their wave is hurting the commander). In 9 a wave of 16 to 23 never went in: the strike's clock ran while it
-   walked, and it was given up before it arrived. In 12 the units made later stayed home. To do: gather short of the
-   target (`STAGE`), the clock from arrival (`STRIKE_ARRIVE`), joining by number (`JOIN_ANY`), and odds looked at
-   again on arrival, with the wave pulled back when what guards the target has grown.
-3. **Faults.** A factory lost and not rebuilt with the metal store full (17 of 124 players go a minute and more with
-   none), and a factory that stands and makes nothing. Being traced.
-4. **The right unit.** Flashes alone beat the mix of Flashes and Stumpies, and a kbot lab loses to a vehicle plant,
-   whatever the square law says of Peewees. But nothing in these matches fights back from a distance: against a tower
-   (reach 300) or a commander that fires its D-gun (240), the units to send are those that outrange it. To do:
-   counter production by what the enemy has: range against towers and a commander that fights, anti-air only when
-   aircraft are seen, and area weapons against a swarm.
-5. **Raids, and guarding against them.** An extractor has 170 health and pays for itself in a minute. Two or three
-   fast units sent at the extractors nobody guards, from the second minute, and kept away from towers and the
-   commander; and the mod's own outlying buildings defended (`DEFEND_ALL`), with a tower where a raid has been.
-6. **A bigger economy.** Wind in place of solar where the map's wind is worth it (`WIND`: no gain yet as measured,
-   to be tried again once the metal is the limit); energy built by what the factories will take, not by a stall;
-   constructors by the sites left; and the second tier when the sites are used up: moho mines first (three times the
-   metal of a site), then fusion. The second tier is built (`TIER2`, see "The second tier"): begun from the eight
-   or nine extractors the mod has now it loses, and where it pays it gives metal that one factory does not spend.
-   It waits for a first tier that takes the map's deposits (the builders' knobs of "Where the builders' time
-   goes") and for item 1.
-7. **The commander.** It builds three times as fast as a factory: helping the factory while at home, building the
-   dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
-8. **Fair play by default.** Every part now plays from what the player has seen with `FOG`, and a raider scouts
-   (see "Playing from what it has seen"); it costs the raids and the bombers much of what they do (see "Seeing only
-   what it has seen, in every part"). To do before it is turned on: a scout that sees farther than what kills it (a
-   scout plane ahead of the bombers, a radar tower forward), anti-air by the count of bombing runs, and the arena.
-9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies. Built (`AIR`,
-   `AA`, see "The air arm"): to be played in the arena. To do: the builders helping the plant, fighters against the
-   enemy's bombers, and the bombers held back from an enemy that has its anti-air up.
-10. **Ships and sea economy.** On water maps the mod crosses by air and hover only. Built (`SEA`, see "The sea"):
-    a shipyard, destroyers that shell what stands by the sea, tidal generators and underwater extractors. To be
-    played in the arena on water maps. To do: a dock farther from the base than 64 cells (Canal Crossing, Dire
-    Straits, Shore to Shore), the second tier of ships against a base inland, ships that keep out of the reach of
-    the enemy's ships as they do of its towers, and transports.
-11. **A better stuck test** (The Pass): proving in a minute that the ground units cannot arrive.
-12. **Levels of difficulty** made of the knobs: an easier player by what it does, not by what it is given.
+1. **Every map.** The sixteen maps of the arena were chosen as maps where the two sides meet, and the mod was made
+   strong on them. Against `ai` on all 68 maps the game has that load (both seats, 20 minutes) it loses none and
+   wins 62 of 136. On the rest it builds nothing at all (Icy Bergs, Polyp Fields, one seat of Higher Ground; six
+   units in 20 minutes on Hundred Isles), or its economy never starts (Steel Jungle, Town & Country: 270 metal by
+   the sixth minute where 900 to 1800 is usual), or it has an army and never fights (Plains and Passes, The Bayou,
+   Cluster Freak, Slate Gordon: nothing lost and nothing killed in 20 minutes), or it fights and never finishes
+   (Over Crude Water, Coremageddon, Surface Meltdown: 100 units and more left). On Lava Run and The Desert Triad the
+   two commanders die together. Being traced, map by map; the sweep is the test (`arena.py run NAME --maps` with
+   every map, no `--vs`).
+2. **Finishing.** Against a build that keeps its commander at home under its D-gun, nothing on the ground kills it:
+   every rule about gathering, massing, waiting and keeping clear has measured the same as no rule. Bombers do it
+   until the enemy has anti-air. What is left to try is what a person would bring: artillery and rockets that outrange
+   everything from the second tier, and numbers of bombers with fighters to clear the way.
+3. **Fair play.** Seeing only what it has seen (`FOG`, the level called fair) loses to the build that reads the
+   records and to nothing else. To make it cost less: radar towers, a scout kept alive, and what a person infers
+   (a bomber seen means an aircraft plant).
+4. **The second tier** (`TIER2`, built, off): it does not pay inside 40 minutes while deposits are free. It will where
+   they run out, and for item 2.
+5. **Counter production**: range against towers, area weapons against a swarm; anti-air is done.
+6. **Levels** that are further apart, and an easiest one for a first match.
+7. **Teams**: playing with an ally (it plays against several enemies as it is).
 
-How it is kept honest: every change is played against the last kept build on the sixteen maps; a kept build is
-played now and then against a league (`arena.py league`) of the earlier kept builds, `ai`, and sparring builds made
-from the knobs that each play one way to its end (an early rush, towers, a greedy economy), so that a build that only
-beats its own last self is found out; and the matches that do not end are read again for what stops them.
+How it is kept honest: a change is played against the build before it on the sixteen maps (64 matches, 20 minutes),
+and against the league (earlier builds, three builds that each play one way to its end, and `ai`); it is kept if it
+wins the first and finishes no fewer in the second. The sweep of every map against `ai` is run for what the sixteen
+maps do not show. The matches that do not end are read for what stops them, and what is read is tested as a fault
+to put right, not as a rule to add: of the rules made from readings, none has won.
 
 ## Where the design comes from
 
