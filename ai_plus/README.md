@@ -363,6 +363,7 @@ Kept, each against the build before it:
 | every shot of a burst counted in a unit's firepower (`BURST`) | 31 | 8 | 25 | 0.68 |
 | only the factory's best units: Flashes, no Stumpies (`WORTH_MADE` 0.6); a builder that cannot get home counts as idle; `ai`'s stop kept from the mod's units (`OWN_ORDERS`) | 34 | 9 | 21 | 0.70 |
 | the D-gun at any armed enemy in reach, walking up to 400 to a few (`DGUN` 3) | 29 | 2 | 33 | 0.71 |
+| three bombers from an aircraft plant (`AIR` 3), 20 minutes a match from here on | 22 | 8 | 32 | 0.61 |
 
 Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
 single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,
@@ -492,6 +493,44 @@ large map, and out again when one shows; the bombers are sent each on its own, s
 extractor and the second turn to another when it is there; nothing has the builders help the plant, which is what
 would bring the bombers sooner; the anti-air towers count among the plan's gun towers, so a base that has them
 builds fewer of those; and focus fire (`FOCUS`), which orders every armed unit, has not been kept from the bombers.
+### Against a commander that fights back
+
+With the D-gun, of 32 matches of the build against itself 6 end inside 17 minutes and 14 inside 25, where 23 of 32
+ended inside 17 before. Matches are 20 minutes from here on, and one that does not end is also scored by who is ahead
+at the end: half by the armed units, half by the metal made in the last three minutes, kept between a quarter and
+three quarters (the second score below).
+
+In a trace (Greenhaven) a wave of 10 to 20 Flashes goes from building to building all match while the enemy
+commander stands at 90 to 100% health. A strike is begun when the wave is half as strong again as the armed units
+within 24 cells of the commander, but the whole of the defender's army at home answers it, with the D-gun: one strike
+lost ten units and took 1% of the commander's health. What was tried against that, each against the build with the
+D-gun (score, and the second score):
+
+| Change | Score |
+| --- | --- |
+| a strike by a wave of 12; of 16; odds of 3 | 0.48 (0.51); 0.50 (0.53); 0.49 (0.50) |
+| a strike that gathers 24 cells short of the commander and goes in together, its clock from arrival; by 12; by 16 | 0.46 (0.45); 0.45 (0.47); 0.46 (0.50) |
+| the same, with the units made meanwhile kept at home; with a rest of one minute | 0.45 (0.48); 0.44 (0.46) |
+| the army at home until it is 1.3 times as strong as all the enemy has; 1.5; 2 | 0.53 (0.50); 0.51 (0.48); 0.45 (0.43) |
+| a share of Samsons, which outrange the D-gun and alone strike the commander: 30%; 50% | 0.49 (0.53); 0.49 (0.51) |
+| a wave that gathers 24 cells short of its target | 0.54 (0.53) |
+| the builders' seven knobs (below); without building energy where the builder stands | 0.48 (0.50); 0.52 (0.53) |
+| energy and makers built where the builder stands, alone | 0.44 (0.46) |
+| the seven with a factory that does not wait for metal; with a factory for every 9 metal a second | 0.51 (0.52); 0.45 (0.46) |
+| wind generators by the map's wind | 0.56 (0.58) |
+| a constructor more for every six extractors | 0.53 (0.55) |
+| the D-gun's walk 600, not 400 | 0.52 (0.52) |
+| no constructor before the first fighting units; waves of ten | 0.49 (0.51); 0.52 (0.50) |
+| seeing only what it has seen (`FOG`) | 0.51 (0.46) |
+| **three bombers (kept); six** | **0.61 (0.64)**; 0.56 (0.61) |
+
+Nothing on the ground breaks it: an attack into a base loses to the defender's D-gun and the units it has just made,
+whether the attack is gathered, bigger, later or from farther off, and staying at home does no better against a
+build that attacks. More metal from the builders does not help while one factory spends it. Bombers do: a D-gun cannot
+hit them, the enemy has no anti-air, and three of them halve its extractors by the seventeenth minute and kill the
+commander in the matches that end. Against a build that answers aircraft with anti-air units and towers (`AA`) the
+bombers win 14 and lose 12 of 64, and bombers with the answer beat bombers alone 20 to 11: both are on.
+
 ## Where the builders' time goes
 
 The mod against itself on four maps (seed 1, both players, ten minutes), by the builders' account (`AUDIT`), from
