@@ -136,3 +136,21 @@ fn the_custom_key_area_is_ready_for_the_loaders() {
     assert_eq!((mem.r32(at), mem.r32(b + 48), mem.r32(b + 52)), (64, 0, 0));
     assert!(mem.read(at + 4, 4096).iter().all(|x| *x == 0));
 }
+
+#[test]
+fn a_reused_host_takes_the_default_cadence_at_each_load() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = machine_with(Some(set_with(&[], false)));
+    m.store.data_mut().hash_every = 7;
+    crate::play::load::begin_mods(m.store.data_mut(), 1);
+    let h = m.store.data();
+    assert_eq!(h.hash_every, 30);
+    let r = h.mod_region.as_ref().unwrap();
+    let a = r.layout.mods[0];
+    h.mem.write(r.base + a.store, &[1; 64]);
+    r.mark_store(&h.mem, 0);
+    crate::play::lockstep::end_of_tick(&mut m.store, 7).unwrap();
+    let h = m.store.data();
+    let r = h.mod_region.as_ref().unwrap();
+    assert_eq!(h.mem.read(r.base + a.store_digest, 32), super::h_sync(&[1; 64]), "tick 7 is no sync tick at 30");
+}

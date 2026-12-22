@@ -377,6 +377,21 @@ impl Region {
         }
     }
 
+    /// The end of the match load (section 3.5): every store's digest made and its mark cleared, then every arena digest of a
+    /// mod not dropped, so ticks 0 and 1, which are sync ticks, hash what the load left.
+    pub fn load_digests(&self, mem: &dyn Memory) {
+        let (b, l) = (self.base, &self.layout);
+        let r32 = |a: u32| u32::from_le_bytes(mem.read(a, 4).try_into().unwrap_or([0; 4]));
+        for a in l.mods.iter().filter(|a| a.store_size > 0) {
+            mem.write(b + a.store_digest, &h_sync(&mem.read(b + a.store, a.store_size as usize)));
+            mem.w32(b + a.record + 20, 0);
+        }
+        for a in l.mods.iter().filter(|a| a.arena_size > 0 && r32(b + a.record) == 0) {
+            let mark = r32(b + a.arena).min(a.arena_size);
+            mem.write(b + a.arena_digest, &h_sync(&mem.read(b + a.arena, mark as usize)));
+        }
+    }
+
     /// The end of tick `tick` in a match whose sync ticks are `every` apart: the digest step unless it is a sync tick.
     pub fn end_of_tick(&self, mem: &dyn Memory, tick: u32, every: u32) {
         if !crate::play::lockstep::is_sync_tick(tick, every) {
@@ -603,6 +618,21 @@ mod tests {
             assert_eq!(digests(&r, &vm) == before, sync, "tick {t}");
             assert_eq!(vm.r32(a.record + 20), sync as u32, "tick {t}: storeMarked");
         }
+    }
+
+    #[test]
+    fn the_end_of_the_load_makes_every_digest() {
+        let (r, vm) = lua_and_store();
+        let (a0, a1) = (r.layout.mods[0], r.layout.mods[1]);
+        vm.write(a0.store, &[3; 64]);
+        r.mark_store(&vm, 0);
+        vm.write(a1.arena + 64, &[4; 8]);
+        vm.w32(a0.record, 1);
+        r.load_digests(&vm);
+        assert_eq!(vm.read(a0.store_digest, 32), h_sync(&[3; 64]));
+        assert_eq!(vm.r32(a0.record + 20), 0);
+        assert_eq!(vm.read(a1.arena_digest, 32), h_sync(&vm.read(a1.arena, 128)));
+        assert_eq!(vm.read(a0.arena_digest, 32), [0; 32], "a mod dropped during the load keeps its digest");
     }
 
     #[test]

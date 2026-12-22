@@ -747,14 +747,31 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
 /// The whole load, rows 1 to 21.
 pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
     #[cfg(feature = "mods")]
+    begin_mods(host(c), sc.game_seed);
+    load_steps(c, sc, st, digest)?;
+    end_load(c)
+}
+
+/// The end of the match load, before tick 0's sync hash: every mod digest made (`Region::load_digests`), then tick 0's end.
+pub(crate) fn end_load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    #[cfg(feature = "mods")]
     {
         let h = host(c);
         if let Some(r) = &h.mod_region {
-            r.start_match(&h.mem, sc.game_seed);
+            r.load_digests(&h.mem);
         }
     }
-    load_steps(c, sc, st, digest)?;
     super::lockstep::end_of_tick(c, 0)
+}
+
+/// The mods' part before a match load: the region's match start, and the cadence of sync ticks back to 30, which a match
+/// under a lockstep hook sets to its own once loaded, so a reused host keeps nothing of the last match's.
+#[cfg(feature = "mods")]
+pub(crate) fn begin_mods(h: &mut Host, game_seed: u32) {
+    h.hash_every = 30;
+    if let Some(r) = &h.mod_region {
+        r.start_match(&h.mem, game_seed);
+    }
 }
 
 fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
