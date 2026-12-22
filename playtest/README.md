@@ -48,8 +48,8 @@ map, the seats, the mods, the ports) is a flag and never a setting.
 The schema is `{"schema": 1, "settings": [...]}`, each setting with its `key`, `label`, `help`, `type` and `default`. The types are
 `bool`, `dir` (a full path to a directory; its `default` is null, for none), and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
 
-`game_dir` is the game's directory, as a full path; `--game` and `$TA_DIR` override it, and with none of the three the
-program stops. In the file, put a Windows path in single
+`game_dir` is the game's directory, as a full path; `--game` and `$TA_DIR` override it, and with none of the three, or
+a directory that isn't there, the program stops. In the file, put a Windows path in single
 quotes, which keep its backslashes: `game_dir = 'C:\Games\Total Annihilation'`.
 
 The modules are built into the binary: build them again before the crate when one changes.

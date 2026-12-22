@@ -24,11 +24,17 @@ fn the_flag_then_the_variable_then_the_file_and_no_other() {
     assert!(of_file.contains(found), "{of_file}");
     let of_variable = error(&home, Some(&missing), &[]);
     assert!(of_variable.contains(&format!("no game directory {}", missing.display())), "{of_variable}");
+    let of_empty = error(&home, Some(Path::new("")), &[]);
+    assert!(of_empty.contains(found), "{of_empty}");
     let of_flag = error(&home, Some(&missing), &["--game", home.to_str().unwrap()]);
     assert!(of_flag.contains(found), "{of_flag}");
+    std::fs::write(home.join("c.toml"), format!("game_dir = '{}'\n", missing.display())).unwrap();
+    error(&home, None, &[]);
+    let why = std::fs::read_to_string(home.join("out/lockstep.txt")).unwrap();
+    assert!(why.contains(&format!("no game directory {}", missing.display())), "{why}");
     std::fs::write(home.join("c.toml"), "").unwrap();
     std::fs::create_dir_all(home.join(".ta")).unwrap();
     let of_none = error(&home, None, &[]);
-    assert!(of_none.contains("no game directory given"), "{of_none}");
+    assert!(of_none.contains("no game directory given") && of_none.contains(&format!("set game_dir in {}", home.join("c.toml").display())), "{of_none}");
     let _ = std::fs::remove_dir_all(&home);
 }

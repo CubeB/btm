@@ -75,8 +75,8 @@ impl Layer {
     }
 }
 
-/// The settings of a file's text, and what is wrong with it as "LINE: PROBLEM". A setting with a problem is left out; a file
-/// that isn't TOML gives none.
+/// The settings of a file's text, and what is wrong with it as "LINE: PROBLEM". A setting with a problem is left out, except
+/// a game directory's path; a file that isn't TOML gives none.
 fn parse(text: &str) -> (Layer, Vec<String>) {
     let mut out = Layer::default();
     let line = |at: usize| text.as_bytes()[..at.min(text.len())].iter().filter(|b| **b == b'\n').count() + 1;
@@ -100,13 +100,14 @@ fn parse(text: &str) -> (Layer, Vec<String>) {
             }
             (Kind::Switch(_), _) => Some("needs true or false".to_string()),
             (Kind::Dir, DeValue::String(v)) => {
+                // kept even with a problem, so that a start that needs it names it in its error
+                out.game_dir = Some(v.to_string());
                 let dir = Path::new(v.as_ref());
                 if !dir.is_absolute() {
                     Some(format!("{v:?} is not a full path"))
                 } else if !dir.is_dir() {
                     Some(format!("{v:?} is not a directory"))
                 } else {
-                    out.game_dir = Some(v.to_string());
                     None
                 }
             }
@@ -254,10 +255,12 @@ mod tests {
         let dir = std::env::temp_dir().display().to_string();
         assert_eq!(parse(&format!("game_dir = '{dir}'")), (Layer { game_dir: Some(dir.clone()), ..Layer::default() }, vec![]));
         let missing = std::env::temp_dir().join("btm-no-such-directory").display().to_string();
-        for bad in ["'.'", "'~/.ta'", "1", &format!("'{missing}'")] {
-            let (l, problems) = parse(&format!("game_dir = {bad}"));
-            assert_eq!((l, problems.len()), (Layer::default(), 1), "{bad}");
+        for bad in [".", "~/.ta", &missing] {
+            let (l, problems) = parse(&format!("game_dir = '{bad}'"));
+            assert_eq!((l.game_dir.as_deref(), problems.len()), (Some(bad), 1), "{bad}");
         }
+        let (l, problems) = parse("game_dir = 1");
+        assert_eq!((l, problems.len()), (Layer::default(), 1));
     }
 
     #[test]

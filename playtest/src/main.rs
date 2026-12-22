@@ -434,13 +434,14 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             _ => return Err(format!("unknown argument {k}")),
         }
     }
-    flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok());
+    flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
     // a scripted run plays the same whatever the user's own settings are
     let default_config = default_config.filter(|_| !a.headless);
-    let set = flags.over(config::load(config_file.as_deref().map(std::path::Path::new), default_config)?);
+    let given_config = config_file.as_deref().map(std::path::Path::new);
+    let set = flags.over(config::load(given_config, default_config)?);
     a.game = set.game_dir.ok_or_else(|| {
-        let file = config::default_path().map_or("the settings file".to_string(), |p| p.display().to_string());
-        format!("no game directory given: use --game DIR, set TA_DIR, or set game_dir in {file}")
+        let last = given_config.or(default_config).map_or("name a settings file with --config".to_string(), |p| format!("set game_dir in {}", p.display()));
+        format!("no game directory given: use --game DIR, set TA_DIR, or {last}")
     })?;
     a.size = set.size.unwrap_or(a.size);
     a.fullscreen = set.fullscreen.unwrap_or(a.fullscreen);
