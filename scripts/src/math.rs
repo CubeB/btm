@@ -563,9 +563,12 @@ pub struct Trig {
     pub se: u32,
     pub cm: u64,
     pub ce: u32,
+    /// The same two to the nearest 2^-`TURN_FRAC`, for `turn`.
+    sf: i64,
+    cf: i64,
 }
 
-pub const NO_TRIG: Trig = Trig { angle: 0, valid: false, sm: 0, se: 0, cm: 0, ce: 0 };
+pub const NO_TRIG: Trig = Trig { angle: 0, valid: false, sm: 0, se: 0, cm: 0, ce: 0, sf: 0, cf: 0 };
 
 const FRAC: u32 = 120;
 
@@ -709,7 +712,11 @@ pub fn trig(angle: u16) -> Trig {
     }
     let (sm, se) = to_x87(sv.unsigned_abs(), (sv < 0) != (t < 0));
     let (cm, ce) = to_x87(cv.unsigned_abs(), cv < 0);
-    Trig { angle, valid: true, sm, se, cm, ce }
+    let near = |v: i128, neg: bool| {
+        let f = ((v + (1 << (FRAC - TURN_FRAC - 1))) >> (FRAC - TURN_FRAC)) as i64;
+        if neg { -f } else { f }
+    };
+    Trig { angle, valid: true, sm, se, cm, ce, sf: near(sv, t < 0), cf: near(cv, false) }
 }
 
 /// A direct-mapped cache of `trig`, for one call.
@@ -739,9 +746,37 @@ pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32)
     turn(&c.get(angle), x, z)
 }
 
+const TURN_FRAC: u32 = 36;
+/// The coordinates `turn` takes in fixed point: 1024 map pixels to either side.
+const TURN_REACH: i32 = 1 << 26;
+
 /// `rotate_point` by an angle not 0 whose sine and cosine are `t`.
+///
+/// `turn_exact` gives the integers nearest to two sums, each off its true value by less than 2^-25 with coordinates below
+/// 2^26. The fixed-point sum here is off by at most 2 * 2^26 * 2^-37 = 2^-10. When it lies further than both errors
+/// from the midpoint of two integers, both sums round to the same one; when it does not, `turn_exact` decides.
 #[inline(always)]
-fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
+pub fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
+    const HALF: i64 = 1 << (TURN_FRAC - 1);
+    const DOUBT: i64 = (1 << (TURN_FRAC - 10)) + (1 << (TURN_FRAC - 24));
+    // `v` holds the sum plus a half: its fraction is within `DOUBT` of 0 or 1 near a midpoint
+    let sure = |v: i64| (v.wrapping_sub(DOUBT) & ((1 << TURN_FRAC) - 1)) < (1 << TURN_FRAC) - 2 * DOUBT;
+    let near = |v: i32| (v.wrapping_add(TURN_REACH) as u32) < 2 * TURN_REACH as u32;
+    if near(x) && near(z) {
+        let (xl, zl) = (x as i64, z as i64);
+        let a = xl * t.cf - zl * t.sf + HALF;
+        let b = zl * t.cf + xl * t.sf + HALF;
+        if sure(a) && sure(b) {
+            return ((a >> TURN_FRAC) as i32, (b >> TURN_FRAC) as i32);
+        }
+    }
+    turn_exact(t, x, z)
+}
+
+/// `turn` by the kit's arithmetic: each product to 53 bits, then their sum, then the nearest integer.
+#[cold]
+#[inline(never)]
+pub fn turn_exact(t: &Trig, x: i32, z: i32) -> (i32, i32) {
     let m = |v: i32, mant: u64, se: u32| f64::from_bits(mul_ext(v, (mant >> 32) as u32, mant as u32, se));
     let xc = m(x, t.cm, t.ce);
     let zc = m(z, t.cm, t.ce);

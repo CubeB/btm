@@ -30,6 +30,10 @@
 - The pose looks up the sines and cosines of a piece's three angles once (`math::Rot3`), not at each vertex: the
   same `turn` arithmetic, without three trig cache probes a vertex. `rotate3` is `Rot3::new(..).apply(p)`; the old and
   new `rotate3` agreed on 2x10^7 random points and angles.
+- A turn (`math::turn`) adds its two products in fixed point with 36 bits of fraction. The kit's arithmetic
+  (`turn_exact`) rounds each product and the sum to 53 bits and then to the nearest integer; both sums lie within
+  2^-9 of the true value, so away from the midpoint of two integers they give the same integer, and near one, or for a
+  coordinate of 2^26 or more, `turn_exact` runs. `valuetest/` compares the two over all angles.
 - `tools/replay.js` (LEGACY, scripts 3.0 only; see review round 3) replayed the four recordings of `tests/replay/scripts/` against the module with node
   (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
   does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every
