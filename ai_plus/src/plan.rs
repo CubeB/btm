@@ -933,7 +933,7 @@ const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.6);
 /// followed by a second after the first fighting units.)
 const CONSTRUCTORS: u32 = knob!("CONSTRUCTORS", 2) as u32;
 /// The constructors made before the first fighting units, and the fighting units that come before the rest.
-const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 0) as u32;
+const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 2) as u32;
 const FIGHTERS_FIRST: u32 = knob!("FIGHTERS_FIRST", 3) as u32;
 /// The fighting units a player has before it makes units that outrange a commander.
 const SIEGE_AFTER: u32 = knob!("SIEGE_AFTER", 6) as u32;
