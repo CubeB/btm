@@ -122,7 +122,7 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
         let nsides = st.sides.len().max(1) as u32;
         let def_side = if (i as u32 % 2) < nsides { i as u32 % 2 } else { 0 };
         let side = match &k.side {
-            Some(name) => match st.sides.iter().position(|s| s.name.eq_ignore_ascii_case(name.as_bytes())) {
+            Some(name) => match st.sides.iter().position(|s| String::from_utf8_lossy(&s.name).eq_ignore_ascii_case(name)) {
                 Some(p) => p as u32,
                 None => return Err(format!("testmode: the game has no side \"{name}\"")),
             },

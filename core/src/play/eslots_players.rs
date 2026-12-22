@@ -476,7 +476,8 @@ mod tests {
     fn menu_mission_setup() {
         use crate::play::{scenario, setup};
         // the menus' record has no slot and a player count of 0 (presentation-frontend 4.B.9)
-        for (campaignside, human) in [(&b"Arm"[..], 0u8), (b"Core", 1)] {
+        // a mod's side name need not be UTF-8
+        for (campaignside, core, human) in [(&b"Arm"[..], &b"Core"[..], 0u8), (b"Core", b"Core", 1), (b"Arm", b"Cor\xe9", 0)] {
             let mut mem = vec![0u8; 0x1800_0000];
             let mut st = fixture(&mut mem, 1);
             let h = st.data_mut();
@@ -486,7 +487,7 @@ mod tests {
             }
             let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();
             sc.player_slots = Some(0);
-            let sides: Vec<setup::Side> = ["Arm", "Core"].iter().map(|n| setup::Side { name: n.as_bytes().to_vec(), ..Default::default() }).collect();
+            let sides: Vec<setup::Side> = [b"Arm", core].iter().map(|n| setup::Side { name: n.to_vec(), ..Default::default() }).collect();
             setup::menu_mission_sides(&mut sc.slots, &sides, Some(campaignside));
             let s = setup::setup_match(&mut st, &sc, sides).unwrap();
             let mission = [0, 1].map(|i| (s.slot_side[i], s.slot_color[i]));
