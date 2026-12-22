@@ -664,7 +664,7 @@ const WORTH_LAW: bool = knob!("WORTH_LAW", 0) != 0.0;
 const FACTORY_LAW: bool = knob!("FACTORY_LAW", 0) != 0.0;
 
 /// A type worth less than this share of the best a factory makes is not made (a scout).
-const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.4);
+const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.6);
 /// The constructors a player keeps: two, and another while metal piles up. (In the arena two did better than one
 /// followed by a second after the first fighting units.)
 const CONSTRUCTORS: u32 = knob!("CONSTRUCTORS", 2) as u32;
