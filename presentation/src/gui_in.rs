@@ -568,6 +568,7 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     let top = g.y + 2;
     let bottom = g.bottom() + 3;
     let start_sel = g.sel;
+    let start_first = g.first_row;
     let mut selected = false;
     let mut redraw_list = false;
     if py >= top && py <= bottom {
@@ -626,7 +627,10 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     if redraw_list {
         ui::target_layer(l);
         draw_gadget(l, i, false);
-        list_to_bar(l, i);
+        // 4.3.8: the bar follows only a move of the first row; a selection alone leaves it
+        if gad(l, i).first_row != start_first {
+            list_to_bar(l, i);
+        }
         if ww.fe != 0 {
             crate::fe::hook_list_changed(l, i);
         }

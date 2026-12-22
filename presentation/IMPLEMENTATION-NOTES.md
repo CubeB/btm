@@ -2105,3 +2105,7 @@ Verdict (merge, req1, `all`, module of the merge commit): `differs` only in `fro
 ## Frame 96 of `frontend-cc-mission`
 
 The press on the `Side1` picture runs the Core rule; its first step (`Core` status := 1) now releases and draws the other pressed buttons of the group (`Arm`: 5 items) through `gui_in::set_status_release`, as the Side step does; the Arm rule likewise. The opening's `side_controls` is unchanged (no draw). The missing 5 items were the released `Arm`. Local harness: counts of frames 94 to 98 equal. Build: `build.sh` exit 0, last line `worst stack depth 1376`. Unclear in the spec: why `Arm` is drawn and `Core` is not (Unrecorded there).
+
+### Second change: a list click leaves the bar alone
+
+Frame 166 of `frontend-cc-mission` (and of `frontend-krogoth-glamour`, a baseline difference: 272 against 265, the 7 items of the `CampaignKnob` bar) is the press on a campaign row. Interface spec 4.3.8, "The list to the bar", moves the bar when a scroll or selection moves the list's *first row*; a click that only changes the selection does not. `gui_in::list_act` called `list_to_bar` after every list redraw, which redrew the bar when the dragged knob (at most range - 1) differed from trunc(range x first / last first). It now calls it only when the first row moved. Local check: krogoth frame 166 falls by 7 items on the fake game.
