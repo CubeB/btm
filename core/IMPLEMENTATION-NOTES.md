@@ -512,3 +512,9 @@ projected row = scroll + 150 - 32). Not run against real data: the verdict is th
 
 Unclear: a pointer over the minimap and the menu cursor's position are not handled (the point is always the view's clamp of the last
 mouse event); a scroll step of the same frame before the call is not seen.
+
+Verdict req1 (core sha256 9aa36784...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster,
+raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` is equal in commands, trace, events,
+display, sound and ui. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (10 differ, 5 failed);
+display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: each is the baseline plus the one
+case, nothing else changed.
