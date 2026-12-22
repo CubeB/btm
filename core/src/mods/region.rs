@@ -344,8 +344,8 @@ impl Region {
         self.mod_digests.get(i).copied().unwrap_or([0; 32])
     }
 
-    /// The match load's part (`specs/hooks.md`, section 4.7): every hook state record, store, digest and arena back to 0, the
-    /// prefix's sync hash 0, and each mod's script stream seeded from `game_seed` and the mod-set digest; the custom-key
+    /// The match load's part (`specs/hooks.md`, section 4.7): every hook state record, store, digest and arena back to 0, each
+    /// store's digest then that of its zero bytes, the prefix's sync hash 0, and each mod's script stream seeded from `game_seed` and the mod-set digest; the custom-key
     /// area zero-filled but its first free offset, 64, and the custom-key words 0 (section 3.4).
     pub fn start_match(&self, mem: &dyn Memory, game_seed: u32) {
         let (b, l) = (self.base, &self.layout);
@@ -360,6 +360,9 @@ impl Region {
         }
         let prefix = b + l.section(15).map_or(0, |s| s.off);
         mem.write(prefix + 48, &[0; 8]);
+        for a in l.mods.iter().filter(|a| a.store_size > 0) {
+            mem.write(b + a.store_digest, &h_sync(&vec![0; a.store_size as usize]));
+        }
         let mut s = game_seed as u64 ^ u64::from_le_bytes(self.digest[..8].try_into().unwrap_or([0; 8]));
         for a in &l.mods {
             let v = splitmix64(&mut s);
@@ -367,29 +370,48 @@ impl Region {
         }
     }
 
-    /// The sync step at the end of tick `tick` (section 3.5): the sync hash without mods into the prefix, every store's digest,
-    /// and the arena digests of the mods whose turn it is. Returns the sync hash with mods (section 5.3).
-    pub fn sync_step(&self, mem: &dyn Memory, tick: u32, without_mods: u64) -> u64 {
+    /// Sets mod `i`'s `storeMarked` (`specs/hooks.md`, section 3.2), as a `StoreWrite` to its store does.
+    pub fn mark_store(&self, mem: &dyn Memory, i: usize) {
+        if let Some(a) = self.layout.mods.get(i) {
+            mem.w32(self.base + a.record + 20, 1);
+        }
+    }
+
+    /// The end of tick `tick` in a match whose sync ticks are `every` apart: the digest step unless it is a sync tick.
+    pub fn end_of_tick(&self, mem: &dyn Memory, tick: u32, every: u32) {
+        if !crate::play::lockstep::is_sync_tick(tick, every) {
+            let every = every.max(1);
+            self.digest_step(mem, tick % every, every);
+        }
+    }
+
+    /// The digest step at the end of a tick that is not a sync tick (section 3.5), at `position` in a cycle of `every`
+    /// ticks: every marked store's digest, its mark cleared, then the arena digests of the mods whose turn it is.
+    pub fn digest_step(&self, mem: &dyn Memory, position: u32, every: u32) {
         let (b, l) = (self.base, &self.layout);
-        let prefix = b + l.section(15).map_or(0, |s| s.off);
-        mem.write(prefix + 48, &without_mods.to_le_bytes());
+        let r32 = |a: u32| u32::from_le_bytes(mem.read(a, 4).try_into().unwrap_or([0; 4]));
+        for a in l.mods.iter().filter(|a| a.store_size > 0 && r32(b + a.record + 20) != 0) {
+            let d = h_sync(&mem.read(b + a.store, a.store_size as usize));
+            mem.write(b + a.store_digest, &d);
+            mem.w32(b + a.record + 20, 0);
+        }
+        if every < 2 {
+            return;
+        }
         for (i, a) in l.mods.iter().enumerate() {
-            if a.store_size > 0 {
-                let d = h_sync(&mem.read(b + a.store, a.store_size as usize));
-                mem.write(b + a.store_digest, &d);
-            }
-            let dropped = u32::from_le_bytes(mem.read(b + a.record, 4).try_into().unwrap_or([0; 4])) != 0;
-            if a.arena_size > 0 && i as u32 % 30 == tick % 30 && !dropped {
-                let mark = u32::from_le_bytes(mem.read(b + a.arena, 4).try_into().unwrap_or([0; 4])).min(a.arena_size);
+            if a.arena_size > 0 && position == 1 + i as u32 % (every - 1) && r32(b + a.record) == 0 {
+                let mark = r32(b + a.arena).min(a.arena_size);
                 let d = h_sync(&mem.read(b + a.arena, mark as usize));
                 mem.write(b + a.arena_digest, &d);
             }
         }
-        self.sync_hash(mem)
     }
 
-    /// The sync hash with mods: the first 8 bytes of `H_sync` of the sync span, little-endian.
-    pub fn sync_hash(&self, mem: &dyn Memory) -> u64 {
+    /// The sync hash with mods of a sync tick (section 5.3): `without_mods` into the prefix, then the first 8 bytes of
+    /// `H_sync` of the sync span, little-endian, the digests as they stand.
+    pub fn sync_hash(&self, mem: &dyn Memory, without_mods: u64) -> u64 {
+        let prefix = self.base + self.layout.section(15).map_or(0, |s| s.off);
+        mem.write(prefix + 48, &without_mods.to_le_bytes());
         let (s, e) = self.layout.sync_span();
         let d = h_sync(&mem.read(self.base + s, (e - s) as usize));
         u64::from_le_bytes(d[..8].try_into().unwrap_or([0; 8]))
@@ -510,12 +532,11 @@ mod tests {
         assert_eq!(&vm.read(base + 99328, 16), b"btm sync 1\0\0\0\0\0\0");
         assert_eq!(vm.r32(base + 100544), 1);
         r.start_match(&vm, 1);
-        let h = r.sync_step(&vm, 0, 0x1122334455667788);
-        assert_eq!(vm.read(base + 99328 + 48, 8), 0x1122334455667788u64.to_le_bytes());
         assert_eq!(super::super::hex(&vm.read(base + 100440, 32)), "e8d303b248309a611deca3391a7b07adfca71e98d91e216bd23dab50a4765ee3");
+        let h = r.sync_hash(&vm, 0x1122334455667788);
+        assert_eq!(vm.read(base + 99328 + 48, 8), 0x1122334455667788u64.to_le_bytes());
         let span = vm.read(base + 99328, 1144);
         assert_eq!(h, u64::from_le_bytes(h_sync(&span)[..8].try_into().unwrap()));
-        assert_eq!(h, r.sync_hash(&vm));
     }
 
     #[test]
@@ -537,16 +558,123 @@ mod tests {
         let (a0, a2) = (l.mods[0], l.mods[2]);
         vm.w32(a0.arena, 64);
         vm.w32(a2.arena, 128);
-        r.sync_step(&vm, 0, 0);
+        r.digest_step(&vm, 1, 30);
         assert_eq!(vm.read(a0.arena_digest, 32), h_sync(&vm.read(a0.arena, 64)));
-        assert_eq!(vm.read(a2.arena_digest, 32), [0; 32], "mod 2's first turn is tick 2");
-        r.sync_step(&vm, 2, 0);
+        assert_eq!(vm.read(a2.arena_digest, 32), [0; 32], "mod 2's turn is position 3");
+        r.digest_step(&vm, 3, 30);
         let d2 = h_sync(&vm.read(a2.arena, 128));
         assert_eq!(vm.read(a2.arena_digest, 32), d2);
         vm.w32(a2.record, 1);
         vm.w32(a2.arena, 192);
-        r.sync_step(&vm, 32, 0);
+        r.digest_step(&vm, 3, 30);
         assert_eq!(vm.read(a2.arena_digest, 32), d2, "a dropped mod's digest stays");
+        let turns = |i: u32| (1..30).filter(|p| *p == 1 + i % 29).collect::<Vec<_>>();
+        assert_eq!((turns(0), turns(28), turns(29)), (vec![1], vec![29], vec![1]));
+    }
+
+    fn lua_and_store() -> (Region, Vm) {
+        let s = Shape { mods: vec![(0, 64, 1048576), (0, 0, 1048576)], window: 32768, has_lua: true, ..Default::default() };
+        let l = Layout::of(&s).unwrap();
+        let r = Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![vec![]; 2], mod_digests: vec![[0; 32]; 2] };
+        let vm = Vm(RefCell::new(vec![0; l.size as usize]), 0);
+        r.write(&vm, &[0; 16]);
+        r.start_match(&vm, 1);
+        vm.w32(l.mods[0].arena, 128);
+        vm.w32(l.mods[1].arena, 128);
+        (r, vm)
+    }
+
+    fn digests(r: &Region, vm: &Vm) -> Vec<u8> {
+        let d = r.layout.section(17).unwrap();
+        vm.read(d.off, d.len as usize)
+    }
+
+    #[test]
+    fn no_digest_is_made_on_a_sync_tick() {
+        let (r, vm) = lua_and_store();
+        let a = r.layout.mods[0];
+        for t in 0u32..=90 {
+            vm.write(a.arena + 64, &(t + 100).to_le_bytes());
+            vm.write(a.store, &(t + 100).to_le_bytes());
+            r.mark_store(&vm, 0);
+            let before = digests(&r, &vm);
+            r.end_of_tick(&vm, t, 30);
+            let sync = t <= 1 || t % 30 == 0;
+            assert_eq!(digests(&r, &vm) == before, sync, "tick {t}");
+            assert_eq!(vm.r32(a.record + 20), sync as u32, "tick {t}: storeMarked");
+        }
+    }
+
+    #[test]
+    fn a_store_written_on_a_sync_tick_is_hashed_the_tick_after() {
+        let (r, vm) = lua_and_store();
+        let a = r.layout.mods[0];
+        vm.write(a.store, &[5; 64]);
+        r.mark_store(&vm, 0);
+        r.end_of_tick(&vm, 30, 30);
+        assert_eq!(vm.read(a.store_digest, 32), h_sync(&[0; 64]));
+        r.end_of_tick(&vm, 31, 30);
+        assert_eq!(vm.read(a.store_digest, 32), h_sync(&[5; 64]));
+        assert_eq!(vm.r32(a.record + 20), 0);
+    }
+
+    #[test]
+    fn an_arena_change_is_caught_at_the_sync_tick_after_its_turn() {
+        let run = |change: Option<u32>| {
+            let (r, vm) = lua_and_store();
+            let mut hashes = vec![];
+            for t in 0..=90 {
+                if change == Some(t) {
+                    vm.write(r.layout.mods[1].arena + 64, &[1]);
+                }
+                r.end_of_tick(&vm, t, 30);
+                if t <= 1 || t % 30 == 0 {
+                    hashes.push((t, r.sync_hash(&vm, 0)));
+                }
+            }
+            hashes
+        };
+        let (same, changed) = (run(None), run(Some(33)));
+        let first = same.iter().zip(&changed).find(|(a, b)| a != b).map(|(a, _)| a.0);
+        assert_eq!(first, Some(90), "mod 1's turn is position 2: tick 62, after its change at 33 and its turn at 32");
+        assert_eq!(run(Some(31)).iter().zip(&same).find(|(a, b)| a != b).map(|(a, _)| a.0), Some(60));
+    }
+
+    #[test]
+    fn a_restored_region_keeps_its_marks() {
+        let (r, vm) = lua_and_store();
+        let a = r.layout.mods[0];
+        vm.write(a.store, &[9; 64]);
+        r.mark_store(&vm, 0);
+        r.end_of_tick(&vm, 60, 30);
+        let saved = vm.0.borrow().clone();
+        let back = Vm(RefCell::new(saved), 0);
+        assert_eq!(back.r32(a.record + 20), 1);
+        r.end_of_tick(&back, 61, 30);
+        assert_eq!(back.read(a.store_digest, 32), h_sync(&[9; 64]));
+    }
+
+    #[test]
+    fn a_marked_store_has_its_digest_made_at_the_next_digest_step() {
+        let s = Shape { mods: vec![(0, 64, 0), (0, 64, 0)], window: 32768, ..Default::default() };
+        let l = Layout::of(&s).unwrap();
+        let r = Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![vec![]; 2], mod_digests: vec![[0; 32]; 2] };
+        let vm = Vm(RefCell::new(vec![0; l.size as usize]), 0);
+        r.write(&vm, &[0; 16]);
+        r.start_match(&vm, 1);
+        let (a0, a1) = (l.mods[0], l.mods[1]);
+        let zero = h_sync(&[0; 64]);
+        assert_eq!((vm.read(a0.store_digest, 32), vm.read(a1.store_digest, 32)), (zero.to_vec(), zero.to_vec()));
+        vm.write(a0.store, &[7; 64]);
+        vm.write(a1.store, &[8; 64]);
+        r.mark_store(&vm, 0);
+        assert_eq!(vm.r32(a0.record + 20), 1, "storeMarked");
+        let marked = r.sync_hash(&vm, 0);
+        r.digest_step(&vm, 5, 30);
+        assert_eq!(vm.read(a0.store_digest, 32), h_sync(&[7; 64]));
+        assert_eq!(vm.read(a1.store_digest, 32), zero, "a store written without StoreWrite keeps its digest");
+        assert_eq!(vm.r32(a0.record + 20), 0);
+        assert_ne!(r.sync_hash(&vm, 0), marked);
     }
 
     #[test]

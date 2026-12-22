@@ -752,7 +752,6 @@ pub fn load_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
         if let Some(r) = &h.mod_region {
             r.start_match(&h.mem, sc.game_seed);
         }
-        h.mod_sync = None;
     }
     load_steps(c, sc, st, digest)?;
     super::lockstep::end_of_tick(c, 0)

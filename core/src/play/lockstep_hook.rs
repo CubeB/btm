@@ -644,6 +644,10 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
     let mut last = 0;
     let mut was_out = [false; 10];
     let fatal = |c: &mut C, e: crate::wasm::Error| host(c).fatal.clone().unwrap_or_else(|| e.to_string());
+    #[cfg(feature = "mods")]
+    {
+        host(c).hash_every = opts.hash_every.max(1);
+    }
     // the hash of the loaded match, before anyone has played: peers that loaded different matches learn it here (section 7)
     let loaded = sync_hash(c)?;
     ls.hash(0, loaded);
@@ -727,7 +731,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         }
         super::lockstep::end_of_tick(c, n)?;
         super::syncdiag::after_tick(c, n);
-        if n <= 1 || n % opts.hash_every.max(1) == 0 {
+        if super::lockstep::is_sync_tick(n, opts.hash_every) {
             let v = sync_hash(c)?;
             ls.hash(n, v);
         }
@@ -748,7 +752,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         was_out = st.out;
         if st.over && opts.end_when_over {
             // the hash of this tick is compared like any other, so the peers agree on the tick the match ended at
-            if n > 1 && n % opts.hash_every.max(1) != 0 {
+            if !super::lockstep::is_sync_tick(n, opts.hash_every) {
                 let v = sync_hash(c)?;
                 ls.hash(n, v);
             }

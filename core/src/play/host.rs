@@ -126,9 +126,9 @@ pub struct Host {
     /// The mod region of the match (`specs/mods.md`, section 3): none with the base set.
     #[cfg(feature = "mods")]
     pub mod_region: Option<Box<crate::mods::region::Region>>,
-    /// The sync hash with mods of the tick whose sync step ran last.
+    /// The match's ticks between sync ticks (`lockstep::is_sync_tick`), which the mods' digest step follows.
     #[cfg(feature = "mods")]
-    pub mod_sync: Option<(u32, u64)>,
+    pub hash_every: u32,
 }
 
 impl Host {
@@ -179,7 +179,7 @@ impl Host {
             #[cfg(feature = "mods")]
             mod_region: None,
             #[cfg(feature = "mods")]
-            mod_sync: None,
+            hash_every: 30,
         }
     }
 

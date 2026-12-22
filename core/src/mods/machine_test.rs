@@ -19,7 +19,6 @@ fn the_base_set_makes_the_machine_it_makes_without_mods() {
     assert_eq!(h.mem.len(), HOST_PAGES as usize * 65536);
     let mut m = m;
     assert_eq!(crate::play::lockstep::end_of_tick(&mut m.store, 0), Ok(()));
-    assert!(m.store.data().mod_sync.is_none());
 }
 
 #[test]
@@ -39,8 +38,7 @@ fn a_set_adds_its_region_after_the_second_load_region() {
     assert_eq!(h.mem.r32(base), 0x524d_5442);
     assert_eq!(h.mod_region.as_ref().unwrap().base, base);
     crate::play::lockstep::end_of_tick(&mut m.store, 0).unwrap();
-    let (t, v) = m.store.data().mod_sync.unwrap();
-    assert_eq!(t, 0);
+    let v = crate::play::lockstep::sync_hash(&mut m.store).unwrap();
     assert_eq!(crate::play::lockstep::sync_hash(&mut m.store), Ok(v));
 }
 

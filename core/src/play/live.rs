@@ -486,6 +486,10 @@ impl<F: Front> Live<'_, F> {
         let seat = sc.local_player.unwrap_or(0).min(9) as u8;
         viewer::enable(seat, viewer::NOBODY, viewer::NOBODY);
         let every = m.hash_every.max(1);
+        #[cfg(feature = "mods")]
+        {
+            host(c).hash_every = every;
+        }
         // the hash of the loaded match, before anyone has played
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
@@ -560,7 +564,7 @@ impl<F: Front> Live<'_, F> {
                     radar.get(k).cloned().unwrap_or_default()
                 });
                 let stand = lh::standing(host(c));
-                if n <= 1 || n % every == 0 || stand.over {
+                if lockstep::is_sync_tick(n, every) || stand.over {
                     let v = lockstep::sync_hash(c)?;
                     ls.hash(n, v);
                 }

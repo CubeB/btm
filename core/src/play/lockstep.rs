@@ -15,37 +15,31 @@ use crate::wasm::AsContextMut;
 pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
     #[cfg(feature = "mods")]
     if host(c).mod_region.is_some() {
+        let without = base_sync_hash(c)?;
         let h = host(c);
-        let t = h.tick;
-        return Ok(match h.mod_sync {
-            Some((at, v)) if at == t => v,
-            // the step runs from end_of_tick alone, once a tick: running it here could hash an arena out of its turn
-            _ => {
-                debug_assert!(false, "mods: the sync hash of tick {t} was asked before its sync step");
-                h.mod_region.as_ref().map_or(0, |r| r.sync_hash(&h.mem))
-            }
-        });
+        return Ok(h.mod_region.as_ref().map_or(without, |r| r.sync_hash(&h.mem, without)));
     }
     base_sync_hash(c)
 }
 
-/// The sync step at the end of every tick (`specs/mods.md`, section 3.5): nothing with the base set.
+/// Whether tick `t` is a sync tick, one a match under a lockstep hook computes its sync hash at: ticks 0 and 1, then every
+/// `every` ticks. The tick a match ends at is hashed as well, apart from this.
+pub fn is_sync_tick(t: u32, every: u32) -> bool {
+    t <= 1 || t % every.max(1) == 0
+}
+
+/// The end of a tick (`specs/mods.md`, section 3.5): with a set other than the base set, the digest step when the tick is not a
+/// sync tick; nothing with the base set.
 pub fn end_of_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) -> Result<(), String> {
     #[cfg(feature = "mods")]
-    if host(c).mod_region.is_some() {
-        mods_sync_step(c, tick)?;
+    {
+        let h = host(c);
+        if let Some(r) = &h.mod_region {
+            r.end_of_tick(&h.mem, tick, h.hash_every);
+        }
     }
     let _ = (c, tick);
     Ok(())
-}
-
-#[cfg(feature = "mods")]
-fn mods_sync_step<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) -> Result<u64, String> {
-    let without = base_sync_hash(c)?;
-    let h = host(c);
-    let v = h.mod_region.as_ref().map_or(without, |r| r.sync_step(&h.mem, tick, without));
-    h.mod_sync = Some((tick, v));
-    Ok(v)
 }
 
 /// The sync hash without mods.
