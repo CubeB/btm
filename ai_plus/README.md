@@ -41,6 +41,14 @@ and `g_blockBase`. It may import any slot a module may. What it publishes is rou
 - `--defs`: a line for each unit type the game has loaded, and one for the map's wind, before the first tick.
 
 `g_debug`, sixteen numbers the mod exports, is printed by `--report` as they are: a place to put what is being worked on.
+Built with the knob `AUDIT`, the mod puts the builders' account there and nothing else (`src/audit.rs`): what the
+commander and the first two constructors are doing at each pass, the order the pass gave, and how each order that ended
+came out. `audit.py` adds it up from a run that reports every pass (see "Where the builders' time goes"):
+
+    KNOB_AUDIT=1 sh ai_plus/build.sh
+    core play ... --ai-mod ai_plus/ai_plus.wasm --ai-mod-players 0 --ai-mod2 ai_plus/ai_plus.wasm --ai-mod2-players 1 --report 30 2> LOG
+    python3 ai_plus/audit.py LOG              # a player's account; --orders lists every order
+    python3 ai_plus/audit.py --sum LOG ...    # a row a player and one for all
 
 A run with fixed seeds is the same every time, but one match says little: a small change to the mod changes a whole
 match. A change is judged over many matches, by `arena.py`:
@@ -323,6 +331,97 @@ the commander, which stays at home or goes home when an enemy comes near, almost
 sight at a pass, so the D-gun rule did not change one match of the 72 (the totals are the same as with it off, and so is
 how every match ended): with the danger test removed, on Greenhaven seed 2 the commander
 was ordered to D-gun 43 times and killed two units, which shows that the order works.
+
+## Where the builders' time goes
+
+The mod against itself on four maps (seed 1, both players, ten minutes), by the builders' account (`AUDIT`), from
+2026-12-22. The share of each builder's time, in percent, of the two players together; a builder is stuck when it has
+stood in one cell for eight seconds on its way, and its site is blocked when it has arrived and cannot build:
+
+| Map | Builder | Building | Walking | Stuck | Site blocked | Walking to help | Idle | Going home | Extractors at 5, 10 min | Metal made by 5, 10 min |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Greenhaven | commander | 35 | 40 | 0 | 1 | 14 | 10 | 0 | 5, 7 and 6, 7 | 950, 3628 and 1126, 3941 |
+|  | constructor 1 | 35 | 63 | 1 | 0 | 0 | 1 | 0 |  |  |
+|  | constructor 2 | 30 | 69 | 0 | 0 | 0 | 1 | 0 |  |  |
+| Painted Desert | commander | 39 | 27 | 0 | 0 | 27 | 6 | 2 | 4, 9 and 5, 11 | 595, 2924 and 927, 3438 |
+|  | constructor 1 | 50 | 48 | 0 | 0 | 0 | 2 | 0 |  |  |
+|  | constructor 2 | 29 | 70 | 0 | 0 | 0 | 1 | 0 |  |  |
+| Red Hot Lava | commander | 47 | 36 | 0 | 0 | 0 | 3 | 13 | 5, 6 and 5, 7 | 862, 3174 and 712, 3134 |
+|  | constructor 1 | 45 | 51 | 0 | 2 | 0 | 2 | 0 |  |  |
+|  | constructor 2 | 45 | 54 | 0 | 0 | 0 | 1 | 0 |  |  |
+| Ashap Plateau | commander | 40 | 54 | 0 | 1 | 0 | 4 | 0 | 5, 2 and 4, 4 | 774, 3148 and 711, 2264 |
+|  | constructor 1 | 19 | 38 | 41 | 1 | 0 | 1 | 0 |  |  |
+|  | constructor 2 | 15 | 80 | 0 | 4 | 0 | 1 | 0 |  |  |
+
+The orders of the eight players, and how they ended (the walk is from where the builder stood when it was ordered):
+
+| Builder | Order | Given | Finished | No building | Building left or gone | Builder killed | Open at the end | Walk, cells | Walk, s | Building, s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| commander | extractor | 46 | 38 | 4 | 1 | 0 | 3 | 40 | 20 | 13 |
+| commander | energy | 47 | 45 | 1 | 0 | 0 | 1 | 28 | 14 | 22 |
+| commander | factory | 8 | 8 | 0 | 0 | 0 | 0 | 17 | 8 | 24 |
+| commander | maker | 8 | 6 | 1 | 0 | 0 | 1 | 29 | 13 | 10 |
+| commander | tower | 6 | 3 | 1 | 1 | 0 | 1 | 52 | 24 | 35 |
+| commander | help | 13 | 11 | 0 | 1 | 0 | 1 | 98 | 37 | 1 |
+| constructors | extractor | 53 | 42 | 3 | 0 | 0 | 8 | 68 | 42 | 29 |
+| constructors | energy | 17 | 10 | 1 | 0 | 2 | 4 | 116 | 58 | 43 |
+| constructors | tower | 3 | 0 | 0 | 0 | 0 | 3 | 86 | 50 | 0 |
+
+The builders walk for half their time and build for 37% of it. A constructor walks 1.3 to 1.4 cells a second and
+the commander 2. An extractor takes a constructor 42 seconds of walking and 29 of building (18 with nothing short),
+and of its four or five orders in a match one is an energy building at the base, 116 cells back. What is plainly
+waste, of 10526 builder-seconds:
+
+- **Walking home to build** (1561 s, 15%). A builder that has gone out for an extractor is given the next want like
+  any other: 27 orders were a walk of 40 cells and more to an energy building, a tower or a maker at the base, 58
+  seconds each, and the walk out again is counted with the next extractor.
+- **Walking to help** (470 s, 4%; on Painted Desert a quarter of the commander's time). The commander, with no
+  deposit within its 72 cells, was sent to help the nearest unfinished building wherever it was: 11 walks of 49 to 188
+  cells to an extractor that was finished as it came, for one second of help each. Where nothing was unfinished it
+  stood idle (148 s): 172 of its 218 searches for an extractor's site found none, with a free deposit on the map
+  each time, 133 cells off on average and never within its reach.
+- **Orders that came to nothing** (11 orders, 427 s). Seven times a builder was sent to ground another was still
+  walking to, after the site's minute had run out, and six of the eleven are the one of the two that came second
+  and found a building there, after a walk of up to 121 seconds. The other five are the commander's, called home on
+  its way.
+- **Standing on the way** (345 s). On Ashap Plateau a constructor sent to a deposit on a plateau stood below it for
+  333 seconds, to the end of the match: the game does not end an order to build where the builder finds no way to,
+  and the survey of the ground (`src/terrain.rs`), made for the most able land unit at one cell a block, calls the
+  place joined. With energy built afield the same player had three builders standing so, the commander among them.
+- **Past a nearer deposit.** 26 of 99 extractor orders went to a deposit 9 cells and more farther than the nearest
+  free one, 32 cells farther on average: the richer deposit, as the rule for a site says.
+
+Not waste by this count, but time: building takes longer than the builder's rate gives while metal or energy has
+run out (an extractor 29 seconds for a constructor, not 18, and 80 at worst), and each order costs the second until
+the next pass.
+
+A knob for each, all off; the numbers are the eight players' together:
+
+| Build | Extractors at 5 min | at 10 min | Metal made by 5 min | by 10 min | Building, % | What changed |
+| --- | --- | --- | --- | --- | --- | --- |
+| as it is | 39 | 53 | 6657 | 25651 | 37 | |
+| `SITE_HELD=1`: the ground of an order is left alone while a builder holds it | 39 | 54 | 6649 | 24965 | 35 | second to a site 7 to 0, orders that came to nothing 11 to 8 |
+| `SITE_DEAD=1`: a site is forgotten when its order is gone with nothing begun | 39 | 51 | 6657 | 25605 | 36 | nothing that can be told from chance; one match ended at tick 17460 |
+| `UNSTICK=10`: a builder that stands 10 seconds on its way is given other work, and its type is not sent there again | 39 | 52 | 6658 | 25206 | 36 | stuck 345 s to 53 |
+| `BUILD_AFIELD=40`: energy buildings and makers where the builder stands, 40 cells and more from the base | 44 | 61 | 7044 | 27554 | 37 | far walks to build 27 (1561 s) to 12 (881 s); 929 s stuck on Ashap Plateau |
+| `HELP_REACH=32`: help within 32 cells only | 39 | 57 | 6657 | 25726 | 40 | far walks to help 11 to 0; idle with nothing to do 148 s to 465 |
+| `IDLE_FAR=1`: a commander with nothing to build or help looks as far as a constructor | 39 | 65 | 6645 | 27082 | 35 | idle with nothing to do 148 s to 5 |
+| `HELP_REACH=32 IDLE_FAR=1` | 39 | 65 | 6645 | 27730 | 36 | both |
+| `BASE_NEARER=40`: a factory or a tower is left to a builder 40 cells nearer | 39 | 57 | 6657 | 25981 | 37 | far walks to build 1561 s to 1382 |
+| `EXTRACTOR_WALK=32`: a nearer deposit counts for more | 36 | 55 | 6329 | 25888 | 36 | past a nearer deposit 26 to 24 |
+| the first seven together | 47 | 96 | 7090 | 31143 | 45 | far walks to build 7 (369 s), to help 0, second to a site 0, stuck 53 s, nothing to do 1 s |
+
+With the seven together, by map (both players): Greenhaven 8 and 8 extractors at five minutes, 17 and 16 at ten, and
+5437 and 5090 metal made (3628 and 3941 as it is); Painted Desert 4 and 8, 13 and 15, 3353 and 4768 (2924 and 3438);
+Red Hot Lava 5 and 5, 9 and 7, 3281 and 3062 (3174 and 3134); Ashap Plateau 6 and 3, 7 and 12, 3475 and 2677 (3148
+and 2264). The builders still walk for half their time, to extractors now. On Greenhaven the metal then piles up
+(1200 stored at ten minutes): the factory does not spend it. One match on each map says what a knob does to the
+builders, not whether it wins: that is for the arena.
+
+Seen and left: `UNSTICK` finds a place that cannot be reached only by sending a builder there, and from the foot of
+the plateau a constructor was sent to five such deposits in turn, ten seconds each; the idle builder whose turn it is
+gets nothing when it is the commander on its way home, though another is idle; a constructor with no deposit within
+160 cells builds makers while one is free 164 to 191 cells off.
 
 ## Plan
 
