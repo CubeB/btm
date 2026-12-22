@@ -103,8 +103,8 @@ the entry:
   Milestone 3 decides how a module calls one; with the base set this module raises no hook, and the gate judges these
   slots as it does any other (section 7). With the `mods` feature its mods build, the one that runs with a set
   other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it
-  raises `CanTarget` (section 4, "The `CanTarget` hook"), and its entry differs from the one above in these only:
-  `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last, after the four above; and `raises` is `["CanTarget"]`.
+  raises `CanTarget` (section 4, "The `CanTarget` hook") and `VeterancyLevel` (`GetWeaponTargetPos`), and its entry differs from the one above in these only:
+  `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last, after the four above; and `raises` is `["CanTarget", "VeterancyLevel"]`.
 
 ### Arguments outside the block
 
@@ -378,6 +378,11 @@ and `u.killCount` (unsigned 16-bit) > 5. Then, with *d* = `u.pos` − *s* per ax
 - `pos` = *s* + (`t.motion.velocity` × *T*′) >> 16, per axis.
 
 The factor is 0xcccc / 65536, about 0.8.
+
+**The `VeterancyLevel` hook.** In a build with the `mods` feature, the test of `u.killCount` is `VeterancyLevel`'s, use 4
+(`specs/hooks.md`, section 4.9), with the engine's value 1 when `u.killCount` > 5 and else 0: the weapon leads when the result, read
+signed, is above 0. It is raised, after the test of `specs/hooks.md`, section 4.1, with *u*'s type as the subject, once the slot is known
+to have a weapon and `t.motion` not to be null, and before `cruise` and `speed` are looked at.
 
 When `t.motion` is null there is no lead and `pos` = *s*, result 1: in `edges-economy-targeting`, from tick
 126 on, `Unit#1` aims weapon 0 at `Unit#502`, whose `motion` is null, and the call returns the sweet spot

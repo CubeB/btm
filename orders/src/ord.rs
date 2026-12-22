@@ -964,7 +964,7 @@ pub fn free_weapons(u: u32, a: u32, first_reach: bool) {
             }
             if go {
                 let wd = lin(u_weapon_def(u, i));
-                if r32(wd + W_FLAGS) & 0x4000000 == 0 {
+                if r32(wd + W_FLAGS) & 0x4000000 == 0 && crate::hooks::can_target(u, i, a) {
                     let w = unsafe { get_weapon_target_unit(u, i as i32) };
                     let mut hit = false;
                     if w == 0 {

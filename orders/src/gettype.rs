@@ -322,10 +322,10 @@ fn mode3(u: u32, d: u32, t: u32, enemy: bool) -> u32 {
         if below && !has(w0f, 0x10000) && (!w1_on || !has(w1f, 0x10000)) {
             return 0;
         }
-        if !below && has(f1, 0x1000) && has(w0f, 0x10000) {
+        if !below && has(f1, 0x1000) && has(w0f, 0x10000) && !crate::hooks::reaches_out_of_water(u, 0, t) {
             return 0;
         }
-        if !below && has(f1, 0x1000) && w1_on && has(w1f, 0x10000) {
+        if !below && has(f1, 0x1000) && w1_on && has(w1f, 0x10000) && !crate::hooks::reaches_out_of_water(u, 1, t) {
             return 0;
         }
         if fl && air && !tv {

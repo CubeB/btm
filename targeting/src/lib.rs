@@ -322,7 +322,7 @@ fn trunc_sqrt(s: f64) -> u64 {
     }
     unsafe { get_sweet_spot(t, vp) };
     let motion = blk(ru32(t + U_MOTION));
-    if ru8(s + 27) & 2 != 0 && motion != 0 && ru16(u + U_KILLS) > 5 {
+    if ru8(s + 27) & 2 != 0 && motion != 0 && leads(u) {
         let wd = blk(ru32(s + 12));
         let speed = ri32(wd + 104);
         if ru32(wd + 273) & 0x0200_0000 == 0 && speed != 0 {
@@ -528,4 +528,24 @@ pub extern "C" fn ChooseWeapon(u: u32) -> i32 {
 pub extern "C" fn SavedTargetPair(u: u32, w: i32) -> i32 {
     let s = slot(u, w as u32);
     (ru16(s) | (ru16(s + 2) << 16)) as i32
+}
+
+/// Whether the unit is veteran enough to lead its target.
+#[inline(always)]
+fn leads(u: u32) -> bool {
+    let engine = ru16(u + U_KILLS) > 5;
+    #[cfg(feature = "mods")]
+    {
+        const VETERANCY_LEVEL: u32 = 9;
+        let ty = ru16(u + U_DEFIDX);
+        if hook_wanted(VETERANCY_LEVEL, ty as i32, 65536) {
+            let args = [(u.wrapping_sub(base()).wrapping_sub(units_off()) as i32 / UNIT_SIZE as i32) as u32, 4, ty];
+            let mut answer = [engine as i32];
+            unsafe {
+                hooks_raise(VETERANCY_LEVEL as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+                return read_volatile(&answer[0]) > 0;
+            }
+        }
+    }
+    engine
 }

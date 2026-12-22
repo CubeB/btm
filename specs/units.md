@@ -201,11 +201,11 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
 With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
-section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises two hooks, as `specs/hooks.md`, section
-4.9, defines them, and no other: `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises three hooks, as `specs/hooks.md`, section
+4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
 `AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). CAPTURE
 changes a unit's owner and raises nothing. The hooking build's entry differs from the one above in these only:
-`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim"]`.
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon"]`.
 
 ### Events
 
@@ -271,7 +271,7 @@ block offset (0 for none), and a name is NUL-padded. Section 4 names them as bel
 | CREATED(u), DIED(u) | PLAYERS_UNIT_CREATED (194), PLAYERS_UNIT_DIED (195) | `PlayersEventHeader`, 8 | `unit` *u* |
 | SQUAD(u, s) | AI_SET_SQUAD (226) | `AiSetSquad`, 12 | `unit` *u*, `squad` *s* |
 | DAMAGE(src, u, a, k) | WEAPONS_DAMAGE (256) | `WeaponsDamage`, 24 | `unit` *u*, `source` *src*, `amount` *a*, `damageKind` *k*, `direction` 0 |
-| DETONATE(u, s) | WEAPONS_DETONATE (258) | `WeaponsDetonate`, 12 | `unit` *u*, `selfDestruct` *s* |
+| DETONATE(u, s) | WEAPONS_DETONATE (258) | `WeaponsDetonate`, 12 | `unit` *u*, `selfDestruct` *s*, or the *a* + 2 of the `DeathWeapon` hook (section 4) |
 | RELEASE(u, w) | WEAPONS_RELEASE (259) | `WeaponsRelease`, 12 | `unit` *u*, `weapon` *w* |
 | INIT_SLOTS(u), REMOVE_SHOTS(u) | WEAPONS_INIT_SLOTS (261), WEAPONS_REMOVE_PROJECTILES (262) | `WeaponsEventHeader`, 8 | `unit` *u* |
 | STOCKPILES(u, a, b, c) | WEAPONS_SET_STOCKPILES (267) | `WeaponsSetStockpiles`, 20 | `unit` *u*, `stockpiles` *a*, *b*, *c* |
@@ -914,6 +914,19 @@ when every condition of its row holds, else 0:
 
 *Y* is `t.pos.y`'s high 16 bits, signed. `CanLoad` and `CanReclaim` read *t* without testing it for null; a
 null `target` has no defined result in the reference, and the module answers 0 (ozgb/btm#25).
+
+**The `DeathWeapon` hook.** In a build with the `mods` feature, each DETONATE(u, s) of Death (step 9) and of `Apply`'s KILL
+makes the test of `specs/hooks.md`, section 4.1, for `DeathWeapon`, with *u*'s type as the subject. When the hook-active word and the
+type's bit are both set, it raises `DeathWeapon` once (`specs/hooks.md`, section 4.9), with *u*'s unit number, *s*, *carried*
+and *u*'s `unitDefIndex`, and the answer word the ID of the weapon that DETONATE(u, s) sets off, −1 when that is none. *carried*
+is 1 when, as Death or KILL began, `u.carrier` was not 0 or `u.transportPiece` was the mark 254. A dying transport lets its cargo go before the cargo dies, so in this
+build step 5 of Death also writes 254, the mark, to the `transportPiece` of each cargo it lets go whose `flags` has 0x4000 (its kill is
+pending), after the Attach; only a carried unit's `transportPiece` is read as a piece. Then, with *a* the answer as `Raise` wrote it back:
+
+- *a* = −1: nothing is published;
+- *a* from 0 to 255 and not the engine's: DETONATE(u, *a* + 2), which weapons reads as weapon ID *a*
+  (`specs/weapons.md`, "The hooks");
+- any other: DETONATE(u, s).
 
 **The `AllowReclaim` hook.** In a build with the `mods` feature, when `target` is not null, `CanReclaim` makes the
 test of `specs/hooks.md`, section 4.1, for `AllowReclaim`, with *u*'s type as the subject, at the end of the call. When

@@ -91,11 +91,16 @@ fn mod_args(store: &Path, set: &[&String]) -> Vec<String> {
 /// The watch mod's four counts in a region dump of the set `set` (`CORE_STATEDUMP_DIR`'s `region-<tick>.bin`), the watch mod being
 /// its last.
 fn watch_counts(region: &[u8], store: &Path, set: &[&String]) -> [u32; 4] {
+    let at = store_at(store, set);
+    [0, 4, 8, 12].map(|o| word(region, at + o))
+}
+
+/// Where the region has the store of the last mod of `set`.
+fn store_at(store: &Path, set: &[&String]) -> usize {
     use engine_core::mods::*;
     let entries: Vec<input::Entry> = set.iter().map(|d| input::Entry { digest: unhex32(d).unwrap(), settings: Vec::new() }).collect();
     let r = resolve::resolve(&entries, &store::Store::at(store), &resolve::build_base(), None).unwrap();
-    let at = region::Region::new(&r, REGION, 32768, 560).unwrap().layout.mods[set.len() - 1].store as usize;
-    [0, 4, 8, 12].map(|o| word(region, at + o))
+    region::Region::new(&r, REGION, 32768, 560).unwrap().layout.mods[set.len() - 1].store as usize
 }
 
 #[test]
@@ -115,20 +120,22 @@ fn the_tadr_keys_mod_resolves() {
     let m = put_tadr_keys(&dir);
     let set = resolve::resolve(&[input::Entry { digest: unhex32(&m).unwrap(), settings: Vec::new() }], &store::Store::at(&dir), &resolve::build_base(), None).unwrap();
     let tadr = &set.mods[0].manifest;
-    assert_eq!((tadr.name.as_str(), tadr.version.as_str()), ("TADR keys", "0.1"));
+    assert_eq!((tadr.name.as_str(), tadr.version.as_str()), ("TADR keys", "0.2"));
     assert!(set.has_lua, "the set has the Lua runtime");
-    assert_eq!(tadr.data_keys.as_ref().map(|k| k.1.clone()), Some(vec!["nottoair".to_string()]), "the set keeps the weapons' nottoair keys");
-    assert_eq!(set.handlers.len(), 1, "one handler, nottoair.lua on CanTarget");
+    assert_eq!(tadr.data_keys.as_ref().map(|k| k.1.clone()), Some(["nottoair", "nottounderwater", "surfacefire", "notoverwater", "notoverland"].map(String::from).to_vec()), "the set keeps the weapons' keys");
+    assert_eq!(set.handlers.len(), 10, "one handler for each script and hook of mod.json");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A unit of a state dump: its index, `unitDefIndex`, movement mode (`flags` AND 3), and for each weapon slot its weapon ID and
-/// its unit target's index, when it has them.
+/// its unit target's index, when it has them; and which slots are reloading.
 struct Seen {
     index: u32,
     def: u16,
     mode: u32,
     slots: [(Option<u32>, Option<u32>); 3],
+    reloading: [bool; 3],
+    pos: (i32, i32),
 }
 
 /// The units of the state dump `CORE_STATEDUMP_DIR` wrote after `tick` (core/src/play/syncdiag.rs), read as `kit:layout.json` and
@@ -154,20 +161,24 @@ fn units_at(dir: &Path, tick: u32) -> Vec<Seen> {
             let (x, z) = (r16(s) as i16, r16(s + 2) as i16);
             (id, (z == -32768 && x != 0).then_some(x as u32))
         });
-        out.push(Seen { index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots });
+        out.push(Seen { index: k, def, mode: word(&b, a + L::Unit::flags as usize) & 3, slots, reloading: [0, 1, 2].map(|w| r16(a + L::Unit::weapons as usize + 28 * w + L::UnitWeaponSlot::reloadTimer as usize) != 0), pos: (r16(a + L::Unit::xWhole as usize) as i16 as i32, r16(a + L::Unit::zWhole as usize) as i16 as i32) });
     }
     out
 }
 
 /// For the keyed weapons' unit targets in the dumps at `ticks`: how many were flying, and how many were landed aircraft (units of
-/// a type that some dump shows flying).
-fn keyed_targets(dir: &Path, ticks: &[u32], keyed: &[u32]) -> (usize, usize) {
+/// a type that some dump shows flying). Without `reloading`, a reloading slot, whose target no raise judges until it is ready, is
+/// left out.
+fn keyed_targets(dir: &Path, ticks: &[u32], keyed: &[u32], reloading: bool) -> (usize, usize) {
     let dumps: Vec<Vec<Seen>> = ticks.iter().map(|t| units_at(dir, *t)).collect();
     let air: Vec<u16> = dumps.iter().flatten().filter(|u| u.mode == 2).map(|u| u.def).collect();
     let (mut flying, mut landed) = (0, 0);
     for units in &dumps {
         for u in units {
-            for (id, target) in u.slots {
+            for ((id, target), busy) in u.slots.into_iter().zip(u.reloading) {
+                if busy && !reloading {
+                    continue;
+                }
                 let (Some(id), Some(t)) = (id, target) else { continue };
                 if !keyed.contains(&id) {
                     continue;
@@ -223,7 +234,7 @@ fn nottoair_keeps_a_keyed_weapon_off_flying_units_but_not_off_landed_aircraft() 
     let region = std::fs::read(dir.join("plain.dumps/region-350.bin")).unwrap();
     let ids: Vec<u32> = weapon_custom_keys(&region, REGION).into_iter().filter(|(_, k)| k.iter().any(|(n, v)| n == "nottoair" && v == "1")).map(|(id, _)| id).collect();
     assert_eq!(ids.len(), 2, "the two weapons have the key");
-    let (flying, _) = keyed_targets(&dir.join("plain.dumps"), &ticks, &ids);
+    let (flying, _) = keyed_targets(&dir.join("plain.dumps"), &ticks, &ids, true);
     assert!(flying > 0, "without the script, no keyed weapon targeted a flying scout");
     let [raises, _, seen, missed] = watch_counts(&region, &store, &plain_set);
     assert!(raises > 0 && seen > 0 && missed == seen, "without the script no flying candidate is refused: {raises} {seen} {missed}\n{}", plain.said);
@@ -236,7 +247,7 @@ fn nottoair_keeps_a_keyed_weapon_off_flying_units_but_not_off_landed_aircraft() 
     let [raises, items, seen, missed] = watch_counts(&region, &store, &set);
     assert!(raises > 0 && seen > 0, "the keyed weapons met flying candidates: {raises} raises, {items} candidates, {seen} flying");
     assert_eq!(missed, 0, "a flying candidate of a keyed weapon was not refused");
-    let (flying, landed) = keyed_targets(&dir.join("with.dumps"), &ticks, &ids);
+    let (flying, landed) = keyed_targets(&dir.join("with.dumps"), &ticks, &ids, true);
     assert_eq!(flying, 0, "a keyed weapon targeted a flying unit");
     assert!(landed > 0, "no keyed weapon targeted a landed aircraft");
 
@@ -269,6 +280,217 @@ fn number(said: &str, line: &str, unit: &str) -> f64 {
     let w: Vec<&str> = l.split_whitespace().collect();
     let i = w.iter().position(|x| *x == unit).unwrap_or_else(|| panic!("no {unit} in {l}"));
     w[i - 1].trim_start_matches('(').parse().unwrap()
+}
+
+/// A mod of the tests, last in the set: it hears every hook of catalogue 1.1 for every subject and counts into its store, as
+/// 32-bit words: 0 to 6, the `VeterancyLevel` raises of each use that VeterancyThresholds has answered 3; 7 and 8, the
+/// `CanFire` raises and those refused; 9 and 10, the `CanReachOutOfWater` raises and those allowed; 11 and 12, the same of
+/// `ProjectileLeavesWater`; 13, the `DeathWeapon` raises of a carried unit; 14, those the keys gave ARMCOM's death weapon.
+const PROBE: &str = r#"
+local n = {}
+for i = 0, 14 do n[i] = 0 end
+local function count(i)
+  n[i] = n[i] + 1
+  Store.write(4 * i, string.pack("<i4", n[i]))
+end
+Mod.on("VeterancyLevel", function(unit, use, ty, current)
+  if current == 3 and Unit.kills(unit) < 3 then count(use) end
+end)
+Mod.on("CanFire", function(unit, slot, weapon, target, current)
+  count(7)
+  if current == 0 then count(8) end
+end)
+Mod.on("CanReachOutOfWater", function(unit, slot, weapon, target, current)
+  count(9)
+  if current == 1 then count(10) end
+end)
+Mod.on("ProjectileLeavesWater", function(unit, weapon, target, current)
+  count(11)
+  if current == 1 then count(12) end
+end)
+local blast = Weapon.find("commander_blast")
+Mod.on("DeathWeapon", function(unit, selfdestruct, carried, ty, current)
+  if carried == 1 then count(13) end
+  if carried == 1 and current == blast then count(14) end
+end)
+"#;
+
+const PROBED: [&str; 5] = ["VeterancyLevel", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "DeathWeapon"];
+
+/// Plays `scenario` with the game files `parts` changed, TADR keys (or not) and the probe, replays it, and gives the probe's counts.
+fn probe(name: &str, scenario: &str, last: u32, parts: &[(String, Vec<u8>)], keys: bool) -> Option<[u32; 15]> {
+    let game = game()?;
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = scratch(name);
+    std::fs::write(dir.join("scenario.txt"), scenario).unwrap();
+    let store = dir.join("store");
+    let list: Vec<String> = parts.iter().map(|(path, bytes)| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, put(&store, bytes))).collect();
+    let data = put(&store, format!(r#"{{"format": 1, "name": "Keyed files", "version": "0.1", "parts": [{}]}}"#, list.join(", ")).as_bytes());
+    let tadr = put_tadr_keys(&store);
+    let s = put(&store, PROBE.as_bytes());
+    let hooks: Vec<String> = PROBED.iter().map(|h| format!(r#"{{"hook": "{h}", "part": "probe.lua"}}"#)).collect();
+    let watch = put(
+        &store,
+        format!(r#"{{"format": 1, "name": "Probe", "version": "0.1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{s}", "name": "probe.lua"}}], "hooks": [{}], "store": 64, "lua_memory": 1048576}}"#, hooks.join(", ")).as_bytes(),
+    );
+    let set: Vec<&String> = if keys { vec![&data, &tadr, &watch] } else { vec![&data, &watch] };
+    let env = [("CORE_STATEDUMP_DIR", dir.join("dumps").display().to_string()), ("CORE_STATEDUMP_TICKS", last.to_string())];
+    let run = play_env(&core, &game, &dir, "run", "", &mod_args(&store, &set), &env);
+    assert!(run.said.contains("reached tick") && !run.said.contains("mods: "), "{}", run.said);
+    let region = std::fs::read(dir.join(format!("dumps/region-{last}.bin"))).unwrap();
+    let at = store_at(&store, &set);
+    let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("run.btmrec").display()), &mod_args(&store, &[])[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(std::array::from_fn(|i| word(&region, at + 4 * i)))
+}
+
+/// `units/<unit>.FBI` with `text` added to its UNITINFO section.
+fn keyed_unit(files: &files::vfs::GameFiles, unit: &str, text: &str) -> (String, Vec<u8>) {
+    let files::vfs::LoadOutcome::Data(fbi) = files.load(format!("units\\{unit}.FBI").as_bytes()) else { panic!("no units/{unit}.FBI") };
+    (format!("units/{unit}.FBI"), with_text(&fbi, &["unitinfo".to_string()], text).unwrap().0)
+}
+
+const HEAD: &str = "game_type 2\ngame_seed 7\ncrt_seed 9\nstart_positions fixed\nplayer0.controller human\nplayer0.side ARM\nplayer1.controller human\nplayer1.side CORE\n";
+
+#[test]
+fn the_unit_keys_and_notoverland_answer_at_their_raise_points() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, mut parts) = weapons_with_key(&files, &["ARMSTUMP"], "notoverland");
+    let level3 = "VeterancyThresholds=0 0 0;";
+    for u in ["ARMSAM", "ARMHAM", "ARMCK", "CORSOLAR"] {
+        parts.push(keyed_unit(&files, u, level3));
+    }
+    parts.push(keyed_unit(&files, "ARMPW", "TransportedExplodeAs=COMMANDER_BLAST; TransportedSelfDestructAs=COMMANDER_BLAST;"));
+    let mut text = format!("ticks 1500\nmap Painted Desert\n{HEAD}");
+    for (i, u) in ["ARMSAM", "ARMHAM", "ARMSTUMP"].iter().enumerate() {
+        for k in 0..3 {
+            text.push_str(&format!("spawn 5 0 {u} {} {}\n", 3000 + 80 * i, 3000 + 60 * k));
+        }
+    }
+    for k in 0..6 {
+        text.push_str(&format!("spawn 5 1 CORAK {} 3300\n", 2950 + 60 * k));
+    }
+    // a construction kbot reclaims one solar collector, the commander captures another, and a transport self-destructs with its load
+    text.push_str("spawn 5 1 CORSOLAR 4000 4000\nspawn 5 0 ARMCK 4060 4060\norder 40 0:ARMCK:1 reclaim 1:CORSOLAR:1\n");
+    text.push_str("spawn 5 1 CORSOLAR 4400 4000\nspawn 5 0 ARMCOM 4460 4060\norder 40 0:ARMCOM:2 capture 1:CORSOLAR:2\n");
+    text.push_str("spawn 5 0 ARMATLAS 5000 5000\nspawn 5 0 ARMPW 5060 5000\norder 40 0:ARMATLAS:1 load 0:ARMPW:1\norder 700 0:ARMATLAS:1 selfdestruct\n");
+    // a second transport and its load, both with a self-destruction of the same tick
+    text.push_str("spawn 5 0 ARMATLAS 5600 5000\nspawn 5 0 ARMPW 5660 5000\norder 40 0:ARMATLAS:2 load 0:ARMPW:2\norder 700 0:ARMATLAS:2 selfdestruct\norder 700 0:ARMPW:2 selfdestruct\n");
+    let with = probe("raises", &text, 1400, &parts, true).unwrap();
+    let without = probe("raises-plain", &text, 1400, &parts, false).unwrap();
+    eprintln!("with {with:?}\nwithout {without:?}");
+    for (use_, what) in [(0, "damage"), (1, "armour"), (2, "reload"), (4, "lead"), (5, "capture"), (6, "reclaim")] {
+        assert!(with[use_] > 0 && without[use_] == 0, "{what}: {} raises answered by the thresholds, {} without the keys", with[use_], without[use_]);
+    }
+    assert_eq!(with[3], 0, "the thresholds leave the accuracy");
+    assert!(with[8] > 0 && with[7] > with[8] && without[8] == 0, "notoverland refuses its weapon and no other: {with:?}");
+    assert!(with[14] == 2 && with[13] == 2 && without[13] == 2 && without[14] == 0, "a carried unit's death weapon: {with:?} {without:?}");
+}
+
+#[test]
+fn surfacefire_lets_a_torpedo_leave_the_water() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, parts) = weapons_with_key(&files, &["ARMSUB"], "surfacefire");
+    let mut text = format!("ticks 900\nmap Ring Atoll\n{HEAD}");
+    for k in 0..4 {
+        text.push_str(&format!("spawn 5 0 ARMSUB {} 3000\nspawn 5 1 CORFINK {} 3100\norder {} 1:CORFINK:{} patrol {} 2900\n", 3000 + 100 * k, 3000 + 100 * k, 40 + 20 * k, k + 1, 3000 + 100 * k));
+    }
+    let with = probe("surface", &text, 800, &parts, true).unwrap();
+    let without = probe("surface-plain", &text, 800, &parts, false).unwrap();
+    eprintln!("with {with:?}\nwithout {without:?}");
+    assert!(without[9] > 0 && without[10] == 0 && without[12] == 0, "the engine's refusals stand without the key: {without:?}");
+    assert!(with[10] > 0 && with[10] == with[9], "every target above the water is reached: {with:?}");
+    assert!(with[12] > 0 && with[12] == with[11], "a torpedo above the water keeps its propulsion: {with:?}");
+}
+
+#[test]
+fn nottoair_holds_when_a_target_takes_off_and_when_aircraft_attack() {
+    let Some(game) = game() else { return };
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = scratch("chase");
+    // two groups of keyed kbots: one shooting landed transports that take off at tick 120, one that gunships attack, a third kbot guarding it
+    let mut text = format!("ticks 700\nmap Painted Desert\n{HEAD}");
+    for k in 0..4 {
+        text.push_str(&format!("spawn 5 0 ARMPW {} 3000\nspawn 5 1 CORVALK {} 3120\norder 120 1:CORVALK:{} patrol {} 3040\n", 3000 + 50 * k, 3000 + 50 * k, k + 1, 3000 + 50 * k));
+    }
+    for k in 0..3 {
+        text.push_str(&format!("spawn 5 0 ARMPW {} 4500\nspawn 5 1 CORAPE {} 4900\norder 40 1:CORAPE:{} attack 0:ARMPW:5\n", 3000 + 60 * k, 3000 + 60 * k, k + 1));
+    }
+    text.push_str("order 30 0:ARMPW:6 guard 0:ARMPW:5\n");
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+    let store = dir.join("store");
+    let keyed = put_keyed_weapons(&store, &game, &["ARMPW"]);
+    let (tadr, watch) = (put_tadr_keys(&store), put_watch(&store));
+    let ticks: Vec<u32> = (90..=690).step_by(20).collect();
+    let run = |tag: &str, set: &[&String]| {
+        let env = [("CORE_STATEDUMP_DIR", dir.join(format!("{tag}.dumps")).display().to_string()), ("CORE_STATEDUMP_TICKS", ticks.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","))];
+        let r = play_env(&core, &game, &dir, tag, "", &mod_args(&store, set), &env);
+        assert!(r.said.contains("reached tick 700"), "{}", r.said);
+        let region = std::fs::read(dir.join(format!("{tag}.dumps/region-90.bin"))).unwrap();
+        let ids: Vec<u32> = weapon_custom_keys(&region, REGION).into_iter().filter(|(_, k)| k.iter().any(|(n, _)| n == "nottoair")).map(|(id, _)| id).collect();
+        keyed_targets(&dir.join(format!("{tag}.dumps")), &ticks, &ids, false)
+    };
+    let (plain, with) = (run("plain", &[&keyed, &watch]), run("with", &[&keyed, &tadr, &watch]));
+    eprintln!("plain {plain:?} with {with:?}");
+    assert!(plain.0 > 0, "without the script the keyed weapons target flying units");
+    assert_eq!(with.0, 0, "a keyed weapon keeps or takes a flying target");
+    assert!(with.1 > 0, "no keyed weapon targeted a landed aircraft");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plays `text` with the game files `parts` changed and TADR keys, and gives the units at each of `ticks`.
+fn seen(name: &str, text: &str, parts: &[(String, Vec<u8>)], ticks: &[u32]) -> Option<Vec<Vec<Seen>>> {
+    let game = game()?;
+    let core = PathBuf::from(env!("CARGO_BIN_EXE_core"));
+    let dir = scratch(name);
+    std::fs::write(dir.join("scenario.txt"), text).unwrap();
+    let store = dir.join("store");
+    let list: Vec<String> = parts.iter().map(|(path, bytes)| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, put(&store, bytes))).collect();
+    let data = put(&store, format!(r#"{{"format": 1, "name": "Keyed files", "version": "0.1", "parts": [{}]}}"#, list.join(", ")).as_bytes());
+    let tadr = put_tadr_keys(&store);
+    let env = [("CORE_STATEDUMP_DIR", dir.join("dumps").display().to_string()), ("CORE_STATEDUMP_TICKS", ticks.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","))];
+    let run = play_env(&core, &game, &dir, "run", "", &mod_args(&store, &[&data, &tadr]), &env);
+    assert!(run.said.contains("reached tick") && !run.said.contains("mods: "), "{}", run.said);
+    let out = ticks.iter().map(|t| units_at(&dir.join("dumps"), *t)).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(out)
+}
+
+#[test]
+fn a_players_order_is_obeyed_by_a_weapon_in_the_second_slot() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, mut parts) = weapons_with_key(&files, &["ARMPW"], "nottoair");
+    let files::vfs::LoadOutcome::Data(fbi) = files.load(b"units\\ARMPW.FBI") else { panic!("no ARMPW") };
+    let at = fbi.to_ascii_lowercase().windows(8).position(|w| w == b"weapon1=").unwrap();
+    let mut second = fbi.clone();
+    second[at + 6] = b'2';
+    parts.push(("units/ARMPW.FBI".to_string(), second));
+    let text = format!("ticks 300\nmap Painted Desert\n{HEAD}spawn 5 0 ARMPW 3000 3000\nspawn 5 1 CORVALK 3060 3100\norder 10 1:CORVALK:1 patrol 3060 3040\norder 100 0:ARMPW:1 attack 1:CORVALK:1\n");
+    let ticks: Vec<u32> = (100..300).step_by(5).collect();
+    let dumps = seen("second-slot", &text, &parts, &ticks).unwrap();
+    let flying = |d: &[Seen], t: u32| d.iter().any(|v| v.index == t && v.mode == 2);
+    let held = dumps.iter().filter(|d| d.iter().any(|u| !u.reloading[1] && u.slots[1].1.is_some_and(|t| flying(d, t)))).count();
+    assert!(held > 1, "the ordered target is dropped: held in {held} of {} dumps", dumps.len());
+}
+
+#[test]
+fn a_unit_whose_weapon_may_not_fire_still_follows_its_target() {
+    let Some(game) = game() else { return };
+    let mut files = files::vfs::GameFiles::new(&game);
+    files.mount();
+    let (_, parts) = weapons_with_key(&files, &["ARMSTUMP"], "notoverland");
+    let text = format!("ticks 1500\nmap Painted Desert\n{HEAD}spawn 5 0 ARMSTUMP 3000 3000\nspawn 5 1 CORCK 3100 3000\norder 40 0:ARMSTUMP:1 attack 1:CORCK:1\norder 200 1:CORCK:1 move 4200 3000\n");
+    let dumps = seen("follow", &text, &parts, &[100, 1400]).unwrap();
+    let first = dumps[0].iter().find(|u| (u.pos.0 - 3000).abs() < 80 && (u.pos.1 - 3000).abs() < 80).map(|u| (u.index, u.pos)).unwrap();
+    let last = dumps[1].iter().find(|u| u.index == first.0).unwrap().pos;
+    assert!(last.0 - first.1.0 > 300, "the tank stayed: {first:?} to {last:?}");
 }
 
 /// The cost of the nottoair script in bench/air-battle.txt: the tick logic's time with no mod, with the keys kept and no

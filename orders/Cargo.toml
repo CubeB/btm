@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The hook raises of specs/orders.md (specs/hooks.md); the plain build has none of them.
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3

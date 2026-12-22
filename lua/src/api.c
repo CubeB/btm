@@ -3,12 +3,31 @@
 #include "lauxlib.h"
 #include <string.h>
 
-/* kit:layout.json: Game.units and Game.unitsEnd (block offsets), and Unit's size, unitDefIndex and flags. */
+/* kit:layout.json: Game's weapons, map and units (block offsets but for the weapons, which are in the record), and the
+ * fields read of a unit, a unit type and a map cell. */
+#define G_WEAPONS 11507u
+#define G_WIDTH 82483u
+#define G_HEIGHT 82487u
+#define G_SEALEVEL 82559u
+#define G_CELLS 82567u
 #define G_UNITS 82775u
 #define G_UNITSEND 82779u
 #define UNIT_SIZE 280u
+#define U_SLOTS 4u
+#define U_POS 106u
+#define U_DEF 146u
 #define U_DEFINDEX 166u
+#define U_KILLS 184u
 #define U_FLAGS 272u
+#define SLOT_SIZE 28u
+#define SLOT_RELOAD 20u
+#define SLOT_FLAGS 27u
+#define D_MODELMAXYHIGH 368u
+#define CELL_SIZE 13u
+#define CELL_HEIGHT 4u
+#define WEAPONS 256
+#define WEAPON_SIZE 277u
+#define WEAPON_NAME 32
 
 /* The mod region's header (specs/mods.md, section 3.2). */
 #define R_UNIT_KEYS 48u
@@ -131,6 +150,104 @@ static int unit_flying(lua_State *L) {
   uint32_t u = unit_at(L);
   if (rd16(u + U_DEFINDEX)) lua_pushboolean(L, (rd32(u + U_FLAGS) & 3) == 2);
   else lua_pushnil(L);
+  return 1;
+}
+
+static uint32_t rd8(uint32_t a) { return *(const uint8_t *)(uintptr_t)a; }
+
+/* The unit at argument 1, or 0 with a nil pushed when the slot holds none. */
+static uint32_t held_unit(lua_State *L) {
+  uint32_t u = unit_at(L);
+  if (rd16(u + U_DEFINDEX)) return u;
+  lua_pushnil(L);
+  return 0;
+}
+
+/* The whole part of the unit's coordinate *axis* (0 x, 1 y, 2 z). */
+static int32_t whole(uint32_t u, uint32_t axis) { return (int16_t)(rd32(u + U_POS + 4 * axis) >> 16); }
+
+static int32_t cell_height(uint32_t cells, int32_t width, int32_t x, int32_t z) {
+  return (int32_t)rd8(cells + CELL_SIZE * (uint32_t)(z * width + x) + CELL_HEIGHT);
+}
+
+/* map's GetGroundHeight (specs/map.md) of the unit's position. */
+static int32_t ground(uint32_t u) {
+  int32_t x = whole(u, 0), z = whole(u, 2), cx = x >> 4, cz = z >> 4;
+  int32_t width = (int32_t)rd32(g_game + G_WIDTH), height = (int32_t)rd32(g_game + G_HEIGHT);
+  uint32_t cells = g_blockBase + rd32(g_game + G_CELLS);
+  if (cx < 0 || cx + 1 >= width || cz < 0 || cz + 1 >= height) return -1;
+  int32_t a = cell_height(cells, width, cx, cz), b = cell_height(cells, width, cx + 1, cz);
+  int32_t c = cell_height(cells, width, cx, cz + 1), d = cell_height(cells, width, cx + 1, cz + 1);
+  int32_t north = a + (b - a) * (x & 15) / 16, south = c + (d - c) * (x & 15) / 16;
+  return north + (south - north) * (z & 15) / 16;
+}
+
+static int unit_kills(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (u) lua_pushinteger(L, rd16(u + U_KILLS));
+  return 1;
+}
+
+static int unit_height(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (u) lua_pushinteger(L, whole(u, 1));
+  return 1;
+}
+
+static int unit_submerged(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (!u) return 1;
+  int32_t top = whole(u, 1) + (int16_t)rd16(g_blockBase + rd32(u + U_DEF) + D_MODELMAXYHIGH);
+  lua_pushboolean(L, top <= (int32_t)rd8(g_game + G_SEALEVEL));
+  return 1;
+}
+
+static int unit_ground(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (!u) return 1;
+  int32_t h = ground(u);
+  if (h < 0) lua_pushnil(L);
+  else lua_pushinteger(L, h);
+  return 1;
+}
+
+static int unit_overwater(lua_State *L) {
+  uint32_t u = held_unit(L);
+  if (!u) return 1;
+  int32_t h = ground(u);
+  if (h < 0) lua_pushnil(L);
+  else lua_pushboolean(L, h < (int32_t)rd8(g_game + G_SEALEVEL));
+  return 1;
+}
+
+static int unit_reload(lua_State *L) {
+  uint32_t u = unit_at(L);
+  lua_Integer w = arg_integer(L, 2, "integer expected");
+  if (w < 0 || w > 2) return luaL_error(L, "bad weapon slot");
+  uint32_t s = u + U_SLOTS + SLOT_SIZE * (uint32_t)w;
+  if (rd16(u + U_DEFINDEX) && (rd8(s + SLOT_FLAGS) & 2)) lua_pushinteger(L, rd16(s + SLOT_RELOAD));
+  else lua_pushnil(L);
+  return 1;
+}
+
+static uint32_t lower(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+
+/* weapons' FindWeaponByName (specs/weapons.md), as an ID. */
+static int weapon_find(lua_State *L) {
+  size_t n;
+  const char *s = arg_string(L, 1, &n);
+  if (g_game && n && n <= WEAPON_NAME && !memchr(s, 0, n)) {
+    for (uint32_t i = 0; i < WEAPONS; i++) {
+      uint32_t name = g_game + G_WEAPONS + WEAPON_SIZE * i;
+      size_t k = 0;
+      while (k < n && lower(rd8(name + (uint32_t)k)) == lower((unsigned char)s[k])) k++;
+      if (k == n && (n == WEAPON_NAME || !rd8(name + (uint32_t)n))) {
+        lua_pushinteger(L, i);
+        return 1;
+      }
+    }
+  }
+  lua_pushnil(L);
   return 1;
 }
 
@@ -280,7 +397,7 @@ static int mod_on(lua_State *L) {
   luaL_checktype(L, 2, LUA_TFUNCTION);
   lua_settop(L, 3);
   lua_rawgeti(L, LUA_REGISTRYINDEX, b->handlers);
-  lua_Integer key = (lua_Integer)b->script * 8 + hook;
+  lua_Integer key = HANDLER_KEY(b->script, hook);
   if (lua_rawgeti(L, -1, key) != LUA_TNIL) return luaL_error(L, "Mod.on: this script has a handler for %s", name);
   lua_pop(L, 1);
   int kind = parse_filter(L, 3, hook);
@@ -308,9 +425,14 @@ static void defs(lua_State *L, const char *name, int which) {
 void open_api(lua_State *L) {
   defs(L, "UnitDefs", 2);
   defs(L, "WeaponDefs", 1);
-  static const luaL_Reg unit[] = {{"type", unit_type}, {"flying", unit_flying}, {NULL, NULL}};
+  static const luaL_Reg unit[] = {{"type", unit_type}, {"flying", unit_flying},       {"kills", unit_kills},
+                                  {"height", unit_height}, {"submerged", unit_submerged}, {"ground", unit_ground},
+                                  {"overwater", unit_overwater}, {"reload", unit_reload}, {NULL, NULL}};
   luaL_newlib(L, unit);
   lua_setglobal(L, "Unit");
+  static const luaL_Reg weapon[] = {{"find", weapon_find}, {NULL, NULL}};
+  luaL_newlib(L, weapon);
+  lua_setglobal(L, "Weapon");
   static const luaL_Reg store[] = {{"size", store_size}, {"read", store_read}, {"write", store_write},
                                    {"save", store_save}, {"load", store_load}, {NULL, NULL}};
   luaL_newlib(L, store);

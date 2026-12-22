@@ -104,7 +104,7 @@ pub fn k_vtol_follow(r: &Run) -> u32 {
             let l = first_order(t);
             let defence = x != 0 && !allied(unit_player(x), player_index(unit_player(u))) && has(c, 0x10) && !def_categories_contain(d, r16(x + U_DEF_INDEX));
             if defence {
-                if attack_order(r, x, true) {
+                if crate::hooks::can_attack(u, x) && attack_order(r, x, true) {
                     set_oflags(o, 0);
                     return 3;
                 }

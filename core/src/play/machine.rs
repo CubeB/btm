@@ -24,6 +24,7 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
+        ("orders_mods", wasm_bytes!("orders_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
         ("units_mods", wasm_bytes!("units_mods")),
@@ -59,6 +60,7 @@ fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
 #[cfg(feature = "mods")]
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
+        "orders" => Some(wasm_bytes!("orders_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
         "units" => Some(wasm_bytes!("units_mods")),
@@ -1196,14 +1198,15 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
-    fn the_mods_targeting_units_and_weapons_fit() {
+    fn the_mods_orders_targeting_units_and_weapons_fit() {
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
+            "orders" => Some(wasm_bytes!("orders_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
             "weapons" => Some(wasm_bytes!("weapons_mods")),
@@ -1218,17 +1221,15 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for (name, last, raises) in [("targeting", "g_hookWords", true), ("units", "g_hookWords", true), ("weapons", "g_modRegion", false)] {
+        for name in ["orders", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
-            assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), last);
+            assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));
-            assert!(with.globals.contains_key(last));
+            assert!(with.globals.contains_key("g_hookWords"));
             assert!(!plain.globals.contains_key("g_modRegion") && !plain.globals.contains_key("g_hookWords"));
             let mut want: Vec<_> = plain.imports.into_keys().collect();
-            if raises {
-                want.push(("hooks".to_string(), "Raise".to_string()));
-                want.sort();
-            }
+            want.push(("hooks".to_string(), "Raise".to_string()));
+            want.sort();
             assert_eq!(with.imports.into_keys().collect::<Vec<_>>(), want);
         }
     }

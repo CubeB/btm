@@ -27,10 +27,10 @@ python3 -I tools/manifest.py embed "$m/.manifest-mods.json" "$m/module.wasm"
 rm -f "$m/.manifest-mods.json"
 python3 -I tools/wasm_nan.py "$m/module.wasm" --check || { echo "scripts_mods breaks the canonical-NaN rule" >&2; exit 1; }
 cp "$m/module.wasm" core/modules/scripts_mods.wasm
-# The mods builds of targeting, units and weapons (specs/mods.md, specs/hooks.md), which the core embeds beside the plain
+# The mods builds of orders, targeting, units and weapons (specs/mods.md, specs/hooks.md), which the core embeds beside the plain
 # ones: the same source with the feature mods (the custom keys of #196, the hook raises), and the plain manifest with
 # <module>/manifest_mods.json's additions.
-for m in targeting units weapons; do
+for m in orders targeting units weapons; do
   (cd "$m" && CARGO_FLAGS="--features mods" sh ./build.sh >/dev/null 2>&1) || { echo "build of ${m}_mods failed" >&2; (cd "$m" && CARGO_FLAGS="--features mods" sh ./build.sh 2>&1 | tail -20) >&2; exit 1; }
   python3 -I tools/manifest.py merge "$m/manifest.json" "$m/manifest_mods.json" "$m/.manifest-mods.json"
   python3 -I tools/manifest.py embed "$m/.manifest-mods.json" "$m/module.wasm"
