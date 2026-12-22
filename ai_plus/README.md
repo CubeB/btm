@@ -110,9 +110,15 @@ either side and added units work.
   dear one), and otherwise another extractor, without limit; with no site left for one, a metal maker while energy is to
   spare. A builder with nothing to build helps finish the nearest unfinished building. A builder that found no way to
   where it was sent counts as idle: the game tries an order to go to a place again for good, and one to a place under
-  wreckage never ends.
+  wreckage never ends. So does a builder on its way to a site that has stood for ten seconds, or has come no nearer
+  the site for thirty (`UNSTICK_FAR`): the place is not chosen for its type again. A start with no deposit (fewer
+  extractors than the opening's two, and no site found for another) makes its metal from energy: metal makers to
+  eight (`BARREN_MAKERS`), each with the energy buildings that run it built first, two of them before the first
+  factory, and an extractor under water by the base where the land is joined too (see "Starts with nothing to
+  build on").
 - **Sites.** An extractor goes where the most metal lies under its footprint for the distance, near the builder first and
-  far when nothing is near, never on a deposit that has one already, and never over water the builder cannot cross. Other buildings go on the nearest
+  far when nothing is near, never on a deposit that has one already, never over water the builder cannot cross, and
+  only where it gives back its metal in ten minutes (`EXTRACTOR_PAYS`). Other buildings go on the nearest
   free site around the base that leaves three clear cells to every other building. A factory also keeps eight cells of
   open ground in front of each side its yard opens on (read from its yard map), free of buildings, steep ground, water
   and features: one that opens on a ridge or on the base's own buildings stops for good with a unit in its yard. A site
@@ -126,7 +132,9 @@ either side and added units work.
 - **The commander** builds, but looks for extractor sites near it only, and goes home when it is hurt (below 60% health),
   an enemy fighting unit is near the base, or the enemy commander is near it. It is home within ten cells of the
   base; with `HOME_RAIDED` (not measured) within that many while it is not hurt and the enemy near it is no commander,
-  so that raiders do not call it back from a site farther out each time it sets off for it.
+  so that raiders do not call it back from a site farther out each time it sets off for it. With `FLEE` (off, not
+  played in the arena) it is not sent home from the enemy commander but away from it, wherever the two are, and
+  keeps that many cells outside the blast of a commander's death.
 - **Army** (`src/army.rs`). Fighting units gather in front of the base, leave together as a wave of six (three after two
   minutes) for the nearest enemy building, and are followed by later units in batches of three. A unit is ordered to
   attack the target itself, which takes it there and ends when the target is dead; a unit that cannot attack it goes
@@ -798,8 +806,93 @@ and a shipyard after the first factory where the land is joined) and `SEA` with 
 against the game's own player and no more (`SEA` 2 on Ring Atoll: a shipyard at tick 11400, five destroyers, five
 kills, 12152 metal made for the 15238 of the build without it; `FOG` on Gods of War: the shipyard at tick 11400,
 once an enemy unit by the sea was known, and the match won at 28740). With `FOG` the data and
-stack end at 195280 of the 196608 bytes of the window: the seas are kept in the table the land's survey spreads
-from, which is free once it is made.
+stack end at 195312 of the 196608 bytes of the window (195440 with `FLEE` as well): the seas are kept in the table
+the land's survey spreads from, which is free once it is made.
+
+### Starts with nothing to build on
+
+From 2026-12-22. The build before the sea arm, played against the game's own player on every map from both starts
+(136 matches of 20 minutes), lost none but built next to nothing in twelve and drew three. Each was played again
+and traced; all of what follows is one seed, against the game's own player. The mod's units and the metal it had
+made at minutes 6, 10 and 20, before (the build with the sea arm) and after:
+
+| Map, start | Before | After | What was wrong |
+| --- | --- | --- | --- |
+| Higher Ground, second | 1/253, 1/421, 1/841 | 17/805, 22/1898, 41/8120 | a builder that walks and never arrives |
+| Steel Jungle, first | 10/272, 12/492, 21/1153 | 17/461, 28/1035, 53/3598 | thin metal taken for deposits; no metal makers; no sites by a corner of the map |
+| Steel Jungle, second | 10/274, 11/671, 16/1722 | 16/483, 25/1096, 35/3049 | no metal makers |
+| Town & Country, first | 14/295, 18/527, 28/1252 | 14/406, 22/869, 48/2413 | thin metal taken for deposits; no metal makers |
+| Town & Country, second | 10/267, 16/618, 35/2007 | 20/812, 35/1818, 67/4639 | the one deposit in reach is under water; no metal makers |
+
+Icy Bergs, Polyp Fields, Hundred Isles (both starts) and Caldera's Rim (second) built nothing without the sea arm
+and need nothing more with it: 52 and 54 units and 14675 and 16711 metal after 20 minutes on Icy Bergs, Polyp
+Fields won at 35310 and ahead by 47 units to 27, Hundred Isles won at 13140 and 16230, Caldera's Rim at 28800.
+
+- **A builder that walks and never arrives** (`UNSTICK_FAR`, 30 seconds). The land's survey is made for the most
+  able land unit of the game, which climbs any slope, so it calls a ledge joined to the ground below it. On Higher
+  Ground the commander at the second start (241, 258) was ordered at tick 30 to a deposit at (238, 204) that the
+  game's own map for its kind closes off on every side. The game looks for a way for as long as the order lasts:
+  the commander was at (205, 226) at tick 1200, (145, 309) at 4800 and (37, 379) at 9600 with that one order, and
+  the player had one unit at tick 36000. It never stood for the ten seconds of `UNSTICK`. A builder that has come no nearer its place for
+  thirty seconds is now given other work, and the place is not chosen for its type again: here at tick 1230, and
+  the first extractor was ordered at (192, 225). The rule is not only for ledges: alone, it changes Lava Run
+  between ticks 5400 and 7200 (966 metal made by minute 6 before, 1218 after), and the last seconds of The Desert
+  Triad.
+- **Thin metal** (`EXTRACTOR_PAYS`, 600 seconds). The deposits are the cells with at least half the metal of the
+  richest in reach. Within 96 cells of the first start of Steel Jungle no cell has more than 1 of metal, and of
+  Town & Country's no more than 3 (a deposit has 100 and more; the nearest of Steel Jungle is 144 cells off, under
+  water): every cell was a deposit, and the player built 13 and 14 extractors that made 0.02 to 0.05 metal a second
+  each, for 650 and 700 of the 1153 and 1252 metal it made in the match. An extractor is built only where it gives back its metal in ten
+  minutes.
+- **No metal makers** (`BARREN_MAKERS`, eight; `BARREN_FIRST`, two). A metal maker was built only with the store
+  full and 60 energy a second to spare, and more energy only when it ran short, so that a player with no extractor
+  had the commander's 0.7 metal a second and one or two makers at minute 6 (0.9 and 1.6 a second in all). A start with no deposit (fewer extractors
+  than the opening's two, and the last search for a site found none) now builds makers to eight, each once the
+  energy buildings give, as they are rated, the 60 a second that runs it, and energy buildings until they do; two
+  of the makers come before the first factory. With four before it (`BARREN_FIRST`) the commander built alone for
+  six minutes with 600 to 900 metal unspent; after 20 minutes the player had made 3607 metal for 3624 on Steel
+  Jungle and 3797 for 2413 on Town & Country (the first starts, one match each: not judged).
+- **Under water** (`sea::barren`). At the second start of Town & Country the one deposit within 72 cells of the
+  commander is 50 cells from the base under 72 of water, and the land is joined, so that nothing was built on
+  water. A start with no deposit builds an extractor under water by its base all the same, by the tests the sea
+  arm has for one: it stood by tick 5400.
+- **By a corner of the map** (`SITE_ON_MAP`). The first start of Steel Jungle is 13 cells from one edge of the map
+  and 18 from the other, among buildings. Three sites in four of a ring around it are off the map and used up the
+  96 placement tests within 20 cells: with the makers' energy to build, a builder found sites for three wind
+  generators and none for a fourth or for a factory, and the player had four units after 20 minutes. Where a search
+  finds no site at all it is now made once more with the sites off the map passed over, for a player whose start
+  has no deposit only: for every player (`SITE_ON_MAP` 2) Greenhaven changes from tick 16800, where a builder that
+  had found no site for an energy building finds one, and with the first search itself so (3) from tick 1800.
+
+A build with no knob set plays Greenhaven and Painted Desert (first start, against the game's own player) as the
+build before it, byte for byte in the reports of every 20 seconds.
+
+**Two commanders dead at once.** The three draws were traced tick by tick, and are one event. The game's own
+player's commander was on its way to build (an order to build, on its way, with 2100 to 3000 of its health) and
+came towards the mod's. At 24 cells the mod's commander was sent home, and home lay past the enemy commander
+(Lava Run from the second start, The Desert Triad) or was where that was going too (Lava Run from the first: the
+enemy followed it 21 cells behind for a minute, and came on when it stopped at its base). On Lava Run from the
+second start two of the mod's units were firing at the enemy commander; in the other two matches none was within
+500 world units of it. When the two were 139, 104 and 156 world units apart (a D-gun reaches 240) the
+mod's commander, with 2540 to 3000 health, was dead within one tick, and the enemy commander in the next: the
+game's own player fires its commander's D-gun at what comes within its reach, and the blast of a commander's
+death (a radius of 475 world units, 30 cells) takes the other.
+
+With `FLEE` (6; off) the commander is not sent home from the enemy commander but away from it, wherever the two
+are: while that is within the blast's radius and six cells more it walks 16 cells at a time to the place farthest
+from it that it can stand on, and goes back to work when the enemy commander is eight cells farther off still.
+Lava Run is then won from both starts (at 18540 and 15810). The Desert Triad is drawn as before: its commander
+stood at (38, 143) from tick 14220 with two enemy units firing at it, did not move for an order to build 14 cells
+off or for the orders to walk away, and the one way it did take (in a build that tried the next way after two seconds
+standing) led past the enemy commander. Greenhaven and Painted Desert with `FLEE` are the matches without it. Not played
+in the arena.
+
+Seen and left: after `UNSTICK_FAR` the commander on Higher Ground stood at (225, 280) for 72 seconds from tick
+7290, with order after order, and went back for the deposit on the ledge once eight other places had taken its
+place in the list of those it cannot get to; the survey cannot tell a ledge, for want of room for a second table
+(the mod's window has 1300 bytes left with `FOG`). At the first starts of Steel Jungle and Town & Country the
+player still makes a fifth and a half of the enemy's metal: the deposits are beyond the commander's reach under
+water, and only the commander builds there. A commander that cannot move is not helped by `FLEE`.
 
 ### Against a commander that fights back
 

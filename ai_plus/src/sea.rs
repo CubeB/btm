@@ -201,11 +201,29 @@ struct Seen {
     yard: u32,
     boat: u32,
     boats: u32,
+    /// The player's start has no deposit on land (`barren`).
+    barren: bool,
 }
 
 const NOWHERE: Cell = Cell { x: 0, y: 0 };
-const NO_SEEN: Seen =
-    Seen { economy: false, navy: false, split: false, dock: NOWHERE, home: NOWHERE, sea: 0, yards: 0, factories: 0, builders: 0, towers: 0, threat: false, hunted: false, yard: 0, boat: 0, boats: 0 };
+const NO_SEEN: Seen = Seen {
+    economy: false,
+    navy: false,
+    split: false,
+    dock: NOWHERE,
+    home: NOWHERE,
+    sea: 0,
+    yards: 0,
+    factories: 0,
+    builders: 0,
+    towers: 0,
+    threat: false,
+    hunted: false,
+    yard: 0,
+    boat: 0,
+    boats: 0,
+    barren: false,
+};
 static mut SEEN: Seen = NO_SEEN;
 
 fn seen() -> &'static mut Seen {
@@ -504,7 +522,24 @@ pub fn look(slot: u32, memory: &mut Memory, world: &World, stuck: bool, now: u32
         yard: memory.yard as u32,
         boat,
         boats,
+        barren: false,
     };
+}
+
+/// The plan's word, after `look`, that the player's start has no deposit on land: its last search for an extractor's
+/// site found none, and it has fewer extractors than its opening asks for. Such a player builds an extractor under
+/// water where it does not build on the water otherwise (the land is joined): on a deposit within `WADE` cells of
+/// its base that a builder of its own can wade to, where the extractor pays as one on water must. On Town & Country
+/// the one deposit within 72 cells of the second start lies 72 deep, 50 cells from the base, and a player with no
+/// extractor made 0.9 metal a second.
+pub fn barren(yes: bool, home: Cell) {
+    if ON && yes {
+        let s = seen();
+        s.barren = true;
+        if !s.economy {
+            s.home = home;
+        }
+    }
 }
 
 /// The energy a tidal generator counts for: what the map's tide gives it, for a player that builds on the water, and
@@ -559,8 +594,12 @@ pub fn fits(builder: Unit, def: Def, want: Want) -> Option<bool> {
         return waits.then_some(false);
     }
     let s = seen();
-    if def.mobile() || !s.economy || !wades(by, def) {
+    if def.mobile() || !wades(by, def) {
         return Some(false);
+    }
+    if !s.economy {
+        // A start with no deposit on land (`barren`): an extractor, and nothing else on the water.
+        return Some(s.barren && want == Want::Extractor && def.extracts_metal());
     }
     Some(match want {
         Want::Extractor => def.extracts_metal(),
@@ -594,7 +633,9 @@ pub fn deposit(def: Def, builder: Unit, at: Cell) -> Option<bool> {
     }
     let s = seen();
     if def.needs_water() {
-        return Some(s.economy && sea_at(at) == s.sea && !(builder.def().is_commander() && distance(at, s.home) > WADE));
+        // A start with no deposit on land (`barren`) has no sea of its own to go by: the water by its base will do.
+        let mine = if s.economy { sea_at(at) == s.sea } else { s.barren && distance(at, s.home) <= WADE };
+        return Some(mine && !(builder.def().is_commander() && distance(at, s.home) > WADE));
     }
     let from = builder.cell();
     (s.economy && !terrain::joined(from, from)).then(|| terrain::joined(s.home, at))
