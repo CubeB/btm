@@ -74,6 +74,9 @@ pub struct Host {
     pub pose_epoch: u64,
     pub sweet_hits: u64,
     pub sweet_calls: u64,
+    /// A unit script of a mod set's data, or a replacement scripts module, can make a sweet-spot query depend on more than the
+    /// memo's key (a random draw, another unit), so then every query runs its script.
+    pub sweet_memo_off: bool,
     /// The loaded model-texture GAF files (their base addresses), in the order a face's texture is searched.
     pub tex_gafs: Vec<u32>,
     pub mem: Mem,
@@ -150,6 +153,7 @@ impl Host {
             pose_epoch: 0,
             sweet_hits: 0,
             sweet_calls: 0,
+            sweet_memo_off: false,
             tick: 0,
             in_tick: false,
             alloc_top: 0,

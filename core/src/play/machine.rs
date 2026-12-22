@@ -272,6 +272,9 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     };
     let h = host(c);
     h.sweet_calls += 1;
+    if h.sweet_memo_off {
+        return real_sweet(c, args, results);
+    }
     // the query script can read or set a value a handler answers, and every raise must happen as the script makes it
     #[cfg(feature = "mods")]
     if h.mod_region.as_ref().is_some_and(|r| h.mem.r32(r.hook_words() + 8) != 0 || h.mem.r32(r.hook_words() + 12) != 0) {
@@ -699,6 +702,8 @@ impl Machine {
             let names = s.mods.iter().map(|m| m.manifest.name.clone()).collect();
             let sends = s.mods.iter().map(|m| m.manifest.sends.clone()).collect();
             store.data_mut().hooks = Some(Box::new(crate::mods::hooks::Hooks::new(names, sends)));
+            store.data_mut().sweet_memo_off = s.data_files().iter().any(|(p, _)| p.to_ascii_lowercase().ends_with(b".cob"))
+                || s.modules.iter().any(|m| m.name == "scripts" && matches!(m.source, crate::mods::resolve::Source::Replacement { .. }));
         }
         let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
