@@ -101,6 +101,8 @@ mod tests {
 
     #[test]
     fn the_walk_gives_what_the_host_functions_give() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut m = super::super::machine::Machine::new().expect("the machine");
         m.init_state();
         assert_eq!(m.store.data().game, GAME);

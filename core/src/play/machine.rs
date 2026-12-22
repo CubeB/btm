@@ -1144,6 +1144,8 @@ mod tests {
 
     #[test]
     fn the_built_in_modules_fit() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         for with_presentation in [false, true] {
             Machine::new_with(with_presentation).map(|_| ()).unwrap();
         }
@@ -1153,6 +1155,8 @@ mod tests {
     /// does not import the group. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
     #[test]
     fn the_multiplayer_presentation_fits() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
         assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);

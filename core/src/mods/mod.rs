@@ -17,7 +17,7 @@ mod hooks_test;
 #[cfg(test)]
 mod lua_test;
 #[cfg(test)]
-mod machine_test;
+pub(crate) mod machine_test;
 #[cfg(test)]
 mod resolve_test;
 
