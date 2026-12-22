@@ -845,3 +845,28 @@ fn a_trap_with_the_stack_lowered_leaves_the_next_match_its_whole_stack() {
     assert_eq!(m.store.data().mem.r32(record(&m, 0)), 0, "running again in the next match");
     assert_eq!(get(&mut m, 5002), (top - 16) as i32, "the stack starts at the window's end again");
 }
+
+#[test]
+fn a_store_write_marks_its_store_for_the_next_digest_step() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-mark");
+    let mut m = machine(&resolve_set(&ts, &[notes()]));
+    let at = |m: &Machine| {
+        let h = m.store.data();
+        let r = h.mod_region.as_ref().unwrap();
+        r.base + r.layout.mods[0].store_digest
+    };
+    let digest = |m: &Machine| m.store.data().mem.read(at(m), 32);
+    let zero = digest(&m);
+    set(&mut m, 5000, 7);
+    assert_eq!(store_bytes(&m, 0, 4), 7u32.to_le_bytes());
+    assert_eq!(m.store.data().mem.r32(record(&m, 0) + 20), 1, "StoreWrite sets storeMarked");
+    crate::play::lockstep::end_of_tick(&mut m.store, 30).unwrap();
+    assert_eq!((digest(&m), m.store.data().mem.r32(record(&m, 0) + 20)), (zero.clone(), 1), "no digest on a sync tick");
+    crate::play::lockstep::end_of_tick(&mut m.store, 31).unwrap();
+    assert_eq!(digest(&m), crate::mods::h_sync(&store_bytes(&m, 0, 16)));
+    assert_eq!(m.store.data().mem.r32(record(&m, 0) + 20), 0);
+    let with = crate::play::lockstep::sync_hash(&mut m.store).unwrap();
+    m.store.data().mem.write(at(&m), &zero);
+    assert_ne!(crate::play::lockstep::sync_hash(&mut m.store).unwrap(), with, "the written store's digest changes H_sync");
+}
