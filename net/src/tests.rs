@@ -998,6 +998,30 @@ fn a_guest_told_bye_plays_to_the_hosts_last_tick_first() {
 }
 
 #[test]
+fn a_guest_that_played_past_the_hosts_last_tick_keeps_it_and_ends_at_once() {
+    // the host's player quit with ticks closed ahead of what the host played; the guest has played some of them
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    for _ in 0..6 {
+        host.close_tick();
+    }
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    for t in 1..=4 {
+        assert_eq!(g.take_bundle().map(|(t, _)| t), Some(t));
+    }
+    for (_, d) in host.leave(true, 2, 2) {
+        g.receive(&0, &d, 3);
+    }
+    assert_eq!(g.ended, Some("the host ended the match"));
+    assert_eq!(g.tick, 4, "what it played stays played");
+    assert!(g.take_bundle().is_none(), "and nothing more is played");
+}
+
+#[test]
 fn a_guest_dropped_before_it_loaded_is_not_waited_for() {
     let mut m = Match::new(2, Net::new(41, 0, 0, 10, 0));
     m.host.drop_ms = 1_000;

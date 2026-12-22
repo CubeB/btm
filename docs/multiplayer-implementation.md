@@ -280,7 +280,9 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   closed), or until 500 ms after that `Bye`, and only then ends with "the host ended the match", after playing the
   bundles it holds up to that tick and none after it. Later `Bye`s do not move that tick. So a `Bye` that overtakes
   the last bundles, or a forced `Bye` to a guest whose last bundles were lost and are sent again, still lets it play
-  exactly to the host's last tick.
+  exactly to the host's last tick. One limit: a host whose player quits mid-match may have closed ticks ahead of
+  what it played, and a guest may have played some of them. Such a guest ends as soon as it takes the `Bye` and
+  keeps what it played: its record runs past the host's, and the hashes of those ticks are compared with nothing.
 - A peer lost without a `Bye` is found by the timeouts of 4.5.
 - In the lobby, a host that leaves sends each guest a `Bye` of its link every 30 ms for 150 ms; a guest shows
   "The host closed the game.". A guest that leaves the lobby sends 3 `Bye` packets and the host frees its seat.
