@@ -739,6 +739,7 @@ fn a_bye_tells_the_other_end_at_once() {
     m.alive[1] = false;
     m.run(300, true, true);
     assert!(m.events.iter().any(|e| matches!(e, Event::Dropped { slot: 2, why: "it left", .. })), "{:?}", m.events);
+    assert!(m.host.is_here(1) && !m.host.is_here(2) && !m.host.is_here(3));
     // the host leaves: a guest that has every bundle is told, and one that has not is told only when forced
     m.run(500, false, false);
     assert!(m.guests[0].ended.is_none());

@@ -201,6 +201,11 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
+    /// Whether the guest of `slot` is in the session: it was added, and has not left or been dropped.
+    pub fn is_here(&self, slot: u8) -> bool {
+        self.links.iter().any(|l| l.slot == slot && !l.gone)
+    }
+
     /// Whether every guest still in the match has loaded it. A guest that was dropped is not waited for.
     pub fn all_loaded(&self) -> bool {
         self.links.iter().all(|l| l.gone || l.loaded)
