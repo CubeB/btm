@@ -12,6 +12,7 @@ mod fight;
 mod game;
 mod knob;
 mod plan;
+mod raid;
 mod sight;
 mod terrain;
 
@@ -47,6 +48,7 @@ fn state(player: i32) -> Option<&'static mut PlayerState> {
 pub extern "C" fn AiModCreate(player: i32) {
     if let Some(s) = state(player) {
         *s = PlayerState { live: true, ..NO_PLAYER };
+        raid::forget(player as u32);
     }
 }
 
@@ -74,6 +76,7 @@ pub extern "C" fn AiModUpdate(player: i32) {
     let world = army::look(player as u32, home, s.army.stuck());
     air::look(player as u32, &mut s.air, &world);
     plan::pass(player as u32, &mut s.plan, &world, now);
+    raid::pass(player as u32, &s.army, &world, now);
     army::pass(player as u32, &mut s.army, &world, now);
     air::pass(player as u32, &mut s.air, &world);
     sight::scout(player as u32, &world);

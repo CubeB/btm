@@ -408,6 +408,11 @@ impl Unit {
         (order != 0).then_some(Order(order))
     }
 
+    /// The cell the unit is on its way to, when its first order is to go to a place.
+    pub fn going_to(self) -> Option<Cell> {
+        self.order().filter(|o| o.kind() == ORDER_MOVE).map(Order::cell)
+    }
+
     /// The unit its first order is aimed at, if any.
     pub fn order_target(self) -> Option<Unit> {
         let order = address(r32(self.0 + L::Unit::list));
@@ -465,6 +470,7 @@ impl Order {
     }
 }
 
+const ARMED_BY_SLOT: bool = crate::knob::knob!("ARMED_BY_SLOT", 1) != 0.0;
 /// Whether a wind generator counts as an energy building, by what the map's wind gives.
 const WIND: bool = crate::knob::knob!("WIND", 0) != 0.0;
 /// Whether a burst's shots are all counted in a weapon's firepower.
@@ -502,8 +508,14 @@ impl Def {
         r32(self.0 + L::UnitDef::flags1) & DEF_FLYING != 0
     }
 
+    /// Has a weapon that does damage. Every type has a first weapon, an empty one where it has none (`ARMED_BY_SLOT`
+    /// is the test as it was: a weapon in the first place, which every type passed).
     pub fn armed(self) -> bool {
-        r32(self.0 + L::UnitDef::weapons) != 0
+        if ARMED_BY_SLOT {
+            r32(self.0 + L::UnitDef::weapons) != 0
+        } else {
+            self.firepower() > 0.0
+        }
     }
 
     pub fn extracts_metal(self) -> bool {
@@ -561,6 +573,11 @@ impl Def {
             }
         }
         best
+    }
+
+    /// How fast the unit goes at most, in world units a tick.
+    pub fn speed(self) -> f32 {
+        rf(self.0 + L::UnitDef::maxvelocity)
     }
 
     pub fn metal_cost(self) -> f32 {
