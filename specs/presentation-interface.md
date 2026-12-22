@@ -594,7 +594,7 @@ This part reads:
 | `anims/<intgaf>.gaf` | the panel tiles | 4.5 |
 | `textures/logos.gaf` | the players' logos | 4.5 |
 | `anims/cursors.gaf` | the cursor pictures | 4.7 |
-| `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 "The visible list and the unit rows" reads them) of the build site test and of the visible list's bottom; `<map>` is the battle spec's map file of 4.B.2, which for `gameType` 1 is the mission's file, not one named after the mission's name | 4.4.7, 4.7 |
+| `maps/<map>.tnt` | the cell heights (byte 0 of each cell's 4-byte attribute record, the records row by row, as the battle spec's 4.A.2.1 "The visible list and the unit rows" reads them) of the build site test and of the visible list's bottom; `<map>` is the battle spec's map file of 4.B.2, which for a campaign mission is the mission's file, not one named after the mission's name | 4.4.7, 4.7 |
 | `gamedata/moveinfo.tdf` | the movement class values of the build site test | 4.4.7 |
 | `palettes/PALETTE.PAL`, `palettes/guipal.pal` | the palette and the colour table | 4.3.2 |
 | `units/<unit>.fbi`, `download/*.tdf`, `weapons/*.tdf`, `features/**/*.tdf` | the loaded definitions the view names by index (`kit:docs/view.md`, "Loaded data"), the FBI's `Category` included (section 4.7, "Select a category") | 4.4, 4.5, 4.7 |
