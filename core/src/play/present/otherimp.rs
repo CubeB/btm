@@ -261,7 +261,7 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
         },
         // the gate's host (host-display.md, 4.8, "Music"): nothing plays; the fade's end comes on the frame clock
         ("music", "TrackCount") => |c, _, r| {
-            let n = st(c).track_count;
+            let n = st(c).track_count.unwrap_or(0);
             ret_i32(r, n);
             Ok(())
         },
@@ -284,7 +284,7 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
         },
         ("music", "PlayTrack") => |c, p, _| {
             let k = ai32(p, 0);
-            if k < 1 || k > st(c).track_count {
+            if k < 1 || k > st(c).track_count.unwrap_or(0) {
                 return refuse(c, "PlayTrack", "a music track is outside 1 to TrackCount");
             }
             let s = st(c);

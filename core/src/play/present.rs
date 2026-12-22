@@ -197,7 +197,8 @@ pub struct PresentState {
     pub(crate) last_model: bool,
     pub(crate) drawn_units: Vec<u32>,
     /// `TrackCount`'s answer: 16 in a session that starts at the menus, 0 in one that starts in a match
-    pub(crate) track_count: i32,
+    /// (fixed by the session's first load)
+    pub(crate) track_count: Option<i32>,
     /// the frame at which the gate's host sends the end of the fade it was asked for last (host-display.md, "The gate's host")
     pub(crate) fade_end: Option<i32>,
 }
@@ -289,7 +290,7 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C, rec: &LoadRecord) -> Result
     }
     let st = state(h);
     st.in_frame = false;
-    st.track_count = if rec.map.is_empty() { 16 } else { 0 };
+    st.track_count.get_or_insert(if rec.map.is_empty() { 16 } else { 0 });
     let base = SCRATCH_BASE;
     let end = base + 308 + 8 * rec.page_bits.len() as u32;
     if end > SCRATCH_BASE + SCRATCH_SIZE {
