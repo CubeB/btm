@@ -585,6 +585,7 @@ fn run(args: &[String]) -> Result<i32, String> {
                 Request::Console(_) => "Console",
                 Request::Send { .. } => "Send",
                 Request::StartMatch(_) => "StartMatch",
+                Request::LeaveMatch => "LeaveMatch",
                 Request::Scroll { .. } => "Scroll",
                 Request::View { .. } => "View",
                 Request::Select(_) => "Select",

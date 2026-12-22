@@ -386,9 +386,16 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             s.requests.push(Request::Speed(sp));
             Ok(())
         },
-        // `LeaveMatch` and `GraphicsRuntimeTooOld` (engine-play.md 4.9): the gate's host does not end the match at a leave and answers 1.
-        // A live session's real leave (removing the match's units) and the platform's own graphics check are Unrecorded and not made here.
-        ("interface", "LeaveMatch") => |_, _, _| Ok(()),
+        // `LeaveMatch` and `GraphicsRuntimeTooOld` (engine-play.md 4.9): only a live session acts on a leave (live.rs); the gate's host
+        // does not end the match at one, and answers 1.
+        // The platform's own graphics check is not made here.
+        ("interface", "LeaveMatch") => |c, _, _| {
+            let s = st(c);
+            if s.match_loaded {
+                s.requests.push(Request::LeaveMatch);
+            }
+            Ok(())
+        },
         ("interface", "GraphicsRuntimeTooOld") => |_, _, r| {
             ret_i32(r, 1);
             Ok(())

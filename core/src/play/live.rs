@@ -250,7 +250,7 @@ impl<F: Front> Live<'_, F> {
         }
     }
 
-    /// Plays a loaded match. False: the session ends.
+    /// Plays a loaded match until it is over or the player leaves it for the menus. False: the session ends.
     fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess) -> Result<bool, String> {
         let mut n = 0u32;
         self.clock.last_pace = self.clock.units();
@@ -304,9 +304,11 @@ impl<F: Front> Live<'_, F> {
             if out.ret != 0 {
                 return Ok(false);
             }
-            if over {
+            let left = out.requests.iter().any(|r| matches!(r, Request::LeaveMatch));
+            if over || left {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
+                host(c).present.get_or_insert_with(Default::default).match_left();
                 return Ok(true);
             }
         }
