@@ -365,6 +365,7 @@ Kept, each against the build before it:
 | the D-gun at any armed enemy in reach, walking up to 400 to a few (`DGUN` 3) | 29 | 2 | 33 | 0.71 |
 | three bombers from an aircraft plant (`AIR` 3), 20 minutes a match from here on | 22 | 8 | 32 | 0.61 |
 | three raiders at the enemy's extractors (`RAID` 3), armed meaning a weapon that does damage, and anti-air when the enemy flies (`AA`): against the build with the bombers | 26 | 9 | 29 | 0.63 |
+| fighting units before constructors, wind by the map's wind, six of the builders' knobs (128 matches) | 43 | 22 | 62 | 0.58 |
 
 Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
 single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,
@@ -538,6 +539,30 @@ empty one where it has none, and the test was for a weapon in the first place: e
 that came near the base was an intruder, which called the commander home and the fighting units out. With bombers,
 raiders and the right test together the build wins 25 and loses 5 against the one with the D-gun alone, and 18 of 32
 matches against itself end inside 20 minutes again.
+
+A second reading of the matches (48 of the build with the D-gun against itself) measured what the D-gun does: 17.5
+kills a side a match, 51% of all fighting units lost. A commander that died had, in 12 of 17, less than a shot's
+energy stored for half its last 30 seconds; four died firing, three of them 47 to 126 cells from home, where the
+order to fire had led them after an enemy that walked away. Two thirds of the fighting units lost died within 17
+cells of the enemy commander. What was built from that, each against the build with bombers and raiders:
+
+| Change | Score |
+| --- | --- |
+| the commander walks to an enemy only within 30 cells of its base, and an order at an enemy gone from its reach is withdrawn (`LEASH`); within 20 | 0.52 (0.52); 0.51 (0.52) |
+| 500 energy kept for the D-gun: energy first below it, and the factory waits (`ENERGY_RESERVE`); 800 | 0.45 (0.42); 0.39 (0.35) |
+| a wave's target more than 40 cells from the enemy commander (`AVOID`) | 0.45 (0.45) |
+| a strike by ten, gathered 48 cells out, with that target rule | 0.45 (0.45) |
+| the leash, the energy and the target rule together; with the strike as well | 0.48 (0.43); 0.47 (0.43) |
+| the army at home until 1.3 times as strong; a wave gathered 24 cells short | 0.46 (0.44); 0.45 (0.45) |
+| five raiders; two; six bombers | 0.43 (0.42); 0.50 (0.49); 0.51 (0.51) |
+| any building defended; a constructor more for every six extractors | 0.48 (0.49); 0.52 (0.49) |
+| seeing only what it has seen | 0.41 (0.41): the raiders and bombers do not use the memory yet |
+| no constructor before the first fighting units; the builders' six knobs; wind | 0.56 (0.55); 0.55 (0.54); 0.53 (0.53) |
+| **the last three together, on 128 matches (kept)** | **0.58 (0.58)** |
+
+None of the rules made from the reading won: what a reading finds is where units die and what kills them, and a rule
+that keeps units from there also keeps them from what they were doing. What has won, every time, is something the
+mod could not do before (fire the D-gun, bomb, raid), a fault put right, or the builders' time.
 
 ## Where the builders' time goes
 
