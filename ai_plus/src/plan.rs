@@ -49,16 +49,16 @@ const SITE_CLEAR: i32 = 3;
 /// it was given. A site is forgotten after its minute, and a builder with a long way to go is then still walking: the
 /// next builder was sent to the same ground, and the one that came second found a building there and had walked for
 /// nothing (up to three times a player in ten minutes, and up to two minutes of a constructor's walk).
-const SITE_HELD: bool = knob!("SITE_HELD", 0) != 0.0;
+const SITE_HELD: bool = knob!("SITE_HELD", 1) != 0.0;
 /// Whether a kept site is forgotten as soon as the order for it is gone with nothing begun there: the builder was
 /// killed or called home, or the order failed. Kept, it counts as a building on its way for the rest of its minute,
 /// and no builder is sent there.
-const SITE_DEAD: bool = knob!("SITE_DEAD", 0) != 0.0;
+const SITE_DEAD: bool = knob!("SITE_DEAD", 1) != 0.0;
 /// A builder on its way to a site, or to a building it is to help, that has stood in one cell for this many seconds
 /// is given other work, and no builder of its type is sent to that place again (0: it is left to stand). The game does
 /// not end an order to build where the builder finds no way to: a constructor sent to a deposit on a plateau stood below
 /// it for five and a half minutes of a ten-minute match.
-const UNSTICK: u32 = knob!("UNSTICK", 0) as u32;
+const UNSTICK: u32 = knob!("UNSTICK", 10) as u32;
 
 /// A builder as a pass last saw it, for `UNSTICK`: its place in the unit table, the cell it stood in, since when it
 /// has stood there on its way, and when it was last seen.
@@ -578,7 +578,7 @@ const EXTRACTOR_WALK: u32 = knob!("EXTRACTOR_WALK", 64) as u32;
 /// Whether a commander with nothing to build and nothing to help looks for an extractor's site as far off as a
 /// constructor does. Without it the commander stands idle while deposits are free beyond its reach (up to 48 seconds
 /// of ten minutes).
-const IDLE_FAR: bool = knob!("IDLE_FAR", 0) != 0.0;
+const IDLE_FAR: bool = knob!("IDLE_FAR", 1) != 0.0;
 pub const CANDIDATES: usize = 24;
 
 /// What a search for an extractor's site saw on its way, for the builders' account: how many places on deposits it
@@ -831,12 +831,12 @@ const BUILD_AFIELD: i32 = knob!("BUILD_AFIELD", 0) as i32;
 /// A builder with nothing to build helps finish a building no farther off than this many cells (0: however far). The
 /// commander walked 40 seconds on average to an extractor a constructor had begun 80 to 150 cells away, and came as
 /// it was finished: on Painted Desert a quarter of its time.
-const HELP_REACH: i32 = knob!("HELP_REACH", 0) as i32;
+const HELP_REACH: i32 = knob!("HELP_REACH", 32) as i32;
 /// A factory or a tower is left for a builder nearer its place: a builder more than this many cells farther from
 /// the place than another of the player's passes the want over and takes its next (0: any builder is sent). Once the
 /// energy buildings are built afield, what is left of the walks home is these: a constructor 110 to 190 cells out
 /// walked 70 to 140 seconds to build a tower or a factory, with the commander at the base.
-const BASE_NEARER: i32 = knob!("BASE_NEARER", 0) as i32;
+const BASE_NEARER: i32 = knob!("BASE_NEARER", 40) as i32;
 
 /// Whether a want to build at a place of the base is another builder's (`BASE_NEARER`).
 fn left_to_nearer(builder: Unit, place: Cell, player: Player) -> bool {
@@ -933,7 +933,7 @@ const WORTH_MADE: f32 = knob!("WORTH_MADE", 0.6);
 /// followed by a second after the first fighting units.)
 const CONSTRUCTORS: u32 = knob!("CONSTRUCTORS", 2) as u32;
 /// The constructors made before the first fighting units, and the fighting units that come before the rest.
-const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 2) as u32;
+const EARLY_CONSTRUCTORS: u32 = knob!("EARLY_CONSTRUCTORS", 0) as u32;
 const FIGHTERS_FIRST: u32 = knob!("FIGHTERS_FIRST", 3) as u32;
 /// The fighting units a player has before it makes units that outrange a commander.
 const SIEGE_AFTER: u32 = knob!("SIEGE_AFTER", 6) as u32;
