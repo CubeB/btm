@@ -300,9 +300,8 @@ the first.
 offset + 1048 × *i*. Their fields, and what writes them, are specs/hooks.md, section 3.2.
 
 **The digests** (id 17) are the **store digests**, 32 bytes for each mod in load order whose store has a size above 0,
-then the **arena digests**, 32 bytes for each mod in load order that has an arena. At the match load each store digest
-is `H_sync` of its store's zero bytes and each arena digest is 0; after that only the digest step writes them (section
-3.5). A saved game and a capture hold them, and a restored region keeps the digests it saved. A set with no store above size 0 and no arena has no
+then the **arena digests**, 32 bytes for each mod in load order that has an arena. They are made once at the end of the match load and after that
+only by the digest step (section 3.5). A saved game and a capture hold them, and a restored region keeps the digests it saved. A set with no store above size 0 and no arena has no
 digests section.
 
 **The Lua arenas** (id 32) are one arena per mod with a synced part, in load order, each at a multiple of 65536, of the
@@ -352,16 +351,23 @@ multiple of 65536. A set whose region would be larger than 1073741824 bytes (1 G
      becomes `H_sync` of the arena's **in-use bytes**: the bytes from the arena's start up to its in-use mark
      (specs/lua.md, section 3.1), which include the arena's 64-byte header and so the mark itself. So mod 0's arena is
      hashed at position 1, mod 28's at position 29, and mod 29's at position 1 again, with mod 0's. An arena at
-     position 1 is first hashed at tick 31, tick 1 being a sync tick; one at position *p* from 2 to 29, at tick *p*.
+     position 1 is first hashed by the digest step at tick 31, tick 1 being a sync tick; one at position *p* from 2
+     to 29, at tick *p*.
 
-  Nothing else in the span changes at the digest step. An arena digest is 32 bytes of 0 until its mod's first turn,
-  and a dropped mod's keeps the value it last had: none of its code runs again, and what it did reached the span. A
-  saved game and a capture hold the digests and the marks, and a restored region keeps both. So a change to an arena or
-  a store is caught at the first sync tick after its digest is next made: for a store, at most 30 ticks after the write;
-  for an arena, at most 58 ticks, about two cycles, after the change, but for a change at tick 0 or 1 to an arena at
-  position 1, which is caught at tick 60, 60 or 59 ticks after. Between its turns a Lua state changes
-  only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops reach the hook state
-  records or the stores. A mod keeps the state of the match that its scripts own in its store (specs/lua.md).
+  Nothing else in the span changes at the digest step. A dropped mod's arena digest keeps the value it last had: none of
+  its code runs again, and what it did reached the span. A saved game and a capture hold the digests and the marks, and
+  a restored region keeps both. So a change to an arena or a store is caught at the first sync tick after its digest is
+  next made, here or at the end of the match load (below): for a store, at most 30 ticks after the write; for an arena,
+  at most 58 ticks, about two cycles, after the change, but for a change at tick 0 or 1 to an arena at position 1, which
+  is caught at tick 60, 60 or 59 ticks after. A change made during the match load is caught at tick 0. Between its turns
+  a Lua state changes only through its mod's handler calls, whose answers, sent effects, store writes, draws and drops
+  reach the hook state records or the stores. A mod keeps the state of the match that its scripts own in its store
+  (specs/lua.md).
+- **At the end of the match load**, after its last row (`specs/engine-play.md`, section 4.3) and so after the mods'
+  load point (specs/hooks.md, section 3.5), and before tick 0, the engine makes every digest once, in load order: each
+  store's digest becomes `H_sync` of its store's bytes as the load left them, and each store's `storeMarked` becomes
+  0; each arena's digest becomes `H_sync` of its in-use bytes, but for a mod the load dropped, whose arena is
+  skipped and whose arena digest is 32 bytes of 0. So tick 0's sync hash covers the state the load built.
 - **Not hashed:** the header, the options record, the hook-active words, the directory, the mod table and the mod
   settings, which follow from the resolved set alone, and the mod-set digest covers that; the stores and the Lua arenas
   themselves, whose digests are in the span; the handler windows and the
