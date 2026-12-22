@@ -575,7 +575,9 @@ pub fn pass(slot: u32, wave: &army::Memory, world: &World, now: u32) {
     let based = |unit: &Unit| cells(unit.cell(), world.home) <= ENLIST;
     while p.count() < SIZE {
         let mut best: Option<(f32, Unit)> = None;
-        for unit in me.units().filter(|u| army::is_fighter(u.def()) && !u.unfinished() && goes(u.def()) && !wave.in_wave(*u) && !p.has(*u) && based(u)) {
+        // Air arm: but not from the bombers it keeps where the land is split (`air::keeps`).
+        let kept = |unit: &Unit| world.split && crate::air::keeps(unit.def(), world);
+        for unit in me.units().filter(|u| army::is_fighter(u.def()) && !u.unfinished() && goes(u.def()) && !wave.in_wave(*u) && !p.has(*u) && based(u) && !kept(u)) {
             let speed = unit.def().speed();
             if best.is_none_or(|(b, _)| speed > b) {
                 best = Some((speed, unit));

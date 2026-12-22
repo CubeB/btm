@@ -7,6 +7,11 @@
 //! others have no need of. A commander's D-gun cannot hit them, and only weapons that follow their target hit them
 //! often: an anti-air tower of the first tier takes a third of a bomber's health a hit.
 //!
+//! Where the ground units do not reach the enemy (`AIR_SPLIT`) the bombers are the attack. The player keeps more of
+//! them, builds its plant as soon as it has a factory and more plants while metal piles up, and the bombers go at
+//! everything the enemy has on the ground that a bomb can hit: first at what no anti-air weapon reaches, and with
+//! bombers enough at what the weapons do reach, the least guarded and the weapons themselves first.
+//!
 //! **Anti-air** (`AA`). When the enemy has aircraft that can attack, the factories make anti-air units in proportion
 //! to them, the constructors put an anti-air tower by the base and by the extractors away from it, the anti-air
 //! units stay at home, and the commander goes home while an aircraft is near it.
@@ -41,6 +46,12 @@ const AIR_AFTER: u32 = knob!("AIR_AFTER", 3) as u32;
 /// The bombers that are sent out together: with fewer, those at home wait for the next. A plant makes a bomber in two
 /// minutes, so that waiting for more than one costs most of the bombing of a match.
 const AIR_LEAST: u32 = knob!("AIR_LEAST", 1) as u32;
+/// Where the land is split, and it is not the sea that parts the player from its enemy (`army::seaborne`), the
+/// bombers are the attack: the player keeps this many (0: there the bombers are units of the waves, and the air arm
+/// keeps none), builds its first plant as soon as it has a factory, and another while metal piles up, to
+/// `AIR_PLANTS` of them. Their targets are then all the enemy has on the ground.
+const AIR_SPLIT: u32 = knob!("AIR_SPLIT", 0) as u32;
+const AIR_PLANTS: u32 = knob!("AIR_PLANTS", 3) as u32;
 /// The anti-air units a player makes for each armed aircraft the enemy has had at once (0: no anti-air), to
 /// `AA_MOST` of them; and the anti-air towers it builds, to `AA_TOWERS`, `AA_HOME` of them by the base.
 pub const AA: f32 = knob!("AA", 1);
@@ -85,6 +96,21 @@ const WORTH_ENERGY: f32 = 3.0;
 /// health it has left (twice at half, to four times).
 const WORTH_COMMANDER: f32 = 8.0;
 const COMMANDER_NEED: u32 = 8;
+/// Where the land is split (`AIR_SPLIT`) every enemy unit on the ground is a target, for the bombers are what ends
+/// the match: a building that is none of the above, a unit that moves, and an anti-air weapon, which is gone for
+/// first of what the weapons reach.
+const WORTH_BUILDING: f32 = 2.0;
+const WORTH_UNIT: f32 = 1.0;
+const WORTH_GUN: f32 = 6.0;
+/// Whether a construction aircraft is no target of the bombers: bombs fall to the ground, and a bomber ordered at one
+/// follows it about and never drops them (four bombers flew no run in ten minutes against an enemy that had three).
+/// Where the land is split none is a target either way.
+const AIR_GROUND: bool = knob!("AIR_GROUND", 0) != 0.0;
+/// With no target that the enemy's anti-air weapons do not reach, the bombers go at what they do reach, the least
+/// guarded first, when there are two more of them than the enemy has such weapons, or this many (0: never; and only
+/// where the land is split). They are the only attack there, and kept at home they wait for a gap that the enemy
+/// does not leave.
+const AIR_BRAVE: u32 = knob!("AIR_BRAVE", 6) as u32;
 /// The cells added to the way to a target: two targets near a bomber count alike.
 const WAY: i32 = 24;
 /// A building that is there for its energy gives at least this much (as the plan's `ENERGY_WORTH`).
@@ -118,6 +144,8 @@ const LOOK_OUT: i32 = 54;
 pub struct Memory {
     /// The player has had its first factory and the fighting units of `AIR_AFTER`: from then on it wants a plant.
     ready: bool,
+    /// The land has been found split (`AIR_SPLIT`): the bombers are the attack from then on.
+    apart: bool,
     /// The most armed aircraft the enemy has had at once, finished or not: one in its plant will fly.
     most: u32,
     /// The bombers that have come to the last leg of their run, by their place in the unit table; 0 is none.
@@ -146,6 +174,7 @@ pub struct Memory {
 
 pub const NO_MEMORY: Memory = Memory {
     ready: false,
+    apart: false,
     most: 0,
     run: [0; BOMBERS],
     watched: [(0, 0); WATCHED],
@@ -221,9 +250,11 @@ struct Seen {
     guns_wanted: u32,
     /// The most armed aircraft the enemy has had at once (`Memory::most`).
     most: u32,
+    /// The bombers the player keeps: `AIR`, or `AIR_SPLIT` where the land has been found split.
+    keep: u32,
 }
 
-static mut SEEN: Seen = Seen { plant_wanted: false, energy_wanted: false, bombers: 0, guns: 0, guns_wanted: 0, most: 0 };
+static mut SEEN: Seen = Seen { plant_wanted: false, energy_wanted: false, bombers: 0, guns: 0, guns_wanted: 0, most: 0, keep: 0 };
 
 fn seen() -> &'static mut Seen {
     // SAFETY: the module runs on one thread, and no two of these references are held at once.
@@ -317,7 +348,13 @@ pub fn look(slot: u32, memory: &mut Memory, world: &World) {
         }
         flying = flying.max(memory.sighted(None, now));
     }
-    let air = AIR > 0 && !world.split;
+    // Where the land is split the bombers are kept all the same (`AIR_SPLIT`), and more of them: the first plant
+    // as soon as there is a factory, and another while metal piles up.
+    memory.apart |= world.split && kept(world);
+    let air = kept(world);
+    let keep = if memory.apart { AIR_SPLIT.max(AIR) } else { AIR };
+    let rich = me.metal() >= 0.6 * me.metal_capacity();
+    let more = memory.apart && factories > 0 && (plants == 0 || (plants < AIR_PLANTS && rich && bombers < keep));
     let expected = EXPECT > 0 && air && (bombers > 0 || game::ticks() >= EXPECT);
     if sight::FOG && flying == 0 && (expected || sight::enemy(slot).any(|k| makes_aircraft(k.def))) {
         flying = 1;
@@ -336,12 +373,13 @@ pub fn look(slot: u32, memory: &mut Memory, world: &World) {
     let wanted = AA * memory.most as f32;
     let guns_wanted = (wanted as u32 + (wanted > (wanted as u32) as f32) as u32).min(AA_MOST);
     *seen() = Seen {
-        plant_wanted: air && memory.ready && plants == 0,
-        energy_wanted: air && waiting && bombers < AIR && short_of_energy(me),
+        plant_wanted: air && ((memory.ready && plants == 0) || more),
+        energy_wanted: air && waiting && bombers < keep && short_of_energy(me),
         bombers,
         guns,
         guns_wanted,
         most: memory.most,
+        keep,
     };
 }
 
@@ -366,7 +404,7 @@ pub fn bomber_of(def: Def) -> Option<u32> {
 
 /// Whether the player has fewer bombers than it keeps, counting those begun.
 pub fn bombers_due() -> bool {
-    AIR > 0 && seen().bombers < AIR
+    AIR > 0 && seen().bombers < seen().keep
 }
 
 /// Whether the player's next factory is to be an aircraft plant.
@@ -394,9 +432,9 @@ pub fn produce(factory: Unit, player: Player, world: &World) -> Option<Option<u3
     }
     let seen = seen();
     let def = factory.def();
-    if AIR > 0 && !world.split && is_plant(def) {
+    if kept(world) && is_plant(def) {
         // Energy: nor without the energy coming in for it (`energy::BOMBER_SPARE`).
-        if seen.bombers >= AIR || short_of_energy(player) || crate::energy::bomber_waits(def, player) {
+        if seen.bombers >= seen.keep || short_of_energy(player) || crate::energy::bomber_waits(def, player) {
             return Some(None);
         }
         seen.bombers += 1;
@@ -424,7 +462,16 @@ pub fn guns_wanted() -> u32 {
 
 /// Whether a fighting unit is the air arm's to order, and not the army's: a bomber, or an anti-air unit.
 pub fn keeps(def: Def, world: &World) -> bool {
-    (AIR > 0 && !world.split && is_bomber(def)) || (AA > 0.0 && is_gun(def))
+    (kept(world) && is_bomber(def)) || (AA > 0.0 && is_gun(def))
+}
+
+/// Whether the bombers are the air arm's: where the land is not split, and with `AIR_SPLIT` where it is, but for a
+/// player the sea parts from its enemy (`army::seaborne`). There the ships are the attack and the shipyard comes
+/// first: the bombers stay units of the waves and of the raid, as they were. (With the bombers the air arm's there
+/// too, and the army's target by `army::WALK_TARGET`, of seven sea matches two that were won were won 2700 and 5100
+/// ticks later, and one was not.)
+fn kept(world: &World) -> bool {
+    AIR > 0 && (!world.split || (AIR_SPLIT > 0 && !army::seaborne()))
 }
 
 /// An enemy aircraft that can attack, this near the commander in cells, sends it home (`AA`): a bomber begins its
@@ -495,19 +542,24 @@ struct Target {
     /// The bombers it takes, and those that are on it.
     need: u32,
     sent: u32,
+    /// The anti-air weapons that reach it: with any, it is a target only for bombers enough to go in all the same
+    /// (`AIR_BRAVE`).
+    cover: u32,
 }
 
-/// What an enemy unit is worth to the bombers, if it is one of their targets.
-fn target_worth(known: &sight::Known) -> Option<f32> {
+/// What an enemy unit is worth to the bombers, if it is one of their targets. `all`: every unit on the ground is one.
+fn target_worth(known: &sight::Known, all: bool) -> Option<f32> {
     let def = known.def;
     if def.is_commander() {
         Some(WORTH_COMMANDER * 100.0 / known.health_percent.clamp(25, 100) as f32)
     } else if def.extracts_metal() {
         Some(WORTH_EXTRACTOR)
-    } else if plan::is_constructor(def) {
+    } else if plan::is_constructor(def) && !(def.flies() && (all || AIR_GROUND)) {
         Some(WORTH_CONSTRUCTOR)
     } else if !def.mobile() && !def.is_builder() && !def.makes_metal() && def.energy_out() >= ENERGY_WORTH {
         Some(WORTH_ENERGY)
+    } else if all && !def.flies() {
+        Some(if def.mobile() { WORTH_UNIT } else { WORTH_BUILDING })
     } else {
         None
     }
@@ -629,22 +681,30 @@ fn bombers(slot: u32, memory: &mut Memory, world: &World) {
     let open = |from: Cell, to: Cell| !guns.iter().any(|&(gun, reach)| passes(from, to, gun, reach));
     // The targets no anti-air weapon reaches, of the enemy's units the player knows of (`sight::enemy`): with
     // `sight::FOG`, the buildings it remembers and the units it has seen not long ago.
+    // Where the land is split (`AIR_SPLIT`): every unit on the ground that a bomb can hit (not one under water),
+    // and those the weapons reach as well, each with the weapons that reach it, for bombers that go in all the same.
+    let all = memory.apart;
     let mut targets = [None; TARGETS];
     let mut target_count = 0;
-    for known in sight::enemy(slot).filter(|k| k.fresh() && !reached(k.cell)) {
-        if let Some(worth) = target_worth(&known) {
+    for known in sight::enemy(slot).filter(|k| k.fresh() && if all { !k.unit.submerged() } else { !reached(k.cell) }) {
+        if let Some(worth) = target_worth(&known, all) {
             if target_count < TARGETS {
                 let need = if known.def.is_commander() { COMMANDER_NEED } else { known.health.div_ceil(BOMBS_HIT * bomb).max(1) };
-                targets[target_count] = Some(Target { unit: known.unit, cell: known.cell, worth, need, sent: 0 });
+                let cover = if all { guns.iter().filter(|&&(gun, reach)| distance(gun, known.cell) <= reach).count() as u32 } else { 0 };
+                let worth = if cover > 0 && known.def.anti_air().is_some() { WORTH_GUN } else { worth };
+                targets[target_count] = Some(Target { unit: known.unit, cell: known.cell, worth, need, sent: 0, cover });
                 target_count += 1;
             }
         }
     }
+    // What the weapons reach is a target all the same for bombers enough: two more than the weapons, to `AIR_BRAVE`.
+    let brave = all && AIR_BRAVE > 0 && count as u32 >= AIR_BRAVE.min(guns.len() as u32 + 2);
+    let dared = |x: &Target| x.cover == 0 || brave;
     let targets = &mut targets[..target_count];
     // The unit a bomber is on: only an attack names one (an order to go to a place keeps other things there).
     let aim_of = |bomber: Unit| bomber.order().filter(|o| o.kind() == ORDER_STRIKE).and_then(|o| o.target());
     for &bomber in flight[..count].iter().flatten() {
-        if let Some(target) = aim_of(bomber).and_then(|aim| targets.iter_mut().flatten().find(|x| x.unit == aim)) {
+        if let Some(target) = aim_of(bomber).and_then(|aim| targets.iter_mut().flatten().find(|x| x.unit == aim && dared(x))) {
             target.sent += 1;
         }
     }
@@ -664,7 +724,8 @@ fn bombers(slot: u32, memory: &mut Memory, world: &World) {
         let at = bomber.cell();
         let order = bomber.order();
         let aim = aim_of(bomber);
-        if let Some(aim) = aim.and_then(|aim| targets.iter().flatten().find(|x| x.unit == aim)).map(|x| x.cell) {
+        // (A target the weapons have come to reach is left, but by bombers that go in all the same.)
+        if let Some(aim) = aim.and_then(|aim| targets.iter().flatten().find(|x| x.unit == aim && dared(x))).map(|x| x.cell) {
             // On a run: when the bombs are away (near the target after the last leg), or the run went wide, back to
             // where the next begins.
             let leg = order.map_or(0, |o| o.state());
@@ -711,12 +772,23 @@ fn bombers(slot: u32, memory: &mut Memory, world: &World) {
             for full in [false, true] {
                 for (i, x) in targets.iter().enumerate() {
                     let Some(x) = x else { continue };
-                    if (full || x.sent < x.need) && best.is_none_or(|(s, _)| score(x) > s) && start(x.cell).is_some() {
+                    if x.cover == 0 && (full || x.sent < x.need) && best.is_none_or(|(s, _)| score(x) > s) && start(x.cell).is_some() {
                         best = Some((score(x), i));
                     }
                 }
                 if best.is_some() {
                     break;
+                }
+            }
+            // With nothing that the weapons do not reach, and bombers enough: what they do reach, by whatever way,
+            // the least guarded first.
+            if best.is_none() && brave {
+                let guarded = |x: &Target| score(x) / (1 + x.cover) as f32;
+                for (i, x) in targets.iter().enumerate() {
+                    let Some(x) = x else { continue };
+                    if best.is_none_or(|(s, _)| guarded(x) > s) {
+                        best = Some((guarded(x), i));
+                    }
                 }
             }
         }
@@ -810,7 +882,7 @@ fn guns(slot: u32, world: &World) {
 
 /// One pass of the air arm for a player, after the army's.
 pub fn pass(slot: u32, memory: &mut Memory, world: &World) {
-    if AIR > 0 && !world.split {
+    if kept(world) {
         bombers(slot, memory, world);
     }
     if AA > 0.0 {
