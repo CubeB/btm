@@ -172,7 +172,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             }
             let want = (bytes as u32).wrapping_add(7) & !7;
             let h = host(c);
-            if h.arena_top as u64 + want as u64 > ARENA_SIZE as u64 {
+            if h.arena_top as u64 + want as u64 > h.arena_size as u64 {
                 return refuse(c, "SimCaptureAlloc", "the radar arena has no room");
             }
             let at = h.arena_top;

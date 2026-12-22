@@ -1056,12 +1056,19 @@ Another value is an error of the scenario (4.13). A campaign mission (game type 
 `maxunits`. The highest limit is 3,200 because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its
 target's number as a signed 16-bit value, and a cell of the view keeps a unit's in 15 bits.
 
-**At a limit of 500 or below** every table is where the kit puts it, with the kit's size.
+**At the default limit or below** every table and area is where the kit puts it, with the kit's size.
 
-**Above 500**, in the host's memory and nowhere in the simulation's records:
+**Above 250**, in the host's memory and nowhere in the simulation's records:
+
+- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the end of the load data's second region,
+  which the load data then ends before. A radar snapshot has 48 bytes for each unit.
+- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after them, not the 2 MiB in the sim block.
+- **The sim event queue** holds 65,536 records, not 4,096, or, when that is less than 40 x limit, the next power of two from there.
+
+**Above 500** also:
 
 - **The view.** The six tables of the `PlayerView` that grow with the units (`units`, `pieces`, `orders`, `blips`, `unitsMore`, `orderFlags`) are
-  not in the `PlayerView` but in the end of the load data's second region, which the load data then ends before. With U = 10 x limit + 1 they
+  not in the `PlayerView` but after the radar arena, at the end of the same region. With U = 10 x limit + 1 they
   hold U units, U blips and U `unitsMore` rows, and ceil(131072 x U / 5001) pieces and ceil(65536 x U / 5001) orders: the kit's proportions.
   Every other field of the `PlayerView` stays at its offset. The serialisation S has the same parts in the same order, with these tables' rows
   taken from where they are.
@@ -1069,9 +1076,6 @@ target's number as a signed 16-bit value, and a cell of the view keeps a unit's 
   units, pieces and orders, and the offsets from the view's start of `units`, `pieces`, `orders`, `blips`, `unitsMore` and `orderFlags`. They are
   0 at a limit of 500 or below. The module reads them only when the view's `maxUnits` is above 500, so a host that has no such record is never
   asked for one.
-- **A frame's input arrays** (4.6) that together pass the scratch area are in 16 MiB of their own before those tables. A radar snapshot has 48
-  bytes for each unit.
-- **The sim event queue** holds 65,536 records, not 4,096.
 
 **A command to more than 512 units.** The set of an `OrdersGroupCommand` has a bit for each of 512 slots from its `unit` on. A command for units
 further on is given as further commands, each with `unit` a multiple of 512 slots after the player's first (`specs/presentation-interface.md`,

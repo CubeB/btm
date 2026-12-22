@@ -277,6 +277,7 @@ const STOCK_BLIPS: usize = 4615532;
 const STOCK_UNITS_MORE: usize = 8542676;
 const STOCK_ORDER_FLAGS: usize = 8742716;
 const STOCK_UNIT_ROWS: usize = 5001;
+const STOCK_PIECE_ROWS: usize = 131072;
 const STOCK_ORDER_ROWS: usize = 65536;
 pub static mut V_UNITS: usize = STOCK_UNITS;
 pub static mut V_PIECES: usize = STOCK_PIECES;
@@ -286,6 +287,8 @@ pub static mut V_UNITS_MORE: usize = STOCK_UNITS_MORE;
 pub static mut V_ORDER_FLAGS: usize = STOCK_ORDER_FLAGS;
 /// The rows the table of units and the table of blips hold.
 pub static mut V_UNIT_ROWS: usize = STOCK_UNIT_ROWS;
+/// The rows the table of pieces holds.
+pub static mut V_PIECE_ROWS: usize = STOCK_PIECE_ROWS;
 /// The rows the table of orders holds.
 pub static mut V_ORDER_ROWS: usize = STOCK_ORDER_ROWS;
 
@@ -297,11 +300,11 @@ pub unsafe fn locate(v: usize) {
     let r = |i: usize| crate::mem::r32(v + RECORD + 4 * i) as usize;
     // a host of the kit's limits puts nothing after the `PlayerView`: its memory there is not read as a record
     if crate::mem::r16(v + V_MAX_UNITS) > 500 && r(0) == MARK as usize {
-        (V_UNIT_ROWS, V_ORDER_ROWS) = (r(1), r(3));
+        (V_UNIT_ROWS, V_PIECE_ROWS, V_ORDER_ROWS) = (r(1), r(2), r(3));
         (V_UNITS, V_PIECES, V_ORDERS) = (r(4), r(5), r(6));
         (V_BLIPS, V_UNITS_MORE, V_ORDER_FLAGS) = (r(7), r(8), r(9));
     } else {
-        (V_UNIT_ROWS, V_ORDER_ROWS) = (STOCK_UNIT_ROWS, STOCK_ORDER_ROWS);
+        (V_UNIT_ROWS, V_PIECE_ROWS, V_ORDER_ROWS) = (STOCK_UNIT_ROWS, STOCK_PIECE_ROWS, STOCK_ORDER_ROWS);
         (V_UNITS, V_PIECES, V_ORDERS) = (STOCK_UNITS, STOCK_PIECES, STOCK_ORDERS);
         (V_BLIPS, V_UNITS_MORE, V_ORDER_FLAGS) = (STOCK_BLIPS, STOCK_UNITS_MORE, STOCK_ORDER_FLAGS);
     }

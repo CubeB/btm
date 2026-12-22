@@ -785,6 +785,7 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
         h.load_depth += 1;
         h.queue = crate::events::Queue::of(super::view::tables::event_queue(st.max_units));
         h.arena_top = 0;
+        (h.arena_base, h.arena_size) = super::view::tables::arena(st.max_units).unwrap_or((h.arena_stock, ARENA_SIZE));
         h.in_tick = false;
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);

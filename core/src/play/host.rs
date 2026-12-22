@@ -101,6 +101,9 @@ pub struct Host {
     pub load_end: u32,
     // radar arena
     pub arena_base: u32,
+    pub arena_size: u32,
+    /// the arena in the sim block, which a match of the default unit limit uses
+    pub arena_stock: u32,
     pub arena_top: u32,
     // inboxes by Module index
     pub inbox: Vec<VecDeque<Vec<u8>>>,
@@ -167,6 +170,8 @@ impl Host {
             load_depth: 0,
             load_end: LOAD_MORE_BASE + LOAD_MORE_SIZE,
             arena_base: 0,
+            arena_size: ARENA_SIZE,
+            arena_stock: 0,
             arena_top: 0,
             inbox: (0..17).map(|_| VecDeque::new()).collect(),
             delivering: false,

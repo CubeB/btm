@@ -743,7 +743,8 @@ impl Machine {
         h.game = BLOCK_BASE + GAME_OFF;
         h.sim = (h.game + L::Game::SIZE + 15) & !15;
         h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        h.arena_base = h.sim_alloc(ARENA_SIZE).unwrap_or(0);
+        h.arena_stock = h.sim_alloc(ARENA_SIZE).unwrap_or(0);
+        h.arena_base = h.arena_stock;
         // the class word table: a distinct nonzero word for every entry that is not removed
         let words = layout["class_words"].as_array().cloned().unwrap_or_default();
         let mut n = 0u32;

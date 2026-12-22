@@ -2,6 +2,8 @@
 //!
 //! With a limit of `STOCK_LIMIT` or below they are the `PlayerView`'s own arrays, at the kit's offsets. Above it they are in the tail of the
 //! load data's second region, which the load data then may not use, sized from the limit; the rest of the `PlayerView` stays where it is.
+//! Above `DEFAULT_LIMIT` the frame's input arrays and the radar arena have areas there too, before the tables: the stock ones are sized for
+//! the 2,500 units of the default limit.
 //! Every offset is from `VIEW_BASE`. A record after the `PlayerView`, zero in a stock match, tells the presentation module where they are.
 use super::layout::{self as lay, PlayerView as PV};
 use crate::play::host::{LOAD_MORE_BASE, LOAD_MORE_SIZE, VIEW_BASE};
@@ -21,8 +23,11 @@ pub const RECORD: usize = PV::SIZE;
 pub const MARK: u32 = 0x4c42_5456; // "VTBL"
 pub const RECORD_WORDS: usize = 10;
 
-/// The room for a frame's input arrays (the radar snapshots hold 48 bytes for each unit) when they pass the scratch area.
-pub const FRAME_BYTES: u32 = 16 << 20;
+/// The room for a frame's input arrays when they pass the scratch area: up to 5 ticks, each with a radar snapshot of 48 bytes a unit, 16 bytes
+/// for the pose of each and the radar's cells.
+pub const FRAME_BYTES: u32 = 32 << 20;
+/// The radar arena: the captures between two drains of the events.
+pub const ARENA_BYTES: u32 = 16 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tables {
@@ -62,24 +67,29 @@ fn sizes(limit: u32) -> [usize; 6] {
     [u * lay::ViewUnit::SIZE, p * lay::ViewPiece::SIZE, o * lay::ViewOrder::SIZE, u * lay::ViewBlip::SIZE, u * lay::ViewUnitMore::SIZE, o * 4].map(|n| (n + 7) & !7)
 }
 
-/// The records of the sim event queue: the stock 4,096, or 65,536 above the stock limit, where a tick's phase can say something of each of
-/// some ten thousand units.
+/// The records of the sim event queue: the stock 4,096, or above the default limit at least 65,536 and four for each unit, since one phase can
+/// say something of every unit (the match's removal kills them all).
 pub fn event_queue(limit: u32) -> usize {
-    if limit <= STOCK_LIMIT {
+    if limit <= DEFAULT_LIMIT {
         4096
     } else {
-        65536
+        (limit as usize * 10 * 4).next_power_of_two().max(65536)
     }
 }
 
-/// The end of the load data's second region in a match of this limit: the frame area and then the tables follow it.
+/// The end of the load data's second region in a match of this limit: the frame area, the radar arena and then the tables follow it.
 pub fn load_end(limit: u32) -> u32 {
     let end = LOAD_MORE_BASE + LOAD_MORE_SIZE;
-    if limit <= STOCK_LIMIT {
+    if limit <= DEFAULT_LIMIT {
         return end;
     }
-    let limit = limit.min(MAX_LIMIT);
-    (end - FRAME_BYTES - sizes(limit).iter().sum::<usize>() as u32) & !0xffff
+    let tables = if limit <= STOCK_LIMIT { 0 } else { sizes(limit.min(MAX_LIMIT)).iter().sum::<usize>() as u32 };
+    (end - FRAME_BYTES - ARENA_BYTES - tables) & !0xffff
+}
+
+/// The radar arena of a match of this limit, its address and its bytes; None for the stock one in the sim block.
+pub fn arena(limit: u32) -> Option<(u32, u32)> {
+    (limit > DEFAULT_LIMIT).then(|| (load_end(limit) + FRAME_BYTES, ARENA_BYTES))
 }
 
 impl Tables {
@@ -89,7 +99,7 @@ impl Tables {
         }
         let limit = limit.min(MAX_LIMIT);
         let (units_n, pieces_n, orders_n) = counts(limit);
-        let mut at = (load_end(limit) + FRAME_BYTES - VIEW_BASE) as usize;
+        let mut at = (load_end(limit) + FRAME_BYTES + ARENA_BYTES - VIEW_BASE) as usize;
         let [units, pieces, orders, blips, units_more, order_flags] = sizes(limit).map(|n| {
             let a = at;
             at += n;
@@ -128,11 +138,26 @@ mod tests {
     fn the_stock_limits_keep_the_kits_places() {
         for l in [MIN_LIMIT, DEFAULT_LIMIT, STOCK_LIMIT] {
             assert_eq!(Tables::of_limit(l), STOCK);
-            assert_eq!(load_end(l), LOAD_MORE_BASE + LOAD_MORE_SIZE);
         }
-        assert_eq!(event_queue(STOCK_LIMIT), 4096);
+        for l in [MIN_LIMIT, DEFAULT_LIMIT] {
+            assert_eq!((load_end(l), event_queue(l), arena(l)), (LOAD_MORE_BASE + LOAD_MORE_SIZE, 4096, None));
+        }
         assert_eq!(STOCK.record(), [0; RECORD_WORDS]);
         assert!(RECORD + 4 * RECORD_WORDS <= VIEW_SIZE as usize);
+    }
+
+    /// Every limit above the default has room for what 10 players at it can say: more than one event a unit, two unit captures of the radar and
+    /// a very large map's cells, and five ticks of captures and poses in one frame.
+    #[test]
+    fn a_limit_above_the_default_has_larger_areas() {
+        for l in [DEFAULT_LIMIT + 1, 410, STOCK_LIMIT, STOCK_LIMIT + 1, MAX_LIMIT] {
+            let units = l * 10 + 1;
+            assert!(event_queue(l) >= 4 * units as usize - 4 && event_queue(l).is_power_of_two());
+            let (at, n) = arena(l).unwrap();
+            assert!(n >= 2 * 48 * units + (2 << 20) && FRAME_BYTES >= 5 * (64 * units + (1 << 20)));
+            assert_eq!(at, load_end(l) + FRAME_BYTES);
+            assert!(at + n <= if l > STOCK_LIMIT { VIEW_BASE + Tables::of_limit(l).units as u32 } else { LOAD_MORE_BASE + LOAD_MORE_SIZE });
+        }
     }
 
     #[test]
@@ -141,7 +166,7 @@ mod tests {
             let t = Tables::of_limit(l);
             assert_eq!(t.units_n, l as usize * 10 + 1);
             assert!(t.pieces_n > PV::pieces_N && t.orders_n > PV::orders_N);
-            let mut at = (load_end(l) + FRAME_BYTES - VIEW_BASE) as usize;
+            let mut at = (load_end(l) + FRAME_BYTES + ARENA_BYTES - VIEW_BASE) as usize;
             for (a, n) in [
                 (t.units, t.units_n * lay::ViewUnit::SIZE),
                 (t.pieces, t.pieces_n * lay::ViewPiece::SIZE),
@@ -155,7 +180,7 @@ mod tests {
             }
             assert!(at <= (LOAD_MORE_BASE + LOAD_MORE_SIZE - VIEW_BASE) as usize);
             // most of the region is still the load data's
-            assert!(load_end(l) - LOAD_MORE_BASE > 192 << 20);
+            assert!(load_end(l) - LOAD_MORE_BASE > 160 << 20);
         }
     }
 

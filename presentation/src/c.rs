@@ -327,7 +327,7 @@ unsafe fn row_count(u: usize, model: Option<&'static defs::Model>) -> usize {
     };
     let first = r32(u + U_FIRST_PIECE) as usize;
     let pc = r32(u + U_PIECE_COUNT) as usize;
-    let cap = 131072usize.saturating_sub(first);
+    let cap = V_PIECE_ROWS.saturating_sub(first);
     pc.min(cnt).min(cap)
 }
 
