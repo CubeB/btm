@@ -234,11 +234,20 @@ def totals(name, rows):
     count = {k: sum(1 for r in rows if r["result"] == k) for k in "WLTDF"}
     score = sum(POINTS[r["result"]] for r in rows) / max(n, 1)
     won = [r for r in rows if r["result"] == "W"]
+
+    # A match not ended counts by the share of the units left that are the mod's, kept between a quarter and three.
+    def soft_points(r):
+        if r["result"] != "T":
+            return POINTS[r["result"]]
+        mine, theirs = num(r, "left") or 0, num(r, "their_left") or 0
+        return min(0.75, max(0.25, mine / (mine + theirs))) if mine + theirs else 0.5
+
+    soft = sum(soft_points(r) for r in rows) / max(n, 1)
     text = (
         f"{name}: {n} matches, won {count['W']} lost {count['L']} not ended {count['T']}"
         + (f" drawn {count['D']}" if count["D"] else "")
         + (f" FAILED {count['F']}" if count["F"] else "")
-        + f", score {score:.3f}\n"
+        + f", score {score:.3f} (soft {soft:.3f})\n"
         f"  end {mean(rows, 'end') / 1800:.1f} min (wins {mean(won, 'end') / 1800:.1f}), lost {sum(int(num(r, 'lost') or 0) for r in rows)},"
         f" killed {sum(int(num(r, 'their_lost') or 0) for r in rows)}, their units left {sum(int(num(r, 'their_left') or 0) for r in rows)},"
         f" first armed {mean(rows, 'first_armed') / 1800:.1f} min\n"

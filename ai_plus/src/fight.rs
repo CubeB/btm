@@ -13,8 +13,8 @@ pub const FOCUS_ARMED_ONLY: bool = crate::knob::knob!("FOCUS_ARMED_ONLY", 0) != 
 /// also walks up to `HUNT` world units to one, while the enemies it sees would take longer than `HUNT_DANGER` ticks
 /// to kill it.
 pub const DGUN: bool = DGUN_LEVEL != 0;
-const DGUN_LEVEL: u32 = crate::knob::knob!("DGUN", 0) as u32;
-const HUNT: i32 = crate::knob::knob!("HUNT", 240) as i32;
+const DGUN_LEVEL: u32 = crate::knob::knob!("DGUN", 3) as u32;
+const HUNT: i32 = crate::knob::knob!("HUNT", 400) as i32;
 const HUNT_DANGER: f32 = crate::knob::knob!("HUNT_DANGER", 450);
 
 /// How many of the player's fighting units, and of the enemy's units near them, are looked at in a pass.
