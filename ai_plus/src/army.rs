@@ -228,7 +228,17 @@ pub struct World {
     /// The chance, 0 to 1, that the player wins, from the metal of its finished units and its enemies' (`chance`):
     /// above 0.6 it is ahead, below 0.3 it is losing.
     pub chance: f32,
+    /// The power (`power`) of the player's finished fighting units together, and of its enemies' armed units, towers
+    /// among them, with `DGUN_WORTH` more for each commander that has a D-gun.
+    pub mine: f32,
+    pub theirs: f32,
 }
+
+/// No wave leaves until the player's fighting units are this many times as strong as the enemy's armed units (0: no
+/// such rule), and one that is out comes home below `HOLD_BACK` times. A commander with a D-gun counts `DGUN_WORTH` more.
+const HOLD: f32 = crate::knob::knob!("HOLD", 0);
+const HOLD_BACK: f32 = crate::knob::knob!("HOLD_BACK", 0);
+const DGUN_WORTH: f32 = crate::knob::knob!("DGUN_WORTH", 100);
 
 /// A wave this many times as strong as what guards the commander strikes again without the rest (0: never).
 const OVERWHELM: f32 = crate::knob::knob!("OVERWHELM", 0);
@@ -364,10 +374,12 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
     let (mut guard_target, mut guard_commander) = (0.0, 0.0);
     // The metal of the finished units of the player and of its enemies, all and armed.
     let (mut total, mut armed, mut their_total, mut their_armed) = (0.0, 0.0, 0.0, 0.0);
+    let (mut mine, mut theirs) = (0.0, 0.0);
     for unit in me.units().filter(|u| !u.unfinished()) {
         let metal = metal(unit.def());
         total += metal;
         armed += if unit.def().armed() { metal } else { 0.0 };
+        mine += if is_fighter(unit.def()) { power(unit) } else { 0.0 };
     }
     for other in (0..10).filter(|&s| s != slot && !me.allied_with(s)) {
         let them = Player::of_slot(other);
@@ -380,6 +392,7 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
             their_armed += if unit.def().armed() { metal } else { 0.0 };
         }
         for unit in them.units().filter(|u| u.def().armed() && !u.unfinished()) {
+            theirs += power(unit) + if unit.def().costly_weapon().is_some() { DGUN_WORTH } else { 0.0 };
             let near = |of: Option<Unit>| of.is_some_and(|o| distance(o.cell(), unit.cell()) <= GUARD);
             if near(target) || near(commander) {
                 let p = power(unit);
@@ -398,6 +411,8 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         guard_target,
         guard_commander,
         chance: chance(armed, total, their_armed, their_total),
+        mine,
+        theirs,
     }
 }
 
@@ -452,7 +467,10 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     }
     // A wave worn down to a third of what it was, or out while the player is losing, comes home and joins the next:
     // what is left of it does little alone, and dies one by one. A strike that is gaining on the commander stays.
-    let losing = RETREAT_ON && world.chance < LOSING;
+    // The army stays at home, where the commander's D-gun and the units just made fight with it, until it is `HOLD`
+    // times as strong as all the enemy has; a wave that is out comes home when it is below `HOLD_BACK` times.
+    let holding = HOLD > 0.0 && world.mine < if memory.attacking { HOLD_BACK } else { HOLD } * world.theirs;
+    let losing = (RETREAT_ON && world.chance < LOSING) || holding;
     let mut joining = false;
     let mut home: Option<Memory> = None;
     let mut ended = false;

@@ -300,6 +300,8 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
         target,
         // Not worked out from what has been seen yet: an even chance.
         chance: 0.5,
+        mine: 0.0,
+        theirs: 0.0,
         intruder: unit(intruder),
         commander: unit(commander),
         split: stuck || !terrain::joined(home, towards),
