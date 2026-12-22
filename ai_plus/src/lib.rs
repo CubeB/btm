@@ -6,6 +6,7 @@
 //! It is not written to a behavioural spec and reproduces nothing of the original's computer player.
 
 mod army;
+mod audit;
 mod fight;
 mod game;
 mod knob;

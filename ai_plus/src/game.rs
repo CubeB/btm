@@ -53,6 +53,9 @@ pub static mut g_ownOrders: i32 = crate::knob::knob!("OWN_ORDERS", 1) as i32;
 
 /// Adds to a debug number.
 pub fn note(index: usize, add: i32) {
+    if crate::audit::ON {
+        return;
+    }
     // SAFETY: the module runs on one thread; the write is volatile because only the core reads the words.
     unsafe {
         let at = (&raw mut g_debug).cast::<i32>().add(index % 16);
@@ -62,8 +65,19 @@ pub fn note(index: usize, add: i32) {
 
 /// Sets a debug number.
 pub fn mark(index: usize, value: i32) {
+    if crate::audit::ON {
+        return;
+    }
     // SAFETY: as `note`.
     unsafe { (&raw mut g_debug).cast::<i32>().add(index % 16).write_volatile(value) }
+}
+
+/// Sets all the debug numbers at once: the builders' account (`audit`), which has them to itself.
+pub fn trace(words: &[i32; 16]) {
+    for (index, &word) in words.iter().enumerate() {
+        // SAFETY: as `note`.
+        unsafe { (&raw mut g_debug).cast::<i32>().add(index).write_volatile(word) }
+    }
 }
 
 /// The address of the `Game` record.
@@ -383,6 +397,17 @@ impl Unit {
         r8(self.0 + L::Unit::activateFlags) & 4 != 0
     }
 
+    /// How much of the unit is still to be built, 1 to 0.
+    pub fn build_left(self) -> f32 {
+        rf(self.0 + L::Unit::buildLeft)
+    }
+
+    /// The unit's first order, if it has one.
+    pub fn order(self) -> Option<Order> {
+        let order = address(r32(self.0 + L::Unit::list));
+        (order != 0).then_some(Order(order))
+    }
+
     /// The unit its first order is aimed at, if any.
     pub fn order_target(self) -> Option<Unit> {
         let order = address(r32(self.0 + L::Unit::list));
@@ -391,6 +416,52 @@ impl Unit {
         }
         let target = address(r32(order + L::Order::target));
         (target != 0).then_some(Unit(target))
+    }
+}
+
+/// The kind of a mobile builder's order to build (`MobileBuild`), and of the order to help build (`HelpBuild`).
+pub const ORDER_BUILD: u32 = 25;
+pub const ORDER_HELP: u32 = 23;
+
+/// An order's record.
+#[derive(Clone, Copy)]
+pub struct Order(u32);
+
+impl Order {
+    pub fn kind(self) -> u32 {
+        r8(self.0 + L::Order::kind)
+    }
+
+    /// How far the order has come, by its kind's own count: an order to build is on its way to the site at 0 and 1,
+    /// and building from 2.
+    pub fn state(self) -> u32 {
+        r8(self.0 + L::Order::state)
+    }
+
+    /// The cell of the place the order names: of an order to build, the middle of the site.
+    pub fn cell(self) -> Cell {
+        Cell { x: (r32(self.0 + L::Order::pos) as i32) >> 20, y: (r32(self.0 + L::Order::pos + 8) as i32) >> 20 }
+    }
+
+    /// Of an order to build: the unit type to build.
+    pub fn build_kind(self) -> u32 {
+        r32(self.0 + L::Order::ticks) & 0xffff
+    }
+
+    /// Of an order to build: how many times the site was found blocked.
+    pub fn tries(self) -> u32 {
+        r32(self.0 + L::Order::progress)
+    }
+
+    /// The unit the order is aimed at: of an order to build, the building once it is begun.
+    pub fn target(self) -> Option<Unit> {
+        let target = address(r32(self.0 + L::Order::target));
+        (target != 0).then_some(Unit(target))
+    }
+
+    /// Whether the idle order, or the order to clear a factory's pad (`Unit::free`).
+    pub fn is_free(self) -> bool {
+        r32(self.0 + L::Order::flags_42) & ORDER_IDLE != 0 || self.kind() == ORDER_PARK
     }
 }
 
