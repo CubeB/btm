@@ -754,10 +754,15 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
   characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
   events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
-  The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"), with
-  its cell and the feature on it; the fixed world point 640 260 of `kit:docs/commands.md`, section 3, "The cursor", is the cursor of a scenario's `console` lines only.
-  A unit name typed alone creates its unit at that point, moved as `kit:docs/commands.md`, section 4.2, "A unit type name typed alone", says (`ui-console-unit-at-cursor`:
-  the pointer at 200 150 with the scroll at 304 32 gives the ground point whose x is 376 and whose projected row is 150, and the click at 200 150 selects the unit).
+  The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"), found by
+  the core from the two inputs it already hands the module: the pointer is the position of the last mouse event delivered (4.11) and the scroll the one the module's
+  `Scroll` calls last set (Unrecorded: a pointer over the minimap, which no stored scenario has with a chat line). Its cell is `(cx >> 4, cz >> 4)`, and the
+  feature on it is the cell's. Every command of `kit:docs/commands.md`, section 4.2, that takes the cursor takes this point; the fixed world point 640 260 of the same page,
+  section 3, "The cursor", is the cursor of a scenario's `console` lines only. A unit name typed alone creates its unit at that point, moved as section 4.2,
+  "A unit type name typed alone", says (`ui-console-unit-at-cursor`: the pointer at 200 150 with the scroll at 304 32 gives the ground point whose x is 376 and whose projected
+  row is 150, the click at 200 150 selects the unit, and the unit first appears in the frame of the tick after the Enter's; the stamp of the event in `commands.txt` is
+  Unrecorded, the kit leaving that scenario out of the command logs). Whether a word that is no command and no unit type name publishes anything is the commands page's
+  (Unrecorded).
 - **`Send(event, size)`** publishes the event of a `PresentationCommandKind` whose payload is `size` bytes, at once, to the
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
