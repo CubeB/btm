@@ -257,16 +257,20 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} stop_stream - - - - -"));
+            if let Some(m) = &mut s.music {
+                m.cancel_narration();
+            }
             Ok(())
         },
-        // the gate's host (host-display.md, 4.8, "Music"): nothing plays; the fade's end comes on the frame clock
+        // with no player, the gate's host (host-display.md, 4.8, "Music"): nothing plays; the fade's end comes on the frame clock
         ("music", "TrackCount") => |c, _, r| {
             let n = st(c).track_count.unwrap_or(0);
             ret_i32(r, n);
             Ok(())
         },
-        ("music", "Playing") => |_, _, r| {
-            ret_i32(r, 0);
+        ("music", "Playing") => |c, _, r| {
+            let playing = st(c).music.as_mut().is_some_and(|m| m.playing());
+            ret_i32(r, playing as i32);
             Ok(())
         },
         ("music", "SetCategory") => |c, p, _| {
@@ -277,7 +281,9 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_category {cat} {fade} - - -"));
-            if fade != 0 {
+            if let Some(m) = &mut s.music {
+                m.set_category(cat, fade != 0);
+            } else if fade != 0 {
                 s.fade_end = Some(s.cur_frame + if cat == 0 { 159 } else { 38 });
             }
             Ok(())
@@ -290,13 +296,20 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_track {k} - - - -"));
+            if let Some(m) = &mut s.music {
+                m.play_track(k);
+            }
             Ok(())
         },
         ("music", "StartNarration") => |c, p, _| {
             let name = sound_name(c, "StartNarration", au32(p, 0))?;
+            let path = String::from_utf8_lossy(&rstr(c, "StartNarration", 0, au32(p, 0))?).into_owned();
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} narration {name} - - - -"));
+            if let Some(m) = &mut s.music {
+                m.start_narration(&path);
+            }
             Ok(())
         },
         ("music", "StopMusic") => |c, _, _| {
@@ -304,18 +317,27 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let t = s.cur_tick;
             s.fade_end = None;
             s.sound.push(format!("{t} music_stop - - - - -"));
+            if let Some(m) = &mut s.music {
+                m.stop();
+            }
             Ok(())
         },
         ("music", "PauseMusic") => |c, _, _| {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_pause - - - - -"));
+            if let Some(m) = &mut s.music {
+                m.pause();
+            }
             Ok(())
         },
         ("music", "ResumeMusic") => |c, _, _| {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_resume - - - - -"));
+            if let Some(m) = &mut s.music {
+                m.resume();
+            }
             Ok(())
         },
         ("music", "SetMusicVolume") => |c, p, _| {
@@ -326,6 +348,9 @@ pub fn resolve(group: &str, name: &str) -> Option<Native> {
             let s = st(c);
             let t = s.cur_tick;
             s.sound.push(format!("{t} music_volume {v} - - - -"));
+            if let Some(m) = &mut s.music {
+                m.set_volume(v);
+            }
             Ok(())
         },
         ("interface", "Scroll") => |c, p, _| {

@@ -14,6 +14,7 @@ pub mod listplayer;
 pub mod mixer;
 pub mod music;
 pub mod platform;
+pub mod player;
 pub mod requests;
 pub mod settings;
 pub mod slots;

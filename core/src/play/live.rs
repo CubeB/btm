@@ -38,6 +38,10 @@ pub trait Front {
     /// The state of a match between people, in a few words for the player ("paused by a player"), or None when there is nothing to
     /// say. Called when it changes; a front with nowhere to show it ignores it.
     fn status(&mut self, _text: Option<&str>) {}
+    /// The music player of a session that starts at the menus, asked for once, before the module's `Load`. None: nothing plays.
+    fn music(&mut self) -> Option<Box<dyn present::MusicPlayer>> {
+        None
+    }
 }
 
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -356,6 +360,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let p = host(c).present.get_or_insert_with(Default::default);
         p.sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
         p.disp.live = Some(Vec::new());
+        p.music = front.music();
     }
     let (width, height) = front.display_size();
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
