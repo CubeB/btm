@@ -390,6 +390,11 @@ fn metal_rich(player: Player) -> bool {
 const FACTORY_BY_WORTH: bool = knob!("FACTORY_BY_WORTH", 0) != 0.0;
 const FACTORY_DEAR: f32 = knob!("FACTORY_DEAR", 1000);
 
+/// The energy kept in store for the commander's D-gun, which takes 400 a shot and is half of what kills an attack:
+/// below it more energy is the first want, the factories start no unit (once the player has `RESERVE_AFTER` fighting
+/// units), and below twice it the metal makers are off. 0: none kept.
+const ENERGY_RESERVE: f32 = knob!("ENERGY_RESERVE", 0);
+const RESERVE_AFTER: u32 = knob!("RESERVE_AFTER", 4) as u32;
 /// Whether a factory waits for metal to spare before it starts a unit: without the wait it shares the metal with the
 /// builders, which otherwise take all of it first.
 const PRODUCE_GATE: bool = knob!("PRODUCE_GATE", 1) != 0.0;
@@ -427,6 +432,9 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     };
     // Energy runs out while anything is being built. In the opening more of it comes first only while it has not
     // outgrown the metal that feeds the building; once there is a factory, a stall is the factories standing still.
+    if ENERGY_RESERVE > 0.0 && factories > 0 && player.energy() < ENERGY_RESERVE {
+        add(Want::Energy);
+    }
     if energy_stalled && (factories > 0 || energy <= extractors + ENERGY_LEAD) {
         add(Want::Energy);
     }
@@ -967,6 +975,10 @@ fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u
     if PRODUCE_GATE && player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
         return None;
     }
+    // The energy kept for the commander's D-gun is not the factory's to spend.
+    if player.energy() < ENERGY_RESERVE && c.fighters >= RESERVE_AFTER {
+        return None;
+    }
     let wanted = |d: Def| is_wanted_fighter(d, world);
     // Units that outrange a commander's D-gun, for the strike on it: a share of the army once it has some size.
     if crate::army::SIEGE_SHARE > 0.0 && c.fighters >= SIEGE_AFTER && (c.siege as f32) < crate::army::SIEGE_SHARE * c.fighters as f32 {
@@ -1036,7 +1048,7 @@ fn run_makers(player: Player, c: &Census, memory: &mut Memory, now: u32) {
         return;
     }
     let share = player.energy() / player.energy_capacity().max(1.0);
-    let on = if share < MAKERS_OFF {
+    let on = if share < MAKERS_OFF || player.energy() < 2.0 * ENERGY_RESERVE {
         false
     } else if share > MAKERS_ON {
         true

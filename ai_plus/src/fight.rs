@@ -16,6 +16,9 @@ pub const DGUN: bool = DGUN_LEVEL != 0;
 const DGUN_LEVEL: u32 = crate::knob::knob!("DGUN", 3) as u32;
 const HUNT: i32 = crate::knob::knob!("HUNT", 400) as i32;
 const HUNT_DANGER: f32 = crate::knob::knob!("HUNT_DANGER", 450);
+/// The commander walks to an enemy only within this many cells of its base, and an order to fire at an enemy that has
+/// left its reach is withdrawn (0: neither).
+const LEASH: i32 = crate::knob::knob!("LEASH", 0) as i32;
 
 /// How many of the player's fighting units, and of the enemy's units near them, are looked at in a pass.
 const FIGHTERS: usize = 256;
@@ -191,17 +194,29 @@ fn focus(slot: u32) {
 /// The commander fires its D-gun when the enemies it sees would kill it within `DANGER`: at the enemy in its reach whose
 /// group puts most fire on it, never at the enemy commander, and never while the enemy commander is within the blast of
 /// either commander's death.
-fn dgun(slot: u32) {
+fn dgun(slot: u32, world: &World) {
     let me = Player::of_slot(slot);
     let Some(commander) = me.units().find(|u| u.def().is_commander() && !u.unfinished()) else { return };
     let def = commander.def();
     let Some((range, _, energy)) = def.costly_weapon() else { return };
+    let at = place(commander);
+    let (cell, home) = (commander.cell(), world.home);
+    let far_home = (cell.x - home.x).abs().max((cell.y - home.y).abs());
+    let leashed = LEASH > 0 && far_home > LEASH;
+    // An order to fire at an enemy takes the commander after it for as long as it lives. One whose enemy has left
+    // the reach, or has led the commander too far from its base, is withdrawn by sending the commander home.
+    if LEASH > 0 {
+        let chased = commander.order_target().filter(|t| t.owner() != slot && !me.allied_with(t.owner()));
+        if chased.is_some_and(|t| !within(at, place(t), range + if leashed { MARGIN } else { HUNT })) {
+            game::order_move(commander, army::world_pos(home));
+            return;
+        }
+    }
     if me.energy() < energy {
         return;
     }
     let f = field();
     let foes = &f.foes[..f.count];
-    let at = place(commander);
     let sight = def.sight().max(range);
     let threat: f32 = foes.iter().flatten().filter(|foe| foe.armed && within(at, foe.pos, sight)).map(|foe| foe.firepower).sum();
     let health = commander.health() as f32;
@@ -209,7 +224,7 @@ fn dgun(slot: u32) {
         return;
     }
     // At will, only armed enemies are fired at; a few of them are walked up to, a wave is not.
-    let reach = range + if DGUN_LEVEL >= 3 && threat * HUNT_DANGER < health { HUNT } else { MARGIN };
+    let reach = range + if DGUN_LEVEL >= 3 && !leashed && threat * HUNT_DANGER < health { HUNT } else { MARGIN };
     let blast = foes
         .iter()
         .flatten()
@@ -232,7 +247,7 @@ fn dgun(slot: u32) {
 }
 
 /// One pass for a player, after the army's.
-pub fn pass(slot: u32, _world: &World) {
+pub fn pass(slot: u32, world: &World) {
     if !FOCUS && !DGUN {
         return;
     }
@@ -242,6 +257,6 @@ pub fn pass(slot: u32, _world: &World) {
         focus(slot);
     }
     if DGUN {
-        dgun(slot);
+        dgun(slot, world);
     }
 }

@@ -234,6 +234,8 @@ pub struct World {
     pub theirs: f32,
 }
 
+/// A wave's target is a building more than this many cells from the enemy commander, while there is one (0: any).
+const AVOID: i32 = crate::knob::knob!("AVOID", 0) as i32;
 /// No wave leaves until the player's fighting units are this many times as strong as the enemy's armed units (0: no
 /// such rule), and one that is out comes home below `HOLD_BACK` times. A commander with a D-gun counts `DGUN_WORTH` more.
 const HOLD: f32 = crate::knob::knob!("HOLD", 0);
@@ -368,6 +370,22 @@ pub fn look(slot: u32, home: Cell, stuck: bool) -> World {
     if SAFE_TARGET {
         if let Some(safe) = safe_target(me, slot, home) {
             target = Some(safe);
+        }
+    }
+    // A wave keeps clear of the enemy commander, whose D-gun is half of what kills it: its target is the nearest
+    // building farther than `AVOID` cells from the commander, while there is one.
+    if AVOID > 0 {
+        if let Some(c) = commander {
+            let clear = (0..10)
+                .filter(|&s| s != slot && !me.allied_with(s))
+                .map(Player::of_slot)
+                .filter(|p| p.live())
+                .flat_map(Player::units)
+                .filter(|u| !u.def().mobile() && distance(u.cell(), c.cell()) > AVOID)
+                .min_by_key(|u| distance(u.cell(), home));
+            if clear.is_some() {
+                target = clear;
+            }
         }
     }
     // What guards the target and the commander: the armed units, the commander and the towers among them, near each.
