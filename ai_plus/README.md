@@ -324,6 +324,67 @@ sight at a pass, so the D-gun rule did not change one match of the 72 (the total
 how every match ended): with the danger test removed, on Greenhaven seed 2 the commander
 was ordered to D-gun 43 times and killed two units, which shows that the order works.
 
+### Against its own last build
+
+From 2026-12-21 a change is played against the build without it, mod against mod, on the sixteen maps (64 matches,
+17 minutes each): matches won, lost and not ended, and the score (a win 1, a match not ended a half).
+
+Kept, each against the build before it:
+
+| Change | Won | Lost | Not ended | Score |
+| --- | --- | --- | --- | --- |
+| a strike kept on the commander while it gains (the last change judged against `ai`) | 26 | 21 | 17 | 0.54 |
+| every shot of a burst counted in a unit's firepower (`BURST`) | 31 | 8 | 25 | 0.68 |
+| only the factory's best units: Flashes, no Stumpies (`WORTH_MADE` 0.6); a builder that cannot get home counts as idle; `ai`'s stop kept from the mod's units (`OWN_ORDERS`) | 34 | 9 | 21 | 0.70 |
+| the D-gun at any armed enemy in reach, walking up to 400 to a few (`DGUN` 3) | 29 | 2 | 33 | 0.71 |
+
+Of the third row's three, measured apart: the best units only, 32 won and 18 lost (0.61, and 33 and 18 with the
+single best); `ai`'s stop let through again, 19 won and 28 lost (0.43). The D-gun by steps: in danger only 19 and 9,
+at any armed enemy in reach 21 and 5, walking up to 240 as well 26 and 2.
+
+**`ai`'s stop.** `ai` answers each hit on a computer player's commander by stopping it, for its own plan to give it
+work again. Under the mod that deleted the order the mod had given: of 88 build and move orders of one commander in
+a match, 62 ended on a tick it was hit, and a commander under fire neither built nor went home. The core now keeps
+the event from `ai` for the units of a mod that exports `g_ownOrders`.
+
+**The order home that never ended.** The commander is sent to the cell its base began at. With wreckage on that
+cell the order fails and is tried again for good, and the commander stood beside it with an order, so never idle, for
+the rest of the match: that was the factory lost and never rebuilt, and the metal store full with nothing built.
+
+Tried against the build of the time, and not kept (score; 0.44 to 0.56 is what one run cannot tell from no change):
+
+| Change | Score |
+| --- | --- |
+| three extractors before the first factory, not two | 0.38 |
+| one extractor and one energy building before it | 0.37 |
+| a kbot lab first, with Peewees among its units, not a vehicle plant | 0.30, 0.31 |
+| units rated by the square law (the root of health x firepower, for the metal) | 0.33 |
+| a constructor more for every four extractors, for every six | 0.28, 0.32 |
+| another factory for every 6 metal a second coming in, every 9 | 0.38, 0.43 |
+| a factory that does not wait for metal to spare | 0.46, 0.49 |
+| units join a wave by their number, wherever they stand | 0.45 |
+| batches of one, of six | 0.46, 0.46 |
+| a strike by a wave of six | 0.46 |
+| no gun towers; towers by their worth | 0.50; 0.48 |
+| one constructor before the first fighting units; none | 0.49; 0.53, 0.57 |
+| waves of four, of eight | 0.52, 0.49 |
+| a strike by a wave of twelve; odds of 2.5 | 0.56, 0.51; 0.54, 0.48 |
+| a strike's clock from the wave's arrival | 0.56, 0.48 |
+| the wave's target the nearest building whose guard it can beat | 0.48, 0.50 |
+| a wave that gathers 32 cells short of its target; 24 | 0.48; 0.60 |
+| any building defended, not the base alone | 0.56, 0.49 |
+| focus fire; only at armed enemies | 0.57, 0.49; 0.52 |
+| wind generators by the map's wind | 0.51, 0.54 |
+| seeing only what it has seen (`FOG`) | 0.48, 0.52 |
+| a worn wave called home; home when losing; a strike by six when ahead | 0.50 each: the rules never came into play |
+
+What these say. The unit a factory makes and two faults were worth more than every rule about when to build and
+when to attack together. Everything that moved metal from the army to growth lost, and so did what moved it the other
+way: with commanders that could be killed by a wave of nine, a match was decided at about eleven minutes by the bigger
+wave, and the plan as it stood was near the best for that. The D-gun ends that: a wave of nine no longer kills a
+commander, most matches go the whole time, and the measurements above have to be made again against it. Seeing only
+what it has seen costs nothing in either measurement.
+
 ## Plan
 
 The aim is the player that is hardest to beat while seeing and having no more than a person does. What a strong
