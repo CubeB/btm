@@ -176,12 +176,14 @@ whole and the trapped mod's as the trap left it (section 4.6).
 - **Saves** keep every arena whole, byte for byte, and a load puts it back at the same address, which the mod set
   fixes. So a loaded game keeps every script's data and the order `pairs` walks every table. The module's window is not
   saved.
-- **The sync hash** of every tick covers the mod-set digest, the hook state records, the store digests and the latest
-  digest of every arena. Each arena of a mod that is not dropped is hashed again once in every 30 ticks, mod *i* at the
-  ticks *t* with *t* mod 30 = *i* mod 30, tick 0 included, from its start up to its in-use mark (`specs/mods.md`,
-  sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those change outside the arena
-  (answers, sent effects, store writes, draws and drops) reaches the hashed state at once. A script keeps the
-  match state it owns in its store (`Store.save`, section 4.7), so a difference there is found at the tick it happens.
+- **The sync hash**, computed on the sync ticks, every 30 ticks, covers the mod-set digest, the hook state records and
+  the latest digest of every store and arena, and hashes nothing more. A store's digest is made again at the end of the
+  first tick that is not a sync tick after a `StoreWrite` to it; each arena of a mod that is not dropped is hashed again
+  once in every 30 ticks, mod *i* at the tick 1 + (*i* mod 29) ticks after each sync tick, from its start up to its
+  in-use mark (`specs/mods.md`, sections 3.5 and 5.3). A Lua state changes only through its mod's calls, and what those
+  change outside the arena (answers, sent effects, store writes, draws and drops) reaches the hook state records or the
+  stores. A script keeps the match state it owns in its store (`Store.save`, section 4.7), so a difference there is
+  found at most 30 ticks after it happens, and one in an arena at most 58.
 
 ## 4. Behaviour
 
@@ -388,8 +390,9 @@ number. An integer outside the 32-bit signed range that is passed on to an impor
 **`Store.save(value)`** writes *value*'s **store encoding** at offset 0 of the mod's own store, with one
 `hooks.StoreWrite`, and returns `true`. **`Store.load([mod])`** reads the encoding at offset 0 of mod *mod*'s store
 (`Mod.index` when absent) and returns a new value equal to the one saved. State of the match that a mod's scripts own
-belongs in its store, which the sync hash reads every tick; the arena is hashed only once in every 30 ticks
-(section 3.4), so a desync in it is found up to 29 ticks later. The encoding is observable through `Store.read`, so it is exact:
+belongs in its store, whose digest is made after each tick that writes it, so a desync in it is found at the next sync
+tick or the one after, at most 30 ticks later; the arena is hashed only once in every 30 ticks (section 3.4), so a desync
+in it is found up to 58 ticks later. The encoding is observable through `Store.read`, so it is exact:
 
 - The stored bytes are a 32-bit little-endian length *L*, then the *L* bytes of the value's encoding.
 - A value's encoding is a tag byte, then: nothing for `nil` (0x00), `false` (0x01) and `true` (0x02); for an integer
