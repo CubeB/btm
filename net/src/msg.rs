@@ -289,6 +289,21 @@ impl Verdict {
     }
 }
 
+/// A guest's `Bye` in a match: the number of its next command and of its next sync hash, so that the host knows what it still awaits.
+/// The lobby's `Bye` is empty and awaits nothing.
+pub fn encode_bye(next_cmd: u32, next_hash: u32) -> Vec<u8> {
+    let mut b = next_cmd.to_le_bytes().to_vec();
+    b.extend_from_slice(&next_hash.to_le_bytes());
+    b
+}
+
+pub fn decode_bye(b: &[u8]) -> Option<(u32, u32)> {
+    let mut r = Rd::new(b);
+    let v = (r.u32()?, r.u32()?);
+    r.end()?;
+    Some(v)
+}
+
 /// `Ping` and `Pong`: the sender's clock, echoed.
 pub fn encode_time(t: u64) -> Vec<u8> {
     t.to_le_bytes().to_vec()

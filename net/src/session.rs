@@ -18,6 +18,8 @@ pub const DROP_MS: u64 = 15_000;
 /// The host stops closing ticks while a guest is this many ticks behind, and drops a guest that stays behind for `BEHIND_DROP_MS`.
 pub const BEHIND_TICKS: u32 = 90;
 pub const BEHIND_DROP_MS: u64 = 30_000;
+/// How long the host waits, after a guest's `Bye`, for the commands and sync hashes the `Bye` says were sent before it.
+pub const BYE_WAIT_MS: u64 = 500;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
@@ -59,8 +61,12 @@ struct Link<A> {
     gone: bool,
     /// it has sent its sync hash of tick 0: it has loaded the match
     loaded: bool,
-    /// the host has said `Bye` to it: once it has every bundle, nothing but `Bye` goes to it
+    /// the host has said `Bye` to it
     told_bye: bool,
+    /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
+    settled: bool,
+    /// its `Bye` arrived before what it says was sent first: the next command and hash numbers awaited, and when it arrived
+    bye_wait: Option<(u32, u32, u64)>,
 }
 
 pub struct Host<A> {
@@ -128,6 +134,8 @@ impl<A: Clone + PartialEq> Host<A> {
             gone: false,
             loaded: false,
             told_bye: false,
+            settled: false,
+            bye_wait: None,
         });
     }
 
@@ -147,7 +155,7 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
     pub fn stalled(&self) -> Option<u8> {
-        self.links.iter().find(|l| !l.gone && l.out.first() + BEHIND_TICKS <= self.tick).map(|l| l.slot)
+        self.links.iter().find(|l| !l.gone && l.bye_wait.is_none() && l.out.first() + BEHIND_TICKS <= self.tick).map(|l| l.slot)
     }
 
     /// Closes the next tick: its number and its bundle, which the host's own match delivers and every guest is sent.
@@ -305,8 +313,19 @@ impl<A: Clone + PartialEq> Host<A> {
                     l.dirty = true;
                 }
             }
-            Type::Bye => self.drop_slot(slot, "it left"),
+            Type::Bye => match msg::decode_bye(p.body) {
+                Some((c, h)) if l.cmds.next() < c || l.hashes.next() < h => {
+                    l.bye_wait.get_or_insert((c, h, now));
+                }
+                _ => self.drop_slot(slot, "it left"),
+            },
             _ => {}
+        }
+        let l = &self.links[i];
+        if let Some((c, h, _)) = l.bye_wait {
+            if !l.gone && l.cmds.next() >= c && l.hashes.next() >= h {
+                self.drop_slot(slot, "it left");
+            }
         }
     }
 
@@ -314,7 +333,9 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn poll(&mut self, now: u64) -> Vec<(A, Vec<u8>)> {
         let mut gone = Vec::new();
         for l in self.links.iter_mut().filter(|l| !l.gone) {
-            if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
+            if l.bye_wait.is_some_and(|(_, _, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
+                gone.push((l.slot, "it left"));
+            } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
                 gone.push((l.slot, "it was silent too long"));
             } else if l.out.first() + BEHIND_TICKS <= self.tick {
                 let since = *l.behind_since.get_or_insert(now);
@@ -328,9 +349,10 @@ impl<A: Clone + PartialEq> Host<A> {
         }
         let mut out = Vec::new();
         for i in 0..self.links.len() {
-            let l = &self.links[i];
-            // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them as before
-            if l.gone || (l.told_bye && l.out.is_empty()) {
+            let l = &mut self.links[i];
+            // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them until it has
+            l.settled |= l.told_bye && l.out.is_empty();
+            if l.gone || l.settled || l.bye_wait.is_some() {
                 continue;
             }
             let since = now.saturating_sub(l.last_sent);
@@ -422,10 +444,11 @@ impl<A: Clone + PartialEq> Host<A> {
     /// was sent before it learns the match is over. Call it until the program ends; a `Bye` may be lost.
     pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
-        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.out.is_empty())) {
+        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.out.is_empty())) {
             if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &[]) {
                 l.number += 1;
                 l.told_bye = true;
+                l.settled |= l.out.is_empty();
                 out.push((l.addr.clone(), d));
             }
         }
@@ -433,7 +456,8 @@ impl<A: Clone + PartialEq> Host<A> {
     }
 
     /// The host leaves a match: as `bye`, but a guest about to get its first `Bye` is first sent what `poll` would send it (the
-    /// last acknowledgements and any verdict), since `poll` sends nothing after the `Bye` to a guest that has every bundle.
+    /// last acknowledgements and any verdict), since `poll` sends nothing after the `Bye` to a guest that has every bundle. A guest
+    /// once told is told again in every call, whatever is closed after.
     pub fn leave(&mut self, force: bool, now: u64) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
         for i in 0..self.links.len() {
@@ -615,7 +639,8 @@ impl<A: Clone + PartialEq> Guest<A> {
         let n = self.number;
         self.number += 1;
         self.left = true;
-        packet::seal(&self.key_out, Type::Bye, self.id, n, &[]).map(|d| (self.host.clone(), d)).into_iter().collect()
+        let body = msg::encode_bye(self.out.next(), self.hashes.next());
+        packet::seal(&self.key_out, Type::Bye, self.id, n, &body).map(|d| (self.host.clone(), d)).into_iter().collect()
     }
 
     /// This guest leaves a match: what `poll` would send now, whatever the time since the last send (its last acknowledgements,

@@ -733,7 +733,7 @@ fn a_bye_tells_the_other_end_at_once() {
     // a guest that leaves is dropped as soon as its bye arrives, not after the silence that drops a dead one
     let mut m = Match::new(2, Net::new(31, 0, 0, 10, 0));
     m.run(1_000, true, true);
-    for (to, d) in m.guests[1].bye() {
+    for (to, d) in m.guests[1].leave(m.now) {
         m.net.send(m.now, 2, to, d);
     }
     m.alive[1] = false;
@@ -836,6 +836,78 @@ fn what_a_leaving_peer_still_owes_goes_before_its_bye() {
         host.receive(&3, &d, 201);
     }
     assert!(host.poll(400).is_empty(), "nothing but Byes once it has every bundle");
+}
+
+#[test]
+fn a_bye_that_overtakes_the_last_hash_and_commands_waits_for_them() {
+    let kinds = [Type::Input, Type::State, Type::Bye];
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for order in orders {
+        let (to_host, to_guest) = keys(1);
+        let mut host = Host::<Addr>::new(1, DELAY, 0);
+        host.add_link(1, 1001, 1, to_host, to_guest, 0);
+        let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+        for _ in 0..30 {
+            host.close_tick();
+        }
+        for (_, d) in host.poll(1) {
+            g.receive(&0, &d, 1);
+        }
+        while g.take_bundle().is_some() {}
+        g.hash(30, 0xbad);
+        assert!(g.submit(cmd(1, 7)));
+        let out = g.leave(2);
+        assert_eq!(out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>(), kinds);
+        let mut late = order.iter().map(|&k| out[k].1.clone()).collect::<Vec<_>>();
+        late.extend(g.bye().into_iter().map(|(_, d)| d));
+        for d in late {
+            host.receive(&1, &d, 3);
+        }
+        assert_eq!(host.rejected, 0, "{order:?}");
+        assert!(host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 1, why: "it left", .. })), "{order:?}");
+        let (_, b) = host.close_tick();
+        assert_eq!(b.0, vec![(1, cmd(1, 7)), (1, LEAVE.to_vec())], "{order:?}");
+        host.hash(30, 0x900d);
+        assert!(host.take_events().iter().any(|e| matches!(e, Event::Desync { tick: 30, .. })), "{order:?}");
+    }
+
+    // what the Bye says was sent first never comes: the guest is dropped after BYE_WAIT_MS, and is not waited for meanwhile
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    g.hash(0, 1);
+    let out = g.leave(1);
+    host.receive(&1, &out.last().unwrap().1, 2);
+    assert!(host.poll(3).is_empty(), "nothing is sent to a guest that said Bye");
+    assert!(host.take_events().is_empty());
+    host.poll(2 + crate::session::BYE_WAIT_MS);
+    assert!(host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 1, why: "it left", .. })));
+}
+
+#[test]
+fn a_guest_told_bye_with_every_bundle_gets_nothing_but_byes() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    while g.take_bundle().is_some() {}
+    for (_, d) in g.poll(2, false) {
+        host.receive(&1, &d, 2);
+    }
+    let kinds = |o: &[(Addr, Vec<u8>)]| o.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>();
+    let first = host.leave(false, 3);
+    assert_eq!(kinds(&first).last(), Some(&Type::Bye));
+    // a tick closed after the Bye, while the host's socket stays open: it is not sent, and the Bye, which may have been lost, still is
+    host.close_tick();
+    for now in [100, 250, 399] {
+        assert!(host.poll(now).is_empty(), "at {now}");
+        assert_eq!(kinds(&host.leave(false, now)), [Type::Bye], "at {now}");
+    }
 }
 
 #[test]
