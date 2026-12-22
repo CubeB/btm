@@ -25,7 +25,7 @@ use crate::knob::knob;
 use crate::terrain;
 
 /// How many units raid. 0: none, and the mod plays as it did without this file.
-const RAID: usize = knob!("RAID", 0) as usize;
+const RAID: usize = knob!("RAID", 3) as usize;
 /// The party sets out when it has this many, and goes on with what is left of it until none is.
 const LEAST: usize = knob!("RAID_LEAST", 2) as usize;
 /// What is added to an enemy's reach, in world units (a map cell is 16): raiders are told once a second, and their

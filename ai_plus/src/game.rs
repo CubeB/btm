@@ -470,7 +470,7 @@ impl Order {
     }
 }
 
-const ARMED_BY_SLOT: bool = crate::knob::knob!("ARMED_BY_SLOT", 1) != 0.0;
+const ARMED_BY_SLOT: bool = crate::knob::knob!("ARMED_BY_SLOT", 0) != 0.0;
 /// Whether a wind generator counts as an energy building, by what the map's wind gives.
 const WIND: bool = crate::knob::knob!("WIND", 0) != 0.0;
 /// Whether a burst's shots are all counted in a weapon's firepower.
