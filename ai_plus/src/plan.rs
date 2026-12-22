@@ -439,6 +439,13 @@ fn wants(player: Player, c: &Census, memory: &Memory, now: u32) -> [Option<Want>
     if factories == 0 {
         add(Want::Factory);
     }
+    // Air arm: the energy a plant waits for, then an aircraft plant as the second factory (`air::AIR`).
+    if crate::air::energy_wanted() {
+        add(Want::Energy);
+    }
+    if crate::air::plant_wanted() && memory.pending(Want::Factory, now) == 0 {
+        add(Want::Factory);
+    }
     if energy_short && player.energy() < 0.5 * player.energy_capacity() && energy <= extractors + ENERGY_LEAD {
         add(Want::Energy);
     }
@@ -509,6 +516,10 @@ fn rate(def: Def, kind: u32, want: Want, world: &World) -> f32 {
         Want::Tower => -cost,
         Want::Energy => def.energy_out() / cost,
         Want::Factory => {
+            // Air arm: while an aircraft plant is wanted, one comes before every other factory (`air::AIR`).
+            if let Some(rating) = crate::air::rate_plant(def) {
+                return rating;
+            }
             // Another of a cheap factory before the first of a dear one.
             let useful = def.builds().any(|k| is_wanted_fighter(Def::of_kind(k), world));
             let by_cost = -cost * (1 + owned(kind)) as f32 + if useful { 1_000_000.0 } else { 0.0 };
@@ -880,6 +891,18 @@ fn build(builder: Unit, want: Want, far: bool, player: Player, memory: &mut Memo
     false
 }
 
+/// Air arm: orders the builder to build one of a type on the nearest free site around a place, as a tower is built
+/// (`air::tower`). Whether there was a site.
+fn build_around(builder: Unit, kind: u32, around: Cell, player: Player, memory: &mut Memory, now: u32) -> bool {
+    let def = Def::of_kind(kind);
+    let Some(at) = base_site(def, around, builder, player, memory, now) else { return false };
+    game::order_build(builder, kind, at);
+    let (first, size) = claim(at, def);
+    let foot = def.footprint();
+    memory.remember(first, size, Want::Tower, now, Cell { x: at.x + foot.x / 2, y: at.y + foot.y / 2 }, builder);
+    true
+}
+
 /// What a fighting unit is worth for its metal: the damage it deals while it lasts.
 fn worth(def: Def) -> f32 {
     worth_by(def, WORTH_LAW)
@@ -936,6 +959,10 @@ fn produce(factory: Unit, player: Player, c: &Census, world: &World) -> Option<u
             return Some(kind);
         }
     }
+    // Air arm: an aircraft plant makes bombers only, and any factory the anti-air units first (`air::AIR`, `air::AA`).
+    if let Some(made) = crate::air::produce(factory, player, world) {
+        return made;
+    }
     // Units are made while there is metal to spare or more coming in than going out.
     if PRODUCE_GATE && player.metal() < 0.1 * player.metal_capacity() && player.metal_income() <= player.metal_usage() {
         return None;
@@ -980,7 +1007,8 @@ fn recall_commander(commander: Unit, memory: &mut Memory, world: &World, now: u3
     // The enemy commander counts wherever the two meet: away from home the commander builds near itself and can walk
     // into the other's reach, and two commanders that kill each other end both sides at once.
     let near = |enemy: Option<Unit>| enemy.is_some_and(|enemy| distance(enemy.cell(), at) <= COMMANDER_THREAT);
-    let home = if commander.health_percent() < COMMANDER_HURT || near(world.commander) {
+    // Air arm: the commander goes home from the enemy's aircraft as well (`air::AA`).
+    let home = if commander.health_percent() < COMMANDER_HURT || near(world.commander) || crate::air::raided(commander) {
         HOME_NEAR
     } else if near(world.intruder) {
         HOME_RAIDED
@@ -1053,7 +1081,9 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
             if UNSTICK > 0 && !builder.free() && !builder.stranded() {
                 memory.unstick(builder, now);
             }
-            let mut busy = wants(player, &c, memory, now).into_iter().flatten().any(|want| build(builder, want, false, player, memory, world, now));
+            // Air arm: an anti-air tower comes before the wants where the enemy flies (`air::AA`).
+            let tower = crate::air::tower(builder, world).is_some_and(|(kind, around)| build_around(builder, kind, around, player, memory, now));
+            let mut busy = tower || wants(player, &c, memory, now).into_iter().flatten().any(|want| build(builder, want, false, player, memory, world, now));
             if !busy {
                 // Nothing to build: the nearest building that is not finished is helped along.
                 let near = |u: &Unit| (HELP_REACH == 0 || distance(u.cell(), builder.cell()) <= HELP_REACH) && !memory.barred(u.cell(), builder.kind());

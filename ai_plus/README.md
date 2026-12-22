@@ -125,6 +125,20 @@ either side and added units work.
   amphibious units) come first, those units are the ones made and sent, and ground units are made only as a guard of
   four for the base. A wave on the ground that for five minutes neither arrives nor fights is taken as proof that the
   land is split, whatever the survey says.
+- **Aircraft** (`src/air.rs`; `AIR` and `AA`, both off: see "The air arm"). With `AIR`, where the land is not split, a
+  player that has had three fighting units at once (`AIR_AFTER`) builds an aircraft plant as its second factory, and
+  the plant makes bombers and nothing else, to `AIR` of them and again as they are lost. A bomber is an aircraft whose
+  first weapon is dropped from above. One is begun with the energy store a quarter full, and while the plant waits
+  for that the builders build energy first. The bombers are no part of the wave. Each is sent, once there are
+  `AIR_LEAST` (one), at an enemy extractor, energy building or constructor that no anti-air weapon reaches, by a
+  straight way that none reaches: the one worth most for the bombers it takes and the way to it. The enemy commander
+  is a target too, worth less than the others until it is hurt. With nothing to attack the bombers go home. With
+  `AA`, once the enemy has an aircraft that can attack, a factory makes anti-air units before its others, one for
+  each such aircraft the enemy has had at once (`AA` a unit, to `AA_MOST`, six); a constructor builds anti-air towers
+  before anything else, two by the base (`AA_HOME`) and then one by each extractor that has none within 22 cells, to
+  six in all (`AA_TOWERS`); the anti-air units stand between the base and its front and go in no wave; and the
+  commander goes home while an armed aircraft is within 40 cells of it. An anti-air weapon is one that tracks its
+  target (but a torpedo, or a missile that shoots down missiles) or that fires at aircraft only.
 
 It reads the enemy's units from the game's records with no test of what the player has seen, as `ai` does, unless
 built with the switch below.
@@ -212,8 +226,12 @@ What follows from the numbers:
   from the same deposit, and a fusion reactor (5130) gives 1000 energy. Its fighting units are worth no more for
   their metal than a Peewee, but have the health and range to stand against towers and area weapons. In a long match
   the moho mines are what the second tier is for.
-- **Bombers.** A Thunder (130 metal, but 5496 energy) drops a row of bombs of 158 damage each: one pass kills
-  extractors, solar collectors and constructors, and only anti-air units and towers stop it.
+- **Bombers.** A Thunder (130 metal, but 5496 energy, and 100 seconds of an aircraft plant of 850 metal) drops a row
+  of bombs of 158 damage each, of which one or two hit a building: an extractor takes one or two passes, a solar
+  collector two or three, a constructor about five. A D-gun cannot hit it. An anti-air weapon is one that tracks
+  its target: the Defender tower (79 metal, reach 700) takes 97 of a Thunder's 320 health a hit, the Samson and the
+  Jethro less often. Nothing in the game keeps other weapons from firing at an aircraft; they seldom hit one in
+  flight.
 
 ## Measured
 
@@ -392,6 +410,88 @@ way: with commanders that could be killed by a wave of nine, a match was decided
 wave, and the plan as it stood was near the best for that. The D-gun ends that: a wave of nine no longer kills a
 commander, most matches go the whole time, and the measurements above have to be made again against it. Seeing only
 what it has seen costs nothing in either measurement.
+
+### The air arm
+
+`AIR` and `AA` (`src/air.rs`), from 2026-12-22. Not yet played in the arena: what follows is twelve matches a build
+(Greenhaven, Painted Desert, Red Hot Lava, Ashap Plateau, Dark Side and Full Moon, seed 1, both seats, 20 minutes),
+which tells a knob that works from one that does not and no more.
+
+**How a bomber flies.** Ordered to attack a unit, an aircraft whose first weapon is dropped is given the game's air
+strike (`specs/orders.md`, the mode-3 rule and `AirStrike`). It needs no way home between runs: left alone it flies
+run after run until the target is dead. The bombs are let go some two seconds and 30 cells before the target and
+fly on; one or two of a run hit a building. An extractor (170) takes one or two runs, a constructor about five, and
+a commander on its way loses some 250 to a run of three bombers. Three things in the game's own strike had to be
+gone around:
+
+- After a run it flies on 90 cells (1440 world units) past the target and comes back from within 45 degrees of
+  either side, and begun nearer than 30 cells it first flies 140 cells past: over the enemy's base, whatever the
+  target. An anti-air tower of the first tier (79 metal, reach 700) takes 97 of a bomber's 320 health a hit, every
+  two seconds: one pass through its reach is most of a bomber. So a run is begun 40 cells from the target, and when
+  the bombs are away (the strike has left its last leg and the bomber is within 8 cells of the target) the bomber is
+  sent 40 cells on, or back towards its base where the way on is not open, and ordered again from there: 11 seconds
+  a run (15 when it turns back each time). A way is open when no anti-air weapon on the ground comes within its
+  reach and 8 cells of it.
+- An aircraft that has come where it was sent lands there, and a bomber with nothing to do is given the nearest
+  enemy by the game. Neither is waited for: a bomber within 4 cells of where it was sent is given its next order.
+- Weapons that do not track hit a bomber too when it is slow or near (one lost 96 in two seconds with ground units
+  under it), though in the traces read they killed none.
+
+**Against the build without it** (the build against itself: none of its six matches ended). A plant and a bomber
+are counted from the report they are first in, begun: the plant at 7.6 minutes and its first bomber at 11, and a
+bomber takes two minutes to make. The enemy's numbers are means over the twelve matches; the metal it made stops
+where a match ended.
+
+| Build | Won | Lost | Not ended | Plant, first bomber begun (tick) | Bombers made, lost | Enemy extractors at 24000 | Metal the enemy made | Enemy commander's lowest health, % | Own fighting units at 8, 12, 16 min |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| the build against itself (12 players) | 0 | 0 | 12 | | | 8.1 | 9467 | 62 | 7.2, 6.8, 9.2 |
+| **`AIR` 6 (`AIR_AFTER` 3, `AIR_LEAST` 1)** | **4** | **0** | **8** | 13650, 19950 | 3.8, 1.1 | 7.1 | 7530 | 36 | 6.4, 5.1, 5.1 |
+| `AIR_AFTER` 2 | 4 | 2 | 6 | 12050, 19550 | 3.2, 1.2 | 8.2 | 8347 | 57 | 5.0, 5.2, 3.4 |
+| `AIR_AFTER` 4 | 4 | 2 | 6 | 14250, 18350 | 3.8, 1.5 | 7.1 | 6879 | 49 | 6.8, 4.6, 3.8 |
+| the commander bombed only when no other target is left | 5 | 1 | 6 | 13650, 19950 | 3.8, 1.0 | 6.8 | 7389 | 37 | 6.4, 5.1, 4.5 |
+| that, with `AIR_AFTER` 0 | 2 | 4 | 6 | 6050, 17400 | 2.0, 1.4 | 10.7 | 10173 | 74 | 0.8, 2.4, 1.8 |
+| that, with `AIR_AFTER` 6 | 2 | 1 | 9 | 15818, 19920 | 3.6, 0.9 | 8.5 | 8504 | 64 | 7.2, 4.0, 4.4 |
+| that, with `AIR_AFTER` 6 and `AIR_LEAST` 3 | 2 | 1 | 9 | 15818, 19920 | 3.6, 1.1 | 10.1 | 9474 | 61 | 7.2, 3.9, 3.8 |
+| that, with `AIR_LEAST` 2 | 4 | 0 | 8 | 13650, 19950 | 4.2, 1.1 | 8.9 | 8584 | 48 | 6.4, 5.0, 4.0 |
+| that, with `AIR` 3 | 4 | 1 | 7 | 13650, 19950 | 2.9, 1.1 | 6.8 | 7389 | 34 | 6.4, 5.1, 4.5 |
+
+What these say. Bombers work, and against a player with no answer they end matches that the ground army no longer
+does. In every match won the enemy commander was killed; in the one traced, by the bombers, as it stood building
+away from its base. At tick 30000, where a match was still on, the enemy had 4.1 extractors for the 8.7 of the
+build against itself, 8.9 energy buildings for 10.6 and 1.7 constructors for 2.2: what the bombers kill is
+extractors. The knobs are about when the plant comes. Straight after the first factory (`AIR_AFTER` 0) its 850
+metal stops the economy: the army is one unit for seven, and four players of twelve never began a bomber. After six
+fighting units it comes a minute later, one player never had six at once and never built it, and two matches are
+won for five; with the bombers kept home until there are three (`AIR_LEAST` 3) the enemy's economy is as it was.
+Two, three and four fighting units cannot be told apart on twelve matches, nor can the two rules for the commander.
+A plant makes four bombers in what is left of a match: `AIR` 10 played the same matches as 6, and `AIR` 3 nearly.
+The ground army pays for it: one fighting unit fewer at 8 minutes, two at 12 and four at 16 (a plant is the metal
+of eight Flashes, and a bomber the energy of six).
+
+**The answer.** `AIR` 6 against `AA` 1, the same twelve matches, counted for the side with the bombers:
+
+| Against | Won | Lost | Not ended | Bombers made, lost | Enemy extractors at 30000 | Metal the enemy made | Enemy commander's lowest health, % |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| the build without `AA` | 4 | 0 | 8 | 3.8, 1.1 | 4.1 | 7530 | 36 |
+| **`AA` 1** | **1** | **2** | **9** | 3.8, 1.3 | 7.7 | 8829 | 59 |
+| `AA` 1, the commander not sent home from aircraft | 2 | 3 | 7 | 3.6, 1.8 | 7.9 | 8494 | 59 |
+
+The answer keeps the economy (7.7 extractors for the 8.7 of the build against itself) and turns the matches round.
+It costs five towers and three anti-air units a match (776 metal), the first unit made as the enemy's first bomber
+is begun: the mod reads the enemy's records, here as elsewhere, so it answers a bomber two minutes before it
+flies. Its fighting units are no fewer for it (7.0, 7.8 and 11.0 at 8, 12 and 16 minutes, the anti-air units among
+them, for the 7.0, 7.6 and 8.6 of the build without it under the same bombers). It holds the bombers off more than
+it kills them: they keep out of its reach, so few more are lost, and what is left to them is what walks out of it,
+a constructor or the commander. Sending the commander home from aircraft lost one match to the bombers for two,
+which twelve matches cannot tell apart. In one of the two matches on Ashap Plateau no tower was built, which has
+not been looked into (a constructor there stands where it cannot get on: see "Where the builders' time goes").
+Where the enemy has no aircraft, a match with `AA` is the match without it, byte for byte.
+
+Seen and left: with every target reached by an anti-air weapon the bombers fly home, 40 seconds each way on a
+large map, and out again when one shows; the bombers are sent each on its own, so that two may set out for one
+extractor and the second turn to another when it is there; nothing has the builders help the plant, which is what
+would bring the bombers sooner; the anti-air towers count among the plan's gun towers, so a base that has them
+builds fewer of those; and focus fire (`FOCUS`), which orders every armed unit, has not been kept from the bombers.
 ## Where the builders' time goes
 
 The mod against itself on four maps (seed 1, both players, ten minutes), by the builders' account (`AUDIT`), from
@@ -520,7 +620,9 @@ when it beats the build without it.
    dear things itself. Its D-gun in defence (`DGUN`, built; the commander is seldom where it would fire).
 8. **Fair play by default.** Seeing only what it has seen (`FOG`) costs almost nothing against itself (0.48). To
    do: turn it on once scouting with one fast unit, and focus fire and the D-gun from the memory, are in.
-9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies.
+9. **Aircraft.** Bombers against an economy with no anti-air, and anti-air when the enemy flies. Built (`AIR`,
+   `AA`, see "The air arm"): to be played in the arena. To do: the builders helping the plant, fighters against the
+   enemy's bombers, and the bombers held back from an enemy that has its anti-air up.
 10. **Ships and sea economy.** On water maps the mod crosses by air and hover only.
 11. **A better stuck test** (The Pass): proving in a minute that the ground units cannot arrive.
 12. **Levels of difficulty** made of the knobs: an easier player by what it does, not by what it is given.

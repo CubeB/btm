@@ -661,6 +661,49 @@ impl Def {
     }
 }
 
+/// The marks of a weapon's `flags` that the air arm goes by (`specs/weapons.md`, the weapon record): `dropped` from
+/// above (a bomb), `tracks` its target, `waterweapon` (at what is in the sea), `toairweapon` (at aircraft only) and
+/// `interceptor` (at missiles).
+const WEAPON_DROPPED: u32 = 1 << 8;
+const WEAPON_TRACKS: u32 = 1 << 13;
+const WEAPON_WATER: u32 = 1 << 16;
+const WEAPON_TO_AIR: u32 = 1 << 17;
+const WEAPON_INTERCEPTOR: u32 = 1 << 30;
+
+/// What the air arm (`air.rs`) reads of a type.
+impl Def {
+    /// The damage of one bomb, for a type whose first weapon is dropped from above. The game goes by the same weapon:
+    /// an aircraft with it is given an air strike for its order to attack (`specs/orders.md`, the mode-3 rule).
+    pub fn bomb(self) -> Option<u32> {
+        let weapon = address(r32(self.0 + L::UnitDef::weapons));
+        (weapon != 0 && r32(weapon + L::WeaponDef::flags) & WEAPON_DROPPED != 0).then(|| ru16(weapon + L::WeaponDef::damage))
+    }
+
+    /// The type's best weapon against aircraft: its slot, its reach in world units, and its damage for each tick of
+    /// its reload. No rule of the game keeps a weapon from being fired at an aircraft, but a shot that does not follow
+    /// its target seldom hits one: the weapons that count are those that track (but torpedoes, and the missiles that
+    /// shoot down missiles) and those that fire at aircraft only.
+    pub fn anti_air(self) -> Option<(u32, i32, f32)> {
+        let mut best: Option<(u32, i32, f32)> = None;
+        for slot in 0..3 {
+            let weapon = address(r32(self.0 + L::UnitDef::weapons + 4 * slot));
+            if weapon == 0 {
+                continue;
+            }
+            let flags = r32(weapon + L::WeaponDef::flags);
+            let tracks = flags & WEAPON_TRACKS != 0 && flags & (WEAPON_WATER | WEAPON_INTERCEPTOR) == 0;
+            if !tracks && flags & WEAPON_TO_AIR == 0 {
+                continue;
+            }
+            let power = (ru16(weapon + L::WeaponDef::damage) * ru16(weapon + L::WeaponDef::burst).max(1)) as f32 / ru16(weapon + L::WeaponDef::reloadTime).max(1) as f32;
+            if best.is_none_or(|(_, _, p)| power > p) {
+                best = Some((slot, r32(weapon + L::WeaponDef::range) as i32, power));
+            }
+        }
+        best
+    }
+}
+
 /// Whether a weapon costs energy or metal a shot.
 fn weapon_costs(weapon: u32) -> bool {
     r32(weapon + L::WeaponDef::energyPerShot) != 0 || r32(weapon + L::WeaponDef::metalPerShot) != 0
