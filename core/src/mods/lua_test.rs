@@ -197,6 +197,22 @@ fn a_trap_in_message_drops_its_mod_and_another_lua_mod_runs_on() {
 }
 
 #[test]
+fn a_value_number_out_of_range_reaches_only_a_handler_of_every_subject() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("lua-cob-range");
+    let listed = lua_mod(&ts, "Listed", r#"Mod.on("CobGetValue", function() return 1 end, {subjects = {5000, 65535}})"#, &["CobGetValue"]);
+    let every = lua_mod(&ts, "Every", r#"Mod.on("CobGetValue", function(u, n, a, b, c, d, current) return current + 10 end)"#, &["CobGetValue"]);
+    let mut m = machine(&set_of(&ts, &[listed.clone(), every]));
+    assert_eq!(get(&mut m, 5000), 11);
+    assert_eq!(get(&mut m, 65535), 11);
+    for n in [5001, 65536, 70000, u32::MAX] {
+        assert_eq!(get(&mut m, n), 10, "value {n}: only the handler of every subject");
+    }
+    let mut m = machine(&set_of(&ts, &[listed]));
+    assert_eq!(get(&mut m, 70000), 0, "an out-of-range number is in no list");
+}
+
+#[test]
 fn a_lua_cob_set_value_send_is_applied_after_the_scripts_run() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let ts = TestStore::new("lua-cob-send");
