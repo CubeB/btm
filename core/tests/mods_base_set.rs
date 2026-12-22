@@ -49,8 +49,8 @@ fn the_base_set_changes_nothing_and_a_set_changes_only_the_sync_hash() {
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("set.btmrec").display()), &args[..2]);
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     // unsynced data is no file of the match: every player may have its own
-    let broken = put(&store, b"no unit script");
-    let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "scripts/armcom.cob", "synced": false}}]}}"#).as_bytes());
+    let broken = put(&store, b"no model");
+    let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "objects3d/armcom.3do", "synced": false}}]}}"#).as_bytes());
     let look = play(&core, &game, &dir, "look", "", &[&args[..], &["--client-mod".to_string(), look]].concat());
     assert!(look.trace == base.trace && look.events == base.events, "unsynced data changed the match");
     assert_eq!(hashes(&look.record), hs);
