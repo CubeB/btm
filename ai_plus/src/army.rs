@@ -89,8 +89,9 @@ pub struct Memory {
     gave_up_at: Option<u32>,
     /// When the strike began.
     struck_at: u32,
-    /// The wave has gathered short of its target and gone in.
+    /// The wave has gathered short of its target and gone in, and when the gathering began.
     staged: bool,
+    gather_at: u32,
     /// When the wave left, and the most units it has had.
     left_at: u32,
     peak: u32,
@@ -111,6 +112,7 @@ pub const NO_MEMORY: Memory = Memory {
     gave_up_at: None,
     struck_at: 0,
     staged: false,
+    gather_at: 0,
     left_at: 0,
     peak: 0,
     regroup: false,
@@ -227,6 +229,13 @@ pub struct World {
     /// above 0.6 it is ahead, below 0.3 it is losing.
     pub chance: f32,
 }
+
+/// A wave this many times as strong as what guards the commander strikes again without the rest (0: never).
+const OVERWHELM: f32 = crate::knob::knob!("OVERWHELM", 0);
+/// Whether a strike gathers short of the commander before it goes in (as `STAGE` does for a wave), and whether the
+/// units made while it is on stay at home.
+const STRIKE_STAGE: bool = crate::knob::knob!("STRIKE_STAGE", 0) != 0.0;
+const STRIKE_SHUT: bool = crate::knob::knob!("STRIKE_SHUT", 0) != 0.0;
 
 /// A siege: this share of the army is units whose weapon reaches `SIEGE_RANGE` world units or more, beyond a
 /// commander's D-gun and its walk towards an enemy; the strike on the commander is theirs alone, when the wave has
@@ -471,6 +480,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         memory.fought = me.fought();
         memory.fought_at = now;
         memory.left_at = now;
+        memory.gather_at = now;
         joining = true;
     }
     // A wave that has grown strong goes for the enemy commander: its loss ends the enemy where the game is so set, and
@@ -486,6 +496,9 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     let wave_metal: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(|u| metal(u.def())).sum();
     let health = world.commander.map_or(0, Unit::health_percent);
     let rested = memory.gave_up_at.is_none_or(|t| now.wrapping_sub(t) >= STRIKE_REST);
+    // A wave many times as strong as the commander's guard does not wait out the rest after a strike given up.
+    let strength_all: f32 = army().filter(|u| memory.in_wave(*u) && goes(u.def())).map(power).sum();
+    let rested = rested || (OVERWHELM > 0.0 && strength_all >= OVERWHELM * world.guard_commander.max(1.0));
     let least = if AHEAD_ON && world.chance >= AHEAD { STRIKE_AHEAD } else { STRIKE };
     let begins = memory.attacking
         && !memory.striking
@@ -495,6 +508,15 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         && strength >= ODDS * world.guard_commander;
     if begins {
         memory.struck_at = now;
+        if STRIKE_STAGE {
+            // The strike gathers short of the commander first, as a wave does short of its target.
+            memory.staged = false;
+            memory.gather_at = now;
+        }
+    }
+    // While a strike is on, units made later stay at home (`STRIKE_SHUT`): sent after it in threes they arrive alone.
+    if STRIKE_SHUT && memory.striking {
+        joining = false;
     }
     // The clock of a strike runs from when the wave is there: one begun from far off was given up before it arrived.
     let walking = STRIKE_ARRIVE
@@ -519,18 +541,22 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
     // A wave gathers short of its target before it attacks, so that it arrives together and not strung out by its
     // units' speeds. It attacks when most of it is there, or after a while.
     let stage = stage_point(world.home, target.cell());
-    if memory.striking {
+    if memory.striking && !STRIKE_STAGE {
         memory.staged = true;
     }
-    let mut staging = STAGE && memory.attacking && !memory.staged;
+    let mut staging = (STAGE || (STRIKE_STAGE && memory.striking)) && memory.attacking && !memory.staged;
     if staging {
         let there = stage.map_or(0, |at| army().filter(|u| memory.in_wave(*u) && distance(u.cell(), at) <= STAGE_NEAR).count() as u32);
         let gathered = wave > 0 && 10 * there >= STAGE_SHARE * wave;
-        if stage.is_none() || gathered || now.wrapping_sub(memory.left_at) >= STAGE_WAIT {
+        if stage.is_none() || gathered || now.wrapping_sub(memory.gather_at) >= STAGE_WAIT {
             memory.staged = true;
             staging = false;
             turns = true;
         }
+    }
+    // A strike's clock does not run while it gathers.
+    if staging && memory.striking {
+        memory.low_at = now;
     }
     let send = |unit: Unit| match stage {
         Some(at) if staging => {
@@ -567,7 +593,7 @@ pub fn pass(slot: u32, memory: &mut Memory, world: &World, now: u32) {
         }
         // A unit with an order it was given is left to it: an order is given once, but for a wave that turns.
         if turns && goes && memory.in_wave(unit) {
-            strike(unit, aim(unit));
+            send(unit);
             continue;
         }
         if !unit.free() {
