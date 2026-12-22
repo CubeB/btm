@@ -950,16 +950,20 @@ the module made them, and handed over before the frame is presented:
 - **The groups the core provides.** The presentation module imports six groups (`kit:docs/module-abi.md`, section 17, "What it may
   import"): `display`, `sound`, `interface`, `commands`, `music` and `files`. The core defines every import of every one of them,
   each by its name and with the signature the kit gives it (`kit:wasm/modules.json`, `signatures`; for `music`, nine calls, section 17 of
-  the ABI page), and the module's entry (`kit:wasm/modules.json`, `modules`, `presentation`) names the major of the eight interfaces it is built against
-  (`presentation`, the six groups and `view`). The core has no file to read them from: it carries the manifest with its modules (the table of inputs, "The modules").
-  A module that imports a name the core did not define, or one of another type, does not instantiate: the refusal is `instantiate`, the seventh in the
-  order of `kit:docs/core-gate.md`, "loader and fuel", "Which error comes first" (`specs/engine-core.md`, section 4.9, lists it: after `nan_unwrapped`, before the module's start function runs), a start-up refusal that ends
-  the run as `specs/engine-core.md`, section 4.8, says, and the module of a core that leaves a call of the `music` group undefined is refused this way.
+  the ABI page). The majors the core holds for the module's entry are the kit's (`kit:wasm/modules.json`, `majors`): `presentation` 1, `display`, `sound`,
+  `interface`, `commands` and `music` 1, `files` 3 and `view` 3, and the module is built against these. A module that imports a name the core did
+  not define, or one of another type, does not instantiate: in the core's own run the refusal is `instantiate`, the seventh in the
+  order of `kit:docs/core-gate.md`, "loader and fuel", "Which error comes first" (`specs/engine-core.md`, section 4.9, lists it: after
+  `nan_unwrapped`, before the module's imports are linked), a start-up refusal that ends the run as `specs/engine-core.md`, section 4.8, says; the line
+  `load: the module has an import the interface does not list` is the presentation gate's answer for a module it hosts itself
+  (`kit:docs/presentation-interface.md`, section 4), not an output of a core's run.
   In a test-mode run, which has no music device, the core answers the nine calls as the gate's host does
   (`kit:docs/presentation-interface.md`, section 4, "`music`"; `kit:docs/presentation-gate.md`, "The music's fades"): `TrackCount` 16 (0 in a
-  session that starts in a match), `Playing` 0, and the other calls written as the sound log's music lines (4.10;
-  `kit:docs/sound-log.md`, "Kinds") and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
-  `a music track is outside 1 to the track count` and `a music volume is outside 0 to 64`.
+  session that starts in a match, so that every `PlayTrack` is then refused), `Playing` 0, and the other calls written as the sound log's music lines (4.10;
+  `kit:docs/sound-log.md`, "Kinds"), one line for each call the core receives (the module's own check that a category differs from the last comes
+  first, so the host adds none), and refused as "A refused call" below says, with the kit's texts `a music category is outside 0 to 4`,
+  `a music track is outside 1 to the track count` and `a music volume is outside 0 to 64`. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which
+  the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
   `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
