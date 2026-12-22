@@ -166,6 +166,9 @@ def run(a):
         text = re.sub(r"(?m)^map .*", f"map {map_name}", scenario)
         text = re.sub(r"(?m)^(game_seed|crt_seed) .*", rf"\1 {seed}", text)
         text = re.sub(r"(?m)^ticks .*", f"ticks {a.ticks}", text)
+        for line in getattr(a, "set", None) or []:
+            key, _, value = line.partition("=")
+            text = "".join(row for row in text.splitlines(True) if not row.startswith(key + " ")) + f"{key} {value}" + chr(10)
         if getattr(a, "sides", None):
             for slot, side in enumerate(a.sides.split(",")):
                 text = re.sub(rf"(?m)^player{slot}\.side .*", f"player{slot}.side {side}", text)
@@ -359,6 +362,7 @@ def main():
     r.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     r.add_argument("--ticks", type=int, default=30000)
     r.add_argument("--sides", help="the sides of slots 0 and 1, as ARM,CORE (both ARM without it)")
+    r.add_argument("--set", action="append", help="a line of the scenario, as difficulty=2 (may be given more than once)")
     r.add_argument("--report", type=int, default=1800)
     r.add_argument("--game")
     r.add_argument("--core")
@@ -385,6 +389,7 @@ def main():
     g.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     g.add_argument("--ticks", type=int, default=30000)
     g.add_argument("--sides", help="the sides of slots 0 and 1, as ARM,CORE (both ARM without it)")
+    g.add_argument("--set", action="append", help="a line of the scenario, as difficulty=2 (may be given more than once)")
     g.add_argument("--report", type=int, default=1800)
     g.add_argument("--game")
     g.add_argument("--core")
