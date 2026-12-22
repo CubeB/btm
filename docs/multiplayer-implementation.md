@@ -196,7 +196,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Verdict` | 10 | host to guests | a desync (tick and each slot's hash). The codec also has a drop (slot, tick) and an end (reason), which the host does not send |
 | `Ping` / `Pong` | 11, 12 | guest / host | a timestamp, echoed. The session answers a `Ping`; `btm-netplay` sends none |
 | `Punch` | 13 | host to guest | nothing (5.4) |
-| `Bye` | 14 | both | nothing: the sender leaves |
+| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command and sync hash numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 
 `Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
@@ -253,9 +253,36 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 - The presentation module's own `PLAYERS_LEAVE_GAME` is not carried as a payload: it names no player and ends
   the match of the machine that applies it. The peer that gives it submits `Leave`.
 - A peer that stops (the exit dialog, a closed window, the end of the program) sends `Bye` before its socket
-  closes. A guest sends it 3 times; the host takes it as a drop "it left" at once. The host sends a `Bye` to each
+  closes. A guest sends it 3 times; the host takes it as a drop "it left" at once (or when what the guest sent before
+  it has arrived, below). The host sends a `Bye` to each
   guest that has acknowledged every bundle, and after a moment to every guest, so that a guest plays what it was
   sent before it learns the match is over; the guest's match then ends with "the host ended the match".
+- Nothing of a link follows its first `Bye` but more `Bye`s. With its first `Bye` a guest first sends what it
+  would send in a pass, whatever the time since its last send: its `Input` (its commands not acknowledged and its
+  acknowledgement of the bundles) and its `State` with every sync hash not acknowledged, the hash of its last tick
+  among them.
+- A guest's `Bye` in a match carries two u32: the number of its next command and of its next sync hash (the lobby's
+  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command and hash below those
+  numbers. Otherwise, as when the network delivers the `Bye` before the `Input` or `State` sent ahead of it, the
+  host goes on taking the link's `Input` and `State`, sends the guest nothing and does not wait for it, and drops
+  it when the last of them arrives or 500 ms after the `Bye`, whichever is first. So the last commands come before
+  the `Leave` and the last hash is compared, even when the host plays that tick after the guest has gone.
+- With its first `Bye` to a guest the host first sends what it would send in a pass: its `Bundles`, `State` and
+  any `Verdict`. A host that leaves closes no more ticks, and every `Bye` it sends names the last tick its own match
+  played (its record's last). A guest told `Bye` once it had acknowledged every bundle is then sent nothing but
+  `Bye`, in every pass. A guest the host told before that (the `Bye` sent to every guest after a moment) goes on being sent
+  the host's passes until it has acknowledged every bundle, so that a bundle lost on the way still reaches it, and
+  only `Bye` after.
+- A `Bye` with a valid tag of a link the host has closed (a guest's second and third) changes nothing and is not
+  counted among the refused datagrams.
+- A guest told `Bye` does not end its match at once: it goes on taking bundles and sending its passes until it
+  holds every bundle up to the tick the first `Bye` names (for an empty `Bye`, the last tick the host said it
+  closed), or until 500 ms after that `Bye`, and only then ends with "the host ended the match", after playing the
+  bundles it holds up to that tick and none after it. Later `Bye`s do not move that tick. So a `Bye` that overtakes
+  the last bundles, or a forced `Bye` to a guest whose last bundles were lost and are sent again, still lets it play
+  exactly to the host's last tick. One limit: a host whose player quits mid-match may have closed ticks ahead of
+  what it played, and a guest may have played some of them. Such a guest ends as soon as it takes the `Bye` and
+  keeps what it played: its record runs past the host's, and the hashes of those ticks are compared with nothing.
 - A peer lost without a `Bye` is found by the timeouts of 4.5.
 - In the lobby, a host that leaves sends each guest a `Bye` of its link every 30 ms for 150 ms; a guest shows
   "The host closed the game.". A guest that leaves the lobby sends 3 `Bye` packets and the host frees its seat.

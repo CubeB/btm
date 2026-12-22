@@ -155,7 +155,7 @@ jobs:
         run: |
           set -eu
           # jit: the modules run compiled (wasmtime), several times faster than interpreted; the traces are the same.
-          for t in ${TARGETS//,/ }; do cargo build --release --locked --features jit --target "$t"; done
+          for t in ${TARGETS//,/ }; do cargo build --release --locked --features jit,mods --target "$t"; done
       - name: Package
         run: |
           set -eu
