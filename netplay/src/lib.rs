@@ -985,6 +985,8 @@ struct Inner {
     done: bool,
     /// the match's thread is done: the other end is told before the socket closes
     leaving: bool,
+    /// the last tick this machine's match played, fixed when it starts to leave
+    end_tick: u32,
     byes: u32,
     /// the host left its lobby (the game's menus): since when its guests are told so
     closing: Option<Instant>,
@@ -1492,7 +1494,7 @@ impl Inner {
                 if self.leaving {
                     // a guest that has every bundle is told at once; after a moment, every guest
                     self.byes += 1;
-                    for (to, d) in host.leave(self.byes > 60, now) {
+                    for (to, d) in host.leave(self.byes > 60, now, self.end_tick) {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1508,7 +1510,8 @@ impl Inner {
                     let period = Duration::from_micros(self.tick_ms * 10_000 / self.speed.clamp(1, 20) as u64);
                     let mut n = 0;
                     // never more than five in one go, and not far ahead of what this machine has played
-                    while Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
+                    // a host that leaves closes no more ticks: its match ended at `end_tick`, which its guests play to
+                    while !self.leaving && Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
                         let (t, b) = host.close_tick();
                         let cmds = decode(&b);
                         for c in &cmds {
@@ -1793,7 +1796,11 @@ impl Drop for NetHook {
             r.end(self.last);
         }
         // the last acknowledgements and hashes go out, then the `Bye`, before the socket closes
-        self.inner.lock().unwrap().leaving = true;
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.leaving = true;
+            g.end_tick = self.last;
+        }
         std::thread::sleep(Duration::from_millis(400));
         self.inner.lock().unwrap().done = true;
     }
@@ -2348,7 +2355,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();

@@ -20,8 +20,8 @@ pub const BEHIND_TICKS: u32 = 90;
 pub const BEHIND_DROP_MS: u64 = 30_000;
 /// How long the host waits, after a guest's `Bye`, for the commands and sync hashes the `Bye` says were sent before it.
 pub const BYE_WAIT_MS: u64 = 500;
-/// How long a guest told `Bye` waits for the bundles up to the last tick the host names, which the host goes on sending while its
-/// socket stays open (400 ms after its match ends).
+/// How long a guest told `Bye` waits for the bundles up to the last tick of the host's match, which its `Bye` names: the host goes
+/// on sending missing bundles while its socket stays open (400 ms after its match ends).
 pub const END_WAIT_MS: u64 = 500;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
@@ -68,8 +68,6 @@ struct Link<A> {
     told_bye: bool,
     /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
     settled: bool,
-    /// the last tick it was sent when it was settled, which its `Bye`s name
-    end_tick: u32,
     /// its `Bye` arrived before what it says was sent first: the next command and hash numbers awaited, and when it arrived
     bye_wait: Option<(u32, u32, u64)>,
 }
@@ -95,15 +93,8 @@ pub struct Host<A> {
     pub drop_ms: u64,
     /// datagrams that were not a packet of a link of this match
     pub rejected: u64,
-}
-
-impl<A> Link<A> {
-    fn settle(&mut self) {
-        if !self.settled {
-            self.settled = true;
-            self.end_tick = self.out.next().wrapping_sub(1);
-        }
-    }
+    /// the last tick of the host's match, fixed when it starts to leave: every `Bye` names it
+    end: Option<u32>,
 }
 
 impl<A: Clone + PartialEq> Host<A> {
@@ -124,6 +115,7 @@ impl<A: Clone + PartialEq> Host<A> {
             paused: false,
             drop_ms: DROP_MS,
             rejected: 0,
+            end: None,
         }
     }
 
@@ -149,7 +141,6 @@ impl<A: Clone + PartialEq> Host<A> {
             loaded: false,
             told_bye: false,
             settled: false,
-            end_tick: 0,
             bye_wait: None,
         });
     }
@@ -366,9 +357,7 @@ impl<A: Clone + PartialEq> Host<A> {
         for i in 0..self.links.len() {
             let l = &mut self.links[i];
             // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them until it has
-            if l.told_bye && l.out.is_empty() {
-                l.settle();
-            }
+            l.settled |= l.told_bye && l.out.is_empty();
             if l.gone || l.settled || l.bye_wait.is_some() {
                 continue;
             }
@@ -461,11 +450,9 @@ impl<A: Clone + PartialEq> Host<A> {
     /// was sent before it learns the match is over. Call it until the program ends; a `Bye` may be lost.
     pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
+        let last = self.end.unwrap_or(self.tick);
         for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.out.is_empty())) {
-            if l.out.is_empty() {
-                l.settle();
-            }
-            let last = if l.settled { l.end_tick } else { l.out.next().wrapping_sub(1) };
+            l.settled |= l.out.is_empty();
             if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &msg::encode_end(last)) {
                 l.number += 1;
                 l.told_bye = true;
@@ -477,8 +464,10 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// The host leaves a match: as `bye`, but a guest about to get its first `Bye` is first sent what `poll` would send it (the
     /// last acknowledgements and any verdict), since `poll` sends nothing after the `Bye` to a guest that has every bundle. A guest
-    /// once told is told again in every call, whatever is closed after.
-    pub fn leave(&mut self, force: bool, now: u64) -> Vec<(A, Vec<u8>)> {
+    /// once told is told again in every call, whatever is closed after. `last_tick` is the last tick of the host's own match: the first
+    /// call fixes it, and every `Bye` names it.
+    pub fn leave(&mut self, force: bool, now: u64, last_tick: u32) -> Vec<(A, Vec<u8>)> {
+        self.end.get_or_insert(last_tick);
         let mut out = Vec::new();
         for i in 0..self.links.len() {
             let l = &self.links[i];
@@ -578,6 +567,10 @@ impl<A: Clone + PartialEq> Guest<A> {
 
     /// The bundle of the next tick, when it has arrived: the tick and its commands.
     pub fn take_bundle(&mut self) -> Option<(u32, Bundle)> {
+        // nothing after the last tick of the host's match is played, though it may have been closed before the host left
+        if self.ending.is_some_and(|(last, _)| self.bundles.next() - self.ready.len() as u32 > last) {
+            return None;
+        }
         let b = self.ready.pop_front()?;
         let tick = self.bundles.next() - self.ready.len() as u32 - 1;
         self.tick = tick;
@@ -655,10 +648,9 @@ impl<A: Clone + PartialEq> Guest<A> {
             }
             // a Bye can overtake the last bundles, or come while some are lost and sent again: they are waited for
             Type::Bye => {
-                let last = msg::decode_end(p.body).unwrap_or(0).max(self.host_tick);
-                self.host_tick = last;
-                let at = self.ending.map_or(now, |(_, at)| at);
-                self.ending = Some((last, at));
+                if self.ending.is_none() {
+                    self.ending = Some((msg::decode_end(p.body).unwrap_or(self.host_tick), now));
+                }
                 self.check_end(now);
             }
             _ => {}
