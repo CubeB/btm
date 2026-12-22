@@ -3,8 +3,9 @@
 ## What was built
 
 `/work/core` is a Rust crate (`engine-core`, binary `core`), one static non-PIE musl x86_64 executable
-(`.cargo/config.toml`: `+crt-static`, `relocation-model=static`; `readelf -d` shows no dynamic section, no
-interpreter). It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
+when built with `--target x86_64-unknown-linux-musl` (`.cargo/config.toml` gives that target `+crt-static` and
+`relocation-model=static`; `readelf -d` shows no dynamic section, no interpreter). wasmtime's C helper needs a C compiler
+for the target (`CC_x86_64_unknown_linux_musl`, clang will do). Without `--target` the build is the host's ordinary one. It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
 
 | Group | File | Notes |
 | --- | --- | --- |

@@ -1,2 +1,5 @@
-[build]
+# The form the gate runs: a static, non-PIE x86_64 Linux executable, `cargo build --release --target x86_64-unknown-linux-musl`.
+# Only for that target, and only with --target even on a musl host: without it the flags reach the procedural macros of the
+# compiled runtime too, which cannot be built with them.
+[target.x86_64-unknown-linux-musl]
 rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
