@@ -20,6 +20,8 @@ function fit.update(state)
   fit.x = state.viewX + (state.viewW - fit.w) // 2
   fit.y = state.viewY + (state.viewH - fit.h) // 2
   fit.worldW, fit.worldH = worldW, worldH
+  fit.dot = state.viewH >= 832 and 5 or 3
+  fit.block = 2 * fit.dot - 1
   return true
 end
 

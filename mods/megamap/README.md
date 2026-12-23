@@ -13,9 +13,12 @@ TADR's source.
 | `picture.lua` | reading the view and drawing it |
 | `main.lua` | opening, closing and the mouse |
 
-To play it, put `mod.json` and each script in a mod store under their digests (`blobs/<first 2 hex digits>/<digest>`) and
-name the manifest's digest in `--client-mod`. A change to a script changes its digest, which `mod.json` must then name:
-`core/tests/megamap_mod.rs` checks it.
+To play it, put it in a mod store and name the digest D that the tool prints in `--mod-store STORE --client-mod D`:
+
+    python3 -I tools/mod_store.py STORE mods/megamap
+
+After a change to a script, run the tool with `--fix` before STORE, which corrects the digest in `mod.json`;
+`core/tests/client_mods.rs` checks it.
 
 ## Controls
 
@@ -68,7 +71,8 @@ Without an `[Icon]` section the files have fixed names, each optional: `<side>` 
 
 ## Limits
 
-- Features can't be targeted, and are shown as dots.
-- The nuke icon is not used yet: a script can't tell which weapons are nuclear missiles.
+- Features are dots, and only the indestructible ones are shown. A click on ground moves the units and never reclaims a tree or a
+  wreck; pick the reclaim order for that, and click the exact place.
+- The picture of an icon should have an even width: one with an odd width is drawn slanted.
 - Order lines stop after 4000 orders in a frame.
-- An order whose target has gone out of view has no line.
+- An order whose target is out of view, a radar contact included, has no line.

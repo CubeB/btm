@@ -23,7 +23,7 @@ local ORDERS = {"type", "target", "x", "y", "z"}
 local units, contacts
 local unitX, unitY, contactX, contactY = {}, {}, {}, {}
 local shots = {xs = {}, ys = {}, colours = {}, n = 0}
-local outlines = {[5] = {xs = {}, ys = {}, colours = {}, n = 0}, [7] = {xs = {}, ys = {}, colours = {}, n = 0}}
+local outlines = {}
 local nukes = {xs = {}, ys = {}, n = 0}
 local features = {}
 local selection, chosen = {}, {}
@@ -55,7 +55,7 @@ local function readFeatures()
   for i = 1, rows.n do
     local def = FeatureDefs[rows.type[i]]
     if def and def.indestructible then
-      local size = math.max(2, fit.length(16 * math.max(def.footprintX, def.footprintZ)))
+      local size = math.max(2, math.min(fit.length(16 * math.max(def.footprintX, def.footprintZ)), fit.block))
       local list = features[size]
       if not list then
         list = {xs = {}, ys = {}, colours = {}, n = 0}
@@ -107,7 +107,7 @@ function picture.read()
   readAt = tick
 
   icons.clear()
-  outlines[5].n, outlines[7].n = 0, 0
+  for _, list in pairs(outlines) do list.n = 0 end
   local ofContact, ofUnit, colourOf = icons.ofContact, icons.ofUnit, icons.colourOf
   local fx, fy, fw, fh, ww, wh = fit.x, fit.y, fit.w, fit.h, fit.worldW, fit.worldH
   local xs, ys, zs, owners = contacts.x, contacts.y, contacts.z, contacts.owner
@@ -127,15 +127,18 @@ function picture.read()
     unitX[i], unitY[i] = x, y
     local owner, isChosen = owners[i], chosen[ids[i]]
     local g = ofUnit(types[i], owner, isChosen)
-    if isChosen and g.size then add(outlines[g.size + 2], x, y, WHITE) end
+    if isChosen and g.size then
+      local size = g.size + 2
+      outlines[size] = outlines[size] or {xs = {}, ys = {}, colours = {}, n = 0}
+      add(outlines[size], x, y, WHITE)
+    end
     local n, colours = g.n + 1, g.colours
     g.n = n
     g.xs[n], g.ys[n] = x - g.left, y - g.top
     if colours then colours[n] = colourOf(owner) end
   end
   icons.trim()
-  cut(outlines[5])
-  cut(outlines[7])
+  for _, list in pairs(outlines) do cut(list) end
 end
 
 -- The row whose icon is nearest to a screen point, among those it is on: a unit's number, and its row of the units when it is one.
@@ -161,6 +164,16 @@ function picture.pick(sx, sy)
   end
   if row and row < 0 then return found, nil, -row end
   return found, row
+end
+
+-- The selected units that can move.
+function picture.movers()
+  local list = {}
+  for i = 1, units.n do
+    local def = chosen[units.id[i]] and UnitDefs[units.type[i]]
+    if def and def.mobile then list[#list + 1] = units.id[i] end
+  end
+  return list
 end
 
 function picture.isMine(row)
