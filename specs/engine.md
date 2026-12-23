@@ -395,8 +395,8 @@ the offset of `g_movementClasses`, divided by 16; the class's pass map is record
 and `LastUnit` `Player.unitsEnd` of player `player`, each as it is: the offsets of the player's first and last slot, both
 slots of the player's range (`specs/players.md`). `NextUnit` returns `unit` + 280, the record after it in the table, with no test
 against the end of the player's range: after a player's last slot it is the next player's first, which the walk neither skips nor
-wraps. A caller that walks stops when it has seen `LastUnit`. Each call reads the player's words afresh, and the walk never reads a
-record: a unit removed between two calls changes nothing of what `NextUnit` gives, and `UnitInfo` of its slot answers 0 (below).
+wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed between two calls changes nothing of what `NextUnit` gives, and
+`UnitInfo` of its slot answers 0 (below).
 
 **`econworld`.**
 
@@ -404,7 +404,7 @@ record: a unit removed between two calls changes nothing of what `NextUnit` give
 - **`Difficulty()`** returns `Game.difficulty`. **`Wind()`** returns `Game.windStrength` and **`Tide()`** `Game.tidal`, each as the
   float it holds, bit for bit. (Every recording holds +0.0 for both.)
 - **`SharingEnabled()`** returns 1 when bit 0 of `Game.netGameFlags` is set, or when the run is a test-mode run (`engine_host.TestMode`
-  returns 1) and a player record has `Player.type` 3 (a remote slot, `kit:docs/scenario-format.md`, section 3.4), and 0 otherwise.
+  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4: a player record with `Player.type` 3), and 0 otherwise.
 - **`PlayerInfo(player, out)`** fills `EconPlayerInfo` from the record of the player: `active` is `Player.active` as it is, `controller`
   `Player.type` and `index` `Player.index`. With *i* the record `Player.info` names (0 for none, which makes the next four 0):
   `human` is 1 when `PlayerInfo.kind` of *i* is 1; `shareMetal`, `shareEnergy` and `shareMapping` are its bits 1, 2 and 5 of the byte at 151.
@@ -413,12 +413,11 @@ record: a unit removed between two calls changes nothing of what `NextUnit` give
 - **`UnitSlot(unit)`** returns (`unit` − `Game.units`) divided by 280, as a signed int.
 - **`UnitInfo(unit, out)`** fills `EconUnitInfo` from the record, whether or not the unit is in play: `player` is `Unit.playerIndex`; `type`
   `Unit.unitDefIndex`; `structure` bit 29 of `Unit.flags`; `active` bit 0 of `Unit.activateFlags`; `cloakOn` bit 11 of `Unit.flags` (the bit
-  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set (the state the last move-rate step
-  left, `specs/engine-play.md`); `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
+  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set; `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
   `cellX`, `cellY`, `footprintX` and `footprintY` the four 16-bit values of `Unit.cell` and `Unit.footprint`, sign-extended;
   `hasScript` 1 when `Unit.script` is not 0. It returns 1 when bit 28 of `Unit.flags` is set (the unit is in play) and 0 otherwise. A
   slot no unit occupies has `Unit.flags` 0 and every field but `playerIndex` 0, and the recordings show it: result 0, `player` the
-  slot's and every other member 0 (`i econworld.UnitInfo Unit#6 = 0`, then `o uinfo (1,0,0,0,0,0,0,0,f32:0x00000000,f32:0x00000000,0,0,0,0,0)`).
+  slot's and every other member 0 (`i econworld.UnitInfo Unit#254 = 0`, then `o uinfo (1,0,0,0,0,0,0,0,f32:0x00000000,f32:0x00000000,0,0,0,0,0)`).
   What a removed unit's members hold is what its record holds, and nothing judges them.
 - **`TypeInfo(type, out)`** fills `EconTypeInfo` with the ten floats of element `type` of `Game.defs` (`energymake`, `energyuse`, `metalmake`,
   `extractsMetal`, `windgenerator`, `tidalgenerator`, `cloakcost`, `cloakcostmoving`, `energystorage`, `metalstorage`, in that order), as they
@@ -448,14 +447,12 @@ record: a unit removed between two calls changes nothing of what `NextUnit` give
 - **`SeenSize(width, height)`** writes `Game.width` shifted right by 1 (arithmetic) to the word `width` points to and `Game.height` shifted
   right by 1 to the word `height` points to.
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
-- **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), walks the cells of the segment, returning 0 at the first cell that is not `InBounds` or whose
-  `Pass` is below 1, and 1 when it has tested the last. With *dx* = *x1* − *x0*, *dy* = *y1* − *y0*, *nx* = |*dx*|, *ny* = |*dy*|, *sx* = −1 when
-  *dx* < 0 and else 1, *sy* likewise for *dy*, the walk starts at (*x0*, *y0*) with *ix* = *iy* = 0 and repeats: test the cell; when *ix* ≥ *nx* and
-  *iy* ≥ *ny* return 1; *d* = (1 + 2 *ix*) *ny* − (1 + 2 *iy*) *nx*; when *d* is 0, the cells (*x* + *sx*, *y*) and (*x*, *y* + *sy*) must pass the
-  same test, and the walk moves to (*x* + *sx*, *y* + *sy*), with *ix* and *iy* each one more; when *d* < 0 it moves one cell in x (*ix* one more),
-  and otherwise one in y (*iy* one more). (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+- **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
+  centres of the two cells crosses, both ends included, is `InBounds` and has `Pass` of at least 1, and 0 otherwise. Where the segment passes exactly
+  through the corner shared by four cells, the two cells beside the corner that it does not enter must pass as well, and the walk goes on
+  diagonally. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when `InBounds` is 0, and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
-  gives it, from the terrain and the features alone: each cell's pass value without its second condition (the unit on it). (The pathfinding
+  gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell. (The pathfinding
   module never calls it, and no recording or vector does: Unrecorded.)
 
 ## 5. Exactness
