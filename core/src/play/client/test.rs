@@ -217,6 +217,21 @@ fn what_a_mod_asks_the_presentation_is_not_the_frames_cost() {
 }
 
 #[test]
+fn files_read_have_a_cap_though_none_is_found() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+           local n = 0
+           local function more(f, ...) while n < 2000 and pcall(f, ...) do n = n + 1 end end
+           more(Image.gaf, 'none.gaf', 'x', 0)
+           local gaf = pcall(Image.gaf, 'none.gaf', 'x', 0)
+           local pcx, file = pcall(Image.pcx, 'none.pcx'), pcall(Client.file, 'none')
+           error(n .. ' ' .. tostring(gaf or pcx or file), 0)
+         end)"]);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["1024 false"]);
+}
+
+#[test]
 fn the_costs_of_a_frame_have_caps() {
     let _one = lock();
     let mut g = Game::new(&[

@@ -105,8 +105,11 @@ enum Cost {
     Units,
     Items,
     Pixels,
+    Files,
 }
-const CAPS: [(usize, &str); 4] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made")];
+const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read")];
+/// What reading a file counts beside its bytes, so that small and missing files count too.
+const FILE_COST: usize = 65536;
 
 struct RunMod {
     def: Running,
@@ -116,7 +119,7 @@ struct RunMod {
     /// The count hook's firings and the commands of this frame.
     tally: u32,
     commands: u32,
-    spent: [usize; 4],
+    spent: [usize; 5],
     cover: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
@@ -408,7 +411,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         };
         let cl = client(c);
         cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 4], cover: false, map_rect: None, images: Vec::new() });
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new() });
         let inst = match made {
             Ok(inst) => inst,
             Err(e) => {
@@ -468,7 +471,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
         start(c)?;
     }
     for m in client(c).mods.iter_mut() {
-        (m.tally, m.commands, m.spent) = (0, 0, [0; 4]);
+        (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
     }
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
@@ -758,6 +761,16 @@ fn spend<C: AsContextMut<Data = Host>>(c: &mut C, cost: Cost, n: usize) -> api::
     }
     *spent += n;
     Ok(())
+}
+
+/// A file of the player's namespace, for the running mod. Its size is known only once it is read, so the last one may pass the cap.
+fn read_file<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<Option<Vec<u8>>> {
+    spend(c, Cost::Files, FILE_COST)?;
+    let got = api::file(host(c), path, true);
+    let cl = client(c);
+    let spent = &mut cl.mods[cl.cur].spent[Cost::Files as usize];
+    *spent = (*spent + got.as_ref().map_or(0, Vec::len)).min(CAPS[Cost::Files as usize].0);
+    Ok(got)
 }
 
 /// Calls an export of the presentation, which is itself in a call, for the running mod: on fuel of its own, and a trap is the mod's.

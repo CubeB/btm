@@ -392,7 +392,8 @@ what the one before it left. They don't run for an order that a script gives.
 - **Fuel** is 1100000000 for a load and 110000000 for a callback.
 - **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
   tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
-  67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing.
+  67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Client.file`, `Image.pcx`
+  and `Image.gaf` count the file's bytes and 65536 more, whether or not they find it, to 67108864, the file that reaches it included.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.

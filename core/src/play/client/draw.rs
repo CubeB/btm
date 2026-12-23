@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -220,7 +220,7 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
         o.int(*v);
         return Ok(());
     }
-    let logo = gaf_frame(h, b"anims\\fx.gaf", b"radlogo", frame);
+    let logo = file(h, b"anims\\fx.gaf", true).and_then(|b| gaf_frame(&b, b"radlogo", frame));
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(h).0.ground.colors.insert(frame, v);
     o.int(v);
@@ -229,8 +229,8 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
 
 // ---- images
 
-fn gaf_frame(h: &mut Host, path: &[u8], entry: &[u8], frame: i32) -> Option<Arc<files::gaf::GafFrame>> {
-    let gaf = files::gaf::Gaf::parse(&file(h, path, true)?).ok()?;
+fn gaf_frame(b: &[u8], entry: &[u8], frame: i32) -> Option<Arc<files::gaf::GafFrame>> {
+    let gaf = files::gaf::Gaf::parse(b).ok()?;
     let f = gaf.find(entry)?.frames.get(usize::try_from(frame).ok()?)?;
     Some(f.frame.clone())
 }
@@ -336,7 +336,7 @@ pub fn images(c: C, a: &[Arg], _: &mut Enc) -> Out {
 
 pub fn image_pcx(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, t) = (text_arg(a, 0)?, transparent(a, 1)?);
-    let i = file(host(c), path, true).and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
+    let i = read_file(c, path)?.and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
     spend(c, Cost::Pixels, i.as_ref().map_or(0, |i| i.pix.len()))?;
     keep(c, i, o)
 }
@@ -425,7 +425,7 @@ mod tests {
 
 pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, entry, frame) = (text_arg(a, 0)?, text_arg(a, 1)?, int(a, 2)?);
-    let i = gaf_frame(host(c), path, entry, frame).and_then(|f| {
+    let i = read_file(c, path)?.and_then(|b| gaf_frame(&b, entry, frame)).and_then(|f| {
         let (w, h) = (f.width as i32, f.height as i32);
         let n = w as usize * h as usize;
         let whole = n > 0 && f.plain_pixels().len() == n && f.plain_transparent().len() == n;
