@@ -1,5 +1,6 @@
 //! Models, sprites, palettes, a font and a picture: plain shapes.
 
+use crate::screens::letter;
 use crate::script::PIECES;
 use files::three_do::{ThreeDo, ThreeDoObject, ThreeDoPrimitive, ThreeDoVertex};
 use files::write::{encode_gaf, encode_three_do, GafWriteEntry, GafWriteFrame, GAF_COLOR_KEY};
@@ -68,7 +69,7 @@ fn disc(r: i32, color: impl Fn(i32, i32) -> u8) -> GafWriteFrame {
     }
 }
 
-fn gaf(entries: Vec<(&str, Vec<GafWriteFrame>)>) -> Vec<u8> {
+pub fn gaf(entries: Vec<(&str, Vec<GafWriteFrame>)>) -> Vec<u8> {
     let entries: Vec<GafWriteEntry> = entries.into_iter().map(|(name, frames)| GafWriteEntry { name: name.into(), loop_: false, frames }).collect();
     encode_gaf(&entries).expect("the sprites")
 }
@@ -98,34 +99,42 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     for name in ["palette", "guipal"] {
         out.push((format!("palettes/{name}.pal"), palette.clone()));
     }
-    out.push(("fonts/console.fnt".into(), font()));
-    out.push(("bitmaps/loadgame2bg.pcx".into(), picture(64, 48)));
+    for name in ["console", "comix"] {
+        out.push((format!("fonts/{name}.fnt"), font()));
+    }
 }
 
-/// A font whose every character from the space on is the same box, 6 by 8 pixels.
+/// A font of the letters of `screens`, 4 by 10 pixels.
 fn font() -> Vec<u8> {
-    const FIRST: u16 = 32;
-    let rows: [u64; 8] = [0b111111, 0b100001, 0b100001, 0b100001, 0b100001, 0b100001, 0b111111, 0];
-    let bits = rows.iter().fold(0, |all, row| all << 6 | row);
-    let mut out = vec![8, 0, 6, FIRST as u8];
-    // every code has the one glyph, which follows the table of offsets
-    let glyph = 4 + 2 * (256 - FIRST);
-    out.extend((FIRST..256).flat_map(|_| glyph.to_le_bytes()));
-    out.push(6);
-    out.extend_from_slice(&bits.to_be_bytes()[2..]);
+    const FIRST: u8 = 32;
+    let mut out = vec![10, 0, 4, FIRST];
+    let mut glyphs = Vec::new();
+    let table = 4 + 2 * (256 - usize::from(FIRST));
+    for c in FIRST..=255 {
+        out.extend(((table + glyphs.len()) as u16).to_le_bytes());
+        glyphs.push(4);
+        glyphs.extend(letter(c, 1).chunks(8).map(|bits| bits.iter().fold(0, |all, set| all << 1 | u8::from(*set))));
+    }
+    out.extend(glyphs);
     out
 }
 
-/// A PCX picture of diagonal stripes.
-fn picture(width: u16, height: u16) -> Vec<u8> {
+/// A PCX picture of level stripes, each row in runs of one color.
+pub fn picture(width: u16, height: u16) -> Vec<u8> {
     let mut out = vec![0; 128];
     out[..4].copy_from_slice(&[10, 5, 1, 8]);
     out[8..10].copy_from_slice(&(width - 1).to_le_bytes());
     out[10..12].copy_from_slice(&(height - 1).to_le_bytes());
     out[65] = 1;
     out[66..68].copy_from_slice(&width.to_le_bytes());
-    // a byte of 0xc0 or more would be a run
-    out.extend((0..height).flat_map(|y| (0..width).map(move |x| 16 + ((x + y) % 160) as u8)));
+    for y in 0..height {
+        let mut left = width;
+        while left > 0 {
+            let run = left.min(63);
+            out.extend([0xc0 | run as u8, 16 + (y / 16 % 2) as u8]);
+            left -= run;
+        }
+    }
     out.push(12);
     out.extend((0..=255u8).flat_map(|i| [i, i.wrapping_mul(3), 255 - i]));
     out

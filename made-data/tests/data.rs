@@ -13,7 +13,7 @@ fn every_file_is_found_and_parses() {
     for (path, bytes) in &made {
         let LoadOutcome::Data(found) = game.load(path.replace('/', "\\").to_uppercase().as_bytes()) else { panic!("{path} is not found") };
         assert!(found == *bytes, "{path} reads differently");
-        let read: Result<(), String> = match path.rsplit('.').next().unwrap() {
+        let read: Result<(), String> = match path.rsplit('.').next().unwrap().to_ascii_lowercase().as_str() {
             "tdf" | "fbi" => files::tdf::Document::parse(bytes).map(drop).map_err(|e| e.to_string()),
             "ota" => files::ota::Ota::parse(bytes).map(drop).map_err(|e| e.to_string()),
             "tnt" => files::tnt::Tnt::parse(bytes).map(drop).map_err(|e| e.to_string()),
@@ -23,6 +23,7 @@ fn every_file_is_found_and_parses() {
             "pcx" => files::pcx::Pcx::parse(bytes).map(drop).map_err(|e| e.to_string()),
             "fnt" => files::fnt::Fnt::parse(bytes).map(drop).map_err(|e| e.to_string()),
             "pal" => files::pal::Palette::parse(bytes).map(drop).map_err(|e| e.to_string()),
+            "gui" => files::gui::Gui::parse(bytes).map(drop).map_err(|e| e.to_string()),
             "txt" => Ok(()),
             other => panic!("{path}: no parser for .{other}"),
         };

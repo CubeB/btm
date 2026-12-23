@@ -103,3 +103,19 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
     playtest/target/release/btm-playtest --game DIR --mod-store /tmp/store --client-mod DIGEST
 
 `--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
+
+## Tests on made game data
+
+`cargo test` plays the scripts of `tests/menus.rs` with `--headless`, on a small game directory the crate `made-data` writes when the test
+runs. They need neither Total Annihilation nor the kit, so CI runs them. They show that btm does what `specs/` says, not that it does as
+3.1c, and a bug that needs the retail content still needs the retail game.
+
+To add a test for a play-test bug:
+
+1. Write its steps with `Script`: `click` a button, press a `key` or `ctrl` with a letter, `wait` some frames, and `shot` where the test needs the tick.
+   The buttons' places are constants at the top of the file, taken from `made-data/src/screens.rs`.
+2. Check what `play` gives back: the `matches` that were loaded, the `ticks` at the shots, and the `text` the program wrote.
+3. See it fail on the commit before the fix.
+
+`cargo run -- DIR` in `made-data` writes the same data to a folder, to play by hand with `--game DIR`. It has the way through a skirmish,
+left or played to its end, and no more: the campaigns, the multiplayer screens and the options' pages have no screens yet.
