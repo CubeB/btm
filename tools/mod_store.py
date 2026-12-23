@@ -21,18 +21,32 @@ def put(store, data):
     return digest
 
 
+def set_digests(manifest, digests):
+    """The manifest's text with its parts' digests replaced, in order, and nothing else changed."""
+    text = manifest.decode()
+    start = re.search(r'"parts"\s*:\s*', text).end()
+    end = json.JSONDecoder().raw_decode(text, start)[1]
+    places = [m.span(1) for m in re.finditer(r'"digest"\s*:\s*"([^"]*)"', text[start:end])]
+    if len(places) != len(digests):
+        sys.exit("mod.json: its parts have a digest key that is not a part's: correct the digests by hand")
+    for (a, b), digest in reversed(list(zip(places, digests))):
+        text = text[: start + a] + digest + text[start + b :]
+    return text.encode()
+
+
 def add(store, folder, fix):
     manifest = (folder / "mod.json").read_bytes()
+    digests = []
     for part in json.loads(manifest).get("parts", []):
         name = part.get("name") or part.get("path")
         digest = put(store, (folder / name.replace("\\", "/")).read_bytes())
+        digests.append(digest)
         if digest == part["digest"]:
             continue
         if not fix:
             sys.exit(f"{folder}/mod.json: {name} is {digest}")
-        # the first place with the old digest is this part's: the parts go in order
-        manifest = re.sub(re.escape(part["digest"].encode()), digest.encode(), manifest, count=1)
-    if fix:
+    if fix and digests:
+        manifest = set_digests(manifest, digests)
         (folder / "mod.json").write_bytes(manifest)
     return put(store, manifest)
 
@@ -46,4 +60,5 @@ def main(args):
         print(add(Path(args[0]), folder, fix))
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])
