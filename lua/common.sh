@@ -1,5 +1,5 @@
 # Sourced by build.sh and client/build.sh from this folder: checks the tools, builds wasi-libc, and starts the compile
-# of Lua's own sources into $obj, which the caller names, leaving the compiles' process IDs in $pids.
+# of Lua's own sources into $obj, which the caller names, with its $lua_defines if any, leaving the compiles' process IDs in $pids.
 here=$PWD
 work=$here/work
 CC=${CC:-clang}
@@ -31,7 +31,7 @@ lua_srcs="lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcode
   lundump lvm lzio lauxlib lbaselib lcorolib lmathlib lstrlib ltablib lutf8lib"
 rm -rf "$obj"
 mkdir -p "$obj"
-cflags="--target=wasm32-wasip1 --sysroot=$sys -O2 $flags -I$here/src/shim -include $here/src/config.h -I$here/vendor/lua"
+cflags="--target=wasm32-wasip1 --sysroot=$sys -O2 $flags -I$here/src/shim -include $here/src/config.h -I$here/vendor/lua ${lua_defines:-}"
 pids=
 for f in $lua_srcs; do
   # shellcheck disable=SC2086

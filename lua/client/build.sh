@@ -1,11 +1,13 @@
 #!/bin/sh
 # Builds lua/client/lua_client.wasm, the client Lua module (specs/client-lua.md, section 2): the same Lua 5.4.9 and
-# passes as ../build.sh, with a memory and a table of its own and the import group client_lua. Needs the same tools.
+# passes as ../build.sh but for the unwinding, with a memory and a table of its own and the import group client_lua. Needs the same tools.
 set -eu
 cd "$(dirname "$0")/.."
 # Measured for ../build.sh.
 STACK_SIZE=${STACK_SIZE:-1048576}
 obj=$PWD/work/client-obj
+# This module always has a count hook on (src/config.h).
+lua_defines=-DBTM_COUNT_IN_PLACE
 . ./common.sh
 out=client/lua_client.wasm
 for f in src/arena src/unwind src/libc client/client; do
@@ -20,10 +22,11 @@ for e in Record Start Load Event; do ldflags="$ldflags -Wl,--export=$e"; done
 # shellcheck disable=SC2086
 "$CC" --target=wasm32-wasip1 -nostdlib $ldflags "$obj"/*.o "$sys/lib/wasm32-wasip1/libc.a" -o "$work/client-linked.wasm"
 
-"$WASM_OPT" "$work/client-linked.wasm" --mvp-features --enable-sign-ext --enable-bulk-memory --enable-mutable-globals \
-  --asyncify --pass-arg=asyncify-removelist@btm_try --pass-arg=asyncify-imports@env.none -O3 -o "$work/client-async.wasm"
-"$WASM_TOOLS" strip -a "$work/client-async.wasm" -o "$work/client-strip.wasm"
-"$WASM_TOOLS" print "$work/client-strip.wasm" | grep -vE '^  \(export "asyncify_' | "$WASM_TOOLS" parse -o "$work/client-own.wasm"
+# Not ../build.sh's Asyncify, which also makes every call ready to be rewound: that takes the interpreter most of its time.
+python3 -I ../tools/wasm_unwind.py "$work/client-linked.wasm" -o "$work/client-unwind.wasm"
+"$WASM_OPT" "$work/client-unwind.wasm" --mvp-features --enable-sign-ext --enable-bulk-memory --enable-mutable-globals \
+  -O3 -o "$work/client-opt.wasm"
+"$WASM_TOOLS" strip -a "$work/client-opt.wasm" -o "$work/client-own.wasm"
 python3 -I ../tools/wasm_nan.py "$work/client-own.wasm" -o "$work/client-nan.wasm"
 python3 -I ../tools/wasm_fuel.py "$work/client-nan.wasm" -o "$out"
 python3 -I ../tools/wasm_nan.py "$out" --check
