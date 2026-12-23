@@ -582,7 +582,7 @@ clean-room core passes the core gate; their minors may still add to them (`kit:d
 ozgb/byte-tactics-moddable#1042).
 
 The services that the engine module answers (`specs/engine.md`: the random words, the allocators, the sim event queue and
-radar arena, the `network` group, and the world views `econworld` and `pathworld` but three of their calls) are stated for the module
-at `interfaces-v267` and `reference-traces-v128`, in the passages of sections 4.4 and 4.5 that say so and in `specs/engine.md`, section 4.9.
+radar arena, the `network` group, the world views `econworld` and `pathworld` but three of their calls, and the parsers) are stated for the module
+at `interfaces-v267` and `reference-traces-v128`, in the passages of sections 4.4 and 4.5 that say so and in `specs/engine.md`, sections 4.9 and 4.10.
 When it loads that module the core answers only `econworld.Emit`, `pathworld.BeginSearch` and `pathworld.EndSearch` of the world views itself (`specs/engine-core-transition.md`, section 2). This contract's statements of what is judged are unchanged: the draws of section 5 and
 the records of the queue are what the module does, and the core judged on them is the one that embeds it.
