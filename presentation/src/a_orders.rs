@@ -131,8 +131,8 @@ unsafe fn place(oi: usize, o: usize) -> (i32, i32, i32) {
     let target = r16(o + O_TARGET);
     if target != 0 {
         let t = find_unit(target - 1);
-        let seen = s.seen as usize + oi.min(65535) * 8;
-        let flag = s.seen as usize + 65536 * 8 + oi.min(65535);
+        let seen = s.seen as usize + oi.min(V_ORDER_ROWS - 1) * 8;
+        let flag = s.seen as usize + V_ORDER_ROWS * 8 + oi.min(V_ORDER_ROWS - 1);
         let has_last = r8(flag) != 0;
         if t != 0 {
             let (x, y, z) = (ri32(t + U_X), ri32(t + U_Y), ri32(t + U_Z));

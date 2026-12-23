@@ -13,6 +13,7 @@ mod fill;
 mod poses;
 mod rd;
 pub mod ser;
+pub mod tables;
 
 use crate::events::Rec;
 use crate::play::frame_types::{FEvent, FPose, FRadar, FrameParts};
@@ -400,15 +401,13 @@ impl ViewCtl {
 /// The `view` row of the trace: the hash of the serialisation S of the view in the view region (docs/view.md, "The recorded view").
 pub fn view_row_hash(mem: &Mem) -> u64 {
     let all = mem.all();
-    let v = all.get(VIEW_BASE as usize..).unwrap_or(&[]);
-    ser::hash_region(&v[..v.len().min(VIEW_SIZE as usize)])
+    ser::hash_region(all.get(VIEW_BASE as usize..).unwrap_or(&[]))
 }
 
 /// The serialisation S of the view in the view region (a `views/<tick>.bin` file is `BTVW`, 1, 0, 0 and these bytes).
 pub fn view_bytes(mem: &Mem) -> Vec<u8> {
     let all = mem.all();
-    let v = all.get(VIEW_BASE as usize..).unwrap_or(&[]);
-    ser::serialise(&v[..v.len().min(VIEW_SIZE as usize)])
+    ser::serialise(all.get(VIEW_BASE as usize..).unwrap_or(&[]))
 }
 
 #[cfg(test)]

@@ -15,14 +15,8 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
-use crate::wasm::{Caller, Val};
+use crate::wasm::Caller;
 
-pub fn network_stub(_c: &mut Caller<'_, super::host::Host>, _p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    if let Some(x) = r.first_mut() {
-        *x = Val::I32(0);
-    }
-    Ok(())
-}
 
 const UNIT: u32 = L::Unit::SIZE;
 

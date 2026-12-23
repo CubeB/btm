@@ -1,11 +1,13 @@
 #![no_std]
 
 mod math;
+mod pose;
 #[cfg(feature = "mods")]
 mod values;
 
 use core::ptr::{addr_of, read_unaligned, read_volatile, write_unaligned};
 use math::TrigCache;
+use pose::*;
 
 #[link(wasm_import_module = "map")]
 extern "C" {
@@ -87,6 +89,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 }
 
 // ---------------------------------------------------------------- memory
+
+/// The shared memory, for the parts that `valuetest` runs over a fake one.
+struct Shared;
 
 #[inline(always)]
 fn r32(a: u32) -> u32 {
@@ -247,25 +252,13 @@ const P_TURN: u32 = 28;
 const P_TURN_SPEED: u32 = 40;
 const P_SPIN: u32 = 52;
 const P_ACCEL: u32 = 64;
-// ModelState
-const M_COUNT: u32 = 0;
+// ModelState (the fields the pose reads: pose.rs)
 const M_CACHE_DRAW: u32 = 4;
 const M_DIRTY: u32 = 8;
 const M_OWNER: u32 = 12;
 const M_BITMAP: u32 = 16;
-const M_POS: u32 = 24;
-const M_ROOT: u32 = 30;
-const M_PIECES: u32 = 34;
-// ModelPiece
-const MP_SIZE: u32 = 54;
-const MP_TRANS: u32 = 4;
-const MP_ROT: u32 = 16; // short_10, short_12, short_14: axis 0, 1, 2
-const MP_OFFSET: u32 = 22;
-const MP_POINTS: u32 = 34;
-const MP_MODIFIED: u32 = 38;
+// ModelPiece (likewise)
 const MP_FLAGS: u32 = 40;
-const MP_SIBLING: u32 = 42;
-const MP_CHILD: u32 = 46;
 const MP_PARENT: u32 = 50;
 const F_VISIBLE: u16 = 1;
 const F_COLORED: u16 = 2;
@@ -273,11 +266,8 @@ const F_CACHED: u16 = 2;
 const F_SHADED: u16 = 4;
 // UnitDef
 const UD_DATA: u32 = 398;
-// Object3do
-const O_VERTEX_COUNT: u32 = 4;
-const O_BOX: u32 = 16;
+// Object3do (likewise)
 const O_NAME: u32 = 28;
-const O_VERTICES: u32 = 36;
 const O_SIBLING: u32 = 44;
 const O_CHILD: u32 = 48;
 
@@ -451,134 +441,29 @@ fn unit_position(unit: u32, piece: i32, tc: &mut TrigCache) -> [i32; 3] {
     ]
 }
 
-const PAR_TAB: usize = 64;
-
-/// The record `m` descends from: the one whose `child` chain (the child and its siblings) holds it,
-/// the first such record in piece order. The pose reads no `parent` field, as the recordings of the
-/// pose hold none. `tab` holds the answer for every record, filled once per pose by `par_table`
-/// when the model has at most `PAR_TAB` pieces; larger models scan.
-fn par(state: u32, n: i32, tab: &[u32; PAR_TAB], m: u32) -> u32 {
-    if n as usize <= PAR_TAB {
-        let k = m.wrapping_sub(mp(state, 0)) / MP_SIZE;
-        return if (k as i32) < n && mp(state, k as i32) == m { tab[k as usize] } else { 0 };
+impl Mem for Shared {
+    #[inline(always)]
+    fn r16(&self, a: u32) -> u16 {
+        r16(a)
     }
-    let mut j = 0;
-    while j < n {
-        let x = mp(state, j);
-        let mut c = rf(x + MP_CHILD);
-        while c != 0 {
-            if c == m {
-                return x;
-            }
-            c = rf(c + MP_SIBLING);
-        }
-        j += 1;
+    #[inline(always)]
+    fn r32(&self, a: u32) -> u32 {
+        r32(a)
     }
-    0
-}
-
-/// One pass over the child chains: the parent of each record, the first in piece order winning.
-fn par_table(state: u32, n: i32) -> [u32; PAR_TAB] {
-    let mut tab = [0u32; PAR_TAB];
-    if n as usize > PAR_TAB {
-        return tab;
+    #[inline(always)]
+    fn w16(&mut self, a: u32, v: u16) {
+        w16(a, v)
     }
-    let base = mp(state, 0);
-    let mut j = 0;
-    while j < n {
-        let x = mp(state, j);
-        let mut c = rf(x + MP_CHILD);
-        while c != 0 {
-            let k = c.wrapping_sub(base) / MP_SIZE;
-            if (k as i32) < n && mp(state, k as i32) == c && tab[k as usize] == 0 {
-                tab[k as usize] = x;
-            }
-            c = rf(c + MP_SIBLING);
-        }
-        j += 1;
+    #[inline(always)]
+    fn w32(&mut self, a: u32, v: u32) {
+        w32(a, v)
     }
-    tab
-}
-
-/// The pose rule of section 4: restores the pieces and applies each piece's own and its
-/// ancestors' angles and deltas.
-fn pose_model(state: u32, tc: &mut TrigCache) {
-    let n = ri(state + M_COUNT);
-    let tab = par_table(state, n);
-    let mut i = 0;
-    while i < n {
-        let m = mp(state, i);
-        // restored when it or an ancestor (restored in this pass) has `modified` 0
-        let mut a = m;
-        let mut restore = false;
-        loop {
-            if rs(a + MP_MODIFIED) == 0 {
-                restore = true;
-                break;
-            }
-            a = par(state, n, &tab, a);
-            if a == 0 {
-                break;
-            }
-        }
-        if restore {
-            let o = mobj(m);
-            let vc = r32(o + O_VERTEX_COUNT);
-            copy(rf(m + MP_POINTS), r32(o + O_VERTICES), vc.wrapping_mul(12));
-            zero(m + MP_OFFSET, 12);
-            w16(m + MP_MODIFIED, 0);
-        }
-        i += 1;
+    fn copy(&mut self, dst: u32, src: u32, n: u32) {
+        copy(dst, src, n)
     }
-    let pos = state + M_POS;
-    i = 0;
-    while i < n {
-        let m = mp(state, i);
-        let mut top = m;
-        loop {
-            let up = par(state, n, &tab, top);
-            if up == 0 {
-                break;
-            }
-            top = up;
-        }
-        if rs(m + MP_MODIFIED) == 0 && top == rf(state + M_ROOT) {
-            let vc = r32(mobj(m) + O_VERTEX_COUNT);
-            let pts = rf(m + MP_POINTS);
-            let mut v = m;
-            loop {
-                let up = par(state, n, &tab, v);
-                let (mut bank, mut heading, mut pitch) = (r16(v + MP_ROT + 4), r16(v + MP_ROT + 2), r16(v + MP_ROT));
-                if up == 0 && v == rf(state + M_ROOT) {
-                    bank = bank.wrapping_add(r16(pos));
-                    heading = heading.wrapping_add(r16(pos + 2));
-                    pitch = pitch.wrapping_add(r16(pos + 4));
-                }
-                let vo = mobj(v);
-                let d = [
-                    ri(v + MP_TRANS).wrapping_add(ri(vo + O_BOX)),
-                    ri(v + MP_TRANS + 4).wrapping_add(ri(vo + O_BOX + 4)),
-                    ri(v + MP_TRANS + 8).wrapping_add(ri(vo + O_BOX + 8)),
-                ];
-                // the piece's every vertex turns by these three angles: their sines and cosines are looked up once
-                let rot = math::Rot3::new(tc, bank, heading, pitch);
-                let mut k = 0;
-                while k <= vc {
-                    let a = if k == vc { m + MP_OFFSET } else { pts + 12 * k };
-                    let mut p = [ri(a), ri(a + 4), ri(a + 8)];
-                    p = rot.apply(p);
-                    wi(a, p[0].wrapping_add(d[0]));
-                    wi(a + 4, p[1].wrapping_add(d[1]));
-                    wi(a + 8, p[2].wrapping_add(d[2]));
-                    k += 1;
-                }
-                if up == 0 {
-                    break;
-                }
-                v = up;
-            }
-        }
-        i += 1;
+    #[inline(always)]
+    fn block_base(&self) -> u32 {
+        blk()
     }
 }
 
@@ -593,7 +478,7 @@ fn pose_unit_state(unit: u32, state: u32, tc: &mut TrigCache) {
     if root != 0 {
         w16(root + MP_MODIFIED, 0);
     }
-    pose_model(state, tc);
+    pose_model(&mut Shared, state, tc);
     wi(state + M_DIRTY, 0);
 }
 
@@ -842,9 +727,6 @@ fn cob_set_value(unit: u32, which: i32, value: i32) {
 }
 
 #[cfg(feature = "mods")]
-struct Shared;
-
-#[cfg(feature = "mods")]
 impl values::World for Shared {
     fn r8(&self, a: u32) -> u8 {
         r8(a)
@@ -905,7 +787,7 @@ fn update_state(unit: u32, tc: &mut TrigCache) {
         }
     }
     if ri(state + M_DIRTY) != 0 {
-        pose_model(state, tc);
+        pose_model(&mut Shared, state, tc);
         wi(state + M_DIRTY, 0);
     }
 }

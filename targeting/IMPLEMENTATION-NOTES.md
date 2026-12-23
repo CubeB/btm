@@ -15,7 +15,7 @@ Data base 393216, table base 240, stack 4096. The module is 4794 bytes.
 - No spec question was needed.
 - `wasm-ld` here is 20.1.8 and does not list `--no-stack-first`, so the wrapper leaves it off. The stack lands after the data, inside the window (top 421920).
 - `tools/wasm_modules.py check-module` is not in the kit. I checked exports, imports and the stack top by hand with `wasm-tools`.
-- The spec says the buffer's size is the build's choice. A search with more than 6144 candidates is truncated, which the spec's 52-candidate maximum in the recordings and the pool of 2501 do not reach.
+- The spec says the buffer's size is the build's choice. A search with more than 6144 candidates is truncated, which the spec's 52-candidate maximum in the recordings and the pool of 2501 do not reach. A mod that raises the unit limit can reach it; `specs/targeting.md` then has the list as the first 6144.
 - The behaviour for inputs outside the contract (null defs, unit targets outside the pool) is not defined by the spec. The module guards little of it: `t.def` is null-checked (a null def counts as "flag clear" in check 2), the `UnitTypeSet` lookup returns false for an index of 512 or more, the paralyzer test checks the slot's weapon def for null, and `Apply` validates `unit` and `target`. Nothing else is guarded: the lead path reads the weapon def without a null check, and the query slots do not check unit targets or weapon numbers.
 
 ## Review round 1

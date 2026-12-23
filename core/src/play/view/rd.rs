@@ -70,42 +70,54 @@ impl<'a> Rd<'a> {
 /// The view region: offsets are relative to `VIEW_BASE` (the `PlayerView` offsets of `layout.rs`).
 pub struct Wr<'a> {
     pub b: &'a mut [u8],
+    /// The larger tables of a match above the stock unit limit (`tables.rs`), whose offsets start at `far_at`; empty in a stock match.
+    pub far: &'a mut [u8],
+    pub far_at: usize,
 }
 
 impl Wr<'_> {
+    /// `n` bytes at `o`, None when they are not all inside one of the two parts.
+    #[inline]
+    fn at(&mut self, o: usize, n: usize) -> Option<&mut [u8]> {
+        if o < self.b.len() {
+            self.b.get_mut(o..o + n)
+        } else {
+            self.far.get_mut(o.checked_sub(self.far_at)?..)?.get_mut(..n)
+        }
+    }
     #[inline]
     pub fn w8(&mut self, o: usize, v: u8) {
-        if let Some(x) = self.b.get_mut(o) {
-            *x = v;
+        if let Some(s) = self.at(o, 1) {
+            s[0] = v;
         }
     }
     #[inline]
     pub fn w16(&mut self, o: usize, v: u16) {
-        if let Some(s) = self.b.get_mut(o..o + 2) {
+        if let Some(s) = self.at(o, 2) {
             s.copy_from_slice(&v.to_le_bytes());
         }
     }
     #[inline]
     pub fn w32(&mut self, o: usize, v: u32) {
-        if let Some(s) = self.b.get_mut(o..o + 4) {
+        if let Some(s) = self.at(o, 4) {
             s.copy_from_slice(&v.to_le_bytes());
         }
     }
     #[inline]
     pub fn w64(&mut self, o: usize, v: u64) {
-        if let Some(s) = self.b.get_mut(o..o + 8) {
+        if let Some(s) = self.at(o, 8) {
             s.copy_from_slice(&v.to_le_bytes());
         }
     }
     #[inline]
     pub fn put(&mut self, o: usize, v: &[u8]) {
-        if let Some(s) = self.b.get_mut(o..o + v.len()) {
+        if let Some(s) = self.at(o, v.len()) {
             s.copy_from_slice(v);
         }
     }
     #[inline]
     pub fn zero(&mut self, o: usize, n: usize) {
-        if let Some(s) = self.b.get_mut(o..o + n) {
+        if let Some(s) = self.at(o, n) {
             s.fill(0);
         }
     }

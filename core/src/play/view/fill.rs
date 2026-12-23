@@ -4,6 +4,7 @@
 //! through `Wr`, with the offsets of `layout.rs`. Every row is zeroed and then written whole, so the padding bytes of S are zero.
 use super::layout::{self as lay, PlayerView as PV};
 use super::rd::{Rd, Wr};
+use super::tables::{self, Tables};
 use super::ViewCtl;
 use crate::play::host::{BLOCK_BASE, LOAD_MORE_BASE, VIEW_BASE};
 use crate::play::layout_gen as G;
@@ -195,9 +196,14 @@ impl ViewCtl {
         let (lo, above) = all.split_at_mut(VIEW_BASE as usize);
         // the view and the presentation memory are written; the load data's second region above them is only read
         let (hi, more) = above.split_at_mut(above.len().min((LOAD_MORE_BASE - VIEW_BASE) as usize));
-        let rd = Rd { b: lo, more };
-        let mut w = Wr { b: hi };
         let g = env.game;
+        // above the stock unit limit the view's larger tables are at the end of the second region
+        let limit = Rd { b: &*lo, more: &*more }.r16(g + G::Game::maxUnits) as u32;
+        let tab = Tables::of_limit(limit);
+        let far_at = tables::far_base(limit) - VIEW_BASE;
+        let (more, far) = more.split_at_mut(more.len().min((tables::far_base(limit) - LOAD_MORE_BASE) as usize));
+        let rd = Rd { b: lo, more };
+        let mut w = Wr { b: hi, far, far_at: far_at as usize };
         let mut truncated: u16 = 0;
 
         let viewer = rd.r8(g + G::Game::playerIndex);
@@ -213,6 +219,9 @@ impl ViewCtl {
         // ---- the header, the tail header and the trailer start from zero
         w.zero(0, PV::players);
         w.zero(PV::baseWidth, PV::unitsMore - PV::baseWidth);
+        for (i, v) in tab.record().into_iter().enumerate() {
+            w.w32(tables::RECORD + 4 * i, v);
+        }
         w.zero(PV::chatNames, PV::SIZE - PV::chatNames);
         w.zero(PV::players, PV::players_N * lay::ViewPlayer::SIZE);
 
@@ -351,7 +360,7 @@ impl ViewCtl {
             if def_index == 0 {
                 continue;
             }
-            if n_units >= PV::units_N {
+            if n_units >= tab.units_n {
                 break;
             }
             let owner = rd.r8(u + G::Unit::playerIndex);
@@ -385,8 +394,8 @@ impl ViewCtl {
                 continue;
             }
             let unseen = ctl && !mine && !passes3;
-            let vo = PV::units + n_units * lay::ViewUnit::SIZE;
-            let mo = PV::unitsMore + n_units * lay::ViewUnitMore::SIZE;
+            let vo = tab.units + n_units * lay::ViewUnit::SIZE;
+            let mo = tab.units_more + n_units * lay::ViewUnitMore::SIZE;
             w.zero(vo, lay::ViewUnit::SIZE);
             w.zero(mo, lay::ViewUnitMore::SIZE);
             use lay::ViewUnit as VU;
@@ -507,7 +516,7 @@ impl ViewCtl {
                     }
                 }
                 if count > 0 {
-                    if n_pieces + count as usize > PV::pieces_N {
+                    if n_pieces + count as usize > tab.pieces_n {
                         pieces_full = true;
                         truncated |= TR_PIECES as u16;
                     } else {
@@ -515,7 +524,7 @@ impl ViewCtl {
                         w.w32(vo + VU::pieceCount, count);
                         for q in 0..count {
                             let pc = object_state + 0x22 + q * 54;
-                            let po = PV::pieces + (n_pieces + q as usize) * lay::ViewPiece::SIZE;
+                            let po = tab.pieces + (n_pieces + q as usize) * lay::ViewPiece::SIZE;
                             use lay::ViewPiece as VPc;
                             w.zero(po, lay::ViewPiece::SIZE);
                             w.w32(po + VPc::x, rd.r32(pc + 4));
@@ -543,13 +552,13 @@ impl ViewCtl {
                         let mut o = blk(rd.r32(u + list));
                         let mut n = 0u32;
                         while o != 0 && n < MAX_ORDERS_PER_LIST {
-                            if n_orders >= PV::orders_N {
+                            if n_orders >= tab.orders_n {
                                 ok = false;
                                 break 'walk;
                             }
                             let of = rd.r32(o + G::Order::flags_42) & !0x20_0000;
                             let kind = rd.r8(o + G::Order::kind);
-                            let oo = PV::orders + n_orders * lay::ViewOrder::SIZE;
+                            let oo = tab.orders + n_orders * lay::ViewOrder::SIZE;
                             use lay::ViewOrder as VO;
                             w.zero(oo, lay::ViewOrder::SIZE);
                             w.w8(oo + VO::kind, kind);
@@ -562,7 +571,7 @@ impl ViewCtl {
                             w.w32(oo + VO::x, rd.r32(o + G::Order::pos));
                             w.w32(oo + VO::y, rd.r32(o + G::Order::pos + 4));
                             w.w32(oo + VO::z, rd.r32(o + G::Order::pos + 8));
-                            w.w32(PV::orderFlags + n_orders * 4, of);
+                            w.w32(tab.order_flags + n_orders * 4, of);
                             n_orders += 1;
                             n += 1;
                             o = blk(rd.r32(o + G::Order::next));
@@ -617,10 +626,10 @@ impl ViewCtl {
                 if !(enabled || flags & 0x300 != 0 || owner == viewer) {
                     continue;
                 }
-                if n >= PV::blips_N {
+                if n >= tab.units_n {
                     break;
                 }
-                let bo = PV::blips + n * lay::ViewBlip::SIZE;
+                let bo = tab.blips + n * lay::ViewBlip::SIZE;
                 use lay::ViewBlip as VB;
                 w.zero(bo, lay::ViewBlip::SIZE);
                 w.w16(bo + VB::id, rd.r16(u + G::Unit::id));

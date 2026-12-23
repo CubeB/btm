@@ -17,6 +17,10 @@ pub const NQ: usize = 19;
 
 /// The selection (ids, in the order they were added) is kept apart in the region `R_SEL`.
 const SEL: usize = R_SEL;
+/// A bit for each unit number, set while the unit is in the selection.
+const SEL_BITS: usize = R_SEL + 0x4000;
+const SEL_BITS_LEN: usize = 0x2000;
+const _: () = assert!(MAX_SEL * 2 <= SEL_BITS - SEL && SEL_BITS + SEL_BITS_LEN <= R_UI);
 
 #[repr(C)]
 pub struct U {
@@ -51,7 +55,7 @@ pub struct U {
     pub sel_n: i32,
     pub last_sel_n: i32,
     pub last_sel_valid: i32,
-    pub last_sel: [u16; 512],
+    pub last_sel: [u16; PLAYER_UNITS],
     // the order mode
     pub omode: i32,
     pub build_def: i32,
@@ -83,7 +87,7 @@ pub struct U {
     // the control groups
     pub squad_frame: i32,
     pub squad_n: i32,
-    pub squad: [[u16; 2]; 520],
+    pub squad: [[u16; 2]; PLAYER_UNITS],
     // the frame
     pub prev_steps: i32,
     pub prev_view: i32,
@@ -130,6 +134,7 @@ pub fn u() -> &'static mut U {
 #[inline(never)]
 pub unsafe fn load() {
     zero(R_UI, 0x2_0000);
+    zero(SEL_BITS, SEL_BITS_LEN);
     let s = u();
     let gg = g();
     s.itype = gg.interface_type;
@@ -152,7 +157,7 @@ pub unsafe fn match_start() {
     let s = u();
     s.mq_n = 0;
     s.kn = 0;
-    s.sel_n = 0;
+    sel_clear();
     s.omode = 1;
     s.stay = 0;
     s.ret_shift = 0;
@@ -259,14 +264,18 @@ pub unsafe fn sel_at(i: usize) -> u32 {
     }
 }
 pub unsafe fn sel_has(id: u32) -> bool {
-    let n = u().sel_n as usize;
-    (0..n).any(|i| r16(SEL + i * 2) == id)
+    id < 0x1_0000 && r8(SEL_BITS + (id >> 3) as usize) & (1 << (id & 7)) != 0
+}
+unsafe fn sel_bit(id: u32, on: bool) {
+    let (a, b) = (SEL_BITS + (id >> 3 & 0x1fff) as usize, 1 << (id & 7));
+    w8(a, if on { r8(a) | b } else { r8(a) & !b });
 }
 #[inline(never)]
 pub unsafe fn sel_add(id: u32) {
     let s = u();
     if (s.sel_n as usize) < MAX_SEL && !sel_has(id) {
         w16(SEL + s.sel_n as usize * 2, id);
+        sel_bit(id, true);
         s.sel_n += 1;
     }
 }
@@ -283,9 +292,11 @@ pub unsafe fn sel_remove(id: u32) {
         }
     }
     s.sel_n = w as i32;
+    sel_bit(id, false);
 }
 pub unsafe fn sel_clear() {
     u().sel_n = 0;
+    zero(SEL_BITS, SEL_BITS_LEN);
 }
 #[inline(never)]
 pub unsafe fn primary_selected() -> Option<u32> {
@@ -879,22 +890,22 @@ pub unsafe fn steps_2_to_4() {
     }
     // 2. the selection record
     if gg.steps > 0 || s.first_view_done == 0 {
-        let ids = tmp_alloc(2 * 512) as *mut u16;
+        let ids = tmp_alloc(2 * PLAYER_UNITS) as *mut u16;
         let mut n = 0usize;
         for i in 0..sel_count() {
             let id = sel_at(i);
             let ur = crate::ordercur::row(id);
-            if ur != 0 && r16(ur + U_UNIT_DEF_INDEX) != 0 && n < 512 {
+            if ur != 0 && r16(ur + U_UNIT_DEF_INDEX) != 0 && n < PLAYER_UNITS {
                 *ids.add(n) = id as u16;
                 n += 1;
             }
         }
         let same = s.last_sel_valid != 0 && s.last_sel_n as usize == n && (0..n).all(|k| {
             let id = *ids.add(k);
-            (0..n).any(|j| s.last_sel[j] == id)
+            s.last_sel[k] == id || (0..n).any(|j| s.last_sel[j] == id)
         });
         if s.first_view_done == 0 || !same {
-            let tmp = tmp_alloc(4 * 512) as *mut i32;
+            let tmp = tmp_alloc(4 * PLAYER_UNITS) as *mut i32;
             for k in 0..n {
                 *tmp.add(k) = *ids.add(k) as i32;
             }

@@ -15,20 +15,28 @@
 - No statics but the four data words and constants (the strings, the table anchor, the maths tables).
 - Rotation of a point, the angle of a vector, hypot and `bx_ftol` are the kit's runtime ported to Rust
   (`runtime/*.c`; the double-double arctangent tables are in `math.rs`). The sine and cosine of a 16-bit
-  angle at 64 bits are computed (a 120-bit fixed-point Taylor series, rounded to nearest even) rather than
-  read from the 65536-entry table, which would not fit the 32 KB window. `mathtest/` (a std crate that
+  angle at 64 bits are computed rather than read from the 65536-entry table, which would not fit the 32 KB
+  window: two tables of 129 angles each (8 KB, made at build time by a 120-bit fixed-point Taylor series),
+  joined by the addition theorem and rounded to nearest even. `valuetest/` compares all angles with the series. `mathtest/` (a std crate that
   includes `math.rs`) checks them against `runtime/vectors` (`rotate_point`, `angle_of_vector`, `hypot`,
   `ftol`: no difference) and against the kit's generator for all 65536 angles (no difference).
 - A direct-mapped cache of 16 `Trig` entries lives on the stack of one slot call (no static).
 - Speed (`GetSweetSpot` poses the whole model, and was 40% of the module time of a large battle): the series'
-  128-bit products and its divisions by the small term constants are done with 64-bit words (`mul64`, `div_small`)
-  and constant shifts, since a `u128` multiply, divide or variable shift is a call into `compiler_builtins` in wasm;
+  128-bit products are done with 64-bit words (`mul64`) and constant shifts, since a `u128` multiply, divide or
+  variable shift is a call into `compiler_builtins` in wasm;
   `round_to_int` rounds by adding and taking away 2^52. A std harness comparing the old and new `math.rs` found no
   difference on all 65536 angles of `trig`, 6x10^7 doubles of `round_to_int` (the half-integers at the int range's
   edges included) and 5x10^6 calls of `rotate_point`.
 - The pose looks up the sines and cosines of a piece's three angles once (`math::Rot3`), not at each vertex: the
   same `turn` arithmetic, without three trig cache probes a vertex. `rotate3` is `Rot3::new(..).apply(p)`; the old and
   new `rotate3` agreed on 2x10^7 random points and angles.
+- A turn (`math::turn`) adds its two products in fixed point with 36 bits of fraction. The kit's arithmetic
+  (`turn_exact`) rounds each product and the sum to 53 bits and then to the nearest integer; both sums lie within
+  2^-9 of the true value, so away from the midpoint of two integers they give the same integer, and near one, or for a
+  coordinate of 2^26 or more, `turn_exact` runs. `valuetest/` compares the two over all angles.
+- The pose (`pose.rs`) does one piece at a time: its points are read from the object's vertices, and the visits of
+  ancestors that turn nothing are added into the pass of one that turns. `valuetest/` compares the memory it leaves
+  with the plain rule's on random models.
 - `tools/replay.js` (LEGACY, scripts 3.0 only; see review round 3) replayed the four recordings of `tests/replay/scripts/` against the module with node
   (`node tools/replay.js module.wasm RECORDING [--cob=ptr|off] [--smoke]`). It names objects as the format
   does, sets the `r` lines, calls the slot, compares imports, `w` and `o` lines. `--smoke` also poses every

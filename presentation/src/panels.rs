@@ -607,7 +607,7 @@ fn order_name(idx: u32) -> &'static [u8] {
 /// The row of unit `id` in the view's units.
 #[inline(never)]
 unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
-    let n = (r32(v + V_UNIT_COUNT) as usize).min((V_PIECES - V_UNITS) / U_SIZE);
+    let n = (r32(v + V_UNIT_COUNT) as usize).min(V_UNIT_ROWS);
     for i in 0..n {
         if r16(v + V_UNITS + i * U_SIZE + U_ID) == id {
             return Some(i);
@@ -618,7 +618,7 @@ unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
 
 #[inline(never)]
 unsafe fn find_blip(v: usize, id: u32) -> Option<usize> {
-    let n = (r32(v + V_BLIP_COUNT) as usize).min((V_FEATURES - V_BLIPS) / B_SIZE);
+    let n = (r32(v + V_BLIP_COUNT) as usize).min(V_UNIT_ROWS);
     for i in 0..n {
         if r16(v + V_BLIPS + i * B_SIZE + B_ID) == id {
             return Some(v + V_BLIPS + i * B_SIZE);

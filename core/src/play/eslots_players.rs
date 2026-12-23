@@ -325,30 +325,17 @@ fn rebuild_ai_feature_cells<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val],
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::host::{BLOCK_BASE, ModInfo};
-    use crate::play::mem::Mem;
-    use std::collections::HashMap;
-    use crate::wasm::{Engine, Store};
+    use crate::wasm::Store;
 
-    fn mod_info(m: Module) -> ModInfo {
-        ModInfo {
-            name: m.name().to_string(), module: m, data_base: 0, table_base: 0, exports: vec![], data_words: vec![],
-            instance: None, funcs: HashMap::new(), region: 0, publishes: HashMap::new(), fuel_set: None, on_stack: 0, handles: 0,
-        }
-    }
-
-    fn fixture(mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
-        let mut h = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
-        h.mods = [Module::Engine, Module::Economy, Module::Units].iter().map(|m| mod_info(*m)).collect();
-        h.game = BLOCK_BASE + 0x1000;
-        h.sim = (h.game + L::Game::SIZE + 15) & !15;
-        h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        let m = h.sim_alloc(L::Mission::SIZE).unwrap();
+    fn fixture(_mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
+        let mut st = crate::play::machine::test_store();
+        let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
+        let o = sim_alloc(&mut st, 10 * opt::SIZE).unwrap();
+        let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
-        let o = h.sim_alloc(10 * opt::SIZE).unwrap();
         h.gw32(L::Game::options, h.off(o));
-        Store::new(&Engine::default(), h)
+        st
     }
 
     fn set_opt(h: &Host, i: u32, ctrl: u32, side: i32, color: i32, team: i32, metal: f32, energy: f32) {
@@ -369,9 +356,9 @@ mod tests {
     fn skirmish_setup() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 2);
-        let h = st.data_mut();
+        let h = host(&mut st);
         for i in 0..11 {
-            let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+            let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
             h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
         }
         set_opt(h, 0, 1, 0, 0, 0, 1000.0, 1000.0);
@@ -380,7 +367,7 @@ mod tests {
         set_opt(h, 3, 2, 0, 3, 5, 1000.0, 1000.0);
         let info1 = h.mem.r32(player_addr(h, 1) + L::Player::info);
         setup_players_from_options(&mut st, 4, None, 0, [(0, 0); 2]);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 3);
         assert_eq!(h.g32(L::Game::playerCount), 4);
         assert_eq!((h.g8(L::Game::localPlayer), h.g8(L::Game::playerIndex)), (0, 0));
@@ -414,7 +401,7 @@ mod tests {
         assert_eq!(h.mem.r8(h.blk(info1) + L::PlayerInfo::color), 1);
         // resources: the options' values for all ten slots (Q3: open slot below the count too)
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metal), 500.0);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::energy), 600.0);
         assert_eq!(h.mem.rf32(player_addr(h, 2) + L::Player::metal), 1000.0);
@@ -425,12 +412,12 @@ mod tests {
     fn local_player_and_remote() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 3);
-        let h = st.data_mut();
+        let h = host(&mut st);
         set_opt(h, 0, 1, 0, 0, 1, 1000.0, 1000.0);
         set_opt(h, 1, 1, 1, 1, 1, 1000.0, 1000.0);
         set_opt(h, 2, 1, 0, 2, 5, 1000.0, 1000.0);
         setup_players_from_options(&mut st, 3, None, 0b001, [(0, 0); 2]);
-        let h = st.data_mut();
+        let h = host(&mut st);
         // slot 0 is remote: the lowest human slot that is not remote is 1
         assert_eq!(h.g8(L::Game::localPlayer), 1);
         assert_eq!(h.mem.r8(player_addr(h, 0) + L::Player::type_), 3);
@@ -446,13 +433,13 @@ mod tests {
     fn mission_and_host_resources() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 1);
-        let h = st.data_mut();
+        let h = host(&mut st);
         let m = h.blk(h.g32(L::Game::net));
         h.mem.wf32(m + L::Mission::startMetal, 150.0);
         h.mem.wf32(m + L::Mission::startEnergy, 4000.0);
         h.mem.wf32(m + L::Mission::startMetal + 4, 700.0);
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         let p0 = player_addr(h, 0);
         assert_eq!(h.mem.rf32(p0 + L::Player::metal), 150.0);
         assert_eq!(h.mem.rf32(p0 + L::Player::metalStorageBonus), 200.0);
@@ -461,13 +448,13 @@ mod tests {
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metalStorageBonus), 700.0);
         // game type 3: the host slot's info times 100
         h.mem.w32(m + L::Mission::type_, 3);
-        let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+        let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
         h.mem.w16(info + L::PlayerInfo::host, 1);
         h.mem.w16(info + L::PlayerInfo::metal, 12);
         h.mem.w16(info + L::PlayerInfo::energy, 34);
         h.mem.w32(player_addr(h, 4) + L::Player::info, h.off(info));
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 9) + L::Player::metal), 1200.0);
         assert_eq!(h.mem.rf32(player_addr(h, 0) + L::Player::energy), 3400.0);
     }
@@ -480,9 +467,9 @@ mod tests {
         for (campaignside, core, human) in [(&b"Arm"[..], &b"Core"[..], 0u8), (b"Core", b"Core", 1), (b"Arm", b"Cor\xe9", 0)] {
             let mut mem = vec![0u8; 0x1800_0000];
             let mut st = fixture(&mut mem, 1);
-            let h = st.data_mut();
+            let h = host(&mut st);
             for i in 0..11 {
-                let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+                let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
                 h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
             }
             let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();
@@ -492,7 +479,7 @@ mod tests {
             let s = setup::setup_match(&mut st, &sc, sides).unwrap();
             let mission = [0, 1].map(|i| (s.slot_side[i], s.slot_color[i]));
             setup_players_from_options(&mut st, s.player_count, None, 0, mission);
-            let h = st.data_mut();
+            let h = host(&mut st);
             let info = |i: u32| {
                 let a = h.blk(h.mem.r32(player_addr(h, i) + L::Player::info));
                 (h.mem.r8(a + L::PlayerInfo::side), h.mem.r8(a + L::PlayerInfo::color))
@@ -509,12 +496,12 @@ mod tests {
     fn campaign_setup() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 1);
-        let h = st.data_mut();
+        let h = host(&mut st);
         set_opt(h, 0, 1, 0, 0, 0, 0.0, 0.0);
         set_opt(h, 1, 1, 1, 1, 0, 0.0, 0.0); // a "human" slot 1 is a computer in a campaign
         set_opt(h, 2, 2, 0, 2, 0, 0.0, 0.0);
         setup_players_from_options(&mut st, 3, None, 0, [(0, 0), (1, 1)]);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 2);
         assert_eq!(h.mem.r8(player_addr(h, 1) + L::Player::type_), 2);
         assert_eq!(h.mem.r8(player_addr(h, 2) + L::Player::type_), 0);

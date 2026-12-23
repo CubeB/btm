@@ -875,3 +875,48 @@ fn the_messages_of_a_recorded_view_are_the_message_kind_events_of_its_last_tick(
     assert_eq!(rv(&m, PV::orderFlags + 4), 0xc0140);
     assert_eq!(rv16(&m, PV::orders + lay::ViewOrder::SIZE + lay::ViewOrder::buildDefIndex), 1); // a stockpile order (flags 0x100): the weapon slot
 }
+
+#[test]
+fn a_view_above_the_stock_unit_limit_holds_every_unit_and_says_the_same() {
+    use super::tables::{self, Tables};
+    let fx = |v: i32| v << 16;
+    // `n` units of the viewer, each with an order, in a memory of the host's whole size
+    let world = |n: u32, limit: u16| {
+        let mut w = World::basic(n);
+        w.mem.resize(crate::play::host::HOST_PAGES as usize * 65536, 0);
+        w.g16(G::Game::maxUnits, limit);
+        for i in 1..=n {
+            let u = w.unit(i, 0, fx(i as i32 % 200), 0, fx(10));
+            let o = w.alloc(G::Order::SIZE);
+            let m = w.m();
+            m.w8(o + G::Order::kind, 25);
+            m.w32(o + G::Order::flags_42, i);
+            m.w32(u + G::Unit::list, World::off(o));
+        }
+        w
+    };
+    // the same state: S is the same bytes wherever the tables are
+    let stock = world(40, 250).fill();
+    let mut w = world(40, 3200);
+    assert_eq!(w.fill(), stock);
+    // the record says where they are, and goes when the next match of the machine is a stock one
+    let m = w.m();
+    let t = Tables::of_limit(3200);
+    assert_eq!(rv(&m, tables::RECORD), tables::MARK);
+    assert_eq!(rv16(&m, t.units + 39 * lay::ViewUnit::SIZE), 40);
+    assert_eq!(rv(&m, t.order_flags + 39 * 4), 40);
+    w.g16(G::Game::maxUnits, 250);
+    assert_eq!(w.fill(), stock);
+    assert_eq!(rv(&w.m(), tables::RECORD), 0);
+    // more units than the kit's view holds
+    let mut w = world(6000, 600);
+    let s = w.fill();
+    let m = w.m();
+    assert_eq!((rv(&m, PV::unitCount), rv(&m, PV::orderCount), rv(&m, PV::blipCount)), (6000, 6000, 6000));
+    let last = Tables::of_limit(600).units + 5999 * lay::ViewUnit::SIZE;
+    assert_eq!(rv16(&m, last), 6000);
+    let h = view_row_hash(&m);
+    m.w16(VIEW_BASE + last as u32, 1);
+    assert_ne!(view_row_hash(&m), h, "the hash reads the far tables");
+    assert_eq!(s.len(), stock.len() + 5960 * (lay::ViewUnit::SIZE + lay::ViewOrder::SIZE + lay::ViewBlip::SIZE + lay::ViewUnitMore::SIZE + 4));
+}

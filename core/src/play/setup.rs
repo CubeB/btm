@@ -3,6 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::scenario::{Scenario, SlotKeys};
+use super::view::tables::DEFAULT_LIMIT;
 use crate::wasm::AsContextMut;
 
 /// One side of the game's side data.
@@ -38,10 +39,10 @@ pub struct Setup {
 
 /// The block offset of the array of eleven `PlayerInfo` records and of the skirmish options, allocated once.
 pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let h = host(c);
     let mut first = 0;
     for i in 0..11u32 {
-        let a = h.sim_alloc(L::PlayerInfo::SIZE)?;
+        let a = sim_alloc(c, L::PlayerInfo::SIZE)?;
+        let h = host(c);
         if i == 0 {
             first = a;
         }
@@ -49,7 +50,8 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
         h.mem.w32(h.game + L::Game::players + L::Player::SIZE * i + L::Player::info, h.off(a));
     }
     let _ = first;
-    let o = h.sim_alloc(32 * 10)?;
+    let o = sim_alloc(c, 32 * 10)?;
+    let h = host(c);
     h.gw32(L::Game::options, h.off(o));
     Ok(())
 }
@@ -94,7 +96,11 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     let mut st = Setup { game_type: sc.game_type, sides, start_random: sc.start_random, difficulty: sc.difficulty, ..Default::default() };
     st.map = sc.map.clone().unwrap_or_default();
     st.campaign = sc.campaign.clone();
-    st.max_units = 250;
+    // only a mod raises the limit, and not a campaign mission's, whose own `maxunits` is the mission's
+    st.max_units = match host(c).mod_max_units {
+        n if n != 0 && sc.game_type != 1 => n,
+        _ => DEFAULT_LIMIT,
+    };
     let highest = (0..10).filter(|i| sc.slots[*i].named).max();
     let count = match sc.player_slots {
         Some(n) => n.min(10),

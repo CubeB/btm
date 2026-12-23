@@ -59,8 +59,10 @@ load, free, dump or menu queries, which no match reaches. The 27 that change a m
 `services.rs`, `files_svc.rs`, `gaf_tables.rs`, `events.rs`, `rand.rs`: about 1,200 lines.
 
 - `GameRand`, `RandomInt`: the three random words, which are hashed every tick.
-- `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc`, `LoadAlloc`: the allocator decides which table element
-  an object takes, and the hash judges that (`specs/engine-core.md`, section 3, "Pointers are IDs").
+- `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc`, `LoadAlloc`: the addresses the allocator returns, its overhead
+  and where an allocation lies are free and never hashed, since a pointer hashes as an ID or as `heap`
+  (`specs/engine-core.md`, section 3, "Pointers are IDs"). Which table element an object takes is judged where the
+  module that owns the table chooses it.
 - `RecordSimEvent`, `SimCaptureAlloc`: the sim event queue and the radar arena, which are the second judged output.
 - `Emit`, `SchedPassDeliver`: outboxes, inboxes and the order of delivery.
 - `TdfFile_*`, `TdfRecord_*`, `BuildDataPath`: the parser of the game's text data. Its output is what every unit,
@@ -173,8 +175,11 @@ It **imports** from the host only these, and gets no clock, no random source and
 | Import | What the host does |
 | --- | --- |
 | `files` | the files service, major 3 |
-| `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`), a module's `FatalError`. So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
+| `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`). So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
 | `Log(msg, len)` | a diagnostic line |
+| `TestMode()` | 1 in a test-mode run, 0 in a live one, so a full queue or arena ends the run or is counted (step 2; the group of these three is `engine_host`, `kit:interfaces/engine.h`) |
+
+At step 2 the module imports only these three (no `files`: the parsers come at step 4), and it is the first entry of the manifest because the other modules import from it.
 
 Traps (a module's `unreachable`, fuel run out) stay the host's to report, naming the module and the tick, because the
 host makes every slot call (section 5.3).
@@ -398,13 +403,20 @@ Each step leaves traces identical, so each one is a PR on its own.
 
 1. **Canonical NaNs at build time**, with the loader checking. Module digests become digests of the bytes that run.
    Changes the kit (section 6).
-2. **The `engine` module, with the services that are pure functions of the state**: random words, allocators, sim
-   event queue, `Emit`, `SchedPassDeliver`, `Fail`, and the network stub. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`).
+2. **The `engine` module, with the services that are pure functions of the state**: the random words, the allocators
+   (the load allocator included, through the host-called `LoadBegin` and `LoadEnd`), the sim event queue and radar
+   arena, `Fail`, `TestMode` and the network stub. The module is the first entry of the manifest, imports only
+   `engine_host.Fail`, `Log` and `TestMode`, and keeps the load's depth, fill mark and mark in the block header's words
+   0x20, 0x24 and 0x28. `Emit` and `SchedPassDeliver` are not here: they move in step 7 with the routes and inboxes
+   they deliver through. Measure `bench/duel.txt` under both runtimes (`docs/performance.md`). Its spec is `specs/engine.md`.
 3. **The world views**, into the engine module, taking over the unit walk of `fastimports.rs`. Measure again.
 4. **The text and frame parsers** (`TdfFile_*`, `TdfRecord_*`, GAF). Measure the load time under the interpreter.
 5. **The module-owned slots** of section 3.1, into their modules.
 6. **Setup, the scenario parser and the load sequence**, with the seat as an input of `Setup`.
-7. **The tick**: the plan of section 5.3, routes, inboxes, `before_step`, the end test, removal.
+7. **The tick**: the plan of section 5.3, routes, inboxes, `Emit` and `SchedPassDeliver` (which need the inboxes,
+   the route table, a way for the module to know its caller and a way to call another module's `Apply`, so the
+   ABI's resolution of an import changes: a decision for the human when this step is groomed), `before_step`, the end
+   test, removal.
 8. **Commands, lockstep validation and the viewer.** After this step a record depends on the host only through the
    majors it names.
 9. **A version number for the sync hash** (walk and mask), and a rule that any change to what either computes bumps it.
