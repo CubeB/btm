@@ -389,7 +389,7 @@ pub unsafe fn light_bar() {
     }
     if t.lb_x > t.lb_l && old < t.lb_l {
         display::Target(cs(b"FLIPSURFACE"));
-        display::Sprite(cs(b"anims/commongui.gaf:LIGHTBAR:2"), 0, 0);
+        display::Sprite(cs(b"anims/commongui.gaf:LIGHTBAR:2:0,0"), 0, 0);
     }
     if t.lb_x < t.lb_l {
         t.lb_a += 6;
