@@ -586,12 +586,9 @@ fn heading(x: i32, z: i32) -> i32 {
     }
 }
 
-fn hypot(x: f64, y: f64) -> f64 {
-    kmath::hypot(x, y)
-}
 #[inline(always)]
 fn distance(x: i32, y: i32) -> f64 {
-    hypot(x as f64, y as f64)
+    kmath::distance(x, y)
 }
 fn len3(x: i32, y: i32, z: i32) -> f64 {
     let (x, y, z) = (x as f64, y as f64, z as f64);
@@ -648,37 +645,9 @@ fn sq_dist(a: u32, b: u32) -> i32 {
     sq_hi(r32(a).wrapping_sub(r32(b))).wrapping_add(sq_hi(r32(a + 8).wrapping_sub(r32(b + 8))))
 }
 
-#[allow(clippy::approx_constant)] const PI: f64 = 3.14159265358979;
-
 /// The launch angle rule: an angle in 1/65536 of a turn, or 0x8000 when there is none.
 fn launch_angle(dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
-    let g = gravity() as f64;
-    let horizontal = distance(dx, dz);
-    let square = horizontal * horizontal;
-    let gh = g * height as f64;
-    let hs = (height as f64) * (height as f64);
-    let ss = (speed as f64) * (speed as f64);
-    let sum = hs + square;
-    let disc = ((ss + 2.0 * gh) * ss + hs * (g * g)) * (square * square) - (square * square) * (g * g) * sum;
-    if disc < 0.0 {
-        return 0x8000;
-    }
-    let disc = unsafe { sqrt(disc) };
-    let sq2 = (ss + gh) * square;
-    let high = (disc + sq2) / (2.0 * sum);
-    let low = (sq2 - disc) / (2.0 * sum);
-    let sp = speed as f64;
-    let hi_sol = if high > 0.0 { kmath::acos(unsafe { sqrt(high) } / sp) } else { PI / 2.0 };
-    let lo_sol = if low > 0.0 { kmath::acos(unsafe { sqrt(low) } / sp) } else { PI / 2.0 };
-    let used;
-    if angle < hi_sol && hi_sol <= PI / 4.0 {
-        used = hi_sol;
-    } else if lo_sol > angle && lo_sol <= PI / 4.0 {
-        used = lo_sol;
-    } else {
-        return 0x8000;
-    }
-    (truncate(used * 32768.0 / PI) as i16) as i32
+    kmath::launch_angle(gravity(), dx, height, dz, speed, angle)
 }
 
 // ---------------------------------------------------------------------------------------------

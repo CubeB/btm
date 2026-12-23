@@ -6,13 +6,11 @@
 //! from module to module gives the same answer without the way out to the host and back, which costs far more than the
 //! work. The answers are `worlds.rs`'s `first_unit`, `last_unit` and `next_unit`, which the test below compares against.
 
-use super::host::{BLOCK_BASE, GAME_OFF, HOST_PAGES};
+use super::host::{GAME_WORD, HOST_PAGES};
 use super::layout_gen as L;
 use crate::wasm::{Extern, Func, Linker, Memory, Store};
 use wasm_encoder::{BlockType, CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection, Instruction as I, MemArg, MemoryType, Module, TypeSection, ValType};
 
-/// The game record's address in a play session (`Machine::init_state`).
-const GAME: u32 = BLOCK_BASE + GAME_OFF;
 
 /// The names this module answers, in the order of its exports.
 pub const NAMES: [&str; 3] = ["FirstUnit", "LastUnit", "NextUnit"];
@@ -27,7 +25,11 @@ fn player_word(f: &mut Function, field: u32) {
     for i in [I::LocalGet(0), I::I32Const(10), I::I32LtU, I::If(BlockType::Result(ValType::I32)), I::LocalGet(0), I::I32Const(L::Player::SIZE as i32), I::I32Mul] {
         f.instruction(&i);
     }
-    f.instruction(&I::I32Load(MemArg { offset: (GAME + L::Game::players + field) as u64, align: 0, memory_index: 0 }));
+    // the game record's address: the block's allocator placed it, and the host keeps it in a word of its own
+    for i in [I::I32Const(GAME_WORD as i32), I::I32Load(MemArg { offset: 0, align: 0, memory_index: 0 }), I::I32Add] {
+        f.instruction(&i);
+    }
+    f.instruction(&I::I32Load(MemArg { offset: (L::Game::players + field) as u64, align: 0, memory_index: 0 }));
     for i in [I::Else, I::I32Const(0), I::End, I::End] {
         f.instruction(&i);
     }
@@ -105,18 +107,18 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut m = super::super::machine::Machine::new().expect("the machine");
         m.init_state();
-        assert_eq!(m.store.data().game, GAME);
+        let game_base = m.store.data().game;
         let walk = instantiate(&m.engine, &mut m.store, m.memory).unwrap();
         let mem = m.store.data().mem;
         for p in 0..10u32 {
-            let a = GAME + L::Game::players + L::Player::SIZE * p;
+            let a = game_base + L::Game::players + L::Player::SIZE * p;
             mem.w32(a + L::Player::unitsBegin, 0x0010_0000 + 7 * p);
             mem.w32(a + L::Player::unitsEnd, 0x0020_0000 + 11 * p);
         }
         let host = m.store.data();
         let want = |n: &str, x: i32| -> i32 {
             let (f, l) = (L::Player::unitsBegin, L::Player::unitsEnd);
-            let word = |field: u32| if (0..10).contains(&x) { host.mem.r32(GAME + L::Game::players + L::Player::SIZE * x as u32 + field) as i32 } else { 0 };
+            let word = |field: u32| if (0..10).contains(&x) { host.mem.r32(game_base + L::Game::players + L::Player::SIZE * x as u32 + field) as i32 } else { 0 };
             match n {
                 "FirstUnit" => word(f),
                 "LastUnit" => word(l),

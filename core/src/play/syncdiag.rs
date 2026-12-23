@@ -39,7 +39,7 @@ pub fn after_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
         if k.dump_ticks.contains(&tick) {
             let h = host(c);
             let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(format!("{dir}/state-{tick}.bin"), h.mem.read(0, h.alloc_top as usize));
+            let _ = std::fs::write(format!("{dir}/state-{tick}.bin"), h.mem.read(0, h.block_extent() as usize));
             let text = format!(
                 "game {}\ngame_size {}\nsim {}\nsim_size {}\nblock_base {}\nalloc_top {}\nunits {}\nunit_size {}\npool {}\nplayers {}\nplayer_size {}\nlocal {}\n",
                 h.game,
@@ -47,7 +47,7 @@ pub fn after_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
                 h.sim,
                 L::SimGlobals::SIZE,
                 BLOCK_BASE,
-                h.alloc_top,
+                h.block_extent(),
                 h.blk(h.g32(L::Game::units)),
                 L::Unit::SIZE,
                 h.g16(L::Game::poolCount),

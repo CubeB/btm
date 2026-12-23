@@ -756,7 +756,11 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
                 let msg = format!("lockstep: {why}; {}", hook.status());
                 eprintln!("{msg}");
                 btm_netplay::write_reason(&out, &msg);
-                let outcome = hook.outcome();
+                // a decided match ended normally, though the host may have gone silent before this player closed the score screen
+                let outcome = match hook.outcome() {
+                    btm_netplay::Outcome::Lost if why.starts_with("the match is over after tick") => btm_netplay::Outcome::Ended,
+                    o => o,
+                };
                 drop(hook);
                 let _ = c.net.join();
                 Ok(outcome.code())

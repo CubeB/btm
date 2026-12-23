@@ -563,15 +563,18 @@ pub struct Trig {
     pub se: u32,
     pub cm: u64,
     pub ce: u32,
+    /// The same two to the nearest 2^-`TURN_FRAC`, for `turn`.
+    sf: i64,
+    cf: i64,
 }
 
-pub const NO_TRIG: Trig = Trig { angle: 0, valid: false, sm: 0, se: 0, cm: 0, ce: 0 };
+pub const NO_TRIG: Trig = Trig { angle: 0, valid: false, sm: 0, se: 0, cm: 0, ce: 0, sf: 0, cf: 0 };
 
 const FRAC: u32 = 120;
 
 /// The 128-bit product of two 64-bit words, from 32-bit halves: a `u128` product is a call to `__multi3` in wasm.
 #[inline(always)]
-fn mul64(a: u64, b: u64) -> u128 {
+const fn mul64(a: u64, b: u64) -> u128 {
     const M: u64 = 0xffff_ffff;
     let (a0, a1, b0, b1) = (a & M, a >> 32, b & M, b >> 32);
     let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
@@ -581,8 +584,7 @@ fn mul64(a: u64, b: u64) -> u128 {
     ((hi as u128) << 64) | lo as u128
 }
 
-#[inline(always)]
-fn mulq(a: u128, b: u128) -> u128 {
+const fn mulq(a: u128, b: u128) -> u128 {
     let (a0, a1) = (a as u64, (a >> 64) as u64);
     let (b0, b1) = (b as u64, (b >> 64) as u64);
     let p00 = mul64(a0, b0);
@@ -593,86 +595,128 @@ fn mulq(a: u128, b: u128) -> u128 {
     (hi << (128 - FRAC)) | (lo >> FRAC)
 }
 
-/// `v / d` for a `d` below 2^32, by 32-bit digits with 64-bit divisions: a `u128` division is a call to
-/// `__udivti3` in wasm. The quotient is the same.
-#[inline(always)]
-fn div_small(v: u128, d: u64) -> u128 {
-    if d >> 32 != 0 {
-        return v / d as u128;
-    }
-    // the digits written out, so that every shift is by a constant (a variable `u128` shift is a call too)
-    const M: u64 = 0xffff_ffff;
-    let (hi, lo) = ((v >> 64) as u64, v as u64);
-    let c3 = hi >> 32;
-    let (q3, r) = (c3 / d, c3 % d);
-    let c2 = (r << 32) | (hi & M);
-    let (q2, r) = (c2 / d, c2 % d);
-    let c1 = (r << 32) | (lo >> 32);
-    let (q1, r) = (c1 / d, c1 % d);
-    let c0 = (r << 32) | (lo & M);
-    let q0 = c0 / d;
-    (((q3 << 32) | q2) as u128) << 64 | ((q1 << 32) | q0) as u128
+/// The magnitude of an angle `u` (0 to 32768) as the kit's table takes it: the double nearest to its radians.
+const fn radians(u: i32) -> f64 {
+    u as f64 * f64::from_bits(ANGLE16_TO_RAD)
 }
 
-fn to_x87(v: u128, neg: bool) -> (u64, u32) {
-    if v == 0 {
-        return (0, 0);
+/// Sine and cosine of `radians(u)` with `FRAC` bits of fraction, by their Taylor series.
+pub const fn series(u: i32) -> [i128; 2] {
+    if u == 0 {
+        return [0, 1 << FRAC];
     }
-    let len = 128 - v.leading_zeros() as i32;
-    let mut e = len;
-    let mut m: u64;
-    if len > 64 {
-        let sh = (len - 64) as u32;
-        m = (v >> sh) as u64;
-        let rem = v & ((1u128 << sh) - 1);
-        let half = 1u128 << (sh - 1);
-        if rem > half || (rem == half && m & 1 != 0) {
-            m = m.wrapping_add(1);
-            if m == 0 {
-                m = 1 << 63;
-                e += 1;
-            }
-        }
-    } else {
-        m = (v << (64 - len as u32)) as u64;
-    }
-    let exp = (e - FRAC as i32 - 1 + 16383) as u32;
-    (m, exp | if neg { 0x8000 } else { 0 })
-}
-
-pub fn trig(angle: u16) -> Trig {
-    let t = angle as i16;
-    let theta = t as f64 * f64::from_bits(ANGLE16_TO_RAD);
-    let bits = theta.abs().to_bits();
+    let bits = radians(u).to_bits();
     let e = ((bits >> 52) & 0x7ff) as i32;
     let mant = (bits & 0xf_ffff_ffff_ffff) | (1 << 52);
-    let sh = e - 1075 + FRAC as i32;
-    let x: u128 = (mant as u128) << (sh as u32);
+    let x: u128 = (mant as u128) << ((e - 1075 + FRAC as i32) as u32);
     let x2 = mulq(x, x);
     let one: u128 = 1 << FRAC;
-    let (mut sp, mut sn, mut cp, mut cn) = (x, 0u128, one, 0u128);
+    let (mut s, mut c) = (x as i128, one as i128);
     let (mut st, mut ct) = (x, one);
-    let mut n = 1u64;
+    let mut n = 1u128;
     loop {
-        ct = div_small(mulq(ct, x2), (2 * n - 1) * (2 * n));
-        st = div_small(mulq(st, x2), (2 * n) * (2 * n + 1));
+        ct = mulq(ct, x2) / ((2 * n - 1) * (2 * n));
+        st = mulq(st, x2) / ((2 * n) * (2 * n + 1));
         if ct == 0 && st == 0 {
-            break;
+            return [s, c];
         }
         if n & 1 == 1 {
-            cn += ct;
-            sn += st;
+            c -= ct as i128;
+            s -= st as i128;
         } else {
-            cp += ct;
-            sp += st;
+            c += ct as i128;
+            s += st as i128;
         }
         n += 1;
     }
-    let (sv, sneg) = if sp >= sn { (sp - sn, false) } else { (sn - sp, true) };
-    let (cv, cneg) = if cp >= cn { (cp - cn, false) } else { (cn - cp, true) };
-    let (sm, se) = to_x87(sv, sneg != (t < 0));
-    let (cm, ce) = to_x87(cv, cneg);
-    Trig { angle, valid: true, sm, se, cm, ce }
+}
+
+const fn series_table(step: i32) -> [[i128; 2]; 129] {
+    let mut t = [[0; 2]; 129];
+    let mut i = 0;
+    while i < 129 {
+        t[i] = series(i as i32 * step);
+        i += 1;
+    }
+    t
+}
+
+/// The sines and cosines of the angles 0, 256, ..., 32768 and of 0 to 128, computed when the module is built.
+static COARSE: [[i128; 2]; 129] = series_table(256);
+static FINE: [[i128; 2]; 129] = series_table(1);
+
+/// `a * b` with `FRAC` bits of fraction, both from 0 to 1. The product of the low words, below 2^-112, is left out: it is
+/// 0 when either is 0 or 1, so an angle found in a table keeps its entry's bits.
+#[inline(always)]
+fn mul_unit(a: u128, b: u128) -> i128 {
+    let (a0, a1) = (a as u64, (a >> 64) as u64);
+    let (b0, b1) = (b as u64, (b >> 64) as u64);
+    let mid = mul64(a0, b1) + mul64(a1, b0);
+    ((mul64(a1, b1) << (128 - FRAC)) + (mid >> (FRAC - 64))) as i128
+}
+
+/// A value with `FRAC` bits of fraction rounded to a 64-bit mantissa, to nearest with ties to even. Its shifts are of
+/// 64-bit words, since a variable `u128` shift is a call in wasm.
+#[inline(always)]
+pub fn to_x87(v: u128, neg: bool) -> (u64, u32) {
+    if v == 0 {
+        return (0, 0);
+    }
+    let (mut hi, mut lo) = ((v >> 64) as u64, v as u64);
+    let mut len = 128;
+    if hi == 0 {
+        (hi, lo) = (lo, 0);
+        len = 64;
+    }
+    let z = hi.leading_zeros();
+    len -= z as i32;
+    if z != 0 {
+        hi = (hi << z) | (lo >> (64 - z));
+        lo <<= z;
+    }
+    if lo > TOP || (lo == TOP && hi & 1 != 0) {
+        hi = hi.wrapping_add(1);
+        if hi == 0 {
+            hi = TOP;
+            len += 1;
+        }
+    }
+    (hi, (len - FRAC as i32 - 1 + 16383) as u32 | if neg { 0x8000 } else { 0 })
+}
+
+/// The sine and cosine of an angle: those of the nearest multiple of 256 and of the rest, joined by the addition
+/// theorem. `radians` rounds, so the radians of the parts miss those of the angle by some 2^-53, and `d`, that
+/// difference, turns the result by as much. `valuetest` compares every angle with the series of the whole angle.
+pub fn trig(angle: u16) -> Trig {
+    let t = angle as i16 as i32;
+    let u = t.abs();
+    let i = (u + 128) >> 8;
+    let r = u - (i << 8);
+    let [sa, ca] = COARSE[i as usize];
+    let [sb, cb] = FINE[r.unsigned_abs() as usize];
+    let ca_abs = ca.unsigned_abs();
+    let (sc, cs) = (mul_unit(sa as u128, cb as u128), mul_unit(ca_abs, sb as u128));
+    let (cc, ss) = (mul_unit(ca_abs, cb as u128), mul_unit(sa as u128, sb as u128));
+    let mut sv = if (ca < 0) != (r < 0) { sc - cs } else { sc + cs };
+    let mut cv = (if ca < 0 { -cc } else { cc }) - if r < 0 { -ss } else { ss };
+    let rest = radians(r.abs());
+    // each difference is exact: of nearby doubles, or of 0
+    let d = (radians(u) - radians(i << 8)) - if r < 0 { -rest } else { rest };
+    if d != 0.0 {
+        // the parts' values to 53 bits are enough for so small a turn; 2^-60 of it is `FRAC`'s unit
+        const UNIT: f64 = 1.0 / (1u64 << 60) as f64;
+        let scaled = d * (1u64 << 50) as f64 * (1u64 << 60) as f64;
+        let (sf, cf) = ((sv >> 60) as i64 as f64 * UNIT, (cv >> 60) as i64 as f64 * UNIT);
+        sv += (trunc64(cf * scaled) as i128) << (FRAC - 110);
+        cv -= (trunc64(sf * scaled) as i128) << (FRAC - 110);
+    }
+    let (sm, se) = to_x87(sv.unsigned_abs(), (sv < 0) != (t < 0));
+    let (cm, ce) = to_x87(cv.unsigned_abs(), cv < 0);
+    let near = |v: i128, neg: bool| {
+        let f = ((v + (1 << (FRAC - TURN_FRAC - 1))) >> (FRAC - TURN_FRAC)) as i64;
+        if neg { -f } else { f }
+    };
+    Trig { angle, valid: true, sm, se, cm, ce, sf: near(sv, t < 0), cf: near(cv, false) }
 }
 
 /// A direct-mapped cache of `trig`, for one call.
@@ -702,9 +746,37 @@ pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32)
     turn(&c.get(angle), x, z)
 }
 
+const TURN_FRAC: u32 = 36;
+/// The coordinates `turn` takes in fixed point: 1024 map pixels to either side.
+const TURN_REACH: i32 = 1 << 26;
+
 /// `rotate_point` by an angle not 0 whose sine and cosine are `t`.
+///
+/// `turn_exact` gives the integers nearest to two sums, each off its true value by less than 2^-25 with coordinates below
+/// 2^26. The fixed-point sum here is off by at most 2 * 2^26 * 2^-37 = 2^-10. When it lies further than both errors
+/// from the midpoint of two integers, both sums round to the same one; when it does not, `turn_exact` decides.
 #[inline(always)]
-fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
+pub fn turn(t: &Trig, x: i32, z: i32) -> (i32, i32) {
+    const HALF: i64 = 1 << (TURN_FRAC - 1);
+    const DOUBT: i64 = (1 << (TURN_FRAC - 10)) + (1 << (TURN_FRAC - 24));
+    // `v` holds the sum plus a half: its fraction is within `DOUBT` of 0 or 1 near a midpoint
+    let sure = |v: i64| (v.wrapping_sub(DOUBT) & ((1 << TURN_FRAC) - 1)) < (1 << TURN_FRAC) - 2 * DOUBT;
+    let near = |v: i32| (v.wrapping_add(TURN_REACH) as u32) < 2 * TURN_REACH as u32;
+    if near(x) && near(z) {
+        let (xl, zl) = (x as i64, z as i64);
+        let a = xl * t.cf - zl * t.sf + HALF;
+        let b = zl * t.cf + xl * t.sf + HALF;
+        if sure(a) && sure(b) {
+            return ((a >> TURN_FRAC) as i32, (b >> TURN_FRAC) as i32);
+        }
+    }
+    turn_exact(t, x, z)
+}
+
+/// `turn` by the kit's arithmetic: each product to 53 bits, then their sum, then the nearest integer.
+#[cold]
+#[inline(never)]
+pub fn turn_exact(t: &Trig, x: i32, z: i32) -> (i32, i32) {
     let m = |v: i32, mant: u64, se: u32| f64::from_bits(mul_ext(v, (mant >> 32) as u32, mant as u32, se));
     let xc = m(x, t.cm, t.ce);
     let zc = m(z, t.cm, t.ce);

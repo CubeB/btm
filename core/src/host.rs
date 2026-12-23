@@ -2,24 +2,18 @@
 //! specs/engine-core-transition.md, section 4.4), judged by the core gate's `host` group.
 use crate::commands::json_str;
 use crate::loader::{Err, Loader};
-use crate::rand::Rng;
+use crate::engine::{self as eng, EngineState, HasEngine};
 use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
 const MANIFEST: &str = include_str!("play/manifest.json");
 const MODULE: &str = "wind_meteors";
-const GAME_OFF: u64 = 0x1000;
-const SIM_OFF: u64 = 0x50000;
 const WEAPONS_OFF: u64 = 11507;
 const WEAPON_SIZE: u64 = 277;
 const WEAPON_FLAGS: u64 = 273;
 const TICKS_OFF: u64 = 232007;
 const PLAYERS_OFF: u64 = 7011;
 const PLAYER_SIZE: u64 = 331;
-const ARENA_SIZE: u64 = 2 << 20;
-/// allocations start above the Game and SimGlobals records, 1 MiB into the block, and end at the radar arena
-const ALLOC_OFF: u64 = 0x100000;
-const LAST_KIND: u32 = 35;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -111,64 +105,27 @@ struct Entry {
 #[derive(Default)]
 pub struct State {
     mem: Option<Memory>,
-    rng: Rng,
+    /// the engine module's host side: its slots, the block's records and the failure that ended a call
+    eng: EngineState,
     entries: VecDeque<Entry>,
     mismatch: Option<String>,
     block_base: u64,
     /// the labels of the handles issued in this outermost call, handle n being entry n - 1 (docs/module-abi.md, 8.1)
     handles: Vec<String>,
-    /// the refusal that ended the call: its class (`import` or `glue`) and text
+    /// the refusal that ended the call: its class (`import` or `fatal` or `glue`) and text
     refusal: Option<(&'static str, String)>,
-    /// the sim-block services of the services group: allocations, the sim event queue, the radar arena
-    sim: SimSvc,
     /// from the manifest: the block's size, the scratch base, the kinds the entry publishes and their payload sizes
     block_size: u64,
     publishes: HashMap<i32, i32>,
-    /// the load region (docs/module-abi.md, 18.4): base, end, the bump pointer, the mark a new match's load returns to, the load depth
+    /// the load region (docs/module-abi.md, 18.4): its base, which the module's fill mark counts from
     load_base: u64,
-    load_end: u64,
-    load_top: u64,
-    load_mark: u64,
-    load_depth: u32,
     /// the import lines the replay adds for imports the recording has no line for (the answer is 0)
     extra: Vec<String>,
 }
 
-struct SimSvc {
-    top: u64,
-    end: u64,
-    arena_base: u64,
-    live: std::collections::BTreeMap<u64, u64>,
-    free: Vec<(u64, u64)>,
-    queue: crate::events::Queue,
-    arena_top: u64,
-}
-
-impl SimSvc {
-    /// Returns a chunk to the free list, merging it with its neighbours and with the bump top.
-    fn release(&mut self, addr: u64, n: u64) {
-        let i = self.free.partition_point(|(a, _)| *a < addr);
-        self.free.insert(i, (addr, n));
-        if i + 1 < self.free.len() && self.free[i].0 + self.free[i].1 == self.free[i + 1].0 {
-            self.free[i].1 += self.free[i + 1].1;
-            self.free.remove(i + 1);
-        }
-        if i > 0 && self.free[i - 1].0 + self.free[i - 1].1 == self.free[i].0 {
-            self.free[i - 1].1 += self.free[i].1;
-            self.free.remove(i);
-        }
-        if let Some(&(a, n)) = self.free.last() {
-            if a + n == self.top {
-                self.top = a;
-                self.free.pop();
-            }
-        }
-    }
-}
-
-impl Default for SimSvc {
-    fn default() -> SimSvc {
-        SimSvc { top: 0, end: 0, arena_base: 0, live: Default::default(), free: Vec::new(), queue: crate::events::Queue::new(), arena_top: 0 }
+impl HasEngine for State {
+    fn eng(&mut self) -> &mut EngineState {
+        &mut self.eng
     }
 }
 
@@ -279,11 +236,47 @@ struct Replayer {
 }
 
 impl Replayer {
+    /// A word of the three generators: the streams are in the block's head, the generator of `RandomInt` in the globals record.
+    fn rng_word(&mut self, which: u64) -> u32 {
+        let at = self.rng_addr(which);
+        eng::rd32(&mut self.l.store, at)
+    }
+
+    fn set_rng_word(&mut self, which: u64, w: u32) {
+        let at = self.rng_addr(which);
+        eng::wr32(&mut self.l.store, at, w)
+    }
+
+    fn rng_addr(&self, which: u64) -> u32 {
+        match which {
+            0 => self.l.store.data().block_base as u32 + eng::HEAD_MAIN,
+            1 => self.l.store.data().block_base as u32 + eng::HEAD_LOAD,
+            _ => self.sim as u32 + crate::play::layout_gen::SimGlobals::g_randomSeed,
+        }
+    }
+
     fn addr(&self, f: &Field) -> usize {
         (match f.base {
             'g' => self.game + f.off,
             _ => self.sim + f.off,
         }) as usize
+    }
+
+    /// The bytes of the load region in use: the module's fill mark.
+    fn fill(&mut self) -> u32 {
+        let at = self.l.store.data().block_base as u32 + eng::HEAD_FILL;
+        eng::rd32(&mut self.l.store, at)
+    }
+
+    /// The host's drain of the queue and the arena (docs/module-abi.md, section 19): `head` becomes `tail`, the arena's `used` and
+    /// `dropped` 0.
+    fn drain(&mut self) {
+        let bb = self.l.store.data().block_base as u32;
+        let (q, a) = (eng::rd32(&mut self.l.store, bb + eng::HEAD_QUEUE), eng::rd32(&mut self.l.store, bb + eng::HEAD_ARENA));
+        let tail = eng::rd32(&mut self.l.store, bb + q + 4);
+        eng::wr32(&mut self.l.store, bb + q, tail);
+        eng::wr32(&mut self.l.store, bb + a, 0);
+        eng::wr32(&mut self.l.store, bb + a + 4, 0);
     }
 
     fn mem(&mut self) -> &mut [u8] {
@@ -293,8 +286,7 @@ impl Replayer {
 
     fn read_field(&mut self, f: &Field) -> String {
         if f.base == 'r' {
-            let r = &self.l.store.data().rng;
-            let w = [r.main, r.load, r.seed][f.off as usize];
+            let w = self.rng_word(f.off);
             return format!("0x{:08x}", w);
         }
         let a = self.addr(f);
@@ -316,7 +308,7 @@ impl Replayer {
                 if off == 0 {
                     "null".to_string()
                 } else {
-                    let base = GAME_OFF + WEAPONS_OFF;
+                    let base = self.game - self.l.store.data().block_base + WEAPONS_OFF;
                     format!("weapondef#{}", (off.wrapping_sub(base)) / WEAPON_SIZE)
                 }
             }
@@ -327,12 +319,7 @@ impl Replayer {
     fn write_field(&mut self, f: &Field, v: &str) {
         if f.base == 'r' {
             let w = parse_num(v) as u32;
-            let r = &mut self.l.store.data_mut().rng;
-            match f.off {
-                0 => r.main = w,
-                1 => r.load = w,
-                _ => r.seed = w,
-            }
+            self.set_rng_word(f.off, w);
             return;
         }
         let a = self.addr(f);
@@ -353,7 +340,7 @@ impl Replayer {
             }
             Kind::Weapon => {
                 let off = match weapon_index(v) {
-                    Some(n) => (GAME_OFF + WEAPONS_OFF + n * WEAPON_SIZE) as u32,
+                    Some(n) => (self.game - self.l.store.data().block_base + WEAPONS_OFF + n * WEAPON_SIZE) as u32,
                     None => 0,
                 };
                 off.to_le_bytes().to_vec()
@@ -568,7 +555,7 @@ fn apply_outs(caller: &mut Caller<'_, State>, e: &Entry, ptrs: &[u32], size: Opt
         } else if let Some(rest) = n.strip_prefix("weapondef#") {
             let (idx, f) = split_dot(rest);
             if f == "flags" {
-                let a = (st.block_base + GAME_OFF + WEAPONS_OFF + idx * WEAPON_SIZE + WEAPON_FLAGS) as usize;
+                let a = (st.eng.game as u64 + WEAPONS_OFF + idx * WEAPON_SIZE + WEAPON_FLAGS) as usize;
                 let w = parse_num(v) as u32;
                 if a + 4 <= m.len() {
                     m[a..a + 4].copy_from_slice(&w.to_le_bytes());
@@ -576,11 +563,14 @@ fn apply_outs(caller: &mut Caller<'_, State>, e: &Entry, ptrs: &[u32], size: Opt
             }
         } else if let Some(f) = n.strip_prefix("rng.") {
             let w = parse_num(v) as u32;
-            match f {
-                "main" => st.rng.main = w,
-                "load" => st.rng.load = w,
-                "seed" => st.rng.seed = w,
-                _ => {}
+            let at = match f {
+                "main" => st.block_base as usize + eng::HEAD_MAIN as usize,
+                "load" => st.block_base as usize + eng::HEAD_LOAD as usize,
+                "seed" => (st.eng.sim + crate::play::layout_gen::SimGlobals::g_randomSeed) as usize,
+                _ => continue,
+            };
+            if at + 4 <= m.len() {
+                m[at..at + 4].copy_from_slice(&w.to_le_bytes());
             }
         }
     }
@@ -594,13 +584,13 @@ fn split_dot(s: &str) -> (u64, &str) {
     }
 }
 
-fn result_i32(e: &Option<Entry>, block_base: u64) -> i32 {
+fn result_i32(e: &Option<Entry>, game: u64) -> i32 {
     let Some(e) = e else { return 0 };
     match &e.result {
         None => 0,
         Some(r) => {
             if let Some(n) = weapon_index(r) {
-                (block_base + GAME_OFF + WEAPONS_OFF + n * WEAPON_SIZE) as i32
+                (game + WEAPONS_OFF + n * WEAPON_SIZE) as i32
             } else if r == "null" {
                 0
             } else {
@@ -610,24 +600,40 @@ fn result_i32(e: &Option<Entry>, block_base: u64) -> i32 {
     }
 }
 
+/// A call of the engine module's slot for an import it answers (`docs/module-abi.md`, section 19, "How the others reach it"): the
+/// refusal the module makes through `Fail` ends the call as the host's own would.
+fn engine_slot(c: &mut Caller<'_, State>, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
+    match eng::call(c, slot, args) {
+        Ok(v) => Ok(v),
+        Result::Err(e) => {
+            let st = c.data_mut();
+            match st.eng.failure.take() {
+                Some(msg) => {
+                    let class = eng::failure_class(&msg);
+                    Result::Err(refuse(st, class, msg))
+                }
+                None => Result::Err(e),
+            }
+        }
+    }
+}
+
 fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
-    linker.func_wrap("services", "GameRand", |mut c: Caller<'_, State>, stream: i32| -> i32 {
+    linker.func_wrap("services", "GameRand", |mut c: Caller<'_, State>, stream: i32| -> Result<i32, wasmi::Error> {
         let e = next_entry(&mut c, "services.GameRand");
-        let st = c.data_mut();
-        let (v, _) = st.rng.game_rand(stream as i64);
-        match &e {
+        let v = engine_slot(&mut c, "GameRand", &[stream])?;
+        Ok(match &e {
             Some(_) => result_i32(&e, 0),
-            None => v as i32,
-        }
+            None => v,
+        })
     })?;
-    linker.func_wrap("services", "RandomInt", |mut c: Caller<'_, State>, range: i32| -> i32 {
+    linker.func_wrap("services", "RandomInt", |mut c: Caller<'_, State>, range: i32| -> Result<i32, wasmi::Error> {
         let e = next_entry(&mut c, "services.RandomInt");
-        let st = c.data_mut();
-        let v = st.rng.random_int(range);
-        match &e {
+        let v = engine_slot(&mut c, "RandomInt", &[range])?;
+        Ok(match &e {
             Some(_) => result_i32(&e, 0),
-            None => v as i32,
-        }
+            None => v,
+        })
     })?;
     linker.func_wrap("services", "FatalError", |mut c: Caller<'_, State>, msg: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "FatalError", &[(0, msg)])?;
@@ -800,37 +806,48 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
                 return Result::Err(refuse(c.data_mut(), "import", "import FindWeaponByName: returned a weapon outside the sim block".to_string()));
             }
         }
-        let bb = c.data().block_base;
-        Ok(result_i32(&e, bb))
+        let game = c.data().eng.game as u64;
+        Ok(result_i32(&e, game))
     })?;
     Ok(())
 }
 
-/// The load region: the class word table first, then the bump pointer (docs/module-abi.md, 7.1, 18.4).
-fn init_load_region(l: &mut Loader<State>) -> Result<(), Err> {
-    let mem = l.memory.unwrap();
+/// Loads the engine module as the first entry of the manifest, starts the block as a match starts one, and writes the class word table
+/// as the first allocation of the load region, inside the bracket of the process-start load (docs/module-abi.md, 7.1, 18.4, 19).
+fn init_engine(l: &mut Loader<State>) -> Result<(), Err> {
+    let layout = || Err::new("layout");
+    let (bb, bsize) = {
+        let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
+        (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size)
+    };
     let v: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|_| Err::new("manifest"))?;
     let ld = v["load_data"].as_array().ok_or_else(|| Err::new("manifest"))?;
-    let (base, size) = (ld[0].as_u64().unwrap_or(0), ld[1].as_u64().unwrap_or(0));
+    let base = ld[0].as_u64().unwrap_or(0);
+    {
+        let st = l.store.data_mut();
+        st.block_base = bb;
+        st.block_size = bsize;
+        st.load_base = base;
+        st.eng.mem = l.memory;
+        st.eng.test_mode = true;
+    }
+    l.load(eng::NAME, eng::MODULE, false, eng::define_host::<State>)?;
+    eng::attach(l);
+    eng::start_block(&mut l.store, bb as u32, bsize as u32, crate::play::layout_gen::Game::SIZE, crate::play::layout_gen::SimGlobals::SIZE, [0; 3], 1).map_err(|_| layout())?;
     let words: serde_json::Value = serde_json::from_str(include_str!("play/class_words.json")).map_err(|_| Err::new("manifest"))?;
     let mut n = 0u64;
     for e in words["class_words"].as_array().cloned().unwrap_or_default() {
+        n = n.max(e["index"].as_u64().unwrap_or(0) + 1);
+    }
+    eng::call(&mut l.store, "LoadBegin", &[0]).map_err(|_| layout())?;
+    let at = eng::call(&mut l.store, "LoadAlloc", &[4 * n as i32]).map_err(|_| layout())? as u64;
+    eng::call(&mut l.store, "LoadEnd", &[0]).map_err(|_| layout())?;
+    for e in words["class_words"].as_array().cloned().unwrap_or_default() {
         let idx = e["index"].as_u64().unwrap_or(0);
-        n = n.max(idx + 1);
         if e.get("removed").is_none() {
-            let a = (base + 4 * idx) as usize;
-            let w = class_word(idx);
-            mem.data_mut(&mut l.store)[a..a + 4].copy_from_slice(&w.to_le_bytes());
+            eng::wr32(&mut l.store, (at + 4 * idx) as u32, class_word(idx));
         }
     }
-    let st = l.store.data_mut();
-    st.load_base = base;
-    st.load_end = base + size;
-    st.load_top = (base + 4 * n + 7) & !7;
-    st.load_mark = st.load_top;
-    // the streams the host starts with, when the recording's `r` lines give no state
-    st.rng.main = 1;
-    st.rng.load = 1;
     Ok(())
 }
 
@@ -855,23 +872,17 @@ fn class_size(class: &str) -> u64 {
 fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec<String>>, Err> {
     let mut l = Loader::new(State::default());
     l.set_manifest(MANIFEST.as_bytes())?;
-    let (bb, bsize, scratch) = {
+    let (bb, scratch) = {
         let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
-        (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size, m.scratch.map(|s| s.0 as u64).unwrap_or(0))
+        (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.scratch.map(|s| s.0 as u64).unwrap_or(0))
     };
-    {
-        let st = l.store.data_mut();
-        st.block_base = bb;
-        st.block_size = bsize;
-        st.sim.top = bb + ALLOC_OFF;
-    }
     l.create_memory()?;
     let mem = l.memory.unwrap();
     l.store.data_mut().mem = Some(mem);
-    init_load_region(&mut l)?;
+    init_engine(&mut l)?;
     let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", sub))?;
     l.load(sub, &wasm, false, define_services)?;
-    let (game, sim) = (bb + GAME_OFF, bb + SIM_OFF);
+    let (game, sim) = (l.store.data().eng.game as u64, l.store.data().eng.sim as u64);
     let words: serde_json::Value = serde_json::from_str(include_str!("play/class_words.json")).map_err(|_| Err::new("manifest"))?;
     let class_words = words["class_words"].as_array().cloned().unwrap_or_default();
     let data_words: Vec<(String, u32)> = l.modules[sub].data_words.clone();
@@ -889,6 +900,7 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
             mem.data_mut(&mut l.store)[*a as usize..*a as usize + 4].copy_from_slice(&v.to_le_bytes());
         }
         // the objects the `r` lines name: a record of its class, with the class words at their offsets
+        let mut refused: Option<String> = None;
         let mut objs: HashMap<String, u64> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         let mut obj = |l: &mut Loader<State>, label: &str| -> u64 {
@@ -896,9 +908,16 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
                 return *o;
             }
             let class = label.split('#').next().unwrap_or("");
-            let st = l.store.data_mut();
-            let at = st.sim.top;
-            st.sim.top += (class_size(class) + 7) & !7;
+            // a refusal of the module ends the run with its text: the object is placed nowhere, and the writes below are skipped
+            let p = match eng::sim_alloc(&mut l.store, class_size(class) as u32) {
+                Ok(p) => p,
+                Result::Err(text) => {
+                    refused.get_or_insert(text);
+                    objs.insert(label.to_string(), 0);
+                    return 0;
+                }
+            };
+            let at = p as u64 - bb;
             let m = mem.data_mut(&mut l.store);
             for e in &class_words {
                 if e["class"].as_str() == Some(class) && e.get("removed").is_none() {
@@ -956,6 +975,9 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
                 args.push((bb + u) as i32);
             }
             _ => {}
+        }
+        if let Some(text) = refused.take() {
+            return Result::Err(Err { class: eng::failure_class(&text), modules: vec![sub.to_string()], message: Some(text) });
         }
         l.tick();
         let res = l.call(sub, &c.slot, &args);
@@ -1019,28 +1041,25 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
             .and_then(|v| v.as_object())
             .map(|o| o.iter().filter_map(|(k, v)| Some((k.parse::<i32>().ok()?, v.as_i64()? as i32))).collect())
             .unwrap_or_default();
-        rp.game = bb + GAME_OFF;
-        rp.sim = bb + SIM_OFF;
         let st = rp.l.store.data_mut();
         st.block_base = bb;
         st.block_size = m.block_size;
         st.publishes = publishes;
-        st.sim.top = bb + ALLOC_OFF;
-        st.sim.end = bb + m.block_size - ARENA_SIZE;
-        st.sim.arena_base = st.sim.end;
         m.scratch.map(|s| s.0 as usize).unwrap_or(0)
     };
     rp.l.create_memory()?;
     let mem = rp.l.memory.unwrap();
     rp.l.store.data_mut().mem = Some(mem);
-    init_load_region(&mut rp.l)?;
+    init_engine(&mut rp.l)?;
+    rp.game = rp.l.store.data().eng.game as u64;
+    rp.sim = rp.l.store.data().eng.sim as u64;
     let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", MODULE))?;
     rp.l.load(MODULE, &wasm, false, define_services)?;
     let blocks = parse_recording(recording);
     let mut out = Vec::new();
     let mut last_tick: Option<i64> = None;
     let mut seal = 0u64;
-    let mut after_tick = false;
+    let mut bracket = false;
     for c in blocks {
         let mut lines: Vec<String> = Vec::new();
         // the fields of the read set
@@ -1059,9 +1078,7 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         if last_tick != Some(ticks) {
             rp.l.tick();
             // the presentation drains the queue and the arena at the end of every tick
-            let sim = &mut rp.l.store.data_mut().sim;
-            sim.queue.drain();
-            sim.arena_top = 0;
+            rp.drain();
             last_tick = Some(ticks);
         }
         rp.write_data_words()?;
@@ -1116,25 +1133,19 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         if std::env::var("CORE_DEBUG").is_ok() {
             eprintln!("call {} {} {:?}", c.ticks, c.slot, args);
         }
-        // a call of the match load (tick `-` or 0) may LoadAlloc; the first one after a tick of 1 or more starts the next match's load
+        // a call of the match load (tick `-` or 0) may LoadAlloc: the bracket of a match load stays open over the load calls that follow
+        // one another, and a call of any other tick closes it; the first load call after a tick of 1 or more starts the next match's load
         let is_load = c.ticks == "-" || ticks == 0;
-        if is_load && after_tick {
-            let (mark, top) = (rp.l.store.data().load_mark as usize, rp.l.store.data().load_top as usize);
-            let m = rp.mem();
-            if top <= m.len() {
-                m[mark..top].fill(0);
+        if is_load != bracket {
+            let slot = if is_load { "LoadBegin" } else { "LoadEnd" };
+            if let Err(e) = eng::call(&mut rp.l.store, slot, &[1]) {
+                return Result::Err(Err::named("unreachable", &format!("engine: {e}")));
             }
-            rp.l.store.data_mut().load_top = mark as u64;
+            bracket = is_load;
         }
-        after_tick = !is_load;
-        {
-            let st = rp.l.store.data_mut();
-            st.load_depth = is_load as u32;
-            st.extra.clear();
-        }
+        rp.l.store.data_mut().extra.clear();
         let res = rp.l.call(MODULE, &c.slot, &args);
         rp.l.store.data_mut().handles.clear();
-        rp.l.store.data_mut().load_depth = 0;
         if let Result::Err(e) = res {
             if let Some((class, text)) = rp.l.store.data_mut().refusal.take() {
                 return Result::Err(Err { class, modules: vec![MODULE.to_string()], message: Some(text) });
@@ -1146,7 +1157,8 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         }
         // the seal: taken when a load call returns, checked when any other call returns
         {
-            let (base, top) = (rp.l.store.data().load_base, rp.l.store.data().load_top);
+            let base = rp.l.store.data().load_base;
+            let top = base + rp.fill() as u64;
             let h = load_hash(rp.mem(), base, top);
             if is_load {
                 seal = h;
@@ -1315,115 +1327,45 @@ fn wr(m: &mut [u8], a: u64, v: &[u8]) -> bool {
     }
 }
 
-fn game_tick(c: &Caller<'_, State>) -> u32 {
-    let m = c.data().mem.unwrap().data(c);
-    rd32(m, c.data().block_base + GAME_OFF + TICKS_OFF).unwrap_or(0)
-}
-
 /// The network id of a slot of the game record (the player's `id`), or -1 for none: slot 10 or a player of type 0.
 fn slot_dpid(c: &Caller<'_, State>, slot: u32) -> i32 {
     if slot >= 10 {
         return -1;
     }
     let m = c.data().mem.unwrap().data(c);
-    let p = c.data().block_base + GAME_OFF + PLAYERS_OFF + slot as u64 * PLAYER_SIZE;
+    let p = c.data().eng.game as u64 + PLAYERS_OFF + slot as u64 * PLAYER_SIZE;
     match (m.get((p + 115) as usize), rd32(m, p + 4)) {
         (Some(t), Some(id)) if *t != 0 => id as i32,
         _ => -1,
     }
 }
 
-fn alloc(c: &mut Caller<'_, State>, name: &str, size: u32) -> Result<i32, wasmi::Error> {
-    let want = ((size as u64).max(1) + 7) & !7;
-    let st = c.data_mut();
-    let addr = if let Some(i) = st.sim.free.iter().position(|(_, n)| *n >= want) {
-        let (a, n) = st.sim.free[i];
-        if n == want {
-            st.sim.free.remove(i);
-        } else {
-            st.sim.free[i] = (a + want, n - want);
-        }
-        a
-    } else if st.sim.top + want <= st.sim.end {
-        let a = st.sim.top;
-        st.sim.top += want;
-        a
-    } else {
-        return Result::Err(refuse(st, "import", format!("import {}: the state block has no room for {} bytes", name, size)));
-    };
-    st.sim.live.insert(addr, want);
-    let mem = st.mem.unwrap();
-    let m = mem.data_mut(&mut *c);
-    let (a, n) = (addr as usize, want as usize);
-    if a + n <= m.len() {
-        m[a..a + n].fill(0);
-    }
-    Ok(addr as i32)
-}
-
 fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
-    linker.func_wrap("services", "SimAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> { alloc(&mut c, "SimAlloc", size as u32) })?;
+    linker.func_wrap("services", "SimAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> { engine_slot(&mut c, "SimAlloc", &[size]) })?;
     linker.func_wrap("services", "SimAllocTagged", |mut c: Caller<'_, State>, tag: i32, size: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "SimAllocTagged", &[(0, tag)])?;
-        alloc(&mut c, "SimAllocTagged", size as u32)
+        engine_slot(&mut c, "SimAlloc", &[size])
     })?;
     linker.func_wrap("services", "SimFree", |mut c: Caller<'_, State>, p: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "SimFree", &[(0, p)])?;
-        let st = c.data_mut();
-        if let Some(n) = st.sim.live.remove(&(p as u32 as u64)) {
-            st.sim.release(p as u32 as u64, n);
-        }
-        Ok(())
+        engine_slot(&mut c, "SimFree", &[p]).map(|_| ())
+    })?;
+    linker.func_wrap("services", "SimRealloc", |mut c: Caller<'_, State>, p: i32, size: i32| -> Result<i32, wasmi::Error> {
+        check_ptrs(&mut c, "SimRealloc", &[(0, p)])?;
+        engine_slot(&mut c, "SimRealloc", &[p, size])
     })?;
     linker.func_wrap("services", "RecordSimEvent", |mut c: Caller<'_, State>, kind: i32, flags: i32, args: i32, count: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "RecordSimEvent", &[(2, args)])?;
-        let (kind, count) = (kind as u32, count as u32);
-        if !(1..=LAST_KIND).contains(&kind) || (args == 0 && count > 0) {
-            return Ok(());
+        // the buffer is checked before the call, as the kind is not (docs/module-abi.md, section 13)
+        let len = c.data().mem.map(|m| m.data(&c).len()).unwrap_or(0) as u64;
+        if count != 0 && args as u32 as u64 + 4 * (count as u32 as u64) > len {
+            return Result::Err(refuse(c.data_mut(), "import", "import RecordSimEvent: the buffer runs past the module memory".to_string()));
         }
-        // the queue holds 4096 records of six arguments at most
-        if count > 6 * 4096 {
-            return Result::Err(refuse(c.data_mut(), "import", "import RecordSimEvent: the sim event queue is full".to_string()));
-        }
-        let mut words = Vec::new();
-        if count > 0 {
-            let m = c.data().mem.unwrap().data(&c);
-            if args as u32 as u64 + 4 * count as u64 > m.len() as u64 {
-                return Result::Err(refuse(c.data_mut(), "import", "import RecordSimEvent: the buffer runs past the module memory".to_string()));
-            }
-            for i in 0..count as u64 {
-                words.extend(rd32(m, args as u32 as u64 + 4 * i));
-            }
-        }
-        let tick = game_tick(&c);
-        let q = &mut c.data_mut().sim.queue;
-        q.tick = tick;
-        if !q.record(kind, flags as u32, &words) {
-            return Result::Err(refuse(c.data_mut(), "import", "import RecordSimEvent: the sim event queue is full".to_string()));
-        }
-        Ok(())
+        engine_slot(&mut c, "RecordSimEvent", &[kind, flags, args, count]).map(|_| ())
     })?;
     linker.func_wrap("services", "SimCaptureAlloc", |mut c: Caller<'_, State>, bytes: i32, off: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "SimCaptureAlloc", &[(1, off)])?;
-        if off == 0 || bytes < 0 {
-            return Ok(0);
-        }
-        let want = ((bytes as u32 as u64) + 7) & !7;
-        let st = c.data_mut();
-        if st.sim.arena_top + want > ARENA_SIZE {
-            return Result::Err(refuse(st, "import", "import SimCaptureAlloc: the radar arena has no room".to_string()));
-        }
-        let at = st.sim.arena_top;
-        let st_arena = st.sim.arena_base;
-        st.sim.arena_top += want;
-        let mem = st.mem.unwrap();
-        let m = mem.data_mut(&mut c);
-        let a = (st_arena + at) as usize;
-        if a + want as usize <= m.len() {
-            m[a..a + want as usize].fill(0);
-        }
-        wr(m, off as u32 as u64, &(at as u32).to_le_bytes());
-        Ok((st_arena + at) as i32)
+        engine_slot(&mut c, "SimCaptureAlloc", &[bytes, off])
     })?;
     linker.func_wrap("services", "GetGafFrame", |mut c: Caller<'_, State>, table: i32, index: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "GetGafFrame", &[(0, table)])?;
@@ -1499,25 +1441,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         }
         Ok(1)
     })?;
-    linker.func_wrap("services", "LoadAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> {
-        let st = c.data_mut();
-        if st.load_depth == 0 {
-            return Result::Err(refuse(st, "fatal", "load_data: LoadAlloc outside a load".to_string()));
-        }
-        let want = (size as u32 as u64 + 7) & !7;
-        if st.load_top + want > st.load_end {
-            return Result::Err(refuse(st, "fatal", "load_data: the region is full".to_string()));
-        }
-        let at = st.load_top;
-        st.load_top += want;
-        let mem = st.mem.unwrap();
-        let m = mem.data_mut(&mut c);
-        let (a, n) = (at as usize, want as usize);
-        if a + n <= m.len() {
-            m[a..a + n].fill(0);
-        }
-        Ok(at as i32)
-    })?;
+    linker.func_wrap("services", "LoadAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> { engine_slot(&mut c, "LoadAlloc", &[size]) })?;
     linker.func_wrap("services", "GetGafSequenceFrame", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "GetGafSequenceFrame", &[(0, cur)])?;
         check_cursor(&mut c, "GetGafSequenceFrame", cur)?;

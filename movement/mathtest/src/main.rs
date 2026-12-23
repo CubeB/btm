@@ -2,6 +2,8 @@
 mod tables;
 #[path = "../../src/math.rs"]
 mod math;
+#[cfg(test)]
+mod fast;
 use std::fs;
 
 fn r32(b: &[u8], o: &mut usize) -> i32 { let v = i32::from_le_bytes(b[*o..*o+4].try_into().unwrap()); *o += 4; v }

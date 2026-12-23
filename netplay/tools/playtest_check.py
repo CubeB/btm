@@ -12,10 +12,13 @@ presentation module loaded and a script of mouse input: each player selects its 
     so one record is a little longer);
   * the host's record replays in the headless core, with no presentation module, as the other player, with every sync hash equal.
     So the windowed loop computes the match the headless loop computes.
-  * the scenario `decided`: both end at the tick it is decided, and the match both played names the players (`--name Alice` on the
-    host, `--name Bob` on the guest). That the two names are in the score table of the end's screen was looked at by hand, in the
-    screenshot each writes (`end/host/shots/frame-04000.png`, `end/guest/shots/frame-04000.png`); this check holds that the names
-    are in the match's text both machines used.
+  * the scenario `decided`: both end at the same tick, when the countdown after the decision is over, and the match both played
+    names the players (`--name Alice` on the host, `--name Bob` on the guest). That the two names are in the score table of the
+    end's screen was looked at by hand, in the screenshot each writes (`end/host/shots/frame-00900.png`,
+    `end/guest/shots/frame-00900.png`); this check holds that the names are in the match's text both machines used.
+  * a host that lost and closes its window, or is killed, during that countdown: the guest's match ends as won, not as one the
+    host closed;
+  * a match decided shortly before the scenario's last tick ends at that tick.
   * two sizes: the host at `--size 1280x960`, the guest at `800x600`. Each screenshot has its own size and the middle of the battle
     view is drawn (a match between people once ignored the size: drawn at 640 by 480 with the camera placed for the size asked), and
     the two records are equal (the size is no part of what the machines must agree on).
@@ -30,6 +33,7 @@ Exit status 0 when every check passes.
 """
 import argparse
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -57,18 +61,19 @@ SCRIPT = """900 mouse move 385 232
 
 
 def end_case(a, out):
-    """The scenario `decided`: every unit of player 1 is destroyed at tick 900. Both windows must end the match after that tick and
-    stay up with the end's screen; the winner's record must hold the same last hash as the loser's."""
+    """The scenario `decided`: every unit of player 1 is destroyed at tick 900. Both windows must end the match at
+    tick 1050, after the countdown, and stay up with the end's screen; the winner's record must hold the same last hash as the
+    loser's. The frames are paced as in a window: unpaced, a fast machine runs out of them before the match is decided."""
     out = os.path.join(out, "end")
     os.makedirs(out, exist_ok=True)
     script = os.path.join(out, "script.txt")
     with open(script, "w", newline="\n") as f:
-        f.write("4000 shot\n")
+        f.write("900 shot\n")
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "4100", "--tick-ms", "5", "--script", script]
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--realtime", "--frames", "930", "--tick-ms", "5", "--script", script]
     dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
     for d in dirs.values():
         os.makedirs(d, exist_ok=True)
@@ -93,13 +98,13 @@ def end_case(a, out):
             p.kill()
             codes[k] = "timeout"
     res = []
-    want = "lockstep: the match is over after tick 900; still in: slot 0"
+    want = "lockstep: the match is over after tick 1050; still in: slot 0"
     last = {}
     for k in dirs:
         lines = [l.strip() for l in open(os.path.join(dirs[k], "log.txt")) if l.startswith("lockstep")]
         last[k] = lines[-1] if lines else "(no line)"
-    res.append(("a decided match ends on both at the tick it is decided", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"])))
-    shots = [os.path.exists(os.path.join(dirs[k], "shots", "frame-04000.png")) for k in dirs]
+    res.append(("a decided match ends on both at the same tick, after the countdown", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"])))
+    shots = [os.path.exists(os.path.join(dirs[k], "shots", "frame-00900.png")) for k in dirs]
     res.append(("and each window stays up after it, with the end's screen", all(shots), ""))
     ends = []
     for k in dirs:
@@ -107,7 +112,7 @@ def end_case(a, out):
             ends.append([l for l in open(open(os.path.join(dirs[k], "record.txt")).read().strip()) if l.startswith("h ")][-1].strip())
         except (OSError, IndexError):
             ends.append(None)
-    res.append(("with the same last hash, of that tick", ends[0] is not None and ends[0] == ends[1] and ends[0].startswith("h 900 "), str(ends[0])))
+    res.append(("with the same last hash, of that tick", ends[0] is not None and ends[0] == ends[1] and ends[0].startswith("h 1050 "), str(ends[0])))
     texts = [scenario_of(dirs[k]) for k in dirs]
     res.append(("both played a match that names the players Alice and Bob", texts[0] == texts[1] and "player0.name Alice" in texts[0] and "player1.name Bob" in texts[0], ""))
     return res
@@ -185,6 +190,88 @@ def size_case(a, out):
     hashes = sum(1 for l in recs["host"][:n] if l[0] == "h")
     res.append(("players at two sizes stay in step: equal records", n > 0 and recs["host"][:n] == recs["guest"][:n] and hashes >= 5, "%d lines, %d sync hashes" % (n, hashes)))
     return res
+
+
+def quick_pair(a, out, name, ticks, console, tick_ms, frames):
+    """Starts a host and a guest, each a btm-playtest whose frames are paced as in a window, on `decided` with another last tick and
+    another console line. `frames` is by "host" and "guest". Returns the directories and the processes."""
+    out = os.path.join(out, name)
+    dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
+    for d in dirs.values():
+        os.makedirs(d, exist_ok=True)
+    scenario = os.path.join(out, "scenario.txt")
+    with open(os.path.join(SCEN, "decided.txt")) as f:
+        text = f.read()
+    with open(scenario, "w", newline="\n") as f:
+        f.write(text.replace("ticks 3000", "ticks %d" % ticks).replace("console 900 +kill 1", console))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    how = {"host": ["--host", "--scenario", scenario, "--advertise", "127.0.0.1", "--port", str(port), "--auto-start"], "guest": ["--join", "127.0.0.1:%d" % port]}
+    procs = {}
+    for k in ("host", "guest"):
+        cmd = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--realtime", "--frames", str(frames[k]), "--tick-ms", str(tick_ms), "--net-out", dirs[k], "--secret", "0123456789"]
+        with open(os.path.join(dirs[k], "log.txt"), "w") as log:
+            procs[k] = subprocess.Popen(cmd + how[k], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=out)
+        time.sleep(0.5)
+    return dirs, procs
+
+
+def finish(p):
+    try:
+        return p.wait(timeout=300)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        return "timeout"
+
+
+def lines_of(d, start):
+    with open(os.path.join(d, "log.txt")) as f:
+        return [l.strip() for l in f if l.startswith(start)] or ["(no line)"]
+
+
+def hashed(d):
+    """The ticks a peer's record holds a sync hash of."""
+    try:
+        with open(os.path.join(d, "record.txt")) as f:
+            path = f.read().strip()
+        with open(path) as f:
+            return [int(l.split()[1]) for l in f if l.startswith("h ")]
+    except (OSError, IndexError):
+        return []
+
+
+def loser_goes_case(a, out):
+    """The host's units are all destroyed at tick 30, so the match would end at tick 180, and the host goes before that: it closes its
+    window, or its process is killed. The guest has won: its match ends at the last tick it played with that result, which is
+    hashed, nothing is left of "waiting for the host" in its title, and it exits 0. A tick is 100 ms, so the host has 15 s to go in."""
+    res = []
+    for how in ("closes", "is killed"):
+        killed = how == "is killed"
+        dirs, procs = quick_pair(a, out, "loser-" + how.split()[-1], 3000, "console 30 +kill 0", 100, {"host": 9000 if killed else 330, "guest": 1300 if killed else 900})
+        if killed:
+            until = time.time() + 120
+            while time.time() < until and 90 not in hashed(dirs["host"]):
+                time.sleep(0.1)
+            procs["host"].kill()
+        codes = {k: finish(p) for k, p in procs.items()}
+        last = lines_of(dirs["guest"], "lockstep")[-1]
+        m = re.match(r"lockstep: the match is over after tick (\d+); still in: slot 1;", last)
+        tick = int(m.group(1)) if m else 0
+        status = lines_of(dirs["guest"], "status:")[-1]
+        res.append(("a beaten host that %s before the end leaves the guest the win" % how, codes["guest"] == 0 and 30 <= tick < 180, "exit %s, %s" % (codes["guest"], last)))
+        res.append(("with its last tick hashed, and no wait left in the title", tick > 0 and hashed(dirs["guest"])[-1:] == [tick] and status in ("(no line)", "status: (none)"), "%s, %s" % (hashed(dirs["guest"])[-1:], status)))
+    return res
+
+
+def last_tick_case(a, out):
+    """`decided` with 1000 ticks: no tick comes after the last one, so the match decided at tick 900 ends there, on both."""
+    dirs, procs = quick_pair(a, out, "last-tick", 1000, "console 900 +kill 1", 5, {"host": 700, "guest": 700})
+    codes = {k: finish(p) for k, p in procs.items()}
+    last = {k: lines_of(dirs[k], "lockstep")[-1] for k in dirs}
+    want = "lockstep: the match is over after tick 1000; still in: slot 0"
+    return [("a decided match ends at the scenario's last tick", all(codes[k] == 0 and last[k].startswith(want) for k in dirs), "%s / %s" % (last["host"], last["guest"]))]
 
 
 def scenario_of(d):
@@ -278,6 +365,8 @@ def main():
         all_h = sum(1 for l in recs["host"] if l[0] == "h")
         res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
     res += end_case(a, out)
+    res += loser_goes_case(a, out)
+    res += last_tick_case(a, out)
     res += size_case(a, out)
     bad = 0
     for what, ok, detail in res:

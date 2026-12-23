@@ -188,40 +188,87 @@ fn d2i_round(v: f64) -> i32 {
     }
 }
 
+/// `v` rounded to an int as `d2i_round` does it, when every value up to `err` from `v` rounds to the same one.
+#[inline(always)]
+fn round_sure(v: f64, err: f64) -> Option<i32> {
+    // |v| is below 2^33
+    let t = v as i64;
+    let f = v - t as f64;
+    let f = if f < 0.0 { -f } else { f };
+    if f - 0.5 <= err && f - 0.5 >= -err {
+        return None;
+    }
+    let up = (f > 0.5) as i64;
+    let t = if v >= 0.0 { t + up } else { t - up };
+    Some(if t > 2147483647 || t < -2147483648 { i32::MIN } else { t as i32 })
+}
+
+/// The sine and cosine of `th`, |th| < 3.2, to within 1e-15.
+#[inline(always)]
+fn sincos_near(th: f64) -> (f64, f64) {
+    let k = (th / PI_2 + if th < 0.0 { -0.5 } else { 0.5 }) as i32;
+    let r = th - k as f64 * PI_2;
+    let w = r * r;
+    let s = r * (1.0 + w * (-1.0 / 6.0 + w * (1.0 / 120.0 + w * (-1.0 / 5040.0 + w * (1.0 / 362880.0
+        + w * (-1.0 / 39916800.0 + w * (1.0 / 6227020800.0 + w * (-1.0 / 1307674368000.0))))))));
+    let c = 1.0 + w * (-1.0 / 2.0 + w * (1.0 / 24.0 + w * (-1.0 / 720.0 + w * (1.0 / 40320.0 + w * (-1.0 / 3628800.0
+        + w * (1.0 / 479001600.0 + w * (-1.0 / 87178291200.0 + w * (1.0 / 20922789888000.0))))))));
+    match k & 3 {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
 /// The kit's rotate_point, `Turn::new(angle).apply(x, z)`: the sine and cosine of the angle are found once, for
-/// several points turned by it.
+/// several points turned by it. They are near ones, in doubles, which settle a point unless one of its coordinates is
+/// next to the middle of two ints: that point is turned by `turn_exact`, the kit's rule.
 #[derive(Clone, Copy)]
 pub struct Turn {
     zero: bool,
-    s: (u64, i32, bool),
-    c: (u64, i32, bool),
+    theta: f64,
+    s: f64,
+    c: f64,
 }
 
 impl Turn {
     pub fn new(angle: u32) -> Turn {
         let a = angle & 0xffff;
         if a == 0 {
-            return Turn { zero: true, s: (0, 0, false), c: (0, 0, false) };
+            return Turn { zero: true, theta: 0.0, s: 0.0, c: 1.0 };
         }
-        let t = a as u16 as i16 as f64;
-        let theta = t * 9.587379924285e-05f64;
-        let neg = theta < 0.0;
-        let ((sm, se, sn), c) = sincos(if neg { -theta } else { theta });
-        Turn { zero: false, s: (sm, se, sn != neg), c }
+        let theta = a as u16 as i16 as f64 * 9.587379924285e-05f64;
+        let (s, c) = sincos_near(theta);
+        Turn { zero: false, theta, s, c }
     }
 
     /// The kit's `rotate_point(angle, x, z)` for the angle the turn was made for.
+    #[inline(always)]
     pub fn apply(&self, x: i32, z: i32) -> (i32, i32) {
         if self.zero {
             return (x, z);
         }
-        let ((sm, se, sneg), (cm, ce, cn)) = (self.s, self.c);
-        let xc = mulround(x, cm, ce, cn);
-        let zc = mulround(z, cm, ce, cn);
-        let xs = mulround(x, sm, se, sneg);
-        let zs = mulround(z, sm, se, sneg);
-        (d2i_round(xc - zs), d2i_round(zc + xs))
+        let (fx, fz) = (x as f64, z as f64);
+        let err = (x.unsigned_abs() as f64 + z.unsigned_abs() as f64) * 1e-14 + 1e-9;
+        match (round_sure(fx * self.c - fz * self.s, err), round_sure(fz * self.c + fx * self.s, err)) {
+            (Some(rx), Some(rz)) => (rx, rz),
+            _ => turn_exact(self.theta, x, z),
+        }
     }
+}
+
+/// The rotation by an angle in radians, from the correctly rounded 80-bit sine and cosine.
+#[inline(never)]
+pub fn turn_exact(theta: f64, x: i32, z: i32) -> (i32, i32) {
+    let neg = theta < 0.0;
+    let ((sm, se, sn), (cm, ce, cn)) = sincos(if neg { -theta } else { theta });
+    let sneg = sn != neg;
+    let xc = mulround(x, cm, ce, cn);
+    let zc = mulround(z, cm, ce, cn);
+    let xs = mulround(x, sm, se, sneg);
+    let zs = mulround(z, sm, se, sneg);
+    (d2i_round(xc - zs), d2i_round(zc + xs))
 }
 
 fn atan_small(s: f64) -> f64 {
@@ -272,5 +319,36 @@ pub fn angle_of_vector(x: i32, z: i32) -> i32 {
         r.wrapping_neg()
     } else {
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turns_are_the_kit_s() {
+        let mut seed = 1u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 32) as u32
+        };
+        for angle in 0..0x10000u32 {
+            let turn = Turn::new(angle);
+            for i in 0..12 {
+                // points of every size
+                let (x, z) = ((next() as i32) >> (next() % 32), (next() as i32) >> (next() % 32));
+                let (x, z) = if i % 3 == 0 { (x << 15, z << 15) } else { (x, z) };
+                let theta = angle as u16 as i16 as f64 * 9.587379924285e-05f64;
+                let want = if angle == 0 { (x, z) } else { turn_exact(theta, x, z) };
+                assert_eq!(turn.apply(x, z), want, "{angle}: {x} {z}");
+            }
+        }
+        for (x, z) in [(i32::MIN, i32::MIN), (i32::MAX, i32::MIN), (0, i32::MAX), (0, 0), (1, 0)] {
+            for angle in 1..0x10000u32 {
+                let theta = angle as u16 as i16 as f64 * 9.587379924285e-05f64;
+                assert_eq!(Turn::new(angle).apply(x, z), turn_exact(theta, x, z), "{angle}: {x} {z}");
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@
 pub mod bigalloc;
 pub mod commands;
 pub mod console;
+pub mod engine;
 pub mod events;
 pub mod hash;
 pub mod host;

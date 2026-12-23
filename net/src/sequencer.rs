@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 
 /// The most commands of one slot in one bundle; the rest wait for the next tick.
 pub const MAX_PER_SLOT: usize = 64;
+/// The most commands of a guest that still go out before its `Leave`: the rest would keep its units in the match for seconds.
+pub const MAX_BEFORE_LEAVE: usize = 512;
 /// The wire form of the command that takes a player out of the match (the core's `Cmd::Leave`).
 pub const LEAVE: [u8; 1] = [3];
 /// The wire form of a player's request to pause or to go on (the core's `Cmd::Pause`). It is not put in a bundle: while the match is
@@ -34,6 +36,9 @@ impl Sequencer {
     /// A command of a guest, as it arrived. The slot is the link's, which the host set.
     pub fn push(&mut self, slot: u8, cmd: Command) {
         if slot < 10 && self.left[slot as usize].is_none() {
+            if cmd == LEAVE {
+                self.waiting[slot as usize].truncate(MAX_BEFORE_LEAVE);
+            }
             self.waiting[slot as usize].push_back(cmd);
         }
     }
@@ -41,9 +46,11 @@ impl Sequencer {
     pub fn push_host(&mut self, cmd: Command) {
         self.held.push_back((self.next + self.delay, cmd));
     }
-    /// The slot leaves the match: its `Leave` goes into the next bundle, after what it had already given, and nothing of it follows.
+    /// The slot leaves the match: its `Leave` goes into the next bundle, after what it had already given (the first `MAX_BEFORE_LEAVE`), and
+    /// nothing of it follows.
     pub fn leave(&mut self, slot: u8) {
         if slot < 10 && self.left[slot as usize].is_none() {
+            self.waiting[slot as usize].truncate(MAX_BEFORE_LEAVE);
             self.left[slot as usize] = Some(false);
         }
     }

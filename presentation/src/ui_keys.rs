@@ -36,7 +36,7 @@ unsafe fn make_group(n: i32) {
     let s = u();
     s.squad_frame = g().frame;
     s.squad_n = 0;
-    let ids = tmp_alloc(4 * 520) as *mut i32;
+    let ids = tmp_alloc(4 * PLAYER_UNITS) as *mut i32;
     let mut k = 0usize;
     for i in 0..cnt {
         let ur = v + V_UNITS + i * U_SIZE;
@@ -46,7 +46,7 @@ unsafe fn make_group(n: i32) {
         let id = r16(ur + U_ID);
         if sel_has(id) {
             send::set_squad(id, n);
-            if k < 520 {
+            if k < PLAYER_UNITS {
                 *ids.add(k) = id as i32;
                 k += 1;
             }
@@ -90,24 +90,24 @@ unsafe fn recall_group(n: i32) {
     let ctl = r8(v + V_CONTROLLER);
     let cnt = r32(v + V_UNIT_COUNT) as usize;
     // Groupsel: the live units of the controller whose group is n
-    let ids = tmp_alloc(4 * 520) as *mut i32;
+    let ids = tmp_alloc(4 * PLAYER_UNITS) as *mut i32;
     let mut k = 0usize;
     for i in 0..cnt {
         let ur = v + V_UNITS + i * U_SIZE;
-        if r8(ur + U_OWNER) == ctl && r16(ur + U_UNIT_DEF_INDEX) != 0 && r8(ur + U_GROUP) as i32 == n && k < 520 {
+        if r8(ur + U_OWNER) == ctl && r16(ur + U_UNIT_DEF_INDEX) != 0 && r8(ur + U_GROUP) as i32 == n && k < PLAYER_UNITS {
             *ids.add(k) = r16(ur + U_ID) as i32;
             k += 1;
         }
     }
     interface::Groupsel(n, k as i32, ids as i32);
     // the group's units: the own selectable units of the range whose group is n
-    let grp = tmp_alloc(4 * 512) as *mut u32;
+    let grp = tmp_alloc(4 * PLAYER_UNITS) as *mut u32;
     let mut gn = 0usize;
     let mut has_f = false;
     let mut has_armed = false;
     for i in 0..cnt {
         let ur = v + V_UNITS + i * U_SIZE;
-        if r8(ur + U_OWNER) == ctl && own_selectable(ur) && r8(ur + U_GROUP) as i32 == n && gn < 512 {
+        if r8(ur + U_OWNER) == ctl && own_selectable(ur) && r8(ur + U_GROUP) as i32 == n && gn < PLAYER_UNITS {
             *grp.add(gn) = r16(ur + U_ID);
             gn += 1;
             let def = r16(ur + U_UNIT_DEF_INDEX);
@@ -123,7 +123,7 @@ unsafe fn recall_group(n: i32) {
     let shift = shift_held();
     if !shift {
         // every own selectable unit that is not one of the group's leaves the selection
-        let keep = tmp_alloc(4 * 512) as *mut u32;
+        let keep = tmp_alloc(4 * PLAYER_UNITS) as *mut u32;
         let mut kn = 0;
         for i in 0..sel_count() {
             let id = sel_at(i);
@@ -131,7 +131,7 @@ unsafe fn recall_group(n: i32) {
             let ur = row(id);
             let own = ur != 0 && own_selectable(ur);
             if !own || in_group {
-                if kn < 512 {
+                if kn < PLAYER_UNITS {
                     *keep.add(kn) = id;
                     kn += 1;
                 }
@@ -166,11 +166,11 @@ unsafe fn select_category(letter: u8) {
     let mut word = [b'C', b'T', b'R', b'L', b'_', letter];
     word[5] = letter;
     let shift = shift_held();
-    let take = tmp_alloc(4 * 600) as *mut u32;
+    let take = tmp_alloc(4 * PLAYER_UNITS) as *mut u32;
     let mut tn = 0;
     for i in 0..cnt {
         let ur = v + V_UNITS + i * U_SIZE;
-        if r8(ur + U_OWNER) == ctl && own_selectable(ur) && tn < 600 && in_category(r16(ur + U_UNIT_DEF_INDEX), &word) {
+        if r8(ur + U_OWNER) == ctl && own_selectable(ur) && tn < PLAYER_UNITS && in_category(r16(ur + U_UNIT_DEF_INDEX), &word) {
             *take.add(tn) = r16(ur + U_ID);
             tn += 1;
         }

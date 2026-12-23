@@ -1,0 +1,10 @@
+[package]
+name = "mathtest"
+version = "0.1.4"
+edition = "2021"
+
+[workspace]
+
+# Existing findings of src/kmath.rs (tools/lint.sh), as in weapons.
+[lints.clippy]
+manual_range_contains = "allow"
