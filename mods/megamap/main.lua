@@ -5,11 +5,9 @@ local fit, picture = Megamap.fit, Megamap.picture
 local KEYS = {[0] = 9, 192, 77}
 local ESCAPE = 27
 local LEFT, RIGHT = 1, 2
-local DEFAULT = 1
+local DEFAULT, MOVE = 1, 2
 local DOUBLE_MS, DOUBLE_PIXELS = 400, 4
 local DRAG_PIXELS = 4
--- The presentation handles a press up to a frame after it gets it.
-local PRESS_FRAMES = 2
 
 local KEY, WHEEL = KEYS[Client.setting(1)], Client.setting(2) == 1
 
@@ -57,9 +55,13 @@ end
 
 local function giveDefault(e)
   local x, y, z = fit.toGround(e.x, e.y)
-  if x and #UI.selection() > 0 then
-    Order.give(nil, DEFAULT, x, y, z, (picture.pick(e.x, e.y)), e.shift)
-  end
+  if not x or #UI.selection() == 0 then return end
+  local unit = picture.pick(e.x, e.y)
+  if unit then return Order.give(nil, DEFAULT, x, y, z, unit, e.shift) end
+  -- The default order on a tree or a wreck is to reclaim it, which a pixel of the whole map is too coarse to mean. A factory has
+  -- no default order on ground, but would take a move as its rally point.
+  local movers = picture.movers()
+  if #movers > 0 then Order.give(movers, MOVE, x, y, z, nil, e.shift) end
 end
 
 local function leftClick(e, state)
@@ -127,7 +129,7 @@ local function button(e)
   local state = UI.state()
   if state.mode ~= DEFAULT then
     lastPress = nil
-    if e.button == LEFT or e.button == RIGHT then held = {x = e.x, y = e.y, frames = PRESS_FRAMES} end
+    if e.button == LEFT or e.button == RIGHT then held = {x = e.x, y = e.y} end
     return
   end
   if e.button == LEFT then
@@ -159,12 +161,9 @@ Client.on("frame", function()
     UI.cover(true, fit.x, fit.y, fit.w, fit.h)
   end
   picture.read()
-  local at = pointer
-  if held then
-    at = held
-    held.frames = held.frames - 1
-    if held.frames == 0 then held = nil end
-  end
+  -- A press the game handles uses the place that is pointed in its frame, wherever the pointer went after it.
+  local at = held or pointer
+  held = nil
   local x, y, z
   if fit.inView(at.x, at.y) then x, y, z = fit.toGround(at.x, at.y) end
   pointer.place = x ~= nil
