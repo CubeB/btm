@@ -167,3 +167,20 @@ fn a_match_after_the_first_starts_the_mods_anew() {
         begin_match(h, "Nowhere");
     }
 }
+
+#[test]
+fn the_covering_mod_draws_first() {
+    let _one = lock();
+    let mark = |n: i32, more: &str| format!("Client.on('draw', function() UI.camera({n}, 1) end) Client.on('drawscreen', function() UI.camera({n}, 2) end) {more}");
+    let mods = [mark(1, ""), mark(2, ""), mark(3, "Client.on('frame', function() n = (n or 0) + 1 UI.cover(n == 1) end)"), mark(4, "")];
+    let mut g = Game::new(&mods.each_ref().map(String::as_str));
+    let drawn = |g: &mut Game, layer: i32| -> Vec<i32> {
+        g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
+        draw_layer(&mut g.m.store, STATE, layer).unwrap();
+        std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).map(|a| a[2]).collect()
+    };
+    g.input(&[]);
+    assert_eq!((drawn(&mut g, 1), drawn(&mut g, 2)), (vec![3, 1, 2, 4], vec![1, 2, 3, 4]));
+    g.input(&[]);
+    assert_eq!(drawn(&mut g, 1), [1, 2, 3, 4]);
+}

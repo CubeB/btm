@@ -333,11 +333,49 @@ pub fn images(c: C, a: &[Arg], _: &mut Enc) -> Out {
 
 pub fn image_pcx(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, t) = (text_arg(a, 0)?, transparent(a, 1)?);
-    let i = file(host(c), path, true).and_then(|b| files::pcx::Pcx::parse(&b).ok()).and_then(|p| {
-        let (w, h) = (p.width as i32, p.height as i32);
-        (w > 0 && h > 0 && p.pixels.len() == w as usize * h as usize).then(|| picture(w, h, p.pixels, t))
-    });
+    let i = file(host(c), path, true).and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
     keep(c, i, o)
+}
+
+/// A PCX file's size and pixels. The game reads rows of the image's width, whatever the header's bytes per line; paint programs pad a
+/// row to an even length, so a file that has the longer rows is read by them here.
+fn pcx(b: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
+    use files::pcx::Pcx;
+    let word = |at: usize| Some(u16::from_le_bytes([*b.get(at)?, *b.get(at + 1)?]));
+    let (left, right, line) = (word(4)?, word(8)?, word(66)?);
+    let width = (right.checked_sub(left)? as usize).checked_add(1)?;
+    let padded = left.checked_add(line.saturating_sub(1)).filter(|_| line as usize > width).and_then(|last| {
+        let mut wide = b.to_vec();
+        wide[8..10].copy_from_slice(&last.to_le_bytes());
+        Pcx::parse(&wide).ok()
+    });
+    let p = match padded {
+        Some(p) => p,
+        None => Pcx::parse(b).ok()?,
+    };
+    let pix = p.pixels.chunks_exact(p.width as usize).flat_map(|row| &row[..width]).copied().collect();
+    Some((width as i32, p.height as i32, pix))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_pcx_with_padded_rows_is_not_slanted() {
+        let file = |width: u8, line: u8, data: &[u8]| {
+            let mut b = vec![0u8; 128];
+            (b[0], b[1], b[8], b[10], b[66]) = (10, 5, width - 1, 1, line);
+            b.extend_from_slice(data);
+            b.extend_from_slice(&[0; 768]);
+            super::pcx(&b)
+        };
+        let two_rows = Some((3, 2, vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(file(3, 4, &[1, 2, 3, 0, 4, 5, 6, 0]), two_rows);
+        assert_eq!(file(3, 3, &[1, 2, 3, 4, 5, 6]), two_rows);
+        // the header names a longer line than the file has
+        assert_eq!(file(3, 4, &[1, 2, 3, 4, 5, 6]), two_rows);
+        assert_eq!(file(3, 4, &[0xc4, 7, 0xc3, 8, 0]), Some((3, 2, vec![7, 7, 7, 8, 8, 8])));
+        assert_eq!(file(3, 4, &[1, 2]), None);
+    }
 }
 
 pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {

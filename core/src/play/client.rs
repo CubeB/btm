@@ -573,8 +573,12 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
     let Some(before) = h.present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(()) };
     let mut nothing = Enc::default();
     nothing.nil();
+    let mut order: Vec<usize> = (0..count(c)).collect();
+    if let Some(at) = client(c).mods.iter().position(|m| m.cover).filter(|_| layer == 1) {
+        order[..=at].rotate_right(1);
+    }
     let mut r = Ok(None);
-    for i in 0..count(c) {
+    for i in order {
         let h = host(c);
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
             p.disp.target(b"screen");

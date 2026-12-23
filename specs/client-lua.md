@@ -318,7 +318,8 @@ the player's commands. At most 1024 actions of all mods together can wait in the
 **The draw points.** "draw" callbacks run on the battle layer: after the units, effects, fog and the presentation's own site
 preview, and before the score panel, the messages and every panel; the clip is the battle rect. "drawscreen" callbacks run on
 the screen layer: after everything but the cursor, with the whole screen as the clip. In each, the mods are called in the
-running order, so a later one draws over an earlier one. Before each callback the target is the screen and the clip is
+running order, so a later one draws over an earlier one; but while a mod covers the view, its "draw" callback comes before the
+others', so that what they draw shows on its picture whichever loads first. Before each callback the target is the screen and the clip is
 the layer's; after the last, the presentation's own target and clip are as they were. A draw function called outside a
 draw callback is an error.
 
@@ -343,7 +344,7 @@ functions give `nil`.
 
 | Function | Image |
 | --- | --- |
-| `Image.pcx(path[, transparent])` | a PCX file of the player's namespace |
+| `Image.pcx(path[, transparent])` | a PCX file of the player's namespace. A row has the header's bytes per line when that is more than the width and the file has them all, and what is past the width is dropped. The game itself reads rows of the width (`specs/presentation-frontend.md`) |
 | `Image.gaf(path, entry, frame)` | a frame, from 0, of a GAF file's entry |
 | `Image.pixels(w, h, bytes[, transparent])` | *w* × *h* palette indices, row by row |
 | `Image.recolor(image, from, to)` | a copy with one palette index changed to another; pixels changed to the transparent index become transparent |
