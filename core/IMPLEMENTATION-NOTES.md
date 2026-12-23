@@ -624,3 +624,5 @@ The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163
 11. Answered in the engine notes: kept.
 
 The fixes change the core, so the verdict of the next submission is the measure; no group, vector or scenario may be worse than req2's.
+
+req3 (core of e94de76, the review's fixes): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal; files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of req2, none worse than the baseline.
