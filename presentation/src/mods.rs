@@ -18,7 +18,7 @@ const ACTION_MAX: usize = 24576;
 // arena is in use on both sides of a raise.
 const STATE: usize = 0;
 const RECORD: usize = STATE + 160;
-const SITES: usize = RECORD + 32;
+const SITES: usize = RECORD + 48;
 const SELECTION: usize = SITES + SITES_MAX * 16;
 const ACTION: usize = SELECTION + ui::MAX_SEL * 4;
 const BLOCK: usize = ACTION + ACTION_MAX;
@@ -51,6 +51,10 @@ pub static mut SITE_FRESH: bool = false;
 static mut PICKED: ([i32; 5], i32) = ([-1; 5], -1);
 /// Answers of `side::builds`, which reads files: the builder's type and the built one's, or 0, and the answer.
 static mut BUILDS: [(u32, bool); 256] = [(0, false); 256];
+/// The colours of the nano particles, from the first of their own (4.D.4.5 of specs/presentation-battle.md), as the host gave them for
+/// the frame.
+const NANO_FIRST: i32 = 161;
+static mut NANO: [i32; 7] = [161, 162, 163, 164, 165, 166, 167];
 
 /// The mouse queue may hold a press for some frames: it keeps what was under it when it came. The queue is shorter than the ring.
 const RING: usize = 32;
@@ -67,6 +71,9 @@ pub unsafe fn match_start() {
     SITE_FRESH = false;
     PICKED = ([-1; 5], -1);
     BUILDS = [(0, false); 256];
+    for i in 0..7 {
+        NANO[i] = NANO_FIRST + i as i32;
+    }
 }
 
 unsafe fn block() -> usize {
@@ -275,6 +282,9 @@ pub unsafe fn frame_begin() -> bool {
         act(b + ACTION, (len as usize).min(ACTION_MAX) / 4 - 2);
         tmp_release(m);
     }
+    for i in 0..7 {
+        NANO[i] = client::Nano(NANO_FIRST + i as i32) & 255;
+    }
     COVERED = client::Covers(state()) != 0;
     if COVERED {
         s.box_on = 0;
@@ -371,6 +381,26 @@ unsafe fn set_mode(mode: i32, ty: i32) {
 
 pub unsafe fn draw(layer: i32) {
     client::Draw(state(), layer);
+}
+
+/// Offers the selection box of a unit, by its corners on the screen; true when a mod stands for it.
+#[inline(never)]
+pub unsafe fn selection(unit: u32, corners: &[(i32, i32); 4]) -> bool {
+    let a = block() + RECORD;
+    w32(a, unit);
+    for (i, (x, y)) in corners.iter().enumerate() {
+        wi32(a + 4 + i * 8, *x);
+        wi32(a + 8 + i * 8, *y);
+    }
+    client::Selection(a as i32) != 0
+}
+
+/// The colour to draw a nano particle in.
+pub unsafe fn nano(own: i32) -> i32 {
+    match usize::try_from(own - NANO_FIRST) {
+        Ok(i) if i < 7 => NANO[i],
+        _ => own,
+    }
 }
 
 /// The cell to use for a site of the type at the cell.

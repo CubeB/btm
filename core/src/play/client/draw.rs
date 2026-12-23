@@ -227,6 +227,19 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     Ok(())
 }
 
+/// The colours of the nano particles from now on, in turn; their own again without any.
+pub fn nano(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let colors = if matches!(a.first(), None | Some(Arg::Nil)) { &[][..] } else { ints(a, 0)? };
+    if colors.len() > 7 || colors.iter().any(|v| !(0..=255).contains(v)) {
+        return bad("at most 7 colours, palette indices from 0 to 255, are expected");
+    }
+    let cl = running(host(c)).0;
+    if !colors.is_empty() || cl.nano.0 == cl.cur {
+        cl.nano = (cl.cur, colors.to_vec());
+    }
+    Ok(())
+}
+
 // ---- images
 
 /// A frame of a GAF file, whose pixels are counted before they are decoded.

@@ -43,6 +43,11 @@ const DRAWSCREEN: u32 = 3;
 const SITE: u32 = 4;
 const POINT: u32 = 5;
 const COUNT: u32 = 6;
+const DRAWGROUND: u32 = 7;
+const DRAWWORLD: u32 = 8;
+const SELECTION: u32 = 9;
+/// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
+const NANO_FIRST: i32 = 161;
 
 /// The state record's words, by offset / 4 (`specs/client-lua.md`, section 2).
 mod word {
@@ -163,6 +168,8 @@ pub struct Client {
     pending: Vec<u8>,
     script: (Arc<Vec<u8>>, usize),
     ground: draw::Ground,
+    /// The nano particles' colours, none for their own, and the mod that gave them.
+    nano: (usize, Vec<i32>),
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
@@ -184,6 +191,8 @@ pub fn declare(core: &mut serde_json::Value) {
         "BuildSite": [["linear", "int", "linear"], "int"],
         "OrderPoint": [["linear", "int", "linear"], "int"],
         "BuildCount": [["linear", "int", "int"], "int"],
+        "Selection": [["linear"], "int"],
+        "Nano": [["int"], "int"],
     });
 }
 
@@ -221,6 +230,15 @@ pub fn resolve(name: &str) -> Option<Native> {
         "BuildCount" => |c, p, r| {
             let v = build_count(c, au32(p, 0), ai32(p, 1), ai32(p, 2))?;
             ret_i32(r, v);
+            Ok(())
+        },
+        "Selection" => |c, p, r| {
+            let v = selection(c, au32(p, 0))?;
+            ret_i32(r, v as i32);
+            Ok(())
+        },
+        "Nano" => |c, p, r| {
+            ret_i32(r, nano(host(c), ai32(p, 0)));
             Ok(())
         },
         _ => return None,
@@ -314,6 +332,7 @@ impl Client {
             pending: Vec::new(),
             script: Default::default(),
             ground: Default::default(),
+            nano: Default::default(),
             categories: HashMap::new(),
         })
     }
@@ -352,6 +371,7 @@ pub fn end_match(h: &mut Host) {
     cl.eat_chars = false;
     cl.room = None;
     cl.ground = Default::default();
+    cl.nano = Default::default();
     cl.categories.clear();
 }
 
@@ -374,7 +394,11 @@ fn say(name: &str, text: &str) {
 
 fn drop_mod(h: &mut Host, i: usize, why: &str) {
     draw::free_all(h, i);
-    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    if cl.nano.0 == i {
+        cl.nano = Default::default();
+    }
+    let Some(m) = cl.mods.get_mut(i) else { return };
     m.inst = None;
     m.cover = false;
     eprintln!("mods: client mod {} is dropped for the rest of the match: {why}", m.def.name);
@@ -596,25 +620,40 @@ fn covers(h: &mut Host, state: u32) -> i32 {
 fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -> Result<(), Error> {
     let h = host(c);
     let Some(cl) = enter(h, state) else { return Ok(()) };
-    let rect = if layer == 1 { cl.state.rect() } else { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] };
-    let Some(before) = h.present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(()) };
+    let (event, whole) = match layer {
+        1 => (DRAW, false),
+        2 => (DRAWSCREEN, true),
+        3 => (DRAWGROUND, false),
+        4 => (DRAWWORLD, false),
+        _ => return Ok(()),
+    };
+    let rect = if whole { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] } else { cl.state.rect() };
     let mut nothing = Enc::default();
     nothing.nil();
     let mut order: Vec<usize> = (0..count(c)).collect();
     if let Some(at) = client(c).mods.iter().position(|m| m.cover).filter(|_| layer == 1) {
         order[..=at].rotate_right(1);
     }
-    let mut r = Ok(None);
-    for i in order {
+    draw_each(c, &order, rect, event, &nothing).map(|_| ())
+}
+
+/// Calls the mods' drawing callback, each with a target and a clip of its own. Whether one of them returned `true`.
+fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i32; 4], event: u32, value: &Enc) -> Result<bool, Error> {
+    let Some(before) = host(c).present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(false) };
+    let mut r = Ok(false);
+    for &i in order {
         let h = host(c);
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
             p.disp.target(b"screen");
             p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
             cl.layer = Some(p.disp.clip);
         }
-        r = raise(c, i, if layer == 1 { DRAW } else { DRAWSCREEN }, &nothing);
-        if r.is_err() {
-            break;
+        match raise(c, i, event, value) {
+            Ok(v) => r = r.map(|yes| yes || matches!(v, Some([Arg::Bool(true), _]))),
+            Err(e) => {
+                r = Err(e);
+                break;
+            }
         }
     }
     let h = host(c);
@@ -622,7 +661,35 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
         (p.disp.cur, p.disp.clip) = before;
         cl.layer = None;
     }
-    r.map(|_| ())
+    r
+}
+
+/// `client.Selection`: the callbacks of a selected unit's box, whose record is the unit and its four corners. Whether a mod stands for it.
+fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<bool, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.started) else { return Ok(false) };
+    let order: Vec<usize> = (0..cl.mods.len()).filter(|i| cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
+    if order.is_empty() {
+        return Ok(false);
+    }
+    let rect = cl.state.rect();
+    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32);
+    let mean = |k: usize| (0..4).map(|i| p[2 * i + k] as f64).sum::<f64>() / 4.0;
+    let (x, y) = (mean(0), mean(1));
+    let radius = (0..4).map(|i| (p[2 * i] as f64 - x).hypot(p[2 * i + 1] as f64 - y)).fold(0.0, f64::max);
+    let mut t = Enc::default();
+    t.map(5).key("unit").int(mem.r32(record));
+    t.key("x").int(x.round() as i32).key("y").int(y.round() as i32).key("radius").int(radius.round() as i32).key("corners").ints(&p);
+    draw_each(c, &order, rect, SELECTION, &t)
+}
+
+/// `client.Nano`: the colour to draw nano particles of a colour of theirs in.
+fn nano(h: &Host, own: i32) -> i32 {
+    match h.client.as_deref().filter(|cl| cl.started).map(|cl| &cl.nano.1) {
+        Some(v) if !v.is_empty() => v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize],
+        _ => own,
+    }
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {
