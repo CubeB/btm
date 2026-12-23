@@ -231,7 +231,7 @@ fn a_mod_can_stand_for_a_selection_box() {
         mem.w32(STATE + 4 * (word::SCREEN + i) as u32, v);
     }
     let record = BUFFER;
-    let mut offer = |g: &mut Game, unit: u32| {
+    let offer = |g: &mut Game, unit: u32| {
         for (i, v) in [unit, 280, 200, 300, 180, 320, 200, 300, 220].into_iter().enumerate() {
             mem.w32(record + 4 * i as u32, v);
         }
