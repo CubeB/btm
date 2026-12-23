@@ -14,6 +14,8 @@ const START: (i32, i32) = (540, 410);
 const OPTIONS_EXIT: (i32, i32) = (64, 258);
 const EXIT_TO_MENU: (i32, i32) = (384, 192);
 const YES: (i32, i32) = (292, 260);
+const MAIN_MENU: (i32, i32) = (320, 426);
+const CTRL: u32 = 0x11;
 const F2: u32 = 0x71;
 
 /// A script for `--headless`: every step takes some frames, a tick each in a match.
@@ -44,6 +46,22 @@ impl Script {
         self.line(&format!("key down {code}"));
         self.line(&format!("key up {code}"));
         self.wait(6);
+    }
+
+    /// Ctrl with a letter.
+    fn ctrl(&mut self, letter: char) {
+        self.line(&format!("key down {CTRL}"));
+        self.key(letter as u32);
+        self.line(&format!("key up {CTRL}"));
+    }
+
+    /// From the main menu into a skirmish, some way into it.
+    fn skirmish(&mut self) {
+        self.click(SINGLE);
+        self.click(SKIRMISH);
+        self.click(START);
+        self.wait(60);
+        self.shot();
     }
 
     /// Has the run say the tick of this frame.
@@ -77,6 +95,15 @@ struct Played {
     text: String,
 }
 
+impl Played {
+    /// Two matches were loaded, and the second was as far at its shot as the first at its own.
+    fn two_new_matches(&self) {
+        assert_eq!(self.matches.len(), 2, "{}", self.text);
+        let [first, second] = self.ticks[..] else { panic!("{}", self.text) };
+        assert!(first > 0 && first == second, "ticks {first} and {second}: {}", self.text);
+    }
+}
+
 struct Dir(PathBuf);
 
 impl Drop for Dir {
@@ -90,23 +117,27 @@ impl Drop for Dir {
 fn a_skirmish_after_one_that_was_left_is_a_new_match() {
     let mut s = Script::default();
     s.wait(6);
-    for left in [true, false] {
-        s.click(SINGLE);
-        s.click(SKIRMISH);
-        s.click(START);
-        s.wait(60);
-        s.shot();
-        if left {
-            s.key(F2);
-            s.click(OPTIONS_EXIT);
-            s.click(EXIT_TO_MENU);
-            s.click(YES);
-            s.wait(10);
-        }
-    }
-    let played = s.play("left-match");
-    assert_eq!(played.matches.len(), 2, "{}", played.text);
-    // as far into the second match as into the first
-    let [first, second] = played.ticks[..] else { panic!("{}", played.text) };
-    assert!(first > 0 && first == second, "ticks {first} and {second}: {}", played.text);
+    s.skirmish();
+    s.key(F2);
+    s.click(OPTIONS_EXIT);
+    s.click(EXIT_TO_MENU);
+    s.click(YES);
+    s.wait(10);
+    s.skirmish();
+    s.play("left-match").two_new_matches();
+}
+
+#[test]
+fn a_lost_skirmish_ends_on_its_screen_and_another_can_be_played() {
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    // the commander selected and destroyed, whose loss ends the match; then the count of five, the fade and the end screen
+    s.ctrl('C');
+    s.ctrl('D');
+    s.wait(500);
+    s.click(MAIN_MENU);
+    s.wait(10);
+    s.skirmish();
+    s.play("lost-match").two_new_matches();
 }

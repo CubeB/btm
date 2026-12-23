@@ -88,10 +88,10 @@ runs. They need neither Total Annihilation nor the kit, so CI runs them. They sh
 
 To add a test for a play-test bug:
 
-1. Write its steps with `Script`: `click` a button, press a `key`, `wait` some frames, and `shot` where the test needs the tick.
+1. Write its steps with `Script`: `click` a button, press a `key` or `ctrl` with a letter, `wait` some frames, and `shot` where the test needs the tick.
    The buttons' places are constants at the top of the file, taken from `made-data/src/screens.rs`.
 2. Check what `play` gives back: the `matches` that were loaded, the `ticks` at the shots, and the `text` the program wrote.
 3. See it fail on the commit before the fix.
 
-`cargo run -- DIR` in `made-data` writes the same data to a folder, to play by hand with `--game DIR`. The way through a skirmish is there and
-no more: the campaigns, the multiplayer screens and the options' pages have no screens yet.
+`cargo run -- DIR` in `made-data` writes the same data to a folder, to play by hand with `--game DIR`. It has the way through a skirmish,
+left or played to its end, and no more: the campaigns, the multiplayer screens and the options' pages have no screens yet.

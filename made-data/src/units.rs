@@ -27,7 +27,7 @@ const UNITS: [Unit; 7] = [
         name: "BOSS",
         size: 2,
         height: 16,
-        category: "COMMANDER MOBILE WEAPON NOTAIR NOTSUB",
+        category: "COMMANDER CTRL_C MOBILE WEAPON NOTAIR NOTSUB",
         weapon: Some("MADELASER"),
         builds: &["GEN", "PIT", "SHOP", "POST"],
         keys: "BuildCostMetal=2500 BuildCostEnergy=25000 BuildTime=75000 MaxDamage=3000 SightDistance=450 CanAttack=1 Builder=1 WorkerTime=300 \

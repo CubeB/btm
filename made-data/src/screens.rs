@@ -116,6 +116,8 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(gui("YESORNO", [120, 190, 400, 100], "", &question));
     let message = [("TITLE", Label, [10, 10, 300, 40], "", ""), ("OK", Button, [112, 60, 96, 20], "OK", "")];
     out.push(gui("MSGBOX", [160, 190, 320, 100], "crdefault=OK escdefault=OK", &message));
+    // the end of a match, whose handler sets the button's height on the screen
+    out.push(gui("ENDMSN", full, "escdefault=MainMenu", &[("MainMenu", Button, [260, 416, 120, 20], "Main Menu", "")]));
     pictures(out);
 }
 
@@ -163,6 +165,7 @@ fn pictures(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(("textures/logos.gaf".into(), gaf(vec![("32xlogos", (0..10).map(|i| plate(32, 32, 100 + 12 * i)).collect())])));
     let panels = ["PANELTOP", "PANELBOT", "PANELSIDE"].map(|n| (n, vec![if n == "PANELSIDE" { plate(128, 128, 20) } else { plate(64, 32, 20) }]));
     out.push(("anims/madeint.gaf".into(), gaf(panels.to_vec())));
+    out.push(("anims/igtitles.gaf".into(), gaf(vec![("igvictory", vec![plate(128, 24, 200)]), ("igdefeat", vec![plate(128, 24, 100)])])));
     let cursors = ["normal", "hourglass", "select", "move", "attack", "defend", "patrol", "repair", "reclamate", "toofar", "findsite", "red", "grn"];
     let cursors: Vec<String> = cursors.iter().map(|n| format!("cursor{n}")).collect();
     out.push(("anims/cursors.gaf".into(), gaf(cursors.iter().map(|n| (n.as_str(), vec![plate(8, 8, 200)])).collect())));
@@ -170,7 +173,7 @@ fn pictures(out: &mut Vec<(String, Vec<u8>)>) {
         let glyphs = (0..=255).map(|c| glyph(c, wide)).collect();
         out.push((format!("anims/{name}.gaf"), gaf(vec![("Haettenschweiler (120)", glyphs)])));
     }
-    for name in ["FrontendX", "singlebg", "Skirmsetup4x", "DSELECTMAP2", "loadgame2bg"] {
+    for name in ["FrontendX", "singlebg", "Skirmsetup4x", "DSELECTMAP2", "loadgame2bg", "outcome0"] {
         out.push((format!("bitmaps/{name}.pcx"), picture(640, 480)));
     }
 }
