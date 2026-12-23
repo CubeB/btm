@@ -700,7 +700,9 @@ it: each peer adds its own slot, the one thing that differs.
 - `commander_death 2` (the respawn) is the local player's logic in the players module and does not run (8.3).
 - **Build digest:** a hash over the join protocol number, the commit the program was built from with whether
   the tree had changes (`netplay/build.rs`), and the hash of each built-in module binary in a fixed order, the
-  `mp` build of the presentation module included. A guest's differing build is a warning, not a refusal: the
+  `mp` build of the presentation module included. The `mods` builds of the presentation module and the client
+  Lua module are left out: they are each player's own choice and reach the match only as commands, which every
+  peer applies alike. A guest's differing build is a warning, not a refusal: the
   host takes the guest and says so on its terminal and in its room. The short commit is printed when hosting
   and joining.
 - **Data digest:** a hash over the sorted names (lower case) and sizes of the archives in the game directory
@@ -945,6 +947,8 @@ line of text for a wait.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
   `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
+- With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
+  the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
 - The core embeds both binaries (`core/src/play/machine.rs`). `machine::use_presentation_mp(true)`, which
   `btm-playtest` calls, makes later machines load the `mp` one; `core play` and every judged path load the plain
   one. The core declares the group `netlobby` in memory (`netlobby::declare`) only for a machine that loads

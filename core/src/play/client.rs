@@ -1,0 +1,858 @@
+//! The client Lua runtime's host side (`specs/client-lua.md`): the import group `client`, which only the presentation's mods builds
+//! import, and behind it the running mods, their callbacks, and the queue of actions. The API a script sees is `api.rs`'s and
+//! `draw.rs`'s; the Lua module's instances are `lua.rs`'s. Nothing here writes the shared memory but the state record's buffer, the
+//! input array and the records the group's calls are given.
+use super::host::{Host, VIEW_BASE};
+use super::layout_gen as L;
+use super::client_kind::{MIDDLE_DOWN, MIDDLE_UP, WHEEL};
+use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
+use super::mem::Mem;
+use super::present::set_fuel;
+use super::routes::Module;
+use super::view::layout::PlayerView as PV;
+use crate::mods::session::Running;
+use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
+use lua::{Arg, Enc, Failed, Inst};
+use files::gaf::{GafLimits, GafSource};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
+
+mod api;
+mod draw;
+mod lua;
+#[cfg(test)]
+mod test;
+
+const LIMIT_LOAD: u32 = 10000;
+const LIMIT_CALL: u32 = 1000;
+const LIMIT_FRAME: u32 = 4000;
+const MAX_ERRORS: u32 = 20;
+const MAX_COMMANDS: u32 = 512;
+const MAX_ACTIONS: usize = 1024;
+/// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
+const MAX_ACTION_WORDS: usize = 65536;
+/// The site heights that are kept.
+const MAX_HEIGHTS: usize = 65536;
+
+/// The callbacks, by their numbers in client.c's `events`.
+const INPUT: u32 = 0;
+const FRAME: u32 = 1;
+const DRAW: u32 = 2;
+const DRAWSCREEN: u32 = 3;
+const SITE: u32 = 4;
+const POINT: u32 = 5;
+const COUNT: u32 = 6;
+
+/// The state record's words, by offset / 4 (`specs/client-lua.md`, section 2).
+mod word {
+    pub const FLAGS: usize = 1;
+    pub const MODIFIERS: usize = 2;
+    pub const POINTER: usize = 3;
+    pub const BUTTONS: usize = 5;
+    pub const SCREEN: usize = 6;
+    pub const RECT: usize = 8;
+    pub const SCROLL: usize = 12;
+    pub const MODE: usize = 14;
+    pub const BUILD_TYPE: usize = 15;
+    pub const HOVER: usize = 16;
+    pub const HOVER_FEATURE: usize = 17;
+    pub const GROUND: usize = 18;
+    pub const GROUND_VALID: usize = 21;
+    pub const MINIMAP: usize = 22;
+    pub const SITE: usize = 26;
+    pub const SITE_VALID: usize = 29;
+    pub const SELECTION: usize = 30;
+    pub const BUFFER: usize = 32;
+    pub const BOX: usize = 34;
+}
+const TYPING: i32 = 1;
+const DIALOG: i32 = 2;
+const COVERED: i32 = 4;
+const RIGHT_CLICK: i32 = 8;
+const BOXED: i32 = 16;
+
+/// The state record as an import gave it last.
+#[derive(Clone)]
+struct State {
+    w: [i32; 40],
+    selection: Vec<i32>,
+}
+
+impl State {
+    fn read(m: &Mem, at: u32) -> State {
+        let mut s = State { w: [0; 40], selection: Vec::new() };
+        for (i, w) in s.w.iter_mut().enumerate() {
+            *w = m.r32(at + 4 * i as u32) as i32;
+        }
+        let (n, a) = (s.w[word::SELECTION].clamp(0, 5000) as u32, s.w[word::SELECTION + 1] as u32);
+        s.selection = (0..n).map(|i| m.r32(a + 4 * i) as i32).collect();
+        s
+    }
+    fn flag(&self, f: i32) -> bool {
+        self.w[word::FLAGS] & f != 0
+    }
+    /// The battle rect as x0, y0, x1, y1.
+    fn rect(&self) -> [i32; 4] {
+        let r = &self.w[word::RECT..];
+        [r[0], r[1], r[0].wrapping_add(r[2]), r[1].wrapping_add(r[3])]
+    }
+}
+
+/// What a mod's calls cost outside its own instructions, counted over a frame.
+#[derive(Clone, Copy)]
+enum Cost {
+    Sites,
+    Units,
+    Items,
+    Pixels,
+    Files,
+}
+const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made"), (67_108_864, "bytes of files are read")];
+/// What reading a file counts beside its bytes, so that small and missing files count too.
+const FILE_COST: usize = 65536;
+
+struct RunMod {
+    def: Running,
+    inst: Option<Inst>,
+    errors: u32,
+    said: HashSet<String>,
+    /// The count hook's firings and the commands of this frame.
+    tally: u32,
+    commands: u32,
+    spent: [usize; 5],
+    cover: bool,
+    /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
+    map_rect: Option<[i32; 4]>,
+    images: Vec<Option<draw::Image>>,
+    /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
+    banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
+}
+
+/// The client mods of a machine, in `Host.client`.
+pub struct Client {
+    runtime: lua::Runtime,
+    defs: Vec<Running>,
+    /// Empty but in a match whose first frame with a view has come.
+    mods: Vec<RunMod>,
+    /// Instances of the matches before, to use again: a store keeps an instance's memory for as long as it lives.
+    spare: Vec<Inst>,
+    /// A match is loaded, and its mods run or are about to.
+    playing: bool,
+    started: bool,
+    map: String,
+    start_tick: i32,
+    clock: Instant,
+    /// The mod whose code runs.
+    cur: usize,
+    state: State,
+    held: [bool; 256],
+    /// The pointer after the last mouse event.
+    pointer: (i32, i32),
+    /// The last key press was consumed, and its characters go with it.
+    eat_chars: bool,
+    /// By button from 1: its press was consumed.
+    eaten: [bool; 4],
+    actions: VecDeque<Vec<i32>>,
+    covered: bool,
+    /// The clip of the draw point that is running.
+    layer: Option<[i32; 4]>,
+    /// The commands lockstep still takes from this player, when a match between people has a limit.
+    pub room: Option<usize>,
+    /// What `Take` gives, and the script `Read` gives with how much of it is read.
+    pending: Vec<u8>,
+    script: (Arc<Vec<u8>>, usize),
+    ground: draw::Ground,
+    /// By unit type, the words of its file's category key.
+    categories: HashMap<u32, Vec<Vec<u8>>>,
+}
+
+/// Whether the live session's machines run client mods.
+pub fn wanted() -> bool {
+    crate::mods::session::runs_scripts()
+}
+
+/// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
+/// presentation.
+pub fn declare(core: &mut serde_json::Value) {
+    core["majors"]["client"] = serde_json::json!(1);
+    core["signatures"]["client"] = serde_json::json!({
+        "Input": [["linear", "linear", "int"], "int"],
+        "Actions": [["linear", "int"], "int"],
+        "Covers": [["linear"], "int"],
+        "Draw": [["linear", "int"], "void"],
+        "BuildSite": [["linear", "int", "linear"], "int"],
+        "OrderPoint": [["linear", "int", "linear"], "int"],
+        "BuildCount": [["linear", "int", "int"], "int"],
+    });
+}
+
+pub fn resolve(name: &str) -> Option<Native> {
+    Some(match name {
+        "Input" => |c, p, r| {
+            let v = input(c, au32(p, 0), au32(p, 1), ai32(p, 2))?;
+            ret_i32(r, v);
+            Ok(())
+        },
+        "Actions" => |c, p, r| {
+            let n = action(host(c), au32(p, 0), ai32(p, 1));
+            if n > 0 {
+                // what the actions cost is not the frame's
+                set_fuel(c);
+            }
+            ret_i32(r, n);
+            Ok(())
+        },
+        "Covers" => |c, p, r| {
+            ret_i32(r, covers(host(c), au32(p, 0)));
+            Ok(())
+        },
+        "Draw" => |c, p, _| draw_layer(c, au32(p, 0), ai32(p, 1)),
+        "BuildSite" => |c, p, r| {
+            let v = build_site(c, au32(p, 0), ai32(p, 1), au32(p, 2))?;
+            ret_i32(r, v);
+            Ok(())
+        },
+        "OrderPoint" => |c, p, r| {
+            let v = order_point(c, au32(p, 0), ai32(p, 1), au32(p, 2))?;
+            ret_i32(r, v);
+            Ok(())
+        },
+        "BuildCount" => |c, p, r| {
+            let v = build_count(c, au32(p, 0), ai32(p, 1), ai32(p, 2))?;
+            ret_i32(r, v);
+            Ok(())
+        },
+        _ => return None,
+    })
+}
+
+/// The host functions of the client Lua module's own import group.
+fn lua_import(name: &str) -> Option<Native> {
+    Some(match name {
+        "Name" => |c, p, r| {
+            let n = api::NAMES.get(ai32(p, 0) as usize).map_or(&b""[..], |(n, _)| n.as_bytes());
+            let m = running(host(c)).1;
+            m.write(au32(p, 1), &n[..n.len().min(au32(p, 2) as usize)]);
+            ret_i32(r, n.len() as i32);
+            Ok(())
+        },
+        "Call" => |c, p, r| {
+            let m = running(host(c)).1;
+            let args: Vec<Arg> = (0..au32(p, 2).min(8)).map(|i| Arg::read(&m, au32(p, 1) + 16 * i)).collect();
+            let mut out = Enc::default();
+            if let Some((name, f)) = api::NAMES.get(ai32(p, 0) as usize) {
+                match f(c, &args, &mut out) {
+                    Ok(()) => {}
+                    Err(api::Fail::Lua(text)) => {
+                        out.0.clear();
+                        out.error(&format!("{}: {text}", name.trim_end_matches(['=', '[', ']'])));
+                    }
+                    Err(api::Fail::Trap(e)) => return Err(e),
+                }
+            }
+            ret_i32(r, out.0.len() as i32);
+            if out.0.len() <= au32(p, 4) as usize {
+                m.write(au32(p, 3), &out.0);
+            } else {
+                running(host(c)).0.pending = out.0;
+            }
+            Ok(())
+        },
+        "Take" => |c, p, _| {
+            let (cl, m) = running(host(c));
+            m.write(au32(p, 0), &std::mem::take(&mut cl.pending));
+            Ok(())
+        },
+        "Read" => |c, p, r| {
+            let (cl, m) = running(host(c));
+            let (text, at) = &mut cl.script;
+            let n = (text.len() - *at).min(au32(p, 1) as usize);
+            m.write(au32(p, 0), &text[*at..*at + n]);
+            *at += n;
+            ret_i32(r, n as i32);
+            Ok(())
+        },
+        "Seed" => |_, _, r| {
+            use std::hash::{BuildHasher, Hasher};
+            ret_i32(r, std::collections::hash_map::RandomState::new().build_hasher().finish() as i32);
+            Ok(())
+        },
+        _ => return None,
+    })
+}
+
+/// The client side and the memory of the instance that calls it.
+fn running(h: &mut Host) -> (&mut Client, Mem) {
+    let cl = h.client.as_deref_mut().expect("only a running mod calls the host");
+    let mem = cl.mods[cl.cur].inst.as_ref().expect("a running mod has an instance").mem;
+    (cl, mem)
+}
+
+impl Client {
+    pub fn new(engine: &Engine, store: &mut Store<Host>, defs: Vec<Running>) -> Result<Client, String> {
+        Ok(Client {
+            runtime: lua::Runtime::new(engine, store)?,
+            defs,
+            mods: Vec::new(),
+            spare: Vec::new(),
+            playing: false,
+            started: false,
+            map: String::new(),
+            start_tick: 0,
+            clock: Instant::now(),
+            cur: 0,
+            state: State { w: [0; 40], selection: Vec::new() },
+            held: [false; 256],
+            pointer: (0, 0),
+            eat_chars: false,
+            eaten: [false; 4],
+            actions: VecDeque::new(),
+            covered: false,
+            layer: None,
+            room: None,
+            pending: Vec::new(),
+            script: Default::default(),
+            ground: Default::default(),
+            categories: HashMap::new(),
+        })
+    }
+
+    fn modifiers(&self) -> [bool; 3] {
+        [self.held[16], self.held[17], self.held[18]]
+    }
+
+    /// The map rectangle of the first mod that covers the view.
+    fn covering_rect(&self) -> Option<[i32; 4]> {
+        self.mods.iter().find(|m| m.cover).and_then(|m| m.map_rect)
+    }
+}
+
+/// A match is loaded: its mods start in its first frame with a view. `map` is the map's file name without its ending.
+pub fn begin_match(h: &mut Host, map: &str) {
+    end_match(h);
+    if let Some(cl) = h.client.as_deref_mut() {
+        cl.playing = true;
+        cl.map = map.to_string();
+        draw::prepare(h);
+    }
+}
+
+/// The match is left or over: its mods end.
+pub fn end_match(h: &mut Host) {
+    for i in 0..h.client.as_deref().map_or(0, |cl| cl.mods.len()) {
+        draw::free_all(h, i);
+    }
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
+    (cl.playing, cl.started, cl.covered) = (false, false, false);
+    cl.actions.clear();
+    cl.held = [false; 256];
+    cl.eaten = [false; 4];
+    cl.eat_chars = false;
+    cl.room = None;
+    cl.ground = Default::default();
+    cl.categories.clear();
+}
+
+/// The client side, taken anew after each call into a mod, which can change it.
+fn client<'a, C: AsContextMut<Data = Host>>(c: &mut C) -> &'a mut Client {
+    host(c).client.as_deref_mut().expect("the machine runs client mods")
+}
+
+/// Reads the state record, for the callbacks of the import that was given it. None when no mod runs.
+fn enter(h: &mut Host, state: u32) -> Option<&mut Client> {
+    let m = h.mem;
+    let cl = h.client.as_deref_mut().filter(|cl| cl.started)?;
+    cl.state = State::read(&m, state);
+    Some(cl)
+}
+
+fn say(name: &str, text: &str) {
+    eprintln!("{name}: {text}");
+}
+
+fn drop_mod(h: &mut Host, i: usize, why: &str) {
+    draw::free_all(h, i);
+    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
+    m.inst = None;
+    m.cover = false;
+    eprintln!("mods: client mod {} is dropped for the rest of the match: {why}", m.def.name);
+}
+
+fn note_error(h: &mut Host, i: usize, text: String) {
+    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
+    m.errors += 1;
+    if !m.said.contains(&text) {
+        say(&m.def.name, &text);
+        m.said.insert(text);
+    }
+    if m.errors >= MAX_ERRORS {
+        drop_mod(h, i, &format!("{MAX_ERRORS} errors"));
+    }
+}
+
+fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
+    let h = host(c);
+    let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
+    let Some(cl) = h.client.as_deref_mut() else { return Ok(()) };
+    cl.started = true;
+    cl.start_tick = tick;
+    cl.clock = Instant::now();
+    let w = cl.state.w;
+    cl.pointer = (w[word::POINTER], w[word::POINTER + 1]);
+    for k in 0..3 {
+        cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
+    }
+    for (i, def) in cl.defs.clone().into_iter().enumerate() {
+        let made = match client(c).spare.pop() {
+            Some(inst) => {
+                inst.reset();
+                Ok(inst)
+            }
+            None => client(c).runtime.clone().instance(c),
+        };
+        let cl = client(c);
+        cl.cur = i;
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() });
+        let inst = match made {
+            Ok(inst) => inst,
+            Err(e) => {
+                drop_mod(host(c), i, &e);
+                continue;
+            }
+        };
+        let mut r = inst.start(c);
+        for (name, text) in &def.scripts {
+            if r.is_err() {
+                break;
+            }
+            client(c).script = (text.clone(), 0);
+            r = inst.load(c, name, LIMIT_LOAD);
+        }
+        match r {
+            Ok(()) => {}
+            Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
+            Err(Failed::Trap(e) | Failed::Error(e)) => drop_mod(host(c), i, &e),
+        }
+    }
+    Ok(())
+}
+
+/// Calls mod `i`'s callback `event`: None without one, or when it failed.
+fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &Enc) -> Result<Option<[Arg; 2]>, Error> {
+    let Some(cl) = host(c).client.as_deref_mut() else { return Ok(None) };
+    let Some(m) = cl.mods.get(i) else { return Ok(None) };
+    let Some(inst) = m.inst.clone().filter(|x| x.has(event)) else { return Ok(None) };
+    let limit = LIMIT_CALL.min(LIMIT_FRAME.saturating_sub(m.tally)).max(1);
+    cl.cur = i;
+    let (tally, r) = inst.event(c, event, value, limit);
+    let h = host(c);
+    if let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) {
+        m.tally += tally;
+    }
+    match r {
+        Ok(v) => return Ok(Some(v)),
+        Err(Failed::Trap(e)) if h.fatal.is_some() => return Err(crate::wasm::error(e)),
+        Err(Failed::Trap(e)) => drop_mod(h, i, &e),
+        Err(Failed::Error(e)) => note_error(h, i, e),
+    }
+    Ok(None)
+}
+
+fn count<C: AsContextMut<Data = Host>>(c: &mut C) -> usize {
+    host(c).client.as_deref().map_or(0, |cl| cl.mods.len())
+}
+
+/// `client.Input`: the frame's "input" and "frame" callbacks. How many events are left in the array.
+pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n: i32) -> Result<i32, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing) else { return Ok(n) };
+    cl.state = State::read(&mem, state);
+    if !cl.started {
+        start(c)?;
+    }
+    for m in client(c).mods.iter_mut() {
+        (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
+        m.banks.clear();
+    }
+    let mut left = 0;
+    for k in 0..n.max(0) as u32 {
+        let at = events + 12 * k;
+        let e = [mem.r32(at) as i32, mem.r32(at + 4) as i32, mem.r32(at + 8) as i32];
+        if !offer(c, e)? {
+            for (j, w) in e.into_iter().enumerate() {
+                mem.w32(events + 12 * left + 4 * j as u32, w as u32);
+            }
+            left += 1;
+        }
+    }
+    let mut nothing = Enc::default();
+    nothing.nil();
+    for i in 0..count(c) {
+        raise(c, i, FRAME, &nothing)?;
+    }
+    Ok(left as i32)
+}
+
+/// Offers an event to the mods; whether it is taken out of the frame's input.
+fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Result<bool, Error> {
+    let cl = client(c);
+    let (typing, dialog) = (cl.state.flag(TYPING), cl.state.flag(DIALOG));
+    let key = (a as usize).min(255);
+    let modifier = (16..=18).contains(&a);
+    let mut field: Option<(&str, i32)> = None;
+    let mut repeated = false;
+    let button = match kind {
+        5 | 6 => 1,
+        7 | 8 => 2,
+        MIDDLE_DOWN | MIDDLE_UP => 3,
+        _ => 0,
+    };
+    let (name, offered) = match kind {
+        1 => {
+            repeated = std::mem::replace(&mut cl.held[key], true);
+            field = Some(("key", a));
+            ("keydown", !typing && !dialog)
+        }
+        2 => {
+            cl.held[key] = false;
+            field = Some(("key", a));
+            ("keyup", !typing)
+        }
+        3 if cl.eat_chars => return Ok(true),
+        3 => {
+            field = Some(("char", a));
+            ("char", !typing && !dialog)
+        }
+        4 => ("move", true),
+        5 | 7 | MIDDLE_DOWN => ("down", !dialog),
+        6 | 8 | MIDDLE_UP => ("up", true),
+        WHEEL => {
+            field = Some(("steps", a));
+            ("wheel", !dialog)
+        }
+        _ => return Ok(false),
+    };
+    if (4..=8).contains(&kind) {
+        cl.pointer = (a, b);
+    }
+    if button != 0 {
+        field = Some(("button", button));
+    }
+    let mut taken = false;
+    if offered {
+        let mut t = Enc::default();
+        t.map(6 + field.is_some() as usize + repeated as usize).key("type").str(name.as_bytes());
+        t.key("x").int(cl.pointer.0).key("y").int(cl.pointer.1);
+        hook_keys(&mut t, cl);
+        if let Some((k, v)) = field {
+            t.key(k).int(v);
+        }
+        if repeated {
+            t.key("repeated").bool(true);
+        }
+        let can_take = matches!(kind, 3 | 5 | 7 | WHEEL | MIDDLE_DOWN) || kind == 1 && !modifier;
+        for i in 0..count(c) {
+            let r = raise(c, i, INPUT, &t)?;
+            if can_take && matches!(r, Some([Arg::Bool(true), _])) {
+                taken = true;
+                break;
+            }
+        }
+    }
+    let cl = client(c);
+    match kind {
+        // a modifier makes no character, and can go down before the character of the key before it comes
+        1 if !modifier => cl.eat_chars = taken,
+        5 | 7 | MIDDLE_DOWN => cl.eaten[button as usize] = taken,
+        6 | 8 | MIDDLE_UP => taken = std::mem::take(&mut cl.eaten[button as usize]),
+        _ => {}
+    }
+    Ok(taken || super::client_kind::is(kind))
+}
+
+/// `client.Actions`: the next action at `buffer`, and its length in bytes, or 0.
+fn action(h: &mut Host, buffer: u32, size: i32) -> i32 {
+    let Some(a) = h.client.as_deref_mut().and_then(|cl| cl.actions.pop_front()) else { return 0 };
+    if (size.max(0) as usize) < 4 * a.len() {
+        return 0;
+    }
+    for (i, w) in a.iter().enumerate() {
+        h.mem.w32(buffer + 4 * i as u32, *w as u32);
+    }
+    4 * a.len() as i32
+}
+
+/// `client.Covers`.
+fn covers(h: &mut Host, state: u32) -> i32 {
+    let Some(cl) = enter(h, state) else { return 0 };
+    cl.covered = cl.mods.iter().any(|m| m.cover);
+    cl.covered as i32
+}
+
+/// `client.Draw`: the callbacks of a draw point, each with the layer's own target and clip.
+fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -> Result<(), Error> {
+    let h = host(c);
+    let Some(cl) = enter(h, state) else { return Ok(()) };
+    let rect = if layer == 1 { cl.state.rect() } else { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] };
+    let Some(before) = h.present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(()) };
+    let mut nothing = Enc::default();
+    nothing.nil();
+    let mut order: Vec<usize> = (0..count(c)).collect();
+    if let Some(at) = client(c).mods.iter().position(|m| m.cover).filter(|_| layer == 1) {
+        order[..=at].rotate_right(1);
+    }
+    let mut r = Ok(None);
+    for i in order {
+        let h = host(c);
+        if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
+            p.disp.target(b"screen");
+            p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
+            cl.layer = Some(p.disp.clip);
+        }
+        r = raise(c, i, if layer == 1 { DRAW } else { DRAWSCREEN }, &nothing);
+        if r.is_err() {
+            break;
+        }
+    }
+    let h = host(c);
+    if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
+        (p.disp.cur, p.disp.clip) = before;
+        cl.layer = None;
+    }
+    r.map(|_| ())
+}
+
+fn hook_keys(t: &mut Enc, cl: &Client) {
+    for (k, v) in ["shift", "ctrl", "alt"].into_iter().zip(cl.modifiers()) {
+        t.key(k).bool(v);
+    }
+}
+
+fn is_covered(cl: &Client) -> bool {
+    cl.covered || cl.state.flag(COVERED)
+}
+
+/// A callback's answer of two integers: None for "no change", an error's text for anything else.
+fn pair(r: [Arg; 2], w: i32, d: i32) -> Result<Option<(i32, i32)>, &'static str> {
+    match r {
+        [Arg::Nil, _] => Ok(None),
+        [Arg::Int(a), Arg::Int(b)] if (0..w as i64).contains(&a) && (0..d as i64).contains(&b) => Ok(Some((a as i32, b as i32))),
+        [Arg::Int(_), Arg::Int(_)] => Err("the answer is outside the map"),
+        _ => Err("the answer is not two integers"),
+    }
+}
+
+/// The map's size in cells.
+fn map_size(m: &Mem) -> (i32, i32) {
+    (m.r32(VIEW_BASE + PV::mapWidth as u32) as i32, m.r32(VIEW_BASE + PV::mapHeight as u32) as i32)
+}
+
+/// The ground's height at a world pixel, between the four cells around it; a pixel outside the map takes the nearest one inside.
+fn ground(h: &Host, x: i32, z: i32) -> i32 {
+    let (w, d) = map_size(&h.mem);
+    if w < 2 || d < 2 {
+        return 0;
+    }
+    let (x, z) = (x.clamp(0, 16 * (w - 1) - 1), z.clamp(0, 16 * (d - 1) - 1));
+    let cells = h.blk(h.g32(L::Game::cells));
+    let at = |cx: i32, cz: i32| h.mem.r8(cells + (cz * w + cx) as u32 * L::Cell::SIZE + L::Cell::height) as i32;
+    let (cx, cz) = (x >> 4, z >> 4);
+    let (a, b, c, e) = (at(cx, cz), at(cx + 1, cz), at(cx, cz + 1), at(cx + 1, cz + 1));
+    let (north, south) = (a + (b - a) * (x & 15) / 16, c + (e - c) * (x & 15) / 16);
+    north + (south - north) * (z & 15) / 16
+}
+
+/// `client.BuildSite`.
+fn build_site<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, ty: i32, site: u32) -> Result<i32, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    if enter(h, state).is_none() {
+        return Ok(0);
+    }
+    let was = (mem.r32(site) as i32, mem.r32(site + 4) as i32);
+    let mut at = was;
+    let (w, d) = map_size(&mem);
+    for i in 0..count(c) {
+        let cl = client(c);
+        let mut t = Enc::default();
+        t.map(7).key("type").int(ty).key("cx").int(at.0).key("cz").int(at.1).key("covered").bool(is_covered(cl));
+        hook_keys(&mut t, cl);
+        let Some(r) = raise(c, i, SITE, &t)? else { continue };
+        match pair(r, w, d) {
+            Ok(v) => at = v.unwrap_or(at),
+            Err(e) => note_error(host(c), i, format!("site: {e}")),
+        }
+    }
+    if at == was {
+        return Ok(0);
+    }
+    mem.w32(site, at.0 as u32);
+    mem.w32(site + 4, at.1 as u32);
+    Ok(1)
+}
+
+/// `client.OrderPoint`.
+fn order_point<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, mode: i32, point: u32) -> Result<i32, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    if enter(h, state).is_none() {
+        return Ok(0);
+    }
+    let p: Vec<i32> = (0..5).map(|i| mem.r32(point + 4 * i) as i32).collect();
+    let was = (p[0] >> 16, p[2] >> 16);
+    let (mut at, mut y) = (was, p[1] >> 16);
+    let (w, d) = map_size(&mem);
+    for i in 0..count(c) {
+        let cl = client(c);
+        let mut t = Enc::default();
+        t.map(8 + (p[3] >= 0) as usize + (p[4] >= 0) as usize);
+        t.key("mode").int(mode).key("x").int(at.0).key("y").int(y).key("z").int(at.1).key("covered").bool(is_covered(cl));
+        hook_keys(&mut t, cl);
+        if p[3] >= 0 {
+            t.key("hover").int(p[3]);
+        }
+        if p[4] >= 0 {
+            t.key("hoverFeature").ints(&[p[4] & 0xffff, p[4] >> 16]);
+        }
+        let Some(r) = raise(c, i, POINT, &t)? else { continue };
+        match pair(r, 16 * w, 16 * d) {
+            Ok(Some(v)) if v != at => {
+                at = v;
+                y = ground(host(c), at.0, at.1);
+            }
+            Ok(_) => {}
+            Err(e) => note_error(host(c), i, format!("point: {e}")),
+        }
+    }
+    if at == was {
+        return Ok(0);
+    }
+    for (i, v) in [at.0, y, at.1].into_iter().enumerate() {
+        mem.w32(point + 4 * i as u32, (v << 16) as u32);
+    }
+    Ok(1)
+}
+
+/// `client.BuildCount`.
+fn build_count<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, ty: i32, n: i32) -> Result<i32, Error> {
+    let mut n = n;
+    if enter(host(c), state).is_none() {
+        return Ok(n);
+    }
+    for i in 0..count(c) {
+        let mut t = Enc::default();
+        t.map(5).key("type").int(ty).key("count").int(n);
+        hook_keys(&mut t, client(c));
+        match raise(c, i, COUNT, &t)? {
+            None | Some([Arg::Nil, _]) => {}
+            Some([Arg::Int(v @ -1000..=1000), _]) => n = v as i32,
+            Some(_) => note_error(host(c), i, "count: the answer is not an integer from -1000 to 1000".into()),
+        }
+    }
+    Ok(n)
+}
+
+/// Counts what a call of the running mod costs. An error past the frame's cap.
+fn spend<C: AsContextMut<Data = Host>>(c: &mut C, cost: Cost, n: usize) -> api::Out {
+    let cl = client(c);
+    let spent = &mut cl.mods[cl.cur].spent[cost as usize];
+    let (cap, what) = CAPS[cost as usize];
+    if n > cap - *spent {
+        return api::bad(format!("more than {cap} {what} in a frame"));
+    }
+    *spent += n;
+    Ok(())
+}
+
+/// A file of the player's namespace, for the running mod. Its size is known only once it is read, so the last one may pass the cap.
+fn read_file<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<Option<Vec<u8>>> {
+    spend(c, Cost::Files, FILE_COST)?;
+    let got = api::file(host(c), path, true);
+    let cl = client(c);
+    let spent = &mut cl.mods[cl.cur].spent[Cost::Files as usize];
+    *spent = (*spent + got.as_ref().map_or(0, Vec::len)).min(CAPS[Cost::Files as usize].0);
+    Ok(got)
+}
+
+/// What checking and indexing a GAF file of this size may take, so that what it counts bounds it. The place of a frame or a part is at least
+/// 4 bytes. Frames of the game's own files share runs and rows, which four times the count has room for.
+fn bank_limits(bytes: u64) -> GafLimits {
+    let d = GafLimits::default();
+    let runs = 4 * (bytes + FILE_COST as u64);
+    GafLimits { max_frame_refs: (bytes / 4).clamp(1, d.max_frame_refs), max_rle_commands: runs.min(d.max_rle_commands), max_rle_rows: runs, ..d }
+}
+
+/// A GAF file of the player's namespace, for the running mod, read once a frame however many of its pictures are asked for.
+fn read_bank<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<Option<Arc<GafSource>>> {
+    let cl = client(c);
+    if let Some(b) = cl.mods[cl.cur].banks.get(path) {
+        return Ok(b.clone());
+    }
+    let b = read_file(c, path)?.and_then(|b| {
+        let limits = bank_limits(b.len() as u64);
+        GafSource::new(b, limits).ok()
+    }).map(Arc::new);
+    let cl = client(c);
+    cl.mods[cl.cur].banks.insert(path.to_vec(), b.clone());
+    Ok(b)
+}
+
+/// Calls an export of the presentation, which is itself in a call, for the running mod: on fuel of its own, and a trap is the mod's.
+fn ask<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[Val]) -> api::Out {
+    let trap = api::Fail::Trap;
+    let info = &host(c).mods[Module::Presentation as usize];
+    let left: Option<Func> = info.instance.as_ref().and_then(|i| i.get_export(&mut *c, "__fuel_get")).and_then(Extern::into_func);
+    let mut fuel = [Val::I64(0)];
+    if let Some(f) = left {
+        f.call(&mut *c, &[], &mut fuel).map_err(trap)?;
+    }
+    set_fuel(c);
+    let r = invoke_raw(c, Module::Presentation, slot, args, &mut []);
+    if let (Some(f), Some(_)) = (info.fuel_set, left) {
+        f.call(&mut *c, &fuel, &mut []).map_err(trap)?;
+    }
+    r.map_err(|e| {
+        host(c).fatal = None;
+        trap(e)
+    })
+}
+
+/// The presentation's own test of sites of a type: whether each is valid, and its height.
+fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i32)]) -> api::Out<Vec<(bool, i32)>> {
+    spend(c, Cost::Sites, sites.len())?;
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut() else { return Ok(Vec::new()) };
+    let at = cl.state.w[word::BUFFER] as u32;
+    for (i, (cx, cz)) in sites.iter().enumerate() {
+        for (j, w) in [*cx, *cz, 0, 0].into_iter().enumerate() {
+            mem.w32(at + 16 * i as u32 + 4 * j as u32, w as u32);
+        }
+    }
+    ask(c, "ClientTest", &[Val::I32(at as i32), Val::I32(ty), Val::I32(sites.len() as i32)])?;
+    let got: Vec<(bool, i32)> = (0..sites.len() as u32).map(|i| (mem.r32(at + 16 * i + 8) != 0, mem.r32(at + 16 * i + 12) as i32)).collect();
+    let known = &mut client(c).ground.sites;
+    if known.len() > MAX_HEIGHTS {
+        known.clear();
+    }
+    known.extend(sites.iter().zip(&got).map(|(s, g)| ((ty, s.0, s.1), g.1)));
+    Ok(got)
+}
+
+/// Those of the units, at most 512, that the interface could give an order to: `ClientOrders`.
+fn offered<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, ty: i32, place: Option<[i32; 3]>, target: Option<i32>, units: &[i32]) -> api::Out<Vec<i32>> {
+    spend(c, Cost::Units, units.len())?;
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut() else { return Ok(Vec::new()) };
+    let at = cl.state.w[word::BUFFER] as u32;
+    let [x, y, z] = place.unwrap_or_default();
+    for (i, w) in [x, y, z, target.unwrap_or(-1)].iter().chain(units).enumerate() {
+        mem.w32(at + 4 * i as u32, *w as u32);
+    }
+    ask(c, "ClientOrders", &[Val::I32(at as i32), Val::I32(mode), Val::I32(ty), Val::I32(units.len() as i32)])?;
+    Ok((0..).zip(units).filter(|(i, _)| mem.r32(at + 16 + 4 * i) == 1).map(|(_, u)| *u).collect())
+}

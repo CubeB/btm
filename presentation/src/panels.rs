@@ -617,7 +617,7 @@ unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
 }
 
 #[inline(never)]
-unsafe fn find_blip(v: usize, id: u32) -> Option<usize> {
+pub(crate) unsafe fn find_blip(v: usize, id: u32) -> Option<usize> {
     let n = (r32(v + V_BLIP_COUNT) as usize).min(V_UNIT_ROWS);
     for i in 0..n {
         if r16(v + V_BLIPS + i * B_SIZE + B_ID) == id {

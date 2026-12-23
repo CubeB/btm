@@ -44,7 +44,7 @@ mod screen;
 mod side;
 mod site;
 mod mem;
-mod music;
+mod music; #[cfg(feature = "mods")] mod mods;
 mod ordercur;
 mod panels;
 mod radar;
@@ -309,7 +309,7 @@ unsafe extern "C" fn keep_all() {
     interface::keep();
     commands::keep();
     musicraw::keep();
-    files::keep(); #[cfg(feature = "mp")] netlobby::keep();
+    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] client::keep();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1670,6 +1670,8 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     }
 
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
+    #[cfg(feature = "mods")]
+    mods::frame_start();
     frame::note_time();
     music::frame_start();
 
@@ -1702,3 +1704,14 @@ pub unsafe extern "C" fn Shutdown() {
         (read_volatile(&TABLE[0]))();
     }
 }
+
+#[cfg(feature = "mods")]
+import_group!(client, "client", {
+    Input(a, b, c) -> i32;
+    Actions(a, b) -> i32;
+    Covers(a) -> i32;
+    Draw(a, b);
+    BuildSite(a, b, c) -> i32;
+    OrderPoint(a, b, c) -> i32;
+    BuildCount(a, b, c) -> i32;
+});
