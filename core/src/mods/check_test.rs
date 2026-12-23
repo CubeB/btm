@@ -20,7 +20,7 @@ fn args(t: &TestStore, mods: &[Digest], more: &[(&str, &str)]) -> LaunchArgs {
 
 fn checked(a: &LaunchArgs) -> Result<serde_json::Value, String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let r = check(a).map(|r| r.json());
+    let r = check(a, 300).map(|r| r.json());
     assert!(super::session::active_session().is_none());
     r
 }
@@ -50,6 +50,10 @@ fn what_is_published_is_what_a_manifest_may_ask() {
         assert_eq!((with(min), with(max)), (Ok(()), Ok(())), "{name}");
         assert!(with(min - 1).is_err() && with(max + 1).is_err(), "{name}");
     }
+    let d = hex(&sha256(b""));
+    let module = format!(r#"{{"kind": "module", "digest": "{d}", "name": "g", "fuel_budget": 1, "imports": {}}}"#, v["imports"]);
+    let m = read(manifest("x", &module, "").as_bytes()).unwrap();
+    assert!(m.keys.iter().all(|k| v["keys"].as_array().unwrap().contains(&k.as_str().into())));
     let hooks = v["hooks"].as_array().unwrap();
     assert!(hooks.contains(&"CanTarget".into()));
     for h in hooks {
@@ -72,6 +76,14 @@ fn the_report_says_whose_option_and_file_is_used() {
     assert_eq!(v["options"]["cob_value_sets"], serde_json::json!([{"set": 1, "mods": [1, 2]}, {"set": 2, "mods": [2]}]));
     assert!(v["options"].get("search_steps").is_none());
     assert_eq!(v["warnings"], serde_json::json!([{"kind": "data_overlap", "path": "UNITS/ARMX.FBI", "mods": [1, 2]}]));
+}
+
+#[test]
+fn a_set_too_long_for_a_match_between_people_is_warned_of() {
+    let t = TestStore::new("check-long");
+    let mods: Vec<Digest> = (0..4).map(|i| t.put(manifest(&format!("M{i}"), "", "").as_bytes())).collect();
+    assert_eq!(checked(&args(&t, &mods[..3], &[])).unwrap()["warnings"], serde_json::json!([]));
+    assert_eq!(checked(&args(&t, &mods, &[])).unwrap()["warnings"], serde_json::json!([{"kind": "match_text", "bytes": 349, "max": 300}]));
 }
 
 #[test]

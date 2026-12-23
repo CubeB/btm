@@ -44,7 +44,7 @@ fn check_mods(rest: &[String]) -> Result<String, String> {
     }
     engine_core::play::machine::use_presentation_mp(true);
     // The stack of a match's thread: the modules are checked and loaded as for one.
-    let checked = std::thread::Builder::new().stack_size(1 << 30).spawn(move || check::check(&a)).map_err(|e| e.to_string())?;
+    let checked = std::thread::Builder::new().stack_size(1 << 30).spawn(move || check::check(&a, btm_netplay::MAX_MATCH_TEXT)).map_err(|e| e.to_string())?;
     let r = checked.join().map_err(|_| "the check panicked".to_string())??;
     Ok(if json { format!("{:#}\n", r.json()) } else { r.text() })
 }

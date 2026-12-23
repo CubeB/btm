@@ -791,12 +791,14 @@ changes when a key's meaning does; a reader ignores a key it doesn't know.
 | `format` | the manifest's `format` (section 2) |
 | `requires` | each key `requires` may have, with the version this btm supports |
 | `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
+| `keys` | the top-level keys a manifest may have |
 | `hooks` | the names of the hook points that a module of this build raises, in the order of the catalogue |
+| `imports` | the names `imports` of a handler module may list |
 | `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |
 
 An option can be added with no change of the `options` version, so a program compares a mod's options by name and not by that version alone.
 A mod that asks for something this object doesn't have is refused by this build. One that asks for nothing else may still be
-refused, for what only its files show.
+refused, for another rule of section 2 or for what only its files show: `--check-mods` decides.
 
 A release has this object as a file beside each archive, `<archive's name without its ending>-mods.json`, so that a program knows which mods a
 build plays before it downloads the build.
@@ -815,7 +817,8 @@ A mod is named in `options` and `warnings` by its place in the set, from 1. `opt
 `{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
 less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
 
-A warning doesn't refuse the set. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
+A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}` says that the set's lines of the match text (section 4.8) take *B* bytes, more than
+the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
 supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
 
 ## 5. Exactness

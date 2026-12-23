@@ -1,7 +1,7 @@
 //! What a program that manages mods asks of btm without a match (`specs/mods.md`, section 4.19): which mods this build plays, and
 //! what a set resolves to.
 use super::input::LaunchArgs;
-use super::manifest::{Manifest, FORMAT, OPTIONS, SUPPORTED};
+use super::manifest::{Manifest, FORMAT, IMPORTS, OPTIONS, SUPPORTED, TOP};
 use super::resolve::{self, build_base, Resolved, Value};
 use super::session::{self, Session};
 use super::{fold, hex, HOOKS};
@@ -19,9 +19,11 @@ pub fn interfaces(version: &str) -> Json {
         "schema": SCHEMA,
         "version": version,
         "format": FORMAT,
+        "keys": TOP,
         "requires": SUPPORTED.iter().map(|(k, n)| (k.to_string(), json!(n))).collect::<Map<_, _>>(),
         "options": options,
         "hooks": hooks,
+        "imports": IMPORTS,
         "replaces": session::REPLACEABLE,
     })
 }
@@ -48,12 +50,17 @@ pub struct Report {
     /// The COB value sets that are on, each with the mods that turn it on.
     pub cob_value_sets: BTreeMap<u32, Vec<usize>>,
     pub overlaps: Vec<Overlap>,
+    /// The bytes the set's lines take of a match text, and the most a match between people has, when they are too many.
+    pub too_long: Option<(usize, usize)>,
 }
 
-/// Resolves what the arguments give and loads it as a match does, up to the mods' load point: no script runs.
-pub fn check(args: &LaunchArgs) -> Result<Report, String> {
+/// Resolves what the arguments give and loads it as a match does, up to the mods' load point: no script runs. `max_text` is the
+/// longest match text of a match between people.
+pub fn check(args: &LaunchArgs, max_text: usize) -> Result<Report, String> {
     let session = session::start(args, None, None)?;
-    let report = report(args, session.clone())?;
+    let mut report = report(args, session.clone())?;
+    let lines = session.set.as_deref().map_or(0, |s| session::match_text_lines(s).len());
+    report.too_long = (lines > max_text).then_some((lines, max_text));
     session::activate(Some(session));
     let loaded = crate::play::machine::Machine::new_live().map(|_| ());
     session::activate(None);
@@ -61,7 +68,7 @@ pub fn check(args: &LaunchArgs) -> Result<Report, String> {
 }
 
 fn report(args: &LaunchArgs, session: Session) -> Result<Report, String> {
-    let mut r = Report { options: Vec::new(), cob_value_sets: BTreeMap::new(), overlaps: Vec::new(), session };
+    let mut r = Report { options: Vec::new(), cob_value_sets: BTreeMap::new(), overlaps: Vec::new(), too_long: None, session };
     let Some(set) = r.session.set.clone() else { return Ok(r) };
     r.options.extend(largest(&set, "max_units", |m| m.max_units));
     r.options.extend(largest(&set, "search_steps", |m| m.search_steps));
@@ -116,7 +123,10 @@ impl Report {
             let sets: Vec<Json> = self.cob_value_sets.iter().map(|(s, mods)| json!({ "set": s, "mods": mods })).collect();
             options.insert("cob_value_sets".to_string(), sets.into());
         }
-        let warnings: Vec<Json> = self.overlaps.iter().map(|o| json!({ "kind": "data_overlap", "path": o.path, "mods": o.mods })).collect();
+        let mut warnings: Vec<Json> = self.overlaps.iter().map(|o| json!({ "kind": "data_overlap", "path": o.path, "mods": o.mods })).collect();
+        if let Some((bytes, max)) = self.too_long {
+            warnings.push(json!({ "kind": "match_text", "bytes": bytes, "max": max }));
+        }
         json!({ "schema": SCHEMA, "ok": true, "mod_set": set.map(|s| hex(&s.digest)), "mods": mods, "client_mods": client, "options": options, "warnings": warnings })
     }
 
@@ -149,6 +159,9 @@ impl Report {
         }
         for o in &self.overlaps {
             t.push_str(&format!("warning: {} is in {}: the last one's is used\n", o.path, places(&o.mods)));
+        }
+        if let Some((bytes, max)) = self.too_long {
+            t.push_str(&format!("warning: the set takes {bytes} bytes of the match text, and a match between people has {max}: it can only be played alone\n"));
         }
         t
     }
