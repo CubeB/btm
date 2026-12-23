@@ -107,18 +107,18 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut m = super::super::machine::Machine::new().expect("the machine");
         m.init_state();
-        let GAME = m.store.data().game;
+        let game_base = m.store.data().game;
         let walk = instantiate(&m.engine, &mut m.store, m.memory).unwrap();
         let mem = m.store.data().mem;
         for p in 0..10u32 {
-            let a = GAME + L::Game::players + L::Player::SIZE * p;
+            let a = game_base + L::Game::players + L::Player::SIZE * p;
             mem.w32(a + L::Player::unitsBegin, 0x0010_0000 + 7 * p);
             mem.w32(a + L::Player::unitsEnd, 0x0020_0000 + 11 * p);
         }
         let host = m.store.data();
         let want = |n: &str, x: i32| -> i32 {
             let (f, l) = (L::Player::unitsBegin, L::Player::unitsEnd);
-            let word = |field: u32| if (0..10).contains(&x) { host.mem.r32(GAME + L::Game::players + L::Player::SIZE * x as u32 + field) as i32 } else { 0 };
+            let word = |field: u32| if (0..10).contains(&x) { host.mem.r32(game_base + L::Game::players + L::Player::SIZE * x as u32 + field) as i32 } else { 0 };
             match n {
                 "FirstUnit" => word(f),
                 "LastUnit" => word(l),
