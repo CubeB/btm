@@ -55,12 +55,12 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 - `exports`, the 58 slots of the table above in this order: `GameRand`, `RandomInt`, `SimAlloc`, `SimFree`,
   `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network slots, `LoadBegin`, `LoadEnd`, the 26 world
   view slots in the order above.
-- **Not specified here:** at `interfaces-v264` the entry has 12 more exports after those (`BuildDataPath`, the seven TDF services and the four GAF
+- **Not specified here:** at `interfaces-v267` the entry has 12 more exports after those (`BuildDataPath`, the seven TDF services and the four GAF
   services, the parser slots of `kit:docs/module-abi.md`, section 19), the major `files` 3, and the two imports `files.LengthByName` and
   `files.ReadAt` besides `engine_host`'s. This spec states the first 58 exports, the `engine_host` imports and the other majors; the parser slots
   and the `files` imports are for a later change of it (ozgb/byte-tactics-moddable#1961), and a module is built for the whole entry.
 - `data`: `g_game`, `g_simGlobals`, `g_blockBase` (ABI 8.2). No `g_extTdf`, no `g_region`.
-- `majors`: `engine` 1, `engine_host` 1, `econworld` 5 and `pathworld` 4 (and `files` 3 at `interfaces-v264`, under "Not specified here"): a host refuses a module built for another major of any of them.
+- `majors`: `engine` 1, `engine_host` 1, `econworld` 5 and `pathworld` 4 (and `files` 3 at `interfaces-v267`, under "Not specified here"): a host refuses a module built for another major of any of them.
 - `data_base` 163840 (0x28000) and `table_base` 16: the first entry of the manifest. `layout` 1. `blocked`: the
   repository builds no engine module, so the entry is judged by a core that embeds the module and by
   `check-module` (ABI 19, "The in-repo game").
@@ -410,7 +410,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Difficulty()`** returns `Game.difficulty`. **`Wind()`** returns `Game.windStrength` and **`Tide()`** `Game.tidal`, each as the
   float it holds, bit for bit. (Every recording holds +0.0 for both.)
 - **`SharingEnabled()`** returns 1 when bit 0 of `Game.netGameFlags` is set, or when the run is a test-mode run (`engine_host.TestMode`
-  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4), and 0 otherwise. The reading here is that a remote slot is one of the ten player records with `Player.type` 3, active or not; the kit does not say it (Unrecorded). A live run with a remote player and bit 0 clear, and any run that gives 0, are Unrecorded.
+  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4), and 0 otherwise. The reading here is that a remote slot is one of the ten player records with `Player.type` 3, active or not; the kit does not say it (Unrecorded). A live run with a remote player and bit 0 clear is Unrecorded (a test-mode run with a remote slot is judged by the `play` traces of the scenarios with one); the vector `world_scalars` judges a replay with bit 0 clear, which gives 0.
 - **`PlayerInfo(player, out)`** fills `EconPlayerInfo` from the record of the player: `active` is `Player.active` as it is, `controller`
   `Player.type` and `index` `Player.index`. With *i* the record `Player.info` names (0 for none, which makes the next four 0):
   `human` is 1 when `PlayerInfo.kind` of *i* is 1; `shareMetal`, `shareEnergy` and `shareMapping` are its bits 1, 2 and 5 of the byte at 151.
@@ -419,12 +419,12 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`UnitSlot(unit)`** returns (`unit` − `Game.units`) divided by 280, as a signed int.
 - **`UnitInfo(unit, out)`** fills `EconUnitInfo` from the record, whether or not the unit is in play: `player` is `Unit.playerIndex`; `type`
   `Unit.unitDefIndex`; `structure` bit 29 of `Unit.flags`; `active` bit 0 of `Unit.activateFlags`; `cloakOn` bit 11 of `Unit.flags` (the bit
-  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set (`kit:layout.json` names those two bits `unknown_110_2`, so the kit does not define them; the recordings carry no `Unit.flags`, so no recording confirms the reading (Unrecorded), and the bit 16 that the layout calls `moved` is not it); `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
+  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set (`kit:layout.json` names those two bits `unknown_110_2`, so the kit does not define them; the vector `world_unit_info` judges the reading, bit 2 alone and bit 3 alone; the bit 16 that the layout calls `moved` is not read); `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
   `cellX`, `cellY`, `footprintX` and `footprintY` the four 16-bit values of `Unit.cell` and `Unit.footprint`, sign-extended;
   `hasScript` 1 when `Unit.script` is not 0. It returns 1 when bit 28 of `Unit.flags` is set (the unit is in play) and 0 otherwise. A
   slot no unit occupies has `Unit.flags` 0 and every field but `playerIndex` 0, and the recordings show it: result 0, `player` the
   slot's and every other member 0 (`i econworld.UnitInfo Unit#254 = 0`, then `o uinfo (1,0,0,0,0,0,0,0,f32:0x00000000,f32:0x00000000,0,0,0,0,0)`).
-  A removed unit's other members are not judged.
+  The vector `world_unit_info` judges every member of the answer for a unit no longer in play: the words are filled though the result is 0.
 - **`TypeInfo(type, out)`** fills `EconTypeInfo` with the ten floats of element `type` of `Game.defs` (`energymake`, `energyuse`, `metalmake`,
   `extractsMetal`, `windgenerator`, `tidalgenerator`, `cloakcost`, `cloakcostmoving`, `energystorage`, `metalstorage`, in that order), as they
   are, then `makesMetal` as an int. A `type` from 0 to `Game.unitDefCount` − 1 is the contract.
@@ -435,20 +435,19 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 
 - **`SearchStepLimit()`** returns the word at 0x1c of the block's head, unsigned: the search steps per tick the match sets
   (`kit:docs/scenario-format.md`, the key `search_steps` and the `search` console command, which the host writes there whenever the setup or the
-  command sets it; the slot reads the word at each call), or 0 for none. Every recording holds 0, and no
-  vector or recording judges another value: Unrecorded.
+  command sets it; the slot reads the word at each call), or 0 for none. Every recording holds 0, and the vector `path_search_steps` judges a nonzero word.
 - **`PlayerCount()`** returns `Game.numPlayers` and **`UnitsPerPlayer()`** `Game.unitsPerPlayer`, each as an unsigned 16-bit value.
 - **`IsPlaying(player)`** says whether the player is in the match and plays: it returns 1 when 0 ≤ `player` < 10 (signed), `Player.active` is not 0, `Player.type` is 1, 2 or 3 and `Player.index` is not
   10, and 0 otherwise, for any `player`.
 - **`UnitState(unit, out)`** answers whether the slot's unit has a movement class, from its definition, motion and class alone, not from bit 28 of
-  `Unit.flags` as `UnitInfo` does (whether a removed unit that keeps them gives 1 is Unrecorded). It returns 0, writing nothing, when `Unit.unitDefIndex` is 0, or `Unit.motion` is 0, or the
+  `Unit.flags` as `UnitInfo` does (a removed unit that keeps them gives 1: `path_unit_state` judges it). It returns 0, writing nothing, when `Unit.unitDefIndex` is 0, or `Unit.motion` is 0, or the
   `UnitMotion.movementClass` of its record is 0. Otherwise it writes `PathUnitState` and returns 1: `player` is the index in `Game.players` of the
   record `Unit.player` names (its block offset minus the block offset of the first record of `Game.players`, divided by 331; 0 when `Unit.player` is 0); `cell` the two 16-bit values
   of `Unit.cell`; `heading` `Unit.heading` as unsigned 16 bits; `moveClass` the `UnitMotion.movementClass` offset; `footprintX` and
   `footprintY` the `MovementClass.footprintX` and `footprintZ` of that class, sign-extended to 32-bit words (half cells).
 - **`MoveClass(index)`** returns the block offset of record `index` (0 to 31) of `g_movementClasses`, or 0 when the number is unused: the kit does not
   say what unused is, and the reading here is that the record's `name` word is 0 (Unrecorded).
-  (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+  (The pathfinding module never calls it, and no vector judges it: its one reader is the HPA* pathfinder demo.)
 - **`InBounds(class, x, y)`** and **`Pass(class, x, y)`** answer from the pass map of the class's index (the pass map words of `specs/map.md`): `InBounds` is 1 when *x* < `width` and *y* < `height` of that pass map, both compared as unsigned, and 0 otherwise; `Pass` is the 2-bit
   value of word `width` × ⌊*y* / 16⌋ + *x* of the map's `cells`, at bit 2 × (*y* mod 16), a result 0 to 3 (2 is never stored). Neither looks at
   the map's `defined`, and `Pass` is asked only for a cell inside the map.
@@ -458,13 +457,13 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
   centres of the two cells crosses, both ends included, has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
   of that one cell. Which cells the segment enters is decided exactly, with no rounding; a call with an end cell outside the class's pass map answers 0. Where it passes
-  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the segment then goes on into the cell diagonally across, one of the cells it crosses. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the segment then goes on into the cell diagonally across, one of the cells it crosses. (The pathfinding module never calls it, and no vector judges it: its one reader is the HPA* pathfinder demo.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
   feature and class fields that `specs/map.md` names there (`Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
   `Cell.offsetX` at 11; `Game.features` at 82543, records of 256 bytes with the flags byte at 254, `Game.featureCount` at 82515 and `Game.seaLevel` at 82559; the
   class's limits in its `PassMap` record, `specs/map.md`), and bounded by `Game.width` and `Game.height` as that footprint value is. (The pathfinding
-  module never calls it, and no recording or vector does: Unrecorded.)
+  module never calls it, and no vector judges it: its one reader is the HPA* pathfinder demo.)
 
 ## 5. Exactness
 
@@ -499,7 +498,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **Q6.** `NextUnit` of a player's last slot is not 0 and not the player's first slot: it is the record after the last, the first of the next
   player's, and for the last player one past its range (`walk_end`).
 - **Q7.** `UnitInfo` answers 0 for a unit no longer in play but still fills `EconUnitInfo` from its record, so a caller that ignores the result
-  reads whatever that record holds, which nothing judges (`walk_removed`).
+  reads what that record holds, which `world_unit_info` judges.
 - **Q8.** `pathworld.UnitState` takes `footprintX` and `footprintY` from the movement class and not from the unit's own footprint.
 
 ## 7. Examples
@@ -541,19 +540,12 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
     at tick 5 of `UpdateMetalExtraction(Unit#2)`: `CellMetal(-1, -1)` is −1 (off the map), and a cell inside gives 3.
 
 The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of the 22 network slots and `SendScriptCall*` (which return 0), but the
-replayer answers those calls, so they do not judge the module. The world view slots are judged by a core that embeds this module and plays a scenario, and by what the recordings carry of their answers; the core
-gate's `host` vectors judge only the unit walk and `UnitInfo`'s result (example 10), and the kit's replay core answers no other world view call
-once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). Unrecorded, so unjudged: `SearchStepLimit` of a nonzero word, `SharingEnabled` of 0, `PlayerInfo.inGame` of 0 (every recording gives 1),
-`InBounds` of 0, `CellMetal` of a cell past the width or height, `IsPlaying` of a player whose `Player.type` is 3, or whose `Player.active` is 0 with a `Player.index` other than 10 (the recorded 0s are slots with active 0, type 0 and index 10), `PlayerInfo.human` of 0 for a local
-player, `UnitInfo.hasScript` of 0 for a unit in play, a movement class other than the one recorded, `Seen` for a player above 1, `Wind` and `Tide` other than +0.0 (a NaN word in `Game.windStrength` or `Game.tidal` included), `Difficulty` other than 0 and 1, `Allied` of a pair that is not allied, `MoveClass`, `LineOfSight` and
-`TerrainPass`, a `UnitState` that answers 0, an argument the economy never passes to `TypeInfo`, and the walk of `pathworld` (its units are block
-offsets, which the allocator's placement decides). The recordings' `r` lines restore only what economy and pathfinding read, not what the world views read, so a recorded answer
-of most slots cannot be recomputed from the recording (Unrecorded: the kit has no vector for it, ozgb/byte-tactics-moddable#1971). Still judged by no recording or vector
+replayer answers those calls, so they do not judge the module. The world view slots are judged by a core that embeds this module and plays a scenario, and by what the recordings and the core gate's `host` vectors carry of their answers: the walk vectors (example 10) and the query vectors judge every world view answer that a module of the reference reads, and the kit's replay core answers each world view call but `econworld.Emit`, `pathworld.BeginSearch`, `pathworld.EndSearch`, `MoveClass`, `LineOfSight` and `TerrainPass` once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). A nonzero `SearchStepLimit` is judged by the vector `path_search_steps`. Unrecorded, so unjudged: `MoveClass`, `LineOfSight` and `TerrainPass`, which have one reader, the HPA* pathfinder demo, and which no vector judges (`kit:docs/module-abi.md`, section 19, "What no vector judges"), and `PathUnitState.player`, which `UnitState` fills and which 3.1c's pathfinder never reads. Still judged by no recording or vector
 (`kit:docs/core-gate.md`, "Known limits", is the kit's own list): the point at which a block runs out (only a request larger than the block, `alloc_past_block`, and a free chunk that serves a request, `free_chunk_reused`, are judged), a long churn of mixed sizes in a nearly full block, the 22 network stubs (only the check of their pointer arguments is judged, `weapon_fire_origin` and the other refusal vectors), the capture and restore of a block (`alloc_dirty_again` judges what a restore must keep true of the allocator), and what `LoadEnd` at depth 0 does to the mark (`load-end-at-depth-0` leaves it unjudged).
 
 ## 8. Kit version
 
-Kit `interfaces-v264` and `reference-traces-v126`. The interface is `kit:interfaces/engine.h`, version 1.2, and the contract
+Kit `interfaces-v267` and `reference-traces-v128`. The interface is `kit:interfaces/engine.h`, version 1.2, and the contract
 of the module is `kit:docs/module-abi.md`, section 19. `services` 4.8, `network` 2, `sim_events` 1.0, `rand_stream` 1.0.
 `econworld` 5 and `pathworld` 4 (the majors of `kit:interfaces/economy.h` and `kit:interfaces/pathfinding.h`) are those of the world views of section 4.9, which was written at this pair from `kit:layout.json`, the two
 headers and the recordings it names.
