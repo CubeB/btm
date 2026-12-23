@@ -243,6 +243,14 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
     (valid, gl)
 }
 
+/// The cell of the site whose middle is at the ground point.
+#[inline(always)]
+fn cell_at(p: (i32, i32, i32), fx: i32, fz: i32) -> (i32, i32) {
+    let cx = s16(p.0.wrapping_sub(fx.wrapping_mul(524288)).wrapping_add(524288) >> 20);
+    let cz = s16(p.2.wrapping_sub(fz.wrapping_mul(524288)).wrapping_add(524288) >> 20);
+    (cx, cz)
+}
+
 /// The site values of a pass (4.4.7), made right after the cursor's ground point P (16.16).
 #[inline(never)]
 pub unsafe fn values(p: (i32, i32, i32)) {
@@ -253,14 +261,33 @@ pub unsafe fn values(p: (i32, i32, i32)) {
         None => return,
     };
     let (fx, fz) = (s16(d.int(b"footprintx")), s16(d.int(b"footprintz")));
-    let cx = s16(p.0.wrapping_sub(fx.wrapping_mul(524288)).wrapping_add(524288) >> 20);
-    let cz = s16(p.2.wrapping_sub(fz.wrapping_mul(524288)).wrapping_add(524288) >> 20);
+    let (cx, cz) = cell_at(p, fx, fz);
+    #[cfg(feature = "mods")]
+    let (cx, cz) = crate::mods::build_site(def, cx, cz);
     let (valid, h) = test(def, cx, cz);
     s.box_start = [16 * cx, 16 * cz, h];
     s.box_end = [16 * (cx + fx), 16 * (cz + fz), h];
     s.site_valid = valid as i32;
     s.site_h = h;
     s.site_cell = [cx, cz];
+}
+
+/// The site of a click whose pass made no site values (a click off the battle view): its cell is the click's own, its validity and
+/// height those the last preview left (4.4.7), unless a mod moves it.
+#[cfg(feature = "mods")]
+unsafe fn click_site(def: u32, d: &defs::UnitDef) {
+    if crate::mods::SITE_FRESH {
+        return;
+    }
+    let s = u();
+    let from = cell_at(crate::e::cursor_world16(), s16(d.int(b"footprintx")), s16(d.int(b"footprintz")));
+    let to = crate::mods::build_site(def, from.0, from.1);
+    if to != from {
+        let (valid, h) = test(def, to.0, to.1);
+        s.site_valid = valid as i32;
+        s.site_h = h;
+    }
+    s.site_cell = [to.0, to.1];
 }
 
 /// A left button-down in order mode 14 (4.4.7).
@@ -272,11 +299,14 @@ pub unsafe fn click(shift: bool) {
         Some(d) => d,
         None => return,
     };
+    #[cfg(feature = "mods")]
+    click_site(def, d);
     if s.site_valid != 0 {
         let (fx, fz) = (s16(d.int(b"footprintx")), s16(d.int(b"footprintz")));
-        let p = crate::e::cursor_world16();
-        let cx = s16(p.0.wrapping_sub(fx.wrapping_mul(524288)).wrapping_add(524288) >> 20);
-        let cz = s16(p.2.wrapping_sub(fz.wrapping_mul(524288)).wrapping_add(524288) >> 20);
+        #[cfg(not(feature = "mods"))]
+        let (cx, cz) = cell_at(crate::e::cursor_world16(), fx, fz);
+        #[cfg(feature = "mods")]
+        let [cx, cz] = s.site_cell;
         let pos = [(fx + 2 * cx).wrapping_mul(524288), s.site_h.wrapping_mul(65536), (fz + 2 * cz).wrapping_mul(524288)];
         send::group_command(send::ORDERS_GROUP_BUILD, 0, 0, shift as i32, None, Some(pos), def as i32, 0);
         crate::request_named(b"oktobuild", -585);

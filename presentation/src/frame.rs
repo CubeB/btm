@@ -89,6 +89,10 @@ pub unsafe fn ev_is_continuation(ev: usize) -> bool {
 }
 
 pub unsafe fn input_count() -> usize {
+    #[cfg(feature = "mods")]
+    if let Some(n) = crate::mods::input_count() {
+        return n;
+    }
     input_u32(FI_INPUT_COUNT) as usize
 }
 /// The address of input event `i`: kind, a, b (i32 each).

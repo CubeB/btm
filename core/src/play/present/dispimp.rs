@@ -443,27 +443,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (fore, back, key, x, y) = (ai32(p, 1), ai32(p, 2), ai32(p, 3), ai32(p, 4), ai32(p, 5));
             let text = rstr(c, "Text", 6, au32(p, 6))?;
             let (files, st) = ctx!(c);
-            let Some(fnt) = st.disp.font(files, &font) else { return Ok(()) };
-            let raw = unspell(&text);
-            let mut width: i32 = 0;
-            for b in raw.iter() {
-                if *b == 0 || *b == 10 {
-                    break;
-                }
-                if let Some(g) = fnt.glyph(*b) {
-                    width += g.width as i32;
-                }
-            }
-            let hh = fnt.height as i32;
-            let cl = st.disp.clip;
-            let (cr, cb) = (cl[2] - 1, cl[3] - 1);
-            let (x1, y1) = (x.wrapping_add(width), y.wrapping_add(hh));
-            let inside = x >= cl[0] && x <= cr && x1 >= cl[0] && x1 <= cr && y >= cl[1] && y <= cb && y1 >= cl[1] && y1 <= cb;
-            if !inside {
-                return Ok(());
-            }
-            let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(&font), name_field(&text));
-            st.disp.add("text", [x, y, x1, y1], &f, None);
+            st.disp.text(files, &font, [fore, back, key], x, y, &text);
             Ok(())
         },
         "Pixels" => |c, p, _| {

@@ -136,6 +136,9 @@ pub struct Host {
     /// The hook dispatch of a set other than the base set (`specs/hooks.md`).
     #[cfg(feature = "mods")]
     pub hooks: Option<Box<crate::mods::hooks::Hooks>>,
+    /// The client mods of a machine a player plays on (`specs/client-lua.md`).
+    #[cfg(feature = "mods")]
+    pub client: Option<Box<super::client::Client>>,
 }
 
 impl Host {
@@ -187,6 +190,8 @@ impl Host {
             hash_every: 30,
             #[cfg(feature = "mods")]
             hooks: None,
+            #[cfg(feature = "mods")]
+            client: None,
         }
     }
 
