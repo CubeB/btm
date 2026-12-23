@@ -107,7 +107,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 48, 52 | scroll | the world pixels, x and z, at the battle rect's top left corner |
 | 56 | order mode | section 4.5 |
 | 60 | build type | the type being placed in mode 14, else 0 |
-| 64 | hover unit | the unit under the pointer, or −1 |
+| 64 | hover unit | the unit under the pointer, or −1; in mode 14 always −1 |
 | 68 | hover feature | its packed cell, or −1 |
 | 72, 76, 80 | ground point | x, y, z (16.16) under the pointer |
 | 84 | ground valid | 1 when the pointer is over the battle rect or the minimap, else 0 |
@@ -126,7 +126,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | ---: | --- | --- |
 | 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
 | 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
-| 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing |
+| 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
 | 5 | (none) | no pointed place |
 
@@ -270,7 +270,7 @@ A contact has no type, and its position is the one the radar shows, not the unit
 | `UI.select(list)` | queues action 1 |
 | `UI.camera(x, z)` | queues action 2 |
 | `UI.mode(mode[, type])` | queues action 3 |
-| `UI.cover(on)` | whether this mod covers the battle view (section 4.6) |
+| `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -290,7 +290,8 @@ returns `true`, or `false` when nothing was sent.
 | `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative |
 | `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
 
-A mod can send at most 512 commands in a frame; past that the functions give `false`.
+A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of
+the player's commands.
 
 ### 4.6 Drawing, and covering the view
 
@@ -312,7 +313,7 @@ Coordinates are screen pixels, colours are palette indices 0 to 255, and x1, y1 
 | `Draw.clip(x0, y0, x1, y1)`, `Draw.clip()` | sets the clip, inside the layer's; the layer's own again |
 | `Draw.dots(xs, ys, colors, size)` | a filled square of *size* pixels, centred, for each entry of the lists |
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
-| `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, at the ground's height |
+| `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, at the ground's height; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
@@ -339,7 +340,8 @@ functions give `nil`.
   the camera at the screen's edges. The arrow keys still scroll;
 - with a **pointed place**, the presentation takes that place and unit as what is under the pointer, wherever in the
   battle rect the pointer is: the cursor's picture, a click that gives an order, and a build site all follow it. The
-  covering mod sets it as the pointer moves. It ends with action 5 or with the covering;
+  covering mod sets it as the pointer moves. The state record's ground point, its valid flag, the hover unit and the site cell follow it
+  too; with none, the ground point isn't valid. It ends with action 5 or with the covering;
 - a press in the battle rect that no callback consumes and that has no pointed place does nothing.
 
 ### 4.7 The three interface hooks
@@ -438,7 +440,7 @@ descriptions of what the TADR features do. What they do is observable, so it is 
   side's length, the cells left over are gaps between that side's sites. No two sites of a figure overlap.
 - Page Up and Page Down make the spacing larger and smaller, from 0 to 16 cells; it starts at 0 and is kept for the match.
 - The figure's sites are previewed as outlines, in the placement box's colour for a valid site or for one that isn't, and the
-  placement box is on the last of them. While the view is covered there are no outlines. A text beside the pointer tells the spacing while X is held,
+  placement box is on the last of them. A text beside the pointer tells the spacing while X is held,
   and in a figure the number of valid sites too.
 - The release gives a build order for each valid site, in order from the press (a ring's go round from the site nearest to it), at most 200, among the figure's first
   2048 sites on the map: the first in place of the builders' orders, or after them with Shift, and the
