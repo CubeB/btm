@@ -66,7 +66,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
   `check-module` (ABI 19, "The in-repo game").
 - No `publishes`, no `engine` key, no `fuel_budget`, no `size_budget`: a blocked entry is judged without budgets
   (ABI 11.3).
-- Slot kinds: the table above, for the world view slots its last nine rows (a unit, a movement class and a unit type are `int`: a block offset or a number), and for the network slots `block` for a `Unit*`, `Player*`, `Projectile*`, `UnitWeaponSlot*` or `WeaponDef*` argument,
+- Slot kinds: for the services slots the table above; for the world view slots the last nine rows of the table below (a unit, a movement class and a unit type are `int`: a block offset or a number); and for the network slots, the other rows of that table, with `block` for a `Unit*`, `Player*`, `Projectile*`, `UnitWeaponSlot*` or `WeaponDef*` argument,
   `linear` for a `Vec3*` or a text, `f32` for an amount, `int` for the rest:
 
 | Slot | Kinds |
@@ -458,7 +458,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
   centres of the two cells crosses, both ends included, lies within the class's pass map (its *x* below the map's `width` and its *y* below its `height`, both unsigned) and has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
-  of that one cell. For cells inside the map, which cells the segment enters is decided exactly, with no rounding; a segment between cells further apart is outside the contract. Where it passes
+  of that one cell. Which cells the segment enters is decided exactly, with no rounding, when both cells are inside the map; a call with a cell outside the map is outside the contract. Where it passes
   exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
