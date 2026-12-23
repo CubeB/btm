@@ -7,13 +7,14 @@ use files::write::{encode_gaf, encode_three_do, GafWriteEntry, GafWriteFrame, GA
 /// One unit of the world in a model's numbers.
 const ONE: i32 = 65536;
 
-/// A box from the ground up, `half` units to each side: its corners and its six faces, the one on the ground first.
+/// A box from the ground up, `half` units to each side: its corners and its six faces, the one on the ground first. A face shows on the
+/// side its corners run clockwise.
 fn cube(half: i32, height: i32) -> (Vec<ThreeDoVertex>, Vec<ThreeDoPrimitive>) {
     let (h, top) = (half * ONE, height * ONE);
     let corners = [(-h, -h), (h, -h), (h, h), (-h, h)];
     let vertices = [0, top].iter().flat_map(|y| corners.map(|(x, z)| ThreeDoVertex { x, y: *y, z })).collect();
-    let faces = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-    let primitives = (10..).zip(faces).map(|(color, f)| face(color, f.to_vec())).collect();
+    let faces = [[0, 1, 2, 3], [7, 6, 5, 4], [4, 5, 1, 0], [5, 6, 2, 1], [6, 7, 3, 2], [7, 4, 0, 3]];
+    let primitives = (60..).step_by(12).zip(faces).map(|(color, f)| face(color, f.to_vec())).collect();
     (vertices, primitives)
 }
 

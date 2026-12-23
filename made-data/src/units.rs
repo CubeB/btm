@@ -94,6 +94,10 @@ const UNITS: [Unit; 7] = [
     },
 ];
 
+/// The text that marks a file as a unit's: the game leaves a file without it out (`specs/presentation-battle.md`, "From `unitDefIndex` to
+/// the definition"). It says nothing about whose this data is.
+const MARK: &str = "Copyright 2026 Humongous Entertainment. All rights reserved.";
+
 impl Unit {
     fn mobile(&self) -> bool {
         self.category.contains("MOBILE")
@@ -107,6 +111,7 @@ impl Unit {
         let name = format!("{prefix}{}", self.name);
         tdf::file(|t| {
             t.section("UNITINFO", |t| {
+                t.key("Copyright", MARK);
                 t.key("UnitName", &name);
                 t.key("ObjectName", &name);
                 t.key("Side", side);
