@@ -64,7 +64,7 @@ and `slots`.
 
 | Import | Kinds | When the presentation calls it |
 | --- | --- | --- |
-| `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2) |
+| `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2), until the player has asked to leave the match |
 | `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
 | `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
 | `client.Draw` | `[linear, int] -> void` | at the two draw points (section 4.6) |
@@ -126,7 +126,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | ---: | --- | --- |
 | 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
 | 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
-| 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
+| 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
 | 5 | (none) | no pointed place |
 
@@ -336,12 +336,13 @@ functions give `nil`.
 - the presentation draws nothing of the battle in the battle rect: no ground, unit, effect, fog, order line, site preview
   or box. The battle rect is filled with colour 0, and the battle layer is drawn on it. The panels, the minimap, the
   messages and the sounds are as ever;
-- the pointer over the battle rect has no unit, feature or ground under it, starts no selection box, and does not scroll
-  the camera at the screen's edges. The arrow keys still scroll;
+- the pointer over the battle rect has no unit, feature or ground under it, and starts no selection box: a left press is
+  a click at once. A Ctrl right press starts no scrolling. The pointer at the screen's edges, the panels' too, doesn't scroll the camera. The arrow keys still scroll;
 - with a **pointed place**, the presentation takes that place and unit as what is under the pointer, wherever in the
   battle rect the pointer is: the cursor's picture, a click that gives an order, and a build site all follow it. The
-  covering mod sets it as the pointer moves. A press uses the place that was pointed when `Input` took its event, however
-  much later the presentation handles it. The state record's ground point, its valid flag, the hover unit and the site cell follow it
+  covering mod sets it as the pointer moves. A press uses the place that was pointed when `Input` took its event, with
+  the actions that `Input` queued applied, however much later the presentation handles it, and also when the view is no longer covered then. The feature
+  under the pointer is the one at that place. The state record's ground point, its valid flag, the hover unit and the site cell follow it
   too; with none, the ground point isn't valid. It ends with action 5 or with the covering;
 - a press in the battle rect that no callback consumes and that has no pointed place does nothing.
 
@@ -354,7 +355,7 @@ what the one before it left. They don't run for an order that a script gives.
 | --- | --- | --- | --- |
 | "site" | in mode 14, whenever the presentation works out the site under the pointer: for each preview it draws and for the click that places it | `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered` | *cx*, *cz* |
 | "point" | in every other mode, when a click or a right press is about to give an order, and when the cursor's picture is worked out | `mode`, `x`, `y`, `z` (world pixels), `hover`, `hoverFeature` (its cx and cz, a list), each `nil` for none, and the same four | *x*, *z*; the height becomes the ground's there |
-| "count" | when a click on a build button is about to add to a factory's queue, or take from it | `type`, `count` (negative to take), `shift`, `ctrl`, `alt` | the count, from −1000 to 1000; 0 sends nothing |
+| "count" | when a click on a build button is about to add to a factory's queue, or take from it | `type`, `count` (negative to take), `shift`, `ctrl`, `alt` | the count, from −1000 to 1000; 0 sends nothing and makes no sound. It isn't called for a button that names no unit type |
 
 - The preview and the click use the same replaced site, and its test is made after the replacement.
 - An answer that is not of integers, or a cell or place outside the map, counts as no change and as an error of the mod.
