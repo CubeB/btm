@@ -433,6 +433,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_gaf_that_takes_more_than_it_counts_is_not_read() {
+        // frames of 1 by 65535 empty rows, all of one stream
+        let file = |frames: u32| {
+            let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+            let mut b = words(&[0x0001_0100, 1, 0, 16, frames, 0]);
+            b.resize(56, 0);
+            let heads = 56 + 8 * frames;
+            b.extend((0..frames).flat_map(|i| words(&[heads + 24 * i, 0])));
+            for _ in 0..frames {
+                b.extend(words(&[0xffff_0001, 0, 0x0109, 0, heads + 24 * frames, 0]));
+            }
+            b.resize(b.len() + 2 * 65535, 0);
+            let limits = super::super::bank_limits(b.len() as u64);
+            files::gaf::GafSource::new(b, limits).is_ok()
+        };
+        assert_eq!((file(4), file(100)), (true, false));
+    }
+
     /// A map of 2 by 2 tiles, of which three are of one colour each and the last is a checkerboard.
     fn land(p: &super::Palette) -> super::Land {
         let mut b = vec![0u8; 64];

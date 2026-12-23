@@ -140,6 +140,9 @@ impl GafMetadata {
         if limits.max_rle_commands == 0 {
             limits.max_rle_commands = defaults.max_rle_commands;
         }
+        if limits.max_rle_rows == 0 {
+            limits.max_rle_rows = defaults.max_rle_rows;
+        }
         let (Some(version), Some(entry_count), Some(unknown)) =
             (u32_at(data, 0), u32_at(data, 4), u32_at(data, 8))
         else {
@@ -247,6 +250,7 @@ pub(super) struct Budget {
     refs: u64,
     pixels: u64,
     rle_commands: u64,
+    rle_rows: u64,
     expanded_frames: u64,
     expanded_pixels: u64,
     /// Root frames already charged, by node address (frames are shared by `Arc`).
@@ -260,6 +264,7 @@ impl Budget {
             refs: 0,
             pixels: 0,
             rle_commands: 0,
+            rle_rows: 0,
             expanded_frames: 0,
             expanded_pixels: 0,
             roots: HashSet::new(),
@@ -512,6 +517,12 @@ pub(super) fn walk_rle(
     let mut position = to_usize(data_offset);
     let width = usize::from(width);
     let fault = |row: usize, kind: RleFault| GafError::Rle { row, kind };
+    if let Some(b) = budget.as_deref_mut() {
+        if u64::from(height) > b.limits.max_rle_rows.saturating_sub(b.rle_rows) {
+            return Err(GafError::AggregateRleCommandsExceed);
+        }
+        b.rle_rows += u64::from(height);
+    }
     for row in 0..usize::from(height) {
         if position > len || len - position < 2 {
             return Err(fault(row, RleFault::RowHeaderTruncated));

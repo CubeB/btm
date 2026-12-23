@@ -399,8 +399,8 @@ what the one before it left. They don't run for an order that a script gives.
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
   GAF frame with those of its parts. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
   find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
-  and doesn't read a file with more frame places than an eighth of its bytes, or more runs than four times what it counts, as one whose parts lie
-  over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
+  and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
+  times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
   A load counts as a frame of its own.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for

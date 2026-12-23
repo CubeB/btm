@@ -777,10 +777,12 @@ fn read_file<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<O
     Ok(got)
 }
 
-/// What checking and indexing a GAF file of this size may take, so that what it counts bounds it: a frame's place and delay are 8 bytes, a
-/// run at least one. Frames of the game's own files share runs, which four times the count has room for.
+/// What checking and indexing a GAF file of this size may take, so that what it counts bounds it. The place of a frame or a part is at least
+/// 4 bytes. Frames of the game's own files share runs and rows, which four times the count has room for.
 fn bank_limits(bytes: u64) -> GafLimits {
-    GafLimits { max_frame_refs: (bytes / 8).max(1), max_rle_commands: 4 * (bytes + FILE_COST as u64), ..Default::default() }
+    let d = GafLimits::default();
+    let runs = 4 * (bytes + FILE_COST as u64);
+    GafLimits { max_frame_refs: (bytes / 4).clamp(1, d.max_frame_refs), max_rle_commands: runs.min(d.max_rle_commands), max_rle_rows: runs, ..d }
 }
 
 /// A GAF file of the player's namespace, for the running mod, read once a frame however many of its pictures are asked for.
