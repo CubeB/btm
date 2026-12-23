@@ -1,8 +1,8 @@
 // Ported from Nanolathe (https://github.com/nanolathe-gg/nanolathe), vfs/hpi_write.go, commit 9e8daaf1bc9429d55157a7f5abf2a1e35ecd5e46.
 // Copyright (c) 2026 Daniel G. Taylor and Nanolathe contributors. MIT License; see files/LICENSE-nanolathe.
 
-//! Test-only archive writer: just enough of Go's `WriteArchive` to author fixtures.
-//! Writing archives is not part of the crate.
+//! Archive writer, for the tests' fixtures and the feature `write`: just enough of Go's
+//! `WriteArchive`.
 
 #![allow(
     clippy::indexing_slicing,
@@ -18,13 +18,13 @@ use super::path::fold_logical_name;
 /// One file to store. `path` is a logical path; the directory tree is derived
 /// from it.
 #[derive(Debug, Clone)]
-pub(crate) struct ArchiveFile {
-    pub(crate) path: Vec<u8>,
-    pub(crate) data: Vec<u8>,
+pub struct ArchiveFile {
+    pub path: Vec<u8>,
+    pub data: Vec<u8>,
 }
 
 impl ArchiveFile {
-    pub(crate) fn new(path: impl AsRef<[u8]>, data: impl AsRef<[u8]>) -> ArchiveFile {
+    pub fn new(path: impl AsRef<[u8]>, data: impl AsRef<[u8]>) -> ArchiveFile {
         ArchiveFile {
             path: path.as_ref().to_vec(),
             data: data.as_ref().to_vec(),
@@ -33,11 +33,11 @@ impl ArchiveFile {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct ArchiveWriteOptions {
+pub struct ArchiveWriteOptions {
     /// Write every non-empty file as zlib SQSH chunks; otherwise store it.
-    pub(crate) compress: bool,
+    pub compress: bool,
     /// The edition year of the trailer; 0 writes 1997.
-    pub(crate) year: u32,
+    pub year: u32,
 }
 
 #[derive(Default)]
@@ -55,7 +55,7 @@ fn put(blob: &mut [u8], at: usize, value: usize) {
 /// Serialises files into the HAPI layout: the 20-byte plaintext header, the
 /// directory right after it, file data in directory order, and the trailer. The
 /// header key is zero, so nothing is obfuscated.
-pub(crate) fn write_archive(
+pub fn write_archive(
     files: &[ArchiveFile],
     options: ArchiveWriteOptions,
 ) -> Result<Vec<u8>, String> {

@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
   pull_request:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
 
 permissions:
@@ -43,3 +45,6 @@ jobs:
         run: cargo test --locked
       - name: wasm32 build
         run: cargo check --locked --target wasm32-unknown-unknown --no-default-features
+      - name: The made game data's tests
+        working-directory: made-data
+        run: cargo test --locked
