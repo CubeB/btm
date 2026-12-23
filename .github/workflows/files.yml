@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
   pull_request:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
 
 permissions:
@@ -43,6 +45,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit tests
+        run: cargo test --locked
+      - name: The made game data's tests
+        working-directory: made-data
         run: cargo test --locked
       - name: Licences
         run: cargo deny --locked check licenses

@@ -1,8 +1,7 @@
 // Ported from Nanolathe (https://github.com/nanolathe-gg/nanolathe), formats/gaf_write.go, commit 9e8daaf1bc9429d55157a7f5abf2a1e35ecd5e46.
 // Copyright (c) 2026 Daniel G. Taylor and Nanolathe contributors. MIT License; see files/LICENSE-nanolathe.
 
-//! Test-only GAF encoder, used to build fixtures. Writing is out of scope for the
-//! crate, so this exists only under `cfg(test)`.
+//! GAF encoder, for the tests' fixtures and the feature `write`.
 
 #![allow(
     clippy::indexing_slicing,
@@ -16,7 +15,7 @@ use super::metadata::to_usize;
 /// One authored frame of an entry to encode. `transparent` is optional and parallel
 /// to `pixels`; `None` means every pixel is opaque.
 #[derive(Debug, Clone, Default)]
-pub(super) struct GafWriteFrame {
+pub struct GafWriteFrame {
     pub width: u16,
     pub height: u16,
     pub x_offset: i16,
@@ -32,7 +31,7 @@ pub(super) struct GafWriteFrame {
 
 /// One named sequence. `loop_` is written as the entry's loop byte.
 #[derive(Debug, Clone, Default)]
-pub(super) struct GafWriteEntry {
+pub struct GafWriteEntry {
     pub name: String,
     pub loop_: bool,
     pub frames: Vec<GafWriteFrame>,
@@ -119,7 +118,7 @@ fn plan_frame<'a>(
 /// Serialises entries into the GAF container: 12-byte header, entry offset table,
 /// 40-byte entry headers each followed by its 8-byte frame references, then 24-byte
 /// frame headers and pixel data or child tables. Entry names are at most 31 bytes.
-pub(super) fn encode_gaf(entries: &[GafWriteEntry]) -> Result<Vec<u8>, String> {
+pub fn encode_gaf(entries: &[GafWriteEntry]) -> Result<Vec<u8>, String> {
     if entries.is_empty() || entries.len() > 0x7fff {
         return Err(format!(
             "gaf encode: entry count {} outside signed low-word range",
