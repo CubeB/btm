@@ -24,6 +24,8 @@ pub struct GafWriteFrame {
     pub duration: u32,
     pub pixels: Vec<u8>,
     pub transparent: Option<Vec<bool>>,
+    /// Stores `pixels` as they are, without `transparent`: a pixel of [`GAF_COLOR_KEY`] is clear.
+    pub keyed: bool,
     /// Makes this frame a composite; the effective count is one byte.
     pub subframes: Vec<GafWriteFrame>,
     pub alternate_blitter: u8,
@@ -38,7 +40,7 @@ pub struct GafWriteEntry {
 }
 
 /// The raw-path transparent index every retail frame stores.
-const GAF_COLOR_KEY: u8 = 9;
+pub const GAF_COLOR_KEY: u8 = 9;
 
 struct Plan<'a> {
     frame: &'a GafWriteFrame,
@@ -103,9 +105,10 @@ fn plan_frame<'a>(
             ));
         }
     }
-    let raw = (0..n).all(|p| {
-        !frame.transparent.as_ref().is_some_and(|t| t[p]) && frame.pixels[p] != GAF_COLOR_KEY
-    });
+    let raw = frame.keyed
+        || (0..n).all(|p| {
+            !frame.transparent.as_ref().is_some_and(|t| t[p]) && frame.pixels[p] != GAF_COLOR_KEY
+        });
     plans[index].raw = raw;
     plans[index].data = if raw {
         frame.pixels.clone()

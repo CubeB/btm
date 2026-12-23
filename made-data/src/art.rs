@@ -2,7 +2,7 @@
 
 use crate::script::PIECES;
 use files::three_do::{ThreeDo, ThreeDoObject, ThreeDoPrimitive, ThreeDoVertex};
-use files::write::{encode_gaf, encode_three_do, GafWriteEntry, GafWriteFrame};
+use files::write::{encode_gaf, encode_three_do, GafWriteEntry, GafWriteFrame, GAF_COLOR_KEY};
 
 /// One unit of the world in a model's numbers.
 const ONE: i32 = 65536;
@@ -81,8 +81,17 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     // the sequences the core looks up by name (core/src/play/gaf_tables.rs)
     let names = ["H2oBoom2", "lavasplash", "flamestream", "Explosion", "Explode2", "Explode3", "Explode4", "Explode5", "Nuke1"];
     out.push(("anims/fx.gaf".into(), gaf(names.iter().map(|n| (*n, boom(20))).collect())));
-    // the sight masks (specs/engine-play.md, "The sight masks"): ten discs of the radii 5 to 14, clear outside
-    let mask = |r: i32| GafWriteFrame { transparent: None, duration: 1, ..disc(r, |_, _| 1) };
+    // the sight masks (specs/engine-play.md, "The sight masks"): ten discs of the radii 5 to 14,
+    // clear outside. The module reads the pixels as they are stored, so they can't be packed
+    let mask = |r: i32| {
+        let mut m = disc(r, |_, _| 1);
+        for (p, clear) in m.pixels.iter_mut().zip(m.transparent.take().unwrap_or_default()) {
+            if clear {
+                *p = GAF_COLOR_KEY;
+            }
+        }
+        GafWriteFrame { keyed: true, duration: 1, ..m }
+    };
     out.push(("anims/vismasks.gaf".into(), gaf(vec![("vismask", (5..15).map(mask).collect())])));
     let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(3), 255 - i, 0]).collect();
     for name in ["palette", "guipal"] {
