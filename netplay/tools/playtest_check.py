@@ -8,7 +8,7 @@ presentation module loaded and a script of mouse input: each player selects its 
   * each player's order travelled: the host's record holds a command of each slot;
   * the guest presses the pause key twice: the host says the match is paused, and then that it goes on; both windows are told to
     show "paused by a player" (with no window it is a line `status: ...` on the standard output), and the second press clears it;
-  * while the guest has the match paused, the host's screen has the pause picture, and no longer once it goes on;
+  * while the guest has the match paused, both screens have the pause picture, and no longer once either player lets it go on;
   * the two records (every delivered command, every sync hash) are equal as far as both go (a peer stops when its frames are done,
     so one record is a little longer);
   * the host's record replays in the headless core, with no presentation module, as the other player, with every sync hash equal.
@@ -199,12 +199,14 @@ def scenario_of(d):
     return ""
 
 
-def pause_shown_case(a, out):
-    """The guest pauses the match and lets it go on. The host pressed nothing, so its own pause is off: the pause picture on its screen
-    can only come from the session's notice. Frames are paced as in a window, so that both are in the pause at frame 400."""
-    out = os.path.join(out, "pause-shown")
+def pause_shown_case(a, out, resumes="guest"):
+    """The guest pauses the match, and `resumes` lets it go on: each player's screen has the pause picture while the match stands and only
+    then, whoever pressed the key. Frames are paced as in a window, so that both are in the pause at frame 400."""
+    out = os.path.join(out, "pause-shown-" + resumes)
     dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
-    scripts = {"host": "400 shot\n540 shot\n", "guest": "300 key down 19\n302 key up 19\n460 key down 19\n462 key up 19\n"}
+    scripts = {k: "400 shot\n540 shot\n" for k in dirs}
+    scripts["guest"] += "300 key down 19\n302 key up 19\n"
+    scripts[resumes] += "460 key down 19\n462 key up 19\n"
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -227,18 +229,22 @@ def pause_shown_case(a, out):
         except subprocess.TimeoutExpired:
             p.kill()
             codes[k] = "timeout"
-    what = "a pause of the guest's is on the host's screen, and goes when the match goes on"
     try:
         from PIL import Image, ImageChops
     except ImportError:
-        return [(what, False, "no PIL")]
-    try:
-        # the pause picture's place in a 640 by 480 frame, and a place of the same size below it where nothing changes
-        paused, on = [Image.open(os.path.join(dirs["host"], "shots", "frame-%05d.png" % n)).convert("RGB") for n in (400, 540)]
-    except OSError:
-        return [(what, False, "no screenshot, exits %s" % codes)]
-    changed = [sum(1 for p in ImageChops.difference(paused.crop(box), on.crop(box)).getdata() if p != (0, 0, 0)) for box in ((324, 224, 444, 258), (324, 324, 444, 358))]
-    return [(what, codes == {"host": 0, "guest": 0} and changed[0] > 1000 and changed[1] < 100, "%d pixels changed there, %d below, exits %s" % (changed[0], changed[1], codes))]
+        return [("the pause picture", False, "no PIL")]
+    res = []
+    for k in dirs:
+        what = "the guest pauses, the %s lets it go on: the %s's screen shows it" % (resumes, k)
+        try:
+            # the pause picture's place in a 640 by 480 frame, and a place of the same size below it where nothing changes
+            paused, on = [Image.open(os.path.join(dirs[k], "shots", "frame-%05d.png" % n)).convert("RGB") for n in (400, 540)]
+        except OSError:
+            res.append((what, False, "no screenshot, exits %s" % codes))
+            continue
+        changed = [sum(n for n, c in ImageChops.difference(paused.crop(box), on.crop(box)).getcolors(1 << 24) if c != (0, 0, 0)) for box in ((324, 224, 444, 258), (324, 324, 444, 358))]
+        res.append((what, codes == {"host": 0, "guest": 0} and changed[0] > 1000 and changed[1] < 100, "%d pixels changed there, %d below, exits %s" % (changed[0], changed[1], codes)))
+    return res
 
 
 def main():
@@ -323,6 +329,7 @@ def main():
     res += end_case(a, out)
     res += size_case(a, out)
     res += pause_shown_case(a, out)
+    res += pause_shown_case(a, out, "host")
     bad = 0
     for what, ok, detail in res:
         print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)

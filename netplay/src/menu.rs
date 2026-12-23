@@ -204,8 +204,7 @@ fn put_text(w: &mut Vec<u8>, t: &str) {
 }
 
 /// The backend of a match with no menus (`--host`, `--join`). It only gives the match its notice, so that the module draws it as
-/// in a match the menus started. While there is none it gives no record, and it refuses everything the module asks: as with no
-/// backend installed.
+/// in a match the menus started. It refuses everything the module asks.
 pub struct MatchNotice {
     notice: Arc<Mutex<String>>,
     names: Vec<(u8, String)>,
@@ -213,17 +212,14 @@ pub struct MatchNotice {
 
 impl MatchNotice {
     /// `shared` is the match's text, and `notice` what the match's loop last told its front (`Front::status`), empty for none. It is not
-    /// read from the session, which goes on after the match's end: a record then would tell the menus that there is a backend.
+    /// read from the session, which goes on after the match's end.
     pub fn new(shared: &str, notice: Arc<Mutex<String>>) -> MatchNotice {
         MatchNotice { notice, names: names_of(shared) }
     }
 }
 
-/// The record of a match that shows `notice` and has no room; none when there is nothing to show.
+/// The record of a match that shows `notice` (empty for none) and has no room.
 fn notice_record(notice: &str) -> Vec<u8> {
-    if notice.is_empty() {
-        return Vec::new();
-    }
     // no role, no slot, revision 1, no flags, options, seats or lines
     let mut w = vec![VERSION, PH_MATCH, 0, 255, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for t in ["", "", "", "", notice, "", ""] {
@@ -1047,7 +1043,6 @@ mod tests {
 
     #[test]
     fn a_match_with_no_menus_gives_only_its_notice() {
-        assert!(notice_record("").is_empty());
         let names = names_of("ticks 9\nplayer0.name Alice\nplayer1.side CORE\nplayer1.name  Bob \n");
         assert_eq!(names, vec![(0, "Alice".to_string()), (1, "Bob".to_string())]);
         assert_eq!(named_notice("waiting for slot 1".into(), &names), "waiting for Bob");
@@ -1058,12 +1053,12 @@ mod tests {
         // the fifth string is the notice, the others are empty, and there are no seats, lines or games
         assert_eq!(r[16..], [&[0, 0, 0, 0, t.len() as u8], t.as_bytes(), &[0, 0, 0]].concat());
         assert_eq!((taken_seats(&r), found_games(&r)), (0, 0));
-        // the backend follows the loop's notice, and gives nothing once that is gone
+        // the backend follows the loop's notice
         let n = Arc::new(Mutex::new("waiting for slot 0".to_string()));
         let mut m = MatchNotice::new("player0.name Alice\n", n.clone());
         assert_eq!(m.state(), notice_record("waiting for Alice"));
         n.lock().unwrap().clear();
-        assert!(m.state().is_empty());
+        assert_eq!(m.state()[16..], [0; 8]);
     }
 
     #[test]
