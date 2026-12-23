@@ -63,6 +63,7 @@ jobs:
         run: |
           export PATH="$HOME/lua-tools/llvm/bin:$HOME/lua-tools/binaryen/bin:$PATH"
           GLOBAL_BASE=689635328 sh lua/build.sh
+          sh lua/client/build.sh
       - name: Test the module
         working-directory: lua/test
         run: |
