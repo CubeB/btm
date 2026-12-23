@@ -13,6 +13,7 @@ use fps::Fps;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::present::MusicPlayer;
 use engine_core::play::client_kind;
+use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -63,6 +64,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
 /// event and one key press a frame.
 #[derive(Default)]
 struct Queues {
+    /// The size of the frame the mouse events are of.
+    size: (u32, u32),
     /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
     /// By button, left, right and middle: the queue has taken its press and not its release.
@@ -80,7 +83,24 @@ struct Queues {
     alt: bool,
 }
 
+/// The mouse event of a frame of one size as an event of another's.
+fn of_size(e: FInput, from: (u32, u32), to: (u32, u32)) -> FInput {
+    if from == to || from.0 == 0 || from.1 == 0 || to.0 == 0 || to.1 == 0 || !(4..=8).contains(&e.kind) {
+        return e;
+    }
+    let of = |v: i32, from: u32, to: u32| (v as i64 * to as i64 / from as i64).min(to as i64 - 1) as i32;
+    FInput { kind: e.kind, a: of(e.a, from.0, to.0), b: of(e.b, from.1, to.1) }
+}
+
 impl Queues {
+    /// The window's frame takes another size: the waiting events keep their place in proportion.
+    fn resize(&mut self, to: (u32, u32)) {
+        let from = std::mem::replace(&mut self.size, to);
+        for e in self.mouse.iter_mut().chain(self.latest_move.iter_mut()) {
+            *e = of_size(*e, from, to);
+        }
+    }
+
     fn push(&mut self, kind: i32, a: i32, b: i32) {
         let e = FInput { kind, a, b };
         if kind <= 3 {
@@ -193,6 +213,8 @@ struct Front {
     work_from: Instant,
     /// The pointer's position as the game was last told it.
     pointer: Option<(i32, i32)>,
+    /// The size of the game's own screen, which the window has only when it shows the frame.
+    screen: (u32, u32),
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
     size: (u32, u32),
@@ -224,7 +246,8 @@ impl live::Front for Front {
             self.link.quit.store(true, Ordering::SeqCst);
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, w, k) = (q.take_mouse(), q.take_wheel(), q.take_keys());
+        let from = q.size;
+        let (m, w, k) = (q.take_mouse().map(|e| of_size(e, from, self.screen)), q.take_wheel(), q.take_keys());
         if let Some(m) = m.as_ref().filter(|m| (4..=8).contains(&m.kind)) {
             self.pointer = Some((m.a, m.b));
         }
@@ -232,6 +255,9 @@ impl live::Front for Front {
         k.into_iter().chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
+        if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
+            self.screen = (w as u32, h as u32);
+        }
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
@@ -677,6 +703,7 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 /// A frame ready to be shown.
 struct Drawn {
     pix: Vec<u8>,
+    view: Option<draw::View>,
     palette: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
@@ -697,7 +724,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
         let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { pix, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -712,10 +739,13 @@ fn follow_session() {
     host_window::winsys::set_scripts(engine_core::play::client::wanted());
 }
 
-fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
+/// `own`: the size the matches are shown at.
+fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link, own: (u32, u32)) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut size = MIN_SIZE;
+    let mut scaled = false;
+    link.queues.lock().unwrap().resize(size);
     let mut switching = false;
     let mut fps = Fps::new(a.fps);
     let (tx, drawn) = sync_channel(1);
@@ -743,15 +773,19 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        if f.size != size {
-            size = f.size;
+        let is_scaled = f.view.is_some() && f.size != own;
+        if (f.size, is_scaled) != (size, scaled) {
+            (size, scaled) = (f.size, is_scaled);
+            host_window::keys::set_scaled(scaled);
             host_window::winsys::resize_frame(size.0, size.1);
+            link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         fps.draw(&mut f.pix, f.size, &f.palette);
         let t = Instant::now();
-        host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
+        let under = f.view.take().map(|v| v.under(&f.pix, f.size));
+        host_window::listplayer::present_over(&f.pix, &f.palette, f.cursor, f.cursor_at, under);
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }
@@ -807,7 +841,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         engine_core::play::netlobby::install(Box::new(btm_netplay::menu::MatchNotice::new(&c.shared, link.notice.clone())));
     }
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
@@ -846,7 +880,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         }
     }
     .map_err(|e| e.to_string())?;
-    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
+    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link, size) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
     // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
@@ -873,7 +907,7 @@ mod tests {
 
     fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
         let (tx, rx) = sync_channel(1);
-        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false };
+        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: None, realtime: false, size: (640, 480), headless: false };
         (f, rx)
     }
 
@@ -912,6 +946,27 @@ mod tests {
         assert_eq!(q.take_wheel(), Some(FInput { kind: client_kind::WHEEL, a: 28, b: 0 }));
         assert_eq!(q.take_wheel(), None);
         assert_eq!(mouse(&mut q), [5, 6]);
+    }
+
+    #[test]
+    fn a_mouse_event_keeps_its_place_when_the_screen_takes_another_size() {
+        use live::Front as _;
+        let link = Arc::new(Link::default());
+        let (mut f, _rx) = front(&link);
+        let push = |x, y| {
+            let mut q = link.queues.lock().unwrap();
+            q.resize((1920, 1080));
+            q.push(5, x, y);
+            q.push(client_kind::WHEEL, 3, 0);
+        };
+        push(960, 1079);
+        // the game has changed its size, and the window not yet
+        f.screen = (1280, 720);
+        assert_eq!(f.input(1, true), [FInput { kind: 5, a: 640, b: 719 }, FInput { kind: client_kind::WHEEL, a: 3, b: 0 }]);
+        push(960, 540);
+        link.queues.lock().unwrap().resize((1280, 720));
+        assert_eq!(f.input(2, true)[0], FInput { kind: 5, a: 640, b: 360 });
+        assert_eq!(f.pointer, Some((640, 360)));
     }
 
     #[test]

@@ -1061,7 +1061,7 @@ unsafe fn lightning(p: usize, color: i32) {
 
 /// "The point is in the view" (4.D.6).
 unsafe fn in_view(x: i32, y: i32) -> bool {
-    crate::screen::in_view(x, y)
+    crate::screen::in_battle(x, y)
 }
 
 /// The picture of the explosion catalogue (4.D.6.1) as a NUL ended name, or 0.

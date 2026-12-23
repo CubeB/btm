@@ -234,6 +234,12 @@ fn client_mods_in_a_match() {
     let (_, commands, hashes) = play(&game, "order", &[order], &[]);
     assert_eq!((commands, hashes == idle), (1, false));
 
+    // the scales are the player's own: the match is as with nobody's input, and a click in a scaled view finds what it shows
+    let scaled = "UI.scale(0.5) UI.zoom(2, 384, 230) Client.on('draw', function() local s = UI.state() Draw.text(200, 200, table.concat({s.screenW, s.viewW, s.scale, s.zoom}, ' '), 255) end)";
+    let (texts, commands, hashes) = play(&game, "scaled", &[scaled], &[]);
+    assert_eq!((commands, hashes == idle), (0, true));
+    assert!(texts.iter().any(|t| t == "1280 288 0.5 2.0"), "{:?}", texts.last());
+
     // a drawn site is where the game's box is, also over water
     let (texts, _, _) = play(&game, "water", &[WATER], &[(30, "mouse move 300 200")]);
     assert!(texts.iter().any(|t| t == "a slope under water"));

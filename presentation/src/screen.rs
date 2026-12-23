@@ -21,15 +21,54 @@ pub fn h() -> i32 {
 /// The size of the battle view in pixels.
 #[inline]
 pub fn vw() -> i32 {
+    #[cfg(feature = "mods")]
+    if let Some((w, _)) = crate::mods::view_size() {
+        return w;
+    }
     w() - 128
 }
 #[inline]
 pub fn vh() -> i32 {
+    #[cfg(feature = "mods")]
+    if let Some((_, h)) = crate::mods::view_size() {
+        return h;
+    }
     h() - 64
+}
+/// The size of the surface the battle is drawn on, with the panels' room round the view: the screen's, but for a zoomed view.
+#[inline]
+pub fn bw() -> i32 {
+    vw() + 128
+}
+#[inline]
+pub fn bh() -> i32 {
+    vh() + 64
+}
+
+/// A place of the screen as the battle is drawn: another one only inside a zoomed view (specs/client-lua.md, section 4.14).
+#[inline]
+pub fn to_battle(x: i32, y: i32) -> (i32, i32) {
+    #[cfg(feature = "mods")]
+    if crate::mods::view_size().is_some() {
+        if in_view(x, y) {
+            let (rw, rh) = (w() - 128, h() - 64);
+            return (128 + ((x - 128) * 2 + 1) * vw() / (2 * rw), 32 + ((y - 32) * 2 + 1) * vh() / (2 * rh));
+        }
+        // the bar under the view stays under it, however far the view reaches
+        if x >= 128 && y >= h() - 32 {
+            return (x, y + bh() - h());
+        }
+    }
+    (x, y)
 }
 
 pub fn in_view(x: i32, y: i32) -> bool {
     x >= 128 && x < w() && y >= 32 && y < h() - 32
+}
+
+/// Whether a place of the battle's own surface is in the battle view.
+pub fn in_battle(x: i32, y: i32) -> bool {
+    x >= 128 && x < bw() && y >= 32 && y < bh() - 32
 }
 
 /// A size brought into what this module can show.

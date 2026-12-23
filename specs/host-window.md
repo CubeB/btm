@@ -212,6 +212,12 @@ surface at the factor and offset above, and writes the frame texture's bytes as 
 surface and of the targets is one that makes no conversion between the byte and the value written. The rasteriser stays on the CPU
 and is not changed.
 
+**A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
+scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made
+there, the window shows the picture, stretched from its own size to the rectangle's place in the window; everywhere else it shows the frame, and the cursor over both. A picture
+pixel larger than a window pixel is drawn as a block, with only its edges blended; of smaller ones a window pixel has the mean. A frame with no such
+picture is shown as above.
+
 **Palette changes.** A call of `host_palette_create`, `host_palette_set` or `host_palette_apply` changes the palette the next
 redraw uses; the host redraws within the next 100 ms of its clock or at the next presented frame, whichever is first; the redraw needs no call of `host_pump_events` and no present.
 `host_palette_get` stores the entries last given (four bytes each, the fourth as given). `host_palette_system` stores 256
@@ -269,6 +275,8 @@ frame:
 the `x` and `y` of every mouse event (`host-display.md`, section Input, "The mouse"), and the screen coordinates of
 `host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event (the move it makes is not reported as a `MOUSE_MOVE` either, and `host_cursor_get` called right after gives the position set) and moves the pointer to the centre of pixel `(x, y)`
 of the frame when the platform lets a program move the pointer; when it does not, `host_cursor_get` gives the position set until the pointer next moves.
+When the frame takes another size (a match at a size other than 640 by 480 starts or ends), the host works out the position in the new frame of
+a pointer that has been over the window, and queues it as a `MOUSE_MOVE` though the pointer lies still: else the game would show its cursor, and take a click, at a place of the old frame.
 
 **Confinement.** While the window has the focus the host asks the window system to keep the pointer inside the window's inner
 area (`winit`'s `CursorGrabMode::Confined`), for the pointer at the edge of the frame. The host

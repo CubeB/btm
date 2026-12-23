@@ -42,7 +42,7 @@ fn rows(defs: &[ScriptMod]) -> Vec<Row> {
 
 /// The panel in the middle of the battle rect, and how many of `n` rows it shows.
 fn place(state: &State, n: usize) -> (Rect, usize) {
-    let r = state.rect();
+    let r = state.shown_rect();
     let room = (r[3] - r[1] - 2 * MARGIN - HEAD - FOOT) / ROW;
     let shown = n.min(room.max(1) as usize);
     let (w, h) = (WIDTH.min(r[2] - r[0]), HEAD + FOOT + ROW * shown as i32);

@@ -188,6 +188,10 @@ pub enum LiveOp {
     Palette(Vec<u8>),
     /// The screen takes this size.
     Screen(i32, i32),
+    /// The surface a scaled battle view is drawn on takes this size.
+    View(String, i32, i32),
+    /// That surface's battle rect is shown in the rect of the screen.
+    ShowView { view: String, from: Rect, to: Rect },
 }
 
 /// The names the list may give a made picture.
@@ -282,6 +286,33 @@ impl Display {
             }
         };
         self.surfaces.push(Surface { base: name.to_vec(), log, w, h, live: true, used: false });
+    }
+
+    /// The surface of a scaled battle view, as the target.
+    pub fn view_create(&mut self, name: &str, w: i32, h: i32) {
+        if self.find(name.as_bytes()).is_none() {
+            self.target_create(name.as_bytes(), w, h);
+        }
+        if let Some(i) = self.find(name.as_bytes()) {
+            (self.surfaces[i].w, self.surfaces[i].h) = (w, h);
+            let log = self.surfaces[i].log.clone();
+            if let Some(l) = self.live.as_mut() {
+                l.push(LiveOp::View(log, w, h));
+            }
+        }
+        self.target(name.as_bytes());
+    }
+
+    /// The screen shows the view of the surface that is the target, and is the target from here on, clipped to it.
+    pub fn view_show(&mut self) {
+        let rect = |s: &Surface| [128, 32, s.w, s.h - 32];
+        let (view, from) = (self.cur_name(), rect(&self.surfaces[self.cur]));
+        self.target(b"screen");
+        let to = rect(&self.surfaces[self.cur]);
+        if let Some(l) = self.live.as_mut().filter(|_| view != "screen") {
+            l.push(LiveOp::ShowView { view, from, to });
+        }
+        self.set_clip(to[0], to[1], to[2], to[3]);
     }
 
     /// The newest live surface of that name.

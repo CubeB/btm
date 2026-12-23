@@ -37,6 +37,8 @@ pub struct Win {
     grab_refused_logged: bool,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
+    /// Where the pointer last was in the window, in physical pixels.
+    pointer: Option<PhysicalPosition<f64>>,
 }
 
 impl Win {
@@ -166,7 +168,10 @@ pub fn resize_frame(width: u32, height: u32) {
     lock(&shared().display).resize(width as usize, height as usize);
     if let Some(w) = win().as_mut() {
         let s = w.window.inner_size();
-        if w.window.fullscreen().is_none() && (s.width < width || s.height < height) {
+        if w.window.fullscreen().is_none()
+            && !keys::scaled()
+            && (s.width < width || s.height < height)
+        {
             let size = PhysicalSize::new(s.width.max(width), s.height.max(height));
             // Where the size is taken at once, no `Resized` follows; macOS takes it at once and loses the event outside a pump.
             let now = w.window.request_inner_size(size);
@@ -176,6 +181,12 @@ pub fn resize_frame(width: u32, height: u32) {
                 w.screen.resize(&w.gpu, now.width, now.height);
                 regrab(w);
             }
+        }
+        // A pointer that lies still is over another pixel of the new frame (section 4.5).
+        if let Some(p) = w.pointer {
+            let s = w.window.inner_size();
+            let (x, y) = keys::Fit::new((width, height), (s.width, s.height)).pointer_to_frame(p.x, p.y);
+            lock(&shared().input).mouse_move(x, y, now_ms());
         }
     }
     redraw();
@@ -246,6 +257,7 @@ pub fn open(title: &str) -> bool {
         shown_origin: (0, 0),
         grab_refused_logged: false,
         suppress: None,
+        pointer: None,
     });
     // The first frame shown is the one that was last presented (black before any).
     redraw();
@@ -345,8 +357,8 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
+        w.gpu.upload_frame(&f.pixels, f.under.as_deref());
         w.gpu.convert_frame();
         w.shown_serial = snap.serial;
     }
@@ -485,6 +497,7 @@ fn handle(event: WindowEvent) {
                 if REGRAB_DUE.swap(false, Ordering::SeqCst) {
                     regrab(w);
                 }
+                w.pointer = Some(position);
                 let (x, y) = w.fit().pointer_to_frame(position.x, position.y);
                 let swallow = match w.suppress.take() {
                     Some((p, until)) if p == (x, y) && Instant::now() < until => true,
