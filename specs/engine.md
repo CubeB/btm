@@ -134,7 +134,7 @@ The parser slots (an address of the module's memory, of a record or of load data
   entry has no `fuel_budget`, so the host never sets the counter (`specs/engine-core-transition.md`, section 5,
   "Fuel") and no budget is judged.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3). The only float arithmetic it does is the reading of a text as a double (section 4.10),
-  and the slots that take an `f32` (the two share slots) ignore it, while `Wind` and `Tide` return one they only copy and `TdfRecord_GetFieldDouble` returns the default it is given as it got it, a NaN included; its build still runs the kit's canonical-NaN pass, or one written
+  and the slots that take an `f32` (the two share slots) ignore it, while `Wind` and `Tide` return one they only copy and `TdfRecord_GetFieldDouble` returns the default it is given as it got it (Unrecorded for a NaN default); its build still runs the kit's canonical-NaN pass, or one written
   from the rule, and last the pass's `--check` on the module as it ships (`specs/TEMPLATE.md`, section 2, "NaNs",
   gives the tool, its exit status and why the order of the two passes does not matter). The engine's loader refuses a
   module that breaks the rule (`specs/engine-core.md`, section 4.9).
@@ -146,12 +146,12 @@ The parser slots (an address of the module's memory, of a record or of load data
 - **`SendScriptCallByName`'s text:** a NUL-terminated string the slot never reads.
 - **`engine_host` messages:** `length` bytes of the module's memory with no NUL.
 - **The parsers' texts:** a path, a key, a name, a default and the `dir`, `name` and `ext` of `BuildDataPath` are NUL-terminated strings of the module's memory
-  (`ext` and a default may be null); the host has checked each lies in the memory, ends before its end and is at most 65536 bytes (`kit:docs/module-abi.md`, section 13).
+  (`ext` and a default may be null; a null path, key, name or `dir` or `name` is outside the contract); the host has checked each lies in the memory, ends before its end and is at most 65536 bytes (`kit:docs/module-abi.md`, section 13).
 - **A file's layout:** `TdfFileLayout` (`kit:interfaces/services.h`), three 32-bit words in the module's memory: `root` at 0, `current` at 4 and `flags` at 8. `root` and
   `current` hold the address of a record or 0.
 - **`TdfRecord_GetFieldString`'s `dst`:** `size` bytes of the module's memory, `size` at least 1 (the host refuses a smaller one).
 - **`BuildDataPath`'s buffer:** the first argument: room for the longest path the three strings can build (the host has checked it).
-- **A GAF cursor:** 12 bytes of the module's memory whose address is not null (section 4.10, "The GAF services"); **a frame table or an animation:** an address of the load region (section 4.10).
+- **A GAF cursor:** 12 bytes of the module's memory at a non-null address (section 4.10, "The GAF services"); **a frame table or an animation:** an address of the load region (section 4.10).
 - **The world view slots' buffers:** `PlayerInfo`, `UnitInfo`, `TypeInfo` and `UnitState` write the 36, 60, 44 and 24 bytes of
   `EconPlayerInfo`, `EconUnitInfo`, `EconTypeInfo` and `PathUnitState` at the address they are given (the headers' layouts,
   `kit:interfaces/economy.h` and `kit:interfaces/pathfinding.h`: every member a 32-bit word, but the 16-bit coordinates and
@@ -235,7 +235,7 @@ cursor is 12 bytes of the caller's memory.
 
 Within one call only the order of import calls is observable. The block writes are compared at the end of the call, so
 the order they are listed in carries no meaning. The module makes no import call except `engine_host.Fail`,
-`Log` and `TestMode`, and, in `TdfFile_LoadFile` only, `files.LengthByName` and `files.ReadAt` (4.10), in that order. A call that ends the run with `Fail` does not return to the module; what the module wrote before
+`Log` and `TestMode`, and, in `TdfFile_LoadFile` only, `files.LengthByName` and `files.ReadAt` (4.10; their order and number of calls are Unrecorded). A call that ends the run with `Fail` does not return to the module; what the module wrote before
 it is not judged.
 
 Every size, count and address argument is an unsigned 32-bit value unless a slot says otherwise. In `LoadAlloc` a size is rounded up to a multiple of 8 as a
@@ -520,7 +520,7 @@ host keeps the handles of `kit:docs/module-abi.md`, section 8.1: before a `TdfRe
 before `TdfFile_Destruct`, `TdfFile_LoadFile` and `TdfFile_SelectRecord` it turns the handles in the layout's `root` and `current` words into addresses (`TdfFile_Construct` reads neither word), and after each of the four `TdfFile_*` slots it turns the addresses the slot left there into
 handles; at `TdfFile_Destruct` it releases the handles of the file's records. So the module reads and writes addresses only, and a handle's number, the
 table's size of 32 and the refusals of an unknown, a null and a stale handle (frozen `host` vectors `import_unknown_handle`, `import_null_handle`, `import_stale_handle`,
-`handles_32` and `handles_full`) are the host's. A `TdfRecord_*` slot is called with a live record's address only: the host refuses any other handle first. A select
+`handles_32` and `handles_full`) are the host's. A `TdfRecord_*` slot is called with the address of a live record only: a read through the handle of a record that a `TdfFile_Destruct` or a second `TdfFile_LoadFile` freed is outside the contract (no module and no vector does it; the host refuses the handle of a destroyed file's record, `tdf_destruct`). A select
 or a read on a file that has no root (never loaded, or unloaded) is outside the contract: no module and no vector does it.
 
 #### `BuildDataPath(buffer, dir, name, ext)`
@@ -531,11 +531,11 @@ the plain one in every run (`kit:docs/module-abi.md`, section 18.3, "The data la
 
 #### `TdfFile_Construct(file)`
 
-Writes 0 to `root`, `current` and `flags` of the layout, whatever they held.
+Writes 0 to `root`, `current` and `flags` of the layout (the vectors write the words after it, not before: what a layout that held other words gets is Unrecorded).
 
 #### `TdfFile_Destruct(file)`
 
-Frees every record of the file (the root and all records inside it), and writes 0 to `root`, `current` and `flags`. With a root of 0 it frees nothing and writes the same.
+Frees every record of the file (the root and all records inside it), and writes 0 to `root`, `current` and `flags`. With a root of 0 it frees nothing and writes the same (Unrecorded: no vector destroys a file that was never loaded).
 
 #### `TdfFile_LoadFile(file, path)`
 
@@ -543,17 +543,17 @@ Frees every record of the file (the root and all records inside it), and writes 
 2. Otherwise reads the whole file with one `files.ReadAt` of that size from position 0 into a buffer it allocates. When the read gives no buffer, the call returns 0 and changes nothing of the
    file (Unrecorded: no vector or recording has a file that has a size and cannot be read).
 3. Reads the bytes as a TDF text (below). When it parses, the file's old records, if it had any, are freed, `root` becomes the address of the new root record, `current` becomes 0, `flags`
-   becomes 0, and the call returns 1. `flags` is 0 whatever the file's origin: no module reads that word (`kit:docs/module-abi.md`, section 9.3).
+   becomes 0, and the call returns 1. `flags` is 0: no module reads that word (`kit:docs/module-abi.md`, section 9.3).
 4. When it does not parse, the call ends the run with `Fail` and the text below.
 
 Whatever buffer the call allocated for the bytes is freed before it returns. A file the block cannot hold (the bytes, then the records) ends the run as 4.3 says for an allocation the block cannot hold.
 A path is read as it is given (the `files` service resolves the backslashes, the case and the archives: `kit:docs/files-gate.md`); the module does not change it.
 
 **The TDF text.** The text is the bytes read, up to the first 0 byte if the file has one (Unrecorded: no fixture has a 0 byte).
-It is read in two steps.
+Every comment is blanked before any item is read, and the rest is read as items, as follows.
 
 *Comments.* First every comment is blanked, in one pass from the start of the text and wherever a comment mark lies, a name or a value included (the text `a//b` has a comment from its first `/`): a `//` and the rest of its line, up to
-but not including the line's line feed, becomes spaces, and so does a `/*` and everything up to and including the first `*/` after it, line feeds included, (a `/*` with no `*/` after it is Unrecorded). The star of the opening `/*` is not the star of a `*/`: `/*/` does not close a comment, `/**/` does. A `/` that opens no comment is kept. The fixtures record a `//` line and a block comment that spans lines and ends before a field; the other cases of this passage (a mark inside a name or a value, `/*/`, `/**/`, a lone `/`) are Unrecorded.
+but not including the line's line feed, becomes spaces, and so does a `/*` and everything up to and including the first `*/` after it, line feeds included (a `/*` with no `*/` after it is Unrecorded). The star of the opening `/*` is not the star of a `*/`: `/*/` does not close a comment, `/**/` does. A `/` that opens no comment is kept. The fixtures record a `//` line and a block comment that spans lines and ends before a field; the other cases of this passage (a mark inside a name or a value, `/*/`, `/**/`, a lone `/`) are Unrecorded.
 
 *Records.* The root record has the name `root`, and a record's body is a run of items, each after any run of spaces, tabs, carriage returns and line feeds:
 
@@ -606,11 +606,11 @@ then a 16-bit duration in ticks (the other two bytes of the second word are not 
 address of the animation (32 bits, 0 for none) at 8; the bytes 5 to 7 are not read or written.
 
 **Load addresses.** A frame table, an animation (an argument or the one a cursor holds) and a frame address a table gives that is not 0 must lie in the used part of the load region: not below its base, and below its base plus the fill mark (the word at 0x24 of the head). One that does not ends the run with `Fail`
-and `load_data: ` followed by the address in lower-case hexadecimal, with no prefix or leading zeros, and ` is not a load address` (`kit:docs/module-abi.md`, sections 9.3 and 13; vector `gaf_not_load_address`: `load_data: 14000000 is not a load address`, an address past the fill mark). The check is on the
+and `load_data: ` followed by the address in lower-case hexadecimal, with no prefix or leading zeros, and ` is not a load address` (`kit:docs/module-abi.md`, sections 9.3 and 13; vector `gaf_not_load_address`: `load_data: 14000000 is not a load address`, an address past the fill mark; an address exactly at the fill mark, or one just past it, is Unrecorded). The check is on the
 address alone, not on the frame count or the entries: an address inside the used part that lies in no allocation or copy is outside the contract (no module and no vector passes one), and so is a table whose count or entries run past its allocation. A 0 address is never refused.
 
 - **`GetGafFrame(table, index)`**: with a null table the result is 0 and nothing else happens. Otherwise the table is checked first, even when the index is out of range (Unrecorded); then, for an index that is negative or not below the frame count, the result is 0; else the result is the frame address in entry *index*,
-  after the check of a frame address that is not 0 (a frame address that is 0 gives 0). It changes nothing. (Judged: `gaf_frame_null_table`; and the recordings of `features`, `weapons` and `los_radar`.)
+  after the check of a frame address that is not 0 (a frame address that is 0 gives 0). It changes nothing. (Judged: `gaf_frame_null_table`; and the recordings of `weapons` and `los_radar`.)
 - **`InitGafSequence(cursor, animation, index)`**: with a null cursor, a null animation or a negative index nothing happens (`gaf_init_null_animation`). Otherwise, after the check of the animation, the cursor's frame index becomes `index` when it is below the animation's frame count and 0 when it is not (so an index not below the count starts the first frame), its ticks left
   becomes the duration of that frame, its loop byte becomes the animation's loop byte, and its animation address becomes `animation`. An animation with a count of 0 is outside the contract.
 - **`StepGafSequence(cursor)`**: with a null cursor the result is 0 and nothing happens (`gaf_step_null_cursor`). With a cursor whose animation is 0 the result is 0 and the cursor stays. Otherwise, after the check of the animation: with 2 or more ticks left, the ticks left falls by 1 and the result is 0; with 0 or 1 left the frame index grows by 1 and the result is 1,
@@ -639,7 +639,7 @@ The cursor's frame index and ticks left are 16-bit words and the frame count is 
   `kit:docs/module-abi.md`, section 19, "What each slot does"; the two `load_data:` texts of `LoadAlloc` are section 13's.
 - **Network stubs.** Each network slot sends nothing and writes nothing; `SendScriptCall` and `SendScriptCallByName` return 0.
 - **Parsers.** The text of a TDF file is read as 4.10 states, the comments first; a field's name and value are trimmed of spaces, tabs, carriage returns and line feeds only. A lookup compares names with ASCII letters folded and no other byte folded (Unrecorded for bytes above 127). A text reads as an integer
-  or a double as a C `atoi` and `atof` read it, to the digits that make a number. The default of `TdfRecord_GetFieldDouble` is returned bit for bit.
+  or a double as a C `atoi` and `atof` read it, to the digits that make a number. The default of `TdfRecord_GetFieldDouble` is returned as it was passed (Unrecorded for a NaN default).
 - **GAF.** A table's count, a cursor's index and ticks left and a frame's duration are unsigned 16-bit words, a frame address and an animation address 32-bit words, all little-endian; the offsets are those of 4.10. The text of a refused address is `load_data: ` and the address in lower-case hexadecimal, with no prefix or leading zeros.
 - **Paths.** `BuildDataPath` writes `dir` + `\` + `name`, and with an extension the path cut at its last `.` + `.` + `ext`: `gamedata\meteor` with `tdf` is `gamedata\meteor.tdf`.
 - **The world views** (4.9) copy words: the floats `Wind`, `Tide`, the ten floats of `TypeInfo`, and `buildLeft` and `extraction` of `UnitInfo` are
@@ -670,7 +670,7 @@ The cursor's frame index and ticks left are 16-bit words and the frame count is 
 
 ## 7. Examples
 
-Examples 1 to 4 and 13 to 19 are vectors of the kit's core gate that run the module's slots through the host; the rest are its recordings.
+Examples 1 to 4 and 13 to 20 are vectors of the kit's core gate that run the module's slots through the host; the rest are its recordings.
 
 1. **A stream.** `kit:reference/core/rand.json`, `main-seed-1`: the host seeds the word at 0x10 with 1. The first `GameRand(0)`
    sets it to 1 × 214013 + 2531011 = 2745024 and returns 2745024 >> 16 = 41; the eighth leaves 1924036713. `load-seed-1`
@@ -734,7 +734,7 @@ of most slots cannot be recomputed from the recording (Unrecorded: the kit has n
 (`kit:docs/core-gate.md`, "Known limits", is the kit's own list): the point at which a block runs out (only a request larger than the block, `alloc_past_block`, and a free chunk that serves a request, `free_chunk_reused`, are judged), a long churn of mixed sizes in a nearly full block, the 22 network stubs (only the check of their pointer arguments is judged, `weapon_fire_origin` and the other refusal vectors), the capture and restore of a block (`alloc_dirty_again` judges what a restore must keep true of the allocator), and what `LoadEnd` at depth 0 does to the mark (`load-end-at-depth-0` leaves it unjudged).
 
 Unrecorded, so unjudged, for the parsers: a text that fails to parse in any way but a field with no `=` (the texts of the other four causes; a `;`, `]` or `=` that lies past a `}`, a `[`, or a line end); a `}` in the root; a 0 byte in a file; a file that has a size and cannot be read; a name or key with a byte above 127;
-an integer above the 32-bit range, a double with an exponent, more than 17 digits, a leading sign or point, `inf` or `nan`; the bytes `TdfRecord_GetFieldString` writes after the value's first 0 byte; a field with an empty name; a frame table's address that fails the load address check when the index is also out of range; a frame
+an integer above the 32-bit range, a double with an exponent, more than 17 digits, a leading point, `inf` or `nan`; the bytes `TdfRecord_GetFieldString` writes after the value's first 0 byte; a field with an empty name; a frame table's address that fails the load address check when the index is also out of range; a frame
 address of `GetGafSequenceFrame` that is not a load address; the index a cursor holds after its animation is dropped; an animation with a frame count of 0; and the module's reading of the game's own TDF files, which the recordings show answered by the replayer and not by the module.
 
 ## 8. Kit version
