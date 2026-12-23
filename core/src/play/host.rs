@@ -83,6 +83,8 @@ pub struct Host {
     pub tex_gafs: Vec<u32>,
     pub mem: Mem,
     pub mods: Vec<ModInfo>,
+    /// The slots of the modules by Module index, as a call needs them (machine.rs, `Slot`); empty until the modules are loaded.
+    pub slots: Vec<super::machine::Slots>,
     pub game: u32,
     pub sim: u32,
     pub fatal: Option<String>,
@@ -101,7 +103,7 @@ pub struct Host {
     pub inbox: Vec<VecDeque<Vec<u8>>>,
     pub delivering: bool,
     // calls
-    pub stack: Vec<(Module, String)>,
+    pub stack: Vec<(Module, &'static str)>,
     pub scratch_top: u32,
     // files
     pub files: Option<files::vfs::GameFiles>,
@@ -146,6 +148,7 @@ impl Host {
         Host {
             mem,
             mods: Vec::new(),
+            slots: Vec::new(),
             game: 0,
             sim: 0,
             fatal: None,

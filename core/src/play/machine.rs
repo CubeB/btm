@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use crate::engine as eng;
-use crate::wasm::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, Store, Table, Val, ValType};
+use crate::wasm::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, IntFunc, Linker, Memory, Store, Table, Val, ValType};
 
 const MANIFEST: &str = include_str!("../../manifest.json");
 
@@ -188,55 +188,191 @@ pub fn pre_deliver(m: Module, slot: &str) -> bool {
     }
 }
 
-fn data_word(h: &Host, mi: &ModInfo, name: &str) -> u32 {
-    match name {
-        "g_game" => h.game,
-        "g_simGlobals" => h.sim,
-        "g_extTdf" => u32::from_le_bytes(*b"tdf\0"),
-        "g_blockBase" => BLOCK_BASE,
-        "g_region" => mi.region,
-        #[cfg(feature = "mods")]
-        "g_modRegion" => h.mod_region.as_ref().map_or(0, |r| r.base),
-        #[cfg(feature = "mods")]
-        "g_hookWords" => h.mod_region.as_ref().map_or(super::host::HOOK_ZERO_AREA, |r| r.hook_words()),
-        #[cfg(not(feature = "mods"))]
-        "g_hookWords" => super::host::HOOK_ZERO_AREA,
-        _ => 0,
+/// A data word of a module, which the core writes before every call of a slot of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Word {
+    Game,
+    SimGlobals,
+    ExtTdf,
+    BlockBase,
+    Region,
+    #[cfg(feature = "mods")]
+    ModRegion,
+    HookWords,
+    /// a name the core does not know: 0
+    Other,
+}
+
+impl Word {
+    fn named(name: &str) -> Word {
+        match name {
+            "g_game" => Word::Game,
+            "g_simGlobals" => Word::SimGlobals,
+            "g_extTdf" => Word::ExtTdf,
+            "g_blockBase" => Word::BlockBase,
+            "g_region" => Word::Region,
+            #[cfg(feature = "mods")]
+            "g_modRegion" => Word::ModRegion,
+            "g_hookWords" => Word::HookWords,
+            _ => Word::Other,
+        }
     }
+}
+
+fn data_word(h: &Host, mi: &ModInfo, word: Word) -> u32 {
+    match word {
+        Word::Game => h.game,
+        Word::SimGlobals => h.sim,
+        Word::ExtTdf => u32::from_le_bytes(*b"tdf\0"),
+        Word::BlockBase => BLOCK_BASE,
+        Word::Region => mi.region,
+        #[cfg(feature = "mods")]
+        Word::ModRegion => h.mod_region.as_ref().map_or(0, |r| r.base),
+        #[cfg(feature = "mods")]
+        Word::HookWords => h.mod_region.as_ref().map_or(super::host::HOOK_ZERO_AREA, |r| r.hook_words()),
+        #[cfg(not(feature = "mods"))]
+        Word::HookWords => super::host::HOOK_ZERO_AREA,
+        Word::Other => 0,
+    }
+}
+
+/// What a call of a slot does besides calling it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Extra {
+    None,
+    /// `scripts.GetSweetSpot`, answered from the memo when it can be (`sweet_spot`)
+    SweetSpot,
+    /// a slot of scripts that changes what a pose reads
+    PoseEpoch,
+    /// `scripts.PoseUnitModel`: a new epoch, and the key of what it posed is kept
+    Pose,
+}
+
+fn extra(m: Module, slot: &str) -> Extra {
+    match (m, slot) {
+        (Module::Scripts, "GetSweetSpot") => Extra::SweetSpot,
+        (Module::Scripts, "PoseUnitModel") => Extra::Pose,
+        (Module::Scripts, "UpdateObjectState" | "CreateObjectState" | "CreatePlayerObjectState" | "FreeObjectState" | "SetObjectState" | "DeleteScript" | "NewUnitScript" | "SetCob" | "Apply") => Extra::PoseEpoch,
+        _ => Extra::None,
+    }
+}
+
+/// An exported slot of a module, with all that a call of it asks of its name found once: the modules call each other
+/// tens of thousands of times a tick in a large match, and the lookups by name cost more than most of the slots.
+pub struct Slot {
+    module: Module,
+    name: &'static str,
+    func: Func,
+    /// the function with its type checked, for all but the few slots with a float in their signature
+    int: Option<IntFunc>,
+    results: usize,
+    pre_deliver: bool,
+    /// the slot is one `viewer::pre` looks at
+    viewed: bool,
+    extra: Extra,
+    /// the module's data words and their addresses
+    words: Arc<[(Word, u32)]>,
+    /// of an `Init` slot: which argument is the module's region
+    region_arg: Option<usize>,
+}
+
+/// The slots of one module.
+#[derive(Default)]
+pub struct Slots {
+    by_name: HashMap<&'static str, Arc<Slot>>,
+    apply: Option<Arc<Slot>>,
+}
+
+impl Slots {
+    fn of<C: AsContextMut<Data = Host>>(c: &mut C, mi: &ModInfo) -> Slots {
+        let words: Arc<[(Word, u32)]> = mi.data_words.iter().map(|(n, a)| (Word::named(n), *a)).collect();
+        let m = mi.module;
+        let by_name: HashMap<&'static str, Arc<Slot>> = mi
+            .funcs
+            .iter()
+            .map(|(n, f)| {
+                let name = static_name(n);
+                let region_arg = match (name, m) {
+                    ("Init", Module::Economy) => Some(2),
+                    ("Init", Module::Pathfinding | Module::LosRadar | Module::Players) => Some(1),
+                    _ => None,
+                };
+                let slot = Slot {
+                    module: m,
+                    name,
+                    func: *f,
+                    int: IntFunc::new(f, &*c),
+                    results: f.ty(&*c).results().len(),
+                    pre_deliver: pre_deliver(m, name),
+                    viewed: super::viewer::looks_at(m, name),
+                    extra: extra(m, name),
+                    words: words.clone(),
+                    region_arg,
+                };
+                (name, Arc::new(slot))
+            })
+            .collect();
+        Slots { apply: by_name.get("Apply").cloned(), by_name }
+    }
+}
+
+/// The slot `name` of module `m`; None when the module does not export it.
+fn slot_of(h: &Host, m: Module, name: &str) -> Option<Arc<Slot>> {
+    h.slots.get(m as usize)?.by_name.get(name).cloned()
+}
+
+/// A slot's name for the length of the program. The names are those of the manifest's slots, a few hundred: each is kept once.
+fn static_name(name: &str) -> &'static str {
+    static NAMES: std::sync::Mutex<std::collections::BTreeSet<&'static str>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = names.get(name) {
+        return n;
+    }
+    let n: &'static str = Box::leak(name.into());
+    names.insert(n);
+    n
 }
 
 /// Calls a slot of a module, delivering its inbox first when the interface says so.
 pub fn invoke<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    match slot_of(host(c), m, slot) {
+        Some(s) => invoke_slot(c, &s, args, results),
+        None => {
+            log_call(c, m, slot);
+            // a slot the module does not export is the engine's own
+            match super::engine_slots::call_engine_slot(c, m, slot, args, results) {
+                Some(r) => r,
+                None => fatal(c, format!("{}: no slot {}", m.name(), slot)),
+            }
+        }
+    }
+}
+
+fn log_call<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str) {
     if calllog() && (host(c).tick == 0 || calllog_mode() == "all") {
         eprintln!("CALLLOG {}.{}", m.name(), slot);
     }
-    if !host(c).mods[m as usize].funcs.contains_key(slot) {
-        // a slot the module does not export is the engine's own
-        return match super::engine_slots::call_engine_slot(c, m, slot, args, results) {
-            Some(r) => r,
-            None => fatal(c, format!("{}: no slot {}", m.name(), slot)),
-        };
+}
+
+fn invoke_slot<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let m = s.module;
+    log_call(c, m, s.name);
+    match s.extra {
+        Extra::None => {}
+        Extra::SweetSpot => return sweet_spot(c, s, args, results),
+        Extra::PoseEpoch | Extra::Pose => host(c).pose_epoch += 1,
     }
-    if m == Module::Scripts {
-        match slot {
-            "GetSweetSpot" => return sweet_spot(c, args, results),
-            "PoseUnitModel" | "UpdateObjectState" | "CreateObjectState" | "CreatePlayerObjectState" | "FreeObjectState" | "SetObjectState" | "DeleteScript" | "NewUnitScript" | "SetCob" | "Apply" => {
-                host(c).pose_epoch += 1;
-            }
-            _ => {}
-        }
-    }
-    if pre_deliver(m, slot) {
+    if s.pre_deliver {
         deliver_inbox(c, m)?;
     }
     // a multiplayer match: the viewed player follows the player the call computes for (viewer.rs)
-    let vw = if super::viewer::on() { super::viewer::pre(c, m, slot, args, results) } else { super::viewer::Pre::Go };
+    let vw = if s.viewed && super::viewer::on() { super::viewer::pre(c, m, s.name, args, results) } else { super::viewer::Pre::Go };
     if let super::viewer::Pre::Skip = vw {
         return Ok(());
     }
-    let r = invoke_raw(c, m, slot, args, results);
+    let r = invoke_slot_raw(c, s, args, results);
     super::viewer::post(c, vw);
-    if m == Module::Scripts && slot == "PoseUnitModel" {
+    if s.extra == Extra::Pose {
         if let Some(Val::I32(u)) = args.first() {
             let u = *u as u32;
             let k = pose_inputs_key(host(c), u);
@@ -288,20 +424,20 @@ fn pose_inputs_key(h: &Host, unit: u32) -> u64 {
 /// `scripts.GetSweetSpot(unit, out)`: poses the model and runs a query script, which costs far more than every other piece query. The answer
 /// is a function of the unit's record, script, statics and model state, so a call that finds them as the last call (or the last pose) left
 /// them repeats that call's answer and leaves the posed points as they are (`CORE_MEMOCHECK=1` makes the real call too and compares).
-fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (unit, out) = match (args.first(), args.get(1)) {
         (Some(Val::I32(u)), Some(Val::I32(o))) => (*u as u32, *o as u32),
-        _ => return real_sweet(c, args, results),
+        _ => return real_sweet(c, s, args, results),
     };
     let h = host(c);
     h.sweet_calls += 1;
     if h.sweet_memo_off {
-        return real_sweet(c, args, results);
+        return real_sweet(c, s, args, results);
     }
     // the query script can read or set a value a handler answers, and every raise must happen as the script makes it
     #[cfg(feature = "mods")]
     if h.mod_region.as_ref().is_some_and(|r| h.mem.r32(r.hook_words() + 8) != 0 || h.mem.r32(r.hook_words() + 12) != 0) {
-        return real_sweet(c, args, results);
+        return real_sweet(c, s, args, results);
     }
     let k = pose_inputs_key(h, unit);
     let hit = match (h.sweet_memo.get(&unit), h.pose_key.get(&unit)) {
@@ -313,7 +449,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
         if memocheck() {
             let before = h.mem.read(out, 12);
             h.mem.write(out, &[0u8; 12]);
-            real_sweet(c, args, results)?;
+            real_sweet(c, s, args, results)?;
             let h = host(c);
             let got = h.mem.read(out, 12);
             if got != bytes {
@@ -324,7 +460,7 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
         h.mem.write(out, &bytes);
         return Ok(());
     }
-    real_sweet(c, args, results)?;
+    real_sweet(c, s, args, results)?;
     let h = host(c);
     let k2 = pose_inputs_key(h, unit);
     let mut b = [0u8; 12];
@@ -334,11 +470,11 @@ fn sweet_spot<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &m
     Ok(())
 }
 
-fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    if pre_deliver(Module::Scripts, "GetSweetSpot") {
+fn real_sweet<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    if s.pre_deliver {
         deliver_inbox(c, Module::Scripts)?;
     }
-    invoke_raw(c, Module::Scripts, "GetSweetSpot", args, results)
+    invoke_slot_raw(c, s, args, results)
 }
 
 /// `CORE_CALLLOG=1`: every slot call of the load (tick 0) on stderr.
@@ -371,44 +507,31 @@ pub(super) fn view_files(h: &mut Host) {
 }
 
 pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    let func = match h.mods[m as usize].funcs.get(slot).copied() {
-        Some(f) => f,
-        None => return fatal(c, format!("{}: no slot {}", m.name(), slot)),
-    };
+    match slot_of(host(c), m, slot) {
+        Some(s) => invoke_slot_raw(c, &s, args, results),
+        None => fatal(c, format!("{}: no slot {}", m.name(), slot)),
+    }
+}
+
+fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let (h, m, slot) = (host(c), s.module, s.name);
     if h.stack.len() >= CALL_CAP {
         let names: Vec<String> = h.stack.iter().map(|(mm, s)| format!("{}.{}", mm.name(), s)).collect();
         let msg = format!("slot {}: called past the cap of {} module calls on the stack: {} > {}.{}", slot, CALL_CAP, names.join(" > "), m.name(), slot);
         return fatal(c, msg);
     }
+    // the region argument of the Init slots becomes the module's g_region
+    if let Some(Val::I32(r)) = s.region_arg.and_then(|i| args.get(i)) {
+        h.mods[m as usize].region = *r as u32;
+    }
     // the data words, before every call
     {
         let mi = &h.mods[m as usize];
-        for (n, a) in &mi.data_words {
-            let v = data_word(h, mi, n);
-            h.mem.w32(*a, v);
+        for (w, a) in s.words.iter() {
+            h.mem.w32(*a, data_word(h, mi, *w));
         }
     }
-    if slot == "Init" {
-        // the region argument of the Init slots becomes the module's g_region
-        let idx = match m {
-            Module::Economy => Some(2),
-            Module::Pathfinding | Module::LosRadar | Module::Players => Some(1),
-            _ => None,
-        };
-        if let Some(i) = idx {
-            if let Some(Val::I32(r)) = args.get(i) {
-                h.mods[m as usize].region = *r as u32;
-                let mi = &h.mods[m as usize];
-                for (n, a) in &mi.data_words {
-                    if n == "g_region" {
-                        h.mem.w32(*a, *r as u32);
-                    }
-                }
-            }
-        }
-    }
-    h.stack.push((m, slot.to_string()));
+    h.stack.push((m, slot));
     #[cfg(feature = "mods")]
     view_files(h);
     let mi = &mut h.mods[m as usize];
@@ -421,16 +544,21 @@ pub fn invoke_raw<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str
     // a caller that asks for one result of a slot that returns none (e.g. a void `Apply`) gets a 0
     let t0 = if h.prof.is_some() { h.prof_child.push(0); Some(std::time::Instant::now()) } else { None };
     let rc_idx = if super::run::PROBE_BUILD { super::refcheck::entry(h, m, slot) } else { None };
-    let nres = func.ty(&*c).results().len();
-    let r = if nres == results.len() {
-        func.call(&mut *c, args, results)
-    } else {
-        let mut tmp = vec![Val::I32(0); nres];
-        let r = func.call(&mut *c, args, &mut tmp);
-        for (d, v) in results.iter_mut().zip(tmp.iter()) {
-            *d = v.clone();
+    let r = match s.int.as_ref().and_then(|f| f.call(&mut *c, args)) {
+        Some(r) => r.map(|v| {
+            if let (Some(v), Some(d)) = (v, results.first_mut()) {
+                *d = Val::I32(v);
+            }
+        }),
+        None if s.results == results.len() => s.func.call(&mut *c, args, results),
+        None => {
+            let mut tmp = vec![Val::I32(0); s.results];
+            let r = s.func.call(&mut *c, args, &mut tmp);
+            for (d, v) in results.iter_mut().zip(tmp.iter()) {
+                *d = v.clone();
+            }
+            r
         }
-        r
     };
     let h = host(c);
     if super::run::PROBE_BUILD && rc_idx.is_some() {
@@ -602,9 +730,7 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
         return pathfinding_event(c, ev);
     }
     let h = host(c);
-    if !h.mods[m as usize].funcs.contains_key("Apply") {
-        return Ok(0);
-    }
+    let Some(mut s) = h.slots.get(m as usize).and_then(|x| x.apply.clone()) else { return Ok(0) };
     let mark = h.scratch_top;
     let p = match h.scratch_put(ev) {
         Some(p) => p,
@@ -614,8 +740,12 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     // orders' ORDERS_GROUP_COMMAND (297) and ORDERS_GROUP_BUILD (298) are consumed by `ExpandGroupCommand`, not `Apply`
     // (docs/schedule.md, Routes: "as published"); `Apply` refuses them
     let kind0 = if ev.len() >= 4 { u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]) } else { 0 };
-    let slot = if m == Module::Orders && (kind0 == 297 || kind0 == 298) && host(c).mods[m as usize].funcs.contains_key("ExpandGroupCommand") { "ExpandGroupCommand" } else { "Apply" };
-    let res = invoke_raw(c, m, slot, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
+    if m == Module::Orders && (kind0 == 297 || kind0 == 298) {
+        if let Some(x) = slot_of(host(c), m, "ExpandGroupCommand") {
+            s = x;
+        }
+    }
+    let res = invoke_slot_raw(c, &s, &[Val::I32(p as i32), Val::I32(ev.len() as i32)], &mut r);
     host(c).scratch_top = mark;
     if matches!(calllog_mode(), "all" | "pub") {
         let kind = u32::from_le_bytes([ev[0], ev[1], ev[2], ev[3]]);
@@ -727,11 +857,14 @@ fn ret_val(t: ValType) -> Val {
     }
 }
 
+/// The slot an import calls, kept from its first call; the importers of one slot share it.
+type SlotCell = Arc<OnceLock<Arc<Slot>>>;
+
 /// How an import of an interface group is answered.
 #[derive(Clone)]
 enum Target2 {
     /// the slot of another module, found by name when first called
-    Slot(Module, String, Arc<OnceLock<Func>>),
+    Slot(Module, String, SlotCell),
     Native(Native),
 }
 
@@ -765,8 +898,16 @@ fn import_func(store: &mut Store<Host>, imp: &ImportDesc, target: Target2) -> Fu
                 }
                 r
             }
-            Target2::Slot(m, slot, _) => {
-                let r = invoke(&mut caller, *m, slot, params, results);
+            Target2::Slot(m, slot, cell) => {
+                if cell.get().is_none() {
+                    if let Some(s) = slot_of(host(&mut caller), *m, slot) {
+                        let _ = cell.set(s);
+                    }
+                }
+                let r = match cell.get() {
+                    Some(s) => invoke_slot(&mut caller, s, params, results),
+                    None => invoke(&mut caller, *m, slot, params, results),
+                };
                 if calllog_mode() == "all" {
                     eprintln!("CALLLOG   -> {}.{}({:?}) = {:?}", m.name(), slot, params, results);
                     if slot == "CanPlaceUnitFootprint" || slot == "CanBuildAt" {
@@ -931,7 +1072,7 @@ impl Machine {
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
         // host data: one ModInfo per Module index
         let mut infos: Vec<Option<ModInfo>> = (0..17).map(|_| None).collect();
-        let mut once: HashMap<(Module, String), Arc<OnceLock<Func>>> = HashMap::new();
+        let mut once: HashMap<(Module, String), SlotCell> = HashMap::new();
         let mut instances: Vec<(Module, crate::wasm::Instance, Vec<String>, Vec<String>)> = Vec::new();
         // the unit walk of the world views, module to module (fastimports.rs); `CORE_HOST_WALK=1` keeps the host functions
         let walk = if std::env::var_os("CORE_HOST_WALK").is_none() { super::fastimports::instantiate(&self.engine, &mut self.store, self.memory)? } else { Vec::new() };
@@ -1033,11 +1174,6 @@ impl Machine {
             if let Some(f) = fuel_set {
                 f.call(&mut self.store, &[Val::I64(i64::MAX / 4)], &mut []).map_err(|e| format!("{name}: fuel: {e}"))?;
             }
-            for (ex, f) in &funcs {
-                if let Some(cell) = once.get(&(module, ex.clone())) {
-                    let _ = cell.set(*f);
-                }
-            }
             infos[module as usize] = Some(ModInfo {
                 name: name.clone(),
                 module,
@@ -1089,6 +1225,7 @@ impl Machine {
             });
             v.push(info);
         }
+        self.store.data_mut().slots = v.iter().map(|mi| Slots::of(&mut self.store, mi)).collect();
         self.store.data_mut().mods = v;
         Ok(())
     }
@@ -1262,7 +1399,7 @@ fn group_module(group: &str) -> Option<Module> {
     }
 }
 
-fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<OnceLock<Func>>>) -> Result<Target2, String> {
+fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCell>) -> Result<Target2, String> {
     let g = imp.group.as_str();
     let n = imp.name.as_str();
     if let Some(m) = group_module(g) {

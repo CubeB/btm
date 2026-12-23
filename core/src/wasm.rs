@@ -7,7 +7,7 @@
 #[cfg(not(compiled))]
 mod imp {
     pub use wasmi::{
-        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
+        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, TypedFunc, Val,
         ValType,
     };
 
@@ -98,7 +98,7 @@ mod imp {
 #[cfg(compiled)]
 mod imp {
     pub use wasmtime::{
-        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, Val,
+        AsContext, AsContextMut, Caller, Engine, Error, Extern, Func, FuncType, Instance, Linker, Memory, MemoryType, Module, Ref, RefType, Store, Table, TableType, TypedFunc, Val,
         ValType,
     };
 
@@ -231,3 +231,53 @@ mod cache;
 pub mod guestprof;
 
 pub use imp::*;
+
+macro_rules! int_func {
+    ($($one:ident $none:ident ($($a:ident: $t:ty),*);)*) => {
+        /// A function of at most ten `i32`s with an `i32` result or none, its type checked once, here, and not at every call: the
+        /// general `Func::call` looks the type up in the engine's shared registry each time, which costs more than most slots' own work.
+        pub enum IntFunc {
+            $($one(TypedFunc<($($t,)*), i32>), $none(TypedFunc<($($t,)*), ()>),)*
+        }
+
+        impl IntFunc {
+            /// None for a function of another type.
+            pub fn new(f: &Func, ctx: impl AsContext) -> Option<IntFunc> {
+                let ctx = ctx.as_context();
+                $(
+                    if let Ok(t) = f.typed::<($($t,)*), i32>(&ctx) {
+                        return Some(IntFunc::$one(t));
+                    }
+                    if let Ok(t) = f.typed::<($($t,)*), ()>(&ctx) {
+                        return Some(IntFunc::$none(t));
+                    }
+                )*
+                None
+            }
+
+            /// Calls it, and gives its result if it has one. None, and no call, when the arguments are not of its type.
+            pub fn call(&self, ctx: impl AsContextMut, args: &[Val]) -> Option<Result<Option<i32>, Error>> {
+                Some(match (self, args) {
+                    $(
+                        (IntFunc::$one(f), [$(Val::I32($a)),*]) => f.call(ctx, ($(*$a,)*)).map(Some),
+                        (IntFunc::$none(f), [$(Val::I32($a)),*]) => f.call(ctx, ($(*$a,)*)).map(|()| None),
+                    )*
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+int_func! {
+    I0 V0 ();
+    I1 V1 (a: i32);
+    I2 V2 (a: i32, b: i32);
+    I3 V3 (a: i32, b: i32, c: i32);
+    I4 V4 (a: i32, b: i32, c: i32, d: i32);
+    I5 V5 (a: i32, b: i32, c: i32, d: i32, e: i32);
+    I6 V6 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32);
+    I7 V7 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32);
+    I8 V8 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32);
+    I9 V9 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32, i: i32);
+    I10 V10 (a: i32, b: i32, c: i32, d: i32, e: i32, f1: i32, g: i32, h: i32, i: i32, j: i32);
+}

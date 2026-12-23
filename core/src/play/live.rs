@@ -256,7 +256,7 @@ impl<F: Front> Live<'_, F> {
             if !self.pace() {
                 return Ok(false);
             }
-            let mut digest = Digest::new();
+            let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
             let steps = if s.paused {
@@ -426,7 +426,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
             host(c).gw16(L::Game::effectiveGameSpeed, speed);
         }
         host(c).collect = true;
-        let mut digest = Digest::new();
+        let mut digest = Digest::unread();
         load::load_match(c, &msc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         let mut ms = new_sess(&msc);
@@ -513,7 +513,7 @@ impl<F: Front> Live<'_, F> {
                 }
                 self.next += UNIT;
             }
-            let mut digest = Digest::new();
+            let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
             let mut steps = 0;
@@ -779,7 +779,7 @@ impl<F: Front> Live<'_, F> {
             return closed(&s);
         }
         host(c).collect = true;
-        let mut digest = Digest::new();
+        let mut digest = Digest::unread();
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         #[cfg(feature = "mods")]
