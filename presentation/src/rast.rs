@@ -429,7 +429,8 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         w16(out, b);
         w16(out + sel as usize * 2, a);
     }
-    if np < 3 {
+    // a place has 16 bits
+    if np < 3 || np > 0x10000 {
         return np;
     }
     // heights, by the file's order of primitives
@@ -448,23 +449,45 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         }
         sum / n
     };
-    let mut guard = 0;
-    loop {
-        let mut swapped = false;
-        for k in 1..np - 1 {
-            let (a, b) = (r16(out + k * 2) as usize, r16(out + (k + 1) * 2) as usize);
-            if height(a) > height(b) {
-                w16(out + k * 2, b as u32);
-                w16(out + (k + 1) * 2, a as u32);
-                swapped = true;
-            }
+    // a primitive's key: its height, then its place, which keeps the order of equal heights; each height is worked out once
+    let tm = tmp_mark();
+    let keys = core::slice::from_raw_parts_mut(tmp_alloc(np * 8) as *mut u64, np - 1);
+    for (k, key) in keys.iter_mut().enumerate() {
+        let prim = r16(out + (k + 1) * 2);
+        *key = ((height(prim as usize) as u32 ^ 0x8000_0000) as u64) << 32 | (k as u64) << 16 | prim as u64;
+    }
+    sort_keys(keys);
+    for (k, key) in keys.iter().enumerate() {
+        w16(out + (k + 1) * 2, *key as u32 & 0xffff);
+    }
+    tmp_release(tm);
+    np
+}
+
+/// Sorts in place, in the time of n log n for any order and with no memory of its own: a model may have thousands of primitives.
+fn sort_keys(keys: &mut [u64]) {
+    let n = keys.len();
+    for step in 0..n + n / 2 {
+        // first a heap is made, from its last parent up; then its largest key goes to the end, one after the other
+        let (mut at, end) = if step < n / 2 { (n / 2 - 1 - step, n) } else { (0, n + n / 2 - 1 - step) };
+        if step >= n / 2 {
+            keys.swap(0, end);
         }
-        guard += 1;
-        if !swapped || guard > 4096 {
-            break;
+        loop {
+            let mut child = 2 * at + 1;
+            if child >= end {
+                break;
+            }
+            if child + 1 < end && keys[child + 1] > keys[child] {
+                child += 1;
+            }
+            if keys[at] >= keys[child] {
+                break;
+            }
+            keys.swap(at, child);
+            at = child;
         }
     }
-    np
 }
 
 /// The shade row of every vertex of a piece with the lit bit: `rows` gets one byte for each vertex. `pv` holds the posed vertices as
