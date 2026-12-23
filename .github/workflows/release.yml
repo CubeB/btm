@@ -222,7 +222,7 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Write the release notes
-        run: sed "s|@NAME@|$NAME|g" .github/release-notes.md > notes.md
+        run: sed "s|@NAME@|$NAME|g; s|@COMMIT@|$(git rev-parse HEAD)|g" .github/release-notes.md > notes.md
       - name: Publish the tagged release
         if: github.event_name == 'push'
         run: |

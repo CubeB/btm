@@ -169,6 +169,18 @@ fn arg(a: &[Val], i: usize) -> u32 {
     }
 }
 
+/// Whether `pre` does anything for a slot: those its `match` names. A call of any other slot does not ask it.
+pub fn looks_at(m: Module, slot: &str) -> bool {
+    match m {
+        Module::Players => matches!(slot, "UpdatePlayers" | "UpdatePlayersOnStream"),
+        Module::Ai => slot == "UpdateSquads",
+        Module::LosRadar => matches!(slot, "RecordRadarUnits" | "RecordRadarMapped" | "IsUnitVisibleToPlayer" | "IsPointVisible"),
+        Module::Map => slot == "CanBuildAt",
+        Module::Orders => slot == "GetOrderType",
+        _ => false,
+    }
+}
+
 /// Before a slot call. The caller is the module whose call is on top of the stack.
 pub fn pre<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str, a: &[Val], results: &mut [Val]) -> Pre {
     let h = host(c);

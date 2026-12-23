@@ -5,6 +5,9 @@ This is the guide for players. How it works and what has been checked is in `doc
 Every player needs the game's data and `btm-playtest` of the same build. One player hosts and gives the others an
 invite code; the others join with it.
 
+The recommended way to play over the internet is [btm-lobby](https://github.com/ozgb/btm-lobby/releases), which sets the match up and starts
+`btm-playtest` for you. This guide is for playing without it.
+
 ## From the game's menus
 
 Start `btm-playtest` as for a single-player game and choose **MULTI** in the main menu. Select Connection lists:

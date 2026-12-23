@@ -86,6 +86,8 @@ pub struct Digest {
     run: Option<Run>,
     tick: Option<u32>,
     recs: Vec<TickRec>,
+    /// what is added is dropped
+    unread: bool,
 }
 
 impl Default for Digest {
@@ -96,12 +98,20 @@ impl Default for Digest {
 
 impl Digest {
     pub fn new() -> Digest {
-        Digest { lines: Vec::new(), run: None, tick: None, recs: Vec::new() }
+        Digest { lines: Vec::new(), run: None, tick: None, recs: Vec::new(), unread: false }
+    }
+
+    /// A digest nobody reads, for a session that writes no `events.txt` (live.rs): it keeps nothing, and writes no line for an event.
+    pub fn unread() -> Digest {
+        Digest { unread: true, ..Digest::new() }
     }
 
     /// Adds the records of one drain, in queue order. `radar_bytes(arena offset, kind)` gives the snapshot of a
     /// radar record. A record with flag bit 15 continues the event before it (arguments 7 to 12).
     pub fn add(&mut self, recs: &[Rec], phase: &str, radar_bytes: &dyn Fn(u32, u16) -> Vec<u8>) {
+        if self.unread {
+            return;
+        }
         let mut events: Vec<(u32, u16, u16, [u32; 12])> = Vec::new();
         for r in recs {
             if r.flags & CONTINUED != 0 {
@@ -146,6 +156,9 @@ impl Digest {
 
     /// The drain's queue count of dropped events has risen: writes `<tick> <phase> dropped <total>`.
     pub fn add_dropped(&mut self, tick: u32, phase: &str, total: u32) {
+        if self.unread {
+            return;
+        }
         self.push(tick, phase, None, format!("{tick} {phase} dropped {total}"));
     }
 
@@ -207,7 +220,7 @@ impl Digest {
 
     /// The text of events.txt (the open tick is closed in the copy, so it can be called at any time).
     pub fn text(&self) -> String {
-        let mut d = Digest { lines: self.lines.clone(), run: None, tick: self.tick, recs: Vec::new() };
+        let mut d = Digest { lines: self.lines.clone(), run: None, tick: self.tick, recs: Vec::new(), unread: self.unread };
         if let Some(r) = &self.run {
             d.run = Some(Run { tick: r.tick, phase: r.phase.clone(), count: r.count, bytes: r.bytes.clone() });
         }

@@ -1,17 +1,17 @@
 {
  "tool_version": 1,
- "commit": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e",
+ "commit": "92c134a0e22505ade71dd4d22d3490e14e6fbf05",
  "tags": {
-  "interfaces": "interfaces-v262",
-  "reference_traces": "reference-traces-v124"
+  "interfaces": "interfaces-v267",
+  "reference_traces": "reference-traces-v128"
  },
  "tag_commits": {
-  "interfaces": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e",
-  "reference_traces": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e"
+  "interfaces": "92c134a0e22505ade71dd4d22d3490e14e6fbf05",
+  "reference_traces": "92c134a0e22505ade71dd4d22d3490e14e6fbf05"
  },
  "version": {
-  "interfaces": "interfaces-v262",
-  "reference_traces": "reference-traces-v124"
+  "interfaces": "interfaces-v267",
+  "reference_traces": "reference-traces-v128"
  },
  "files": [
   {
@@ -66,8 +66,8 @@
   },
   {
    "path": "data/replay_schema.json",
-   "sha256": "ba11a262daccddf8b85b55b13b6c106daef2cee05733442ac943c8fb98f70ae4",
-   "size": 783066
+   "sha256": "dc70deafb73850889effed93f9ebb6c1737620b96b04649a74a11a6eab08c904",
+   "size": 787935
   },
   {
    "path": "data/routes.csv",
@@ -91,8 +91,8 @@
   },
   {
    "path": "docs/core-gate.md",
-   "sha256": "db41b127d52e61b0ee9f671be78fab2b2378590232eca4a1bef21023bde61ca4",
-   "size": 121038
+   "sha256": "526a7ce782a344db34067227445f6be13d2a6131c4da3574c429fa9c294e2c41",
+   "size": 144117
   },
   {
    "path": "docs/display-log.md",
@@ -116,8 +116,8 @@
   },
   {
    "path": "docs/module-abi.md",
-   "sha256": "681a2ae9ee712025d928bf89bf6dda6ad988dc9bec2362fafda410e65b386c59",
-   "size": 210347
+   "sha256": "3b31283fbecab21ae0f35165adf05e56636d5b3d632ec9de8048dc0d7b573a4a",
+   "size": 229412
   },
   {
    "path": "docs/presentation-gate.md",
@@ -136,13 +136,13 @@
   },
   {
    "path": "docs/reference-traces.md",
-   "sha256": "30f2789ea208b8d5890df91163dc9421f91ef00513b7d85ecc08857c8d771547",
-   "size": 110429
+   "sha256": "cacf5dd87d9a91ff31d24767815d85d34fc131d588587220d47e472394e6fa4d",
+   "size": 115048
   },
   {
    "path": "docs/replay-format.md",
-   "sha256": "be83423649dcc1ba27081896bfe16fa39a0ffadfee9db6adb08ad0eebc094486",
-   "size": 317312
+   "sha256": "5770fa12b7262d852b1ac0f50e1439f66373264f8614320b4d64d2bb9213029e",
+   "size": 317380
   },
   {
    "path": "docs/scenario-format.md",
@@ -191,8 +191,8 @@
   },
   {
    "path": "interfaces/engine.h",
-   "sha256": "c6c6e24e3529c79cb0693cf878ea714b7659fb9b36cc2b495ae37099a4977001",
-   "size": 7928
+   "sha256": "82b239d66c047bcd759569cfb595b6ed9975187a5af438d491d918965571fdac",
+   "size": 14684
   },
   {
    "path": "interfaces/features.h",
@@ -241,8 +241,8 @@
   },
   {
    "path": "interfaces/pathfinding.h",
-   "sha256": "2e6b8f3b5514496344dc6c48833a1d6bb451b56d918e46b36b3a640be6467083",
-   "size": 12349
+   "sha256": "6effe6f876db816ee1af979c88fafec9af89dfc03583e018ef08bd8da4382b1b",
+   "size": 12376
   },
   {
    "path": "interfaces/players.h",
@@ -281,8 +281,8 @@
   },
   {
    "path": "interfaces/services.h",
-   "sha256": "d838b006246bcb831aa1356b8c565148d40ef593242cf0ca985e2ca8a5e584b5",
-   "size": 7530
+   "sha256": "4a3231cc84ef0b352df395d739afc1246bf93304af37014fc8585a0176f9174a",
+   "size": 7565
   },
   {
    "path": "interfaces/sim_events.csv",
@@ -846,8 +846,8 @@
   },
   {
    "path": "reference/core/host.json",
-   "sha256": "9e7222714b5de3aba2d361bb824bb9622b84ada206a72ccc5e60b285526f3450",
-   "size": 49893
+   "sha256": "6e551759e27dbfbe652ddbaf4434a1c57a3881c8198ded1400efe37f1c072b0d",
+   "size": 76462
   },
   {
    "path": "reference/core/host/alloc_dirty_again.txt",
@@ -885,6 +885,11 @@
    "size": 65
   },
   {
+   "path": "reference/core/host/build_data_path.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
    "path": "reference/core/host/capture_null_offset.txt",
    "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
    "size": 65
@@ -908,6 +913,26 @@
    "path": "reference/core/host/console-features.txt",
    "sha256": "b9accda24e5c40cbb1a0fc5c3debeb513aa25528fdc55637bdad41fdc43f54e0",
    "size": 23371
+  },
+  {
+   "path": "reference/core/host/economy_walk.wasm",
+   "sha256": "1fd07dc2fe47cce2df9bac81136e20e83ca70d096492dbbe659df9fd8e80548a",
+   "size": 941
+  },
+  {
+   "path": "reference/core/host/economy_walk.wat",
+   "sha256": "70c8aebb6b8a372b442bea73987741d84a8492ceac9a551fc857bef5db4d6203",
+   "size": 2222
+  },
+  {
+   "path": "reference/core/host/economy_world.wasm",
+   "sha256": "a3647034eb79332e808d8b62a77e67a1e1fc3ef1f281913cb25db804f20ca615",
+   "size": 1408
+  },
+  {
+   "path": "reference/core/host/economy_world.wat",
+   "sha256": "a61ada85661db8994d44a82a46ae343e78da00db27270e097fe81e402b93bc41",
+   "size": 4167
   },
   {
    "path": "reference/core/host/emit_kind.txt",
@@ -988,6 +1013,16 @@
    "path": "reference/core/host/gaf_init_null_animation.txt",
    "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
    "size": 65
+  },
+  {
+   "path": "reference/core/host/gaf_not_load_address.txt",
+   "sha256": "da248337b0058e7f5012ebba73e40146a98325ce5f2a22a6e7d577fdb1b547c5",
+   "size": 84
+  },
+  {
+   "path": "reference/core/host/gaf_own.txt",
+   "sha256": "da248337b0058e7f5012ebba73e40146a98325ce5f2a22a6e7d577fdb1b547c5",
+   "size": 84
   },
   {
    "path": "reference/core/host/gaf_sequence_frame_null_cursor.txt",
@@ -1150,84 +1185,124 @@
    "size": 2010
   },
   {
+   "path": "reference/core/host/path_is_playing.txt",
+   "sha256": "be2fc032b7b009cc93af79738ccc3ad180a7a88e8a44e728c505b49d9ecdb72d",
+   "size": 1038
+  },
+  {
+   "path": "reference/core/host/path_pass.txt",
+   "sha256": "66d548ff8599f608013401439907e4b772dda660649c0d70452c90ad5a02e6b7",
+   "size": 820
+  },
+  {
+   "path": "reference/core/host/path_scalars.txt",
+   "sha256": "266a2c452993f522e2a5762f092595b721ab73537778c00b844018e322e1be34",
+   "size": 436
+  },
+  {
+   "path": "reference/core/host/path_seen.txt",
+   "sha256": "60db505c608d11663d05ba47d78d6f74aa03f1404c7972c0ff844cfc4238671d",
+   "size": 710
+  },
+  {
+   "path": "reference/core/host/path_unit_state.txt",
+   "sha256": "1ff3d88b4e5347271959e89aae8be8353835b596b7259d20fc1770c461fcac81",
+   "size": 1550
+  },
+  {
+   "path": "reference/core/host/path_walk.txt",
+   "sha256": "f8510972c4550a887656a51f078be600e6f5df49f6c5f2803f74c769f2e0e5a8",
+   "size": 814
+  },
+  {
+   "path": "reference/core/host/pathfinding_world.wasm",
+   "sha256": "b2651f109d60cb9b36b40ace97711a20aefd34848e3925a881c627dd92e14035",
+   "size": 2037
+  },
+  {
+   "path": "reference/core/host/pathfinding_world.wat",
+   "sha256": "d832ac4ecd37a1b67d348cfedb4be07d0bfec0bc5576cb93435b8c78284cb171",
+   "size": 7257
+  },
+  {
    "path": "reference/core/host/players_alloc_dirty_again.wasm",
-   "sha256": "f4bc3c63e58ac6b111c8128152ba47e88ca9f04dd43193c128b7ce98da4af9f7",
-   "size": 1795
+   "sha256": "7d4b439290749e4213207111334e7ac44f17f798b737c348747fe23f16e69ef8",
+   "size": 1983
   },
   {
    "path": "reference/core/host/players_alloc_dirty_again.wat",
-   "sha256": "e1da5782edf03f2ef24b213cfd53c8f8585f1a27be1d6a3ea7dffe647bdb99d5",
-   "size": 5540
+   "sha256": "fe76a8e7bbe91d7967e5817b40adca41a11c40468d9763ef6b550cc270aa5c8f",
+   "size": 5886
   },
   {
    "path": "reference/core/host/players_alloc_tagged_size.wasm",
-   "sha256": "8c8f4aac421d545d77cfaff51dc0a0367362e2046044fcbe1199319b7824549f",
-   "size": 1803
+   "sha256": "266c6c1298cb61674ef10916f13e8909d05f6780869b87574204179f54a673ee",
+   "size": 1991
   },
   {
    "path": "reference/core/host/players_alloc_tagged_size.wat",
-   "sha256": "4e0ab5e077f8a7e1813debba4f4465a6441e35e55e388df184b115fec38a7c8e",
-   "size": 5565
+   "sha256": "86aac9b039c4477990d4072a457b19e41d9abaae8646d3aac509d664da45768e",
+   "size": 5911
   },
   {
    "path": "reference/core/host/players_class_word_condition.wasm",
-   "sha256": "8effdabe9b2c4b3071c175b816b773401c80d299fa70529389565d65bce89a27",
-   "size": 833
+   "sha256": "640131f44466087a7a9f7190378201e7a12df6e427f04cd9b4310330a499789b",
+   "size": 1021
   },
   {
    "path": "reference/core/host/players_class_word_condition.wat",
-   "sha256": "efa7027669d5f0291075cc7a350bda8196817e0f7aa51243f0c71a8c2186fa11",
-   "size": 1786
+   "sha256": "8305a90a871cc71308a5dd5673d3e3aabad349b0ad1704db2aeb2a9f1ca2b79f",
+   "size": 2132
   },
   {
    "path": "reference/core/host/players_class_word_condition_base.wasm",
-   "sha256": "c7bb6a2fd776d05f0a4ee07f5d332d15a3d6a100980bc85a20ee556fdce9ca48",
-   "size": 833
+   "sha256": "1055c52af2bc3881eb72e2d58e80c666338e965c9a3f71900f6e2f297468d526",
+   "size": 1021
   },
   {
    "path": "reference/core/host/players_class_word_condition_base.wat",
-   "sha256": "97a13b99f2fcf3f22e9b6427da26a3182c989e0dfedbc9b86d64b91d06c6e921",
-   "size": 1787
+   "sha256": "72d2aa0231e755fe70d2c18a95cfd5fc996deeba03aa34bd3148103e3eac1556",
+   "size": 2133
   },
   {
    "path": "reference/core/host/players_free_chunk_reused.wasm",
-   "sha256": "20ed149d1d23fa26b2e30a56ad4a9d32513bbec9574ded359b07dca58dbd667c",
-   "size": 1967
+   "sha256": "ac494f58022f4d9ae3a0e02115ecb73f318cb1621878234e3125be2636118ad2",
+   "size": 2155
   },
   {
    "path": "reference/core/host/players_free_chunk_reused.wat",
-   "sha256": "4384659d84edf4f09b2d8a634beafb7a9c9863d8befdde13c7d305306ad3b4b3",
-   "size": 6386
+   "sha256": "86114a2facf9b306a01e772397f4f2fb564407fa514daa8a8d57e2ebe15fe31d",
+   "size": 6732
   },
   {
    "path": "reference/core/host/players_free_not_returned.wasm",
-   "sha256": "d00a7cf1cc0d0617f22bf6c5f32dff06e0cad92b34f7cf3a6e2447d37f0b8fb6",
-   "size": 1982
+   "sha256": "1a5b502adc867458351f00cbc5dffd714876c3f97832a1436ae9196c40593882",
+   "size": 2170
   },
   {
    "path": "reference/core/host/players_free_not_returned.wat",
-   "sha256": "76c8db3ea78f3d569d31e3bc08b251ffff5df1d2ffacb271926c13c3e012dc8e",
-   "size": 6738
+   "sha256": "22ce94435812cbe359c8cde469947d326d2664414f7bc40a50fdc9e50a5afd37",
+   "size": 7084
   },
   {
    "path": "reference/core/host/players_realloc_grow.wasm",
-   "sha256": "95d22340859f534fd8970ed2eb46d96940f25aaaf7166bc5f4ee8e91552dc8e2",
-   "size": 1844
+   "sha256": "fd3e6d5c26479fd97d07aa2874f32468ba5d978e649c145d5caf9dca5bcefd9a",
+   "size": 2032
   },
   {
    "path": "reference/core/host/players_realloc_grow.wat",
-   "sha256": "7b610f8106c0fb68cf34a2b5ee6f115396b31b410dd3799e085d8c1a3d8d107c",
-   "size": 5903
+   "sha256": "89e8cad3cde96c3e086893bc3855340bca209ca3a747ff9df9d4d291cf10c7dd",
+   "size": 6249
   },
   {
    "path": "reference/core/host/players_realloc_shrink_grow.wasm",
-   "sha256": "0aafd487fc286cfd13328d9929a4b4dcf7093db72c8e5702f992b0487a392d57",
-   "size": 1890
+   "sha256": "344d0ea483770675cf151981ff52b9a092fd5a3484d79513fe720ef34d63adf6",
+   "size": 2078
   },
   {
    "path": "reference/core/host/players_realloc_shrink_grow.wat",
-   "sha256": "a1a0046a01ea399123ab6e7f6042a26adb78e6bbed65436d1a67f6f648cc6e4f",
-   "size": 6219
+   "sha256": "2f69b9cd68a5bafeb1901364bf4b43fc1ddff45e16de989d27fff059e4ee63d3",
+   "size": 6565
   },
   {
    "path": "reference/core/host/presentation_send_kind.wasm",
@@ -1445,6 +1520,101 @@
    "size": 65
   },
   {
+   "path": "reference/core/host/tdf/game.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/bad.tdf.txt",
+   "sha256": "516ed598ba7c9149cb1dd87505fb9ab3ee742d23e50f3cc28a603e85514b9d93",
+   "size": 34
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/empty.tdf.txt",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/many.tdf.txt",
+   "sha256": "5801aab0a84d008e0ec4e18ebf6fe573fbc3481c602b1cdb63d44b67bab9fdee",
+   "size": 762
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/meteor.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/walk.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf_destruct.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_flags.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_handles_full.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_not_read.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_parse_error.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_reload.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_select.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_string.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_values.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_walk.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/walk_empty.txt",
+   "sha256": "67a181d98e73b30d65a8342342effa36f813bc4de47c42935318f50e7479b5ff",
+   "size": 208
+  },
+  {
+   "path": "reference/core/host/walk_end.txt",
+   "sha256": "7ada5b0172c757340d4874565f3e9b595ab3e1e764e0ce045d377ee6b0c61b72",
+   "size": 320
+  },
+  {
+   "path": "reference/core/host/walk_removed.txt",
+   "sha256": "6078a4a438cb151ba37cff8d87917f095f9eba3fde0e4174f4a34f2ae5119bdb",
+   "size": 292
+  },
+  {
    "path": "reference/core/host/weapon_fire_aim.txt",
    "sha256": "487afe75d6fcba6e730b1579f43c15817619aeee89d0b90db3fe1b6639655222",
    "size": 59
@@ -1573,6 +1743,16 @@
    "path": "reference/core/host/wind_meteors_block_word.wat",
    "sha256": "3aec05d4325aff3ae9b56236c271ce47450b3d95e4b066c2b47ef4b2f524daa5",
    "size": 755
+  },
+  {
+   "path": "reference/core/host/wind_meteors_build_data_path.wasm",
+   "sha256": "8b652f938dffacb8db8cac5d1813b4ab69fb9f5fd858613f548d2770b2925a18",
+   "size": 831
+  },
+  {
+   "path": "reference/core/host/wind_meteors_build_data_path.wat",
+   "sha256": "6b2039ad4e1c414f828677c298dc4cdf0f0fafd8a43cbe894c75d2bb68f5f29c",
+   "size": 2079
   },
   {
    "path": "reference/core/host/wind_meteors_capture_null_offset.wasm",
@@ -1713,6 +1893,26 @@
    "path": "reference/core/host/wind_meteors_gaf_init_null_animation.wat",
    "sha256": "9444f71ff8af600553922c69d313ef41234282d4f5fc6c4768b9fba0f4db7264",
    "size": 947
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_not_load_address.wasm",
+   "sha256": "e7c506fc1ca6eaa485e9c3f205b83330e036ba421deafb0b52b67393bcccf54b",
+   "size": 682
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_not_load_address.wat",
+   "sha256": "fdd64877c5471f62fc2d945f50ab9ad87ba57e57309f944d7769da81ddeef677",
+   "size": 1721
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_own.wasm",
+   "sha256": "27e2f853446baa8ea7eff2a7edaeb08208611db91e067814ea3b488ea6c10a7d",
+   "size": 1054
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_own.wat",
+   "sha256": "b05025a5460f614fe8330c34986a7eff049e657a4a8f1e0dbe998ce039b8f09e",
+   "size": 3498
   },
   {
    "path": "reference/core/host/wind_meteors_gaf_sequence_frame_null_cursor.wasm",
@@ -2105,9 +2305,134 @@
    "size": 820
   },
   {
+   "path": "reference/core/host/wind_meteors_tdf_destruct.wasm",
+   "sha256": "0468226532caac7c727f762262c2da840a125984ab5d03e41de041dc50175957",
+   "size": 869
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_destruct.wat",
+   "sha256": "320eddf2fa8ced734da9df9316e9c7f0ab094f36401b897c0d79bd79bef66b50",
+   "size": 1877
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_flags.wasm",
+   "sha256": "8b69e274218d76f957b840e7174ec0459ecf2c80dc487846c727a402c3b9b162",
+   "size": 740
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_flags.wat",
+   "sha256": "aa21bba69adfa819e1462c515e1a75967884b03c7c9ab7efb92e4dca4c59dc0e",
+   "size": 1634
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_handles_full.wasm",
+   "sha256": "c5c0b0f0b46b860da8e9f085779e93ffd4f47df988eca01a1cd0221d01d13d68",
+   "size": 1093
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_handles_full.wat",
+   "sha256": "a3cbf701c172c6c024060bc5e7a87780c1ba6048c6248691ddd80b11a2d015c5",
+   "size": 2763
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_not_read.wasm",
+   "sha256": "15271bebbcc1f2f31aac884c89ab1a26c47329486e1a3379fc908c504a44afa3",
+   "size": 681
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_not_read.wat",
+   "sha256": "35491230b72f4ec228e442ce23b79a02d3621a1d2617a5368339d6cb8ea2ca19",
+   "size": 1464
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_parse_error.wasm",
+   "sha256": "3261d0f9f134550fb309ac543b9708d540813c7ab3407a3b465fcf5f9b7e17b8",
+   "size": 601
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_parse_error.wat",
+   "sha256": "b77592406fbd778a5c8e38b17fcc0f20f938d063774db446dfb2bb362e62dcdf",
+   "size": 1042
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_reload.wasm",
+   "sha256": "c0fe0cec695bbd0325924c8c7af607cdf56b312773591d55a5e4e0a03c012fec",
+   "size": 1122
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_reload.wat",
+   "sha256": "c4f23a80b0ce0aed5e394099abf922676b18184648a8957553bcf602c355954f",
+   "size": 3050
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_select.wasm",
+   "sha256": "a4df81877594e8e45d72458e9d2ac04ec5b68fd85f06a4c2a5652a4bb59e9246",
+   "size": 1188
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_select.wat",
+   "sha256": "774bc805dd658a31622ee8f01f29f5f53839ac687c473c56b7725b200427c727",
+   "size": 3232
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_string.wasm",
+   "sha256": "563d11019b0141a9d050cc773d3a208ef0dc9e6dbd04dc5cbd11486401d1de72",
+   "size": 1080
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_string.wat",
+   "sha256": "8e2f9a145a0c18e5284f124c89d5a2021fcee9823296a9653e731f20487cc007",
+   "size": 2729
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_values.wasm",
+   "sha256": "29f055a6214f4d61731b812e153912efade6db502c84de84a258501e41ae7d02",
+   "size": 1148
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_values.wat",
+   "sha256": "e61849835e2cf27334b8025334ae9818c29b989dcf510ec33bbfbcba24b5d893",
+   "size": 2771
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_walk.wasm",
+   "sha256": "7c1d3aad262e191a0c249e61658d0a645f97edb647a6b820095d49f9d3cd637d",
+   "size": 1119
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_walk.wat",
+   "sha256": "77e9e7111fe844bb6af2d2607881439519a1248c27590d7ec8c2ced23ae39db4",
+   "size": 2699
+  },
+  {
+   "path": "reference/core/host/world_cell_metal.txt",
+   "sha256": "4a75f3a4c815fd626468193dc5ab40406a7c2f4704f2697219ecb9963f78c3da",
+   "size": 732
+  },
+  {
+   "path": "reference/core/host/world_players.txt",
+   "sha256": "0dd8cea09f34bc077e1d943e0c243396da5e3b81692672546241f96812a5b397",
+   "size": 3214
+  },
+  {
+   "path": "reference/core/host/world_scalars.txt",
+   "sha256": "5ee3792372df44d748714c5fd8600165866e6aea650acf7e935004b72cb649f4",
+   "size": 954
+  },
+  {
+   "path": "reference/core/host/world_type_info.txt",
+   "sha256": "1609ace302e7fe7532ab4d7f2946a7aedf74d69228fc721bafd822019944dcda",
+   "size": 1202
+  },
+  {
+   "path": "reference/core/host/world_unit_info.txt",
+   "sha256": "f98e6f85f9ea455d35475a224a0b755226c4d441648c0e4623e53918dd09a93a",
+   "size": 3354
+  },
+  {
    "path": "reference/core/loader.json",
-   "sha256": "2ea6b05798d3f5d142d33a8a58ea1f7167dd195a762779b740fd3c15c794b64c",
-   "size": 51540
+   "sha256": "a27364308cf21990c05a70eb794575aef8bbef226a35467a80577dc07698d40b",
+   "size": 52065
   },
   {
    "path": "reference/core/loader/adapt.wasm",
@@ -3198,6 +3523,31 @@
    "path": "reference/core/loader/size_budget_negative.json",
    "sha256": "c54c1af624014eaf2eedb298725be1600718412c373b29e4b142aa180e696e17",
    "size": 553
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.json",
+   "sha256": "3ab6226fe9a7f080ad44c2c02386353c5f8547c370787cb1e89faf03fcba3ba2",
+   "size": 484
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.wasm",
+   "sha256": "8ca5fafc4c97856b3e149b4ea0656b6ce8c461895135acbf94562ba7bc9a447c",
+   "size": 176
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.wat",
+   "sha256": "c0a78b92efe8011a0ce1ade2be2bcb850fadb5c2569106dec4adb667c2b5d6c4",
+   "size": 585
+  },
+  {
+   "path": "reference/core/loader/slots_past_range_b.wasm",
+   "sha256": "8e8de770f16c5ce3be29a1bb56be963326bd1f2dbfd200ca0d520b201c292ab5",
+   "size": 88
+  },
+  {
+   "path": "reference/core/loader/slots_past_range_b.wat",
+   "sha256": "787e2d5e3455f5a8effab454ab37fd99f3e380988ef1072f2e44b2c5f692d586",
+   "size": 173
   },
   {
    "path": "reference/core/loader/stack_fraction.json",
@@ -14441,8 +14791,8 @@
   },
   {
    "path": "wasm/modules.json",
-   "sha256": "d192deb9e7384fb51c1a2e01a9f25499a83256588bc846dcd7e05a25cba11ca9",
-   "size": 120808
+   "sha256": "0259a56ac626575ea7a25e020b76bf2ca9a1b4e0e1f300f3550cf3aea799c316",
+   "size": 131024
   }
  ]
 }

@@ -60,10 +60,10 @@ fn rect_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str, last: O
     let (_, st) = ctx!(c);
     let r = [ai32(p, 0), ai32(p, 1), ai32(p, 2), ai32(p, 3)];
     let area = inter(r, st.disp.clip);
-    let f = match last {
-        Some(_) => format!("{}", ai32(p, 4)),
-        None => String::new(),
-    };
+    let mut f = String::new();
+    if last.is_some() {
+        push_int(&mut f, ai32(p, 4));
+    }
     st.disp.add(kind, area, &f, None);
     Ok(())
 }
@@ -98,13 +98,12 @@ fn sprite_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str, extra
     }
     let (x, y) = (ai32(p, 1), ai32(p, 2));
     let (files, st) = ctx!(c);
-    use std::fmt::Write;
     let mut fields = std::mem::take(&mut st.disp.fields);
     fields.clear();
     let (rect, reads) = st.disp.picture_rect_into(files, name, &mut fields);
-    let _ = write!(fields, " {x} {y}");
+    push_ints(&mut fields, &[x, y]);
     if extra {
-        let _ = write!(fields, " {}", ai32(p, 3));
+        push_ints(&mut fields, &[ai32(p, 3)]);
     }
     if let Some(r) = rect {
         let area = inter([x.wrapping_add(r[0]), y.wrapping_add(r[1]), x.wrapping_add(r[2]), y.wrapping_add(r[3])], st.disp.clip);

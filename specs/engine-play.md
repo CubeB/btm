@@ -634,7 +634,8 @@ ends the run after that frame; no further frame is drawn and no tick runs.
   with 0, 0, 0 and not kept; a slot with no pose state clears its baseline. The list is in tick order, then slot order.
   The baseline moves also when a frame is drawn, because drawing a model poses it at the unit's turn when the two differ by 8
   or more about an axis (`kit:docs/presentation-recordings.md`, "The poses"): after the frame, every unit is scanned once more
-  with the result not listed, so the baseline is the pose the last tick **or the last draw** left.
+  with the result not listed, so the baseline is the pose the last tick **or the last draw** left. A live session also lists the poses that
+  leave a kept picture out of date (4.11, "Kept pictures").
 - **`inputs`.** The events queued since the last frame, in queue order: those that a `input <tick>.<frame>` line queued at
   the end of the numbered frame; the two host events (kinds 9 and 10, `kit:docs/presentation-interface.md`, "Frame"), which reach the
   module in the frame that follows the tick whose console line changed the interface type or bit 0x2 of `uiOptionFlags`; the three music commands (kinds 13 to 15, since 1.20: `musicmode <n>`, `cdplay <n>` and `cdstop`, with `a` the line's value as `atoi` reads it, unchecked, and `b` 0), in the first frame drawn after the tick of the console line, as the two host events are (the kit's other wordings are "the frame of the line", `kit:docs/commands.md`, section 4, and `kit:docs/scenario-format.md`, and "delivered as kind 9 is", `kit:docs/presentation-recordings.md`; no stored frame has `steps` 0 there), the commands of one frame in the order of their lines (`kit:docs/commands.md`, section 4; frame 825 of `frontend-console-music` holds `musicmode 2` and then `cdstop`); and,
@@ -945,6 +946,19 @@ gives no polled state. The close button of the window, while a battle is on, is 
 input of kind 11, `PRESENTATION_INPUT_CLOSE` (since interface 1.16, `a` and `b` 0), and the module asks the player (`specs/presentation-interface.md`, 4.8.4); the module's confirmation sends `PLAYERS_LEAVE_GAME`
 and returns 1, which ends the run after that frame (`kit:docs/commands.md`, section 1). At any other time the close button ends the
 session at once. A battle is on from the load of a match until the match ends or is unloaded; whether it is on between `LeaveMatch` and the core's unload of the match is the core's choice, Unrecorded: btm unloads the match before the next frame (4.9), so it is off from that frame on.
+
+**Kept pictures.** A unit is drawn at the turn it has, also while something aims at it. The simulation poses a unit's model
+when a weapon asks for its aim point (`specs/scripts.md`, `GetSweetSpot`, Q5), which moves the turn the model was last posed
+at and leaves `cacheDrawCount` as it was; the draw then finds the unit posed at its heading, asks for no new picture
+(`specs/presentation-battle.md`, 4.C.6) and shows the kept picture at the turn it was made at, for as long as the unit turns
+under aim, while its selection box follows the heading. The recordings have this (`specs/presentation-battle.md`, E5), so a
+`CORE play` run keeps it. In a live session the core keeps, for each unit, the turn its kept picture was made at: the turn
+the unit's `model` item left at a draw that found `cacheDrawCount` 0, or that followed a drop by this rule. At the end of
+each tick, when `cacheDrawCount` is not 0, the root piece is `colored`, and the unit's last posed turn differs from that turn
+by 8 or more about an axis (the test of `UpdateObjectState`, a signed 16-bit difference), the unit is listed in `poses` with
+`dropped` 1, once until the unit is drawn again, and the module makes its picture anew. Nothing of it is written to the
+simulation's state. That 3.1c itself has no such picture is taken from Q5, by which it reads the drawn copy there and poses
+nothing; no recording shows it.
 
 **Scrolling.** The module owns the camera: the host moves nothing. The arrows and the window's edge scroll it by
 `min(scrollSpeed * frameTime, 128)` pixels a pass (one frame), where `frameTime` is the frame time in clock units of 1/30 second since the

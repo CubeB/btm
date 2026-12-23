@@ -92,6 +92,8 @@ pub struct ViewCtl {
     tex: fill::TexTab,
     pics: fill::PicMap,
     tex_gafs: Vec<u32>,
+    /// The cells that hold a feature, of the fill in work: kept only for its memory.
+    feature_cells: Vec<u32>,
     pub follow: Follow,
 }
 
@@ -125,6 +127,7 @@ impl ViewCtl {
             tex: fill::TexTab::default(),
             pics: fill::PicMap::empty(),
             tex_gafs: Vec::new(),
+            feature_cells: Vec::new(),
             follow: Follow::default(),
         }
     }
@@ -133,6 +136,11 @@ impl ViewCtl {
     /// searched after them): a debris face that names a frame by itself finds its animation there.
     pub fn set_texture_gafs(&mut self, bases: &[u32]) {
         self.tex_gafs = bases.to_vec();
+    }
+
+    /// A live session: a picture that a unit's turn has left out of date is dropped (specs/engine-play.md, 4.11 "Kept pictures").
+    pub fn follow_pictures(&mut self) {
+        self.poses.follow_pictures();
     }
 
     /// The drawing of a model raises its kept picture's count: call it for each unit slot a frame drew (the pose scan reads the count).
@@ -146,6 +154,8 @@ impl ViewCtl {
             let h = host(c);
             let n = h.mem.r32(st + G::ModelState::cacheDrawCount);
             h.mem.w32(st + G::ModelState::cacheDrawCount, n.wrapping_add(1));
+            let turn = [0, 2, 4].map(|k| h.mem.r16(st + G::ModelState::pos + k) as i16);
+            self.poses.drawn(slot as usize, h.mem.r16(u + G::Unit::id), turn, n == 0);
         }
     }
 
@@ -202,7 +212,7 @@ impl ViewCtl {
             self.last_def.resize(pool as usize, 0);
         }
         if ub != 0 {
-            let seen: Vec<(usize, u16)> = (0..pool).map(|k| (k as usize, rd.r16(ub + k * G::Unit::SIZE + G::Unit::unitDefIndex))).collect();
+            let seen = |k: usize| rd.r16(ub + k as u32 * G::Unit::SIZE + G::Unit::unitDefIndex);
             // slots seen with a definition now are kept after the pieces below have been taken from the previous ones
             for s in 0..100u32 {
                 let b = fill::blk(rd.r32(sim + G::SimGlobals::g_explodedPieces + 4 * s));
@@ -212,16 +222,17 @@ impl ViewCtl {
                 let u = fill::blk(rd.r32(b + G::ExplodedPiece::unit));
                 if u >= ub && (u - ub) % G::Unit::SIZE == 0 && (u - ub) / G::Unit::SIZE < pool.max(1) {
                     let k = ((u - ub) / G::Unit::SIZE) as usize;
-                    if seen[k].1 == 0 {
+                    if seen(k) == 0 {
                         let e = &mut self.exp_def[s as usize];
                         let index = rd.r32(b + G::ExplodedPiece::index);
                         *e = ExpDef { block: b, unit: rd.r32(b + G::ExplodedPiece::unit), index, def: self.last_def[k] };
                     }
                 }
             }
-            for (k, d) in seen {
+            for (k, last) in self.last_def.iter_mut().enumerate().take(pool as usize) {
+                let d = seen(k);
                 if d != 0 {
-                    self.last_def[k] = d;
+                    *last = d;
                 }
             }
         }

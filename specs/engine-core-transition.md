@@ -101,12 +101,12 @@ of `kit:docs/module-abi.md`, section 9.3:
 | --- | --- |
 | `GameRand`, `RandomInt` | the engine module's slots of the same name when the core loads it (`specs/engine.md`); otherwise the generators of `specs/engine-core.md`, sections 4.4 and 5, on the streams named by `kit:interfaces/rand_stream.h`, version 1.0 |
 | `FatalError` | ends the run with the message once the call has unwound (`kit:docs/module-abi.md`, section 13) |
-| `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | reads the game data through the files service (`kit:interfaces/files.h`, version 3.0) and hands the records out as handles |
+| `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | with the engine module loaded, its slots (`specs/engine.md`, section 4.10), the core keeping the handles and turning them into the records' addresses as that section says; otherwise reads the game data through the files service (`kit:interfaces/files.h`, version 3.0) and hands the records out as handles |
 | `HapiBank_OpenAccount`, `HapiBank_SetIntegerItem`, `HapiBank_GetIntegerItem` | a saved-game bank's items, as handles; used only by save and load, which are outside the contract |
 | `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | with the engine module loaded, its slots (`SimAllocTagged` through `SimAlloc`); otherwise allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; `SimRealloc` resizes one, keeping the bytes up to the smaller size, and a moved one's old address is freed (a null address allocates, a size of 0 frees and returns null, a size the block cannot hold ends the game) |
 | `LoadAlloc` | with the engine module loaded, its slot, the core calling `LoadBegin` and `LoadEnd` at the brackets of `kit:docs/module-abi.md`, section 18.4; otherwise an allocation in the load region (`kit:docs/module-abi.md`, section 18.4): zeroed, 8-byte aligned, never freed, legal only while a load slot or a reload runs (any other call ends the game with `load_data: LoadAlloc outside a load`), and a size the region cannot hold ends the game with `load_data: the region is full`; the region returns to its mark when the next match's load begins |
 | `RecordSimEvent`, `SimCaptureAlloc` | with the engine module loaded, its slots; otherwise the sim event queue and the radar arena of `specs/engine-core.md`, section 4.5 |
-| `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` | the frames of a frame table, load data outside the block (`kit:docs/module-abi.md`, section 7.1): a copy the host made or an allocation the module made with `LoadAlloc` (any other address ends the game as a load data error, section 13), read under the rule of section 18.4; and the sequence cursors in the block that step through them, `GetGafSequenceFrame` reading the frame a cursor shows |
+| `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` | with the engine module loaded, its slots (`specs/engine.md`, section 4.10); otherwise the frames of a frame table, load data outside the block (`kit:docs/module-abi.md`, section 7.1): a copy the host made or an allocation the module made with `LoadAlloc` (any other address ends the game as a load data error, section 13), read under the rule of section 18.4; and the sequence cursors in the block that step through them, `GetGafSequenceFrame` reading the frame a cursor shows |
 | `GetCobChecksum` | the checksum of the file a compiled script was loaded from, 0 for a null table; the engine reaches it, no module of the kit imports it |
 | `SchedPassDeliver` | runs the events queued for the module the argument names (its id: units 2, orders 3, players 4, weapons 6, ai 10, los_radar 11, scripts 13, movement 14), each through that module's `Apply` in the order they were published, and returns when its queue is empty; an id outside the table or of a module with no events does nothing (`kit:docs/module-abi.md`, section 9.3) |
 | `GetSlotDpid`, `FindSlotByDpid` | the network ids of the game record's player slots |
@@ -123,14 +123,25 @@ its arguments and result (`kit:docs/replay-format.md`, "Services").
 
 **The engine module.** A core that loads the kit's `engine` entry (the first entry of the manifest, `kit:docs/module-abi.md`,
 section 19) defines the imports of the rows of this table for `GameRand`, `RandomInt`, `SimAlloc`, `SimAllocTagged`, `SimFree`,
-`SimRealloc`, `LoadAlloc`, `RecordSimEvent` and `SimCaptureAlloc`, and every import of the `network` group, as calls of the module's
-slots of the same name, under the nesting rule of section 9.3 of that page. It defines the `engine_host` imports `Fail`, `Log` and
-`TestMode` for it, and calls `LoadBegin` and `LoadEnd` where section 18.4 opens and closes a bracket of the load. When it creates
+`SimRealloc`, `LoadAlloc`, `RecordSimEvent` and `SimCaptureAlloc`, `BuildDataPath`, the seven TDF services and the four GAF services, and every import of the `network` group, as calls of the module's
+slots of the same name, under the nesting rule of section 9.3 of that page; the `TdfRecord_*` and `TdfFile_*` slots with the handles and the layout's two record words turned as `specs/engine.md`, section 4.10, "Records and handles", says. It defines the `engine_host` imports `Fail`, `Log` and
+`TestMode` for it, and the module's two `files` imports, `LengthByName` and `ReadAt`, as the files service answers them for any module, and calls `LoadBegin` and `LoadEnd` where section 18.4 opens and closes a bracket of the load. When it creates
 each match's block it writes the head words section 19, "The block's head", gives the host (the stream words, the block size and the search steps at 0x1c)
 and copies the three load words from the last block into it, all before the first call that reaches the module; then it
 allocates, through the module's `SimAlloc` and in this order, the simulation globals record, the queue (131088 bytes) and the arena
 (2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
 at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words, and the generator's word (which lies in the globals record, so only after that record is allocated), when `specs/engine-core.md`, section 4.1, says and as its section 5 gives, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say.
+
+**The world views.** A module imports the `econworld` and `pathworld` groups, the world views of `kit:interfaces/economy.h` and
+`kit:interfaces/pathfinding.h` (`kit:docs/module-abi.md`, sections 4.2 and 9.2). A core that loads the `engine` entry defines
+each import of them as a call of the engine module's slot of the same name, but for `econworld.Emit`, `pathworld.BeginSearch` and
+`pathworld.EndSearch`, which it answers itself: the first publishes through the routes of section 4.2, and the other two deliver the map's
+pending inbox and then call the map module's slot: `RefreshMovedUnits` for `BeginSearch` and `RefreshUnitIfStale` for `EndSearch`, each with the
+index of the unit's movement class (`specs/engine.md`, section 4.9) and the unit's record. `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` of the two groups are one slot each (`specs/engine.md`,
+section 4.9). The host's own checks of an import's arguments and its refusal `the world view is not set` come first, as for a service the
+module answers, so a run ends at the same call with the same text whichever answers. A core that does not load the module answers
+the 30 imports of `econworld` and `pathworld` other than those three itself (four names serve both groups), from the block, as `specs/engine.md`, section 4.9, states them: the world views are a contract of what the answers
+are, not of who gives them.
 
 ### Events
 
@@ -226,6 +237,22 @@ lines (`kit:docs/core-gate.md`, "host").
   (its entry gives the data and table bases, `publishes`, the majors and the fuel budget). No call names that
   manifest, so the core carries it in itself. One instance of the module serves every `call` of a recording, so a static
   the module keeps lasts from one call to the next, and the handle table is cleared after each.
+- **A world view import past the recording's lines.** Once a call's recorded import lines have run out, the core answers a world view
+  import itself, from the block as `specs/engine.md`, section 4.9, states: every call of `econworld` but `Emit`, and every call of
+  `pathworld` but five, `BeginSearch` and `EndSearch` (with `Emit`, the three the host keeps) and `MoveClass`, `LineOfSight` and
+  `TerrainPass` (which no vector judges, so the core's answer for them is no oracle). The value lists the `i` line of each such import
+  with its arguments, and a call with no argument is its name alone (`i econworld.Tick`) (`kit:docs/core-gate.md`, "The world view
+  vectors"; the walk vectors `walk_empty`, `walk_end` and `walk_removed`, and the query vectors `world_scalars`, `world_players`,
+  `world_unit_info`, `world_type_info`, `world_cell_metal`, `path_scalars`, `path_search_steps`, `path_is_playing`, `path_seen`, `path_unit_state`, `path_pass` and `path_walk`). In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`,
+  `Player.unitsEnd`, `Unit.flags`, `Game.difficulty` and `PassMap#2.cells` (set by `path_pass`) are read by world view calls and are in no economy or
+  pathfinding slot's object set), not only the fields of the slot's sets. A unit of either world view is named by its slot in a value
+  (`Unit#3`), and a movement class of `pathworld` by its number (`MovementClass#2`, record 2 of `g_movementClasses`), wherever the block
+  holds them: in a recording `pathworld`'s units and classes are block offsets, which the allocator's placement decides, so the value
+  names them as `econworld`'s units are named. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
+- **A parser import past the recording's lines.** The core answers `BuildDataPath`, the seven TDF services and the four GAF services itself, as `specs/engine.md`, section 4.10, states them, once a call's recorded import lines have run out, and the value lists the `i` line of
+  each with its arguments (`kit:docs/core-gate.md`, "The parser vectors"; vectors `tdf_walk`, `tdf_values`, `tdf_string`, `tdf_select`, `tdf_not_read`, `tdf_flags`, `tdf_parse_error`, `tdf_destruct`, `tdf_reload`, `tdf_handles_full`, `build_data_path`, `gaf_own`, `gaf_not_load_address`).
+  The record a TDF call names is `rec#N`, numbered from 1 over the whole replay in the order the parses make records: the root first, then each record before the records inside it, in file order, and the records of a second load continue the count. A
+  file is `file#1`. The replay's fourth argument, the files directory (`kit:docs/core-gate.md`, "The files directory"), is the directory the module's `files` calls read, as loose files, a TDF file there stored as `<name>.tdf.txt` and given to the core as `<name>.tdf`. The calls of the module's `files` imports are not lines of the value.
 - **A text out with a `size`** (`TdfRecord_GetFieldString`'s `dst`) is written as at most *size* - 1 bytes of the
   recorded text and then a 0, so a text longer than the buffer is cut (`kit:docs/replay-format.md`, "Services";
   vector `import_string_cut`).
@@ -289,5 +316,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
 
-The paragraph "The engine module" of section 2 is stated at `interfaces-v262` and `reference-traces-v124`, engine 1.0
-(`specs/engine.md`); the pin above holds for the rest.
+The paragraph "The engine module" of section 2, and the replay rules of section 4.4 for the world views and the parsers, are stated at `interfaces-v267`
+and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the pin above holds for the rest.
