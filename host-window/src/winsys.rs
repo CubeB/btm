@@ -148,6 +148,11 @@ pub fn set_scripts(on: bool) {
     lock(&shared().input).set_scripts(on);
 }
 
+/// What `set_scripts` last set.
+pub fn scripts() -> bool {
+    lock(&shared().input).scripts()
+}
+
 pub fn toggle_fullscreen() {
     let on = win()
         .as_ref()

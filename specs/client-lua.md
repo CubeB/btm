@@ -38,7 +38,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 
 | Side | Owns |
 | --- | --- |
-| A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 13 to 15 in the host program and its headless script |
+| A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 64 to 66 in the host program and its headless script |
 | B | everything in `presentation/`: the cargo feature "mods", which combines with "mp"; the manifest additions; the raises, the state record, the actions, `ClientTest` and `ClientOrders` |
 
 ### The client Lua module
@@ -144,11 +144,11 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
 | 5 | (none) | no pointed place |
 
-### Input kinds 13 to 15
+### Input kinds 64 to 66
 
 The host program gives three input kinds beside those of `specs/presentation-interface.md`, only when the session has a
-running mod: 13, the wheel, *a* its steps, positive away from the player; 14 and 15, the middle button down and up. *b*
-is 0. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
+running mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up. *b*
+is 0. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
 headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`.
 
 ### Events
@@ -158,7 +158,8 @@ None. No sim event is recorded for anything here.
 ### Fuel and NaNs
 
 Section 4.8 gives the client Lua module's fuel. The presentation's fuel and NaN rules are those of the plain build. Fuel
-that a callback burns is not the presentation's.
+that a callback burns is not the presentation's: each call of `ClientTest` and `ClientOrders` has a frame's full fuel of its own, the presentation
+goes on with what it had before the call, and it has the full fuel again with each action it is given. A trap in one of the two is the calling mod's trap.
 
 ### Arguments outside the block
 
@@ -255,7 +256,7 @@ number of rows. A column, a definition's field or a state's field that says whet
 
 | Function | Rows | Columns |
 | --- | --- | --- |
-| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none or isn't the player's) |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1` |
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
@@ -266,7 +267,7 @@ footprint, and `y` the ground there; its sight is that of the middle of its nort
 
 | Function | Result |
 | --- | --- |
-| `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and its allies) |
+| `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and the player it controls, as in the view: an ally's too) |
 | `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
 | `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
@@ -311,7 +312,7 @@ module itself decides what each unit does, as for a click.
 | `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
 
 A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of
-the player's commands. At most 1024 actions of all mods together can wait in the queue: one more is an error.
+the player's commands. At most 1024 actions of all mods together can wait in the queue, with at most 65536 numbers in them: one more is an error.
 
 ### 4.6 Drawing, and covering the view
 
@@ -348,7 +349,7 @@ functions give `nil`.
 | `Image.gaf(path, entry, frame)` | a frame, from 0, of a GAF file's entry |
 | `Image.pixels(w, h, bytes[, transparent])` | *w* × *h* palette indices, row by row |
 | `Image.recolor(image, from, to)` | a copy with one palette index changed to another; pixels changed to the transparent index become transparent |
-| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers, or, where that is 16 pixels or more along an axis, of at least 8 evenly spaced ones along it. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
+| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. A pixel that covers 4 pixels of the ground or more along both axes takes the mean from squares of 2, 4 or 8 pixels, the largest of which it covers two. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
 | `Image.refresh(image)` | makes the fog of a map image anew from the current sight |
 
 `Image.size(image)` gives an image's width and height.
@@ -389,12 +390,15 @@ what the one before it left. They don't run for an order that a script gives.
   callback 1000 (about 1,000,000 instructions), and all of a mod's callbacks of one frame together 4000. The firing that
   reaches a limit raises `instruction limit reached`.
 - **Fuel** is 1100000000 for a load and 110000000 for a callback.
+- **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
+  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
+  67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.
 - **A dropped mod** is called no more for the rest of the match: its covering ends, its images are freed, and one line on
   the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
-  match. The match, the other mods and the other players are not touched.
+  match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
 - **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
   of one frame within 4 ms. It is a goal for the runtime and the mods, not a limit that is enforced.
 
@@ -402,7 +406,8 @@ what the one before it left. They don't run for an order that a script gives.
 
 A script reads what the player's view holds and no more: `View` is made from that view, which leaves out what the player
 doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
-the definitions are the map's and the game's data, which every player has. As `specs/mods.md`, section 4.16, says, this is
+the definitions are the map's and the game's data, which every player has. Of what the view holds of another player's unit, a script gets only what the
+interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
 no sandbox against a player who changes btm itself.
 
 ### 4.10 Settings

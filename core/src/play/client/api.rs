@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
+use super::{draw, ground, map_size, offered, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -201,7 +201,7 @@ pub const NAMES: &[(&str, Api)] = &[
             o.bool(false);
             return Ok(());
         }
-        let Some(&(true, y)) = test_sites(c, ty, &[(cx, cz)]).map_err(Fail::Trap)?.first() else {
+        let Some(&(true, y)) = test_sites(c, ty, &[(cx, cz)])?.first() else {
             o.bool(false);
             return Ok(());
         };
@@ -217,7 +217,7 @@ pub const NAMES: &[(&str, Api)] = &[
         if !(-1000..=1000).contains(&n) {
             return bad("the count is out of range");
         }
-        if n == 0 || !controlled(&host(c).mem).contains(&unit) || offered(c, 0, ty, None, None, &[unit]).map_err(Fail::Trap)?.is_empty() {
+        if n == 0 || !controlled(&host(c).mem).contains(&unit) || offered(c, 0, ty, None, None, &[unit])?.is_empty() {
             o.bool(false);
             return Ok(());
         }
@@ -240,7 +240,7 @@ pub const NAMES: &[(&str, Api)] = &[
         let all: Vec<(i32, i32)> = flat.chunks_exact(2).map(|s| (s[0], s[1])).collect();
         let on_map = |s: &(i32, i32)| (0..w).contains(&s.0) && (0..d).contains(&s.1);
         let sites: Vec<(i32, i32)> = all.iter().copied().filter(on_map).collect();
-        let mut got = test_sites(c, ty, &sites).map_err(Fail::Trap)?.into_iter();
+        let mut got = test_sites(c, ty, &sites)?.into_iter();
         let (valid, heights): (Vec<i32>, Vec<i32>) =
             all.iter().map(|s| if on_map(s) { got.next().map_or((0, 0), |(v, y)| (v as i32, y)) } else { (0, 0) }).unzip();
         o.bools(&valid).ints(&heights);
@@ -361,6 +361,8 @@ fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32>
 /// The bit of a unit's relation that marks it unseen.
 const UNSEEN: u8 = 16;
 
+const OWN_OR_CONTROLLED: u8 = 1 | 4;
+
 /// The view's units but those it marks unseen.
 fn unit_rows(m: &Mem) -> Vec<u32> {
     let mut v = rows(m, PV::unitCount, PV::units_N, PV::units, ViewUnit::SIZE);
@@ -479,11 +481,19 @@ fn at(a: &[Arg], i: usize) -> &Arg {
 }
 
 fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
-    let m = host(c).mem;
+    const HIDE_DAMAGE: u32 = 1 << 14;
+    let h: &Host = host(c);
+    let m = h.mem;
     let byte = |f: usize| move |r: u32| m.r8(r + f as u32) as i32;
     let half = |f: usize| move |r: u32| m.r16(r + f as u32) as i32;
     let place = |f: usize| move |r: u32| m.r32(r + f as u32) as i32 >> 16;
     let is = |bits: u8| move |r: u32| (relation(&m, r) & bits == bits) as i32;
+    // what the interface's own panel shows of another player's unit
+    let ours = |r: u32| relation(&m, r) & OWN_OR_CONTROLLED != 0;
+    let hides = |r: u32| {
+        let ty = half(U::unitDefIndex)(r);
+        is_type(h, ty) && m.r32(def_at(h, ty) + L::UnitDef::flags1) & HIDE_DAMAGE != 0
+    };
     use ViewUnit as U;
     let known: [Column; 15] = [
         ("id", false, &half(U::id)),
@@ -493,14 +503,14 @@ fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("y", false, &place(U::y)),
         ("z", false, &place(U::z)),
         ("heading", false, &half(U::heading)),
-        ("health", false, &half(U::health)),
-        ("kills", false, &half(U::killCount)),
+        ("health", false, &|r| if ours(r) || !hides(r) { half(U::health)(r) } else { -1 }),
+        ("kills", false, &|r| if ours(r) { half(U::killCount)(r) } else { 0 }),
         ("own", true, &is(1)),
         ("allied", true, &is(2)),
         ("selectable", true, &is(12)),
         ("building", true, &|r| (m.rf32(r + U::buildLeft as u32) != 0.0) as i32),
         ("group", false, &byte(U::group)),
-        ("order", false, &byte(U::orderKind)),
+        ("order", false, &|r| if ours(r) { byte(U::orderKind)(r) } else { 0 }),
     ];
     columns(at(a, 0), &unit_rows(&m), &known, o)
 }
@@ -561,7 +571,6 @@ fn features(c: C, a: &[Arg], o: &mut Enc) -> Out {
 }
 
 fn orders(c: C, a: &[Arg], o: &mut Enc) -> Out {
-    const OWN_OR_CONTROLLED: u8 = 1 | 4;
     let unit = int(a, 0)?;
     let m = host(c).mem;
     let v: Vec<u32> = match unit_row(&m, unit).filter(|r| relation(&m, *r) & OWN_OR_CONTROLLED != 0) {
@@ -588,24 +597,19 @@ fn orders(c: C, a: &[Arg], o: &mut Enc) -> Out {
 }
 
 fn players(c: C, a: &[Arg], o: &mut Enc) -> Out {
-    let h: &Host = host(c);
-    let m = h.mem;
+    let m = host(c).mem;
     use ViewPlayer as P;
     let base = VIEW_BASE + PV::players as u32;
     let index = |r: u32| (r - base) / P::SIZE as u32;
-    let viewer = m.r8(VIEW_BASE + PV::viewer as u32) as u32;
     let byte = |f: usize| move |r: u32| m.r8(r + f as u32) as i32;
-    let has = |f: u32| move |r: u32| {
-        let ours = index(r) == viewer || byte(P::allied)(r) != 0;
-        if ours { f32::from_bits(h.g32(L::Game::players + L::Player::SIZE * index(r) + f)) as i32 } else { 0 }
-    };
+    let has = |f: usize| move |r: u32| m.rf32(r + f as u32) as i32;
     let v: Vec<u32> = (0..PV::players_N as u32).map(|i| base + P::SIZE as u32 * i).filter(|r| byte(P::active)(*r) != 0).collect();
     let known: [Column; 5] = [
         ("index", false, &|r| index(r) as i32),
         ("color", false, &byte(P::color)),
         ("allied", true, &byte(P::allied)),
-        ("metal", false, &has(L::Player::metal)),
-        ("energy", false, &has(L::Player::energy)),
+        ("metal", false, &has(P::metal)),
+        ("energy", false, &has(P::energy)),
     ];
     columns(at(a, 0), &v, &known, o)
 }
@@ -851,6 +855,9 @@ fn queue(c: C, kind: i32, words: &[i32]) -> Out {
     if cl.actions.len() >= MAX_ACTIONS {
         return bad(format!("more than {MAX_ACTIONS} actions are queued"));
     }
+    if cl.actions.iter().map(Vec::len).sum::<usize>() + words.len() > MAX_ACTION_WORDS {
+        return bad(format!("more than {MAX_ACTION_WORDS} numbers are queued in actions"));
+    }
     let mut a = vec![kind, words.len() as i32];
     a.extend_from_slice(words);
     cl.actions.push_back(a);
@@ -894,7 +901,7 @@ fn group(c: C, a: &[Arg], g: Group) -> Out<bool> {
         (_, m) => (m, 0),
     };
     // orders themselves give a click in the default mode only to the units that can take it
-    let units = if mode == 1 { units } else { offered(c, mode, ty, g.place, g.target, &units).map_err(Fail::Trap)? };
+    let units = if mode == 1 { units } else { offered(c, mode, ty, g.place, g.target, &units)? };
     if units.is_empty() {
         return Ok(false);
     }

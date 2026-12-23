@@ -190,6 +190,21 @@ Client.on("draw", function()
 end)
 "#;
 
+/// Asks for the test of all the sites it can in its first frames.
+const BURNER: &str = r#"
+local ty, n, frames = nil, 0, 0
+for k = 1, 2000 do if UnitDefs[k] and UnitDefs[k].unitname == "ARMSOLAR" then ty = k break end end
+local sites = {}
+for i = 0, 255 do sites[2 * i + 1], sites[2 * i + 2] = 20 + i % 16, 20 + i // 16 end
+Client.on("frame", function()
+  frames = frames + 1
+  if frames > 3 then return end
+  n = 0
+  for i = 1, 20000 do if pcall(Site.test, ty, sites) then n = n + 1 end end
+end)
+Client.on("draw", function() Draw.text(200, 200, "burned " .. n, 255) end)
+"#;
+
 /// One test, since the launch arguments are the process's.
 #[test]
 fn client_mods_in_a_match() {
@@ -225,6 +240,10 @@ fn client_mods_in_a_match() {
     let boxes: Vec<&str> = texts.iter().filter(|t| t.starts_with("outline ")).filter_map(|t| t.rsplit_once(' ')).map(|(at, _)| at).collect();
     let (drawn, others) = boxes.split_last().unwrap();
     assert!(texts.iter().any(|t| *t == format!("{drawn} 77")) && others.contains(drawn), "{boxes:?}");
+
+    // a mod that asks for as much as it can doesn't end the match
+    let (texts, _, hashes) = play(&game, "burner", &[BURNER, BURNER], &[]);
+    assert_eq!((texts.iter().filter(|t| *t == "burned 64").count() > 200, hashes == idle), (true, true));
 
     // only what the interface offers each unit is sent
     let (texts, commands, _) = play(&game, "offers", &[OFFERS], &[]);

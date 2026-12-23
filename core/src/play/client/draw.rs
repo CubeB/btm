@@ -1,8 +1,8 @@
 //! What a client script draws, and its images (`specs/client-lua.md`, section 4.6): each call becomes the display operations the
 //! presentation's own drawing is made of.
-use super::api::{bad, coord, Fail, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
+use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, running, test_sites};
+use super::{is_covered, map_size, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -29,10 +29,10 @@ pub struct Image {
     map: Option<Arc<Vec<u8>>>,
 }
 
-/// What the images and colours of a match are made from, read when first asked for.
+/// What the images and colours of a match are made from.
 #[derive(Default)]
 pub struct Ground {
-    tnt: Option<Option<Arc<files::tnt::Tnt>>>,
+    land: Option<Arc<Land>>,
     palette: Option<Arc<Palette>>,
     colors: HashMap<i32, i32>,
     /// The heights of sites, by type and cell: of the terrain and the sea alone, so they stay for the match.
@@ -60,10 +60,11 @@ impl Palette {
 
 /// The display, with the target and the clip of the draw point that runs.
 fn canvas<'a>(c: C<'a, '_>) -> Out<&'a mut Display> {
-    let h: &'a mut Host = host(c);
-    if h.client.as_deref().is_none_or(|cl| cl.layer.is_none()) {
+    if running(host(c)).0.layer.is_none() {
         return bad("only a draw callback can draw");
     }
+    spend(c, Cost::Items, 1)?;
+    let h: &'a mut Host = host(c);
     match h.present.as_deref_mut() {
         Some(p) => Ok(&mut p.disp),
         None => bad("nothing is drawn here"),
@@ -166,6 +167,7 @@ pub fn dots(c: C, a: &[Arg], _: &mut Enc) -> Out {
     if !(1..=1024).contains(&size) || colors.iter().any(|v| !(0..=255).contains(v)) {
         return bad("the size or a colour is out of range");
     }
+    spend(c, Cost::Items, xs.len())?;
     let d = canvas(c)?;
     for ((x, y), color) in xs.iter().zip(ys).zip(colors) {
         let (x0, y0) = (x.saturating_sub(size / 2), y.saturating_sub(size / 2));
@@ -189,7 +191,7 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let known = running(h).0.ground.sites.get(&(ty, cx, cz)).copied();
     let y = match known {
         Some(y) => y,
-        None => test_sites(c, ty, &[(cx, cz)]).map_err(Fail::Trap)?.first().map_or(0, |s| s.1),
+        None => test_sites(c, ty, &[(cx, cz)])?.first().map_or(0, |s| s.1),
     };
     let cl = running(host(c)).0;
     let r = if is_covered(cl) {
@@ -311,6 +313,7 @@ fn place(c: C, a: &[Arg], xs: &[i32], ys: &[i32]) -> Out {
     let (k, i) = image_of(c, a)?;
     let (w, h, kind) = (i.w, i.h, if i.opaque { "sprite_opaque" } else { "sprite" });
     let name = name_field(&image_name(running(host(c)).0.cur, k));
+    spend(c, Cost::Items, xs.len())?;
     let d = canvas(c)?;
     for (x, y) in xs.iter().zip(ys) {
         let area = inter([*x, *y, x.saturating_add(w), y.saturating_add(h)], d.clip);
@@ -334,6 +337,7 @@ pub fn images(c: C, a: &[Arg], _: &mut Enc) -> Out {
 pub fn image_pcx(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, t) = (text_arg(a, 0)?, transparent(a, 1)?);
     let i = file(host(c), path, true).and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
+    spend(c, Cost::Pixels, i.as_ref().map_or(0, |i| i.pix.len()))?;
     keep(c, i, o)
 }
 
@@ -376,6 +380,47 @@ mod tests {
         assert_eq!(file(3, 4, &[0xc4, 7, 0xc3, 8, 0]), Some((3, 2, vec![7, 7, 7, 8, 8, 8])));
         assert_eq!(file(3, 4, &[1, 2]), None);
     }
+
+    /// A map of 2 by 2 tiles, of which three are of one colour each and the last is a checkerboard.
+    fn land(p: &super::Palette) -> super::Land {
+        let mut b = vec![0u8; 64];
+        let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let (map, cells, tiles) = (64, 64 + 8, 64 + 8 + 16 * 4);
+        let mini = tiles + 4 * 1024;
+        b[..40].copy_from_slice(&words(&[0x2000, 4, 4, map, cells, tiles, 4, 0, mini, 0]));
+        b[40..44].copy_from_slice(&words(&[mini]));
+        b.extend([0u16, 1, 2, 3].iter().flat_map(|t| t.to_le_bytes()));
+        // no height and no feature
+        b.extend([0, 0xff, 0xff, 0].repeat(16));
+        for t in 0..3u8 {
+            b.extend([t; 1024]);
+        }
+        b.extend((0..1024).map(|i| ((i / 32 + i % 32) % 2) as u8 * 3));
+        b.extend(words(&[1, 1]));
+        b.push(0);
+        super::Land::new(files::tnt::Tnt::parse(&b).unwrap(), p)
+    }
+
+    #[test]
+    fn a_reduced_ground_has_the_means_of_the_whole_one() {
+        let colors: Vec<u8> = (0..256u32).flat_map(|i| [i as u8 * 40, i as u8 * 40, i as u8 * 40, 0]).collect();
+        let p = super::Palette::new(&colors);
+        let land = land(&p);
+        // the checkerboard of 0 and 120 is 60, between colour 1 and 2
+        let near = p.nearest([60; 3]);
+        for (w, each) in [(16, 8), (8, 4), (4, 2), (2, 1)] {
+            let got = super::scaled(&land, &p, w, w);
+            let want: Vec<u8> = (0..w * w).map(|i| match (i / w / each, i % w / each) {
+                (0, x) => x as u8,
+                (_, 0) => 2,
+                _ => near,
+            }).collect();
+            assert_eq!(got, want, "{w}");
+        }
+        // as large as the ground: the pixels themselves
+        let whole = super::scaled(&land, &p, 64, 64);
+        assert_eq!((whole[0], whole[32], whole[64 * 32], whole[64 * 32 + 32], whole[64 * 32 + 33]), (0, 1, 2, 0, 3));
+    }
 }
 
 pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
@@ -386,6 +431,7 @@ pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
         let whole = n > 0 && f.plain_pixels().len() == n && f.plain_transparent().len() == n;
         whole.then(|| Image { hidden: f.plain_transparent().to_vec(), transparent: Some(f.color_key), ..picture(w, h, f.plain_pixels().to_vec(), None) })
     });
+    spend(c, Cost::Pixels, i.as_ref().map_or(0, |i| i.pix.len()))?;
     keep(c, i, o)
 }
 
@@ -402,11 +448,14 @@ pub fn image_pixels(c: C, a: &[Arg], o: &mut Enc) -> Out {
     if pix.len() != w as usize * h as usize {
         return bad("the string is not of width times height bytes");
     }
+    spend(c, Cost::Pixels, pix.len())?;
     keep(c, Some(picture(w, h, pix.to_vec(), t)), o)
 }
 
 pub fn image_recolor(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (from, to) = (color_arg(a, 1)? as u8, color_arg(a, 2)? as u8);
+    let n = image_of(c, a)?.1.pix.len();
+    spend(c, Cost::Pixels, n)?;
     let i = image_of(c, a)?.1;
     let (mut pix, mut hidden) = (i.pix.clone(), i.hidden.clone());
     hidden.resize(pix.len(), false);
@@ -420,53 +469,114 @@ pub fn image_recolor(c: C, a: &[Arg], o: &mut Enc) -> Out {
     keep(c, Some(new), o)
 }
 
-fn palette(h: &mut Host) -> Option<Arc<Palette>> {
-    if let Some(p) = &running(h).0.ground.palette {
-        return Some(p.clone());
+/// Reads what the map's images are made from. At the load, since a frame has no time for it.
+pub fn prepare(h: &mut Host) {
+    let Some(map) = h.client.as_deref().map(|cl| cl.map.clone()) else { return };
+    let palette = file(h, b"palettes\\palette.pal", true).filter(|b| b.len() >= 1024).map(|b| Arc::new(Palette::new(&b)));
+    let tnt = file(h, format!("maps\\{map}.tnt").as_bytes(), true).and_then(|b| files::tnt::Tnt::parse(&b).ok());
+    let land = palette.as_ref().zip(tnt).map(|(p, t)| Arc::new(Land::new(t, p)));
+    if let Some(cl) = h.client.as_deref_mut() {
+        (cl.ground.palette, cl.ground.land) = (palette, land);
     }
-    let p = Arc::new(Palette::new(&file(h, b"palettes\\palette.pal", true).filter(|b| b.len() >= 1024)?));
-    running(h).0.ground.palette = Some(p.clone());
-    Some(p)
 }
 
-fn tnt(h: &mut Host) -> Option<Arc<files::tnt::Tnt>> {
-    if running(h).0.ground.tnt.is_none() {
-        let path = format!("maps\\{}.tnt", running(h).0.map);
-        let t = file(h, path.as_bytes(), true).and_then(|b| files::tnt::Tnt::parse(&b).ok()).map(Arc::new);
-        running(h).0.ground.tnt = Some(t);
-    }
-    running(h).0.ground.tnt.clone().flatten()
+/// The map's flat ground, whole and reduced.
+struct Land {
+    tnt: files::tnt::Tnt,
+    /// Each tile's means over squares of 2, 4 and 8 pixels, row by row.
+    reduced: [Vec<[u8; 3]>; 3],
 }
 
-/// The ground's picture scaled to w by h: the palette colour nearest the mean of the pixels each one covers, of which it takes at
-/// least 8 evenly spaced ones along each axis when it covers more.
-fn scaled(t: &files::tnt::Tnt, p: &Palette, w: i32, h: i32) -> Vec<u8> {
-    let (tw, gfx) = (t.tile_map_width as usize, t.tile_graphics());
-    let (mw, mh) = (32 * tw, 32 * t.tile_map_height as usize);
+impl Land {
+    fn new(tnt: files::tnt::Tnt, p: &Palette) -> Land {
+        let rgb: Vec<[u8; 3]> = p.rgb.iter().map(|c| c.map(|v| v as u8)).collect();
+        let whole: Vec<[u8; 3]> = tnt.tile_graphics().iter().map(|i| rgb.get(*i as usize).copied().unwrap_or_default()).collect();
+        let half = halved(&whole, 32);
+        let quarter = halved(&half, 16);
+        let eighth = halved(&quarter, 8);
+        Land { tnt, reduced: [half, quarter, eighth] }
+    }
+}
+
+/// Tiles of `side` by `side` colours at half that size.
+fn halved(tiles: &[[u8; 3]], side: usize) -> Vec<[u8; 3]> {
+    let mut out = Vec::with_capacity(tiles.len() / 4);
+    for rows in tiles.chunks_exact(2 * side) {
+        let (a, b) = rows.split_at(side);
+        for (a, b) in a.chunks_exact(2).zip(b.chunks_exact(2)) {
+            out.push(std::array::from_fn(|i| ((a[0][i] as u32 + a[1][i] as u32 + b[0][i] as u32 + b[1][i] as u32 + 2) / 4) as u8));
+        }
+    }
+    out
+}
+
+/// The ground's picture scaled to w by h: the palette colour nearest the mean of what each pixel covers. The squares it reads are
+/// the largest of which a pixel covers two along each axis.
+fn scaled(land: &Land, p: &Palette, w: i32, h: i32) -> Vec<u8> {
+    let (tw, th) = (land.tnt.tile_map_width as usize, land.tnt.tile_map_height as usize);
+    let (w, h) = (w as usize, h as usize);
+    let ratio = (32 * tw / w).min(32 * th / h);
+    match ratio {
+        0..=3 => {
+            let gfx = land.tnt.tile_graphics();
+            blend(land, p, w, h, 32, |i| gfx.get(i).map_or([0; 3], |c| p.rgb[*c as usize]))
+        }
+        _ => {
+            let level = match ratio {
+                4..=7 => 0,
+                8..=15 => 1,
+                _ => 2,
+            };
+            let of = &land.reduced[level];
+            blend(land, p, w, h, 16 >> level, |i| of.get(i).map_or([0; 3], |c| c.map(i32::from)))
+        }
+    }
+}
+
+/// `scaled` over tiles of `side` by `side` colours, on several threads when there is much to do.
+fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl Fn(usize) -> [i32; 3] + Sync) -> Vec<u8> {
+    let (tw, th) = (land.tnt.tile_map_width as usize, land.tnt.tile_map_height as usize);
     let samples = |i: usize, n: usize, size: usize| {
         let (from, to) = (i * size / n, ((i + 1) * size / n).max(i * size / n + 1).min(size));
         (from..to).step_by(((to - from) / 8).max(1))
     };
-    let columns: Vec<Vec<usize>> = (0..w as usize).map(|x| samples(x, w as usize, mw).collect()).collect();
-    let mut near: HashMap<[i32; 3], u8> = HashMap::new();
-    let mut out = Vec::with_capacity(w as usize * h as usize);
-    for y in 0..h as usize {
-        let rows: Vec<usize> = samples(y, h as usize, mh).collect();
-        for xs in &columns {
-            let mut sum = [0i32; 3];
-            for z in &rows {
-                for x in xs {
-                    let tile = t.tile_indices.get(z / 32 * tw + x / 32).copied().unwrap_or(0) as usize;
-                    let index = gfx.get(1024 * tile + 32 * (z % 32) + x % 32).copied().unwrap_or(0);
-                    let rgb = p.rgb[index as usize];
-                    (0..3).for_each(|i| sum[i] += rgb[i]);
+    let columns: Vec<Vec<usize>> = (0..w).map(|x| samples(x, w, side * tw).collect()).collect();
+    let part = |first: usize, out: &mut [u8]| {
+        // by colour: 1 with the colour and its nearest index, or 0
+        let mut near = vec![0u64; 1 << 14];
+        for (y, line) in out.chunks_exact_mut(w).enumerate() {
+            let rows: Vec<usize> = samples(first + y, h, side * th).collect();
+            for (xs, pixel) in columns.iter().zip(line) {
+                let mut sum = [0i32; 3];
+                for z in &rows {
+                    for x in xs {
+                        let tile = land.tnt.tile_indices.get(z / side * tw + x / side).copied().unwrap_or(0) as usize;
+                        let rgb = color(side * side * tile + side * (z % side) + x % side);
+                        (0..3).for_each(|i| sum[i] += rgb[i]);
+                    }
                 }
+                let mean = sum.map(|v| v / (rows.len() * xs.len()).max(1) as i32);
+                let key = 1 << 24 | (mean[0] as u64) << 16 | (mean[1] as u64) << 8 | mean[2] as u64;
+                let slot = &mut near[(key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 50) as usize];
+                if *slot >> 8 != key {
+                    *slot = key << 8 | p.nearest(mean) as u64;
+                }
+                *pixel = *slot as u8;
             }
-            let n = (rows.len() * xs.len()).max(1) as i32;
-            let mean = sum.map(|v| v / n);
-            out.push(*near.entry(mean).or_insert_with(|| p.nearest(mean)));
         }
-    }
+    };
+    let mut out = vec![0u8; w * h];
+    let threads = if w * h < 65536 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) };
+    let lines = h.div_ceil(threads);
+    std::thread::scope(|s| {
+        for (i, chunk) in out.chunks_mut(w * lines).enumerate() {
+            if threads == 1 {
+                part(0, chunk);
+            } else {
+                s.spawn(move || part(i * lines, chunk));
+            }
+        }
+    });
     out
 }
 
@@ -489,9 +599,11 @@ fn fogged(h: &Host, p: &Palette, colors: &[u8], w: i32, ht: i32) -> Vec<u8> {
 
 pub fn image_map(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let ((w, ht), fog) = (size_args(a)?, flag(a, 2));
+    spend(c, Cost::Pixels, w as usize * ht as usize)?;
     let h = host(c);
-    let made = palette(h).zip(tnt(h)).map(|(p, t)| {
-        let colors = scaled(&t, &p, w, ht);
+    let g = &running(h).0.ground;
+    let made = g.palette.clone().zip(g.land.clone()).map(|(p, land)| {
+        let colors = scaled(&land, &p, w, ht);
         if fog {
             Image { map: Some(Arc::new(colors.clone())), ..picture(w, ht, fogged(h, &p, &colors, w, ht), None) }
         } else {
@@ -504,8 +616,9 @@ pub fn image_map(c: C, a: &[Arg], o: &mut Enc) -> Out {
 pub fn image_refresh(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let (k, i) = image_of(c, a)?;
     let (w, ht, map) = (i.w, i.h, i.map.clone());
+    spend(c, Cost::Pixels, w as usize * ht as usize)?;
     let h = host(c);
-    let Some((colors, p)) = map.zip(palette(h)) else { return Ok(()) };
+    let Some((colors, p)) = map.zip(running(h).0.ground.palette.clone()) else { return Ok(()) };
     let pix = fogged(h, &p, &colors, w, ht);
     let i = image_of(c, a)?.1;
     if i.pix != pix {

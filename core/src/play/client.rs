@@ -4,12 +4,14 @@
 //! input array and the records the group's calls are given.
 use super::host::{Host, VIEW_BASE};
 use super::layout_gen as L;
+use super::client_kind::{MIDDLE_DOWN, MIDDLE_UP, WHEEL};
 use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
+use super::present::set_fuel;
 use super::routes::Module;
 use super::view::layout::PlayerView as PV;
 use crate::mods::session::Running;
-use crate::wasm::{AsContextMut, Engine, Error, Store, Val};
+use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -27,6 +29,8 @@ const LIMIT_FRAME: u32 = 4000;
 const MAX_ERRORS: u32 = 20;
 const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
+/// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
+const MAX_ACTION_WORDS: usize = 65536;
 /// The site heights that are kept.
 const MAX_HEIGHTS: usize = 65536;
 
@@ -94,6 +98,16 @@ impl State {
     }
 }
 
+/// What a mod's calls cost outside its own instructions, counted over a frame.
+#[derive(Clone, Copy)]
+enum Cost {
+    Sites,
+    Units,
+    Items,
+    Pixels,
+}
+const CAPS: [(usize, &str); 4] = [(16384, "sites are tested"), (262_144, "units are asked about"), (262_144, "things are drawn"), (67_108_864, "pixels are made")];
+
 struct RunMod {
     def: Running,
     inst: Option<Inst>,
@@ -102,6 +116,7 @@ struct RunMod {
     /// The count hook's firings and the commands of this frame.
     tally: u32,
     commands: u32,
+    spent: [usize; 4],
     cover: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
@@ -148,7 +163,7 @@ pub struct Client {
 
 /// Whether the live session's machines run client mods.
 pub fn wanted() -> bool {
-    crate::mods::session::active_session().is_some_and(|s| !s.running.is_empty())
+    crate::mods::session::runs_scripts()
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -174,7 +189,12 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "Actions" => |c, p, r| {
-            ret_i32(r, action(host(c), au32(p, 0), ai32(p, 1)));
+            let n = action(host(c), au32(p, 0), ai32(p, 1));
+            if n > 0 {
+                // what the actions cost is not the frame's
+                set_fuel(c);
+            }
+            ret_i32(r, n);
             Ok(())
         },
         "Covers" => |c, p, r| {
@@ -308,6 +328,7 @@ pub fn begin_match(h: &mut Host, map: &str) {
     if let Some(cl) = h.client.as_deref_mut() {
         cl.playing = true;
         cl.map = map.to_string();
+        draw::prepare(h);
     }
 }
 
@@ -387,7 +408,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         };
         let cl = client(c);
         cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, cover: false, map_rect: None, images: Vec::new() });
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 4], cover: false, map_rect: None, images: Vec::new() });
         let inst = match made {
             Ok(inst) => inst,
             Err(e) => {
@@ -426,7 +447,6 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     }
     match r {
         Ok(v) => return Ok(Some(v)),
-        // the presentation's ClientTest failed inside the call: that is the match's fault and no mod's
         Err(Failed::Trap(e)) if h.fatal.is_some() => return Err(crate::wasm::error(e)),
         Err(Failed::Trap(e)) => drop_mod(h, i, &e),
         Err(Failed::Error(e)) => note_error(h, i, e),
@@ -448,7 +468,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
         start(c)?;
     }
     for m in client(c).mods.iter_mut() {
-        (m.tally, m.commands) = (0, 0);
+        (m.tally, m.commands, m.spent) = (0, 0, [0; 4]);
     }
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
@@ -480,7 +500,7 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     let button = match kind {
         5 | 6 => 1,
         7 | 8 => 2,
-        14 | 15 => 3,
+        MIDDLE_DOWN | MIDDLE_UP => 3,
         _ => 0,
     };
     let (name, offered) = match kind {
@@ -500,9 +520,9 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
             ("char", !typing && !dialog)
         }
         4 => ("move", true),
-        5 | 7 | 14 => ("down", !dialog),
-        6 | 8 | 15 => ("up", true),
-        13 => {
+        5 | 7 | MIDDLE_DOWN => ("down", !dialog),
+        6 | 8 | MIDDLE_UP => ("up", true),
+        WHEEL => {
             field = Some(("steps", a));
             ("wheel", !dialog)
         }
@@ -526,7 +546,7 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
         if repeated {
             t.key("repeated").bool(true);
         }
-        let can_take = matches!(kind, 3 | 5 | 7 | 13 | 14) || kind == 1 && !modifier;
+        let can_take = matches!(kind, 3 | 5 | 7 | WHEEL | MIDDLE_DOWN) || kind == 1 && !modifier;
         for i in 0..count(c) {
             let r = raise(c, i, INPUT, &t)?;
             if can_take && matches!(r, Some([Arg::Bool(true), _])) {
@@ -539,11 +559,11 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     match kind {
         // a modifier makes no character, and can go down before the character of the key before it comes
         1 if !modifier => cl.eat_chars = taken,
-        5 | 7 | 14 => cl.eaten[button as usize] = taken,
-        6 | 8 | 15 => taken = std::mem::take(&mut cl.eaten[button as usize]),
+        5 | 7 | MIDDLE_DOWN => cl.eaten[button as usize] = taken,
+        6 | 8 | MIDDLE_UP => taken = std::mem::take(&mut cl.eaten[button as usize]),
         _ => {}
     }
-    Ok(taken || kind >= 13)
+    Ok(taken || super::client_kind::is(kind))
 }
 
 /// `client.Actions`: the next action at `buffer`, and its length in bytes, or 0.
@@ -728,8 +748,41 @@ fn build_count<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, ty: i32, n: 
     Ok(n)
 }
 
+/// Counts what a call of the running mod costs. An error past the frame's cap.
+fn spend<C: AsContextMut<Data = Host>>(c: &mut C, cost: Cost, n: usize) -> api::Out {
+    let cl = client(c);
+    let spent = &mut cl.mods[cl.cur].spent[cost as usize];
+    let (cap, what) = CAPS[cost as usize];
+    if n > cap - *spent {
+        return api::bad(format!("more than {cap} {what} in a frame"));
+    }
+    *spent += n;
+    Ok(())
+}
+
+/// Calls an export of the presentation, which is itself in a call, for the running mod: on fuel of its own, and a trap is the mod's.
+fn ask<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[Val]) -> api::Out {
+    let trap = api::Fail::Trap;
+    let info = &host(c).mods[Module::Presentation as usize];
+    let left: Option<Func> = info.instance.as_ref().and_then(|i| i.get_export(&mut *c, "__fuel_get")).and_then(Extern::into_func);
+    let mut fuel = [Val::I64(0)];
+    if let Some(f) = left {
+        f.call(&mut *c, &[], &mut fuel).map_err(trap)?;
+    }
+    set_fuel(c);
+    let r = invoke_raw(c, Module::Presentation, slot, args, &mut []);
+    if let (Some(f), Some(_)) = (info.fuel_set, left) {
+        f.call(&mut *c, &fuel, &mut []).map_err(trap)?;
+    }
+    r.map_err(|e| {
+        host(c).fatal = None;
+        trap(e)
+    })
+}
+
 /// The presentation's own test of sites of a type: whether each is valid, and its height.
-fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i32)]) -> Result<Vec<(bool, i32)>, Error> {
+fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i32)]) -> api::Out<Vec<(bool, i32)>> {
+    spend(c, Cost::Sites, sites.len())?;
     let h = host(c);
     let mem = h.mem;
     let Some(cl) = h.client.as_deref_mut() else { return Ok(Vec::new()) };
@@ -739,7 +792,7 @@ fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i
             mem.w32(at + 16 * i as u32 + 4 * j as u32, w as u32);
         }
     }
-    invoke_raw(c, Module::Presentation, "ClientTest", &[Val::I32(at as i32), Val::I32(ty), Val::I32(sites.len() as i32)], &mut [])?;
+    ask(c, "ClientTest", &[Val::I32(at as i32), Val::I32(ty), Val::I32(sites.len() as i32)])?;
     let got: Vec<(bool, i32)> = (0..sites.len() as u32).map(|i| (mem.r32(at + 16 * i + 8) != 0, mem.r32(at + 16 * i + 12) as i32)).collect();
     let known = &mut client(c).ground.sites;
     if known.len() > MAX_HEIGHTS {
@@ -750,7 +803,8 @@ fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i
 }
 
 /// Those of the units, at most 512, that the interface could give an order to: `ClientOrders`.
-fn offered<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, ty: i32, place: Option<[i32; 3]>, target: Option<i32>, units: &[i32]) -> Result<Vec<i32>, Error> {
+fn offered<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, ty: i32, place: Option<[i32; 3]>, target: Option<i32>, units: &[i32]) -> api::Out<Vec<i32>> {
+    spend(c, Cost::Units, units.len())?;
     let h = host(c);
     let mem = h.mem;
     let Some(cl) = h.client.as_deref_mut() else { return Ok(Vec::new()) };
@@ -759,6 +813,6 @@ fn offered<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, ty: i32, place: O
     for (i, w) in [x, y, z, target.unwrap_or(-1)].iter().chain(units).enumerate() {
         mem.w32(at + 4 * i as u32, *w as u32);
     }
-    invoke_raw(c, Module::Presentation, "ClientOrders", &[Val::I32(at as i32), Val::I32(mode), Val::I32(ty), Val::I32(units.len() as i32)], &mut [])?;
+    ask(c, "ClientOrders", &[Val::I32(at as i32), Val::I32(mode), Val::I32(ty), Val::I32(units.len() as i32)])?;
     Ok((0..).zip(units).filter(|(i, _)| mem.r32(at + 16 + 4 * i) == 1).map(|(_, u)| *u).collect())
 }

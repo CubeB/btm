@@ -298,7 +298,7 @@ fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> St
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
-fn set_fuel<C: AsContextMut<Data = Host>>(c: &mut C) {
+pub(super) fn set_fuel<C: AsContextMut<Data = Host>>(c: &mut C) {
     let f = host(c).mods[Module::Presentation as usize].fuel_set;
     if let Some(f) = f {
         let _ = f.call(&mut *c, &[Val::I64(2147483647)], &mut []);
@@ -391,7 +391,7 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     let offered = false;
     if !offered {
         // the wheel and the middle button are the client scripts' alone (specs/client-lua.md, section 2)
-        inputs.retain(|e| e.kind < 13);
+        inputs.retain(|e| !super::client_kind::is(e.kind));
     }
     let st = state(h);
     if st.fade_end.is_some_and(|f| f <= input.frame as i32) {

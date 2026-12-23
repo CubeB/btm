@@ -42,8 +42,8 @@ pub fn parse_input(text: &str) -> Option<FInput> {
         }
         "mouse" => match w.get(1)?.to_ascii_lowercase().as_str() {
             "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)? },
-            "mdown" => FInput { kind: 14, a: 0, b: 0 },
-            "mup" => FInput { kind: 15, a: 0, b: 0 },
+            "mdown" => FInput { kind: super::client_kind::MIDDLE_DOWN, a: 0, b: 0 },
+            "mup" => FInput { kind: super::client_kind::MIDDLE_UP, a: 0, b: 0 },
             b @ ("left" | "right") => {
                 let down = w.get(2)?.eq_ignore_ascii_case("down");
                 let kind = match (b, down) {
@@ -56,7 +56,7 @@ pub fn parse_input(text: &str) -> Option<FInput> {
             }
             _ => return None,
         },
-        "wheel" => FInput { kind: 13, a: num(w.get(1)?)?, b: 0 },
+        "wheel" => FInput { kind: super::client_kind::WHEEL, a: num(w.get(1)?)?, b: 0 },
         _ => return None,
     })
 }

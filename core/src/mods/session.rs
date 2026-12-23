@@ -194,6 +194,11 @@ pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Whether the active session has mods whose client scripts run.
+pub fn runs_scripts() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| !s.running.is_empty())
+}
+
 pub fn activate(s: Option<Session>) {
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = s;
 }

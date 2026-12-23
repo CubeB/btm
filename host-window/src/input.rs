@@ -111,6 +111,10 @@ impl Input {
         self.scripts = on;
     }
 
+    pub fn scripts(&self) -> bool {
+        self.scripts
+    }
+
     /// Queue an event: dropped at a full queue unless it is a kept kind. A move that follows a move replaces it.
     pub fn push(&mut self, ev: HostEvent) {
         if ev.kind == EVENT_MOUSE_MOVE {

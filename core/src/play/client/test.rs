@@ -85,9 +85,11 @@ fn input_is_offered_in_order_and_consumed() {
         "local seen = {} Client.on('input', function(e) seen[#seen + 1] = e.type .. (e.key or e.button or e.char or '') .. (e.shift and 's' or '') .. (e.repeated and 'r' or '') .. '@' .. e.x end)
          Client.on('frame', function() local s = table.concat(seen, ' ') seen = {} if s ~= '' then error(s, 0) end end)",
     ]);
-    let left = g.input(&[[4, 50, 60], [1, 16, 0], [1, 84, 0], [3, 116, 0], [1, 84, 0], [3, 116, 0], [2, 84, 0], [1, 65, 0], [3, 97, 0], [2, 65, 0], [2, 16, 0], [5, 51, 60], [6, 52, 60], [7, 52, 60], [8, 52, 60], [13, 1, 0], [14, 0, 0], [15, 0, 0], [11, 0, 0]]);
+    let left = g.input(&[[4, 50, 60], [1, 16, 0], [1, 84, 0], [3, 116, 0], [1, 84, 0], [3, 116, 0], [2, 84, 0], [1, 65, 0], [3, 97, 0], [2, 65, 0], [2, 16, 0], [5, 51, 60], [6, 52, 60], [7, 52, 60], [8, 52, 60], [64, 1, 0], [65, 0, 0], [66, 0, 0], [11, 0, 0]]);
     assert_eq!(left, [[4, 50, 60], [1, 16, 0], [2, 84, 0], [1, 65, 0], [3, 97, 0], [2, 65, 0], [2, 16, 0], [7, 52, 60], [8, 52, 60], [11, 0, 0]]);
     assert_eq!(g.said(1), ["move@50 keydown16s@50 keyup84s@50 keydown65s@50 char97s@50 keyup65s@50 keyup16@50 up1@52 down2@52 up2@52 down3@52 up3@52"]);
+    // the console's music commands are the presentation's
+    assert_eq!(g.input(&[[13, 1, 0], [14, 2, 0], [15, 0, 0]]), [[13, 1, 0], [14, 2, 0], [15, 0, 0]]);
     // a press taken in one frame takes its release in a later one; one that was let through doesn't
     assert_eq!(g.input(&[[5, 1, 1], [7, 1, 1]]), [[7, 1, 1]]);
     assert_eq!(g.input(&[[6, 1, 1], [8, 1, 1]]), [[8, 1, 1]]);
@@ -96,7 +98,7 @@ fn input_is_offered_in_order_and_consumed() {
     state(&mut g, TYPING);
     assert_eq!(g.input(&[[1, 84, 0], [3, 116, 0], [2, 84, 0]]), [[1, 84, 0], [3, 116, 0], [2, 84, 0]]);
     state(&mut g, DIALOG);
-    assert_eq!(g.input(&[[1, 84, 0], [5, 1, 1], [6, 1, 1], [13, 1, 0]]), [[1, 84, 0], [5, 1, 1], [6, 1, 1]]);
+    assert_eq!(g.input(&[[1, 84, 0], [5, 1, 1], [6, 1, 1], [64, 1, 0]]), [[1, 84, 0], [5, 1, 1], [6, 1, 1]]);
 }
 
 #[test]
@@ -183,4 +185,89 @@ fn the_covering_mod_draws_first() {
     assert_eq!((drawn(&mut g, 1), drawn(&mut g, 2)), (vec![3, 1, 2, 4], vec![1, 2, 3, 4]));
     g.input(&[]);
     assert_eq!(drawn(&mut g, 1), [1, 2, 3, 4]);
+}
+
+/// Calls the presentation's own fuel export.
+fn fuel(g: &mut Game, set: Option<i64>) -> i64 {
+    let i = g.m.store.data().mods[Module::Presentation as usize].instance.unwrap();
+    let mut f = |name: &str| i.get_export(&mut g.m.store, name).and_then(Extern::into_func).unwrap();
+    let (put, left) = (f("__fuel_set"), f("__fuel_get"));
+    if let Some(n) = set {
+        put.call(&mut g.m.store, &[Val::I64(n)], &mut []).unwrap();
+    }
+    let mut r = [Val::I64(0)];
+    left.call(&mut g.m.store, &[], &mut r).unwrap();
+    match r[0] {
+        Val::I64(n) => n,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn what_a_mod_asks_the_presentation_is_not_the_frames_cost() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() Site.test(1, {5, 5}) error('tested', 0) end)"]);
+    g.m.store.data_mut().gw32(L::Game::unitDefCount, 2);
+    fuel(&mut g, Some(0));
+    g.input(&[]);
+    assert_eq!((g.said(0), fuel(&mut g, None)), (vec!["tested".to_string()], 0));
+    // a failure of the presentation in such a call ends no match
+    assert!(ask(&mut g.m.store, "NoSlot", &[]).is_err());
+    assert!(g.m.store.data().fatal.is_none());
+}
+
+#[test]
+fn the_costs_of_a_frame_have_caps() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local s = {} for i = 1, 512 do s[i] = 5 end
+         Client.on('frame', function() local n = 0 while pcall(Site.test, 1, s) do n = n + 1 end error(n .. ' ' .. select(2, pcall(Site.test, 1, s)), 0) end)",
+        "local u = {} for i = 1, 5000 do u[i] = i end
+         Client.on('frame', function() local n = 0 while pcall(UI.select, u) do n = n + 1 end error(n .. ' ' .. select(2, pcall(UI.select, u)), 0) end)",
+    ]);
+    g.m.store.data_mut().gw32(L::Game::unitDefCount, 2);
+    for _ in 0..2 {
+        g.input(&[]);
+        while !g.action().is_empty() {}
+    }
+    assert_eq!(g.said(0), ["64 Site.test: more than 16384 sites are tested in a frame"]);
+    assert_eq!(g.said(1), ["13 UI.select: more than 65536 numbers are queued in actions"]);
+}
+
+#[test]
+fn another_players_units_show_what_the_panel_does() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local u, p = View.units({'health', 'kills', 'order'}), View.players({'metal', 'energy'})
+        local t = {}
+        for i = 1, u.n do t[i] = u.health[i] .. ',' .. u.kills[i] .. ',' .. u.order[i] end
+        for i = 1, p.n do t[#t + 1] = p.metal[i] .. ',' .. p.energy[i] end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const DEFS: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    for ty in 0..3u32 {
+        h.mem.w32(h.blk(DEFS) + L::UnitDef::SIZE * ty + L::UnitDef::flags1, if ty == 2 { 1 << 14 } else { 0 });
+    }
+    // the player's own, one it controls, and two others', of which the second's type hides its health
+    h.mem.w32(VIEW_BASE + PV::unitCount as u32, 4);
+    for (i, (relation, ty)) in (0u32..).zip([(1u8, 2u16), (4, 2), (2, 1), (8, 2)]) {
+        let u = VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i;
+        h.mem.w8(u + ViewUnit::relation as u32, relation);
+        h.mem.w16(u + ViewUnit::unitDefIndex as u32, ty);
+        h.mem.w16(u + ViewUnit::health as u32, 90);
+        h.mem.w16(u + ViewUnit::killCount as u32, 5);
+        h.mem.w8(u + ViewUnit::orderKind as u32, 26);
+    }
+    for i in 0..3u32 {
+        let p = VIEW_BASE + PV::players as u32 + ViewPlayer::SIZE as u32 * i;
+        h.mem.w8(p + ViewPlayer::active as u32, 1);
+        h.mem.w8(p + ViewPlayer::allied as u32, (i < 2) as u8);
+        h.gw32(L::Game::players + L::Player::SIZE * i + L::Player::metal, 70f32.to_bits());
+    }
+    h.mem.wf32(VIEW_BASE + (PV::players + ViewPlayer::metal) as u32, 70.0);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["90,5,26 90,5,26 90,0,0 -1,0,0 70,0 0,0 0,0"]);
 }
