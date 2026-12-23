@@ -4,6 +4,7 @@
 - A PR that changes something visible in the UI (menus, panels, the battle view) includes screenshots of the result in its description, with before and after where it changes something that was already there. If you can't take or attach them, say so in the description and list what to capture.
 - Run `/code-review` on each PR before pushing, and address its findings.
 - Before creating a release, set the crate versions to match its tag (tag `v1.2.3`, version `1.2.3`), lockfiles included, and tag a commit that has them. `net/fuzz` stays at `0.0.0`.
+- `USER_GUIDE.md` is the players' guide, which the release notes link to. A PR that changes what a player sees or uses (menus, keys, command-line flags, settings, mod loading, the mod manifest, the mods in `mods/`) updates it in the same PR, and `.github/release-notes.md` where that says the same. If neither needs a change, the PR description says so.
 - The oracle kit isn't in this repository, and public CI can't run it. A PR that needs it says so in its description, with what to check or change and why, and carries the matching label (both, if it needs both):
   - `oracle-kit-check-requested`: the PR's result must be checked against the kit.
   - `oracle-kit-change-requested`: the kit itself must change, for example a new field in `wasm/modules.json`.
