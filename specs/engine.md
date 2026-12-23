@@ -30,8 +30,8 @@ section 19, "How the others reach it").
 | `SimCaptureAlloc` | `services.SimCaptureAlloc` | `[int, linear] -> linear` |
 | the 22 of `NetworkSeam`, in the order of `kit:interfaces/network.h` | the `network` import of the same name | the kinds of `signatures.network` of `kit:wasm/modules.json` |
 | `LoadBegin`, `LoadEnd` | no import: called by the host only | `[int] -> void` |
-| the 14 of `econworld` but `Emit`, in the order of `EconomyWorldView` of `kit:interfaces/economy.h` | the `econworld` import of the same name; `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` answer the `pathworld` import of the name too | the kinds of the slot kinds list below |
-| the 12 of `pathworld` that `econworld` has not, in the order of `PathWorldView` of `kit:interfaces/pathfinding.h` | the `pathworld` import of the same name | the kinds of the slot kinds list below |
+| the 14 of `econworld` but `Emit`, in the order of `EconomyWorldView` of `kit:interfaces/economy.h` | the `econworld` import of the same name; `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` answer the `pathworld` import of the name too | the kinds of the world view rows of the table under "Slot kinds" below |
+| the 12 of `pathworld` that `econworld` has not, in the order of `PathWorldView` of `kit:interfaces/pathfinding.h` | the `pathworld` import of the same name | the kinds of the world view rows of the table under "Slot kinds" below |
 
 The 22 network slots are `BroadcastPlayerInfo`, `SendNewUnit`, `SendBuilderLink`, `SendUnitKilled`, `SendUnitDamage`,
 `SendAttach`, `SendOwnershipTransfer`, `SendActivateFlags`, `SendWeaponFire`, `SendWeaponFireAt`,
@@ -66,7 +66,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
   `check-module` (ABI 19, "The in-repo game").
 - No `publishes`, no `engine` key, no `fuel_budget`, no `size_budget`: a blocked entry is judged without budgets
   (ABI 11.3).
-- Slot kinds: the table above, for the world view slots the last table below (a unit, a movement class and a unit type are `int`: a block offset or a number), and for the network slots `block` for a `Unit*`, `Player*`, `Projectile*`, `UnitWeaponSlot*` or `WeaponDef*` argument,
+- Slot kinds: the table above, for the world view slots its last nine rows (a unit, a movement class and a unit type are `int`: a block offset or a number), and for the network slots `block` for a `Unit*`, `Player*`, `Projectile*`, `UnitWeaponSlot*` or `WeaponDef*` argument,
   `linear` for a `Vec3*` or a text, `f32` for an amount, `int` for the rest:
 
 | Slot | Kinds |
@@ -458,7 +458,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
   centres of the two cells crosses, both ends included, lies within the class's pass map (its *x* below the map's `width` and its *y* below its `height`, both unsigned) and has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
-  of that one cell. Which cells the segment enters is decided exactly, with no rounding. Where it passes
+  of that one cell. For cells inside the map, which cells the segment enters is decided exactly, with no rounding; a segment between cells further apart is outside the contract. Where it passes
   exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
