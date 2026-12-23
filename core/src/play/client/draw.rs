@@ -1,0 +1,504 @@
+//! What a client script draws, and its images (`specs/client-lua.md`, section 4.6): each call becomes the display operations the
+//! presentation's own drawing is made of.
+use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
+use super::lua::{Arg, Enc};
+use super::{ground, is_covered, map_size, running};
+use crate::play::host::{Host, VIEW_BASE};
+use crate::play::machine::host;
+use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
+use crate::play::view::layout::{PlayerView as PV, ViewPlayer};
+use crate::wasm::Caller;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+type C<'a, 'b> = &'a mut Caller<'b, Host>;
+
+const MAX_IMAGES: usize = 256;
+const MAX_PIXELS: usize = 16_777_216;
+
+pub struct Image {
+    w: i32,
+    h: i32,
+    pix: Vec<u8>,
+    /// The pixels that aren't drawn; empty for none.
+    hidden: Vec<bool>,
+    transparent: Option<u8>,
+    /// Every palette index is used, so none can stand for a hidden pixel.
+    opaque: bool,
+    /// The colours of a map image with fog, before the fog.
+    map: Option<Arc<Vec<u8>>>,
+}
+
+/// What the images and colours of a match are made from, read when first asked for.
+#[derive(Default)]
+pub struct Ground {
+    tnt: Option<Option<Arc<files::tnt::Tnt>>>,
+    palette: Option<Arc<Palette>>,
+    colors: HashMap<i32, i32>,
+}
+
+struct Palette {
+    rgb: Vec<[i32; 3]>,
+    gray: Vec<u8>,
+}
+
+impl Palette {
+    fn new(b: &[u8]) -> Palette {
+        let mut p = Palette { rgb: b.chunks_exact(4).take(256).map(|c| [c[0] as i32, c[1] as i32, c[2] as i32]).collect(), gray: Vec::new() };
+        p.gray = p.rgb.iter().map(|c| (c[0] + c[1] + c[2]) / 3).map(|g| p.nearest([g, g, g])).collect();
+        p
+    }
+    fn nearest(&self, c: [i32; 3]) -> u8 {
+        let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
+        (0..self.rgb.len()).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
+    }
+}
+
+// ---- drawing
+
+/// The display, with the target and the clip of the draw point that runs.
+fn canvas<'a>(c: C<'a, '_>) -> Out<&'a mut Display> {
+    let h: &'a mut Host = host(c);
+    if h.client.as_deref().is_none_or(|cl| cl.layer.is_none()) {
+        return bad("only a draw callback can draw");
+    }
+    match h.present.as_deref_mut() {
+        Some(p) => Ok(&mut p.disp),
+        None => bad("nothing is drawn here"),
+    }
+}
+
+fn color_arg(a: &[Arg], i: usize) -> Out<i32> {
+    match int(a, i)? {
+        v @ 0..=255 => Ok(v),
+        _ => bad("a colour is a palette index from 0 to 255"),
+    }
+}
+
+fn four(a: &[Arg]) -> Out<[i32; 4]> {
+    Ok([coord(a, 0)?, coord(a, 1)?, coord(a, 2)?, coord(a, 3)?])
+}
+
+pub fn fill(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (r, color) = (four(a)?, color_arg(a, 4)?);
+    let d = canvas(c)?;
+    d.add("fill", inter(r, d.clip), &color.to_string(), None);
+    Ok(())
+}
+
+/// `r`'s last two are the first pixel outside.
+fn outline(d: &mut Display, r: [i32; 4], color: i32) {
+    if r[0] < r[2] && r[1] < r[3] {
+        d.add("outline", inter(r, d.clip), &format!("{} {} {} {} {color}", r[0], r[1], r[2] - 1, r[3] - 1), None);
+    }
+}
+
+pub fn rect(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (r, color) = (four(a)?, color_arg(a, 4)?);
+    outline(canvas(c)?, r, color);
+    Ok(())
+}
+
+pub fn line(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let ([x0, y0, x1, y1], color) = (four(a)?, color_arg(a, 4)?);
+    let d = canvas(c)?;
+    let area = inter([x0.min(x1), y0.min(y1), x0.max(x1) + 1, y0.max(y1) + 1], d.clip);
+    d.add("line", area, &format!("{x0} {y0} {x1} {y1} {color}"), None);
+    Ok(())
+}
+
+pub fn circle(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (x, y, r, color, dashes) = (coord(a, 0)?, coord(a, 1)?, coord(a, 2)?, color_arg(a, 3)?, opt_int(a, 4)?);
+    if !(0..=32767).contains(&r) || dashes.is_some_and(|d| !(1..=1000).contains(&d)) {
+        return bad("the radius or the number of dashes is out of range");
+    }
+    let d = canvas(c)?;
+    let area = inter([x - r, y - r, x + r + 1, y + r + 1], d.clip);
+    match dashes {
+        Some(n) => d.add("circle_dashed", area, &format!("{x} {y} {r} {color} {n} 0"), None),
+        None => d.add("circle", area, &format!("{x} {y} {r} {color}"), None),
+    }
+    Ok(())
+}
+
+pub fn text(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    const NO_BACKGROUND: i32 = 254;
+    let (x, y, t, color) = (coord(a, 0)?, coord(a, 1)?, text_arg(a, 2)?, color_arg(a, 3)?);
+    let font: &[u8] = match a.get(4) {
+        None | Some(Arg::Nil) => b"smlfont",
+        Some(Arg::Str(s)) if s == b"small" => b"smlfont",
+        Some(Arg::Str(s)) if s == b"normal" => b"comix",
+        _ => return bad("a font is \"small\" or \"normal\""),
+    };
+    if t.len() > 1024 {
+        return bad("the text is longer than 1024 bytes");
+    }
+    let mut spelled = Vec::with_capacity(t.len());
+    for b in t {
+        match b {
+            0x21..=0x7e if *b != b'%' => spelled.push(*b),
+            _ => spelled.extend(format!("%{b:02X}").bytes()),
+        }
+    }
+    canvas(c)?;
+    let h = host(c);
+    if let Some(p) = h.present.as_deref_mut() {
+        p.disp.text(h.files.as_ref(), font, [color, NO_BACKGROUND, NO_BACKGROUND], x, y, &spelled);
+    }
+    Ok(())
+}
+
+pub fn clip(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let r = if matches!(a.first(), None | Some(Arg::Nil)) { None } else { Some(four(a)?) };
+    canvas(c)?;
+    let layer = running(host(c)).0.layer.unwrap_or_default();
+    canvas(c)?.clip = r.map_or(layer, |r| inter(r, layer));
+    Ok(())
+}
+
+pub fn dots(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (xs, ys, colors, size) = (ints(a, 0)?, ints(a, 1)?, ints(a, 2)?, int(a, 3)?);
+    if xs.len() != ys.len() || xs.len() != colors.len() {
+        return bad("the lists are not of one length");
+    }
+    if !(1..=1024).contains(&size) || colors.iter().any(|v| !(0..=255).contains(v)) {
+        return bad("the size or a colour is out of range");
+    }
+    let d = canvas(c)?;
+    for ((x, y), color) in xs.iter().zip(ys).zip(colors) {
+        let (x0, y0) = (x.saturating_sub(size / 2), y.saturating_sub(size / 2));
+        let area = inter([x0, y0, x0.saturating_add(size), y0.saturating_add(size)], d.clip);
+        d.add("fill", area, &color.to_string(), None);
+    }
+    Ok(())
+}
+
+/// A site's outline: in the battle view at the ground's height, or in the covering mod's map rectangle.
+pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (ty, cx, cz, color) = (unit_type(c, a, 0)?, int(a, 1)?, int(a, 2)?, color_arg(a, 3)?);
+    canvas(c)?;
+    let h = host(c);
+    let (w, d) = map_size(&h.mem);
+    if !(0..w).contains(&cx) || !(0..d).contains(&cz) {
+        return Ok(());
+    }
+    let (fx, fz) = footprint(h, ty);
+    let (x0, z0, x1, z1) = (16 * cx, 16 * cz, 16 * (cx + fx), 16 * (cz + fz));
+    let y = ground(h, (x0 + x1) / 2, (z0 + z1) / 2);
+    let cl = running(h).0;
+    let r = if is_covered(cl) {
+        let Some([mx, my, mw, mh]) = cl.covering_rect() else { return Ok(()) };
+        let on = |v: i32, from: i32, size: i32, cells: i32| from + (v as i64 * size as i64).div_euclid(16 * cells as i64) as i32;
+        [on(x0, mx, mw, w), on(z0 - (y >> 1), my, mh, d), on(x1, mx, mw, w), on(z1 - (y >> 1), my, mh, d)]
+    } else {
+        let at = |x: i32, z: i32| to_screen(&cl.state, x as i64, y as i64, z as i64);
+        let ((ax, ay), (bx, by)) = (at(x0, z0), at(x1, z1));
+        [ax as i32, ay as i32, bx as i32, by as i32]
+    };
+    outline(canvas(c)?, r, color);
+    Ok(())
+}
+
+/// A player's colour: the middle of its logo on the minimap, whose frames are by colour.
+pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let player = int(a, 0)?;
+    if !(0..PV::players_N as i32).contains(&player) {
+        return bad("no such player");
+    }
+    let h = host(c);
+    let frame = h.mem.r8(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize + ViewPlayer::color) as u32) as i32;
+    if let Some(v) = running(h).0.ground.colors.get(&frame) {
+        o.int(*v);
+        return Ok(());
+    }
+    let logo = gaf_frame(h, b"anims\\fx.gaf", b"radlogo", frame);
+    let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
+    running(h).0.ground.colors.insert(frame, v);
+    o.int(v);
+    Ok(())
+}
+
+// ---- images
+
+fn gaf_frame(h: &mut Host, path: &[u8], entry: &[u8], frame: i32) -> Option<Arc<files::gaf::GafFrame>> {
+    let gaf = files::gaf::Gaf::parse(&file(h, path, true)?).ok()?;
+    let f = gaf.find(entry)?.frames.get(usize::try_from(frame).ok()?)?;
+    Some(f.frame.clone())
+}
+
+fn image_name(of: usize, slot: usize) -> Vec<u8> {
+    format!("@client{of}.{slot}").into_bytes()
+}
+
+/// Gives the picture to the display under the slot's name, which a later image of the slot replaces.
+fn upload(disp: &mut Display, name: &[u8], w: i32, h: i32, key: u8, pix: Vec<u8>) {
+    disp.pictures.insert(name.to_vec(), Pic { w, h, xo: 0, yo: 0, hash: hb(&pix) });
+    if let Some(l) = disp.live.as_mut() {
+        l.push(LiveOp::Picture { keys: vec![name_field(name)], w, h, xo: 0, yo: 0, transparent: key as i32, pix });
+    }
+}
+
+fn show(h: &mut Host, slot: usize) {
+    let cl = running(h).0;
+    let of = cl.cur;
+    let Some(Some(i)) = cl.mods[of].images.get_mut(slot) else { return };
+    let hidden = |p: usize| i.hidden.get(p).copied().unwrap_or(false);
+    let mut used = [false; 256];
+    for (_, v) in i.pix.iter().enumerate().filter(|(p, _)| !hidden(*p)) {
+        used[*v as usize] = true;
+    }
+    let free = used.iter().position(|u| !u);
+    let key = free.unwrap_or(0) as u8;
+    let pix: Vec<u8> = i.pix.iter().enumerate().map(|(p, v)| if hidden(p) { key } else { *v }).collect();
+    i.opaque = free.is_none();
+    let (w, ht) = (i.w, i.h);
+    if let Some(p) = h.present.as_deref_mut() {
+        upload(&mut p.disp, &image_name(of, slot), w, ht, key, pix);
+    }
+}
+
+/// Takes a new image into the running mod's lowest free slot: its handle, or nil past the limits.
+fn keep(c: C, i: Option<Image>, o: &mut Enc) -> Out {
+    let h = host(c);
+    let cl = running(h).0;
+    let images = &mut cl.mods[cl.cur].images;
+    let (n, pixels) = images.iter().flatten().fold((0, 0), |(n, p), i| (n + 1, p + i.pix.len()));
+    let Some(i) = i.filter(|i| n < MAX_IMAGES && pixels + i.pix.len() <= MAX_PIXELS) else {
+        o.nil();
+        return Ok(());
+    };
+    let slot = images.iter().position(|s| s.is_none()).unwrap_or(images.len());
+    if slot == images.len() {
+        images.push(None);
+    }
+    images[slot] = Some(i);
+    show(h, slot);
+    o.int(slot as i64 + 1);
+    Ok(())
+}
+
+fn picture(w: i32, h: i32, pix: Vec<u8>, transparent: Option<u8>) -> Image {
+    let hidden = transparent.map_or(Vec::new(), |t| pix.iter().map(|p| *p == t).collect());
+    Image { w, h, pix, hidden, transparent, opaque: false, map: None }
+}
+
+fn transparent(a: &[Arg], i: usize) -> Out<Option<u8>> {
+    match a.get(i) {
+        None | Some(Arg::Nil) => Ok(None),
+        _ => Ok(Some(color_arg(a, i)? as u8)),
+    }
+}
+
+/// The running mod's image that argument 1 is the handle of, and its slot.
+fn image_of<'a>(c: C<'a, '_>, a: &[Arg]) -> Out<(usize, &'a mut Image)> {
+    let k = int(a, 0)? as i64 - 1;
+    let h: &'a mut Host = host(c);
+    let cl = running(h).0;
+    match usize::try_from(k).ok().and_then(|k| Some((k, cl.mods[cl.cur].images.get_mut(k)?.as_mut()?))) {
+        Some(found) => Ok(found),
+        None => bad("argument 1 is not an image"),
+    }
+}
+
+fn place(c: C, a: &[Arg], xs: &[i32], ys: &[i32]) -> Out {
+    let (k, i) = image_of(c, a)?;
+    let (w, h, kind) = (i.w, i.h, if i.opaque { "sprite_opaque" } else { "sprite" });
+    let name = name_field(&image_name(running(host(c)).0.cur, k));
+    let d = canvas(c)?;
+    for (x, y) in xs.iter().zip(ys) {
+        let area = inter([*x, *y, x.saturating_add(w), y.saturating_add(h)], d.clip);
+        d.add(kind, area, &format!("{name} {x} {y}"), None);
+    }
+    Ok(())
+}
+
+pub fn image(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    place(c, a, &[coord(a, 1)?], &[coord(a, 2)?])
+}
+
+pub fn images(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (xs, ys) = (ints(a, 1)?, ints(a, 2)?);
+    if xs.len() != ys.len() {
+        return bad("the lists are not of one length");
+    }
+    place(c, a, xs, ys)
+}
+
+pub fn image_pcx(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let (path, t) = (text_arg(a, 0)?, transparent(a, 1)?);
+    let i = file(host(c), path, true).and_then(|b| files::pcx::Pcx::parse(&b).ok()).and_then(|p| {
+        let (w, h) = (p.width as i32, p.height as i32);
+        (w > 0 && h > 0 && p.pixels.len() == w as usize * h as usize).then(|| picture(w, h, p.pixels, t))
+    });
+    keep(c, i, o)
+}
+
+pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let (path, entry, frame) = (text_arg(a, 0)?, text_arg(a, 1)?, int(a, 2)?);
+    let i = gaf_frame(host(c), path, entry, frame).and_then(|f| {
+        let (w, h) = (f.width as i32, f.height as i32);
+        let n = w as usize * h as usize;
+        let whole = n > 0 && f.plain_pixels().len() == n && f.plain_transparent().len() == n;
+        whole.then(|| Image { hidden: f.plain_transparent().to_vec(), transparent: Some(f.color_key), ..picture(w, h, f.plain_pixels().to_vec(), None) })
+    });
+    keep(c, i, o)
+}
+
+fn size_args(a: &[Arg]) -> Out<(i32, i32)> {
+    let (w, h) = (int(a, 0)?, int(a, 1)?);
+    if w < 1 || h < 1 || w as i64 * h as i64 > MAX_PIXELS as i64 {
+        return bad("the image's size is out of range");
+    }
+    Ok((w, h))
+}
+
+pub fn image_pixels(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let ((w, h), pix, t) = (size_args(a)?, text_arg(a, 2)?, transparent(a, 3)?);
+    if pix.len() != w as usize * h as usize {
+        return bad("the string is not of width times height bytes");
+    }
+    keep(c, Some(picture(w, h, pix.to_vec(), t)), o)
+}
+
+pub fn image_recolor(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let (from, to) = (color_arg(a, 1)? as u8, color_arg(a, 2)? as u8);
+    let i = image_of(c, a)?.1;
+    let (mut pix, mut hidden) = (i.pix.clone(), i.hidden.clone());
+    hidden.resize(pix.len(), false);
+    for (p, gone) in pix.iter_mut().zip(hidden.iter_mut()) {
+        if *p == from && !*gone {
+            *p = to;
+            *gone = i.transparent == Some(to);
+        }
+    }
+    let new = Image { w: i.w, h: i.h, pix, hidden, transparent: i.transparent, opaque: false, map: None };
+    keep(c, Some(new), o)
+}
+
+fn palette(h: &mut Host) -> Option<Arc<Palette>> {
+    if let Some(p) = &running(h).0.ground.palette {
+        return Some(p.clone());
+    }
+    let p = Arc::new(Palette::new(&file(h, b"palettes\\palette.pal", true).filter(|b| b.len() >= 1024)?));
+    running(h).0.ground.palette = Some(p.clone());
+    Some(p)
+}
+
+fn tnt(h: &mut Host) -> Option<Arc<files::tnt::Tnt>> {
+    if running(h).0.ground.tnt.is_none() {
+        let path = format!("maps\\{}.tnt", running(h).0.map);
+        let t = file(h, path.as_bytes(), true).and_then(|b| files::tnt::Tnt::parse(&b).ok()).map(Arc::new);
+        running(h).0.ground.tnt = Some(t);
+    }
+    running(h).0.ground.tnt.clone().flatten()
+}
+
+/// The ground's picture scaled to w by h: the palette colour nearest the mean of the pixels each one covers, of which it takes at
+/// least 8 evenly spaced ones along each axis when it covers more.
+fn scaled(t: &files::tnt::Tnt, p: &Palette, w: i32, h: i32) -> Vec<u8> {
+    let (tw, gfx) = (t.tile_map_width as usize, t.tile_graphics());
+    let (mw, mh) = (32 * tw, 32 * t.tile_map_height as usize);
+    let samples = |i: usize, n: usize, size: usize| {
+        let (from, to) = (i * size / n, ((i + 1) * size / n).max(i * size / n + 1).min(size));
+        (from..to).step_by(((to - from) / 8).max(1))
+    };
+    let columns: Vec<Vec<usize>> = (0..w as usize).map(|x| samples(x, w as usize, mw).collect()).collect();
+    let mut near: HashMap<[i32; 3], u8> = HashMap::new();
+    let mut out = Vec::with_capacity(w as usize * h as usize);
+    for y in 0..h as usize {
+        let rows: Vec<usize> = samples(y, h as usize, mh).collect();
+        for xs in &columns {
+            let mut sum = [0i32; 3];
+            for z in &rows {
+                for x in xs {
+                    let tile = t.tile_indices.get(z / 32 * tw + x / 32).copied().unwrap_or(0) as usize;
+                    let index = gfx.get(1024 * tile + 32 * (z % 32) + x % 32).copied().unwrap_or(0);
+                    let rgb = p.rgb[index as usize];
+                    (0..3).for_each(|i| sum[i] += rgb[i]);
+                }
+            }
+            let n = (rows.len() * xs.len()).max(1) as i32;
+            let mean = sum.map(|v| v / n);
+            out.push(*near.entry(mean).or_insert_with(|| p.nearest(mean)));
+        }
+    }
+    out
+}
+
+fn fogged(h: &Host, p: &Palette, colors: &[u8], w: i32, ht: i32) -> Vec<u8> {
+    let (g, gw, gh) = sight_grid(&h.mem);
+    let (mw, md) = map_size(&h.mem);
+    let cell = |i: i32, n: i32, cells: i32, max: usize| (((i as i64 * cells as i64 * 16 / n as i64) >> 5) as usize).min(max.saturating_sub(1));
+    let columns: Vec<usize> = (0..w).map(|x| cell(x, w, mw, gw)).collect();
+    let mut out = Vec::with_capacity(colors.len());
+    for (y, row) in colors.chunks_exact(w as usize).enumerate() {
+        let from = cell(y as i32, ht, md, gh) * gw;
+        out.extend(row.iter().zip(&columns).map(|(v, x)| match g.get(from + x) {
+            Some(2) => *v,
+            Some(1) => p.gray[*v as usize],
+            _ => 0,
+        }));
+    }
+    out
+}
+
+pub fn image_map(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let ((w, ht), fog) = (size_args(a)?, flag(a, 2));
+    let h = host(c);
+    let made = palette(h).zip(tnt(h)).map(|(p, t)| {
+        let colors = scaled(&t, &p, w, ht);
+        if fog {
+            Image { map: Some(Arc::new(colors.clone())), ..picture(w, ht, fogged(h, &p, &colors, w, ht), None) }
+        } else {
+            picture(w, ht, colors, None)
+        }
+    });
+    keep(c, made, o)
+}
+
+pub fn image_refresh(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let (k, i) = image_of(c, a)?;
+    let (w, ht, map) = (i.w, i.h, i.map.clone());
+    let h = host(c);
+    let Some((colors, p)) = map.zip(palette(h)) else { return Ok(()) };
+    let pix = fogged(h, &p, &colors, w, ht);
+    let i = image_of(c, a)?.1;
+    if i.pix != pix {
+        i.pix = pix;
+        show(host(c), k);
+    }
+    Ok(())
+}
+
+pub fn image_size(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let i = image_of(c, a)?.1;
+    o.int(i.w).int(i.h);
+    Ok(())
+}
+
+pub fn image_free(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let k = image_of(c, a)?.0;
+    let h = host(c);
+    let cl = running(h).0;
+    let of = cl.cur;
+    cl.mods[of].images[k] = None;
+    drop_picture(h, of, k);
+    Ok(())
+}
+
+fn drop_picture(h: &mut Host, of: usize, slot: usize) {
+    if let Some(p) = h.present.as_deref_mut() {
+        let name = image_name(of, slot);
+        // the window keeps a picture by its name for good, so its pixels are replaced
+        upload(&mut p.disp, &name, 1, 1, 0, vec![0]);
+        p.disp.pictures.remove(&name);
+    }
+}
+
+/// Frees every image of a mod.
+pub fn free_all(h: &mut Host, of: usize) {
+    let images = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(of)).map(|m| std::mem::take(&mut m.images)).unwrap_or_default();
+    for (slot, _) in images.iter().enumerate().filter(|(_, i)| i.is_some()) {
+        drop_picture(h, of, slot);
+    }
+}

@@ -16,7 +16,7 @@ use crate::wasm::{AsContextMut, Val};
 
 mod dispimp;
 pub mod display;
-mod otherimp;
+pub(crate) mod otherimp;
 pub mod test;
 
 pub use test::prestest;
@@ -385,6 +385,14 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     let p = &input.parts;
     // the music's ends come last among the frame's inputs
     let mut inputs = input.inputs.clone();
+    #[cfg(feature = "mods")]
+    let offered = h.client.is_some() && input.view;
+    #[cfg(not(feature = "mods"))]
+    let offered = false;
+    if !offered {
+        // the wheel and the middle button are the client scripts' alone (specs/client-lua.md, section 2)
+        inputs.retain(|e| e.kind < 13);
+    }
     let st = state(h);
     if st.fade_end.is_some_and(|f| f <= input.frame as i32) {
         st.fade_end = None;
