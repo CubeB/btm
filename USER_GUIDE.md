@@ -234,6 +234,7 @@ A client mod can add effects to the battle: lights, glow, shadows, smoke, moving
 
 - On a computer with two graphics cards btm changes to the faster one for them. To choose one yourself, set `WGPU_POWER_PREF` to `low` or `high` in the environment.
 - When the effects take too long, btm draws the water and the shadows less finely.
+- While a client mod sets a panel size or a battle zoom other than 100%, there are no effects, and `--hd-units` draws no finer models.
 - A mod's own sounds follow the game's effects volume.
 - What a mod keeps between matches is in the folder `client-saves`, beside the [mod store](#the-mod-store). You can delete it.
 
