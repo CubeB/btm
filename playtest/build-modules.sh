@@ -8,7 +8,7 @@ export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.100.1}
 LINKER_SED=
 case "$(uname -s)" in MINGW*|MSYS*) LINKER_SED='s#ld-wrap[.]sh#.playtest-ld-wrap.cmd#g' ;; esac
 mkdir -p core/modules
-for m in wind_meteors economy features ai pathfinding weapons targeting los_radar orders units players map scripts movement mission presentation; do
+for m in engine wind_meteors economy features ai pathfinding weapons targeting los_radar orders units players map scripts movement mission presentation; do
   sed "$LINKER_SED" "$m/build.sh" > "$m/.playtest-build.sh"
   [ -z "$LINKER_SED" ] || printf '@sh "%%~dp0ld-wrap.sh" %%*\r\n' > "$m/.playtest-ld-wrap.cmd"
   if ! (cd "$m" && sh ./.playtest-build.sh) > "core/modules/$m.log" 2>&1; then
