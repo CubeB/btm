@@ -21,7 +21,8 @@ macro_rules! wasm_bytes {
 pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().map(|n| (*n, plain_module_bytes(n))).collect();
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
-    // the digest too
+    // the digest too. The mods builds of the presentation and the client Lua module are not: a player's own client mods choose them, and
+    // they reach the match only by the commands anyone can send
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
@@ -489,6 +490,8 @@ pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str,
 /// A store over a machine with every module loaded and the block started, for the tests that need the engine's allocator.
 #[cfg(test)]
 pub fn test_store() -> Store<Host> {
+    #[cfg(feature = "mods")]
+    let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut m = Machine::new().expect("the machine");
     m.init_state();
     m.store
