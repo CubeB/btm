@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.2 those are targeting, units, scripts, orders and weapons. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.3 those are targeting, units, scripts, orders, weapons and economy. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.2
+### The `hooks` import group, version 1.3
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -188,12 +188,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 17 at version 1.2 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 19 at version 1.3 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 17 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 19 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -246,6 +246,8 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `GameFrame` | the tick's phase, fixed word 2; it is never 30 or 31 | 32 |
 | `UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `UnitDamaged`, `DamageAmount` | the unit's type, its `unitDefIndex`, fixed word 2 | 65536 |
 | `WeaponFired` | the weapon's ID, fixed word 3 | 256 |
+| `WeaponSlotsForOrder` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
+| `ResourceIncome` | the player's number, fixed word 1 | 32 |
 
 A subject below 0 or at or above *R* is **out of range**.
 
@@ -497,7 +499,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.2 of the group has these hooks; version 1.1 had the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.3 of the group has these hooks; version 1.2 had the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -519,6 +521,8 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 15 | `UnitDamaged` | Event | 5: the unit's unit number, its `unitDefIndex`, the amount, the attacker's unit number (−1 none), the damage kind | 0 | weapons |
 | 16 | `DamageAmount` | Value | 4: the unit's unit number, its `unitDefIndex`, the attacker's unit number (−1 none), the damage kind | 0 | weapons |
 | 17 | `WeaponFired` | Event | 4: the unit's unit number, weapon slot (0 to 2), the weapon's ID, the target's unit number (−1 when the slot aims at a ground position) | 0 | weapons |
+| 18 | `WeaponSlotsForOrder` | Allow | 3: the unit's unit number, the order's kind (`specs/orders.md`), the unit's `unitDefIndex` | 0 | orders |
+| 19 | `ResourceIncome` | Value | 3: the player's number, its `controller`, the match's difficulty (`econworld.Difficulty`) | 0 | economy |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -711,9 +715,30 @@ How much health does this hit take?
   paid for and the reload begins (`specs/weapons.md`, "The hooks"). A weapon that a death sets off is not fired.
 - **Up to date.** The unit as its `UpdateUnitWeapons` call has left it so far.
 
+#### `WeaponSlotsForOrder`
+
+May this order, by which a unit works on something, hold the unit's weapons? A weapon that an order holds picks no target of its own.
+
+- **Raised** by orders where a unit begins to capture, to build, to help build, to reclaim a unit or to repair one, in place of
+  the claim of all three slots (`specs/orders.md`, "The hooks"). Orders that aim the weapons themselves, and orders of an
+  aircraft's flight, raise nothing. Reclaiming a feature holds no weapon.
+- **The engine's answer** is allowed. Refused, the three slots are released, so each picks targets as an idle unit's does. The order
+  goes on either way.
+- **Up to date.** As the order's run found the unit.
+
+#### `ResourceIncome`
+
+What share of its income does this player get, in thousandths?
+
+- **Raised** by economy wherever it reads a player's handicap, for an active player (`specs/economy.md`, "The hook"): once in a
+  settlement for each run of units of one owner, and once for each INCOME event, such as a reclaimed feature's.
+- **The engine's answer** is 500 for a computer player at difficulty 0, 700 at difficulty 1, and 1000 otherwise.
+- **The result**, when it isn't the engine's, is held to 0 to 1000000, and the handicap is that number ÷ 1000.
+- **Up to date.** The units settled before this one have been.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.2. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.3. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this projectile hit this unit.
@@ -721,10 +746,10 @@ its raise when its spec is written:
 - Does this unit give sight.
 - AI decisions.
 - `UnitWaterState`, `SelfHeal`.
-- `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `ResourceIncome`, `StatsAccumulate`,
-  `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSlotsForOrder`, `WeaponSpread`, `ProjectileExpired`.
+- `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `StatsAccumulate`,
+  `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
 - `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
-- Unsynced scripts and hooks that do not affect the simulation, such as the interface's.
+- Hooks that do not affect the simulation, such as the interface's, are not of this spec: `specs/client-lua.md` has them.
 
 ### 4.10 Checks when the mod set is resolved
 
@@ -738,8 +763,9 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
   custom keys (a COB value number, a tick's phase).
 
-Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook calls it, and it can't call `Send` or
-`StoreWrite`. It may read stores, through `Store`, `StoreSize` and `FindMod`.
+Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
+or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
+store.
 
 ### 4.11 The questions of #199
 
@@ -809,5 +835,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.2, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.3, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

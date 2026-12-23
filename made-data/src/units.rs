@@ -30,7 +30,7 @@ const UNITS: [Unit; 7] = [
         category: "COMMANDER CTRL_C MOBILE WEAPON NOTAIR NOTSUB",
         weapon: Some("MADELASER"),
         builds: &["GEN", "PIT", "SHOP", "POST"],
-        keys: "BuildCostMetal=2500 BuildCostEnergy=25000 BuildTime=75000 MaxDamage=3000 SightDistance=450 CanAttack=1 Builder=1 WorkerTime=300 \
+        keys: "BuildCostMetal=1700 BuildCostEnergy=14000 BuildTime=42000 MaxDamage=2600 SightDistance=450 CanAttack=1 Builder=1 WorkerTime=300 \
                BuildDistance=200 EnergyMake=100 MetalMake=5 EnergyStorage=2000 MetalStorage=2000 canreclamate=1 commander=1 showplayername=1 \
                ExplodeAs=MADEBLAST SelfDestructAs=MADEBLAST",
     },

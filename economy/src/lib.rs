@@ -2,6 +2,8 @@
 
 use core::ptr::{read_unaligned, read_volatile, write_unaligned, write_volatile};
 
+mod hooks;
+
 #[link(wasm_import_module = "econworld")]
 extern "C" {
     #[link_name = "Tick"]
@@ -279,7 +281,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         2 => request(a, rd32(ev + 12), rf(ev + 16), rf(ev + 20)),
         _ => {
             let res = rd32(ev + 12);
-            let h = handicap(player as i32);
+            let h = handicap(player as i32, &mut None);
             if res & 1 != 0 {
                 let v = income(rf(a + L_MAKE), rf(ev + 16) as f64, h);
                 wf(a + L_MAKE, v);
@@ -398,6 +400,7 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
     wf(p + P_METAL_CAP, 0.0);
     let mut cap_e = 0f32;
     let mut cap_m = 0f32;
+    let mut asked = None;
 
     while (u as u32) <= last {
         let mut ui = [0i32; 15];
@@ -410,7 +413,7 @@ pub extern "C" fn UpdatePlayerEconomy(player: i32) {
                 Some(a) => a,
                 None => dummy2.as_mut_ptr() as u32,
             };
-            let h = handicap(ui[0]);
+            let h = handicap(ui[0], &mut asked);
             let tf = |i: usize| f32::from_bits(ti[i] as u32);
             let (structure, active, moving) = (ui[2] != 0, ui[3] != 0, ui[6] != 0);
             let v = tf(1);
@@ -668,10 +671,10 @@ pub extern "C" fn UpdateMetalExtraction(unit: i32) {
 }
 
 // The handicap of player q: imports PlayerInfo, and Difficulty when it is a computer player.
-fn handicap(q: i32) -> Option<f64> {
+fn handicap(q: i32, asked: &mut hooks::Asked) -> Option<f64> {
     let mut pi = [0i32; 9];
     unsafe { w_player_info(q, pi.as_mut_ptr()) };
-    if pi[0] != 0 && pi[1] == 2 {
+    let engine = if pi[0] != 0 && pi[1] == 2 {
         match unsafe { w_difficulty() } {
             0 => Some(0.5),
             1 => Some(0.7),
@@ -679,7 +682,11 @@ fn handicap(q: i32) -> Option<f64> {
         }
     } else {
         None
+    };
+    if pi[0] == 0 {
+        return engine;
     }
+    hooks::income(q, pi[1], engine, asked)
 }
 
 #[no_mangle]

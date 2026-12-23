@@ -90,6 +90,11 @@ pub struct Host<A> {
     /// how many guests' hashes of a tick were compared with the host's
     reported: BTreeMap<u32, usize>,
     pause_requests: u32,
+    /// the slot whose pause it is, while the match is paused
+    pause_of: Option<u8>,
+    /// who let the match go on last, and whose pause that ended, when it was another's: a second request of the same slot (its menu
+    /// opened and closed) gives the pause back to the one who made it
+    pause_ended: Option<(u8, u8)>,
     /// whether a player has paused the match: the guests are told in every `State`
     pub paused: bool,
     /// 0 waits for ever
@@ -117,6 +122,8 @@ impl<A: Clone + PartialEq> Host<A> {
             events: Vec::new(),
             reported: BTreeMap::new(),
             pause_requests: 0,
+            pause_of: None,
+            pause_ended: None,
             paused: false,
             drop_ms: DROP_MS,
             max_waiting: MAX_PENDING_COMMANDS * 2,
@@ -155,6 +162,7 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn submit(&mut self, cmd: Command) {
         if cmd == crate::sequencer::PAUSE {
             self.pause_requests += 1;
+            self.turn_pause(self.host_slot);
         } else {
             self.seq.push_host(cmd);
         }
@@ -163,6 +171,28 @@ impl<A: Clone + PartialEq> Host<A> {
     /// How many times a player asked to pause or to go on since the last call. Each request turns the pause over.
     pub fn take_pause_requests(&mut self) -> u32 {
         std::mem::take(&mut self.pause_requests)
+    }
+
+    /// A request of `slot` turns the pause over.
+    fn turn_pause(&mut self, slot: u8) {
+        match self.pause_of.take() {
+            Some(of) => self.pause_ended = (of != slot).then_some((slot, of)),
+            None => {
+                let back = self.pause_ended.take().filter(|(by, _)| *by == slot);
+                self.pause_of = Some(back.map_or(slot, |(_, of)| of));
+            }
+        }
+    }
+
+    /// The guest of `slot` is gone, and the pause it made with it. True when the match was paused by it and goes on now; its going
+    /// never pauses a match that runs.
+    pub fn pause_left(&mut self, slot: u8) -> bool {
+        self.pause_ended = self.pause_ended.filter(|(by, of)| *by != slot && *of != slot);
+        if self.pause_of != Some(slot) {
+            return false;
+        }
+        self.pause_of = None;
+        true
     }
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
@@ -205,6 +235,11 @@ impl<A: Clone + PartialEq> Host<A> {
             let oldest = *self.own_hashes.keys().next().unwrap();
             self.their_hashes.retain(|t, _| *t >= oldest);
         }
+    }
+
+    /// Whether the guest of `slot` is in the session: it was added, and has not left or been dropped.
+    pub fn is_here(&self, slot: u8) -> bool {
+        self.links.iter().any(|l| l.slot == slot && !l.gone)
     }
 
     /// Whether every guest still in the match has loaded it. A guest that was dropped is not waited for.
@@ -300,6 +335,7 @@ impl<A: Clone + PartialEq> Host<A> {
                     // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than this waiting here is not an honest guest
                     if c == crate::sequencer::PAUSE {
                         self.pause_requests += 1;
+                        self.turn_pause(slot);
                     } else if self.seq.waiting(slot) < self.max_waiting {
                         self.seq.push(slot, c);
                     }
@@ -574,6 +610,11 @@ impl<A: Clone + PartialEq> Guest<A> {
     pub fn submit(&mut self, cmd: Command) -> bool {
         self.dirty = true;
         self.out.push(cmd).is_ok()
+    }
+
+    /// How many more commands `submit` takes now.
+    pub fn room(&self) -> usize {
+        MAX_PENDING_COMMANDS.saturating_sub(self.out.len())
     }
 
     /// The bundle of the next tick, when it has arrived: the tick and its commands.

@@ -8,6 +8,7 @@ presentation module loaded and a script of mouse input: each player selects its 
   * each player's order travelled: the host's record holds a command of each slot;
   * the guest presses the pause key twice: the host says the match is paused, and then that it goes on; both windows are told to
     show "paused by a player" (with no window it is a line `status: ...` on the standard output), and the second press clears it;
+  * while the guest has the match paused, both screens have the pause picture, and no longer once either player lets it go on;
   * the two records (every delivered command, every sync hash) are equal as far as both go (a peer stops when its frames are done,
     so one record is a little longer);
   * the host's record replays in the headless core, with no presentation module, as the other player, with every sync hash equal.
@@ -151,7 +152,7 @@ def size_case(a, out):
     port = s.getsockname()[1]
     s.close()
     sizes = {"host": (1280, 960), "guest": (800, 600)}
-    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "800", "--tick-ms", "10", "--script", script]
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "8000", "--tick-ms", "10", "--script", script]
     dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
     for d in dirs.values():
         os.makedirs(d, exist_ok=True)
@@ -285,6 +286,54 @@ def scenario_of(d):
     return ""
 
 
+def pause_shown_case(a, out, resumes="guest"):
+    """The guest pauses the match, and `resumes` lets it go on: each player's screen has the pause picture while the match stands and only
+    then, whoever pressed the key. Frames are paced as in a window, so that both are in the pause at frame 400."""
+    out = os.path.join(out, "pause-shown-" + resumes)
+    dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
+    scripts = {k: "400 shot\n540 shot\n" for k in dirs}
+    scripts["guest"] += "300 key down 19\n302 key up 19\n"
+    scripts[resumes] += "460 key down 19\n462 key up 19\n"
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    how = {"host": ["--host", "--scenario", os.path.join(SCEN, "decided.txt"), "--advertise", "127.0.0.1", "--port", str(port), "--auto-start"], "guest": ["--join", "127.0.0.1:%d" % port]}
+    procs = {}
+    for k in ("host", "guest"):
+        os.makedirs(dirs[k], exist_ok=True)
+        script = os.path.join(dirs[k], "script.txt")
+        with open(script, "w", newline="\n") as f:
+            f.write(scripts[k])
+        with open(os.path.join(dirs[k], "log.txt"), "w") as log:
+            procs[k] = subprocess.Popen([os.path.abspath(a.playtest), "--game", a.game, "--headless", "--realtime", "--frames", "560", "--script", script, "--shots", os.path.join(dirs[k], "shots"),
+                                         "--net-out", dirs[k], "--secret", "0123456789"] + how[k], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=out)
+        time.sleep(0.5)
+    codes = {}
+    for k, p in procs.items():
+        try:
+            codes[k] = p.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            codes[k] = "timeout"
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return [("the pause picture", False, "no PIL")]
+    res = []
+    for k in dirs:
+        what = "the guest pauses, the %s lets it go on: the %s's screen shows it" % (resumes, k)
+        try:
+            # the pause picture's place in a 640 by 480 frame, and a place of the same size below it where nothing changes
+            paused, on = [Image.open(os.path.join(dirs[k], "shots", "frame-%05d.png" % n)).convert("RGB") for n in (400, 540)]
+        except OSError:
+            res.append((what, False, "no screenshot, exits %s" % codes))
+            continue
+        changed = [sum(n for n, c in ImageChops.difference(paused.crop(box), on.crop(box)).getcolors(1 << 24) if c != (0, 0, 0)) for box in ((324, 224, 444, 258), (324, 324, 444, 358))]
+        res.append((what, codes == {"host": 0, "guest": 0} and changed[0] > 1000 and changed[1] < 100, "%d pixels changed there, %d below, exits %s" % (changed[0], changed[1], codes)))
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--playtest", required=True)
@@ -292,7 +341,8 @@ def main():
     ap.add_argument("--game", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--scenario", default="ai")
-    ap.add_argument("--frames", type=int, default=2600)
+    # the frames are not paced: a fast machine needs many for the ticks of five sync hashes
+    ap.add_argument("--frames", type=int, default=8000)
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -363,11 +413,13 @@ def main():
         r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", paths["host"], "--slot", "1"], capture_output=True, text=True)
         line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
         all_h = sum(1 for l in recs["host"] if l[0] == "h")
-        res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+        res.append(("the host's record replays headless as the other player", ("%d sync hashes equal to the record's" % all_h) in line and r.returncode == 0, "exit %d, %s" % (r.returncode, line)))
     res += end_case(a, out)
     res += loser_goes_case(a, out)
     res += last_tick_case(a, out)
     res += size_case(a, out)
+    res += pause_shown_case(a, out)
+    res += pause_shown_case(a, out, "host")
     bad = 0
     for what, ok, detail in res:
         print("%s %-52s %s" % ("pass" if ok else "FAIL", what, detail), flush=True)

@@ -177,7 +177,7 @@ pub unsafe fn match_start() {
     // the layers of a match that ended are dropped with no close rule
     s.yesno_open = 0;
     s.close_n = 0;
-    cap::match_start();
+    cap::match_start(); #[cfg(feature = "mods")] crate::mods::match_start();
     crate::a::hull_cache_clear();
     gui::match_start();
     side::match_start();
@@ -333,7 +333,7 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
     if crate::frame::live() && s.box_on == 0 {
         (mx, my) = e::cursor_pos();
         if crate::screen::in_view(mx, my) {
-            e::compute_cursor(mx, my);
+            e::compute_cursor(mx, my); #[cfg(feature = "mods")] if !crate::mods::point_ground(mx, my, crate::mods::under(mx, my, 0)) { return None; }
             side::site_values(e::cursor_world16());
         }
     }
@@ -560,7 +560,7 @@ pub unsafe fn take_events() {
             }
             5..=8 => {
                 if (s.mq_n as usize) < NQ {
-                    s.mq[s.mq_n as usize] = [k - 3, a, b, held];
+                    s.mq[s.mq_n as usize] = [k - 3, a, b, held]; #[cfg(feature = "mods")] if k == 5 || k == 7 { s.mq[s.mq_n as usize][3] |= crate::mods::press_tag(); }
                     s.mq_n += 1;
                 }
             }
@@ -791,9 +791,9 @@ pub unsafe fn frame_begin() {
     if gg.frame == 1 && gg.map[0] != 0 {
         game_palette();
     }
-    intake();
+    #[cfg(not(feature = "mods"))] let replayed = false; #[cfg(feature = "mods")] let replayed = crate::mods::frame_begin(); intake();
     resolve_deferred();
-    cap::replay();
+    if !replayed { cap::replay(); }
     // a Yes that an end-of-frame pass took (its closing of the question has just been replayed): the leave follows it in this frame
     leave_check();
     if gg.left != 0 && u().leave_frame == gg.frame {

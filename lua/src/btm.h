@@ -5,7 +5,7 @@
 #include "arena.h"
 #include <stdint.h>
 
-#define HOOKS 17
+#define HOOKS 19
 /* The handler table's key of a script's handler on a hook. */
 #define HANDLER_KEY(script, hook) ((lua_Integer)(script) * (HOOKS + 1) + (hook))
 #define ERROR_RECORD 1024

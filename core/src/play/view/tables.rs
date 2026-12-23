@@ -2,8 +2,8 @@
 //!
 //! With a limit of `STOCK_LIMIT` or below they are the `PlayerView`'s own arrays, at the kit's offsets. Above it they are in the tail of the
 //! second region (`LOAD_MORE_BASE`), sized from the limit; the rest of the `PlayerView` stays where it is.
-//! Above `DEFAULT_LIMIT` the frame's input arrays, the radar arena and the sim event queue have areas there too, before the tables: the
-//! stock ones are sized for the 2,500 units of the default limit.
+//! Above `DEFAULT_LIMIT` the radar arena and the sim event queue have areas there too, before the tables: the stock ones are sized for the
+//! 2,500 units of the default limit. A frame's input arrays have one at any limit, for when they pass the scratch area.
 //! Every offset is from `VIEW_BASE`. A record after the `PlayerView`, zero in a stock match, tells the presentation module where they are.
 use super::layout::{self as lay, PlayerView as PV};
 use crate::engine::QUEUE_RECORDS;
@@ -97,6 +97,12 @@ pub fn far_base(limit: u32) -> u32 {
     (end - FRAME_BYTES - ARENA_BYTES - queue_bytes(limit.min(MAX_LIMIT)) - tables) & !0xffff
 }
 
+/// Where a frame's input arrays go when they pass the scratch area, in a match whose areas start at `far_base`: the first of those areas, or
+/// the end of the region in a match that has none.
+pub fn frame_area(far_base: u32) -> u32 {
+    far_base.min(LOAD_MORE_BASE + LOAD_MORE_SIZE - FRAME_BYTES)
+}
+
 /// The radar arena of a match of this limit: its header's address and the bytes after the header; None for the stock one in the sim block.
 pub fn arena(limit: u32) -> Option<(u32, u32)> {
     (limit > DEFAULT_LIMIT).then(|| (far_base(limit) + FRAME_BYTES, ARENA_BYTES - HEADER))
@@ -138,7 +144,11 @@ impl Tables {
 
     /// The tables of the view at the start of `v`, by its record.
     pub fn of_view(v: &[u8]) -> Tables {
-        let Some(r) = v.get(RECORD..RECORD + 4 * RECORD_WORDS) else { return STOCK };
+        v.get(RECORD..RECORD + 4 * RECORD_WORDS).map_or(STOCK, Tables::of_record)
+    }
+
+    /// The tables a record's bytes say, the stock ones without its mark.
+    pub fn of_record(r: &[u8]) -> Tables {
         let w = |i: usize| u32::from_le_bytes(r[4 * i..4 * i + 4].try_into().unwrap());
         if w(0) != MARK {
             return STOCK;
@@ -160,6 +170,10 @@ mod tests {
         }
         for l in [MIN_LIMIT, DEFAULT_LIMIT] {
             assert_eq!((far_base(l), queue(l), arena(l)), (LOAD_MORE_BASE + LOAD_MORE_SIZE, None, None));
+        }
+        for l in [MIN_LIMIT, DEFAULT_LIMIT, DEFAULT_LIMIT + 1, STOCK_LIMIT + 1, MAX_LIMIT] {
+            let at = frame_area(far_base(l));
+            assert!(at >= LOAD_MORE_BASE && at % 8 == 0 && at + FRAME_BYTES <= arena(l).map_or(LOAD_MORE_BASE + LOAD_MORE_SIZE, |(a, _)| a));
         }
         assert_eq!(STOCK.record(), [0; RECORD_WORDS]);
         assert!(RECORD + 4 * RECORD_WORDS <= VIEW_SIZE as usize);

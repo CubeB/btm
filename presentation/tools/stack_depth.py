@@ -26,6 +26,8 @@
 # Load, Frame, Shutdown are called by the host's driver only, outside the tick, never from another module or from an import
 # (presentation-interface.md section 3). `Console` publishes sim events, but no module has a route to a presentation slot.
 # Were it ever re-entered, the sum would be (chain to the import) + (chain of the slot) <= 2 * worst, and 2 * 1376 < 3584.
+# The mods build is: its slot ClientTest is called from inside the imports of group client (specs/client-lua.md, section 2), so
+# that sum is its depth, and its worst chain must stay below 3584 / 2.
 import os,re,subprocess,sys,tempfile
 
 # demangled path -> (source file in src/, function, what the bound counts); the bound comes from source_bounds()

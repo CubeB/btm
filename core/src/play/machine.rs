@@ -21,10 +21,12 @@ macro_rules! wasm_bytes {
 pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().map(|n| (*n, plain_module_bytes(n))).collect();
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
-    // the digest too
+    // the digest too. The mods builds of the presentation and the client Lua module are not: a player's own client mods choose them, and
+    // they reach the match only by the commands anyone can send
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
+        ("economy_mods", wasm_bytes!("economy_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
@@ -43,9 +45,24 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module; `mods`, the
-/// mods build of a module that has one (a set other than the base set).
-fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
+/// What a machine loads in place of the plain builds.
+#[derive(Clone, Copy, Default)]
+struct Builds {
+    /// The multiplayer build of the presentation module.
+    mp: bool,
+    /// The mods build of a simulation module that has one: a set other than the base set.
+    mods: bool,
+    /// The mods build of the presentation module: client mods run (`specs/client-lua.md`).
+    client: bool,
+}
+
+/// The binary a machine loads for the module `name`.
+fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8] {
+    #[cfg(feature = "mods")]
+    if name == "presentation" && client {
+        return if mp { wasm_bytes!("presentation_mp_mods") } else { wasm_bytes!("presentation_mods") };
+    }
+    let _ = client;
     if name == "presentation" && mp {
         return wasm_bytes!("presentation_mp");
     }
@@ -61,6 +78,7 @@ fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
 #[cfg(feature = "mods")]
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
+        "economy" => Some(wasm_bytes!("economy_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
@@ -344,7 +362,7 @@ fn memocheck() -> bool {
 /// Only the presentation module itself reads the player's own layer of the mods' files (`specs/mods.md`, section 4.4): a module
 /// it calls reads the simulation's.
 #[cfg(feature = "mods")]
-fn view_files(h: &mut Host) {
+pub(super) fn view_files(h: &mut Host) {
     let on = matches!(h.stack.last(), Some((Module::Presentation, _)));
     if let Some(f) = h.files.as_mut() {
         f.set_viewing(on);
@@ -474,6 +492,8 @@ pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str,
 /// A store over a machine with every module loaded and the block started, for the tests that need the engine's allocator.
 #[cfg(test)]
 pub fn test_store() -> Store<Host> {
+    #[cfg(feature = "mods")]
+    let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut m = Machine::new().expect("the machine");
     m.init_state();
     m.store
@@ -779,14 +799,28 @@ impl Machine {
 
     /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
     pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
-        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst))
+        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), false)
     }
 
-    /// `mp`: the presentation module is its multiplayer build, and the core's manifest declares the group that build imports.
-    fn build(with_presentation: bool, mp: bool) -> Result<Machine, String> {
+    /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
+    pub fn new_live() -> Result<Machine, String> {
+        #[cfg(feature = "mods")]
+        let client = super::client::wanted();
+        #[cfg(not(feature = "mods"))]
+        let client = false;
+        Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)
+    }
+
+    /// `mp`, `client`: the presentation module is its multiplayer or its mods build, and the core's manifest declares the groups
+    /// that build imports.
+    fn build(with_presentation: bool, mp: bool, client: bool) -> Result<Machine, String> {
         let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         if mp {
             super::netlobby::declare(&mut manifest);
+        }
+        #[cfg(feature = "mods")]
+        if client {
+            super::client::declare(&mut manifest);
         }
         let engine = crate::wasm::engine();
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
@@ -834,7 +868,13 @@ impl Machine {
         let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
-        m.load_modules(table, ptable, mp)?;
+        m.load_modules(table, ptable, mp, client)?;
+        #[cfg(feature = "mods")]
+        if client {
+            let defs = crate::mods::session::active_session().map(|s| s.running).unwrap_or_default();
+            let made = super::client::Client::new(&m.engine, &mut m.store, defs)?;
+            m.store.data_mut().client = Some(Box::new(made));
+        }
         #[cfg(feature = "mods")]
         if let Some(s) = &set {
             m.load_handler_modules(s)?;
@@ -876,14 +916,15 @@ impl Machine {
         }
     }
 
-    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
+    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool, client: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
         #[cfg(feature = "mods")]
         let mods = self.store.data().mod_region.is_some();
         #[cfg(not(feature = "mods"))]
         let mods = false;
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp, mods))).collect();
+        let builds = Builds { mp, mods, client };
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, builds))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -915,7 +956,7 @@ impl Machine {
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
-            let wasm = module_bytes(&name, mp, mods);
+            let wasm = module_bytes(&name, builds);
             // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {
@@ -1215,7 +1256,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" => None,
         g => Module::from_name(g),
     }
 }
@@ -1242,6 +1283,9 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "netlobby" => super::netlobby::resolve(n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
+        // only the presentation module's mods builds import it
+        #[cfg(feature = "mods")]
+        "client" => super::client::resolve(n),
         _ => None,
     };
     match native {
@@ -1292,7 +1336,7 @@ mod tests {
     fn the_multiplayer_presentation_fits() {
         #[cfg(feature = "mods")]
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        Machine::build(true, true).map(|_| ()).unwrap();
+        Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
         assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
@@ -1303,6 +1347,23 @@ mod tests {
             let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
             assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
+    }
+
+    /// The presentation's two mods builds fit with the core's manifest and the client group's declaration, and the others do not import
+    /// the group.
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_mods_presentations_fit() {
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for mp in [false, true] {
+            assert!(Machine::build(true, mp, true).unwrap().store.data().client.is_some());
+        }
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
+        let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
+        assert_eq!(all.map(imports), [0, 0, 7, 7]);
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        super::super::client::declare(&mut core);
+        assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
     }
 
     /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission
@@ -1331,14 +1392,15 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of economy, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
-    fn the_mods_orders_targeting_units_and_weapons_fit() {
+    fn the_mods_builds_that_raise_hooks_fit() {
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
+            "economy" => Some(wasm_bytes!("economy_mods")),
             "orders" => Some(wasm_bytes!("orders_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
@@ -1354,7 +1416,7 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["orders", "targeting", "units", "weapons"] {
+        for name in ["economy", "orders", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
             assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));

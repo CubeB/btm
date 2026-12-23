@@ -174,6 +174,85 @@ struct Playing {
     names: Vec<(u8, String)>,
 }
 
+/// The players' names by their slot, from a match's text.
+fn names_of(shared: &str) -> Vec<(u8, String)> {
+    shared
+        .lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("player")?;
+            let (slot, name) = rest.split_once(".name ")?;
+            Some((slot.parse().ok()?, name.trim().to_string()))
+        })
+        .collect()
+}
+
+/// The session's notice `n` as the match shows it: with a player's name where the session names a slot.
+fn named_notice(n: String, names: &[(u8, String)]) -> String {
+    if let Some(slot) = n.strip_prefix("waiting for slot ").and_then(|r| r.trim().parse::<u8>().ok()) {
+        if let Some((_, name)) = names.iter().find(|(s, _)| *s == slot) {
+            return format!("waiting for {}", shown(name));
+        }
+    }
+    n
+}
+
+/// A string of a record: a length byte and the bytes, cut at a character's boundary.
+fn put_text(w: &mut Vec<u8>, t: &str) {
+    let n = (0..=t.len().min(255)).rev().find(|i| t.is_char_boundary(*i)).unwrap_or(0);
+    w.push(n as u8);
+    w.extend_from_slice(&t.as_bytes()[..n]);
+}
+
+/// The backend of a match with no menus (`--host`, `--join`). It only gives the match its notice, so that the module draws it as
+/// in a match the menus started. It refuses everything the module asks.
+pub struct MatchNotice {
+    notice: Arc<Mutex<String>>,
+    names: Vec<(u8, String)>,
+}
+
+impl MatchNotice {
+    /// `shared` is the match's text, and `notice` what the match's loop last told its front (`Front::status`), empty for none. It is not
+    /// read from the session, which goes on after the match's end.
+    pub fn new(shared: &str, notice: Arc<Mutex<String>>) -> MatchNotice {
+        MatchNotice { notice, names: names_of(shared) }
+    }
+}
+
+/// The record of a match that shows `notice` (empty for none) and has no room.
+fn notice_record(notice: &str) -> Vec<u8> {
+    // no role, no slot, revision 1, no flags, options, seats or lines
+    let mut w = vec![VERSION, PH_MATCH, 0, 255, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for t in ["", "", "", "", notice, "", ""] {
+        put_text(&mut w, t);
+    }
+    // no games found
+    w.push(0);
+    w
+}
+
+impl NetLobby for MatchNotice {
+    fn state(&mut self) -> Vec<u8> {
+        let n = self.notice.lock().unwrap().clone();
+        notice_record(&named_notice(n, &self.names))
+    }
+    fn act(&mut self, _kind: i32, _a: i32, _b: i32, _text: &[u8]) -> bool {
+        false
+    }
+    fn clipboard_get(&mut self) -> Option<String> {
+        None
+    }
+    fn clipboard_set(&mut self, _text: &str) -> bool {
+        false
+    }
+    fn take_match(&mut self) -> Option<NetStart> {
+        None
+    }
+    fn match_over(&mut self, _why: &str, _failed: bool) {}
+    fn left_score(&mut self) -> bool {
+        false
+    }
+}
+
 /// The backend of the game's menus.
 pub struct MenuLobby {
     game: String,
@@ -540,14 +619,7 @@ impl MenuLobby {
     fn notice(&self) -> String {
         let Some(p) = &self.playing else { return String::new() };
         let n = p.inner.lock().unwrap().notice().unwrap_or_default();
-        if let Some(rest) = n.strip_prefix("waiting for slot ") {
-            if let Ok(slot) = rest.trim().parse::<u8>() {
-                if let Some((_, name)) = p.names.iter().find(|(s, _)| *s == slot) {
-                    return format!("waiting for {}", shown(name));
-                }
-            }
-        }
-        n
+        named_notice(n, &p.names)
     }
 
     /// The servers asked when hosting over the internet: those the test knob names, or the public ones of section 5.3.
@@ -650,14 +722,7 @@ impl MenuLobby {
         }
         let opt = |i: usize, d: u8| extra.get(i).copied().unwrap_or(d);
         let mut w: Vec<u8> = vec![VERSION, phase, self.role, me, 0, 0, 0, 0, flags, opt(0, 1), opt(1, 1), opt(2, 1), opt(3, 0), seats.len().min(10) as u8, self.lines.len().min(LINES) as u8, 0];
-        let text = |w: &mut Vec<u8>, t: &str| {
-            let b = t.as_bytes();
-            let n = b.len().min(255);
-            // cut at a character's boundary
-            let n = (0..=n).rev().find(|i| t.is_char_boundary(*i)).unwrap_or(0);
-            w.push(n as u8);
-            w.extend_from_slice(&b[..n]);
-        };
+        let text = put_text;
         let notice = self.notice();
         text(&mut w, &self.name);
         text(&mut w, &code);
@@ -785,6 +850,8 @@ fn sentence(t: &str) -> String {
 /// What failed, in the words of a player: the network side's reasons, and what to do about them.
 pub fn friendly(why: &str) -> String {
     let w = why.trim_start_matches("netplay: ").trim_start_matches("lockstep: ").trim_start_matches("ended before tick 1: ");
+    // the session's own count is for the log
+    let w = w.strip_suffix(" datagrams refused").and_then(|r| r.rsplit_once("; ")).map_or(w, |(said, _)| said);
     let has = |s: &str| w.contains(s);
     if has("no answer from the host's address") {
         "The host does not answer. Check that the code is the one the host gave and that the host's game is still open. On one network, the host's firewall must let btm-playtest in on private networks.".to_string()
@@ -948,15 +1015,7 @@ impl NetLobby for MenuLobby {
         let c = self.sess.as_mut()?.connected.take()?;
         self.sess = None;
         let c = *c;
-        let names: Vec<(u8, String)> = c
-            .shared
-            .lines()
-            .filter_map(|l| {
-                let rest = l.strip_prefix("player")?;
-                let (slot, name) = rest.split_once(".name ")?;
-                Some((slot.parse().ok()?, name.trim().to_string()))
-            })
-            .collect();
+        let names = names_of(&c.shared);
         self.playing = Some(Playing { inner: c.hook.inner.clone(), net: Some(c.net), names });
         Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
     }
@@ -985,6 +1044,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_match_with_no_menus_gives_only_its_notice() {
+        let names = names_of("ticks 9\nplayer0.name Alice\nplayer1.side CORE\nplayer1.name  Bob \n");
+        assert_eq!(names, vec![(0, "Alice".to_string()), (1, "Bob".to_string())]);
+        assert_eq!(named_notice("waiting for slot 1".into(), &names), "waiting for Bob");
+        assert_eq!(named_notice("waiting for slot 5".into(), &names), "waiting for slot 5");
+        let t = named_notice("paused by a player".into(), &names);
+        let r = notice_record(&t);
+        assert_eq!(r[..2], [VERSION, PH_MATCH]);
+        // the fifth string is the notice, the others are empty, and there are no seats, lines or games
+        assert_eq!(r[16..], [&[0, 0, 0, 0, t.len() as u8], t.as_bytes(), &[0, 0, 0]].concat());
+        assert_eq!((taken_seats(&r), found_games(&r)), (0, 0));
+        // the backend follows the loop's notice
+        let n = Arc::new(Mutex::new("waiting for slot 0".to_string()));
+        let mut m = MatchNotice::new("player0.name Alice\n", n.clone());
+        assert_eq!(m.state(), notice_record("waiting for Alice"));
+        n.lock().unwrap().clear();
+        assert_eq!(m.state()[16..], [0; 8]);
+    }
+
+    #[test]
     fn a_code_is_not_a_name() {
         for t in ["BTM-8ZR0-000G-0281-081G-81EM", "btm-8zr0", "BTM-21FC-AR0V-E3PX-T", "BTM 8ZR0", "BTM8ZR0000G", "8ZR0-000G-0281-081G-81EM"] {
             assert!(looks_like_code(t), "{t}");
@@ -992,5 +1071,12 @@ mod tests {
         for t in ["Bob", "Btm", "BTMfan", "Alice (you)", "BT-M"] {
             assert!(!looks_like_code(t), "{t}");
         }
+    }
+
+    #[test]
+    fn a_player_is_not_told_of_datagrams() {
+        assert_eq!(friendly("the host ended the match; 0 datagrams refused"), "The host ended the match.");
+        assert_eq!(friendly("lockstep: this machine is too far behind the host; 12 datagrams refused"), "This machine is too far behind the host.");
+        assert_eq!(friendly("one thing; another"), "One thing; another.");
     }
 }

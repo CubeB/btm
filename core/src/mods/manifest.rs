@@ -77,6 +77,8 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     /// The settings of scope `client`, which each player picks for itself.
     pub client_settings: Vec<Setting>,
+    /// Every setting in declaration order: whether it is a client one, and its place in its list.
+    pub setting_order: Vec<(bool, usize)>,
     pub sends: Vec<i32>,
     pub store: u32,
     pub lua_memory: Option<i64>,
@@ -95,7 +97,7 @@ pub struct Bad {
     pub what: String,
 }
 
-pub const SUPPORTED: [(&str, i64); 4] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1)];
+pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
 const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
 
 fn people_text(s: &str, max: usize) -> bool {
@@ -286,6 +288,7 @@ fn check(v: &Json) -> Result<Manifest, String> {
             if m.settings.iter().chain(&m.client_settings).any(|e| e.name == s.name) {
                 return Err(format!("key settings[{i}].name repeats the name {}", s.name));
             }
+            m.setting_order.push((client, if client { m.client_settings.len() } else { m.settings.len() }));
             if client {
                 m.client_settings.push(s);
             } else {

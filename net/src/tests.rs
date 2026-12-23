@@ -752,6 +752,44 @@ fn a_pause_is_acted_on_by_the_host_and_is_in_no_bundle() {
     assert!(m.played[0].iter().all(|(_, b)| b.0.iter().all(|(_, c)| *c != PAUSE.to_vec())));
 }
 
+/// The pause after each player's requests in turn (0 is the host), and whether `gone`'s going ends it.
+fn pause_after(asked: &[u8], gone: u8) -> (bool, bool) {
+    use crate::sequencer::PAUSE;
+    let mut m = Match::new(3, Net::new(21, 0, 0, 10, 0));
+    m.run(500, true, true);
+    let mut paused = false;
+    for &who in asked {
+        match who {
+            0 => m.host.submit(PAUSE.to_vec()),
+            g => assert!(m.guests[g as usize - 1].submit(PAUSE.to_vec())),
+        }
+        m.run(300, true, false);
+        paused ^= m.host.take_pause_requests() % 2 == 1;
+    }
+    (paused, m.host.pause_left(gone))
+}
+
+#[test]
+fn a_pause_ends_with_the_guest_who_made_it() {
+    assert_eq!(pause_after(&[1], 1), (true, true));
+    assert_eq!(pause_after(&[1], 2), (true, false));
+    assert_eq!(pause_after(&[0], 1), (true, false));
+    // guest 2 opens and closes a menu while guest 1 has the match paused: it is still guest 1's pause
+    assert_eq!(pause_after(&[1, 2, 2], 2), (true, false));
+    assert_eq!(pause_after(&[1, 2, 2], 1), (true, true));
+    // guest 1's pause was ended, and the pause there is now is another player's
+    assert_eq!(pause_after(&[1, 2, 3], 1), (true, false));
+    assert_eq!(pause_after(&[1, 2, 0], 1), (true, false));
+    assert_eq!(pause_after(&[1, 2, 3], 3), (true, true));
+    // guest 1 pauses again after guest 2 let the match go on
+    assert_eq!(pause_after(&[1, 2, 1], 1), (true, true));
+    assert_eq!(pause_after(&[1, 2, 1], 2), (true, false));
+    // the match runs, and nobody's going pauses it
+    assert_eq!(pause_after(&[1, 2], 1), (false, false));
+    assert_eq!(pause_after(&[1, 1], 1), (false, false));
+    assert_eq!(pause_after(&[], 1), (false, false));
+}
+
 #[test]
 fn a_bye_tells_the_other_end_at_once() {
     // a guest that leaves is dropped as soon as its bye arrives, not after the silence that drops a dead one
@@ -763,6 +801,7 @@ fn a_bye_tells_the_other_end_at_once() {
     m.alive[1] = false;
     m.run(300, true, true);
     assert!(m.events.iter().any(|e| matches!(e, Event::Dropped { slot: 2, why: "it left", .. })), "{:?}", m.events);
+    assert!(m.host.is_here(1) && !m.host.is_here(2) && !m.host.is_here(3));
     // the host leaves: a guest that has every bundle is told, and one that has not is told only when forced
     m.run(500, false, false);
     assert!(m.guests[0].ended.is_none());
