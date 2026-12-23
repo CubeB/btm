@@ -5,7 +5,7 @@ use super::resolve::Resolved;
 use super::{h_sync, Digest, HOOKS};
 
 /// *N*: the hook ids of the `hooks` version this engine implements.
-pub const N: u32 = 17;
+pub const N: u32 = 19;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(l.size, 131072);
         assert_eq!(l.sync_span(), (99328, 100472));
         assert_eq!(l.mods[0], ModAt { settings: 576, settings_count: 1, record: 99392, store: 98304, store_size: 1000, arena: 0, arena_size: 0, store_digest: 100440, arena_digest: 0 });
-        assert_eq!(l.counts, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(l.counts, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         let flags: Vec<u32> = l.sections.iter().map(|s| s.flags).collect();
         assert_eq!(flags, [0, 0, 0, 0, 1, 1, 1, 0, 0]);
     }
@@ -593,9 +593,9 @@ mod tests {
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
         assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 320]);
         assert_eq!(vm.r32(base + 64), 1);
-        assert_eq!(vm.r32(base + 128), 17);
+        assert_eq!(vm.r32(base + 128), 19);
         assert_eq!(vm.r32(base + 132), 1);
-        assert_eq!(vm.r32(base + 128 + 4 * 18), 689670272);
+        assert_eq!(vm.r32(base + 128 + 4 * 20), 689670272);
         assert_eq!(vm.read(base + 100480, 32), [0xff; 32]);
         assert_eq!([vm.r32(base + 320), vm.r32(base + 324), vm.r32(base + 328), vm.r32(base + 332)], [1, 512, 64, 0]);
         let e = base + 512;

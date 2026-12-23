@@ -33,7 +33,7 @@ for crate; do
     files) lint --target wasm32-unknown-unknown --no-default-features; lint $args --features mods ;;
     netplay) lint $args --features mods ;;
     presentation) lint $args --features mp; lint $args --features mods; lint $args --features mp,mods ;;
-    orders | scripts | targeting | units | weapons) lint $args --features mods ;;
+    economy | orders | scripts | targeting | units | weapons) lint $args --features mods ;;
     # the interpreter, which builds for the architectures Cranelift lacks use
     core | playtest) lint $args --no-default-features; lint $args --features mods; lint $args --no-default-features --features mods ;;
     host) lint $args --features testhooks ;;
