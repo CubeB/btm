@@ -420,16 +420,25 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 
 **Hook** (`mods/hook/`): lines, rows and rings of buildings.
 
-- With a build type set and X held, a left press starts a figure and the release places it; the mod consumes X, Page Up
-  and Page Down while a build type is set and X is held, and that press. X does nothing else then.
-- **A line** runs from the press to the pointer, along the longer axis, each building beside the last with the spacing between
-  them. With Ctrl, **rows** fill the rectangle between the two.
-- **A ring** goes round the building under the press, when there is one: every site that touches a rectangle around it at the
-  spacing's distance.
+- With a build type set and X held, a left press in the battle rect starts a figure and the release places it, wherever the
+  pointer is then. The mod consumes that press, X while a build type is set, and Page Up and Page Down while a build
+  type is set and X is held or a figure is in progress. A press of X it consumed stays consumed, its repeats included, until X goes
+  up. X can be let go during the figure. Without a build type set, all of them do what they do in the game.
+- A right press or Escape during a figure ends it with nothing placed and the build type still set; the mod consumes it. A
+  figure also ends when the build type changes or goes, nothing is selected any more, or a dialog, a menu or the chat line opens.
+- **A line** runs from the press to the pointer, and not past it, along the longer axis, each building beside the last with the
+  spacing between them. With Ctrl, **rows** fill the rectangle between the two, along the longer axis and every other row back. It
+  starts at the site the preview shows at the press, so at the one the snap mod gives; the other sites don't snap.
+- **A ring** goes round the building whose footprint is under the press, when there is one: sites side by side along the four sides
+  of a rectangle around it at the spacing's distance, and at its corners. Where the building type's size doesn't divide a
+  side's length, the cells left over are gaps between that side's sites. No two sites of a figure overlap.
 - Page Up and Page Down make the spacing larger and smaller, from 0 to 16 cells; it starts at 0 and is kept for the match.
-- The figure's sites are previewed as outlines, in one colour when valid and another when not. The release gives a build order for each
-  valid site, in order from the press, at most 200: the first in place of the builders' orders, or after them with Shift, and the
-  rest after it. The build type stays set while Shift is held.
+- The figure's sites are previewed as outlines, in the placement box's colour for a valid site or for one that isn't, and the
+  placement box is on the last of them. While the view is covered there are no outlines. A text beside the pointer tells the spacing while X is held,
+  and in a figure the number of valid sites too.
+- The release gives a build order for each valid site, in order from the press (a ring's go round from the site nearest to it), at most 200, among the figure's first
+  2048 sites on the map: the first in place of the builders' orders, or after them with Shift, and the
+  rest after it. The build type stays set while Shift is held, and when no site is valid.
 
 | Setting | Type | Default |
 | --- | --- | --- |
