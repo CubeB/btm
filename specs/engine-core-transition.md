@@ -140,7 +140,7 @@ pending inbox and then call the map module's slot: `RefreshMovedUnits` for `Begi
 index of the unit's movement class (`specs/engine.md`, section 4.9) and the unit's record. `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` of the two groups are one slot each (`specs/engine.md`,
 section 4.9). The host's own checks of an import's arguments and its refusal `the world view is not set` come first, as for a service the
 module answers, so a run ends at the same call with the same text whichever answers. A core that does not load the module answers
-the 30 imports of those calls itself (four names serve both groups), from the block, as `specs/engine.md`, section 4.9, states them: the world views are a contract of what the answers
+the 30 imports of `econworld` and `pathworld` other than those three itself (four names serve both groups), from the block, as `specs/engine.md`, section 4.9, states them: the world views are a contract of what the answers
 are, not of who gives them.
 
 ### Events
@@ -243,7 +243,7 @@ lines (`kit:docs/core-gate.md`, "host").
   vectors"; vectors `walk_empty`, `walk_end`, `walk_removed`). Any other world view call past a recording's lines is not judged.
   In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`, `Player.unitsEnd` and `Unit.flags`
   are read by the walk and are in no economy slot's object set), not only the fields of the slot's sets. A unit of `econworld` is named by its slot in a value
-  (`Unit#3`), wherever the block holds the units, while a unit of `pathworld` is the block offset itself written as a decimal number (`i pathworld.NextUnit 3455304 = 3455584`); the vectors walk only `econworld`, because the placement of units, and so those offsets, is the allocator's. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core. What the core returns for any other world view call past the lines is not judged (Unrecorded).
+  (`Unit#3`), wherever the block holds the units, while a unit of `pathworld` is the block offset itself written as a decimal number (`i pathworld.NextUnit 3455304 = 3455584`); the vectors walk only `econworld`, because the placement of units, and so those offsets, is the allocator's. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
 - **A text out with a `size`** (`TdfRecord_GetFieldString`'s `dst`) is written as at most *size* - 1 bytes of the
   recorded text and then a 0, so a text longer than the buffer is cut (`kit:docs/replay-format.md`, "Services";
   vector `import_string_cut`).
