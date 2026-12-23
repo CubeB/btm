@@ -2884,6 +2884,11 @@ selection (here, by Esc, and by code 188 when no own unit is in the visible list
 | `units` | bit i set for each unit of the selection in slot F + i |
 
 The command is sent whether or not the selection holds a unit (Unrecorded with an empty selection).
+
+In a match with a unit limit above 512 (btm's own, `specs/engine-play.md`, 4.14) a selected unit can be in a slot past F + 511. The slots from F on
+are then taken in sets of 512, and one command is sent for each set that holds a selected unit, in increasing order: `h.unit` is the ref of the
+set's first slot and bit i of `units` is the slot i after it. With an empty selection the first set's command is sent alone.
+
 `ui-keys`: `23 ORDERS_GROUP_COMMAND unit 1 mode 3 type 0 queue 0 target - hasPos 1 pos 000086020000010000003601`,
 `33 ... mode 9`, `44 ... mode 2 queue 1` (Shift), `63 ... mode 4`; `ui-right-click`: `62 ... mode 1 ... target 252`;
 `ui-groups`: `72 ... units 06...` (units 2 and 3 with F = 1). The unit's spoken answer to an order (`kcarmmov.WAV` at 51

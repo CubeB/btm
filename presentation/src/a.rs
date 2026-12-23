@@ -40,12 +40,12 @@ pub struct A {
     // the visible list of the frame being drawn and of the one before (unit ids)
     pub vis_n: u32,
     pub vis_prev_n: u32,
-    pub vis_prev: [u16; 5008],
-    pub vis: [u16; 5008],
+    pub vis_prev: [u16; UNIT_IDS],
+    pub vis: [u16; UNIT_IDS],
     // the unit rows: `unit_rows()` rows of `row_slots()` units (row address of each unit)
     pub row_n: [u16; MAX_ROWS],
     pub rows: [u32; MAX_ROWS * MAX_SLOTS + 64],
-    // the places the order markers saw their targets last (per order row of the view), allocated at the match start
+    // the places the order markers saw their targets last (per order row of the view), allocated when the first view comes
     pub seen: u32,
     // the map overlay's state (4.A.4): the metal of each cell (mode 3), made when the first view comes, and a bit for each cell at
     // which a row of `features` has been anchored in a frame of the match
@@ -68,6 +68,8 @@ pub struct A {
     // the watch flag (frontend spec 4.D.4, "Watch mode on the speed page"): the controller is in watch mode
     pub watch: u8,
 }
+
+const _: () = assert!(core::mem::size_of::<A>() <= R_B - R_A);
 
 const SPEED_PENDING: usize = 64;
 const SPEED_STALE_TICKS: i32 = 300;
@@ -125,7 +127,7 @@ pub unsafe fn match_start() {
     s.speed_line = 0;
     s.speed_n = 0;
     s.speed_push_frame = -1;
-    s.seen = alloc(65536 * 8 + 65536 + 8) as u32;
+    s.seen = 0;
     s.metal = 0;
     s.anch = 0;
     b::rows_forget();
@@ -136,6 +138,7 @@ pub unsafe fn match_start() {
 pub unsafe fn first_view() {
     let s = st();
     let v = view();
+    s.seen = alloc(V_ORDER_ROWS * 8 + V_ORDER_ROWS + 8) as u32;
     let mw = r32(v + V_MAP_WIDTH) as usize;
     let mh = r32(v + V_MAP_HEIGHT) as usize;
     if mw == 0 || mh == 0 || mw.checked_mul(mh).map_or(true, |c| c > crate::defs::MAP_CELLS_MAX) {

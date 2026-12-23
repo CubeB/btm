@@ -362,6 +362,30 @@ fn a_bundle_keeps_its_bounds_and_shares_its_room() {
 }
 
 #[test]
+fn a_leave_does_not_wait_for_a_large_armys_commands() {
+    use crate::sequencer::{LEAVE, MAX_BEFORE_LEAVE, MAX_PER_SLOT};
+    for by_command in [false, true] {
+        let mut s = Sequencer::new(1, 0, 0);
+        for _ in 0..crate::session::MAX_WAITING_COMMANDS {
+            s.push(2, vec![9]);
+        }
+        if by_command {
+            s.push(2, LEAVE.to_vec());
+        } else {
+            s.leave(2);
+        }
+        let mut given = 0;
+        let ticks = (1..).find(|_| {
+            let (_, b) = s.close();
+            given += b.0.iter().filter(|(_, c)| *c != LEAVE).count();
+            b.0.iter().any(|(slot, c)| *slot == 2 && *c == LEAVE)
+        });
+        assert_eq!(given, MAX_BEFORE_LEAVE);
+        assert!(ticks.unwrap() <= MAX_BEFORE_LEAVE / MAX_PER_SLOT + 1);
+    }
+}
+
+#[test]
 fn a_leave_comes_once_after_what_the_player_gave() {
     let mut s = Sequencer::new(1, 0, 0);
     s.push(2, cmd(2, 1));
@@ -733,7 +757,7 @@ fn a_bye_tells_the_other_end_at_once() {
     // a guest that leaves is dropped as soon as its bye arrives, not after the silence that drops a dead one
     let mut m = Match::new(2, Net::new(31, 0, 0, 10, 0));
     m.run(1_000, true, true);
-    for (to, d) in m.guests[1].bye() {
+    for (to, d) in m.guests[1].leave(m.now) {
         m.net.send(m.now, 2, to, d);
     }
     m.alive[1] = false;
@@ -754,6 +778,271 @@ fn a_bye_tells_the_other_end_at_once() {
     m.host.paused = true;
     m.run(300, false, false);
     assert!(m.guests[0].host_paused);
+}
+
+#[test]
+fn what_a_leaving_peer_still_owes_goes_before_its_bye() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    for _ in 0..30 {
+        host.close_tick();
+    }
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    for (_, d) in g.poll(2, false) {
+        host.receive(&1, &d, 2);
+    }
+    // the guest plays its last tick, gives one more order and leaves within SEND_MIN_MS of its last send, so that no poll would
+    // carry the hash and the order; the host has closed that tick but not yet played it
+    while g.take_bundle().is_some() {}
+    g.hash(30, 0xbad);
+    assert!(g.submit(cmd(1, 7)));
+    let mut out = g.leave(3);
+    assert_eq!(out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>(), [Type::Input, Type::State, Type::Bye]);
+    out.extend(g.bye());
+    out.extend(g.bye());
+    assert!(g.poll(200, true).is_empty(), "nothing but a bye after the bye");
+    for (_, d) in out {
+        host.receive(&1, &d, 4);
+    }
+    // the Byes after the first find the link closed, and are not refused datagrams
+    assert_eq!(host.rejected, 0);
+    let (_, b) = host.close_tick();
+    assert_eq!(b.0, vec![(1, cmd(1, 7)), (1, LEAVE.to_vec())]);
+    // the host that lags compares the guest's last hash when it plays that tick
+    host.hash(30, 0x900d);
+    let ev = host.take_events();
+    assert!(ev.iter().any(|e| matches!(e, Event::Desync { tick: 30, .. })), "{ev:?}");
+
+    // the host leaves: a guest is sent its last state, then the Bye, and then nothing but Byes
+    let (to_host, to_guest) = keys(2);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(2, 1002, 2, to_host, to_guest, 0);
+    let mut g = Guest::new(1002, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    while g.take_bundle().is_some() {}
+    for (_, d) in g.poll(2, false) {
+        host.receive(&2, &d, 2);
+    }
+    let out = host.leave(false, 3, 1);
+    let kinds: Vec<Type> = out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect();
+    assert_eq!(kinds.last(), Some(&Type::Bye));
+    assert!(kinds[..kinds.len() - 1].contains(&Type::State) && !kinds[..kinds.len() - 1].contains(&Type::Bye), "{kinds:?}");
+    assert!(host.poll(500).is_empty());
+    let again: Vec<Type> = host.leave(false, 501, 1).iter().map(|(_, d)| packet::peek(d).unwrap().0).collect();
+    assert_eq!(again, [Type::Bye]);
+    for (_, d) in out {
+        g.receive(&0, &d, 4);
+    }
+    assert_eq!((g.rejected, g.ended), (0, Some("the host ended the match")));
+
+    // a Bye forced on a guest that lacks a bundle: the bundle is still sent until the guest has it
+    let (to_host, to_guest) = keys(3);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(3, 1003, 3, to_host, to_guest, 0);
+    let mut g = Guest::new(1003, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    let lost = host.leave(true, 1, 1);
+    assert_eq!(lost.iter().map(|(_, d)| packet::peek(d).unwrap().0).next_back(), Some(Type::Bye));
+    let resent = host.poll(200);
+    assert!(resent.iter().any(|(_, d)| packet::peek(d).unwrap().0 == Type::Bundles), "the bundle is sent again");
+    for (_, d) in resent {
+        g.receive(&0, &d, 200);
+    }
+    assert_eq!(g.take_bundle().map(|(t, _)| t), Some(1));
+    for (_, d) in g.poll(201, false) {
+        host.receive(&3, &d, 201);
+    }
+    assert!(host.poll(400).is_empty(), "nothing but Byes once it has every bundle");
+}
+
+#[test]
+fn a_bye_that_overtakes_the_last_hash_and_commands_waits_for_them() {
+    let kinds = [Type::Input, Type::State, Type::Bye];
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for order in orders {
+        let (to_host, to_guest) = keys(1);
+        let mut host = Host::<Addr>::new(1, DELAY, 0);
+        host.add_link(1, 1001, 1, to_host, to_guest, 0);
+        let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+        for _ in 0..30 {
+            host.close_tick();
+        }
+        for (_, d) in host.poll(1) {
+            g.receive(&0, &d, 1);
+        }
+        while g.take_bundle().is_some() {}
+        g.hash(30, 0xbad);
+        assert!(g.submit(cmd(1, 7)));
+        let out = g.leave(2);
+        assert_eq!(out.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>(), kinds);
+        let mut late = order.iter().map(|&k| out[k].1.clone()).collect::<Vec<_>>();
+        late.extend(g.bye().into_iter().map(|(_, d)| d));
+        for d in late {
+            host.receive(&1, &d, 3);
+        }
+        assert_eq!(host.rejected, 0, "{order:?}");
+        assert!(host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 1, why: "it left", .. })), "{order:?}");
+        let (_, b) = host.close_tick();
+        assert_eq!(b.0, vec![(1, cmd(1, 7)), (1, LEAVE.to_vec())], "{order:?}");
+        host.hash(30, 0x900d);
+        assert!(host.take_events().iter().any(|e| matches!(e, Event::Desync { tick: 30, .. })), "{order:?}");
+    }
+
+    // what the Bye says was sent first never comes: the guest is dropped after BYE_WAIT_MS, and is not waited for meanwhile
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    g.hash(0, 1);
+    let out = g.leave(1);
+    host.receive(&1, &out.last().unwrap().1, 2);
+    assert!(host.poll(3).is_empty(), "nothing is sent to a guest that said Bye");
+    assert!(host.take_events().is_empty());
+    host.poll(2 + crate::session::BYE_WAIT_MS);
+    assert!(host.take_events().iter().any(|e| matches!(e, Event::Dropped { slot: 1, why: "it left", .. })));
+}
+
+#[test]
+fn a_guest_told_bye_with_every_bundle_gets_nothing_but_byes() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    while g.take_bundle().is_some() {}
+    for (_, d) in g.poll(2, false) {
+        host.receive(&1, &d, 2);
+    }
+    let kinds = |o: &[(Addr, Vec<u8>)]| o.iter().map(|(_, d)| packet::peek(d).unwrap().0).collect::<Vec<_>>();
+    let first = host.leave(false, 3, 1);
+    assert_eq!(kinds(&first).last(), Some(&Type::Bye));
+    // a tick closed after the Bye, while the host's socket stays open: it is not sent, and the Bye, which may have been lost, still is
+    host.close_tick();
+    for now in [100, 250, 399] {
+        assert!(host.poll(now).is_empty(), "at {now}");
+        assert_eq!(kinds(&host.leave(false, now, 1)), [Type::Bye], "at {now}");
+    }
+}
+
+#[test]
+fn a_guest_told_bye_plays_to_the_hosts_last_tick_first() {
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    host.close_tick();
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    // the last tick is closed and the host leaves at once (a forced Bye); the Bye overtakes the bundle on the way
+    host.close_tick();
+    let out = host.leave(true, 2, 3);
+    let (bye, rest): (Vec<_>, Vec<_>) = out.into_iter().partition(|(_, d)| packet::peek(d).unwrap().0 == Type::Bye);
+    for (_, d) in bye {
+        g.receive(&0, &d, 3);
+    }
+    assert_eq!(g.poll(4, false).len(), 1, "it still acknowledges");
+    assert_eq!(g.ended, None, "tick 3 is not here yet");
+    for (_, d) in rest {
+        g.receive(&0, &d, 5);
+    }
+    assert_eq!(g.ended, Some("the host ended the match"));
+    let mut played = Vec::new();
+    while let Some((t, _)) = g.take_bundle() {
+        played.push(t);
+    }
+    assert_eq!(played, [1, 2, 3]);
+
+    // the bundle the Bye names never comes: the match ends END_WAIT_MS after the Bye
+    let (to_host, to_guest) = keys(2);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(2, 1002, 2, to_host, to_guest, 0);
+    let mut g = Guest::new(1002, 0, to_guest, to_host, 1, 0);
+    host.close_tick();
+    for (_, d) in host.bye(true) {
+        g.receive(&0, &d, 10);
+    }
+    g.poll(10 + crate::session::END_WAIT_MS - 1, false);
+    assert_eq!(g.ended, None);
+    g.poll(10 + crate::session::END_WAIT_MS, false);
+    assert_eq!(g.ended, Some("the host ended the match"));
+
+    // an empty Bye names no tick: the guest waits only for what the host said it closed
+    let (to_host, to_guest) = keys(3);
+    let mut g = Guest::new(1003, 0usize, to_guest, to_host, 1, 0);
+    g.receive(&0, &packet::seal(&to_guest, Type::Bye, 1003, 0, &[]).unwrap(), 1);
+    assert_eq!(g.ended, Some("the host ended the match"));
+
+    // ticks closed after the host started to leave: every Bye names the last tick of its match, and the guest, holding the bundles
+    // up to it, ends at once and plays nothing after it
+    let (to_host, to_guest) = keys(4);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(4, 1004, 4, to_host, to_guest, 0);
+    let mut g = Guest::new(1004, 0, to_guest, to_host, 1, 0);
+    for _ in 0..5 {
+        host.close_tick();
+    }
+    let first = host.leave(true, 1, 3);
+    host.close_tick();
+    let mut later = host.leave(true, 2, 6);
+    later.extend(host.poll(200));
+    for (_, d) in first.into_iter().chain(later) {
+        let p = packet::open(&to_guest, &d).unwrap();
+        if p.ty == Type::Bye {
+            assert_eq!(msg::decode_end(p.body), Some(3));
+        }
+        g.receive(&0, &d, 201);
+    }
+    assert_eq!(g.ended, Some("the host ended the match"), "well before END_WAIT_MS");
+    let mut played = Vec::new();
+    while let Some((t, _)) = g.take_bundle() {
+        played.push(t);
+    }
+    assert_eq!(played, [1, 2, 3]);
+    // later Byes do not move what the guest waits for
+    let (to_host, to_guest) = keys(5);
+    let mut g = Guest::new(1005, 0usize, to_guest, to_host, 1, 0);
+    g.receive(&0, &packet::seal(&to_guest, Type::Bye, 1005, 0, &msg::encode_end(2)).unwrap(), 1);
+    g.receive(&0, &packet::seal(&to_guest, Type::Bye, 1005, 1, &msg::encode_end(9)).unwrap(), 2);
+    let b = Bundles { ack_cmd: 0, host_tick: 2, first: 1, bundles: vec![Bundle(Vec::new()), Bundle(Vec::new())] };
+    let (body, _) = Bundles::encode(b.ack_cmd, b.host_tick, b.first, &b.bundles.iter().collect::<Vec<_>>(), packet::MAX_BODY);
+    g.receive(&0, &packet::seal(&to_guest, Type::Bundles, 1005, 2, &body).unwrap(), 3);
+    assert_eq!(g.ended, Some("the host ended the match"));
+}
+
+#[test]
+fn a_guest_that_played_past_the_hosts_last_tick_keeps_it_and_ends_at_once() {
+    // the host's player quit with ticks closed ahead of what the host played; the guest has played some of them
+    let (to_host, to_guest) = keys(1);
+    let mut host = Host::<Addr>::new(1, DELAY, 0);
+    host.add_link(1, 1001, 1, to_host, to_guest, 0);
+    let mut g = Guest::new(1001, 0, to_guest, to_host, 1, 0);
+    for _ in 0..6 {
+        host.close_tick();
+    }
+    for (_, d) in host.poll(1) {
+        g.receive(&0, &d, 1);
+    }
+    for t in 1..=4 {
+        assert_eq!(g.take_bundle().map(|(t, _)| t), Some(t));
+    }
+    for (_, d) in host.leave(true, 2, 2) {
+        g.receive(&0, &d, 3);
+    }
+    assert_eq!(g.ended, Some("the host ended the match"));
+    assert_eq!(g.tick, 4, "what it played stays played");
+    assert!(g.take_bundle().is_none(), "and nothing more is played");
 }
 
 #[test]

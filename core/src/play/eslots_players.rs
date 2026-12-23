@@ -56,11 +56,15 @@ fn put_text(h: &Host, field: u32, text: &str) {
 
 /// `players.SetupPlayerSlot(player, type)` (engine-play.md 4.2, item 5).
 pub fn setup_player<C: AsContextMut<Data = Host>>(c: &mut C, player: i32, ty: i32) {
-    let h = host(c);
     if !(0..=10).contains(&player) {
         return;
     }
-    let i = player as u32;
+    let side = side_of(host(c), player as u32);
+    setup_player_of_side(c, player as u32, ty, side);
+}
+
+fn setup_player_of_side<C: AsContextMut<Data = Host>>(c: &mut C, i: u32, ty: i32, side: i32) {
+    let h = host(c);
     let p = player_addr(h, i);
     for f in [L::Player::allied, L::Player::alliedBy, L::Player::shareLos, L::Player::shareVision, L::Player::shareMapping] {
         h.mem.fill(p + f, 11, 0);
@@ -79,11 +83,10 @@ pub fn setup_player<C: AsContextMut<Data = Host>>(c: &mut C, player: i32, ty: i3
     h.mem.w8(p + L::Player::rejectReason, 0);
     let gt = game_type(h);
     if (ty == 1 || ty == 2) && (gt == 1 || gt == 2) {
-        let text = if ty == 1 {
-            "Player"
-        } else {
-            let side = side_of(h, i);
-            if side == 0 { "Arm" } else { "Core" }
+        let text = match (ty, side) {
+            (1, _) => "Player",
+            (_, 0) => "Arm",
+            _ => "Core",
         };
         put_text(h, p + L::Player::name, text);
         put_text(h, p + L::Player::fullName, text);
@@ -132,13 +135,14 @@ pub fn reset_player_records<C: AsContextMut<Data = Host>>(c: &mut C) {
 }
 
 /// The match setup's player records (engine-play.md 4.2, items 1 to 8, from the options table `Game.options` the setup has filled):
-/// `count` is the player count, `local_player` the scenario's `local_player`, `remote` a bit mask of the slots marked remote.
+/// `count` is the player count, `local_player` the scenario's `local_player`, `remote` a bit mask of the slots marked remote,
+/// `mission` the side and colour of a campaign mission's two slots, which the options hold only for slots below the count.
 /// Writes the records, `Game.numPlayers`, `Game.playerCount`, `Game.localPlayer` and `Game.playerIndex`.
 /// The color and side of a human or computer slot go to its `info` record when it has one (`PlayerInfo.side`, `.color`).
 /// Diagnostic: 1 open slots below the count inactive, 2 with index 10 and id -1, 3 both.
 pub static OPEN_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count: u32, local_player: Option<u8>, remote: u16) {
+pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count: u32, local_player: Option<u8>, remote: u16, mission: [(u32, u32); 2]) {
     reset_player_records(c);
     let gt = game_type(host(c));
     let count = count.min(10);
@@ -147,14 +151,12 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         let o = opt_addr(h, i);
         if o == 0 { 0 } else { h.mem.r32(o + opt::CONTROLLER) }
     };
-    let take = |h: &Host, i: u32, ty: u32| {
-        // a human or computer slot takes its color and side from the options
-        let o = opt_addr(h, i);
+    let put_info = |h: &Host, i: u32, ty: u32, side: u32, color: u32| {
         let info = h.mem.r32(player_addr(h, i) + L::Player::info);
-        if o != 0 && info != 0 {
+        if info != 0 {
             let ia = h.blk(info);
-            h.mem.w8(ia + L::PlayerInfo::side, h.mem.r32(o + opt::SIDE) as u8);
-            h.mem.w8(ia + L::PlayerInfo::color, h.mem.r32(o + opt::COLOR) as u8);
+            h.mem.w8(ia + L::PlayerInfo::side, side as u8);
+            h.mem.w8(ia + L::PlayerInfo::color, color as u8);
             // the kind of player: 1 for a human (`econworld.PlayerInfo.human` reads it), 2 for a computer player
             h.mem.w8(ia + L::PlayerInfo::kind, if ty == 1 { 1 } else { 2 });
         }
@@ -168,7 +170,10 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         }
         let ty = match k { 1 => 1, 2 => 2, _ => 0 };
         if ty != 0 {
-            take(host(c), i, ty as u32);
+            // a human or computer slot takes its color and side from the options
+            let h = host(c);
+            let o = opt_addr(h, i);
+            put_info(h, i, ty as u32, h.mem.r32(o + opt::SIDE), h.mem.r32(o + opt::COLOR));
         }
         setup_player(c, i as i32, ty);
         if k == 1 {
@@ -208,9 +213,10 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     if gt == 1 {
         // item 8: two players, slot 0 a human, slot 1 a computer, whatever the scenario says
         num = 2;
-        for (i, ty) in [(0i32, 1i32), (1, 2)] {
-            take(host(c), i as u32, ty as u32);
-            setup_player(c, i, ty);
+        for (i, (side, color)) in (0u32..).zip(mission) {
+            let ty = i + 1;
+            put_info(host(c), i, ty, side, color);
+            setup_player_of_side(c, i, ty as i32, side as i32);
         }
     }
     let h = host(c);
@@ -319,30 +325,17 @@ fn rebuild_ai_feature_cells<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val],
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::host::{BLOCK_BASE, ModInfo};
-    use crate::play::mem::Mem;
-    use std::collections::HashMap;
-    use crate::wasm::{Engine, Store};
+    use crate::wasm::Store;
 
-    fn mod_info(m: Module) -> ModInfo {
-        ModInfo {
-            name: m.name().to_string(), module: m, data_base: 0, table_base: 0, exports: vec![], data_words: vec![],
-            instance: None, funcs: HashMap::new(), region: 0, publishes: HashMap::new(), fuel_set: None, on_stack: 0, handles: 0,
-        }
-    }
-
-    fn fixture(mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
-        let mut h = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
-        h.mods = [Module::Engine, Module::Economy, Module::Units].iter().map(|m| mod_info(*m)).collect();
-        h.game = BLOCK_BASE + 0x1000;
-        h.sim = (h.game + L::Game::SIZE + 15) & !15;
-        h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        let m = h.sim_alloc(L::Mission::SIZE).unwrap();
+    fn fixture(_mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
+        let mut st = crate::play::machine::test_store();
+        let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
+        let o = sim_alloc(&mut st, 10 * opt::SIZE).unwrap();
+        let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
-        let o = h.sim_alloc(10 * opt::SIZE).unwrap();
         h.gw32(L::Game::options, h.off(o));
-        Store::new(&Engine::default(), h)
+        st
     }
 
     fn set_opt(h: &Host, i: u32, ctrl: u32, side: i32, color: i32, team: i32, metal: f32, energy: f32) {
@@ -363,9 +356,9 @@ mod tests {
     fn skirmish_setup() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 2);
-        let h = st.data_mut();
+        let h = host(&mut st);
         for i in 0..11 {
-            let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+            let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
             h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
         }
         set_opt(h, 0, 1, 0, 0, 0, 1000.0, 1000.0);
@@ -373,8 +366,8 @@ mod tests {
         set_opt(h, 2, 0, 0, 2, 5, 1000.0, 1000.0);
         set_opt(h, 3, 2, 0, 3, 5, 1000.0, 1000.0);
         let info1 = h.mem.r32(player_addr(h, 1) + L::Player::info);
-        setup_players_from_options(&mut st, 4, None, 0);
-        let h = st.data_mut();
+        setup_players_from_options(&mut st, 4, None, 0, [(0, 0); 2]);
+        let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 3);
         assert_eq!(h.g32(L::Game::playerCount), 4);
         assert_eq!((h.g8(L::Game::localPlayer), h.g8(L::Game::playerIndex)), (0, 0));
@@ -408,7 +401,7 @@ mod tests {
         assert_eq!(h.mem.r8(h.blk(info1) + L::PlayerInfo::color), 1);
         // resources: the options' values for all ten slots (Q3: open slot below the count too)
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metal), 500.0);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::energy), 600.0);
         assert_eq!(h.mem.rf32(player_addr(h, 2) + L::Player::metal), 1000.0);
@@ -419,12 +412,12 @@ mod tests {
     fn local_player_and_remote() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 3);
-        let h = st.data_mut();
+        let h = host(&mut st);
         set_opt(h, 0, 1, 0, 0, 1, 1000.0, 1000.0);
         set_opt(h, 1, 1, 1, 1, 1, 1000.0, 1000.0);
         set_opt(h, 2, 1, 0, 2, 5, 1000.0, 1000.0);
-        setup_players_from_options(&mut st, 3, None, 0b001);
-        let h = st.data_mut();
+        setup_players_from_options(&mut st, 3, None, 0b001, [(0, 0); 2]);
+        let h = host(&mut st);
         // slot 0 is remote: the lowest human slot that is not remote is 1
         assert_eq!(h.g8(L::Game::localPlayer), 1);
         assert_eq!(h.mem.r8(player_addr(h, 0) + L::Player::type_), 3);
@@ -432,7 +425,7 @@ mod tests {
         assert_eq!(&text(h, 1, L::Player::name)[..14], b"Player 1 First");
         assert_eq!(h.mem.r8(player_addr(h, 0) + L::Player::alliedBy + 1), 1);
         assert_eq!(h.mem.r8(player_addr(h, 2) + L::Player::alliedBy + 0), 0);
-        setup_players_from_options(&mut st, 3, Some(2), 0);
+        setup_players_from_options(&mut st, 3, Some(2), 0, [(0, 0); 2]);
         assert_eq!(st.data_mut().g8(L::Game::localPlayer), 2);
     }
 
@@ -440,13 +433,13 @@ mod tests {
     fn mission_and_host_resources() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 1);
-        let h = st.data_mut();
+        let h = host(&mut st);
         let m = h.blk(h.g32(L::Game::net));
         h.mem.wf32(m + L::Mission::startMetal, 150.0);
         h.mem.wf32(m + L::Mission::startEnergy, 4000.0);
         h.mem.wf32(m + L::Mission::startMetal + 4, 700.0);
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         let p0 = player_addr(h, 0);
         assert_eq!(h.mem.rf32(p0 + L::Player::metal), 150.0);
         assert_eq!(h.mem.rf32(p0 + L::Player::metalStorageBonus), 200.0);
@@ -455,27 +448,60 @@ mod tests {
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metalStorageBonus), 700.0);
         // game type 3: the host slot's info times 100
         h.mem.w32(m + L::Mission::type_, 3);
-        let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+        let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
         h.mem.w16(info + L::PlayerInfo::host, 1);
         h.mem.w16(info + L::PlayerInfo::metal, 12);
         h.mem.w16(info + L::PlayerInfo::energy, 34);
         h.mem.w32(player_addr(h, 4) + L::Player::info, h.off(info));
         init_player_resources(&mut st);
-        let h = st.data_mut();
+        let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 9) + L::Player::metal), 1200.0);
         assert_eq!(h.mem.rf32(player_addr(h, 0) + L::Player::energy), 3400.0);
+    }
+
+    #[test]
+    fn menu_mission_setup() {
+        use crate::play::{scenario, setup};
+        // the menus' record has no slot and a player count of 0 (presentation-frontend 4.B.9)
+        // a mod's side name need not be UTF-8
+        for (campaignside, core, human) in [(&b"Arm"[..], &b"Core"[..], 0u8), (b"Core", b"Core", 1), (b"Arm", b"Cor\xe9", 0)] {
+            let mut mem = vec![0u8; 0x1800_0000];
+            let mut st = fixture(&mut mem, 1);
+            let h = host(&mut st);
+            for i in 0..11 {
+                let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
+                h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
+            }
+            let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();
+            sc.player_slots = Some(0);
+            let sides: Vec<setup::Side> = [b"Arm", core].iter().map(|n| setup::Side { name: n.to_vec(), ..Default::default() }).collect();
+            setup::menu_mission_sides(&mut sc.slots, &sides, Some(campaignside));
+            let s = setup::setup_match(&mut st, &sc, sides).unwrap();
+            let mission = [0, 1].map(|i| (s.slot_side[i], s.slot_color[i]));
+            setup_players_from_options(&mut st, s.player_count, None, 0, mission);
+            let h = host(&mut st);
+            let info = |i: u32| {
+                let a = h.blk(h.mem.r32(player_addr(h, i) + L::Player::info));
+                (h.mem.r8(a + L::PlayerInfo::side), h.mem.r8(a + L::PlayerInfo::color))
+            };
+            assert_eq!((info(0), info(1)), ((human, 0), (1 - human, 1)));
+            let computer = if human == 0 { &b"Core\0"[..] } else { b"Arm\0" };
+            assert_eq!(&text(h, 1, L::Player::name)[..computer.len()], computer);
+            // the options of a slot at or above the count stay 0
+            assert_eq!(h.mem.read(opt_addr(h, 1), opt::SIZE as usize), vec![0; opt::SIZE as usize]);
+        }
     }
 
     #[test]
     fn campaign_setup() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 1);
-        let h = st.data_mut();
+        let h = host(&mut st);
         set_opt(h, 0, 1, 0, 0, 0, 0.0, 0.0);
         set_opt(h, 1, 1, 1, 1, 0, 0.0, 0.0); // a "human" slot 1 is a computer in a campaign
         set_opt(h, 2, 2, 0, 2, 0, 0.0, 0.0);
-        setup_players_from_options(&mut st, 3, None, 0);
-        let h = st.data_mut();
+        setup_players_from_options(&mut st, 3, None, 0, [(0, 0), (1, 1)]);
+        let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 2);
         assert_eq!(h.mem.r8(player_addr(h, 1) + L::Player::type_), 2);
         assert_eq!(h.mem.r8(player_addr(h, 2) + L::Player::type_), 0);

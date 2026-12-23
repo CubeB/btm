@@ -1,6 +1,6 @@
 //! Chapter 4.C: the units and their models (4.C).
 //!
-//! Memory (region `R_C`): a header (the pose stamp, the light), then one 24-byte record for each unit number (< `UCAP`), one
+//! Memory: a header in the region `R_C` (the pose stamp, the light); in the permanent arena one record for each unit number (< `UCAP`), one
 //! for each model feature spot (< `FCAP`) and a scratch record. A record holds the pose angles, the flags (kept picture, full,
 //! has a last pose, draw count not 0), the last drawn `buildLeft`, the address of the unit's piece bytes (the cached and
 //! shaded bits of each piece of the last drawn pose, one byte each, made from the permanent arena when the unit is first
@@ -12,19 +12,27 @@ use crate::mem::*;
 use crate::view::*;
 use crate::{defs, e, frame};
 
-const UCAP: usize = 8192;
+const UCAP: usize = UNIT_IDS;
 const FCAP: usize = 2048;
 pub const REC: usize = 40;
 const HDR: usize = R_C;
-pub const UREC: usize = R_C + 0x100;
-const FREC: usize = UREC + UCAP * REC;
-const SCRATCH: usize = FREC + FCAP * REC;
-const _: () = assert!(SCRATCH + REC <= R_ROWS);
+const RECS_LEN: usize = (UCAP + FCAP + 1) * REC;
+
+/// The records: the units', the feature spots', then one for a unit number past them. Made at each match load, 0 before the first.
+#[inline]
+pub unsafe fn urecs() -> usize {
+    r32(HDR + H_RECS) as usize
+}
+unsafe fn frecs() -> usize {
+    urecs() + UCAP * REC
+}
 
 // the header
 const H_STAMP: usize = 0;
 const H_LIGHT_SET: usize = 4;
 const H_LIGHT: usize = 8;
+const H_RECS: usize = 20;
+const H_CARGO: usize = 24; // the frame + 1 `any_cargo` looked in, and its answer
 
 // a record
 const R_BANK: usize = 0;
@@ -55,10 +63,11 @@ const LIGHT_DEFAULT: [u32; 3] = [0xbf4c_cccd, 0x3f80_0000, 0x3e80_0000];
 #[inline]
 unsafe fn urec(id: u32) -> usize {
     if (id as usize) < UCAP {
-        UREC + id as usize * REC
+        urecs() + id as usize * REC
     } else {
-        zero(SCRATCH, REC);
-        SCRATCH
+        let scratch = frecs() + FCAP * REC;
+        zero(scratch, REC);
+        scratch
     }
 }
 
@@ -75,7 +84,7 @@ unsafe fn set_flag(rec: usize, f: u32, on: bool) {
 /// A match is set up: every unit's memory is clear (the light is the session's and stays).
 pub unsafe fn match_start() {
     crate::pic::mask_reset();
-    zero(UREC, SCRATCH + REC - UREC);
+    w32(HDR + H_RECS, alloc(RECS_LEN) as u32);
     w32(HDR + H_STAMP, 0);
     crate::pic::match_start();
 }
@@ -135,7 +144,7 @@ pub unsafe fn apply_poses() {
             let p = frame::pose_at(j);
             let id = r32(p + 4);
             if (id as usize) < UCAP {
-                let rec = UREC + id as usize * REC;
+                let rec = urecs() + id as usize * REC;
                 w16(rec + R_BANK, r16(p + 8));
                 w16(rec + R_HEADING, r16(p + 10));
                 w16(rec + R_PITCH, r16(p + 12));
@@ -152,7 +161,7 @@ pub unsafe fn apply_poses() {
 /// A `SIM_EVENT_REMOVE_UNIT_SPEECH` of unit `id`: clears its memory.
 pub unsafe fn remove_unit(id: u32) {
     if (id as usize) < UCAP {
-        clear_rec(UREC + id as usize * REC);
+        clear_rec(urecs() + id as usize * REC);
     }
 }
 
@@ -184,7 +193,7 @@ unsafe fn sync_feature_spots() {
         if spot & 0x800 == 0 {
             continue;
         }
-        let rec = FREC + (spot as usize & 0x7ff) * REC;
+        let rec = frecs() + (spot as usize & 0x7ff) * REC;
         let fi = r16(f + F_FEATURE_INDEX) + 1;
         let (cx, cz) = (r16(f + F_CELL_X), r16(f + F_CELL_Z));
         if r16(rec + R_FIDX) != 0 && (r16(rec + R_FIDX) != fi || r16(rec + R_CELL) != cx || r16(rec + R_CELL + 2) != cz) {
@@ -197,7 +206,7 @@ unsafe fn sync_feature_spots() {
     }
     let sorted = crate::b::rows_sorted();
     for k in 0..FCAP {
-        let rec = FREC + k * REC;
+        let rec = frecs() + k * REC;
         if r16(rec + R_FIDX) == 0 || r16(rec + R_AUX) == st {
             continue;
         }
@@ -236,7 +245,7 @@ unsafe fn drop_feature_memory(rec: usize) {
 /// The picture of memory record `idx` (units first, then the feature spots) is lost to a later one (4.C.6a).
 #[inline(never)]
 pub unsafe fn pic_lost(idx: u32, shadow: bool) {
-    let rec = UREC + idx as usize * REC;
+    let rec = urecs() + idx as usize * REC;
     if shadow {
         w32(rec + R_SHAD, 0);
     } else {
@@ -249,8 +258,11 @@ pub unsafe fn pic_lost(idx: u32, shadow: bool) {
 /// switches of those names: 4.C.9).
 #[inline(never)]
 pub unsafe fn drop_pictures() {
+    if urecs() == 0 {
+        return;
+    }
     for k in 0..UCAP + FCAP {
-        let rec = UREC + k * REC;
+        let rec = urecs() + k * REC;
         set_flag(rec, F_PIC | F_FULL, false);
         w32(rec + R_PIC, 0);
         w32(rec + R_SHAD, 0);
@@ -315,7 +327,7 @@ unsafe fn row_count(u: usize, model: Option<&'static defs::Model>) -> usize {
     };
     let first = r32(u + U_FIRST_PIECE) as usize;
     let pc = r32(u + U_PIECE_COUNT) as usize;
-    let cap = 131072usize.saturating_sub(first);
+    let cap = V_PIECE_ROWS.saturating_sub(first);
     pc.min(cnt).min(cap)
 }
 
@@ -580,10 +592,25 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     (letter, it)
 }
 
+/// Whether any unit of the frame's view is carried, looked for once a frame: the scan of `cargo_chain` is over every unit.
+unsafe fn any_cargo() -> bool {
+    let frame = g().frame as u32;
+    if r32(HDR + H_CARGO) != frame.wrapping_add(1) {
+        let v = view();
+        let n = r32(v + V_UNIT_COUNT) as usize;
+        w32(HDR + H_CARGO, frame.wrapping_add(1));
+        w32(HDR + H_CARGO + 4, (0..n).any(|i| r16(v + V_UNITS + i * U_SIZE + U_CARRIER) != 0) as u32);
+    }
+    r32(HDR + H_CARGO + 4) != 0
+}
+
 /// The cargo of the carrier `u` in the chain's order: the row indices are written to `out`; returns their count. `scratch`
 /// holds `2 * unit count` words.
 #[inline(never)]
 unsafe fn cargo_chain(u: usize, scratch: usize, out: usize) -> usize {
+    if !any_cargo() {
+        return 0;
+    }
     let v = view();
     let nu = r32(v + V_UNIT_COUNT) as usize;
     let want = r16(u + U_ID) + 1;
@@ -751,7 +778,7 @@ pub unsafe fn draw_feature_model(f: usize) {
         None => return,
     };
     let spot = r16(f + F_SPOT);
-    let rec = FREC + (spot as usize & 0x7ff) * REC;
+    let rec = frecs() + (spot as usize & 0x7ff) * REC;
     let tm = tmp_mark();
     let mut pb = Sb::new();
     pb.s(b"objects3d\\").lower(obj).s(b".3do");

@@ -34,9 +34,8 @@ for crate; do
     netplay) lint $args --features mods ;;
     presentation) lint $args --features mp ;;
     orders | scripts | targeting | units | weapons) lint $args --features mods ;;
-    # --target keeps core's static linking off the procedural macros, which cannot be built with it.
-    core) lint $args --features jit --target "$(rustc -vV | sed -n 's/^host: //p')"; lint $args --features mods --target "$(rustc -vV | sed -n 's/^host: //p')" ;;
-    playtest) lint $args --features jit; lint $args --features mods ;;
+    # the interpreter, which builds for the architectures Cranelift lacks use
+    core | playtest) lint $args --no-default-features; lint $args --features mods; lint $args --no-default-features --features mods ;;
     host) lint $args --features testhooks ;;
   esac
 done

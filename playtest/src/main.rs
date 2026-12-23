@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--headless --script FILE --shots DIR --frames N [--realtime]]
-  --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then ~/.ta)
+  --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then the settings file's game_dir)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
@@ -342,10 +342,8 @@ struct Args {
 }
 
 fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<Args, String> {
-    // Windows has no HOME of its own: the profile directory stands for it there.
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let mut a = Args {
-        game: std::env::var("TA_DIR").unwrap_or(format!("{home}/.ta")),
+        game: String::new(),
         size: config::DEFAULT_SIZE,
         fullscreen: false,
         whole_steps: false,
@@ -425,7 +423,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             }
             "--auto-start" => n.auto_start = true,
             "--delay" => n.delay = num(v()?)?.min(60) as u32,
-            "--game" => a.game = v()?,
+            "--game" => flags.game_dir = Some(v()?),
             "--size" => flags.size = Some(parse_size(&v()?).map_err(|e| format!("--size {e}"))?),
             "-c" | "--config" => config_file = Some(v()?),
             "--headless" => a.headless = true,
@@ -436,9 +434,15 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             _ => return Err(format!("unknown argument {k}")),
         }
     }
+    flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
     // a scripted run plays the same whatever the user's own settings are
     let default_config = default_config.filter(|_| !a.headless);
-    let set = flags.over(config::load(config_file.as_deref().map(std::path::Path::new), default_config)?);
+    let given_config = config_file.as_deref().map(std::path::Path::new);
+    let set = flags.over(config::load(given_config, default_config)?);
+    a.game = set.game_dir.ok_or_else(|| {
+        let last = given_config.or(default_config).map_or("name a settings file with --config".to_string(), |p| format!("set game_dir in {}", p.display()));
+        format!("no game directory given: use --game DIR, set TA_DIR, or {last}")
+    })?;
     a.size = set.size.unwrap_or(a.size);
     a.fullscreen = set.fullscreen.unwrap_or(a.fullscreen);
     a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
@@ -752,7 +756,11 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
                 let msg = format!("lockstep: {why}; {}", hook.status());
                 eprintln!("{msg}");
                 btm_netplay::write_reason(&out, &msg);
-                let outcome = hook.outcome();
+                // a decided match ended normally, though the host may have gone silent before this player closed the score screen
+                let outcome = match hook.outcome() {
+                    btm_netplay::Outcome::Lost if why.starts_with("the match is over after tick") => btm_netplay::Outcome::Ended,
+                    o => o,
+                };
                 drop(hook);
                 let _ = c.net.join();
                 Ok(outcome.code())

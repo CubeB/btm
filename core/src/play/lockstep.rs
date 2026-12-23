@@ -48,7 +48,7 @@ fn base_sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String
     let saved = mask_viewer(h);
     crate::statehash::set_split_classes(true);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
-    let r = crate::statehash::compute_tick(&ctx, h.rng.seed, h.rng.main);
+    let r = crate::statehash::compute_tick(&ctx, h.seed_word(), h.stream_word(0));
     unmask(h, saved);
     r.map(|rows| rows.tick)
 }
@@ -59,7 +59,7 @@ pub fn sync_sections<C: AsContextMut<Data = Host>>(c: &mut C) -> Vec<(String, u6
     let saved = mask_viewer(h);
     crate::statehash::set_split_classes(true);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
-    let r = crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main);
+    let r = crate::statehash::sections_standalone(&ctx, h.seed_word(), h.stream_word(0));
     unmask(h, saved);
     r
 }

@@ -1,7 +1,6 @@
 //! The sim event queue (docs/sim-events.md, "The queue"; specs/engine-core.md, section 5).
 use crate::Call;
 
-const CAP: usize = 4096;
 
 #[derive(Clone, Copy, Default)]
 pub struct Rec {
@@ -11,59 +10,15 @@ pub struct Rec {
     pub args: [u32; 6],
 }
 
-pub struct Queue {
-    pub ring: Vec<Rec>,
-    pub head: u32,
-    pub tail: u32,
-    pub dropped: u32,
-    pub test_mode: bool,
-    pub tick: u32,
-}
+pub const CAP: u32 = 4096;
 
-impl Queue {
-    pub fn new() -> Queue {
-        Queue { ring: vec![Rec::default(); CAP], head: 0, tail: 0, dropped: 0, test_mode: true, tick: 0 }
+pub fn parse_rec(b: &[u8]) -> Rec {
+    let u32at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let mut args = [0u32; 6];
+    for (i, a) in args.iter_mut().enumerate() {
+        *a = u32at(8 + 4 * i);
     }
-
-    /// Records an event: one record per six arguments, at least one; false when it does not fit in a test-mode run.
-    pub fn record(&mut self, kind: u32, flags: u32, args: &[u32]) -> bool {
-        let n = args.len().div_ceil(6).max(1) as u64;
-        if self.tail.wrapping_sub(self.head) as u64 + n > CAP as u64 {
-            if self.test_mode {
-                return false;
-            }
-            self.dropped = self.dropped.wrapping_add(1);
-            return true;
-        }
-        for i in 0..n as usize {
-            let mut r = Rec { kind: kind as u16, flags: flags as u16, tick: self.tick, args: [0; 6] };
-            if i > 0 {
-                r.flags |= 0x8000;
-            }
-            for (j, a) in args.iter().skip(i * 6).take(6).enumerate() {
-                r.args[j] = *a;
-            }
-            self.ring[self.tail as usize % CAP] = r;
-            self.tail = self.tail.wrapping_add(1);
-        }
-        true
-    }
-
-    pub fn pending(&self) -> Vec<Rec> {
-        let mut v = Vec::new();
-        let mut i = self.head;
-        while i != self.tail {
-            v.push(self.ring[i as usize % CAP]);
-            i = i.wrapping_add(1);
-        }
-        v
-    }
-
-    pub fn drain(&mut self) -> Vec<Rec> {
-        let v = self.pending();
-        self.head = self.tail;
-        v
-    }
+    Rec { kind: u16::from_le_bytes([b[0], b[1]]), flags: u16::from_le_bytes([b[2], b[3]]), tick: u32at(4), args }
 }
 
 fn rec_json(r: &Rec) -> String {
@@ -80,51 +35,83 @@ fn num(s: &str) -> i64 {
     s.trim().parse::<i64>().unwrap_or(0)
 }
 
+
+use crate::engine::{self as eng, Group};
+
+fn rec_at(rig: &mut crate::loader::Loader<Group>, q: u32, n: u32) -> Rec {
+    let at = (q + 16 + (n % CAP) * 32) as usize;
+    parse_rec(&eng::bytes(&mut rig.store)[at..at + 32])
+}
+
 pub fn run(calls: &[Call]) -> Vec<String> {
-    let mut q = Queue::new();
     let mut out = Vec::new();
+    let mut rig = match eng::group_rig(true, 0) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("the engine module did not load: {e}");
+            return out;
+        }
+    };
+    let base = rig.store.data().eng.block_base;
+    let game = rig.store.data().eng.game;
+    let q = base + eng::rd32(&mut rig.store, base + eng::HEAD_QUEUE);
+    let arena = base + eng::rd32(&mut rig.store, base + eng::HEAD_ARENA);
+    let scratch = 720896u32;
     for c in calls {
         let a = &c.args;
         let v: String = match c.name.as_str() {
             "mode" => {
-                q.test_mode = a.first().map(|s| s.as_str()) != Some("play");
+                rig.store.data_mut().eng.test_mode = a.first().map(|s| s.as_str()) != Some("play");
                 "null".into()
             }
             "tick" => {
-                q.tick = num(&a[0]) as u32;
+                eng::wr32(&mut rig.store, game + 232007, num(&a[0]) as u32);
                 "null".into()
             }
             "record" | "repeat" => {
                 let (count, rest) = if c.name == "repeat" { (num(&a[0]), &a[1..]) } else { (1, &a[..]) };
-                let kind = num(&rest[0]) as u32;
-                let flags = num(&rest[1]) as u32;
+                let kind = num(&rest[0]) as i32;
+                let flags = num(&rest[1]) as i32;
                 let args: Vec<u32> = rest[2..].iter().map(|s| num(s) as u32).collect();
+                for (i, w) in args.iter().enumerate() {
+                    eng::wr32(&mut rig.store, scratch + 4 * i as u32, *w);
+                }
                 let mut ok = true;
-                let need = args.len().div_ceil(6).max(1) as u64;
-                let mut left = count;
-                while left > 0 {
-                    if q.tail.wrapping_sub(q.head) as u64 + need > CAP as u64 && !q.test_mode {
-                        // a full queue in play mode only counts the drops
-                        q.dropped = q.dropped.wrapping_add(left as u32);
-                        break;
-                    }
-                    if !q.record(kind, flags, &args) {
+                for _ in 0..count {
+                    if eng::call(&mut rig.store, "RecordSimEvent", &[kind, flags, scratch as i32, args.len() as i32]).is_err() {
                         ok = false;
                         break;
                     }
-                    left -= 1;
                 }
                 if ok {
-                    format!("[{},{},{}]", q.head, q.tail, q.dropped)
+                    let (h, t, d) = (eng::rd32(&mut rig.store, q), eng::rd32(&mut rig.store, q + 4), eng::rd32(&mut rig.store, q + 8));
+                    format!("[{},{},{}]", h, t, d)
                 } else {
                     out.push(format!("{}\t\"full\"", c.name));
                     break;
                 }
             }
-            "counters" => format!("[{},{},{},0]", q.head, q.tail, q.dropped),
-            "ring" => rec_json(&q.ring[(num(&a[0]) as usize) % CAP]),
-            "pending" => format!("[{}]", q.pending().iter().map(rec_json).collect::<Vec<_>>().join(",")),
-            "drain" => format!("[{}]", q.drain().iter().map(rec_json).collect::<Vec<_>>().join(",")),
+            "counters" => {
+                let w: Vec<u32> = (0..4).map(|i| eng::rd32(&mut rig.store, q + 4 * i)).collect();
+                format!("[{},{},{},{}]", w[0], w[1], w[2], w[3])
+            }
+            "ring" => rec_json(&rec_at(&mut rig, q, num(&a[0]) as u32)),
+            "pending" | "drain" => {
+                let (h, t) = (eng::rd32(&mut rig.store, q), eng::rd32(&mut rig.store, q + 4));
+                let mut recs = Vec::new();
+                let mut i = h;
+                while i != t {
+                    recs.push(rec_at(&mut rig, q, i));
+                    i = i.wrapping_add(1);
+                }
+                if c.name == "drain" {
+                    // the host adds 1 to `head` for each record, and empties the arena once it has handed over the last
+                    eng::wr32(&mut rig.store, q, t);
+                    eng::wr32(&mut rig.store, arena, 0);
+                    eng::wr32(&mut rig.store, arena + 4, 0);
+                }
+                format!("[{}]", recs.iter().map(rec_json).collect::<Vec<_>>().join(","))
+            }
             _ => "null".into(),
         };
         out.push(format!("{}\t{}", c.name, v));

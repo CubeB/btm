@@ -570,28 +570,7 @@ fn reparse_if_not_sticky<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::host::{BLOCK_BASE, ModInfo};
-    use crate::play::mem::Mem;
-    use std::collections::HashMap;
-    use crate::wasm::{Engine, Store};
-
-    fn mod_info(m: Module) -> ModInfo {
-        ModInfo {
-            name: m.name().to_string(),
-            module: m,
-            data_base: 0,
-            table_base: 0,
-            exports: vec![],
-            data_words: vec![],
-            instance: None,
-            funcs: HashMap::new(),
-            region: 0,
-            publishes: HashMap::new(),
-            fuel_set: None,
-            on_stack: 0,
-            handles: 0,
-        }
-    }
+    use crate::wasm::Store;
 
     struct Fx {
         store: Store<Host>,
@@ -602,20 +581,8 @@ mod tests {
     const NAMES: [&str; 5] = ["", "ARMCOM", "ARMSOLAR", "CORLLT", "CORKBOT"];
 
     fn fixture(tag: &str, files_in: &[(&str, &str)]) -> Fx {
-        let mut mem = vec![0u8; 0x0100_0000];
-        let mut h = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
-        h.mods = [
-            Module::Engine, Module::Economy, Module::Units, Module::Orders, Module::Players, Module::Features, Module::Weapons,
-            Module::Map, Module::WindMeteors, Module::Targeting, Module::Ai, Module::LosRadar, Module::Pathfinding, Module::Scripts,
-            Module::Movement, Module::Mission, Module::Presentation,
-        ]
-        .iter()
-        .map(|m| mod_info(*m))
-        .collect();
-        h.game = BLOCK_BASE + 0x1000;
-        h.sim = (h.game + L::Game::SIZE + 15) & !15;
-        h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        h.emit_log = Some(Vec::new());
+        let mut store = crate::play::machine::test_store();
+        host(&mut store).emit_log = Some(Vec::new());
         let dir = std::env::temp_dir().join(format!("eslots_ai_{}_{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&dir);
         for (n, t) in files_in {
@@ -626,17 +593,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut gf = files::vfs::GameFiles::new(&dir);
         gf.mount();
-        h.files = Some(gf);
+        host(&mut store).files = Some(gf);
         // defs
-        let defs = h.sim_alloc(L::UnitDef::SIZE * NAMES.len() as u32).unwrap();
+        let defs = sim_alloc(&mut store, L::UnitDef::SIZE * NAMES.len() as u32).unwrap();
+        let h = host(&mut store);
         h.gw32(L::Game::defs, h.off(defs));
         h.gw32(L::Game::unitDefCount, NAMES.len() as u32);
         for (i, n) in NAMES.iter().enumerate() {
             let d = defs + L::UnitDef::SIZE * i as u32;
             h.mem.write(d + L::UnitDef::unitname, n.as_bytes());
         }
-        let store = Store::new(&Engine::default(), h);
-        Fx { store, _mem: mem, dir }
+        Fx { store, _mem: Vec::new(), dir }
     }
 
     fn log(fx: &mut Fx) -> Vec<Vec<u8>> {
@@ -702,10 +669,10 @@ mod tests {
         let p = player_addr(h, 1);
         h.mem.w32(p + L::Player::active, 1);
         h.mem.w8(p + L::Player::type_, 2);
-        let pai = h.sim_alloc(L::PlayerAI::SIZE).unwrap();
+        let pai = sim_alloc(&mut fx.store, L::PlayerAI::SIZE).unwrap();
         h.mem.w32(h.sim + L::SimGlobals::g_playerAI + 4, h.off(pai));
         for (f, es) in [(L::PlayerAI::weights, 1u32), (L::PlayerAI::counts, 2), (L::PlayerAI::vec_ad, 1), (L::PlayerAI::vec_bd, 4), (L::PlayerAI::values, 4), (L::PlayerAI::locked, 4)] {
-            let v = h.sim_alloc(es * 5).unwrap();
+            let v = sim_alloc(&mut fx.store, es * 5).unwrap();
             h.mem.w32(pai + f + 1, h.off(v));
             h.mem.w32(pai + f + 5, h.off(v) + es * 5);
             h.mem.w32(pai + f + 9, h.off(v) + es * 5);

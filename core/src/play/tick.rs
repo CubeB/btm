@@ -10,12 +10,12 @@ use crate::wasm::AsContextMut;
 /// Hands the sim events recorded since the last drain to the digest and empties the radar arena.
 pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase: &str) {
     let h = host(c);
-    let recs: Vec<Rec> = h.queue.pending().iter().map(|r| Rec { tick: r.tick, kind: r.kind, flags: r.flags, args: r.args }).collect();
+    let recs: Vec<Rec> = h.pending().iter().map(|r| Rec { tick: r.tick, kind: r.kind, flags: r.flags, args: r.args }).collect();
     if std::env::var_os("CORE_RNG").is_some() {
-        eprintln!("RNG tick {} {} seed {:#x} main {:#x} load {:#x}", h.tick, phase, h.rng.seed, h.rng.main, h.rng.load);
+        eprintln!("RNG tick {} {} seed {:#x} main {:#x} load {:#x}", h.tick, phase, h.seed_word(), h.stream_word(0), h.stream_word(1));
     }
     if std::env::var_os("CORE_EVLOG").is_some() {
-        for r in h.queue.pending() {
+        for r in h.pending() {
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
         }
     }
@@ -78,19 +78,19 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             super::run::probe_note(&format!("{}:{}:{}", h.tick - w, phase.chars().next().unwrap_or('?'), t.join(",")));
         }
     }
-    if h.queue.dropped != 0 {
-        digest.add_dropped(h.tick, phase, h.queue.dropped);
+    if h.queue_counters().2 != 0 {
+        digest.add_dropped(h.tick, phase, h.queue_counters().2);
     }
     if h.collect {
-        let pend = h.queue.pending();
+        let pend = h.pending();
         for r in pend {
-            let bytes = if r.kind == 34 || r.kind == 35 { radar_bytes(h.mem, h.arena_base + r.args[0], r.kind) } else { Vec::new() };
+            let bytes = if r.kind == 34 || r.kind == 35 { radar_bytes(h.mem, h.arena_base() + r.args[0], r.kind) } else { Vec::new() };
             h.collected.push((r, bytes));
         }
     }
     if !recs.is_empty() {
         let mem = h.mem;
-        let base = h.arena_base;
+        let base = h.arena_base();
         digest.add(&recs, phase, &|off, kind| {
             // a radar snapshot: the 8-byte header then units and projectiles (kind 34), or the 12-byte header then a byte for each cell (35)
             let a = base + off;
@@ -98,8 +98,7 @@ pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase
             mem.read(a, n as usize)
         });
     }
-    h.queue.head = h.queue.tail;
-    h.arena_top = 0;
+    h.end_drain();
 }
 
 /// The length of a radar snapshot (docs/sim-events.md): kind 34 is an 8-byte header of the unit and projectile counts (u32 each), 48-byte

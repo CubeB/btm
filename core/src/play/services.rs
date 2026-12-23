@@ -27,19 +27,10 @@ fn string(c: &mut Caller<'_, Host>, name: &str, arg: usize, a: u32) -> Result<Ve
 
 pub fn resolve(name: &str) -> Option<Native> {
     Some(match name {
-        "GameRand" => |c, p, r| {
-            let s = ai32(p, 0) as i64;
-            let v = host(c).rng.game_rand(s).0;
-            ret_i32(r, v as i32);
-            Ok(())
-        },
-        "RandomInt" => |c, p, r| {
-            let h = host(c);
-            let v = h.rng.random_int(ai32(p, 0));
-            h.mem.w32(h.sim + L::SimGlobals::g_randomSeed, h.rng.seed);
-            ret_i32(r, v as i32);
-            Ok(())
-        },
+        // the services the engine module answers (docs/module-abi.md, 9.3 "Who answers a service", and section 19): a call of its slot of the
+        // same name, after the host's own checks of the arguments
+        "GameRand" => |c, p, r| engine_slot(c, "GameRand", p, r),
+        "RandomInt" => |c, p, r| engine_slot(c, "RandomInt", p, r),
         "FatalError" => |c, p, _| {
             let a = au32(p, 0);
             let m = host(c).mem;
@@ -100,88 +91,24 @@ pub fn resolve(name: &str) -> Option<Native> {
             ret_i32(r, 0);
             Ok(())
         },
-        "SimAlloc" => |c, p, r| alloc(c, "SimAlloc", ai32(p, 0) as u32, r),
-        "SimAllocTagged" => |c, p, r| alloc(c, "SimAllocTagged", ai32(p, 1) as u32, r),
-        "SimFree" => |c, p, _| {
+        "SimAlloc" => |c, p, r| engine_slot(c, "SimAlloc", p, r),
+        "SimAllocTagged" => |c, p, r| engine_slot(c, "SimAlloc", &p[1.min(p.len())..], r),
+        "SimFree" => |c, p, r| {
             let a = au32(p, 0);
-            if a != 0 {
-                host(c).sim_free(a);
-            }
-            Ok(())
+            check(c, "SimFree", 0, a, 1)?;
+            engine_slot(c, "SimFree", p, r)
         },
         "SimRealloc" => |c, p, r| {
-            let (a, n) = (au32(p, 0), ai32(p, 1) as u32);
-            let h = host(c);
-            if a == 0 {
-                return alloc(c, "SimRealloc", n, r);
-            }
-            let Some(old) = h.alloc_live.get(&a).copied() else {
-                ret_i32(r, 0);
-                return Ok(());
-            };
-            if n == 0 {
-                h.sim_free(a);
-                ret_i32(r, 0);
-                return Ok(());
-            }
-            let want = n.wrapping_add(7) & !7;
-            if want <= old {
-                ret_i32(r, a as i32);
-                return Ok(());
-            }
-            match h.sim_alloc(n) {
-                Ok(na) => {
-                    h.mem.copy(na, a, old as usize);
-                    h.sim_free(a);
-                    ret_i32(r, na as i32);
-                    Ok(())
-                }
-                Err(m) => fatal(c, m),
-            }
+            let a = au32(p, 0);
+            check(c, "SimRealloc", 0, a, 1)?;
+            engine_slot(c, "SimRealloc", p, r)
         },
-        "LoadAlloc" => |c, p, r| {
-            let n = ai32(p, 0) as u32;
-            let h = host(c);
-            if h.load_depth == 0 {
-                return fatal(c, "load_data: LoadAlloc outside a load".to_string());
-            }
-            match h.load_alloc(n) {
-                Ok(a) => {
-                    ret_i32(r, a as i32);
-                    Ok(())
-                }
-                Err(m) => {
-                    // the message is the spec's; what did not fit goes to the standard error
-                    let by = h.stack.last().map(|(m, f)| format!("{m:?}.{f}")).unwrap_or_default();
-                    eprintln!(
-                        "load_data: {by} asked for {n} bytes with {} MiB of the load data's {} MiB in use",
-                        h.load_in_use() >> 20,
-                        (LOAD_SIZE as u64 + LOAD_MORE_SIZE as u64) >> 20
-                    );
-                    fatal(c, m)
-                }
-            }
-        },
+        "LoadAlloc" => |c, p, r| engine_slot(c, "LoadAlloc", p, r),
         "RecordSimEvent" => record_sim_event,
         "SimCaptureAlloc" => |c, p, r| {
-            let (bytes, off) = (ai32(p, 0), au32(p, 1));
+            let off = au32(p, 1);
             check(c, "SimCaptureAlloc", 1, off, 4)?;
-            if off == 0 || bytes < 0 {
-                ret_i32(r, 0);
-                return Ok(());
-            }
-            let want = (bytes as u32).wrapping_add(7) & !7;
-            let h = host(c);
-            if h.arena_top as u64 + want as u64 > ARENA_SIZE as u64 {
-                return refuse(c, "SimCaptureAlloc", "the radar arena has no room");
-            }
-            let at = h.arena_top;
-            h.arena_top += want;
-            let a = h.arena_base + at;
-            h.mem.fill(a, want as usize, 0);
-            h.mem.w32(off, at);
-            ret_i32(r, a as i32);
-            Ok(())
+            engine_slot(c, "SimCaptureAlloc", p, r)
         },
         "GetGafFrame" => |c, p, r| {
             let (t, i) = (au32(p, 0), ai32(p, 1));
@@ -294,16 +221,6 @@ fn slot_dpid(h: &Host, slot: i32) -> i32 {
     h.mem.r32(p + L::Player::id) as i32
 }
 
-fn alloc(c: &mut Caller<'_, Host>, _name: &str, n: u32, r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    match host(c).sim_alloc(n) {
-        Ok(a) => {
-            ret_i32(r, a as i32);
-            Ok(())
-        }
-        Err(m) => fatal(c, m),
-    }
-}
-
 fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (buf, dir, name, ext) = (au32(p, 0), au32(p, 1), au32(p, 2), au32(p, 3));
     let dir = string(c, "BuildDataPath", 1, dir)?;
@@ -410,25 +327,19 @@ fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Opt
     Ok(Some(sec))
 }
 
-fn record_sim_event(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (kind, flags, args, count) = (ai32(p, 0) as u32, ai32(p, 1) as u32, au32(p, 2), ai32(p, 3));
-    if !(1..=35).contains(&kind) || (args == 0 && count > 0) || count < 0 {
-        return Ok(());
+/// The slot of the engine module with the import's own arguments.
+fn engine_slot(c: &mut Caller<'_, Host>, slot: &str, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    invoke_raw(c, Module::Engine, slot, p, r)
+}
+
+fn record_sim_event(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let (args, count) = (au32(p, 2), au32(p, 3));
+    check(c, "RecordSimEvent", 2, args, 1)?;
+    // the buffer is checked before the call (docs/module-abi.md, section 13)
+    if count != 0 && !host(c).mem.ok(args, 4 * count as usize) {
+        return refuse(c, "RecordSimEvent", "the buffer runs past the module memory");
     }
-    if count > 6 * 4096 {
-        return refuse(c, "RecordSimEvent", "the sim event queue is full");
-    }
-    check(c, "RecordSimEvent", 2, args, 4 * count as usize)?;
-    let h = host(c);
-    let mut words = Vec::with_capacity(count as usize);
-    for i in 0..count as u32 {
-        words.push(h.mem.r32(args + 4 * i));
-    }
-    h.queue.tick = h.tick;
-    if !h.queue.record(kind, flags, &words) {
-        return refuse(c, "RecordSimEvent", "the sim event queue is full");
-    }
-    Ok(())
+    engine_slot(c, "RecordSimEvent", p, r)
 }
 
 fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
@@ -449,10 +360,66 @@ fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate
         Some(n) if *n != size as u32 => return refuse(c, "Emit", "the size is not the payload's size of its kind"),
         _ => {}
     }
-    if caller == Module::WindMeteors && kind == 80 {
+    if kind == 80 && effect.len() >= 8 {
         // WEAPONS_SPAWN's weapon slot is one of the 256 of the table
-        let w = u32::from_le_bytes([effect[4], effect[5], effect[6], effect[7]]);
-        let _ = w;
+        let w = i32::from_le_bytes([effect[4], effect[5], effect[6], effect[7]]);
+        if !(0..256).contains(&w) {
+            return refuse(c, "Emit", "the weapon slot is outside the table of weapons");
+        }
     }
     publish(c, caller, &effect)
+}
+
+/// The calls of the `network` group (`interfaces/network.h`), each answered by the engine module's slot of the same name: outside a net
+/// game they send nothing and write nothing, and the two script calls return 0.
+pub fn resolve_network(name: &str) -> Option<Native> {
+    macro_rules! slots {
+        ($($n:literal),*) => {
+            match name {
+                $($n => Some(|c, p, r| engine_slot(c, $n, p, r)),)*
+                _ => None,
+            }
+        };
+    }
+    slots!(
+        "BroadcastPlayerInfo", "SendNewUnit", "SendBuilderLink", "SendUnitKilled", "SendUnitDamage", "SendAttach", "SendOwnershipTransfer",
+        "SendActivateFlags", "SendWeaponFire", "SendWeaponFireAt", "SendProjectileDetonated", "SendFeatureHit", "SendFeatureKilled",
+        "SendFeatureBurning", "SendFeatureReclaimed", "SendScriptCall", "SendScriptCallByName", "SendShareMetal", "SendShareEnergy",
+        "SendShareMapInfo", "BroadcastPlayerEconomy", "SendUnitStates"
+    )
+}
+
+/// The imports of the engine module (`docs/module-abi.md`, section 19, "What it imports").
+pub fn resolve_engine_host(name: &str) -> Option<Native> {
+    Some(match name {
+        "Fail" => |c, p, _| {
+            let (at, len) = (au32(p, 0), au32(p, 1));
+            let h = host(c);
+            let msg = String::from_utf8_lossy(&h.mem.read(at, len.min(4096) as usize)).into_owned();
+            // the end of the sim block (section 13): the text on the error output, then an abort; no log line, no dialog, not exit 2
+            if msg.starts_with("sim block: ") {
+                eprintln!("{msg}");
+                std::process::abort();
+            }
+            // an import's refusal is a trap of the module that made the import; any other text ends the run as it stands
+            let text = match (msg.starts_with("import "), h.stack.len().checked_sub(2).and_then(|i| h.stack.get(i))) {
+                (true, Some((m, _))) => format!("{} trapped at tick {}: {}", m.name(), h.tick, msg),
+                _ => msg,
+            };
+            fatal(c, text)
+        },
+        "Log" => |c, p, _| {
+            let (at, len) = (au32(p, 0), au32(p, 1));
+            let msg = String::from_utf8_lossy(&host(c).mem.read(at, len.min(4096) as usize)).into_owned();
+            if !msg.starts_with("sim block: ") {
+                eprintln!("engine: {msg}");
+            }
+            Ok(())
+        },
+        "TestMode" => |c, _, r| {
+            ret_i32(r, host(c).test_mode as i32);
+            Ok(())
+        },
+        _ => return None,
+    })
 }

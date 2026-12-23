@@ -49,6 +49,11 @@ pub trait Lockstep {
     fn desync(&mut self) -> Option<u32> {
         None
     }
+    /// Whether `why`, the reason of a `Gate::Ended`, is only that the host is gone (it left, or its connection is lost). A match that
+    /// was decided by then keeps its result; any other reason leaves this machine's state in doubt, and gives none.
+    fn host_gone(&self, _why: &str) -> bool {
+        false
+    }
     /// A short line for the player about the session's state ("paused by a player", "waiting for the host"), or None when there is
     /// nothing to say. The windowed loop shows it.
     fn notice(&mut self) -> Option<String> {
@@ -187,15 +192,15 @@ pub fn validate(s: &Seats, slot: u8, p: &[u8]) -> Result<(), &'static str> {
     match kind {
         K::ORDERS_GROUP_COMMAND | K::ORDERS_GROUP_BUILD => {
             let Some((first, last)) = s.range[slot as usize] else { return Err("the player has no units") };
-            if ref_slot(s, word(p, 4)) != Some(first) {
-                return Err("the first unit is not the player's first");
-            }
+            // the set holds 512 units, so an order for more comes in parts: each starts a whole number of sets after the player's first
+            let from = ref_slot(s, word(p, 4)).filter(|u| *u >= first && *u <= last && (u - first) % 512 == 0);
+            let Some(from) = from else { return Err("the first unit does not start a set of the player's") };
             let t = word(p, 20);
             if t != 0 && ref_slot(s, t).is_none() {
                 return Err("the target is no unit");
             }
             // the unit set is relative to the first unit: a bit past the player's range would name another player's unit
-            let n = last - first + 1;
+            let n = last - from + 1;
             for i in 0..512u32 {
                 if p[48 + (i / 8) as usize] & (1 << (i % 8)) != 0 && i >= n {
                     return Err("the unit set leaves the player's range");
@@ -527,6 +532,10 @@ impl Lockstep for Replay {
             }
         }
     }
+    /// A record that stops during the wait for the end is of a match whose host went then.
+    fn host_gone(&self, _why: &str) -> bool {
+        true
+    }
     fn status(&self) -> String {
         match self.differs {
             Some((t, want, got)) => format!("desync at tick {t}: the record has {want:016x}, this run {got:016x}"),
@@ -556,7 +565,7 @@ pub struct HeadlessOpts {
     pub poke: Option<u32>,
     /// where a desync's dump is written; None writes none
     pub dump_dir: Option<String>,
-    /// the match stops when it is decided (`Standing::over`), on every peer at the same tick
+    /// the match stops when it ends (`Ending`), on every peer at the same tick
     pub end_when_over: bool,
 }
 
@@ -607,6 +616,50 @@ pub fn standing(h: &Host) -> Standing {
     standing_of(plays, count, created, &allied)
 }
 
+/// The wait between the tick a match is decided at and the one it ends at. The players module does not end a match at once: every 30
+/// ticks it checks, and the checks that find the match decided count its countdown down (players.md, "Advance the countdown" and
+/// `UpdatePlayerBody`). It does so for the local player only, so the lockstep layer counts for everyone, from the shared standing and
+/// at the ticks the module checks at: every player's clock starts at tick 0, so tick 1 and every multiple of 30.
+pub struct Ending {
+    /// below 0: not running
+    countdown: i32,
+    stand: Standing,
+    /// the scenario's last tick
+    last: u32,
+}
+
+impl Ending {
+    /// `last`: the scenario's last tick. No tick comes after it, so a match decided by then ends there, whatever is left to count.
+    pub fn new(last: u32) -> Ending {
+        Ending { countdown: -1, stand: Standing::default(), last }
+    }
+
+    /// Takes the standing after tick `n`; whether the match ends at that tick.
+    pub fn after_tick(&mut self, n: u32, stand: Standing) -> bool {
+        self.stand = stand;
+        if self.stand.over && n >= self.last {
+            return true;
+        }
+        // a check that finds the match open again leaves the countdown as it is, as the module's does
+        if !self.stand.over || (n != 1 && n % 30 != 0) {
+            return false;
+        }
+        self.countdown = if self.countdown < 0 { 4 } else { self.countdown - 1 };
+        self.countdown < 0
+    }
+
+    /// The standing after the last tick.
+    pub fn standing(&self) -> &Standing {
+        &self.stand
+    }
+
+    /// Whether the match is decided and only waits for its end. A session whose host goes then (`Lockstep::host_gone`) keeps the
+    /// result: a loser who leaves during the wait does not take the win away.
+    pub fn waiting(&self) -> bool {
+        self.stand.over
+    }
+}
+
 /// The dump of a desync (section 4.7), in `<dir>/desync-<tick>-slot<p>/`: the hash of each section of the state under the viewer mask,
 /// the state block, and the tick the dump is of (the peer's current tick, which is later than the tick named). Two peers' section
 /// lists show which section differs. The name is made of the tick and the slot alone.
@@ -617,7 +670,7 @@ pub fn dump_desync<C: AsContextMut<Data = Host>>(c: &mut C, dir: &str, named: u3
 ")).collect();
     let _ = std::fs::write(format!("{d}/sections.txt"), secs);
     let h = host(c);
-    let _ = std::fs::write(format!("{d}/state.bin"), h.mem.read(0, h.alloc_top as usize));
+    let _ = std::fs::write(format!("{d}/state.bin"), h.mem.read(0, h.block_extent() as usize));
     let _ = std::fs::write(format!("{d}/tick.txt"), format!("named {named}
 dumped_after {now}
 slot {slot}
@@ -650,6 +703,11 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
     let mut msg = String::new();
     let mut last = 0;
     let mut was_out = [false; 10];
+    let mut ending = Ending::new(sc.ticks);
+    let over = |n: u32, st: &Standing| {
+        let left: Vec<String> = st.remaining().iter().map(|p| p.to_string()).collect();
+        format!("lockstep: the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") })
+    };
     let fatal = |c: &mut C, e: crate::wasm::Error| host(c).fatal.clone().unwrap_or_else(|| e.to_string());
     #[cfg(feature = "mods")]
     {
@@ -713,7 +771,16 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 Gate::Ended(why) => {
-                    msg = format!("lockstep: ended before tick {n}: {why}");
+                    msg = if opts.end_when_over && ending.waiting() && ls.host_gone(&why) && ls.desync().is_none() {
+                        // the last tick is hashed as the tick a match ends at always is
+                        if !super::lockstep::is_sync_tick(last, opts.hash_every) {
+                            let v = sync_hash(c)?;
+                            ls.hash(last, v);
+                        }
+                        over(last, ending.standing())
+                    } else {
+                        format!("lockstep: ended before tick {n}: {why}")
+                    };
                     break None;
                 }
             }
@@ -767,14 +834,13 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             }
         }
         was_out = st.out;
-        if st.over && opts.end_when_over {
+        if ending.after_tick(n, st) && opts.end_when_over {
             // the hash of this tick is compared like any other, so the peers agree on the tick the match ended at
             if !super::lockstep::is_sync_tick(n, opts.hash_every) {
                 let v = sync_hash(c)?;
                 ls.hash(n, v);
             }
-            let left: Vec<String> = st.remaining().iter().map(|p| p.to_string()).collect();
-            msg = format!("lockstep: the match is over after tick {n}; still in: slot {}", if left.is_empty() { "none".to_string() } else { left.join(", ") });
+            msg = over(n, ending.standing());
             break;
         }
         if n == sc.ticks {
@@ -828,6 +894,30 @@ mod tests {
         assert!(validate(&s, 1, &payload(K::ORDERS_GROUP_COMMAND, &[(4, r(251)), (20, 7)])).is_err());
         assert_eq!(validate(&s, 1, &payload(K::ORDERS_GROUP_COMMAND, &[(4, r(251)), (20, r(3))])), Ok(()));
         assert_eq!(validate(&s, 1, &payload(K::ORDERS_GROUP_BUILD, &[(4, r(251))])), Ok(()));
+    }
+
+    #[test]
+    fn a_group_order_of_a_large_army_comes_in_sets_of_512() {
+        // two players of 3,200 units each
+        let mut s = seats2();
+        s.pool = 32_001;
+        s.range[0] = Some((1, 3200));
+        s.range[1] = Some((3201, 6400));
+        let set = |first: u32, bit: usize| {
+            let mut p = payload(K::ORDERS_GROUP_COMMAND, &[(4, r(first)), (8, 2)]);
+            p[48 + bit / 8] |= 1 << (bit % 8);
+            p
+        };
+        for k in 0..7 {
+            assert_eq!(validate(&s, 1, &set(3201 + 512 * k, 0)), Ok(()));
+        }
+        // the last set of the player starts at its unit 3072 and holds 128
+        assert_eq!(validate(&s, 1, &set(3201 + 3072, 127)), Ok(()));
+        assert!(validate(&s, 1, &set(3201 + 3072, 128)).is_err());
+        assert!(validate(&s, 0, &set(1 + 3072, 128)).is_err(), "the next player's first unit");
+        assert!(validate(&s, 1, &set(3201 + 512 * 7, 0)).is_err());
+        assert!(validate(&s, 1, &set(3201 + 100, 0)).is_err());
+        assert!(validate(&s, 1, &set(1, 0)).is_err());
     }
 
     #[test]
@@ -967,6 +1057,50 @@ mod tests {
         // a slot that does not play is never out and never counts
         let s = standing_of(plays, [3, 0, 0, 9, 0, 0, 0, 0, 0, 0], [5, 5, 5, 9, 0, 0, 0, 0, 0, 0], &allied);
         assert!(s.over && !s.out[3]);
+    }
+
+    /// The tick a match ends at, when `over` says after which ticks it is decided.
+    fn ends_at(over: impl Fn(u32) -> bool) -> Option<u32> {
+        let mut e = Ending::new(u32::MAX);
+        (1..=1000).find(|n| e.after_tick(*n, Standing { over: over(*n), ..Default::default() }))
+    }
+
+    #[test]
+    fn a_decided_match_ends_after_the_countdown() {
+        // the check at 300 starts the countdown at 4, those at 330 to 420 take it to 0 and the one at 450 below
+        assert_eq!(ends_at(|n| n >= 300), Some(450));
+        // decided between two checks: the next one starts it
+        assert_eq!(ends_at(|n| n >= 271), Some(450));
+        assert_eq!(ends_at(|n| n >= 301), Some(480));
+        // never decided, or open again before any check saw it
+        assert_eq!(ends_at(|_| false), None);
+        assert_eq!(ends_at(|n| (301..330).contains(&n)), None);
+        // open again for the checks at 360 and 390: the countdown waits, and goes on from where it was
+        assert_eq!(ends_at(|n| n >= 300 && !(350..400).contains(&n)), Some(510));
+    }
+
+    #[test]
+    fn a_decided_match_ends_at_the_scenarios_last_tick() {
+        let st = |over| Standing { over, ..Default::default() };
+        // decided at 300, it would end at 450
+        let mut e = Ending::new(400);
+        assert_eq!((300..=400).find(|n| e.after_tick(*n, st(true))), Some(400));
+        // not decided by then: it does not end
+        let mut e = Ending::new(400);
+        assert!(!(300..=400).any(|n| e.after_tick(n, st(false))));
+    }
+
+    #[test]
+    fn a_match_waits_for_its_end_from_the_tick_it_is_decided() {
+        let st = |over| Standing { over, ..Default::default() };
+        let mut e = Ending::new(u32::MAX);
+        assert!(!e.waiting());
+        assert!(!e.after_tick(298, st(false)) && !e.waiting());
+        // before the first check that sees it
+        assert!(!e.after_tick(299, st(true)) && e.waiting());
+        assert!(!e.after_tick(300, st(true)) && e.waiting());
+        assert!(!e.after_tick(301, st(false)) && !e.waiting());
+        assert!(!e.after_tick(302, st(true)) && e.waiting());
     }
 
     #[test]

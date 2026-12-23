@@ -94,10 +94,6 @@ struct Fresh {
     low: Vec<u8>,
     block: Vec<u8>,
     load: Vec<(u32, Vec<u8>)>,
-    alloc_top: u32,
-    alloc_live: std::collections::HashMap<u32, u32>,
-    load_top: u32,
-    load_mark: u32,
     regions: Vec<u32>,
     speed: u16,
 }
@@ -108,41 +104,35 @@ impl Fresh {
     fn take(h: &Host) -> Fresh {
         Fresh {
             low: h.mem.read(0, PRES_WINDOW as usize),
-            block: h.mem.read(BLOCK_BASE, (h.alloc_top - BLOCK_BASE) as usize),
+            block: h.mem.read(BLOCK_BASE, (h.block_extent() - BLOCK_BASE) as usize),
             load: h.load_used().into_iter().map(|(a, n)| (a, h.mem.read(a, n as usize))).collect(),
-            alloc_top: h.alloc_top,
-            alloc_live: h.alloc_live.clone(),
-            load_top: h.load_top,
-            load_mark: h.load_mark,
             regions: h.mods.iter().map(|m| m.region).collect(),
             speed: h.g16(L::Game::gameSpeed),
         }
     }
 
     fn restore(&self, h: &mut Host) {
-        h.mem.fill(BLOCK_BASE, (h.alloc_top - BLOCK_BASE) as usize, 0);
-        for (a, n) in h.load_used() {
+        // the block and the load region go back to what they held: the module's allocator, its load words, the queue and the arena are in them
+        let used = h.load_used();
+        // the two streams run on across matches: their words are in the block's head
+        let streams = (h.head(crate::engine::HEAD_MAIN), h.head(crate::engine::HEAD_LOAD));
+        h.mem.fill(BLOCK_BASE, (h.block_extent() - BLOCK_BASE) as usize, 0);
+        for (a, n) in used {
             h.mem.fill(a, n as usize, 0);
         }
         h.mem.write(0, &self.low);
         h.mem.write(BLOCK_BASE, &self.block);
+        h.set_head(crate::engine::HEAD_MAIN, streams.0);
+        h.set_head(crate::engine::HEAD_LOAD, streams.1);
         for (a, d) in &self.load {
             h.mem.write(*a, d);
         }
-        h.alloc_top = self.alloc_top;
-        h.alloc_live = self.alloc_live.clone();
-        h.alloc_free.clear();
-        h.load_top = self.load_top;
-        h.load_mark = self.load_mark;
-        h.load_depth = 0;
         for (m, r) in h.mods.iter_mut().zip(&self.regions) {
             m.region = *r;
         }
         h.sweet_memo.clear();
         h.pose_key.clear();
         h.tex_gafs.clear();
-        h.arena_top = 0;
-        h.queue = crate::events::Queue::new();
         h.collected.clear();
         for q in h.inbox.iter_mut() {
             q.clear();
@@ -348,16 +338,13 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     {
         let h = host(c);
         h.files = Some(files);
-        h.rng.main = sc.crt_seed;
+        h.seed_stream(0, sc.crt_seed);
         h.gw16(L::Game::uiOptionFlags, 0x000c);
     }
     setup::load_sides(c);
     setup::alloc_records(c)?;
-    host(c).load_depth += 1;
     call_void(c, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| err(c, e))?;
-    let h = host(c);
-    h.load_depth -= 1;
-    h.load_mark = h.load_top;
+    end_process_load(c);
     let fresh = Fresh::take(host(c));
 
     let sides = setup::load_sides(c);
@@ -501,6 +488,7 @@ impl<F: Front> Live<'_, F> {
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
+        let mut ending = lh::Ending::new(sc.ticks);
         // what the player is told of the session (waiting, paused), given to the front when it changes
         let mut said: Option<String> = None;
         loop {
@@ -570,14 +558,23 @@ impl<F: Front> Live<'_, F> {
                     i.set(k + 1);
                     radar.get(k).cloned().unwrap_or_default()
                 });
-                let stand = lh::standing(host(c));
-                if lockstep::is_sync_tick(n, every) || stand.over {
+                let over = ending.after_tick(n, lh::standing(host(c)));
+                if lockstep::is_sync_tick(n, every) || over {
                     let v = lockstep::sync_hash(c)?;
                     ls.hash(n, v);
                 }
-                if stand.over {
-                    decided = Some(stand);
+                if over {
+                    decided = Some(ending.standing().clone());
                 }
+            }
+            // the host went while the decided match waited for its end: it ends here, with its result
+            if ending.waiting() && ended.as_deref().is_some_and(|why| ls.host_gone(why)) {
+                if !lockstep::is_sync_tick(n, every) {
+                    let v = lockstep::sync_hash(c)?;
+                    ls.hash(n, v);
+                }
+                ended = None;
+                decided = Some(ending.standing().clone());
             }
             if let Some(t) = ls.desync() {
                 if let Some(dir) = &m.dump_dir {
@@ -631,6 +628,10 @@ impl<F: Front> Live<'_, F> {
             }
             if let Some(stand) = decided {
                 self.decided = true;
+                // nobody is waited for any more
+                if said.take().is_some() {
+                    self.front.status(None);
+                }
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
@@ -695,6 +696,7 @@ impl<F: Front> Live<'_, F> {
         let mut mach = Machine::new_with(true)?;
         mach.init_state();
         let c = &mut mach.store;
+        host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
         #[cfg(feature = "mods")]
@@ -703,17 +705,14 @@ impl<F: Front> Live<'_, F> {
         {
             let h = host(c);
             h.files = Some(files);
-            h.rng.main = sc.crt_seed;
+            h.seed_stream(0, sc.crt_seed);
             h.gw16(L::Game::uiOptionFlags, 0x000c);
         }
         // the order of a test-mode run of a scenario with no menus (run.rs, then `play`), so that the match's record replays there
         let sides = setup::load_sides(c);
         setup::alloc_records(c)?;
-        host(c).load_depth += 1;
-        call_void(c, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| err(c, e))?;
-        let h = host(c);
-        h.load_depth -= 1;
-        h.load_mark = h.load_top;
+            call_void(c, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| err(c, e))?;
+        end_process_load(c);
         let mut st = setup::setup_match(c, &sc, sides)?;
         setup_game_record(c, &sc, &mut st)?;
         let side = {

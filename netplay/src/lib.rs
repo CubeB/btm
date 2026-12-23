@@ -985,6 +985,8 @@ struct Inner {
     done: bool,
     /// the match's thread is done: the other end is told before the socket closes
     leaving: bool,
+    /// the last tick this machine's match played, fixed when it starts to leave
+    end_tick: u32,
     byes: u32,
     /// the host left its lobby (the game's menus): since when its guests are told so
     closing: Option<Instant>,
@@ -1492,7 +1494,7 @@ impl Inner {
                 if self.leaving {
                     // a guest that has every bundle is told at once; after a moment, every guest
                     self.byes += 1;
-                    for (to, d) in host.bye(self.byes > 60) {
+                    for (to, d) in host.leave(self.byes > 60, now, self.end_tick) {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1508,7 +1510,8 @@ impl Inner {
                     let period = Duration::from_micros(self.tick_ms * 10_000 / self.speed.clamp(1, 20) as u64);
                     let mut n = 0;
                     // never more than five in one go, and not far ahead of what this machine has played
-                    while Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
+                    // a host that leaves closes no more ticks: its match ended at `end_tick`, which its guests play to
+                    while !self.leaving && Instant::now() >= *due && *closed < *max_ticks && n < 5 && ready.len() < 300 && host.stalled().is_none() {
                         let (t, b) = host.close_tick();
                         let cmds = decode(&b);
                         for c in &cmds {
@@ -1555,7 +1558,8 @@ impl Inner {
             Role::Guest { guest } => {
                 if self.leaving && self.byes < 3 {
                     self.byes += 1;
-                    for (to, d) in guest.bye() {
+                    let out = if self.byes == 1 { guest.leave(now) } else { guest.bye() };
+                    for (to, d) in out {
                         let _ = sock.send_to(&d, to);
                     }
                 }
@@ -1570,7 +1574,7 @@ impl Inner {
                     self.notes.push(format!("netplay: {}", if waiting { "waiting for the host" } else { "the host is back" }));
                 }
                 if guest.lost(now) {
-                    self.failed = Some("connection to host lost".to_string());
+                    self.failed = Some(HOST_LOST.to_string());
                     self.lost = true;
                 }
                 if let Some(why) = guest.ended {
@@ -1635,11 +1639,38 @@ impl Inner {
     }
 }
 
+/// Why a guest's match ended when the host was silent too long.
+const HOST_LOST: &str = "connection to host lost";
+
 /// The hook the core's match runs under.
 pub struct NetHook {
     inner: Arc<Mutex<Inner>>,
     record: Option<RecordWriter>,
     last: u32,
+    /// a guest's commands that wait for room: the host is sent at most `MAX_PENDING_COMMANDS` it has not acknowledged, and a control
+    /// group of a large army is a command for each unit
+    backlog: VecDeque<Vec<u8>>,
+    /// the most the backlog keeps: 0 without a mod that raises the unit limit, and a command with no room is then dropped
+    max_backlog: usize,
+}
+
+/// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 3,200.
+const MAX_BACKLOG: usize = btm_net::session::MAX_WAITING_COMMANDS / 2;
+
+/// Whether the match's mod set raises the unit limit above the game's.
+fn large_armies() -> bool {
+    #[cfg(feature = "mods")]
+    return engine_core::mods::session::active().is_some_and(|s| s.options[engine_core::mods::resolve::OPTION_MAX_UNITS] > engine_core::play::view::tables::DEFAULT_LIMIT);
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+/// Gives the guest the commands that wait, oldest first, while it has room.
+fn send_waiting<A: Clone + PartialEq>(guest: &mut Guest<A>, backlog: &mut VecDeque<Vec<u8>>) {
+    while guest.has_room() {
+        let Some(w) = backlog.pop_front() else { return };
+        guest.submit(w);
+    }
 }
 
 impl Lockstep for NetHook {
@@ -1649,10 +1680,22 @@ impl Lockstep for NetHook {
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
-            Role::Guest { guest } => {
+            Role::Guest { guest } if self.max_backlog == 0 => {
                 if !guest.submit(w) {
                     eprintln!("netplay: an order is dropped: too many wait for the host");
                 }
+            }
+            Role::Guest { guest } => {
+                if cmd.cmd == Cmd::Leave {
+                    // nothing a player asked matters once it leaves
+                    self.backlog.clear();
+                }
+                if self.backlog.len() < self.max_backlog {
+                    self.backlog.push_back(w);
+                } else {
+                    eprintln!("netplay: an order is dropped: too many wait for the host");
+                }
+                send_waiting(guest, &mut self.backlog);
             }
         }
     }
@@ -1665,7 +1708,10 @@ impl Lockstep for NetHook {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
                 _ => None,
             },
-            Role::Guest { guest } => guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b)),
+            Role::Guest { guest } => {
+                send_waiting(guest, &mut self.backlog);
+                guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b))
+            }
         };
         match got {
             Some(cmds) => {
@@ -1698,6 +1744,10 @@ impl Lockstep for NetHook {
 
     fn desync(&mut self) -> Option<u32> {
         self.inner.lock().unwrap().desync
+    }
+
+    fn host_gone(&self, why: &str) -> bool {
+        why == btm_net::session::HOST_ENDED || why == HOST_LOST
     }
 
     fn status(&self) -> String {
@@ -1791,8 +1841,12 @@ impl Drop for NetHook {
         if let Some(r) = self.record.as_mut() {
             r.end(self.last);
         }
-        // let the last acknowledgements and hashes go out, and tell the other end, before the socket closes
-        self.inner.lock().unwrap().leaving = true;
+        // the last acknowledgements and hashes go out, then the `Bye`, before the socket closes
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.leaving = true;
+            g.end_tick = self.last;
+        }
         std::thread::sleep(Duration::from_millis(400));
         self.inner.lock().unwrap().done = true;
     }
@@ -2347,7 +2401,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         role = Role::Guest { guest: j.guest };
     }
     sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -2402,9 +2456,15 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         session::activate(Some(s));
         session::note_game_data_of(std::path::Path::new(&a.game))?;
     }
+    let large = large_armies();
+    if large {
+        if let Role::Host { host, .. } = &mut inner.lock().unwrap().role {
+            host.max_waiting = btm_net::session::MAX_WAITING_COMMANDS;
+        }
+    }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
-    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0 }, net, shared, slot, hash_every })))
+    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 } }, net, shared, slot, hash_every })))
 }
 
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its

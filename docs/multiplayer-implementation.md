@@ -91,7 +91,7 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 4. The scenario's `spawn` and `console` lines are fixtures: every machine applies them at their tick with nobody
    viewed. Its `order` lines are not applied; the people give the orders.
 5. A tick's logic runs with nobody viewed and nobody local; the frame is drawn with the seat put back (8.2).
-6. After ticks 0 and 1, every hash interval, and the tick the match is decided at, the sync hash goes to
+6. After ticks 0 and 1, every hash interval, and the tick the match ends at (8.5), the sync hash goes to
    `Lockstep::hash`.
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
@@ -123,7 +123,7 @@ given when its tick comes (its unit has died) is not given.
 - `core play` reaches it with `CORE_LOCKSTEP=record:FILE` (the hook `Local`: every player's orders, delayed
   `CORE_LOCKSTEP_DELAY` ticks, default 2, hashed every `CORE_LOCKSTEP_HASH` ticks, default 30) or
   `replay:FILE` (the hook `Replay`, which compares every sync hash with the record's).
-  `CORE_LOCKSTEP_END=1` stops the match at the tick it is decided; `CORE_LOCKSTEP_POKE=TICK` changes one
+  `CORE_LOCKSTEP_END=1` stops the match at the tick it ends at (8.5); `CORE_LOCKSTEP_POKE=TICK` changes one
   byte of the state after that tick.
 - `btm-netplay` installs its network hook with `lockstep_hook::install` and runs the same loop.
 
@@ -196,7 +196,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Verdict` | 10 | host to guests | a desync (tick and each slot's hash). The codec also has a drop (slot, tick) and an end (reason), which the host does not send |
 | `Ping` / `Pong` | 11, 12 | guest / host | a timestamp, echoed. The session answers a `Ping`; `btm-netplay` sends none |
 | `Punch` | 13 | host to guest | nothing (5.4) |
-| `Bye` | 14 | both | nothing: the sender leaves |
+| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command and sync hash numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 
 `Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
@@ -224,8 +224,8 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 | Bound | Value |
 | --- | --- |
-| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message |
-| commands of a guest waiting at the host for a bundle | 512; more are discarded |
+| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 8192 more first wait on the guest until there is room |
+| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 16384, since a control group of 3,200 units is 3,200 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
 | bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
@@ -253,9 +253,36 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 - The presentation module's own `PLAYERS_LEAVE_GAME` is not carried as a payload: it names no player and ends
   the match of the machine that applies it. The peer that gives it submits `Leave`.
 - A peer that stops (the exit dialog, a closed window, the end of the program) sends `Bye` before its socket
-  closes. A guest sends it 3 times; the host takes it as a drop "it left" at once. The host sends a `Bye` to each
+  closes. A guest sends it 3 times; the host takes it as a drop "it left" at once (or when what the guest sent before
+  it has arrived, below). The host sends a `Bye` to each
   guest that has acknowledged every bundle, and after a moment to every guest, so that a guest plays what it was
   sent before it learns the match is over; the guest's match then ends with "the host ended the match".
+- Nothing of a link follows its first `Bye` but more `Bye`s. With its first `Bye` a guest first sends what it
+  would send in a pass, whatever the time since its last send: its `Input` (its commands not acknowledged and its
+  acknowledgement of the bundles) and its `State` with every sync hash not acknowledged, the hash of its last tick
+  among them.
+- A guest's `Bye` in a match carries two u32: the number of its next command and of its next sync hash (the lobby's
+  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command and hash below those
+  numbers. Otherwise, as when the network delivers the `Bye` before the `Input` or `State` sent ahead of it, the
+  host goes on taking the link's `Input` and `State`, sends the guest nothing and does not wait for it, and drops
+  it when the last of them arrives or 500 ms after the `Bye`, whichever is first. So the last commands come before
+  the `Leave` and the last hash is compared, even when the host plays that tick after the guest has gone.
+- With its first `Bye` to a guest the host first sends what it would send in a pass: its `Bundles`, `State` and
+  any `Verdict`. A host that leaves closes no more ticks, and every `Bye` it sends names the last tick its own match
+  played (its record's last). A guest told `Bye` once it had acknowledged every bundle is then sent nothing but
+  `Bye`, in every pass. A guest the host told before that (the `Bye` sent to every guest after a moment) goes on being sent
+  the host's passes until it has acknowledged every bundle, so that a bundle lost on the way still reaches it, and
+  only `Bye` after.
+- A `Bye` with a valid tag of a link the host has closed (a guest's second and third) changes nothing and is not
+  counted among the refused datagrams.
+- A guest told `Bye` does not end its match at once: it goes on taking bundles and sending its passes until it
+  holds every bundle up to the tick the first `Bye` names (for an empty `Bye`, the last tick the host said it
+  closed), or until 500 ms after that `Bye`, and only then ends with "the host ended the match", after playing the
+  bundles it holds up to that tick and none after it. Later `Bye`s do not move that tick. So a `Bye` that overtakes
+  the last bundles, or a forced `Bye` to a guest whose last bundles were lost and are sent again, still lets it play
+  exactly to the host's last tick. One limit: a host whose player quits mid-match may have closed ticks ahead of
+  what it played, and a guest may have played some of them. Such a guest ends as soon as it takes the `Bye` and
+  keeps what it played: its record runs past the host's, and the hashes of those ticks are compared with nothing.
 - A peer lost without a `Bye` is found by the timeouts of 4.5.
 - In the lobby, a host that leaves sends each guest a `Bye` of its link every 30 ms for 150 ms; a guest shows
   "The host closed the game.". A guest that leaves the lobby sends 3 `Bye` packets and the host frees its seat.
@@ -263,7 +290,7 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 ### 4.7 Desync detection
 
 - Each peer computes the sync hash after the load (tick 0), after tick 1, every hash interval (30 ticks;
-  `--hash-every N` on the host, sent in `Welcome`) and after the tick the match is decided at.
+  `--hash-every N` on the host, sent in `Welcome`) and after the tick the match ends at.
 - A guest sends its hashes in `State`. The host compares each with its own for the same tick. On the first
   mismatch it sends `Verdict` with the tick and each slot's hash in every packet to every guest, so every peer
   names the same tick.
@@ -346,7 +373,7 @@ btm-netplay --version
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
-- `--to-end` stops a headless match at the tick it is decided.
+- `--to-end` stops a headless match at the tick it ends at (8.5).
 
 **Launched by a lobby.** A program outside btm, such as [btm-lobby](https://github.com/ozgb/btm-lobby), may set a match up and start
 `btm-playtest` with it. btm only takes input: the lobby picks the UDP ports and the secret, does STUN, the router's
@@ -768,11 +795,18 @@ players still in are enemies. A commander's death takes its player's units with 
 so; that is the units module's and shows here as a player with no unit. A match in which no unit has been made
 is not over.
 
-When the match is decided the sync hash of that tick is compared like any other, so the peers agree on the tick.
+A decided match does not end at once: as in a single-player match, the module's countdown runs first
+(`lockstep_hook::Ending`; the rule is in `specs/engine-play.md`, 4.8). It is counted after tick 1 and every 30th tick,
+so the match ends 150 to 179 ticks after the one it was decided at, or at the scenario's last tick when that comes
+first, as the host closes no tick after it. Those ticks are played like any other. If the host leaves during them or
+its connection is lost (`Lockstep::host_gone`), the match ends at the last tick played with the result it had: a loser
+who leaves does not take the win away. Any other break-off gives no result.
+
+The sync hash of the tick the match ends at is compared like any other, so the peers agree on the tick.
 Then, in the windowed loop, the core sets `endGameFlags` (ended, and won or lost) and `endGameVictory` for the
 seat and gives the display the end as a single-player match does; the window stays with what the module shows
-after a match. A defeated player's machine keeps computing the match until it is decided. A headless match
-stops at the decision only with `--to-end` (`CORE_LOCKSTEP_END`).
+after a match. A defeated player's machine keeps computing the match until it ends. A headless match
+stops at the end only with `--to-end` (`CORE_LOCKSTEP_END`).
 
 ## 9. Checks
 
@@ -812,7 +846,7 @@ build and needs a nightly toolchain.
 - **equal:** with a delay of 0 the sync hash of every tick equals that of the same scenario with its orders
   applied as scripted lines, so a command delivered through the hook does what the order did;
 - **poke:** one byte of state changed during a replay is reported as a desync at the next hash tick;
-- **over:** with the match set to stop when decided, the recording and its replays stop after the same tick,
+- **over:** with the match set to stop at its end, the recording and its replays stop after the same tick,
   name the same player as still in, and agree on the last hash;
 - **kinds:** a hand-made record gives each of the 13 kinds, a speed and a leave; the payloads no player may send
   are refused on every replay and nothing else is.

@@ -3,7 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::{self, kind, Module};
-use crate::wasm::{AsContextMut, Val};
+use crate::wasm::AsContextMut;
 
 /// An event payload under construction: the kind, and fields set by the names of the header's layout.
 pub struct Ev {
@@ -131,7 +131,7 @@ pub fn scratch_str(h: &mut Host, s: &[u8]) -> u32 {
 }
 
 /// The ground height at a world position (16.16) raised to the sea level, as the commands take it.
-fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
+fn ground_height_raw<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -140,11 +140,13 @@ fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Res
     v.extend_from_slice(&z.to_le_bytes());
     let p = h.scratch_put(&v).unwrap_or(0);
     let r = call_i(c, Module::Map, "GetGroundHeight", &[p as i32]);
-    let h = host(c);
-    h.scratch_top = mark;
-    let g = r?;
-    let sea = h.g8(L::Game::seaLevel) as i32;
-    Ok(g.max(sea))
+    host(c).scratch_top = mark;
+    r
+}
+
+fn ground_height<C: AsContextMut<Data = Host>>(c: &mut C, x: i32, z: i32) -> Result<i32, crate::wasm::Error> {
+    let g = ground_height_raw(c, x, z)?;
+    Ok(g.max(host(c).g8(L::Game::seaLevel) as i32))
 }
 
 /// `spawn <slot> <unit type> <x> <z>`: UNITS_CREATE.
@@ -173,6 +175,10 @@ pub fn spawn<C: AsContextMut<Data = Host>>(c: &mut C, text: &str) -> Result<(), 
 
 fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32) -> Result<(), crate::wasm::Error> {
     let gh = ground_height(c, px, pz)?;
+    create_unit_event_at(c, slot, t, px, pz, gh)
+}
+
+fn create_unit_event_at<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32, px: i32, pz: i32, gh: i32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let mark = h.scratch_top;
     let mut v = Vec::new();
@@ -189,6 +195,93 @@ fn create_unit_event<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u32,
     publish_ev(c, ev)
 }
 
+thread_local! {
+    /// The pointer's ground point of a chat line's frame while the line runs (4.E.8): `(cx, z as 16.16, ch)`. None: the fixed point of a scenario's `console` line.
+    pub static CURSOR: std::cell::Cell<Option<(i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+    /// The pointer and scroll `(mx, my, sx, sy)` of a chat line's frame: the point is made from it only when a command reads it.
+    pub static POINTER: std::cell::Cell<Option<(i32, i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The chat line's ground point, made on the first read (None: a scenario's `console` line, the fixed point).
+fn cursor_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<Option<(i32, i32, i32)>, crate::wasm::Error> {
+    if let Some(p) = CURSOR.with(|k| k.get()) {
+        return Ok(Some(p));
+    }
+    match POINTER.with(|k| k.get()) {
+        Some((mx, my, sx, sy)) => {
+            let p = pointer_point(c, mx, my, sx, sy)?;
+            CURSOR.with(|k| k.set(Some(p)));
+            Ok(Some(p))
+        }
+        None => Ok(None),
+    }
+}
+
+/// `x` (16.16) kept inside the map: at most the map's last pixel column (or the largest 16.16 value, on a map wider than 2048 pixels' worth of 16.16).
+fn clamp_x16(h: &Host, x: i32) -> i32 {
+    let xmax = (16 * h.g32(L::Game::mapWidth) as i64 - 1).clamp(0, i32::MAX as i64) as i32;
+    x.clamp(0, ((xmax as i64) << 16).min(i32::MAX as i64) as i32)
+}
+
+/// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` (presentation spec 4.E.8, outside the minimap): `(cx, z as 16.16, ch)`.
+pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, sx: i32, sy: i32) -> Result<(i32, i32, i32), crate::wasm::Error> {
+    let h = host(c);
+    let (mw, mh) = (h.g32(L::Game::mapWidth) as i32, h.g32(L::Game::mapHeight) as i32);
+    let sea = h.g8(L::Game::seaLevel) as i32;
+    let px = sx.wrapping_add(mx.clamp(128, VIEW_W - 1)).wrapping_sub(128);
+    let ps = sy.wrapping_add(my.clamp(32, VIEW_H - 33)).wrapping_sub(32);
+    // the map's last pixel; 0 while no map is loaded (mapWidth and mapHeight are 0)
+    let (xmax, ymax) = ((16 * mw as i64 - 1).clamp(0, i32::MAX as i64) as i32, (16 * mh as i64 - 1).clamp(0, i32::MAX as i64) as i32);
+    let x = px.clamp(0, xmax);
+    let y = ps.clamp(0, ymax);
+    let g = |c: &mut C, z: i32| -> Result<i32, crate::wasm::Error> { Ok(ground_height_raw(c, x.wrapping_shl(16), z.wrapping_shl(16))?.max(sea)) };
+    let t = y & !15;
+    let mut found = None;
+    let mut last = (t, 0, 0);
+    for i in (0..=8).rev().map(|k| k * 16) {
+        let z = t + i;
+        let hz = g(c, z)?;
+        let s1 = z - (hz >> 1);
+        last = (z, s1, hz);
+        if s1 <= y {
+            found = Some(last);
+            break;
+        }
+    }
+    let (z, s1, hz) = found.unwrap_or(last);
+    let mut z16 = z << 16;
+    let mut height = hz;
+    if found.is_some() {
+        let z2 = z + 16;
+        let s2 = z2 - (g(c, z2)? >> 1);
+        if (s1 < s2 && y >= s1) || y <= s2 {
+            if s2 != s1 {
+                z16 = (z << 16).wrapping_add((((y - s1) as i64 * 1048576) / (s2 - s1) as i64) as i32);
+            }
+            height = g(c, z16 >> 16)?;
+        }
+    }
+    // the search may stop below the last row: the point never leaves the map (4.E.8); its height is that of the clamped row
+    let zmax = ymax.wrapping_shl(16);
+    if z16 > zmax {
+        z16 = zmax;
+        height = g(c, ymax)?;
+    }
+    Ok((x, z16, height))
+}
+
+/// The window of the presentation the core always loads (`session.rs`): the pointer's clamp is `W - 1` and `H - 33` (4.E.8, step 1).
+const VIEW_W: i32 = 640;
+const VIEW_H: i32 = 480;
+
+/// The cell the cursor is on: the chat line's pointer cell, else (40, 16).
+fn cursor_cell<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(u32, u32), crate::wasm::Error> {
+    Ok(match cursor_point(c)? {
+        Some((cx, z16, _)) => ((cx >> 4) as u32, ((z16 >> 16) >> 4) as u32),
+        None => (40, 16),
+    })
+}
+
 /// The console: the cheat code and the commands of docs/commands.md section 4.
 pub struct Console;
 
@@ -199,12 +292,12 @@ fn class_enabled(h: &Host, class: u32) -> bool {
 
 impl Host {
     pub fn mapped_game_type(&self) -> u32 {
-        // Mission.type of the mission record
-        let m = self.blk(self.g32(L::Game::mission));
-        if m == 0 {
-            return 2;
+        // the game type: Mission.type of the record Game.net points at (0 without one)
+        let net = self.g32(L::Game::net);
+        if net == 0 {
+            return 0;
         }
-        self.mem.r32(m + L::Mission::type_)
+        self.mem.r32(self.blk(net) + L::Mission::type_)
     }
 }
 
@@ -225,10 +318,28 @@ fn toggle_map_flag<C: AsContextMut<Data = Host>>(c: &mut C, bit: u32, reset: u32
 
 /// Runs one console line (the text after the tick and the `+`). Returns an error text for a first word that is neither a command nor a unit type.
 pub fn console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), String> {
-    run_console(c, text).map_err(|e| e.to_string())
+    run_console(c, text, true).map_err(|e| e.to_string())
 }
 
-fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
+/// Clears `CURSOR` when it goes out of scope, a panic included.
+struct CursorGuard;
+
+impl Drop for CursorGuard {
+    fn drop(&mut self) {
+        CURSOR.with(|k| k.set(None));
+        POINTER.with(|k| k.set(None));
+    }
+}
+
+/// A typed chat line at the pointer's ground point (the pointer `(mx, my, sx, sy)`, read by `cursor_point`): the class `ai` is the harness's alone (commands.md, section 3), so it is off.
+pub fn chat_console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], pointer: (i32, i32, i32, i32)) -> Result<(), String> {
+    CURSOR.with(|k| k.set(None));
+    POINTER.with(|k| k.set(Some(pointer)));
+    let _guard = CursorGuard;
+    run_console(c, text, false).map_err(|e| e.to_string())
+}
+
+fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], harness: bool) -> Result<(), crate::wasm::Error> {
     let w = words(text);
     if w.is_empty() {
         return Ok(());
@@ -238,8 +349,6 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(
     let h = host(c);
     let local = h.g8(L::Game::localPlayer) as u32;
     let viewing = h.g8(L::Game::playerIndex) as u32;
-    let gt = h.mapped_game_type();
-    let _ = gt;
     // (class: 0 always, 1 skirmish, 2 cheat)
     let class = match cmd.as_str() {
         "give" | "nometal" | "noenergy" | "now" | "lostype" | "shootall" | "selectable" | "sharemetal" | "shareenergy" | "shareall" | "setsharemetal" | "setshareenergy" | "iface" | "drop" => 0,
@@ -257,7 +366,7 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(
         return Ok(());
     }
     if class == 3 {
-        return super::eslots_ai::parse_ai_command_line(c, text, true);
+        return super::eslots_ai::parse_ai_command_line(c, text, harness);
     }
     if class == 4 {
         // a unit type name typed alone: the cheat class
@@ -347,23 +456,25 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(
         }
         "reloadaiprofiles" => {
             publish_ev(c, Ev::new(kind::AI_RELOAD_PROFILES))?;
-            let h = host(c);
-            h.load_depth += 1;
+            // a reload of the profiles allocates after what the match holds (docs/module-abi.md, section 18.6)
+            load_begin(c, crate::engine::LOAD_RELOAD).map_err(|e| err(e))?;
             let r = super::engine_slots::call_engine_slot(c, Module::Ai, "LoadProfiles", &[], &mut []).unwrap_or(Ok(()));
-            host(c).load_depth -= 1;
+            load_end(c, crate::engine::LOAD_RELOAD);
             r?;
         }
         "burnall" => publish_ev(c, Ev::new(kind::FEATURES_REMOVE_ALL))?,
         "burnone" => {
             let f = cursor_feature(c)?;
             if f < 0xfffb {
-                publish_ev(c, Ev::new(kind::FEATURES_REMOVE).u("x", 40).u("z", 16).u("force", 1))?;
+                let (cx, cz) = cursor_cell(c)?;
+                publish_ev(c, Ev::new(kind::FEATURES_REMOVE).u("x", cx).u("z", cz).u("force", 1))?;
             }
         }
         "feature" => {
             let name = w.get(1).copied().unwrap_or(b"");
             if let Some(n) = find_feature_by_name(host(c), name) {
-                publish_ev(c, Ev::new(kind::FEATURES_PLACE).u("x", 40).u("z", 16).u("feature", n).u("flags", 0).u("owner", 10))?;
+                let (cx, cz) = cursor_cell(c)?;
+                publish_ev(c, Ev::new(kind::FEATURES_PLACE).u("x", cx).u("z", cz).u("feature", n).u("flags", 0).u("owner", 10))?;
             }
         }
         "selectable" => {
@@ -427,9 +538,10 @@ fn find_feature_by_name(h: &Host, name: &[u8]) -> Option<u32> {
 
 fn cursor_feature<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u32, crate::wasm::Error> {
     // GetCellFeature(cell (40, 16)): the cell as a Point16 of the scratch area
+    let (cx, cz) = cursor_cell(c)?;
     let h = host(c);
     let mark = h.scratch_top;
-    let p = h.scratch_put(&[40, 0, 16, 0]).unwrap_or(0);
+    let p = h.scratch_put(&[(cx as u16).to_le_bytes(), (cz as u16).to_le_bytes()].concat()).unwrap_or(0);
     let r = call_i(c, Module::Features, "GetCellFeature", &[p as i32]);
     host(c).scratch_top = mark;
     Ok(r? as u32 & 0xffff)
@@ -439,8 +551,26 @@ fn unit_name_command<C: AsContextMut<Data = Host>>(c: &mut C, word: &[u8], playe
     let h = host(c);
     let n = h.g32(L::Game::unitDefCount);
     let matches: Vec<u32> = (1..n).filter(|t| files::vfs::match_wildcard(&type_name(h, *t), word)).collect();
+    // a second match starts one footprint width (cells of 16 pixels) further along x than the previous unit (4.2; Unrecorded which width, NONCONFORMANT.md)
+    let mut shift = 0i32;
     for t in matches {
-        create_unit_event(c, player, t, 640 << 16, 260 << 16)?;
+        match cursor_point(c)? {
+            Some((cx, z16, ch)) if shift == 0 => create_unit_event_at(c, player, t, cx.wrapping_shl(16), z16, ch)?,
+            Some((cx, z16, _)) => {
+                let x16 = clamp_x16(host(c), cx.wrapping_shl(16).wrapping_add(shift));
+                // x only: the 16.16 z keeps its fraction, the height is that of the whole row (4.12, 4.E.8)
+                let gh = ground_height(c, x16, z16 & !0xffff)?;
+                create_unit_event_at(c, player, t, x16, z16, gh)?
+            }
+            None => {
+                let x16 = (640i32 << 16).wrapping_add(shift);
+                let x16 = if shift == 0 { x16 } else { clamp_x16(host(c), x16) };
+                create_unit_event(c, player, t, x16, 260 << 16)?
+            }
+        }
+        let h = host(c);
+        let def = h.off(defs_base(h) + L::UnitDef::SIZE * t) + BLOCK_BASE;
+        shift = shift.wrapping_add((h.mem.r16(def + L::UnitDef::footprintx) as i32) << 20);
     }
     Ok(())
 }
@@ -457,8 +587,8 @@ fn assign<C: AsContextMut<Data = Host>>(c: &mut C, w: &[&[u8]]) -> Result<(), cr
     let h = host(c);
     let local = h.g8(L::Game::localPlayer) as u32;
     let arg = |n: usize| -> i32 { w.get(n).map(|x| atoi(x)).unwrap_or(0) };
-    let ev = group_event(h, local, 0, t as u32, 0, 0, 0, [0, 0, 0], [arg(2).wrapping_mul(0) + arg(1), arg(2)], &selected_units(h, local));
-    publish_ev(c, ev)
+    let evs = group_events(h, local, 0, t as u32, 0, 0, 0, [0, 0, 0], [arg(2).wrapping_mul(0) + arg(1), arg(2)], &selected_units(h, local));
+    publish_all(c, evs)
 }
 
 /// The units of player `p` (block offsets) that carry the selected bit.
@@ -476,22 +606,32 @@ pub fn selected_units(h: &Host, p: u32) -> Vec<u32> {
     v
 }
 
-/// An ORDERS_GROUP_COMMAND (or BUILD) of the player `p`'s units `sel` (docs/commands.md 6.2).
+fn publish_all<C: AsContextMut<Data = Host>>(c: &mut C, evs: Vec<Ev>) -> Result<(), crate::wasm::Error> {
+    evs.into_iter().try_for_each(|ev| publish_ev(c, ev))
+}
+
+/// The slots `slots` (from a player's first) in sets of 512, each with its first slot; one empty set for no slot.
+fn slot_sets(slots: impl Iterator<Item = u32>) -> Vec<(u32, [u8; 64])> {
+    let mut sets = std::collections::BTreeMap::new();
+    for i in slots {
+        sets.entry(i / 512 * 512).or_insert([0u8; 64])[(i % 512 / 8) as usize] |= 1 << (i % 8);
+    }
+    if sets.is_empty() {
+        sets.insert(0, [0; 64]);
+    }
+    sets.into_iter().collect()
+}
+
+/// The ORDERS_GROUP_COMMANDs (or BUILDs) of the player `p`'s units `sel` (docs/commands.md 6.2): one for each set of 512 slots that holds one of
+/// them (specs/engine-play.md, 4.14).
 #[allow(clippy::too_many_arguments)]
-pub fn group_event(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32, has_pos: u32, pos: [i32; 3], params: [i32; 2], sel: &[u32]) -> Ev {
+pub fn group_events(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32, has_pos: u32, pos: [i32; 3], params: [i32; 2], sel: &[u32]) -> Vec<Ev> {
     let a = player_addr(h, p);
     let first = h.mem.r32(a + L::Player::unitsBegin);
     let firstu = h.blk(first);
-    let mut bits = vec![0u8; 64];
-    for u in sel {
-        let i = (u - firstu) / 280;
-        if i < 512 {
-            bits[(i / 8) as usize] |= 1 << (i % 8);
-        }
-    }
     let k = if mode == 14 { kind::ORDERS_GROUP_BUILD } else { kind::ORDERS_GROUP_COMMAND };
-    Ev::new(k)
-        .u("unit", first)
+    let event = |(slot, bits): (u32, [u8; 64])| Ev::new(k)
+        .u("unit", first + slot * 280)
         .u("mode", mode)
         .u("type", ty)
         .u("queue", queue)
@@ -502,7 +642,8 @@ pub fn group_event(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32
         .i("pos[2]", pos[2])
         .i("params[0]", params[0])
         .i("params[1]", params[1])
-        .raw("units", &bits)
+        .raw("units", &bits);
+    slot_sets(sel.iter().map(|u| (u - firstu) / 280)).into_iter().map(event).collect()
 }
 
 /// The units of a selector `slot:type:n` or `slot:all`.
@@ -632,8 +773,8 @@ fn order_inner<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
         let gh = ground_height(c, x << 16, z << 16).map_err(e)?;
         let h = host(c);
         let tgt = if matches!(mode, 5 | 10 | 14) { 0 } else { target };
-        let ev = group_event(h, slot, mode, 0, queue, tgt, 1, [x << 16, gh << 16, z << 16], [0, 0], units);
-        return publish_ev(c, ev).map_err(e);
+        let evs = group_events(h, slot, mode, 0, queue, tgt, 1, [x << 16, gh << 16, z << 16], [0, 0], units);
+        return publish_all(c, evs).map_err(e);
     }
     let h = host(c);
     let mission_type = |c: &mut C, name: &str| -> Result<i32, String> {
@@ -671,8 +812,8 @@ fn order_inner<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
                 }
             }
             let h = host(c);
-            let ev = group_event(h, slot, 0, t as u32, queue, 0, 0, [0, 0, 0], params, units);
-            publish_ev(c, ev).map_err(e)
+            let evs = group_events(h, slot, 0, t as u32, queue, 0, 0, [0, 0, 0], params, units);
+            publish_all(c, evs).map_err(e)
         }
         "qbuild" => {
             let name = rest.first().ok_or("testmode: qbuild needs a unit type")?;
@@ -756,8 +897,20 @@ fn build_order<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
     }
     let height = h.mem.r32(h.sim + L::SimGlobals::g_lastPlaceHeight) as i32;
     let pos = [(fx + cx as i32 * 2) << 19, height.wrapping_shl(16), (fz + cz as i32 * 2) << 19];
-    let ev = group_event(h, slot, 14, 0, 0, 0, 1, pos, [t, 0], units);
-    publish_ev(c, ev).map_err(e)
+    let evs = group_events(h, slot, 14, 0, 0, 0, 1, pos, [t, 0], units);
+    publish_all(c, evs).map_err(e)
 }
 
-pub fn _unused(_: Val) {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_names_its_units_in_sets_of_512_slots() {
+        assert_eq!(slot_sets([].into_iter()), vec![(0, [0; 64])]);
+        let sets = slot_sets([0, 9, 511, 512, 1600].into_iter());
+        let on = |b: &[u8; 64]| (0..512).filter(|i| b[i / 8] >> (i % 8) & 1 != 0).collect::<Vec<_>>();
+        let got: Vec<_> = sets.iter().map(|(f, b)| (*f, on(b))).collect();
+        assert_eq!(got, vec![(0, vec![0, 9, 511]), (512, vec![0]), (1536, vec![64])]);
+    }
+}

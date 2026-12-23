@@ -1,21 +1,23 @@
 # Performance
 
-What makes the game run faster than the default build, and how to measure it. Nothing here changes what the game
-computes: a run of either build writes the same trace, events and display files.
+What makes the game run faster, and how to measure it. Nothing here changes what the game computes: a run of either
+build writes the same trace, events and display files.
 
 ## Compiled modules (`jit`)
 
-By default the core interprets the modules (wasmi). With the feature `jit` a play session compiles them to machine code
-(wasmtime, Cranelift) and keeps the interpreter only for the gate groups (`host`, `loader`, `runtime`):
+The feature `jit`, on by default in the core, the play-test and the netplay peer, has a play session compile the modules
+to machine code (wasmtime, Cranelift), as the releases do. The gate groups (`host`, `loader`, `runtime`) keep the
+interpreter (wasmi). `--no-default-features` builds the interpreter for play sessions too:
 
-    cargo build --release --manifest-path core/Cargo.toml --features jit
-    cd playtest && cargo build --release --features jit
+    cargo build --release --manifest-path core/Cargo.toml                          # compiled
+    cargo build --release --manifest-path core/Cargo.toml --no-default-features    # interpreted
 
 `core/src/wasm.rs` names the runtime in use and holds the calls in which the two differ. The compiled code of each module is
 kept in a cache directory (`core/src/wasm/cache.rs`: `BTM_CACHE`, else the user's cache directory), so only the first start
 of a build compiles.
 
-The compiled runtime has no 32-bit ARM back end: a 32-bit system keeps the interpreter.
+The compiled runtime has back ends for x86_64, aarch64, riscv64 and s390x only: a build for any other architecture (32-bit
+ARM, i686, ...) always interprets, with or without the feature.
 
 ## Measuring
 
@@ -42,7 +44,7 @@ each other, 1800 ticks. It is the case a player notices (btm#222), and where the
 ## Where the modules' time goes
 
 `CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which
-function inside it. The feature `guest-profile` (it implies `jit`) samples the modules' wasm stacks instead:
+function inside it. The feature `guest-profile` (it implies `jit`, and so needs one of those architectures) samples the modules' wasm stacks instead:
 
     cargo build --release --manifest-path core/Cargo.toml --features guest-profile
     BTM_GUEST_PROFILE=prof.txt CORE_NOPRES=1 core play --game DIR bench/battle.txt --out OUT

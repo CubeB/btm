@@ -3,12 +3,13 @@
 Plays the engine core, its WASM modules and the presentation module in a window, by hand.
 
     sh playtest/build-modules.sh                       # core/modules/*.wasm; needs wasm-tools 1.262.0 and wasm-ld
-    cd playtest && cargo build --release --features jit
-    target/release/btm-playtest --game ~/.ta --size native --fullscreen
+    cd playtest && cargo build --release
+    target/release/btm-playtest --game /path/to/totala --size native --fullscreen
 
-`--features jit` runs the modules compiled (wasmtime) rather than interpreted (wasmi), as the releases do: a large battle's ticks
-take several times less time, and the game plays the same. The compiled code is kept in the user's cache directory (`BTM_CACHE`,
-`core/src/wasm/cache.rs`), so only the first start of a build compiles. Without the feature the build is the interpreter's.
+The build runs the modules compiled (wasmtime) rather than interpreted (wasmi), as the releases do: a large battle's ticks take
+several times less time, and the game plays the same. The compiled code is kept in the user's cache directory (`BTM_CACHE`,
+`core/src/wasm/cache.rs`), so only the first start of a build compiles. `--no-default-features` builds the interpreter's, and so
+does every build for an architecture the compiler does not support (anything but x86_64, aarch64, riscv64 and s390x).
 
 `--size WxH` (640x480 to 3840x2160, default 640x480) is the size matches are shown at, and `--size native` the monitor's; the menus are
 always 640x480. The options menu's display size changes it too, for the next match. `--fullscreen` starts in full screen, and Alt+Enter
@@ -46,7 +47,11 @@ never changes its meaning, and a program that writes the file keeps the keys it 
 map, the seats, the mods, the ports) is a flag and never a setting.
 
 The schema is `{"schema": 1, "settings": [...]}`, each setting with its `key`, `label`, `help`, `type` and `default`. The types are
-`bool`, and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
+`bool`, `dir` (a full path to a directory; its `default` is null, for none), and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
+
+`game_dir` is the game's directory, as a full path; `--game` and `$TA_DIR` override it, and with none of the three, or
+a directory that isn't there, the program stops. In the file, put a Windows path in single
+quotes, which keep its backslashes: `game_dir = 'C:\Games\Total Annihilation'`.
 
 The modules are built into the binary: build them again before the crate when one changes.
 
@@ -63,7 +68,7 @@ The same three steps, run from Git Bash (or MSYS2), with the MSVC Rust toolchain
     cd playtest && cargo build --release
     target/release/btm-playtest.exe --game "C:/Program Files (x86)/Steam/steamapps/common/Total Annihilation"
 
-Without `--game` the directory is `%TA_DIR%`, then `%USERPROFILE%\.ta`. The checkout needs LF line ends, which
+Without `--game` the directory is `%TA_DIR%`, then the settings file's `game_dir`. The checkout needs LF line ends, which
 `.gitattributes` sets; a clone made before it needs `git config core.autocrlf false` and a fresh checkout.
 
 ## macOS

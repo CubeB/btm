@@ -37,10 +37,6 @@ pub const V_DEBRIS_INDEX_COUNT: usize = 92;
 pub const V_TEXTURE_COUNT: usize = 96;
 pub const V_MESSAGE_COUNT: usize = 100;
 pub const V_PLAYERS: usize = 104;
-pub const V_UNITS: usize = 1144;
-pub const V_PIECES: usize = 421228;
-pub const V_ORDERS: usize = 3042668;
-pub const V_BLIPS: usize = 4615532;
 pub const V_FEATURES: usize = 4695548;
 pub const V_PROJECTILES: usize = 6792700;
 pub const V_DEBRIS: usize = 6807100;
@@ -55,8 +51,6 @@ pub const V_BASE_WIDTH: usize = 8542344;
 pub const V_BASE_HEIGHT: usize = 8542348;
 pub const V_PLAYER_NAMES: usize = 8542352;
 pub const V_CELL_COUNT: usize = 8542672;
-pub const V_UNITS_MORE: usize = 8542676;
-pub const V_ORDER_FLAGS: usize = 8742716;
 pub const V_CELLS: usize = 9004860;
 pub const V_CHAT_NAMES: usize = 17393468;
 pub const V_PLAY_WIDTH: usize = 17393788;
@@ -271,4 +265,47 @@ pub fn view() -> usize {
 #[inline(always)]
 pub fn latest_view() -> usize {
     g().last_view
+}
+
+// The tables that grow with the match's unit limit (engine-play spec 4.14). In a match of the kit's limits, 500 units a player at most,
+// they are the arrays of the `PlayerView`. In a larger one the record after the `PlayerView` says where they are and how many rows they
+// hold; `locate` reads it in each frame that has a view.
+const STOCK_UNITS: usize = 1144;
+const STOCK_PIECES: usize = 421228;
+const STOCK_ORDERS: usize = 3042668;
+const STOCK_BLIPS: usize = 4615532;
+const STOCK_UNITS_MORE: usize = 8542676;
+const STOCK_ORDER_FLAGS: usize = 8742716;
+const STOCK_UNIT_ROWS: usize = 5001;
+const STOCK_PIECE_ROWS: usize = 131072;
+const STOCK_ORDER_ROWS: usize = 65536;
+pub static mut V_UNITS: usize = STOCK_UNITS;
+pub static mut V_PIECES: usize = STOCK_PIECES;
+pub static mut V_ORDERS: usize = STOCK_ORDERS;
+pub static mut V_BLIPS: usize = STOCK_BLIPS;
+pub static mut V_UNITS_MORE: usize = STOCK_UNITS_MORE;
+pub static mut V_ORDER_FLAGS: usize = STOCK_ORDER_FLAGS;
+/// The rows the table of units and the table of blips hold.
+pub static mut V_UNIT_ROWS: usize = STOCK_UNIT_ROWS;
+/// The rows the table of pieces holds.
+pub static mut V_PIECE_ROWS: usize = STOCK_PIECE_ROWS;
+/// The rows the table of orders holds.
+pub static mut V_ORDER_ROWS: usize = STOCK_ORDER_ROWS;
+
+const RECORD: usize = 17393816; // the size of the `PlayerView`
+const MARK: u32 = 0x4c42_5456;
+
+#[inline(never)]
+pub unsafe fn locate(v: usize) {
+    let r = |i: usize| crate::mem::r32(v + RECORD + 4 * i) as usize;
+    // a host of the kit's limits puts nothing after the `PlayerView`: its memory there is not read as a record
+    if crate::mem::r16(v + V_MAX_UNITS) > 500 && r(0) == MARK as usize {
+        (V_UNIT_ROWS, V_PIECE_ROWS, V_ORDER_ROWS) = (r(1), r(2), r(3));
+        (V_UNITS, V_PIECES, V_ORDERS) = (r(4), r(5), r(6));
+        (V_BLIPS, V_UNITS_MORE, V_ORDER_FLAGS) = (r(7), r(8), r(9));
+    } else {
+        (V_UNIT_ROWS, V_PIECE_ROWS, V_ORDER_ROWS) = (STOCK_UNIT_ROWS, STOCK_PIECE_ROWS, STOCK_ORDER_ROWS);
+        (V_UNITS, V_PIECES, V_ORDERS) = (STOCK_UNITS, STOCK_PIECES, STOCK_ORDERS);
+        (V_BLIPS, V_UNITS_MORE, V_ORDER_FLAGS) = (STOCK_BLIPS, STOCK_UNITS_MORE, STOCK_ORDER_FLAGS);
+    }
 }

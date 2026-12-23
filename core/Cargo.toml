@@ -5,22 +5,27 @@ edition = "2021"
 
 [dependencies]
 files = { package = "btm-files", path = "../files" }
-wasmi = { version = "=2.0.3", default-features = false, features = ["std", "validate", "stable"] }
+wasmi = { version = "=2.0.3", default-features = false, features = ["std", "validate", "stable", "simd"] }
 serde_json = "1"
 wasm-encoder = { version = "0.228", features = ["wasmparser"] }
 wasmparser = "0.228"
-# the compiled runtime of the "jit" feature (docs/performance.md): the modules as machine code in place of the interpreter
-wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
 sha2 = { version = "0.10", default-features = false, optional = true }
 blake3 = { version = "1", features = ["pure"], optional = true }
 
+# the compiled runtime of the "jit" feature (docs/performance.md): the modules as machine code in place of the interpreter. Only
+# where Cranelift has a back end (the list is build.rs's too); elsewhere the interpreter stays.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "riscv64", target_arch = "s390x"))'.dependencies]
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+
 [features]
+default = ["jit"]
 # a probe build (see IMPLEMENTATION-NOTES.md, "Probes of session 4"): compares the run with the kit's stored module recordings and writes what it finds into ui.txt
 probe = []
-# runs the modules of a play session compiled (wasmtime) and not interpreted (wasmi); the gate groups keep the interpreter
+# runs the modules of a play session compiled (wasmtime) and not interpreted (wasmi); the gate groups, --no-default-features and
+# the architectures Cranelift lacks keep the interpreter
 jit = ["dep:wasmtime"]
 # samples the wasm stacks of the modules into the file BTM_GUEST_PROFILE names (core/src/wasm/guestprof.rs)
-guest-profile = ["jit", "wasmtime/call-hook"]
+guest-profile = ["jit", "wasmtime?/call-hook"]
 # mods (specs/mods.md): the store, resolving a mod set, the mod region and the sync hash with mods, and the mods builds of
 # scripts (specs/scripts.md, "The value sets"), units and weapons (the custom keys) embedded beside the plain ones; without it
 # only the base set
