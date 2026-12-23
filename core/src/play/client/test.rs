@@ -253,11 +253,11 @@ fn a_mod_can_stand_for_a_selection_box() {
 }
 
 #[test]
-fn nano_particles_take_the_colours_of_the_last_mod_that_gave_any() {
+fn nano_particles_take_the_colours_given_last() {
     let _one = lock();
     let mut g = Game::new(&[
-        "local n = 0 Client.on('frame', function() n = n + 1 if n == 2 then Draw.nano({}) end end) Draw.nano({5})",
-        "Draw.nano({1, 2, 3}) local n = 0 Client.on('frame', function() n = n + 1 if n == 3 then Draw.nano() elseif n == 4 then Draw.nano({9}) elseif n == 5 then while true do end end end)",
+        "Draw.nano({5}) local n = 0 Client.on('frame', function() n = n + 1 if n == 4 then Draw.nano({}) end end)",
+        "Draw.nano({1, 2, 3}) local n = 0 Client.on('frame', function() n = n + 1 if n == 2 then Draw.nano() elseif n == 3 then Draw.nano({9}) end end)",
         "Client.on('frame', function() if not pcall(Draw.nano, {256}) and not pcall(Draw.nano, {1, 2, 3, 4, 5, 6, 7, 8}) then error('no', 0) end end)",
     ]);
     let colours = |g: &mut Game| -> Vec<i32> { (161..165).map(|c| nano(g.m.store.data(), c)).collect() };
@@ -265,15 +265,14 @@ fn nano_particles_take_the_colours_of_the_last_mod_that_gave_any() {
     g.input(&[]);
     assert_eq!(colours(&mut g), [1, 2, 3, 1]);
     assert_eq!(g.said(2), ["no"]);
-    // another mod's are not a mod's to take back
+    // the second gives its own up, and the first's are back
     g.input(&[]);
-    assert_eq!(colours(&mut g), [1, 2, 3, 1]);
-    g.input(&[]);
-    assert_eq!(colours(&mut g), [161, 162, 163, 164]);
+    assert_eq!(colours(&mut g), [5, 5, 5, 5]);
     g.input(&[]);
     assert_eq!(colours(&mut g), [9, 9, 9, 9]);
-    let h = g.m.store.data_mut();
-    drop_mod(h, 1, "a test");
+    drop_mod(g.m.store.data_mut(), 1, "a test");
+    assert_eq!(colours(&mut g), [5, 5, 5, 5]);
+    g.input(&[]);
     assert_eq!(colours(&mut g), [161, 162, 163, 164]);
 }
 

@@ -234,9 +234,8 @@ pub fn nano(c: C, a: &[Arg], _: &mut Enc) -> Out {
         return bad("at most 7 colours, palette indices from 0 to 255, are expected");
     }
     let cl = running(host(c)).0;
-    if !colors.is_empty() || cl.nano.0 == cl.cur {
-        cl.nano = (cl.cur, colors.to_vec());
-    }
+    cl.nano_turn += 1;
+    cl.mods[cl.cur].nano = (!colors.is_empty()).then(|| (cl.nano_turn, colors.to_vec()));
     Ok(())
 }
 

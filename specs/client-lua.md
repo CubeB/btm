@@ -358,7 +358,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
-| `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The last mod to give a list wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped |
+| `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped, and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
 at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the

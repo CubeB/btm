@@ -130,6 +130,8 @@ struct RunMod {
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
+    /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
+    nano: Option<(u32, Vec<i32>)>,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
@@ -168,8 +170,8 @@ pub struct Client {
     pending: Vec<u8>,
     script: (Arc<Vec<u8>>, usize),
     ground: draw::Ground,
-    /// The nano particles' colours, none for their own, and the mod that gave them.
-    nano: (usize, Vec<i32>),
+    /// How many lists of nano colours the mods have given.
+    nano_turn: u32,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
@@ -332,7 +334,7 @@ impl Client {
             pending: Vec::new(),
             script: Default::default(),
             ground: Default::default(),
-            nano: Default::default(),
+            nano_turn: 0,
             categories: HashMap::new(),
         })
     }
@@ -371,7 +373,6 @@ pub fn end_match(h: &mut Host) {
     cl.eat_chars = false;
     cl.room = None;
     cl.ground = Default::default();
-    cl.nano = Default::default();
     cl.categories.clear();
 }
 
@@ -394,12 +395,9 @@ fn say(name: &str, text: &str) {
 
 fn drop_mod(h: &mut Host, i: usize, why: &str) {
     draw::free_all(h, i);
-    let Some(cl) = h.client.as_deref_mut() else { return };
-    if cl.nano.0 == i {
-        cl.nano = Default::default();
-    }
-    let Some(m) = cl.mods.get_mut(i) else { return };
+    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
     m.inst = None;
+    m.nano = None;
     m.cover = false;
     eprintln!("mods: client mod {} is dropped for the rest of the match: {why}", m.def.name);
 }
@@ -438,7 +436,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         };
         let cl = client(c);
         cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() });
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() });
         let inst = match made {
             Ok(inst) => inst,
             Err(e) => {
@@ -686,10 +684,8 @@ fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<boo
 
 /// `client.Nano`: the colour to draw nano particles of a colour of theirs in.
 fn nano(h: &Host, own: i32) -> i32 {
-    match h.client.as_deref().filter(|cl| cl.started).map(|cl| &cl.nano.1) {
-        Some(v) if !v.is_empty() => v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize],
-        _ => own,
-    }
+    let latest = h.client.as_deref().and_then(|cl| cl.mods.iter().filter_map(|m| m.nano.as_ref()).max_by_key(|n| n.0));
+    latest.map_or(own, |(_, v)| v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize])
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {
