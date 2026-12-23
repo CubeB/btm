@@ -511,15 +511,13 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 ### 4.10 The parsers
 
 The 12 parser slots of section 2 answer the `services` imports of the same name (`kit:interfaces/services.h`), as `kit:docs/module-abi.md`, section 9.3,
-"The parsers in the engine module", and section 19 say: the importers see the same names, kinds, majors and refusal texts whichever answers. They are
-`wind_meteors`' (`BuildDataPath` and the seven TDF services), `weapons`' (`BuildDataPath`, `GetGafFrame`, `InitGafSequence` and `StepGafSequence`), `features`'
-(the cursor calls) and `los_radar`'s (`GetGafFrame`). The host's own checks of an import's arguments come before the slot (`kit:docs/module-abi.md`, section 19,
+"The parsers in the engine module", and section 19 say: the importers see the same names, kinds, majors and refusal texts whichever answers. The modules that import them are listed in `kit:wasm/modules.json`: `wind_meteors` (`BuildDataPath` and the seven TDF services), `weapons`, `features`, `los_radar`, and, for some of the TDF services, `players` and `mission`. The host's own checks of an import's arguments come before the slot (`kit:docs/module-abi.md`, section 19,
 "How the others reach it"), so a slot never sees a string that runs past the memory, a buffer that does not fit or a cursor that runs past the end of the memory.
 No parser slot calls an import but `files.LengthByName`, `files.ReadAt` and `engine_host.Fail`, and `Fail` only for the refusals named below.
 
 **Records and handles.** A record, for the module, is the address of an allocation of the block that is not null; two live records have two addresses. The
 host keeps the handles of `kit:docs/module-abi.md`, section 8.1: before a `TdfRecord_*` slot it checks the handle and passes the record's address as the first argument;
-before each `TdfFile_*` slot it turns the handles in the layout's `root` and `current` words into addresses, and after the slot it turns the addresses the slot left there into
+before `TdfFile_Destruct`, `TdfFile_LoadFile` and `TdfFile_SelectRecord` it turns the handles in the layout's `root` and `current` words into addresses (`TdfFile_Construct` reads neither word), and after each of the four `TdfFile_*` slots it turns the addresses the slot left there into
 handles; at `TdfFile_Destruct` it releases the handles of the file's records. So the module reads and writes addresses only, and a handle's number, the
 table's size of 32 and the refusals of an unknown, a null and a stale handle (frozen `host` vectors `import_unknown_handle`, `import_null_handle`, `import_stale_handle`,
 `handles_32` and `handles_full`) are the host's. A `TdfRecord_*` slot is called with a live record's address only: the host refuses any other handle first. A select
@@ -528,7 +526,7 @@ or a read on a file that has no root (never loaded, or unloaded) is outside the 
 #### `BuildDataPath(buffer, dir, name, ext)`
 
 Writes into the buffer, with a 0 byte after it, the text `dir`, a backslash and `name`; then, when `ext` is neither null nor empty, cuts that text at its last full stop (when it has
-one, whether it lies in `dir` or in `name`) and appends a full stop and `ext`. It returns `buffer`, and writes nothing past the 0 byte. `dir` and `name` are never null (the host refuses a null one first). No language directory is tried: the path is
+one, whether it lies in `dir` or in `name`) and appends a full stop and `ext`. It returns `buffer`, and writes nothing past the 0 byte. A null `dir` or `name` is outside the contract (Unrecorded: no recording or vector passes one). No language directory is tried: the path is
 the plain one in every run (`kit:docs/module-abi.md`, section 18.3, "The data language directory"). The calls never fail.
 
 #### `TdfFile_Construct(file)`
@@ -555,8 +553,7 @@ A path is read as it is given (the `files` service resolves the backslashes, the
 It is read in two steps.
 
 *Comments.* First every comment is blanked, in one pass from the start of the text and wherever a comment mark lies, a name or a value included (the text `a//b` has a comment from its first `/`): a `//` and the rest of its line, up to
-but not including the line's line feed, becomes spaces, and so does a `/*` and everything up to and including the first `*/` after it, line feeds included, or up to the end of the text when
-there is none. The star of the opening `/*` is not the star of a `*/`: `/*/` does not close a comment, `/**/` does. A `/` that opens no comment is kept.
+but not including the line's line feed, becomes spaces, and so does a `/*` and everything up to and including the first `*/` after it, line feeds included, (a `/*` with no `*/` after it is Unrecorded). The star of the opening `/*` is not the star of a `*/`: `/*/` does not close a comment, `/**/` does. A `/` that opens no comment is kept. The fixtures record a `//` line and a block comment that spans lines and ends before a field; the other cases of this passage (a mark inside a name or a value, `/*/`, `/**/`, a lone `/`) are Unrecorded.
 
 *Records.* The root record has the name `root`, and a record's body is a run of items, each after any run of spaces, tabs, carriage returns and line feeds:
 
@@ -584,7 +581,7 @@ are Unrecorded.
 #### `TdfFile_SelectRecord(file, name)`
 
 Looks for the first record, in file order, whose name equals `name` ignoring ASCII case, among the records of the record `current` holds, or of the root when `current` is 0. When it finds one, `current`
-becomes its address and the result is 1; when it finds none, `current` becomes 0 and the result is 0, so that the next select looks in the root again. A select never changes `root` or `flags`.
+becomes its address and the result is 1; when it finds none, `current` becomes 0 and the result is 0, A select never changes `root` or `flags`.
 
 #### `TdfRecord_GetFieldInt(record, key, default)`
 
@@ -598,8 +595,8 @@ of the text for the values the kit stores in `kit:reference/files/formats.json`,
 
 #### `TdfRecord_GetFieldString(record, dst, key, size, default)`
 
-When the record has a field for `key`, the call writes exactly `size` bytes at `dst`: the value cut to its first `size` - 1 bytes, then 0 bytes up to `size` (so the last byte is 0 and a value shorter than `size` is followed by 0 bytes), and returns 1. The bytes after the first 0 are Unrecorded
-(no vector reads them). When there is none, it returns 0: with a `default` that is not null it writes that text whole, with its 0 byte, whatever `size` is (the host has checked that it fits the memory, not `dst`'s `size`: `import_default_past`), and with a null `default`
+When the record has a field for `key`, the call writes at `dst` the value cut to its first `size` - 1 bytes and a 0 byte, and returns 1. What the call writes after that 0 byte, up to `size`, is Unrecorded
+(no vector reads it). When there is none, it returns 0: with a `default` that is not null it writes that text whole, with its 0 byte, whatever `size` is (the host has checked that it fits the memory, not `dst`'s `size`: `import_default_past`), and with a null `default`
 it writes nothing.
 
 #### The GAF services
@@ -619,7 +616,7 @@ address alone, not on the frame count or the entries: an address inside the used
 - **`StepGafSequence(cursor)`**: with a null cursor the result is 0 and nothing happens (`gaf_step_null_cursor`). With a cursor whose animation is 0 the result is 0 and the cursor stays. Otherwise, after the check of the animation: with 2 or more ticks left, the ticks left falls by 1 and the result is 0; with 0 or 1 left the frame index grows by 1 and the result is 1,
   and then: when the new index is below the frame count, the ticks left becomes that frame's duration; when it is not and the loop byte is not 0, the index becomes 0 and the ticks left the first frame's duration; when it is not and the loop byte is 0, the animation address becomes 0 (the cursor keeps the
   ticks it had, and its index is the frame count: Unrecorded).
-- **`GetGafSequenceFrame(cursor)`**: with a null cursor, or a cursor whose animation is 0, or whose frame index is not below the animation's frame count, the result is 0 (`gaf_sequence_frame_null_cursor`); otherwise, after the check of the animation, the result is the frame address in the entry of the cursor's index, after the check of a frame address that is not 0.
+- **`GetGafSequenceFrame(cursor)`**: with a null cursor, or a cursor whose animation is 0, the result is 0 (`gaf_sequence_frame_null_cursor`); otherwise, after the check of the animation, the result is 0 when the cursor's frame index is not below the animation's frame count, and else the frame address in the entry of the cursor's index, after the check of a frame address that is not 0.
   It changes nothing.
 
 The cursor's frame index and ticks left are 16-bit words and the frame count is read as an unsigned 16-bit word.
@@ -643,7 +640,7 @@ The cursor's frame index and ticks left are 16-bit words and the frame count is 
 - **Network stubs.** Each network slot sends nothing and writes nothing; `SendScriptCall` and `SendScriptCallByName` return 0.
 - **Parsers.** The text of a TDF file is read as 4.10 states, the comments first; a field's name and value are trimmed of spaces, tabs, carriage returns and line feeds only. A lookup compares names with ASCII letters folded and no other byte folded (Unrecorded for bytes above 127). A text reads as an integer
   or a double as a C `atoi` and `atof` read it, to the digits that make a number. The default of `TdfRecord_GetFieldDouble` is returned bit for bit.
-- **GAF.** A table's count, a cursor's index and ticks left and a frame's duration are unsigned 16-bit words, a frame address and an animation address 32-bit words, all little-endian; the offsets are those of 4.10. The text of a refused address is `load_data: ` and the address as `%x` prints it.
+- **GAF.** A table's count, a cursor's index and ticks left and a frame's duration are unsigned 16-bit words, a frame address and an animation address 32-bit words, all little-endian; the offsets are those of 4.10. The text of a refused address is `load_data: ` and the address in lower-case hexadecimal, with no prefix or leading zeros.
 - **Paths.** `BuildDataPath` writes `dir` + `\` + `name`, and with an extension the path cut at its last `.` + `.` + `ext`: `gamedata\meteor` with `tdf` is `gamedata\meteor.tdf`.
 - **The world views** (4.9) copy words: the floats `Wind`, `Tide`, the ten floats of `TypeInfo`, and `buildLeft` and `extraction` of `UnitInfo` are
   written with the bits they have in the block, with no arithmetic on them.
@@ -666,7 +663,7 @@ The cursor's frame index and ticks left are 16-bit words and the frame count is 
 - **Q9.** Of two fields of a record that differ only in the case of their names, both are kept, and a lookup finds the one placed first by the rule of 4.10 (the one most recently kept as new), not the first in the file: `Name=first; name=second;` reads `second` (vector `tdf_values`).
 - **Q10.** A field with no value reads as 0 as an integer and a double and as the empty text as a string, and does not take the default; `0x10` reads 0 and `42abc` reads 42.
 - **Q11.** A comment mark blanks a comment wherever it lies, in a value too, before any field is read, so a `//` in a value ends it at the line's end.
-- **Q12.** `TdfFile_SelectRecord` that finds nothing leaves no record current, so the select after it looks in the root, not in the record before.
+- **Q12.** `TdfFile_SelectRecord` that finds nothing leaves no record current, and the select after it looks in the root.
 - **Q13.** A second `TdfFile_LoadFile` into a file frees the first load's records and leaves no record current; a load of a missing or empty file changes nothing (`tdf_reload`, `tdf_not_read`).
 - **Q14.** `StepGafSequence` of a cursor that is on its last tick on a frame that is not followed by one, in an animation that does not loop, gives up the animation (its address becomes 0) and returns 1; the cursor then shows no frame.
 - **Q15.** `InitGafSequence` with an index not below the frame count starts the first frame, not the last.
