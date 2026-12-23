@@ -1,5 +1,5 @@
 //! The raises of the client mods (specs/client-lua.md, section 2): the state record, the queued actions, the covered battle view with
-//! its pointed place, and the export `ClientTest`. The mods build only.
+//! its pointed place, and the exports `ClientTest` and `ClientOrders`. The mods build only.
 //!
 //! The other files call this one behind `#[cfg(feature = "mods")]`, many of them on the line of the code before: the plain build
 //! holds the line numbers of its panics, so a line added above one changes its digest.
@@ -10,7 +10,7 @@ use crate::ordercur::{own_selectable, row};
 use crate::screen::in_view;
 use crate::ui::{self, u};
 use crate::view::*;
-use crate::{client, e, frame, gui, ordercur, screen, side, site, ui_mouse};
+use crate::{client, defs, e, frame, gui, ordercur, screen, side, site, ui_mouse};
 
 const SITES_MAX: usize = 256;
 const ACTION_MAX: usize = 24576;
@@ -49,6 +49,8 @@ static mut MODE_SET: bool = false;
 pub static mut SITE_FRESH: bool = false;
 /// The unit under the pointer, and what it was found for: the frame, the pointer and the scroll.
 static mut PICKED: ([i32; 5], i32) = ([-1; 5], -1);
+/// Answers of `side::builds`, which reads files: the builder's type and the built one's, or 0, and the answer.
+static mut BUILDS: [(u32, bool); 256] = [(0, false); 256];
 
 /// The mouse queue may hold a press for some frames: it keeps what was under it when it came. The queue is shorter than the ring.
 const RING: usize = 32;
@@ -64,6 +66,7 @@ pub unsafe fn match_start() {
     POINTED = None;
     SITE_FRESH = false;
     PICKED = ([-1; 5], -1);
+    BUILDS = [(0, false); 256];
 }
 
 unsafe fn block() -> usize {
@@ -424,6 +427,51 @@ pub unsafe extern "C" fn ClientTest(sites: i32, ty: i32, count: i32) {
         let (valid, h) = if on_map(cx, cz) { site::test(ty as u32, cx, cz) } else { (false, 0) };
         wi32(a + 8, valid as i32);
         wi32(a + 12, h);
+    }
+    tmp_release(m);
+}
+
+/// Whether a build page of the type `def` has a button of the type `ty`.
+unsafe fn builds(def: u32, ty: u32) -> bool {
+    let key = def << 16 | ty;
+    let at = (def.wrapping_mul(31) ^ ty) as usize % 256;
+    if BUILDS[at].0 != key {
+        BUILDS[at] = (key, defs::unit(ty).is_some_and(|d| side::builds(def, d.name())));
+    }
+    BUILDS[at].1
+}
+
+/// Which of the units the interface could give an order to, were each selected alone: the modes of the group orders but 1 by the order
+/// cursor, 10 the stop button, 14 a build site of the type, 0 a queue build of it.
+#[no_mangle]
+pub unsafe extern "C" fn ClientOrders(order: i32, mode: i32, ty: i32, count: i32) {
+    if BLOCK_AT == 0 || order as usize != BLOCK_AT + SITES || g().view == 0 {
+        return;
+    }
+    let a = order as usize;
+    let p = (ri32(a), ri32(a + 4), ri32(a + 8));
+    let target = match ri32(a + 12) {
+        t if t >= 0 => row(t as u32),
+        _ => 0,
+    };
+    let moves = defs::unit(ty as u32).map(|d| d.int(b"bmcode") & 255 != 0);
+    let m = tmp_mark();
+    for i in 0..count.max(0).min(SITES_MAX as i32 * 4 - 4) as usize {
+        let at = a + 16 + i * 4;
+        let ur = row(ri32(at) as u32);
+        let offered = match ordercur::def_of(ur) {
+            _ if ur == 0 => false,
+            None => false,
+            Some(d) if mode == 10 => d.int(b"canstop") != 0,
+            Some(_) if mode == 0 || mode == 14 => {
+                moves == Some(mode == 0)
+                    && rf32(ur + U_BUILD_LEFT) == 0.0
+                    && (mode == 0 || ordercur::mobile(ur))
+                    && builds(r16(ur + U_UNIT_DEF_INDEX), ty as u32)
+            }
+            Some(_) => ordercur::order_cursor(mode, ur, target, p, u().itype) < 17,
+        };
+        wi32(at, offered as i32);
     }
     tmp_release(m);
 }

@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
+use super::{draw, ground, map_size, offered, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -176,13 +176,14 @@ pub const NAMES: &[(&str, Api)] = &[
         if mode == 11 || mode == 14 {
             return bad("the mode is not a group order's");
         }
-        let (x, y, z) = (int(a, 2)?, int(a, 3)?, int(a, 4)?);
+        let (x, _, z) = (int(a, 2)?, int(a, 3)?, int(a, 4)?);
         let (target, queue) = (opt_int(a, 5)?, flag(a, 6));
         let h = host(c);
-        let ok = in_map(h, x, z) && (-32768..32768).contains(&y) && target.is_none_or(|t| shown(&h.mem, t) || is_contact(&h.mem, t));
+        let ok = in_map(h, x, z) && target.is_none_or(|t| shown(&h.mem, t) || is_contact(&h.mem, t));
         let ok = ok && {
+            let y = ground(h, x, z).max(vw(&h.mem, PV::seaLevel));
             let g = Group { kind: K::ORDERS_GROUP_COMMAND, mode, ty: 0, queue, target, place: Some([x << 16, y << 16, z << 16]), p0: 0 };
-            group(h, a, g)?
+            group(c, a, g)?
         };
         o.bool(ok);
         Ok(())
@@ -190,7 +191,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Order.stop", |c, a, o| {
         const STOP: i32 = 45;
         let g = Group { kind: K::ORDERS_GROUP_COMMAND, mode: 0, ty: STOP, queue: false, target: None, place: None, p0: 0 };
-        o.bool(group(host(c), a, g)?);
+        o.bool(group(c, a, g)?);
         Ok(())
     }),
     ("Order.build", |c, a, o| {
@@ -200,12 +201,15 @@ pub const NAMES: &[(&str, Api)] = &[
             o.bool(false);
             return Ok(());
         }
-        let y = test_sites(c, ty, &[(cx, cz)]).map_err(Fail::Trap)?.first().map_or(0, |s| s.1);
+        let Some(&(true, y)) = test_sites(c, ty, &[(cx, cz)]).map_err(Fail::Trap)?.first() else {
+            o.bool(false);
+            return Ok(());
+        };
         let h = host(c);
         let (fx, fz) = footprint(h, ty);
         let place = Some([(fx + 2 * cx) << 19, y << 16, (fz + 2 * cz) << 19]);
         let g = Group { kind: K::ORDERS_GROUP_BUILD, mode: 0, ty: 0, queue, target: None, place, p0: ty };
-        o.bool(group(h, a, g)?);
+        o.bool(group(c, a, g)?);
         Ok(())
     }),
     ("Order.produce", |c, a, o| {
@@ -213,11 +217,11 @@ pub const NAMES: &[(&str, Api)] = &[
         if !(-1000..=1000).contains(&n) {
             return bad("the count is out of range");
         }
-        let h = host(c);
-        if n == 0 || !controlled(&h.mem).contains(&unit) {
+        if n == 0 || !controlled(&host(c).mem).contains(&unit) || offered(c, 0, ty, None, None, &[unit]).map_err(Fail::Trap)?.is_empty() {
             o.bool(false);
             return Ok(());
         }
+        let h = host(c);
         let mut p = vec![0u8; 44];
         put(&mut p, 0, K::ORDERS_QUEUE_BUILD as i32);
         put(&mut p, 4, unit_ref(unit as u32) as i32);
@@ -862,7 +866,8 @@ struct Group {
 }
 
 /// Sends a group order to the units of the first argument, or to the selection.
-fn group(h: &mut Host, a: &[Arg], g: Group) -> Out<bool> {
+fn group(c: C, a: &[Arg], g: Group) -> Out<bool> {
+    let h = host(c);
     let given = match a.first() {
         None | Some(Arg::Nil) => running(h).0.state.selection.clone(),
         _ => ints(a, 0)?.to_vec(),
@@ -872,15 +877,21 @@ fn group(h: &mut Host, a: &[Arg], g: Group) -> Out<bool> {
     let first = m.r16(player + ViewPlayer::firstUnit as u32) as i32;
     let ours: std::collections::HashSet<i32> = controlled(&m).into_iter().collect();
     let mut p = vec![0u8; 112];
-    let mut any = false;
-    for u in given.into_iter().filter(|u| ours.contains(u)) {
-        if let Ok(i @ 0..512) = usize::try_from(u - first) {
-            p[48 + i / 8] |= 1 << (i % 8);
-            any = true;
-        }
-    }
-    if !any {
+    let mut units: Vec<i32> = given.into_iter().filter(|u| ours.contains(u) && (0..512).contains(&(u - first))).collect();
+    units.sort_unstable();
+    units.dedup();
+    let (mode, ty) = match (g.kind, g.mode) {
+        (K::ORDERS_GROUP_BUILD, _) => (14, g.p0),
+        (_, 0) => (10, 0),
+        (_, m) => (m, 0),
+    };
+    // orders themselves give a click in the default mode only to the units that can take it
+    let units = if mode == 1 { units } else { offered(c, mode, ty, g.place, g.target, &units).map_err(Fail::Trap)? };
+    if units.is_empty() {
         return Ok(false);
+    }
+    for i in units.iter().map(|u| (u - first) as usize) {
+        p[48 + i / 8] |= 1 << (i % 8);
     }
     for (at, v) in [(0, g.kind as i32), (4, unit_ref(first as u32) as i32), (8, g.mode), (12, g.ty), (16, g.queue as i32), (40, g.p0)] {
         put(&mut p, at, v);
@@ -894,7 +905,7 @@ fn group(h: &mut Host, a: &[Arg], g: Group) -> Out<bool> {
             put(&mut p, 28 + 4 * i, v);
         }
     }
-    send(h, p)
+    send(host(c), p)
 }
 
 fn send(h: &mut Host, payload: Vec<u8>) -> Out<bool> {

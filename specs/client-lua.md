@@ -33,13 +33,13 @@ Terms:
 ## 2. Interface
 
 Two sides meet in this section. **Side A** is the client Lua module, the core's host side, the mods session and the host
-program. **Side B** is the presentation's mods build. The boundary between them is the import group `client` and the export
-`ClientTest`, and nothing else.
+program. **Side B** is the presentation's mods build. The boundary between them is the import group `client` and the exports
+`ClientTest` and `ClientOrders`, and nothing else.
 
 | Side | Owns |
 | --- | --- |
 | A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 13 to 15 in the host program and its headless script |
-| B | everything in `presentation/`: the cargo feature "mods", which combines with "mp"; the manifest additions; the raises, the state record, the actions and `ClientTest` |
+| B | everything in `presentation/`: the cargo feature "mods", which combines with "mp"; the manifest additions; the raises, the state record, the actions, `ClientTest` and `ClientOrders` |
 
 ### The client Lua module
 
@@ -59,8 +59,8 @@ the two, by whether it plays with "mp", exactly when the session has at least on
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
-It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` to `exports`
-and `slots`.
+It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` and `ClientOrders`
+to `exports` and `slots`.
 
 | Import | Kinds | When the presentation calls it |
 | --- | --- | --- |
@@ -92,6 +92,20 @@ type at that cell, as the view stands. It changes nothing else. *sites* is the s
 be running while the export runs: the presentation holds no state across a raise that `ClientTest` could change or that
 an answer could make stale.
 
+**`ClientOrders`**, kinds `[linear, int, int, int] -> void`, is called under the same terms: `ClientOrders(order, mode, type, count)`
+has at *order*, which is the state record's *buffer*, a place *x*, *y*, *z* (16.16), a target unit or −1, and then *count* unit
+numbers of the player's, at most 512. The presentation puts in the place of each unit number 1 when its interface could give that
+unit the order, were it selected alone, else 0. It changes nothing else.
+
+| Mode | The interface could give it |
+| --- | --- |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 10 | the unit's type has `canstop`, so the stop button is not gray |
+| 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
+| 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
+
+A build page's buttons are those of its file and of the download entries.
+
 **The state record** is 160 bytes in the presentation's memory, i32 little-endian, filled anew before each import that
 takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
@@ -116,7 +130,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 112, 116 | site height, site valid | as the preview shows them |
 | 120 | selection count | |
 | 124 | selection address | that many i32 unit numbers, in the selection's order |
-| 128, 132 | buffer | the address and size, at least 4096 bytes, that `ClientTest` uses |
+| 128, 132 | buffer | the address and size, at least 4096 bytes, that `ClientTest` and `ClientOrders` use |
 | 136, 140, 144, 148 | selection box | x0, y0, x1, y1 on the screen, when flag 16 is set |
 | 152, 156 | reserved | 0 |
 
@@ -284,12 +298,16 @@ people submits it to lockstep, and a record holds it as any other. A unit the pl
 left out. Each returns `true`, or `false` when nothing was sent, as for a place or cell outside the map, or a target that is
 neither in `View.units` nor in `View.contacts`.
 
+A mod can give a unit no order that the game's own interface would not. In each function but `Order.give` with mode 1, a unit
+to which the interface could not give the order were it selected alone is left out, by `ClientOrders`. In mode 1 the orders
+module itself decides what each unit does, as for a click.
+
 | Function | Command |
 | --- | --- |
-| `Order.give(units, mode, x, y, z, target, queue)` | the group order of *mode* (not 11 or 14) at a place, on *target* (a unit number or `nil`), after the units' orders when *queue* is true, else in their place |
+| `Order.give(units, mode, x, y, z, target, queue)` | the group order of *mode* (not 11 or 14) at a place, on *target* (a unit number or `nil`), after the units' orders when *queue* is true, else in their place. The place's height is that of the ground, or the sea's where that is higher: *y* is not used |
 | `Order.stop(units)` | the stop order |
-| `Order.build(units, type, cx, cz, queue)` | the build order of *type* with its north-west cell there. The site is not tested first |
-| `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative |
+| `Order.build(units, type, cx, cz, queue)` | the build order of *type* with its north-west cell there, to those of the units that have it on their build pages. `false` when the site isn't valid by `ClientTest` |
+| `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative. `false` when the factory's build pages don't have the type |
 | `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
 
 A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of

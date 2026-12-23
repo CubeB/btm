@@ -736,3 +736,17 @@ fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i
     invoke_raw(c, Module::Presentation, "ClientTest", &[Val::I32(at as i32), Val::I32(ty), Val::I32(sites.len() as i32)], &mut [])?;
     Ok((0..sites.len() as u32).map(|i| (mem.r32(at + 16 * i + 8) != 0, mem.r32(at + 16 * i + 12) as i32)).collect())
 }
+
+/// Those of the units, at most 512, that the interface could give an order to: `ClientOrders`.
+fn offered<C: AsContextMut<Data = Host>>(c: &mut C, mode: i32, ty: i32, place: Option<[i32; 3]>, target: Option<i32>, units: &[i32]) -> Result<Vec<i32>, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut() else { return Ok(Vec::new()) };
+    let at = cl.state.w[word::BUFFER] as u32;
+    let [x, y, z] = place.unwrap_or_default();
+    for (i, w) in [x, y, z, target.unwrap_or(-1)].iter().chain(units).enumerate() {
+        mem.w32(at + 4 * i as u32, *w as u32);
+    }
+    invoke_raw(c, Module::Presentation, "ClientOrders", &[Val::I32(at as i32), Val::I32(mode), Val::I32(ty), Val::I32(units.len() as i32)], &mut [])?;
+    Ok((0..).zip(units).filter(|(i, _)| mem.r32(at + 16 + 4 * i) == 1).map(|(_, u)| *u).collect())
+}

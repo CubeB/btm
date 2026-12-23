@@ -2,8 +2,11 @@
   "majors": {
     "client": 1
   },
-  "exports": ["ClientTest"],
-  "slots": {"ClientTest": [["linear", "int", "int"], "void"]},
+  "exports": ["ClientTest", "ClientOrders"],
+  "slots": {
+    "ClientTest": [["linear", "int", "int"], "void"],
+    "ClientOrders": [["linear", "int", "int", "int"], "void"]
+  },
   "imports": {
     "client": {
       "Input": [["linear", "linear", "int"], "int"],

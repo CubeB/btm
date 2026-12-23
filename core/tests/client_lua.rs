@@ -64,7 +64,10 @@ impl Lockstep for Hook {
     }
 }
 
-/// Plays `MATCH` with a client mod of each script: the texts drawn, the commands given and the sync hashes.
+/// The units of the match of `OFFERS`, by slot, type and place.
+const UNITS: &str = "spawn 5 0 ARMCK 1700 1000\nspawn 5 0 ARMPW 1700 1080\nspawn 5 0 ARMLAB 1920 1120\nspawn 5 0 ARMSOLAR 1920 960\nspawn 5 0 ARMFIG 1760 1100\n";
+
+/// Plays `MATCH`, with `UNITS` for the name "offers", with a client mod of each script: the texts drawn, the commands given and the sync hashes.
 fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'static str)]) -> (Vec<String>, usize, Vec<(u32, u64)>) {
     let store = std::env::temp_dir().join(format!("btm-client-lua-{}-{name}", std::process::id()));
     let mut args = LaunchArgs::default();
@@ -77,10 +80,11 @@ fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'stat
     }
     session::set_launch(args);
     let game = game.to_string();
+    let offers = name == "offers";
     // the core's modules call each other deeply through the interpreter
     let run = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
         let (mut front, mut hook) = (Front { script, texts: Vec::new() }, Hook::default());
-        let m = live::NetMatch { scenario: MATCH.into(), hash_every: 1, dump_dir: None };
+        let m = live::NetMatch { scenario: if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut hook).unwrap();
         (front.texts, hook.commands, hook.hashes)
     });
@@ -107,6 +111,59 @@ Client.on("frame", function()
   UI.cover(true, 128, 32, 100, 100)
 end)
 Client.on("draw", function() Draw.image(map, 128, 32) Draw.text(200, 200, text, 255) Draw.text(200, 220, sites, 255) end)
+"#;
+
+/// Orders the interface offers a unit, and ones it doesn't.
+const OFFERS: &str = r#"
+local n, said = 0, {}
+local function check(name, got, want) if got ~= want then said[#said + 1] = name end end
+Client.on("frame", function()
+  n = n + 1
+  if n ~= 40 and n ~= 60 then return end
+  local ty = {}
+  for k = 1, 2000 do if not UnitDefs[k] then break end ty[UnitDefs[k].unitname] = k end
+  local v = View.units({"id", "type", "x", "y", "z", "own"})
+  local u, x, z = {}, {}, {}
+  for i = 1, v.n do local name = UnitDefs[v.type[i]].unitname if v.own[i] then u[name], x[name], z[name] = v.id[i], v.x[i], v.z[i] end end
+  local com, ck, pw, lab, solar, fig = u.ARMCOM, u.ARMCK, u.ARMPW, u.ARMLAB, u.ARMSOLAR, u.ARMFIG
+  if n == 60 then
+    local kinds = {}
+    for _, id in ipairs({com, ck}) do local o = View.orders(id, {"type"}) local has = 0 for i = 1, o.n do if o.type[i] == ty.ARMALAB then has = 1 end end kinds[#kinds + 1] = has end
+    check("who builds " .. table.concat(kinds), table.concat(kinds), "01")
+    said[#said + 1] = "checked"
+    return
+  end
+  local cx, cz
+  local sites = {}
+  for dz = -8, 8, 4 do for dx = -14, 14, 4 do sites[#sites + 1], sites[#sites + 2] = x.ARMCOM // 16 + dx, z.ARMCOM // 16 + dz end end
+  local ok = Site.test(ty.ARMALAB, sites)
+  for i = 1, #ok do if ok[i] then cx, cz = sites[2 * i - 1], sites[2 * i] break end end
+  check("a site", cx ~= nil, true)
+  local X, Z = x.ARMCOM, z.ARMCOM
+  check("lab by commander", Order.build({com}, ty.ARMALAB, cx, cz), false)
+  check("solar by commander", Order.build({com}, ty.ARMSOLAR, cx, cz), true)
+  check("solar on the commander", Order.build({com}, ty.ARMSOLAR, X // 16, Z // 16), false)
+  check("kbot placed by the factory", Order.build({lab}, ty.ARMPW, cx, cz), false)
+  check("solar by the factory", Order.build({lab}, ty.ARMSOLAR, cx, cz), false)
+  check("solar by a kbot", Order.build({pw}, ty.ARMSOLAR, cx, cz), false)
+  check("kbot made", Order.produce(lab, ty.ARMPW, 1), true)
+  check("other side's kbot made", Order.produce(lab, ty.CORAK, 1), false)
+  check("solar made", Order.produce(lab, ty.ARMSOLAR, 1), false)
+  check("solar made by commander", Order.produce(com, ty.ARMSOLAR, 1), false)
+  check("reclaim a kbot", Order.give({ck}, 12, X, 0, Z, pw), true)
+  check("reclaim the commander", Order.give({ck}, 12, X, 0, Z, com), false)
+  check("reclaim by a kbot", Order.give({pw}, 12, X, 0, Z, ck), false)
+  check("capture by a kbot", Order.give({pw}, 13, X, 0, Z, ck), false)
+  check("attack by a builder", Order.give({ck}, 3, X, 0, Z), false)
+  check("guard", Order.give({pw}, 7, X, 0, Z, com), true)
+  check("guard an aircraft", Order.give({pw}, 7, X, 0, Z, fig), false)
+  check("move", Order.give({pw}, 2, X, 32000, Z), true)
+  check("move a building", Order.give({solar}, 2, X, 0, Z), false)
+  check("stop", Order.stop({pw}), true)
+  check("stop a building", Order.stop({solar}), false)
+  check("lab by both", Order.build({com, ck}, ty.ARMALAB, cx, cz), true)
+end)
+Client.on("draw", function() Draw.text(200, 200, "[" .. table.concat(said, "; ") .. "]", 255) end)
 "#;
 
 /// One test, since the launch arguments are the process's.
@@ -137,4 +194,8 @@ fn client_mods_in_a_match() {
     let order = "local n = 0 Client.on('frame', function() n = n + 1 if n == 30 then local u = View.units({'id', 'x', 'y', 'z'}) assert(Order.give({u.id[1]}, 2, u.x[1] - 80, u.y[1], u.z[1])) end end)";
     let (_, commands, hashes) = play(&game, "order", &[order], &[]);
     assert_eq!((commands, hashes == idle), (1, false));
+
+    // only what the interface offers each unit is sent
+    let (texts, commands, _) = play(&game, "offers", &[OFFERS], &[]);
+    assert_eq!((texts.iter().rfind(|t| t.starts_with('[')).map(String::as_str), commands), (Some("[checked]"), 7));
 }

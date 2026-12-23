@@ -134,7 +134,7 @@ fn a_failing_mod_is_dropped_and_the_others_run_on() {
 #[test]
 fn commands_stop_at_the_cap_and_at_locksteps_room() {
     let _one = lock();
-    let mut g = Game::new(&["Client.on('frame', function() local n = 0 for i = 1, 600 do if Order.stop({1, 2, 3, 9}) then n = n + 1 end end error(n .. ' ' .. tostring(Order.stop({9})), 0) end)"]);
+    let mut g = Game::new(&["Client.on('frame', function() local n = 0 for i = 1, 600 do if Order.give({1, 2, 3, 9}, 1, 40, 0, 40) then n = n + 1 end end error(n .. ' ' .. tostring(Order.give({9}, 1, 40, 0, 40)), 0) end)"]);
     g.input(&[]);
     assert_eq!((g.sent(), g.said(0)), (512, vec!["512 false".to_string()]));
     g.client().room = Some(10);

@@ -563,7 +563,7 @@ pub unsafe fn mode_usable(mode: i32, ty: i32) -> bool {
 /// Whether a build page of the type has a button of the type named `name`.
 #[cfg(feature = "mods")]
 #[inline(never)]
-unsafe fn builds(def: u32, name: &[u8]) -> bool {
+pub unsafe fn builds(def: u32, name: &[u8]) -> bool {
     let uname = defs::unit(def).map(|d| type_name(d)).unwrap_or(b"");
     let pages = page_count(def);
     for p in 0..pages {
