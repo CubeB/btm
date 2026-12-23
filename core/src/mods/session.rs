@@ -1,10 +1,11 @@
 //! The mod set of a session: resolved once from the launch arguments, the match text or a record, before the shared memory is
 //! made (`specs/mods.md`, sections 4.1, 4.3 and 4.16).
 use super::input::{match_keys, LaunchArgs, MatchKeys, Policy};
-use super::manifest::Manifest;
+use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
 use super::{hex, label, short, Digest};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 /// What a session plays with beside the base game: the resolved set (None for the base set) and the player's client mods.
@@ -17,18 +18,72 @@ pub struct Session {
     /// The mods' files as this player's presentation and window read them, the first to win first: None when they are the
     /// simulation's, as without an unsynced data part.
     pub view: Option<Files>,
-    /// The mods whose client scripts run, in the running order (`specs/client-lua.md`, section 1).
-    pub running: Vec<Running>,
+    /// The script mods, in the running order (`specs/client-lua.md`, section 1).
+    pub script_mods: Vec<ScriptMod>,
 }
 
-/// A mod with client scripts.
+/// A mod with unsynced scripts, whether or not any is used.
 #[derive(Clone, Debug, Default)]
-pub struct Running {
+pub struct ScriptMod {
+    pub digest: Digest,
     pub name: String,
-    /// The scripts' names and texts, in the manifest's order.
-    pub scripts: Vec<(String, Arc<Vec<u8>>)>,
-    /// Every setting's word, in declaration order.
-    pub settings: Vec<u32>,
+    /// The player has the mod's unsynced parts switched on.
+    pub on: bool,
+    /// In the manifest's order.
+    pub scripts: Vec<Script>,
+    /// In declaration order.
+    pub settings: Vec<Setting>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Script {
+    pub name: String,
+    pub text: Arc<Vec<u8>>,
+    /// The place in the mod's settings of the one that the script is used with.
+    pub when: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Setting {
+    pub name: String,
+    pub kind: SettingKind,
+    pub word: u32,
+    pub change: Change,
+}
+
+/// Whether the mod menu can change a setting (`specs/client-lua.md`, section 4.10).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    /// The match's own, the same for every player.
+    Never,
+    /// A client setting that a data file is used with: the files are fixed once the match is loaded.
+    BeforeMatch,
+    Any,
+}
+
+impl ScriptMod {
+    /// The scripts that the switch and the settings turn on.
+    pub fn used(&self) -> impl Iterator<Item = &Script> {
+        self.scripts.iter().filter(|s| self.on && s.when.is_none_or(|k| self.settings[k].word != 0))
+    }
+}
+
+/// What the player set in the mod menu, by mod: whether it is on, and the words of its settings.
+static CHOSEN: Mutex<BTreeMap<Digest, (bool, Vec<u32>)>> = Mutex::new(BTreeMap::new());
+
+/// Keeps a mod's switch and settings for the program's later matches.
+pub fn choose(m: &ScriptMod) {
+    lock(&CHOSEN).insert(m.digest, (m.on, m.settings.iter().map(|s| s.word).collect()));
+}
+
+/// Gives a mod what the player last chose for it.
+pub fn recall(m: &mut ScriptMod) {
+    let chosen = lock(&CHOSEN);
+    let Some((on, words)) = chosen.get(&m.digest) else { return };
+    m.on = *on;
+    for (s, w) in m.settings.iter_mut().zip(words).filter(|(s, _)| s.change == Change::Any) {
+        s.word = *w;
+    }
 }
 
 /// Data files with their paths in the game's namespace.
@@ -132,29 +187,37 @@ pub fn hidden() -> Vec<Vec<u8>> {
     active().map(|r| r.hidden()).unwrap_or_default()
 }
 
-/// The files of the player's view, and its running mods. The files are its client mods' data, the last one first, then the set's
+/// The files of the player's view, and its script mods. The files are its client mods' data, the last one first, then the set's
 /// mods', the latest first, each one's unsynced data before its synced data: None when no unsynced data is on.
-fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<(Option<Files>, Vec<Running>), String> {
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<(Option<Files>, Vec<ScriptMod>), String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
-    let mut running = Vec::new();
-    let mut run = |m: &Manifest, files: &[Arc<Vec<u8>>], synced: &[resolve::Value], own: &[resolve::Value]| {
-        let scripts = resolve::client_scripts(m, files, own);
-        if !scripts.is_empty() {
-            let word = |(client, i): &(bool, usize)| if *client { own[*i].word() } else { synced[*i].word() };
-            running.push(Running { name: m.name.clone(), scripts, settings: m.setting_order.iter().map(word).collect() });
+    let mut script_mods = Vec::new();
+    let mut add = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
+        let scripts = resolve::unsynced_scripts(m, files);
+        if scripts.is_empty() {
+            return;
         }
+        let setting = |(client, i): &(bool, usize)| {
+            let (s, v) = if *client { (&m.client_settings[*i], &own[*i]) } else { (&m.settings[*i], &synced[*i]) };
+            let of_data = m.parts.iter().any(|p| p.when.as_ref() == Some(&s.name) && matches!(p.kind, PartKind::Data { .. }));
+            let change = match (client, of_data) {
+                (false, _) => Change::Never,
+                (true, true) => Change::BeforeMatch,
+                (true, false) => Change::Any,
+            };
+            Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
+        };
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
-        if !args.unsynced_off.contains(&(i + 1)) {
-            run(&m.manifest, &m.files, &m.values, &values_of(&m.digest, &m.manifest)?);
-        }
+        add(&m.digest, &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
     }
     for (d, m, files) in client {
-        run(m, files, &[], &values_of(d, m)?);
+        add(d, m, files, true, &[], &values_of(d, m)?);
     }
     let mut out = Files::new();
     for (d, m, files) in client.iter().rev() {
@@ -169,7 +232,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
         }
         out.extend(m.synced_data());
     }
-    Ok(((unsynced > 0).then_some(out), running))
+    Ok(((unsynced > 0).then_some(out), script_mods))
 }
 
 /// Makes the set of a match text the active one, with the program's mod arguments, until the guard is dropped.
@@ -197,9 +260,9 @@ pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Whether the active session has mods whose client scripts run.
-pub fn runs_scripts() -> bool {
-    lock(&ACTIVE).as_ref().is_some_and(|s| !s.running.is_empty())
+/// Whether the active session has script mods.
+pub fn has_script_mods() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| !s.script_mods.is_empty())
 }
 
 pub fn activate(s: Option<Session>) {
@@ -257,12 +320,12 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
     if let Some(s) = &set {
         runnable(s)?;
     }
-    let (view, mut running) = view_of(args, set.as_ref(), &client)?;
+    let (view, mut script_mods) = view_of(args, set.as_ref(), &client)?;
     if record.is_some() {
-        running.clear();
+        script_mods.clear();
     }
     let client_mods = client.into_iter().map(|(d, m, _)| (d, m)).collect();
-    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, running })
+    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, script_mods })
 }
 
 /// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or

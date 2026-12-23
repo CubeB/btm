@@ -575,7 +575,8 @@ A setting object has the keys:
 
 A setting of scope `synced` is one of the match, the same for every player, and what follows of this section and every
 other section that says "setting" without a scope is about these. A setting of scope `client` is each player's own: its value
-is the one the player's `--client-setting` gives, else its default. It has no word in the mod settings, no synced code can
+is the one the player's `--client-setting` gives, else its default, until the player changes it in the mod menu
+(`specs/client-lua.md`, section 4.10). It has no word in the mod settings, no synced code can
 read it, and it is not in the canonical encoding, the mod-set digest, the match text or the record. A
 `--client-setting` for a mod that is neither in the set nor among the player's client mods, or for a setting the mod
 doesn't declare with scope `client`, a value its type doesn't allow, and an input list that names a setting of scope
@@ -762,7 +763,8 @@ A mod of the set may have unsynced parts, which every player has, since the mani
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
 switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
 record, and it changes nothing of the synced parts, the region or the hash. An unsynced `lua` part
-that is switched off is never loaded (`specs/client-lua.md`). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
+that is switched off is never loaded (`specs/client-lua.md`). During a match the mod menu switches a mod's unsynced `lua` parts, and a
+client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 

@@ -113,6 +113,9 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
 
 `--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
 
+F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
+is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.
+
 ## Tests on made game data
 
 `cargo test` plays the scripts of `tests/menus.rs` with `--headless`, on a small game directory the crate `made-data` writes when the test

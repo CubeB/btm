@@ -1,7 +1,8 @@
 //! The group's calls as the presentation makes them, over a view written by hand.
 use super::*;
 use crate::mods::machine_test::ONE_AT_A_TIME;
-use crate::mods::session::{activate, Session};
+use crate::mods::manifest::SettingKind;
+use crate::mods::session::{activate, Change, Script, Session, Setting};
 use crate::play::machine::Machine;
 use crate::play::present::Request;
 use crate::play::view::layout::{ViewPlayer, ViewUnit};
@@ -18,8 +19,11 @@ struct Game {
 impl Game {
     /// A match of the scripts, a mod each, on a map of 64 by 64 cells with the player's units 1 to 3 in sight.
     fn new(scripts: &[&str]) -> Game {
-        let running = scripts.iter().enumerate().map(|(i, s)| Running { name: format!("M{i}"), scripts: vec![("main.lua".into(), Arc::new(s.as_bytes().to_vec()))], settings: vec![1, 7] }).collect();
-        activate(Some(Session { running, ..Default::default() }));
+        let int = |word| setting("n", SettingKind::Int { default: 0, min: 0, max: 9 }, word);
+        Game::of(scripts.iter().enumerate().map(|(i, s)| ScriptMod { name: format!("M{i}"), on: true, scripts: vec![script(s, None)], settings: vec![int(1), int(7)], ..Default::default() }).collect())
+    }
+    fn of(script_mods: Vec<ScriptMod>) -> Game {
+        activate(Some(Session { script_mods, ..Default::default() }));
         let m = Machine::new_live();
         activate(None);
         let mut g = Game { m: m.expect("the machine") };
@@ -37,6 +41,9 @@ impl Game {
             h.mem.w16(u + ViewUnit::id as u32, i as u16 + 1);
             h.mem.w8(u + ViewUnit::relation as u32, 1 | 4 | 8);
             h.mem.w32(u + ViewUnit::x as u32, (100 + i) << 16);
+        }
+        for (i, w) in [640, 480, 128, 32, 512, 416].into_iter().enumerate() {
+            h.mem.w32(STATE + 4 * (word::SCREEN + i) as u32, w);
         }
         h.mem.w32(STATE + 4 * word::BUFFER as u32, BUFFER);
         h.mem.w32(STATE + 4 * word::BUFFER as u32 + 4, BUFFER_SIZE as u32);
@@ -70,6 +77,14 @@ impl Game {
         let p = self.m.store.data_mut().present.as_deref_mut().unwrap();
         std::mem::take(&mut p.requests).iter().filter(|r| matches!(r, Request::Send { .. })).count()
     }
+}
+
+fn script(text: &str, when: Option<usize>) -> Script {
+    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when }
+}
+
+fn setting(name: &str, kind: SettingKind, word: u32) -> Setting {
+    Setting { name: name.into(), kind, word, change: Change::Any }
 }
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
@@ -324,4 +339,104 @@ fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
     g.input(&[]);
     assert_eq!(g.said(0), ["9001,9001 1,13 1,12000"]);
     assert_eq!(g.sent(), 3);
+}
+
+const F10: [i32; 3] = [1, 121, 0];
+
+/// A click on line `line` of the open menu of `rows` rows, all shown, `x` pixels from its left edge.
+fn click(rows: i32, line: i32, x: i32) -> [[i32; 3]; 2] {
+    let top = (32 + 448 - (24 + 20 + 16 * rows)) / 2;
+    let (x, y) = (128 + (512 - 360) / 2 + x, top + 24 + 16 * line + 8);
+    [[5, x, y], [6, x, y]]
+}
+
+/// A mod that says its settings each frame and when it started, with a switch for a second script.
+fn told(digest: u8) -> ScriptMod {
+    let settings = vec![
+        setting("extra", SettingKind::Bool { default: false }, 0),
+        setting("size", SettingKind::Int { default: 8, min: 0, max: 9 }, 8),
+        setting("key", SettingKind::Choice { default: 0, choices: vec!["x".into(), "c".into()] }, 0),
+        Setting { change: Change::BeforeMatch, ..setting("snow", SettingKind::Bool { default: true }, 1) },
+        Setting { change: Change::Never, ..setting("rules", SettingKind::Bool { default: true }, 1) },
+    ];
+    let main = "local size = Client.setting(2) Client.on('frame', function() n = (n or 0) + 1 UI.camera(size * 10 + Client.setting(3), extra or 0) UI.mode(n % 10 + 1) end)";
+    ScriptMod { digest: [digest; 32], name: "Told".into(), on: true, scripts: vec![script(main, None), script("extra = 5", Some(0))], settings }
+}
+
+#[test]
+fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
+    let _one = lock();
+    let mut g = Game::of(vec![told(1), ScriptMod { digest: [2; 32], ..told(2) }]);
+    let frame = |g: &mut Game, events: &[[i32; 3]]| -> (usize, Vec<i32>) {
+        let left = g.input(events).len();
+        let mut all: Vec<Vec<i32>> = std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect();
+        all.truncate(2);
+        (left, all.iter().flat_map(|a| a[2..4].to_vec()).collect())
+    };
+    // closed, the presses are the game's
+    assert_eq!(frame(&mut g, &click(10, 1, 30)), (2, vec![80, 0, 2, 0]));
+    assert_eq!(frame(&mut g, &[F10, [2, 121, 0]]), (1, vec![80, 0, 3, 0]));
+    // the first mod's rows are its switch and four settings
+    assert_eq!(frame(&mut g, &click(10, 1, 30)), (0, vec![80, 5, 2, 0]));
+    assert_eq!(g.client().mods[1].start_tick, 1);
+    assert_eq!(g.client().defs[1].settings[0].word, 0);
+    // up to the limit, and not past it
+    assert_eq!(frame(&mut g, &click(10, 2, 350)).1, [90, 5, 2, 0]);
+    assert_eq!(frame(&mut g, &click(10, 2, 350)).1, [90, 5, 3, 0]);
+    assert_eq!(frame(&mut g, &[&[[1, 16, 0]][..], &click(10, 2, 215), &[[2, 16, 0]]].concat()).1, [0, 5, 2, 0]);
+    // a click beside the buttons changes no number
+    assert_eq!(frame(&mut g, &click(10, 2, 100)).1, [0, 5, 3, 0]);
+    assert_eq!(frame(&mut g, &click(10, 3, 215)).1, [1, 5, 2, 0]);
+    // one that is for the next match
+    assert_eq!(frame(&mut g, &click(10, 4, 30)).1, [1, 5, 3, 0]);
+    // outside the panel, and with a dialog open, the presses are the game's
+    assert_eq!(frame(&mut g, &[[5, 130, 40], [6, 130, 40]]).0, 2);
+    let state = |g: &mut Game, flags: i32| g.m.store.data().mem.w32(STATE + 4 * word::FLAGS as u32, flags as u32);
+    state(&mut g, DIALOG);
+    assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
+    state(&mut g, 0);
+    // Escape closes it once, and its character goes too
+    assert_eq!(frame(&mut g, &[[1, 27, 0], [3, 27, 0], [2, 27, 0], [1, 27, 0], [3, 27, 0]]).0, 3);
+    assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
+    // the next match has what was set
+    begin_match(g.m.store.data_mut(), "Nowhere");
+    assert_eq!(frame(&mut g, &[]).1, [1, 5, 2, 0]);
+}
+
+#[test]
+fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
+    let _one = lock();
+    let broken = ScriptMod { digest: [3; 32], name: "Broken".into(), on: true, scripts: vec![script("error('no')", Some(0))], settings: vec![setting("run", SettingKind::Bool { default: true }, 1)] };
+    let cover = ScriptMod { digest: [4; 32], name: "Cover".into(), on: true, scripts: vec![script("Client.on('frame', function() UI.cover(true) end)", None)], ..Default::default() };
+    let mut g = Game::of(vec![broken, cover]);
+    g.input(&[F10]);
+    assert_eq!((g.runs(0), g.runs(1), covers(g.m.store.data_mut(), STATE)), (false, true, 1));
+    g.input(&click(3, 2, 100));
+    assert_eq!((g.runs(1), covers(g.m.store.data_mut(), STATE)), (false, 0));
+    g.input(&click(3, 2, 100));
+    assert_eq!((g.runs(1), covers(g.m.store.data_mut(), STATE)), (true, 1));
+    // off and on again, it is tried again; with its script off, it has nothing to run
+    let said = |g: &mut Game| (g.client().mods[0].def.used().count(), g.runs(0));
+    g.input(&click(3, 1, 100));
+    assert_eq!(said(&mut g), (0, false));
+    g.client().defs[0].scripts[0] = script("", Some(0));
+    g.input(&click(3, 1, 100));
+    assert_eq!(said(&mut g), (1, true));
+}
+
+#[test]
+fn a_menu_longer_than_the_view_scrolls() {
+    let _one = lock();
+    let int = |i: usize| setting(&format!("s{i}"), SettingKind::Bool { default: false }, 0);
+    let mut g = Game::of(vec![ScriptMod { digest: [5; 32], name: "Long".into(), on: true, scripts: vec![script("", None)], settings: (0..40).map(int).collect() }]);
+    let on = |g: &mut Game| -> Vec<usize> { g.client().defs[0].settings.iter().enumerate().filter(|(_, s)| s.word != 0).map(|(i, _)| i).collect() };
+    // 416 - 16 - 44 pixels show 22 rows of 41
+    let at = |line: i32| click(22, line, 100);
+    g.input(&[F10]);
+    g.input(&at(1));
+    g.input(&[[4, 400, 240], [64, -1000, 0]]);
+    g.input(&at(21));
+    g.input(&[[4, 400, 240], [64, 1, 0]]);
+    g.input(&at(21));
+    assert_eq!(on(&mut g), [0, 38, 39]);
 }

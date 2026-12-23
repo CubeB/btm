@@ -705,7 +705,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
     Ok(())
 }
 
-/// The window gives the wheel and the middle button while the active session runs client scripts: a match joined from the menus
+/// The window gives the wheel and the middle button while the active session has script mods: a match joined from the menus
 /// has a session of its own.
 #[cfg(feature = "mods")]
 fn follow_session() {
@@ -945,13 +945,13 @@ mod tests {
     #[cfg(feature = "mods")]
     #[test]
     fn the_window_follows_the_active_session() {
-        use engine_core::mods::session::{activate, Running, Session};
+        use engine_core::mods::session::{activate, ScriptMod, Session};
         let given = || {
             follow_session();
             host_window::winsys::scripts()
         };
         assert!(!given());
-        activate(Some(Session { running: vec![Running::default()], ..Default::default() }));
+        activate(Some(Session { script_mods: vec![ScriptMod::default()], ..Default::default() }));
         assert!(given());
         activate(None);
         assert!(!given());
