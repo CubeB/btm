@@ -457,8 +457,8 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
   centres of the two cells crosses, both ends included, has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
-  of that one cell. Which cells the segment enters is decided exactly, with no rounding; both cells must be inside the class's pass map, and a call with a cell outside it is outside the contract (the answer then is 0 when a crossed cell is outside it). Where it passes
-  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+  of that one cell. Which cells the segment enters is decided exactly, with no rounding; a call with an end cell outside the class's pass map answers 0. Where it passes
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the segment then goes on into the cell diagonally across, one of the cells it crosses. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
   feature and class fields that `specs/map.md` names there (`Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
