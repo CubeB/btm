@@ -611,7 +611,8 @@ pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::was
 fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     loop {
         let Some(q) = host(c).hooks.as_deref_mut().and_then(|k| k.queue.pop_front()) else { return Ok(()) };
-        let void = host(c).mods[q.target as usize].funcs.get("Apply").is_some_and(|f| crate::wasm::result_type(f, &*c).is_none());
+        let apply = host(c).mods[q.target as usize].funcs.get("Apply").cloned();
+        let void = apply.is_some_and(|f| crate::wasm::result_type(&f, &*c).is_none());
         let got = crate::play::machine::apply_event(c, q.target, &q.effect)?;
         let h = host(c);
         if let Some(reg) = h.mod_region.as_deref() {

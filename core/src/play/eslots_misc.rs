@@ -28,6 +28,7 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
         Err(e) => return fatal(c, e),
     };
     // 2. the previous grid
+    let h = host(c);
     let prev = h.g32(L::Game::cells_1429f);
     if prev != 0 {
         let a = h.blk(prev);
@@ -208,6 +209,7 @@ mod tests {
         h.gw32(L::Game::height, ht);
         h.gw8(L::Game::seaLevel, sea);
         let cells = sim_alloc(st, L::Cell::SIZE * w * ht).unwrap();
+        let h = host(st);
         h.gw32(L::Game::cells, h.off(cells));
         for y in 0..ht {
             for x in 0..w {
@@ -271,20 +273,24 @@ mod tests {
     fn find_mission_unit_by_ident() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem);
-        let h = host(&mut st);
         let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
+        let h = host(&mut st);
         h.gw32(L::Game::net, h.off(m));
         let mus = sim_alloc(&mut st, 36 * 3).unwrap();
+        let h = host(&mut st);
         h.mem.w32(m + L::Mission::units, h.off(mus));
         h.mem.w32(m + L::Mission::unitCount, 3);
         let table = sim_alloc(&mut st, 12).unwrap();
         for (i, id) in ["Alpha", "beta", "BETA"].iter().enumerate() {
             let s = sim_alloc(&mut st, 16).unwrap();
+            let h = host(&mut st);
             h.mem.write(s, id.as_bytes());
             h.mem.w32(mus + 36 * i as u32 + L::MissionUnit::ident, h.off(s));
             let u = sim_alloc(&mut st, 280).unwrap();
+            let h = host(&mut st);
             h.mem.w32(table + 4 * i as u32, h.off(u));
         }
+        let h = host(&mut st);
         let name = h.scratch_put(b"Beta\0").unwrap();
         let mut r = [Val::I32(0)];
         let args = |after: u32| [Val::I32(name as i32), Val::I32(table as i32), Val::I32(3), Val::I32(after as i32)];
@@ -299,8 +305,8 @@ mod tests {
         find_mission_unit(&mut st, &args(u2), &mut r).unwrap();
         assert_eq!(au32(&r, 0), 0);
         // a mission unit's name matches as its identifier does
-        let h = host(&mut st);
         let s = sim_alloc(&mut st, 16).unwrap();
+        let h = host(&mut st);
         h.mem.write(s, b"CORPLAT");
         h.mem.w32(mus + L::MissionUnit::name, h.off(s));
         let name = h.scratch_put(b"corplat\0").unwrap();
@@ -316,10 +322,11 @@ mod tests {
         let mut st = fixture(&mut mem);
         // no region: nothing happens
         set_search_scale(&mut st, &[Val::I32(77)], &mut []).unwrap();
-        let h2 = host(&mut st);
         let reg = sim_alloc(&mut st, 1000).unwrap();
+        let h2 = host(&mut st);
         h2.gw32(L::Game::pathfinder, h2.off(reg));
         let cells = sim_alloc(&mut st, 4 * 16).unwrap();
+        let h2 = host(&mut st);
         h2.mem.w32(reg + 28, h2.off(cells));
         h2.mem.w32(reg + 32, 4);
         h2.mem.write(cells + 4 * (4 * 2 + 3), &[0x85, 6, 0, 0]);
@@ -331,10 +338,11 @@ mod tests {
         let h2 = host(&mut st);
         assert_eq!((h2.mem.r32(pf), h2.mem.r32(pd)), (0x85, 6));
         // sight cache
-        let h = host(&mut st);
         let units = sim_alloc(&mut st, 280 * 4).unwrap();
+        let h = host(&mut st);
         h.gw32(L::Game::units, h.off(units));
         let region = sim_alloc(&mut st, 20).unwrap();
+        let h = host(&mut st);
         h.module_mut(Module::LosRadar).region = region;
         h.mem.write(region + 10, &[1, 2, 3, 4, 5]);
         let out = h.scratch_zero(8).unwrap();

@@ -258,13 +258,13 @@ pub(super) fn machine(set: &Resolved) -> Machine {
 
 /// Runs a one-script COB through scripts' `QueryScript` and returns its first local. The script has no unit.
 pub(super) fn run_cob(m: &mut Machine, ops: &[u32]) -> i32 {
-    let h = crate::play::machine::host(&mut m.store);
     let sc = crate::play::machine::sim_alloc(&mut m.store, 1348).unwrap();
     let t = crate::play::machine::sim_alloc(&mut m.store, 48).unwrap();
     let size = (4 * ops.len() as u32).max(64);
     let code = crate::play::machine::sim_alloc(&mut m.store, size).unwrap();
     let names = crate::play::machine::sim_alloc(&mut m.store, 32).unwrap();
     let out = crate::play::machine::sim_alloc(&mut m.store, 16).unwrap();
+    let h = crate::play::machine::host(&mut m.store);
     let mem = h.mem;
     mem.fill(sc, 1348, 0);
     mem.fill(t, 48, 0);
@@ -301,9 +301,9 @@ pub(super) fn set(m: &mut Machine, n: u32, v: u32) {
 /// Four units in the pool, of a type without 0x400 in `flags2`, so each reclaims only by a handler's yes; unit 1's weapon
 /// slot 0 holds a target. Returns the units' addresses.
 pub(super) fn units(m: &mut Machine) -> Vec<u32> {
-    let h = crate::play::machine::host(&mut m.store);
     let pool = crate::play::machine::sim_alloc(&mut m.store, 4 * 280).unwrap();
     let def = crate::play::machine::sim_alloc(&mut m.store, 585).unwrap();
+    let h = crate::play::machine::host(&mut m.store);
     let mem = h.mem;
     mem.fill(pool, 4 * 280, 0);
     mem.fill(def, 585, 0);

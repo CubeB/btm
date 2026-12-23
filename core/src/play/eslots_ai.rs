@@ -670,14 +670,17 @@ mod tests {
         h.mem.w32(p + L::Player::active, 1);
         h.mem.w8(p + L::Player::type_, 2);
         let pai = sim_alloc(&mut fx.store, L::PlayerAI::SIZE).unwrap();
+        let h = host(&mut fx.store);
         h.mem.w32(h.sim + L::SimGlobals::g_playerAI + 4, h.off(pai));
         for (f, es) in [(L::PlayerAI::weights, 1u32), (L::PlayerAI::counts, 2), (L::PlayerAI::vec_ad, 1), (L::PlayerAI::vec_bd, 4), (L::PlayerAI::values, 4), (L::PlayerAI::locked, 4)] {
             let v = sim_alloc(&mut fx.store, es * 5).unwrap();
+            let h = host(&mut fx.store);
             h.mem.w32(pai + f + 1, h.off(v));
             h.mem.w32(pai + f + 5, h.off(v) + es * 5);
             h.mem.w32(pai + f + 9, h.off(v) + es * 5);
         }
         // type 3 is downloadable with a script; type 4 too but its vec_bd entry is 1
+        let h = host(&mut fx.store);
         let defs = defs_addr(h);
         for (t, txt) in [(3u32, "weight corllt 9\n"), (4, "weight corkbot 8")] {
             let d = defs + L::UnitDef::SIZE * t;

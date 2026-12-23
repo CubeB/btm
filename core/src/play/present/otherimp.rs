@@ -10,7 +10,7 @@ fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, cra
     fatal(c, format!("import {name}: {cause}"))
 }
 
-fn st<'a>(c: &mut Caller<'_, Host>) -> &'a mut PresentState {
+fn st<'a>(c: &'a mut Caller<'_, Host>) -> &'a mut PresentState {
     host(c).present.get_or_insert_with(Default::default)
 }
 
