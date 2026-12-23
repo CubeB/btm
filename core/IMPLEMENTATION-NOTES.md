@@ -648,3 +648,4 @@ req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, conso
 ## CI clippy fix
 
 Renamed the test variable `GAME` to `game_base` in src/play/fastimports.rs (non-snake-case lint). No behaviour change. `cargo clippy --all-targets --target x86_64-unknown-linux-musl -- -D warnings` prints no error. Gate verdict of this build: see below.
+Verdict of req1 (clippy fix): `commands`, `console`, `events`, `fuel`, `hash`, `host` (64), `loader` (165), `rand` equal; `files`, `raster`, `raster-made` failed (no game, as baseline); `play`: `commands` and `setup` equal, `display`, `sound`, `ui` differ, `events`, `trace` failed, the same per-kind statuses as the baseline; nothing worse.
