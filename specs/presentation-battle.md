@@ -1167,7 +1167,11 @@ after a Pause key press while ticks run (`ui-dialogs` frame 14) and in the same 
 and 92 to 123 (the exit menu), in `view-overlays`, frames 213 to 217 (the key), in `view-pause-pieces`, frames 169 to 173
 (the key), and in `view-shadow-again`, frames 24 to 51 (the in-game menu of the key F2, with the options menu in it); the
 lists of `reference-traces-v86` add that menu in `ui-message-keys`, frames 124 to 147, and `ui-score-panel`, frames 274 to
-297. When those panels open and close is #1288's. **The banners** (stage 24, after the pause picture and before the clock), only
+297. When those panels open and close is #1288's.
+In a match between people (btm's own) the picture instead shows while the session's notice is that a player has paused the match, whichever player
+that is, and the pause of the interface draws nothing: any player's request turns the one pause of the match over. A notice that the match waits
+for the host or a player is a centred line of text at the same place, with no picture.
+**The banners** (stage 24, after the pause picture and before the clock), only
 when the controller's player (`PlayerView.controller`) is not in watch mode (below):
 
 1. when `PlayerView.endFlags` has bit 0x20 (won): `Sprite("anims/igtitles.gaf:igvictory:0", 384, 240)`;
