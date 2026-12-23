@@ -146,10 +146,10 @@ impl Fps {
     }
 
     /// Draws the text at the frame's top right, on a dark box, in whole steps of the 8 by 8 font as the frame is larger than
-    /// 640x480, so that it reads the same at any match size.
-    pub fn draw(&self, pix: &mut [u8], (w, h): (u32, u32), palette: &[u8]) {
+    /// 640x480, so that it reads the same at any match size. Gives the size of the box, when it drew one.
+    pub fn draw(&self, pix: &mut [u8], (w, h): (u32, u32), palette: &[u8]) -> Option<(usize, usize)> {
         if !self.shown {
-            return;
+            return None;
         }
         let lines = self.lines();
         let (w, h) = (w as usize, h as usize);
@@ -158,7 +158,7 @@ impl Fps {
         let len = lines.iter().map(|(t, _)| t.len()).max().unwrap_or(0);
         let (bw, bh) = (len * 8 * s + 2 * pad, lines.len() * step - s + 2 * pad);
         if bw > w || bh > h || pix.len() < w * h {
-            return;
+            return None;
         }
         let (x0, back) = (w - bw, nearest(palette, [0, 0, 0], |_| true));
         let shade = |i: u8| &palette[i as usize * 4..i as usize * 4 + 3];
@@ -179,6 +179,7 @@ impl Fps {
                 }
             }
         }
+        Some((bw, bh))
     }
 }
 

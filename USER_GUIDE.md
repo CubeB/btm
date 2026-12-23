@@ -58,6 +58,7 @@ fullscreen = true
 whole_steps = false
 keep_running = false
 fps = false
+hd_units = false
 ```
 
 | Key | Value | Default | What it does |
@@ -68,10 +69,21 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
+| `hd_units` | `true` or `false` | `false` | Draws units and buildings with [your screen's detail](#finer-units) |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
 Mods and matches aren't settings: they are given on the command line each time.
+
+### Finer units
+
+With `hd_units` or `--hd-units`, btm draws units, buildings, wrecks and shots with more of your screen's pixels. It works where the window shows the match at twice its size or more, so choose half your screen's size for the match:
+
+```sh
+./btm-playtest --game /path/to/totala --size 960x540 --fullscreen --hd-units
+```
+
+This is for a 1920x1080 screen. When the size leaves nothing to gain, btm names one that does in the terminal. The ground and the panels look as before, and it takes more of the processor.
 
 ## Command line
 
@@ -81,8 +93,8 @@ Mods and matches aren't settings: they are given on the command line each time.
 | --- | --- |
 | `--game DIR` | The game's directory |
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
-| `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
-| `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
+| `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps`, `--hd-units` | Turn on the setting of that name |
+| `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps`, `--no-hd-units` | Turn it off when the settings file has it on |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -216,6 +228,15 @@ A client mod can only give orders that you could give yourself. A match mod may 
 
 Without mod flags the game plays as Total Annihilation 3.1c does.
 
+### Visual effects
+
+A client mod can add effects to the battle: lights, glow, shadows, smoke, moving water, shockwaves and a shaken view. They are drawn by the graphics card, and the match stays the same: nobody else sees them, and they change no result.
+
+- On a computer with two graphics cards btm changes to the faster one for them. To choose one yourself, set `WGPU_POWER_PREF` to `low` or `high` in the environment.
+- When the effects take too long, btm draws the water and the shadows less finely.
+- A mod's own sounds follow the game's effects volume.
+- What a mod keeps between matches is in the folder `client-saves`, beside the [mod store](#the-mod-store). You can delete it.
+
 ### Managing mods with btm-lobby
 
 The recommended way to manage match mods is [btm-lobby](https://github.com/ozgb/btm-lobby/releases) too. It finds and downloads mods into the mod store, and checks before a match that everyone in the room has the same ones. This needs a version of btm-lobby later than 0.1.0, which has no mods.
@@ -323,7 +344,7 @@ The main keys of the manifest are:
 | `format` | yes | `1` |
 | `name`, `version` | yes | What people see. The digest, not these, identifies the mod |
 | `parts` | yes | The mod's files (below). It may be empty |
-| `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
+| `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua`, or `fx` for visual effects |
 | `settings` | no | What players can set (below) |
 | `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit |
 | `hides` | no | Files and directories of the game's own data to leave out |
@@ -348,6 +369,8 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **"no game directory"**: check `--game`, `TA_DIR` or `game_dir`. The directory must exist.
 - **A setting has no effect**: run `--check-config`, and look for a flag that overrides it.
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
+- **"needs fx version 1; this btm has no fx"**: the mod has visual effects, which need a newer btm.
+- **A mod shows no effects**: look for "no visual effects" in the terminal. The graphics card or its driver can't draw them.
 - **F10 does nothing**: no mod with client scripts is loaded, or a dialog or the chat line is open.
 - **A mod is "Stopped by an error"** in the mod menu: its errors are in the terminal that btm was started from. Switch it off and on to start it again.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).

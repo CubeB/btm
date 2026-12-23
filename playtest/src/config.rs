@@ -13,6 +13,7 @@ pub struct Layer {
     pub whole_steps: Option<bool>,
     pub keep_running: Option<bool>,
     pub fps: Option<bool>,
+    pub hd_units: Option<bool>,
 }
 
 enum Kind {
@@ -31,13 +32,14 @@ struct Setting {
     kind: Kind,
 }
 
-const SETTINGS: [Setting; 6] = [
+const SETTINGS: [Setting; 7] = [
     Setting { key: "game_dir", label: "Game directory", help: "The Total Annihilation 3.1c directory, as a full path. $TA_DIR overrides it.", kind: Kind::Dir },
     Setting { key: "size", label: "Match size", help: "The size matches are shown at: WIDTHxHEIGHT, or native for the monitor's.", kind: Kind::Size },
     Setting { key: "fullscreen", label: "Full screen", help: "Start in full screen. Alt+Enter switches.", kind: Kind::Switch(|l| &mut l.fullscreen) },
     Setting { key: "whole_steps", label: "Whole-step scaling", help: "Show the menus and 640x480 matches only at whole steps, unfiltered.", kind: Kind::Switch(|l| &mut l.whole_steps) },
     Setting { key: "keep_running", label: "Keep running in the background", help: "Do not stop the game while the window has no focus.", kind: Kind::Switch(|l| &mut l.keep_running) },
     Setting { key: "fps", label: "Frame-rate counter", help: "Start with the frame-rate counter shown. F9 switches.", kind: Kind::Switch(|l| &mut l.fps) },
+    Setting { key: "hd_units", label: "Fine 3D models", help: "Draw units and buildings with the window's detail where it shows a match at twice its size or more.", kind: Kind::Switch(|l| &mut l.hd_units) },
 ];
 
 pub const DEFAULT_SIZE: Size = Size::Pixels(MIN_SIZE.0, MIN_SIZE.1);
@@ -71,6 +73,7 @@ impl Layer {
             whole_steps: self.whole_steps.or(below.whole_steps),
             keep_running: self.keep_running.or(below.keep_running),
             fps: self.fps.or(below.fps),
+            hd_units: self.hd_units.or(below.hd_units),
         }
     }
 }
@@ -237,7 +240,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, hd_units: off });
     }
 
     #[test]

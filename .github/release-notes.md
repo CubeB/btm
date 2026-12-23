@@ -47,6 +47,7 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--size WxH` | The size matches run at, from 640x480 (the default) to 3840x2160. A larger size shows more of the map, not a stretched picture. |
 | `--size native` | Runs matches at your monitor's size. |
 | `--fullscreen` | Starts in full screen. Alt+Enter (Option+Return on a Mac) switches at any time. |
+| `--hd-units` | Draws units and buildings with your monitor's detail, where the window shows the match at twice its size or more. |
 | `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
 
 The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.

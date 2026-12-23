@@ -31,11 +31,17 @@ sharp-bilinear: each pixel becomes a block of the whole step and only the blocks
 not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
 
+`--hd-units` draws the 3D models of a match (units, buildings, wrecks, shots) with more of the window's pixels where the window shows
+the match at twice its size or more, up to four times: `--size 960x540 --fullscreen` on a 1920x1080 screen gives the models four pixels
+for each of the frame's, and leaves everything else as it was. The game itself knows only the match's size. When the size leaves nothing
+to gain, one line on stderr names one that does. With `--headless` it draws as for a window of 1920x1080.
+
 ## Settings
 
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
 `%APPDATA%` on Windows, `~/Library/Application Support` on macOS) when it is there, or from the file `--config FILE` (`-c`) names.
-A flag overrides its setting, and `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running` and `--no-fps` turn one off.
+A flag overrides its setting, and `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` and `--no-hd-units`
+turn one off.
 `--headless` reads only a file given with `--config`, so that a script plays the same for everyone.
 
     btm-playtest --default-config FILE    # write a file with the defaults (never over one that exists); - prints it
@@ -111,10 +117,24 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
     python3 -I tools/mod_store.py /tmp/store mods/megamap
     playtest/target/release/btm-playtest --game DIR --mod-store /tmp/store --client-mod DIGEST
 
-`--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
+`--headless` takes them the same way. What a script logs, and its errors, go to the error stream. The texts a mod keeps (`Client.save`)
+are kept in the player's own folder when it plays in the window; `--headless` keeps none, unless `BTM_CLIENT_SAVES=DIR` names a folder.
 
 F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
 is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.
+
+A client mod's visual effects are drawn on the graphics adapter, over the frame and under the cursor (`host-window/src/fxpass.rs`): water
+with caustics, surf and wakes; the shadows of models, on the land and on the sea's bed; lights on the models' sides, glow and lens flares;
+smoke, marks in the ground, craters and flying wreckage; shockwaves and a shaken view. A mod can ask for a crisp picture (`Fx.crisp`):
+the frame's own pixels are then never blended, also where the window's scale isn't whole. Without such a mod the frame is shown as ever,
+byte for byte.
+
+On a machine with two adapters the window goes over to the faster one at the first frame with effects, and says so on stderr; that adapter
+and the effects are made ready while a match loads whose client scripts name `Fx`, and the window goes over then, so that the first frame
+doesn't wait. An adapter of its own may take longer for the effects than one built into a processor, as it lowers its clock when idle.
+`WGPU_POWER_PREF=low` or `high` chooses one from the start. Where the effects take too much of a frame, the water and the shadows are
+drawn coarser, never the frame. `--headless` shots show the effects in full, read back from an adapter with no window (set
+`WGPU_POWER_PREF=high` for the faster one); without an adapter the shot is the plain frame, with a message.
 
 ## Tests on made game data
 
