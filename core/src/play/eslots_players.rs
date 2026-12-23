@@ -343,10 +343,10 @@ mod tests {
         h.game = BLOCK_BASE + 0x1000;
         h.sim = (h.game + L::Game::SIZE + 15) & !15;
         h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        let m = h.sim_alloc(L::Mission::SIZE).unwrap();
+        let m = sim_alloc(c, L::Mission::SIZE).unwrap();
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
-        let o = h.sim_alloc(10 * opt::SIZE).unwrap();
+        let o = sim_alloc(c, 10 * opt::SIZE).unwrap();
         h.gw32(L::Game::options, h.off(o));
         Store::new(&Engine::default(), h)
     }
@@ -371,7 +371,7 @@ mod tests {
         let mut st = fixture(&mut mem, 2);
         let h = st.data_mut();
         for i in 0..11 {
-            let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+            let info = sim_alloc(c, L::PlayerInfo::SIZE).unwrap();
             h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
         }
         set_opt(h, 0, 1, 0, 0, 0, 1000.0, 1000.0);
@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metalStorageBonus), 700.0);
         // game type 3: the host slot's info times 100
         h.mem.w32(m + L::Mission::type_, 3);
-        let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+        let info = sim_alloc(c, L::PlayerInfo::SIZE).unwrap();
         h.mem.w16(info + L::PlayerInfo::host, 1);
         h.mem.w16(info + L::PlayerInfo::metal, 12);
         h.mem.w16(info + L::PlayerInfo::energy, 34);
@@ -482,7 +482,7 @@ mod tests {
             let mut st = fixture(&mut mem, 1);
             let h = st.data_mut();
             for i in 0..11 {
-                let info = h.sim_alloc(L::PlayerInfo::SIZE).unwrap();
+                let info = sim_alloc(c, L::PlayerInfo::SIZE).unwrap();
                 h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
             }
             let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();

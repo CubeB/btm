@@ -456,10 +456,10 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], harness: bo
         }
         "reloadaiprofiles" => {
             publish_ev(c, Ev::new(kind::AI_RELOAD_PROFILES))?;
-            let h = host(c);
-            h.load_depth += 1;
+            // a reload of the profiles allocates after what the match holds (docs/module-abi.md, section 18.6)
+            load_begin(c, crate::engine::LOAD_RELOAD).map_err(|e| err(e))?;
             let r = super::engine_slots::call_engine_slot(c, Module::Ai, "LoadProfiles", &[], &mut []).unwrap_or(Ok(()));
-            host(c).load_depth -= 1;
+            load_end(c, crate::engine::LOAD_RELOAD);
             r?;
         }
         "burnall" => publish_ev(c, Ev::new(kind::FEATURES_REMOVE_ALL))?,

@@ -2,6 +2,7 @@
 mod bigalloc;
 mod commands;
 mod console;
+mod engine;
 mod events;
 mod hash;
 mod host;

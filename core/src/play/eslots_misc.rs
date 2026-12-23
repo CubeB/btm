@@ -23,7 +23,7 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
     let gh = (base_y.wrapping_mul(65536).wrapping_add(0x7f_ffff) as i32) >> 23;
     let n = ((gw.wrapping_mul(gh) as u32).wrapping_add(7)) & !7;
     // 1. the new off-map bucket
-    let over = match h.sim_alloc(10) {
+    let over = match sim_alloc(c, 10) {
         Ok(a) => a,
         Err(e) => return fatal(c, e),
     };
@@ -31,11 +31,11 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
     let prev = h.g32(L::Game::cells_1429f);
     if prev != 0 {
         let a = h.blk(prev);
-        h.sim_free(a);
+        sim_free(c, a);
     }
     // 3. the grid
     let grid = if n != 0 {
-        match h.sim_alloc(n.wrapping_mul(10)) {
+        match sim_alloc(c, n.wrapping_mul(10)) {
             Ok(a) => a,
             Err(e) => return fatal(c, e),
         }
@@ -226,7 +226,7 @@ mod tests {
         h.gw32(L::Game::width, w);
         h.gw32(L::Game::height, ht);
         h.gw8(L::Game::seaLevel, sea);
-        let cells = h.sim_alloc(L::Cell::SIZE * w * ht).unwrap();
+        let cells = sim_alloc(c, L::Cell::SIZE * w * ht).unwrap();
         h.gw32(L::Game::cells, h.off(cells));
         for y in 0..ht {
             for x in 0..w {
@@ -291,17 +291,17 @@ mod tests {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem);
         let h = st.data_mut();
-        let m = h.sim_alloc(L::Mission::SIZE).unwrap();
+        let m = sim_alloc(c, L::Mission::SIZE).unwrap();
         h.gw32(L::Game::net, h.off(m));
-        let mus = h.sim_alloc(36 * 3).unwrap();
+        let mus = sim_alloc(c, 36 * 3).unwrap();
         h.mem.w32(m + L::Mission::units, h.off(mus));
         h.mem.w32(m + L::Mission::unitCount, 3);
-        let table = h.sim_alloc(12).unwrap();
+        let table = sim_alloc(c, 12).unwrap();
         for (i, id) in ["Alpha", "beta", "BETA"].iter().enumerate() {
-            let s = h.sim_alloc(16).unwrap();
+            let s = sim_alloc(c, 16).unwrap();
             h.mem.write(s, id.as_bytes());
             h.mem.w32(mus + 36 * i as u32 + L::MissionUnit::ident, h.off(s));
-            let u = h.sim_alloc(280).unwrap();
+            let u = sim_alloc(c, 280).unwrap();
             h.mem.w32(table + 4 * i as u32, h.off(u));
         }
         let name = h.scratch_put(b"Beta\0").unwrap();
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(au32(&r, 0), 0);
         // a mission unit's name matches as its identifier does
         let h = st.data_mut();
-        let s = h.sim_alloc(16).unwrap();
+        let s = sim_alloc(c, 16).unwrap();
         h.mem.write(s, b"CORPLAT");
         h.mem.w32(mus + L::MissionUnit::name, h.off(s));
         let name = h.scratch_put(b"corplat\0").unwrap();
@@ -351,9 +351,9 @@ mod tests {
         assert_eq!((h2.mem.r32(pf), h2.mem.r32(pd)), (0x85, 6));
         // sight cache
         let h = st.data_mut();
-        let units = h.sim_alloc(280 * 4).unwrap();
+        let units = sim_alloc(c, 280 * 4).unwrap();
         h.gw32(L::Game::units, h.off(units));
-        let region = h.sim_alloc(20).unwrap();
+        let region = sim_alloc(c, 20).unwrap();
         h.module_mut(Module::LosRadar).region = region;
         h.mem.write(region + 10, &[1, 2, 3, 4, 5]);
         let out = h.scratch_zero(8).unwrap();

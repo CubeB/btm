@@ -617,7 +617,7 @@ pub fn dump_desync<C: AsContextMut<Data = Host>>(c: &mut C, dir: &str, named: u3
 ")).collect();
     let _ = std::fs::write(format!("{d}/sections.txt"), secs);
     let h = host(c);
-    let _ = std::fs::write(format!("{d}/state.bin"), h.mem.read(0, h.alloc_top as usize));
+    let _ = std::fs::write(format!("{d}/state.bin"), h.mem.read(0, h.block_extent() as usize));
     let _ = std::fs::write(format!("{d}/tick.txt"), format!("named {named}
 dumped_after {now}
 slot {slot}

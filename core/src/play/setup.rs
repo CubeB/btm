@@ -41,7 +41,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
     let h = host(c);
     let mut first = 0;
     for i in 0..11u32 {
-        let a = h.sim_alloc(L::PlayerInfo::SIZE)?;
+        let a = sim_alloc(c, L::PlayerInfo::SIZE)?;
         if i == 0 {
             first = a;
         }
@@ -49,7 +49,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
         h.mem.w32(h.game + L::Game::players + L::Player::SIZE * i + L::Player::info, h.off(a));
     }
     let _ = first;
-    let o = h.sim_alloc(32 * 10)?;
+    let o = sim_alloc(c, 32 * 10)?;
     h.gw32(L::Game::options, h.off(o));
     Ok(())
 }

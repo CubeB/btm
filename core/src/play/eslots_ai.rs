@@ -628,7 +628,7 @@ mod tests {
         gf.mount();
         h.files = Some(gf);
         // defs
-        let defs = h.sim_alloc(L::UnitDef::SIZE * NAMES.len() as u32).unwrap();
+        let defs = sim_alloc(c, L::UnitDef::SIZE * NAMES.len() as u32).unwrap();
         h.gw32(L::Game::defs, h.off(defs));
         h.gw32(L::Game::unitDefCount, NAMES.len() as u32);
         for (i, n) in NAMES.iter().enumerate() {
@@ -702,10 +702,10 @@ mod tests {
         let p = player_addr(h, 1);
         h.mem.w32(p + L::Player::active, 1);
         h.mem.w8(p + L::Player::type_, 2);
-        let pai = h.sim_alloc(L::PlayerAI::SIZE).unwrap();
+        let pai = sim_alloc(c, L::PlayerAI::SIZE).unwrap();
         h.mem.w32(h.sim + L::SimGlobals::g_playerAI + 4, h.off(pai));
         for (f, es) in [(L::PlayerAI::weights, 1u32), (L::PlayerAI::counts, 2), (L::PlayerAI::vec_ad, 1), (L::PlayerAI::vec_bd, 4), (L::PlayerAI::values, 4), (L::PlayerAI::locked, 4)] {
-            let v = h.sim_alloc(es * 5).unwrap();
+            let v = sim_alloc(c, es * 5).unwrap();
             h.mem.w32(pai + f + 1, h.off(v));
             h.mem.w32(pai + f + 5, h.off(v) + es * 5);
             h.mem.w32(pai + f + 9, h.off(v) + es * 5);
