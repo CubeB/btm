@@ -533,6 +533,9 @@ fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
     }
+    if n.host && !(2..=10).contains(&n.players) {
+        return Err("--players is 2 to 10".into());
+    }
     Ok(())
 }
 
@@ -1063,7 +1066,7 @@ mod tests {
         let n = parse("--join --port 4001 --no-stun --slot 2 --name B").unwrap().net.unwrap();
         assert_eq!((n.port, n.no_stun, n.slot, n.join.as_deref()), (4001, true, 2, Some("")));
         assert_eq!(parse("--host --map M --lan --secret 00ff00ff00").unwrap().net.unwrap().secret, Some(vec![0, 255, 0, 255, 0]));
-        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12", "--host --map M --players 4 --ai 3 --slot 3", "--host --map M --slot 1"] {
+        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12", "--host --map M --players 4 --ai 3 --slot 3", "--host --map M --slot 1", "--host --scenario S --lan --players 0", "--host --scenario S --lan --players 1", "--host --scenario S --lan --players 11"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

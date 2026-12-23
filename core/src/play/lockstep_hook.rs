@@ -46,6 +46,10 @@ pub trait Lockstep {
     fn gate(&mut self, next_tick: u32) -> Gate;
     /// The sync hash after `tick`.
     fn hash(&mut self, tick: u32, sync: u64);
+    /// Whether the hook needs the sync hash after `tick` even when the interval gives none there.
+    fn needs_hash(&self, _tick: u32) -> bool {
+        false
+    }
     fn status(&self) -> String {
         String::new()
     }
@@ -312,7 +316,7 @@ pub fn payload_of_event(h: &Host, ev: &[u8]) -> Vec<u8> {
 /// scenario <hex>         the scenario text, without its local_player line
 /// c <tick> <slot> <hex>  a command delivered before <tick>, in order; the hex is its wire form
 /// h <tick> <hex>         the sync hash after <tick>
-/// end <tick>             the last tick played
+/// end <tick>             the last tick played; a record cut off by a crash has no such line, and ends at the last tick it names
 /// ```
 pub struct Record {
     pub slot: u8,
@@ -406,6 +410,7 @@ pub fn parse_record(text: &str) -> Result<Record, String> {
         #[cfg(feature = "mods")]
         mods: None,
     };
+    let mut end = None;
     let mut lines = text.lines();
     let first = lines.next();
     #[cfg(feature = "mods")]
@@ -458,11 +463,13 @@ pub fn parse_record(text: &str) -> Result<Record, String> {
                 let v = w.get(2).and_then(|s| u64::from_str_radix(s, 16).ok()).ok_or_else(bad)?;
                 r.hashes.insert(num(1).ok_or_else(bad)?, v);
             }
-            Some("end") => r.end = num(1).ok_or_else(bad)?,
+            Some("end") => end = Some(num(1).ok_or_else(bad)?),
             None => {}
             _ => return Err(bad()),
         }
     }
+    let last = |k: Option<&u32>| k.copied().unwrap_or(0);
+    r.end = end.unwrap_or_else(|| last(r.commands.keys().next_back()).max(last(r.hashes.keys().next_back())));
     #[cfg(feature = "mods")]
     if r.mods.as_ref().is_some_and(|m| m.mod_set.is_empty()) {
         return Err("lockstep: a record of version 2 has no mod_set line".to_string());
@@ -506,6 +513,9 @@ impl Lockstep for Local {
     }
 }
 
+/// Why a replay ends when it has played all of its record.
+pub const RECORD_ENDS: &str = "the record ends";
+
 /// The hook that plays a record: it gives each tick the record's commands and compares each sync hash with the record's.
 pub struct Replay {
     pub rec: Record,
@@ -522,9 +532,13 @@ impl Replay {
 
 impl Lockstep for Replay {
     fn submit(&mut self, _cmd: Command) {}
+    /// The tick a match was decided at has a hash in the record, whatever the interval.
+    fn needs_hash(&self, tick: u32) -> bool {
+        self.rec.hashes.contains_key(&tick)
+    }
     fn gate(&mut self, next_tick: u32) -> Gate {
         if next_tick > self.rec.end {
-            return Gate::Ended("the record ends".to_string());
+            return Gate::Ended(RECORD_ENDS.to_string());
         }
         Gate::Ready(self.rec.commands.get(&next_tick).cloned().unwrap_or_default())
     }
@@ -815,7 +829,8 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         let end_ns = t1.elapsed().as_nanos();
         super::syncdiag::after_tick(c, n);
         let t2 = std::time::Instant::now();
-        if super::lockstep::is_sync_tick(n, opts.hash_every) {
+        let hashed = super::lockstep::is_sync_tick(n, opts.hash_every) || ls.needs_hash(n);
+        if hashed {
             let v = sync_hash(c)?;
             ls.hash(n, v);
         }
@@ -840,7 +855,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         was_out = st.out;
         if ending.after_tick(n, st) && opts.end_when_over {
             // the hash of this tick is compared like any other, so the peers agree on the tick the match ended at
-            if !super::lockstep::is_sync_tick(n, opts.hash_every) {
+            if !hashed {
                 let v = sync_hash(c)?;
                 ls.hash(n, v);
             }
@@ -1025,6 +1040,17 @@ mod tests {
         assert!(parse_record("btmrec 1\nc 5 12 03\n").is_err());
         assert!(parse_record("btmrec 1\nc 5 0 0303\n").is_err());
         assert!(parse_record("btmrec 1\nwhat 1\n").is_err());
+    }
+
+    #[test]
+    fn a_record_cut_off_by_a_crash_ends_at_its_last_line() {
+        let end = |lines: &str| parse_record(&format!("btmrec 1\n{lines}")).unwrap().end;
+        assert_eq!(end("h 0 01\nc 5 0 03\nh 30 02\n"), 30);
+        assert_eq!(end("h 0 01\nh 30 02\nc 41 0 03\n"), 41);
+        assert_eq!(end("h 0 01\n"), 0);
+        assert_eq!(end(""), 0);
+        // the line says it when there is one
+        assert_eq!(end("h 0 01\nh 30 02\nend 0\n"), 0);
     }
 
     #[test]
