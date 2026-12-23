@@ -79,3 +79,19 @@ modules on Linux and only the crate on macOS.
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
 `<frame> char C` and `<frame> shot`.
+
+## Tests on made game data
+
+`cargo test` plays the scripts of `tests/menus.rs` with `--headless`, on a small game directory the crate `made-data` writes when the test
+runs. They need neither Total Annihilation nor the kit, so CI runs them. They show that btm does what `specs/` says, not that it does as
+3.1c, and a bug that needs the retail content still needs the retail game.
+
+To add a test for a play-test bug:
+
+1. Write its steps with `Script`: `click` a button, press a `key`, `wait` some frames, and `shot` where the test needs the tick.
+   The buttons' places are constants at the top of the file, taken from `made-data/src/screens.rs`.
+2. Check what `play` gives back: the `matches` that were loaded, the `ticks` at the shots, and the `text` the program wrote.
+3. See it fail on the commit before the fix.
+
+`cargo run -- DIR` in `made-data` writes the same data to a folder, to play by hand with `--game DIR`. The way through a skirmish is there and
+no more: the campaigns, the multiplayer screens and the options' pages have no screens yet.

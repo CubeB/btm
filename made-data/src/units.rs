@@ -140,6 +140,40 @@ impl Unit {
     }
 }
 
+/// The places on the bars above and below the battle (interface spec, 4.5, "Side data"): every one is asked for.
+const PANEL: [(&str, [i32; 4]); 30] = [
+    ("LOGO", [134, 4, 158, 28]),
+    ("METALBAR", [220, 20, 340, 24]),
+    ("METALNUM", [270, 6, 0, 0]),
+    ("METAL0", [220, 6, 0, 0]),
+    ("METALMAX", [320, 6, 0, 0]),
+    ("METALPRODUCED", [350, 4, 0, 0]),
+    ("METALCONSUMED", [350, 16, 0, 0]),
+    ("ENERGYBAR", [460, 20, 580, 24]),
+    ("ENERGYNUM", [510, 6, 0, 0]),
+    ("ENERGY0", [460, 6, 0, 0]),
+    ("ENERGYMAX", [560, 6, 0, 0]),
+    ("ENERGYPRODUCED", [590, 4, 0, 0]),
+    ("ENERGYCONSUMED", [590, 16, 0, 0]),
+    ("NAME", [134, 452, 0, 0]),
+    ("DESCRIPTION", [134, 466, 0, 0]),
+    ("UNITNAME", [250, 452, 0, 0]),
+    ("DAMAGEBAR", [200, 466, 290, 470]),
+    ("UNITMETALMAKE", [340, 452, 0, 0]),
+    ("UNITMETALUSE", [340, 466, 0, 0]),
+    ("UNITENERGYMAKE", [390, 452, 0, 0]),
+    ("UNITENERGYUSE", [390, 466, 0, 0]),
+    ("MISSIONTEXT", [430, 452, 0, 0]),
+    ("UNITNAME2", [560, 452, 0, 0]),
+    ("DAMAGEBAR2", [510, 466, 600, 470]),
+    ("LOGO2", [134, 452, 154, 472]),
+    ("TOTALUNITS", [0; 4]),
+    ("TOTALTIME", [0; 4]),
+    ("RELOAD1", [0; 4]),
+    ("RELOAD2", [0; 4]),
+    ("RELOAD3", [0; 4]),
+];
+
 pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     let all = || SIDES.iter().flat_map(|(side, prefix)| UNITS.iter().map(move |u| (*side, *prefix, u)));
     for (side, prefix, u) in all() {
@@ -155,7 +189,10 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
                 t.key("name", side);
                 t.key("nameprefix", prefix);
                 t.key("commander", format!("{prefix}BOSS"));
-                t.keys("font=console fontselected=console metalcolor=10 energycolor=12");
+                t.keys("intgaf=madeint font=console fontselected=console metalcolor=90 energycolor=130");
+                for (name, [x1, y1, x2, y2]) in PANEL {
+                    t.section(name, |t| t.keys(&format!("x1={x1} y1={y1} x2={x2} y2={y2}")));
+                }
             });
         }
         t.section("CANBUILD", |t| {
