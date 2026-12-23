@@ -17,7 +17,7 @@ chunks), 128 lists of free chunks of one size each (from 24 to 1040 bytes) in th
 bytes before each allocation: the chunk's size, the size last asked for, a tag that holds the chunk's address while the chunk is live,
 and the next free chunk. An address is live when its chunk's tag says so: the module checks that the address is 8-byte aligned, above
 the lists and below the bump offset, that the tag matches and that the chunk's size is sane. The chunk before the bump offset goes back
-to it when freed; other free chunks stay on their lists; when a request finds no room, one pass merges every run of neighbouring free chunks (and returns the last to the bump offset) and the request is tried again. A realloc grows a chunk in place when it is the last one.
+to it when freed; other free chunks stay on their lists; when a request finds no room, one pass merges every run of neighbouring free chunks (and returns the last to the bump offset) and the request is tried again; when it still finds none, it takes the smallest chunk of the 128 lists that is larger than it asks for. A realloc grows a chunk in place when it is the last one.
 
 ## Build
 

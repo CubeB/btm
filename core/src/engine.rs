@@ -307,6 +307,74 @@ mod tests {
     }
 
     #[test]
+    fn a_small_free_chunk_serves_a_smaller_request() {
+        let mut l = rig();
+        // a block with room for 8 allocations of 64 bytes and no more, every second one freed: no two free chunks are neighbours (few
+        // chunks of near sizes, because in a debug build every instruction the module runs takes some of the test's stack)
+        let base = with_eng(&mut l.store, |e| e.block_base);
+        let first = slot(&mut l, "SimAlloc", &[64]);
+        let second = slot(&mut l, "SimAlloc", &[64]);
+        let each = (second - first) as u32;
+        wr32(&mut l.store, base + HEAD_SIZE, first as u32 - base + 7 * each + 64);
+        let mut ps = vec![first, second];
+        ps.extend((2..8).map(|_| slot(&mut l, "SimAlloc", &[64])));
+        for p in &ps {
+            bytes(&mut l.store)[*p as usize..*p as usize + 64].fill(7);
+        }
+        for p in ps.iter().step_by(2) {
+            slot(&mut l, "SimFree", &[*p]);
+        }
+        // each freed chunk holds two of these
+        let small: Vec<usize> = (0..8).map(|_| slot(&mut l, "SimAlloc", &[16]) as usize).collect();
+        for p in &small {
+            let m = &mut bytes(&mut l.store)[*p..*p + 16];
+            assert!(m.iter().all(|x| *x == 0));
+            m.fill(9);
+        }
+        // the allocations that stay are as they were
+        for p in ps.iter().skip(1).step_by(2) {
+            assert!(bytes(&mut l.store)[*p as usize..*p as usize + 64].iter().all(|x| *x == 7));
+        }
+    }
+
+    #[test]
+    fn chunks_freed_after_a_merging_pass_are_merged() {
+        let mut l = rig();
+        // a full block of 8 neighbours of 1024 bytes
+        let base = with_eng(&mut l.store, |e| e.block_base);
+        let ps: Vec<i32> = (0..8).map(|_| slot(&mut l, "SimAlloc", &[1024])).collect();
+        wr32(&mut l.store, base + HEAD_SIZE, ps[7] as u32 - base + 1024);
+        // the first two requests find no room and make a pass, the second with nothing freed since
+        slot(&mut l, "SimFree", &[ps[0]]);
+        slot(&mut l, "SimFree", &[ps[6]]);
+        for _ in 0..2 {
+            assert_ne!(slot(&mut l, "SimAlloc", &[32]), 0);
+        }
+        // two neighbours, then the end of the block with what the small ones left of the chunk before it
+        slot(&mut l, "SimFree", &[ps[2]]);
+        slot(&mut l, "SimFree", &[ps[3]]);
+        assert_ne!(slot(&mut l, "SimAlloc", &[2000]), 0);
+        slot(&mut l, "SimFree", &[ps[7]]);
+        assert_ne!(slot(&mut l, "SimAlloc", &[1900]), 0);
+    }
+
+    #[test]
+    fn a_small_request_does_not_split_a_run_of_free_chunks() {
+        let mut l = rig();
+        // a full block with 8 neighbours of 1024 bytes, all freed, the middle one last, and a live allocation after them
+        let base = with_eng(&mut l.store, |e| e.block_base);
+        let ps: Vec<i32> = (0..8).map(|_| slot(&mut l, "SimAlloc", &[1024])).collect();
+        let last = slot(&mut l, "SimAlloc", &[1024]);
+        wr32(&mut l.store, base + HEAD_SIZE, last as u32 - base + 1024);
+        for p in ps.iter().filter(|p| **p != ps[4]) {
+            slot(&mut l, "SimFree", &[*p]);
+        }
+        slot(&mut l, "SimFree", &[ps[4]]);
+        assert_ne!(slot(&mut l, "SimAlloc", &[32]), 0);
+        assert_ne!(slot(&mut l, "SimAlloc", &[8000]), 0);
+    }
+
+    #[test]
     fn the_block_runs_out_with_the_text_of_section_13() {
         let mut l = rig();
         let msg = failure(&mut l, "SimAlloc", &[-1]);
