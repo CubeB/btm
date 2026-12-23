@@ -337,5 +337,5 @@ replayer answers those calls, so they do not judge the module. Not covered by a 
 
 ## 8. Kit version
 
-Kit `interfaces-v258` and `reference-traces-v121`. The interface is `kit:interfaces/engine.h`, version 1.0, and the contract
+Kit `interfaces-v262` and `reference-traces-v124`. The interface is `kit:interfaces/engine.h`, version 1.0, and the contract
 of the module is `kit:docs/module-abi.md`, section 19. `services` 4.8, `network` 2, `sim_events` 1.0, `rand_stream` 1.0.
