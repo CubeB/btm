@@ -262,6 +262,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "btm-made-data"
+version = "0.1.4"
+dependencies = [
+ "btm-files",
+]
+
+[[package]]
 name = "btm-net"
 version = "0.1.4"
 dependencies = [
@@ -286,6 +293,7 @@ version = "0.1.4"
 dependencies = [
  "btm-files",
  "btm-host-window",
+ "btm-made-data",
  "btm-netplay",
  "core",
  "dirs",

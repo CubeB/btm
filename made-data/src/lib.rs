@@ -7,6 +7,7 @@
 
 mod art;
 mod map;
+mod screens;
 mod script;
 mod tdf;
 mod units;
@@ -28,6 +29,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     units::add(&mut out);
     weapons::add(&mut out);
     art::add(&mut out);
+    screens::add(&mut out);
     out
 }
 

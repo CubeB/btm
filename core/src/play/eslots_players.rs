@@ -356,11 +356,12 @@ mod tests {
     fn skirmish_setup() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem, 2);
-        let h = host(&mut st);
         for i in 0..11 {
             let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
+            let h = host(&mut st);
             h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
         }
+        let h = host(&mut st);
         set_opt(h, 0, 1, 0, 0, 0, 1000.0, 1000.0);
         set_opt(h, 1, 2, 1, 1, 0, 500.0, 600.0);
         set_opt(h, 2, 0, 0, 2, 5, 1000.0, 1000.0);
@@ -449,6 +450,7 @@ mod tests {
         // game type 3: the host slot's info times 100
         h.mem.w32(m + L::Mission::type_, 3);
         let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
+        let h = host(&mut st);
         h.mem.w16(info + L::PlayerInfo::host, 1);
         h.mem.w16(info + L::PlayerInfo::metal, 12);
         h.mem.w16(info + L::PlayerInfo::energy, 34);
@@ -467,9 +469,9 @@ mod tests {
         for (campaignside, core, human) in [(&b"Arm"[..], &b"Core"[..], 0u8), (b"Core", b"Core", 1), (b"Arm", b"Cor\xe9", 0)] {
             let mut mem = vec![0u8; 0x1800_0000];
             let mut st = fixture(&mut mem, 1);
-            let h = host(&mut st);
             for i in 0..11 {
                 let info = sim_alloc(&mut st, L::PlayerInfo::SIZE).unwrap();
+                let h = host(&mut st);
                 h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
             }
             let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();

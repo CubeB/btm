@@ -776,20 +776,22 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
             return Err(e);
         }
         let cmds_now = loop {
-            match ls.gate(n) {
-                Gate::Ready(v) => break Some(v),
-                Gate::Wait => {
-                    if let Some(t) = ls.desync() {
-                        if let Some(dir) = &opts.dump_dir {
-                            dump_desync(c, dir, t, seat, last);
-                        }
-                        msg = format!("lockstep: desync at tick {t}; stopped after tick {last}");
-                        break None;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+            let gate = ls.gate(n);
+            if let Gate::Ready(v) = gate {
+                break Some(v);
+            }
+            // before an end is acted on: the host that reports a desync leaves right after, and both can arrive together
+            if let Some(t) = ls.desync() {
+                if let Some(dir) = &opts.dump_dir {
+                    dump_desync(c, dir, t, seat, last);
                 }
+                msg = format!("lockstep: desync at tick {t}; stopped after tick {last}");
+                break None;
+            }
+            match gate {
+                Gate::Ready(_) | Gate::Wait => std::thread::sleep(std::time::Duration::from_millis(1)),
                 Gate::Ended(why) => {
-                    msg = if opts.end_when_over && ending.waiting() && ls.host_gone(&why) && ls.desync().is_none() {
+                    msg = if opts.end_when_over && ending.waiting() && ls.host_gone(&why) {
                         // the last tick is hashed as the tick a match ends at always is
                         if !super::lockstep::is_sync_tick(last, opts.hash_every) {
                             let v = sync_hash(c)?;

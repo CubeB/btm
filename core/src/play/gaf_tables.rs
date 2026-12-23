@@ -94,10 +94,34 @@ pub fn entry_at(h: &Host, base: u32, i: u32) -> u32 {
     }
 }
 
+/// The index of the sight masks' entry in a GAF file: the first entry that is what `load_game_tables` says of it.
+fn sight_masks(data: &[u8]) -> Option<u32> {
+    let rd = |o: usize, n: usize| -> u64 { data.get(o..o + n).map(|b| b.iter().rev().fold(0u64, |a, x| (a << 8) | *x as u64)).unwrap_or(u64::MAX) };
+    let n = (rd(4, 4) & 0xffff) as i16;
+    for i in 0..n.max(0) as usize {
+        let eo = rd(12 + 4 * i, 4) as usize;
+        if rd(eo, 2) != 10 {
+            continue;
+        }
+        let fo = rd(eo + 40 + 8 * 4, 4) as usize;
+        let (w, hh, xo, yo, tr, comp) = (rd(fo, 2), rd(fo + 2, 2), rd(fo + 4, 2), rd(fo + 6, 2), rd(fo + 8, 1), rd(fo + 9, 1));
+        if (w, hh, xo, yo, tr, comp) != (19, 19, 9, 9, 9, 0) {
+            continue;
+        }
+        let po = rd(fo + 16, 4) as usize;
+        let row = data.get(po..po + 19).unwrap_or(&[]);
+        let want: Vec<u8> = [vec![9u8; 7], vec![0xff; 5], vec![9u8; 7]].concat();
+        if row == &want[..] {
+            return Some(i as u32);
+        }
+    }
+    None
+}
+
 /// Makes the tables of `Game` that the simulation reads, at the start of a match load.
 pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let h = host(c);
     if let Some(fx) = load_in_place(c, b"anims\\fx.gaf")? {
+        let h = host(c);
         let names: [(&[u8], u32); 9] = [
             (b"H2oBoom2", L::Game::src1),
             (b"lavasplash", L::Game::src2),
@@ -121,6 +145,7 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
     // the sight masks: the file and entry names are not in the kit, so the entry is found by what the recording of los_radar shows of it:
     // ten frames, the fifth of them 19 by 19 cells with the centre at (9, 9), transparency 9, and a first row of 7 transparent cells, 5 covered, 7 transparent
     let mut found: Option<(Vec<u8>, u32)> = None;
+    let h = host(c);
     let list = h.files.as_ref().map(|f| f.find(b"anims\\*.gaf", -1, 1)).unwrap_or_default();
     let mut loaded: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     for e in &list {
@@ -136,29 +161,12 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
             Some(files::vfs::LoadOutcome::Data(d)) => d,
             _ => continue,
         };
-        loaded.push((path, data));
-    }
-    'content: for (path, data) in &loaded {
-        let rd = |o: usize, n: usize| -> u64 { data.get(o..o + n).map(|b| b.iter().rev().fold(0u64, |a, x| (a << 8) | *x as u64)).unwrap_or(u64::MAX) };
-        let n = (rd(4, 4) & 0xffff) as i16;
-        for i in 0..n.max(0) as usize {
-            let eo = rd(12 + 4 * i, 4) as usize;
-            if rd(eo, 2) != 10 {
-                continue;
-            }
-            let fo = rd(eo + 40 + 8 * 4, 4) as usize;
-            let (w, hh, xo, yo, tr, comp) = (rd(fo, 2), rd(fo + 2, 2), rd(fo + 4, 2), rd(fo + 6, 2), rd(fo + 8, 1), rd(fo + 9, 1));
-            if (w, hh, xo, yo, tr, comp) != (19, 19, 9, 9, 9, 0) {
-                continue;
-            }
-            let po = rd(fo + 16, 4) as usize;
-            let row = data.get(po..po + 19).unwrap_or(&[]);
-            let want: Vec<u8> = [vec![9u8; 7], vec![0xff; 5], vec![9u8; 7]].concat();
-            if row == &want[..] {
-                found = Some((path.clone(), i as u32));
-                break 'content;
-            }
+        // no later file is unpacked once the masks are found
+        if let Some(i) = sight_masks(&data) {
+            found = Some((path, i));
+            break;
         }
+        loaded.push((path, data));
     }
     if std::env::var_os("CORE_FILELOG").is_some() {
         eprintln!("sight masks: {:?}", found.as_ref().map(|(p, i)| (String::from_utf8_lossy(p).into_owned(), *i)));
@@ -186,6 +194,7 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
     }
     if let Some((path, i)) = found {
         if let Some(b) = load_in_place(c, &path)? {
+            let h = host(c);
             let e = entry_at(h, b, i);
             h.gw32(L::Game::losTable, e);
         }
@@ -230,20 +239,21 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
             team.push(k >= rest.len());
         }
     }
+    let h = host(c);
     h.tex_gafs = bases.clone();
     let m = h.mem;
-    let find = |name: &[u8]| -> Option<(u32, bool)> {
-        for (i, &b) in bases.iter().enumerate() {
-            let count = (m.r32(b + 4) & 0xffff) as i16;
-            for e in 0..count.max(0) as u32 {
-                let entry = m.r32(b + 12 + 4 * e);
-                if entry != 0 && m.field_str(entry + 8, 32).eq_ignore_ascii_case(name) {
-                    return Some((entry, team[i]));
-                }
+    // the first animation of each name, whatever its case: a set of models names thousands of faces
+    let mut textures: std::collections::HashMap<Vec<u8>, (u32, bool)> = Default::default();
+    for (&b, &from_logos) in bases.iter().zip(&team) {
+        let count = (m.r32(b + 4) & 0xffff) as i16;
+        for e in 0..count.max(0) as u32 {
+            let entry = m.r32(b + 12 + 4 * e);
+            if entry != 0 {
+                textures.entry(m.field_str(entry + 8, 32).to_ascii_lowercase()).or_insert((entry, from_logos));
             }
         }
-        None
-    };
+    }
+    let find = |name: &[u8]| textures.get(&name.to_ascii_lowercase()).copied();
     let count = h.g32(L::Game::unitDefCount);
     let types = h.blk(h.g32(L::Game::types));
     let mut done: std::collections::HashSet<u32> = std::collections::HashSet::new();

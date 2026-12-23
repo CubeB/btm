@@ -356,7 +356,7 @@ pub fn end_match(h: &mut Host) {
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.
-fn client<'a, C: AsContextMut<Data = Host>>(c: &mut C) -> &'a mut Client {
+fn client<'a, C: AsContextMut<Data = Host>>(c: &'a mut C) -> &'a mut Client {
     host(c).client.as_deref_mut().expect("the machine runs client mods")
 }
 
@@ -804,14 +804,15 @@ fn read_bank<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<O
 fn ask<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[Val]) -> api::Out {
     let trap = api::Fail::Trap;
     let info = &host(c).mods[Module::Presentation as usize];
-    let left: Option<Func> = info.instance.as_ref().and_then(|i| i.get_export(&mut *c, "__fuel_get")).and_then(Extern::into_func);
+    let (instance, fuel_set) = (info.instance, info.fuel_set);
+    let left: Option<Func> = instance.and_then(|i| i.get_export(&mut *c, "__fuel_get")).and_then(Extern::into_func);
     let mut fuel = [Val::I64(0)];
     if let Some(f) = left {
         f.call(&mut *c, &[], &mut fuel).map_err(trap)?;
     }
     set_fuel(c);
     let r = invoke_raw(c, Module::Presentation, slot, args, &mut []);
-    if let (Some(f), Some(_)) = (info.fuel_set, left) {
+    if let (Some(f), Some(_)) = (fuel_set, left) {
         f.call(&mut *c, &fuel, &mut []).map_err(trap)?;
     }
     r.map_err(|e| {

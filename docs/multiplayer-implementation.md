@@ -253,7 +253,9 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   `PLAYERS_KILL_UNITS` for *p*, so the player's units are destroyed on every peer in the same tick and the
   rule of 8.5 finds the player out.
 - The presentation module's own `PLAYERS_LEAVE_GAME` is not carried as a payload: it names no player and ends
-  the match of the machine that applies it. The peer that gives it submits `Leave`.
+  the match of the machine that applies it. The peer that gives it submits `Leave`. So does a peer whose module
+  calls `LeaveMatch` (the exit question's Yes to the main menu). After that one the menus open the main menu; after
+  the other, which asks for the desktop, the session ends.
 - A peer that stops (the exit dialog, a closed window, the end of the program) sends `Bye` before its socket
   closes. A guest sends it 3 times; the host takes it as a drop "it left" at once (or when what the guest sent before
   it has arrived, below). The host sends a `Bye` to each
@@ -320,6 +322,9 @@ when one differs. A record cut off by a crash has no `end` line and is played to
 - A `Pause` command is never put in a bundle: while the match is paused no bundle is closed, so a bundle could
   not carry the request to go on. The host acts on a pause request when it arrives, its own or a guest's, and
   each request turns the pause over. Any player may pause and any player may let the match go on.
+- When a guest leaves or is dropped, the pause it made ends: the exit menu pauses the match, and the one who opened
+  it is no longer there to let it go on. A pause is of the player whose request
+  made it. Another player's menu, opened and closed, does not take it over.
 - While paused the host closes no tick. Its `State` packets say that the match is paused, and each peer's
   notice is "paused by a player".
 - A dialog of the presentation module that pauses a single-player match sends `Pause` and so pauses everyone.
