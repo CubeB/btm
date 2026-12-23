@@ -496,7 +496,11 @@ fn a_flare_is_in_the_world_only_and_many_leave_a_picture() {
 }
 
 fn shard(at: [f32; 2], h: f32, heat: f32) -> Shard {
-    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat, round: 0.0 }
+    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat }
+}
+
+fn case(at: [f32; 2], length: f32) -> Case {
+    Case { at, h: 150.0, length, angle: 0.0, rgb: [1.0, 0.7, 0.25], thick: 0.36, alpha: 1.0 }
 }
 
 #[test]
@@ -578,36 +582,37 @@ fn the_light_of_an_explosion_hides_the_wreckage_pixel_by_pixel() {
 }
 
 #[test]
-fn a_cartridge_case_is_round_with_a_rim_a_neck_and_a_dark_mouth() {
+fn a_cartridge_case_is_seen_from_its_side_whatever_its_turn() {
     let Some(mut g) = gpu() else { return };
     let plain = convert(&mut g, &[GRAY as u8; W * H]);
-    let mut draw = |turn: [f32; 3]| {
-        let s = Shard { size: 60.0, turn, rgb: [1.0, 0.7, 0.25], round: 0.4, ..shard([300.0, 140.0], 150.0, 0.0) };
-        let out = with(&mut g, &FxFrame { shards: vec![s], ..frame() });
+    let mut draw = |angle: f32, alpha: f32| {
+        let out = with(&mut g, &FxFrame { cases: vec![Case { angle, alpha, ..case([300.0, 140.0], 60.0) }], ..frame() });
         let on = changed(&out, &plain);
         (out, on)
     };
-    // on its side, the base in the west: the rim is thicker than the body, and the body than the neck
-    let (out, on) = draw([0.0; 3]);
+    // its base in the west: the rim is thicker than the body, and the body than the neck
+    let (out, on) = draw(0.0, 1.0);
     let high = |x: usize| on.iter().filter(|&&i| i % W == x).count();
-    let (rim, body, neck) = (high(272), high(292), high(326));
-    assert!(rim > body && body > neck + 3 && neck > 4, "{rim} {body} {neck}");
-    // brass, with a bright line along it and a dark side
+    let (rim, body, neck) = (high(272), high(292), high(322));
+    assert!(rim > body && body > neck + 1 && neck > 4, "{rim} {body} {neck}");
+    // brass, with a bright line along it and a dark side, and a dark mouth
     let red: Vec<u8> = (0..H).filter(|y| on.contains(&(y * W + 292))).map(|y| out[(y * W + 292) * 4]).collect();
     let (dark, light) = (*red.iter().min().unwrap(), *red.iter().max().unwrap());
     assert!(light > 230 && dark < 120, "{red:?}");
-    assert!(red[red.len() / 2] as i32 - *red.last().unwrap() as i32 > 60, "{red:?}");
-    // turned about its length it is the same
-    let near = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 3).count();
-    assert!(near(&draw([1.1, 0.0, 0.0]).0, &out) < 40);
-    // upright, the mouth to the eye: a round edge about a dark hole; the other way up there is no hole
-    let up = std::f32::consts::FRAC_PI_2;
-    let hole = |out: &[u8], on: &[usize]| {
-        let top = on.iter().map(|i| i / W).min().unwrap();
-        (top..top + 12).map(|y| out[(y * W + 300) * 4]).min().unwrap()
-    };
-    let (mouth, base) = (draw([0.0, 0.0, up]), draw([0.0, 0.0, -up]));
-    assert!(hole(&mouth.0, &mouth.1) < 40 && hole(&base.0, &base.1) > 60, "{} {}", hole(&mouth.0, &mouth.1), hole(&base.0, &base.1));
+    assert!(out[(140 * W + 328) * 4] < 50 && out[(140 * W + 318) * 4] > 100);
+    // turned, it is as long and as thick
+    for angle in [0.7, 1.571, 3.0, 5.0] {
+        let n = draw(angle, 1.0).1.len();
+        assert!(n.abs_diff(on.len()) * 12 < on.len(), "{angle}: {n} {}", on.len());
+    }
+    let up = draw(1.571, 1.0).1;
+    let reach = |k: fn(usize) -> usize| up.iter().map(|&i| k(i)).max().unwrap() - up.iter().map(|&i| k(i)).min().unwrap() + 1;
+    assert!(reach(|i| i / W).abs_diff(60) <= 1 && reach(|i| i % W) < 26);
+    // and it fades
+    let (half, _) = draw(0.0, 0.5);
+    // where it isn't brighter than the picture can be
+    assert!(on.iter().filter(|&&i| out[i * 4] < 250).all(|&i| (half[i * 4] as i32 * 2 - out[i * 4] as i32 - plain[i * 4] as i32).abs() <= 4));
+    assert_eq!(draw(0.0, 0.0).1, []);
 }
 
 #[test]
@@ -616,10 +621,32 @@ fn a_small_cartridge_case_is_never_lost_between_the_pixels() {
     let plain = convert(&mut g, &[GRAY as u8; W * H]);
     for i in 0..24 {
         let t = i as f32 * 0.37;
-        let s = Shard { size: 4.0, turn: [0.0, t, t * 2.0], round: 0.05, ..shard([300.0 + t, 140.0 + t], 150.0, 0.0) };
-        let n = changed(&with(&mut g, &FxFrame { shards: vec![s], ..frame() }), &plain).len();
-        assert!((2..14).contains(&n), "{i}: {n}");
+        let c = Case { thick: 0.05, angle: t, ..case([300.0 + t, 140.0 + t], 4.0) };
+        let n = changed(&with(&mut g, &FxFrame { cases: vec![c], ..frame() }), &plain).len();
+        assert!((3..14).contains(&n), "{i}: {n}");
     }
+}
+
+#[test]
+fn a_cartridge_case_is_behind_explosions_and_higher_models_and_over_wreckage() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[GRAY as u8; W * H]);
+    let fx = FxFrame { cases: vec![case([290.0, 120.0], 26.0)], ..frame() };
+    let all = changed(&with(&mut g, &fx), &plain);
+    let mut lit = fx.clone();
+    (0..W * H).filter(|i| i % W < 290).for_each(|i| lit.mask[i] |= FLASH);
+    let part = changed(&with(&mut g, &lit), &plain);
+    assert_eq!(part, all.iter().copied().filter(|i| i % W >= 290).collect::<Vec<_>>());
+    assert!(!part.is_empty() && part.len() < all.len());
+    // the wall's top is 40 high
+    let at = |h| FxFrame { cases: vec![Case { h, ..case([340.0, 145.0], 26.0) }], ..wall() };
+    let none = with(&mut g, &wall());
+    let [low, high] = [115.0, 170.0].map(|h| changed(&with(&mut g, &at(h)), &none).len());
+    assert!(low < high / 4 && high > 100, "{low} {high}");
+    let piece = Shard { rgb: [0.0, 0.0, 1.0], ..shard([290.0, 120.0], 190.0, 0.0) };
+    let both = with(&mut g, &FxFrame { shards: vec![piece], ..fx.clone() });
+    let alone = with(&mut g, &fx);
+    assert!(all.iter().all(|i| both[i * 4..i * 4 + 3] == alone[i * 4..i * 4 + 3]));
 }
 
 #[test]

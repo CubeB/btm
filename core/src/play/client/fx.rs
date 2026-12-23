@@ -4,7 +4,7 @@ use super::api::{bad, point_seen, Out};
 use super::lua::{Arg, Enc};
 use super::running;
 use crate::play::fx::{
-    Build, Flare, Fx, FxGround, Glow, Grade, Gust, Haze, Lift, Light, Mark, MarkKind, Puff, Ring, Shadows, Shake, Shard, Topple, Trail, Wake, Water, Wind, MAX_BUILDS, MAX_FLARES, MAX_GUSTS, MAX_HAZES, MAX_LIFTS, MAX_LIGHTS, MAX_MARKS, MAX_PUFFS, MAX_RINGS, MAX_SHAKE, MAX_SHARDS, MAX_TILT, MAX_TOPPLED,
+    Build, Case, Flare, Fx, FxGround, Glow, Grade, Gust, Haze, Lift, Light, Mark, MarkKind, Puff, Ring, Shadows, Shake, Shard, Topple, Trail, Wake, Water, Wind, MAX_BUILDS, MAX_CASES, MAX_FLARES, MAX_GUSTS, MAX_HAZES, MAX_LIFTS, MAX_LIGHTS, MAX_MARKS, MAX_PUFFS, MAX_RINGS, MAX_SHAKE, MAX_SHARDS, MAX_TILT, MAX_TOPPLED,
     MAX_TRAILS, MAX_WAKES,
 };
 use crate::play::host::{Host, VIEW_BASE};
@@ -84,6 +84,7 @@ struct Asked {
     shadows: Option<Shadows>,
     flares: List<Flare, MAX_FLARES>,
     shards: List<Shard, MAX_SHARDS>,
+    cases: List<Case, MAX_CASES>,
     lifts: List<Lift, MAX_LIFTS>,
     toppled: List<Topple, MAX_TOPPLED>,
     crisp: bool,
@@ -169,8 +170,7 @@ const WAKES: Ranges<10> = [PLACE, PLACE, PLACE, PLACE, (0.0, 512.0), (0.0, 512.0
 const MARKS: Ranges<7> = [PLACE, PLACE, PLACE, PLACE, (0.0, 256.0), LENGTH, PART];
 const FLARES: Ranges<7> = [PLACE, PLACE, (0.0, 1024.0), LIGHT, LIGHT, LIGHT, LIGHT];
 const SHARDS: Ranges<11> = [PLACE, PLACE, HEIGHT, (0.0, 256.0), LENGTH, LENGTH, LENGTH, LIGHT, LIGHT, LIGHT, PART];
-/// As `SHARDS`, but for the last: how thick it is.
-const CASES: Ranges<11> = [PLACE, PLACE, HEIGHT, (0.0, 256.0), LENGTH, LENGTH, LENGTH, LIGHT, LIGHT, LIGHT, (0.05, 1.0)];
+const CASES: Ranges<10> = [PLACE, PLACE, HEIGHT, (0.0, 256.0), LENGTH, LIGHT, LIGHT, LIGHT, (0.05, 1.0), PART];
 const LIFTS: Ranges<2> = [(0.0, 65535.0), (0.0, 4096.0)];
 const TOPPLES: Ranges<5> = [(0.0, 65535.0), (0.0, 65535.0), (0.0, std::f64::consts::PI), LENGTH, PART];
 const PUFFS: Ranges<9> = [PLACE, PLACE, HEIGHT, (0.0, 1024.0), PART, LIGHT, LIGHT, LIGHT, LENGTH];
@@ -353,28 +353,32 @@ pub fn flare(c: C, a: &[Arg], _: &mut Enc) -> Out {
     add(&mut k.flares, (k.who, &mut k.any), &new, |v| Flare { x: v[0], y: v[1], size: v[2], strength: v[3], rgb: [v[4], v[5], v[6]] })
 }
 
-/// `case`: the last number is how thick a cartridge case is, not a plate's heat.
-fn add_shards(c: C, new: &[[f32; 11]], case: bool) -> Out {
+fn add_shards(c: C, new: &[[f32; 11]]) -> Out {
     let k = asked(c)?;
-    let (heat, round) = if case { (0.0, 1.0) } else { (1.0, 0.0) };
-    let make = |v: &[f32; 11]| Shard { x: v[0], y: v[1], h: v[2], size: v[3], turn: [v[4], v[5], v[6]], rgb: [v[7], v[8], v[9]], heat: v[10] * heat, round: v[10] * round };
+    let make = |v: &[f32; 11]| Shard { x: v[0], y: v[1], h: v[2], size: v[3], turn: [v[4], v[5], v[6]], rgb: [v[7], v[8], v[9]], heat: v[10] };
     add(&mut k.shards, (k.who, &mut k.any), new, make)
 }
 
 pub fn shard(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    add_shards(c, &[one(a, 0, &SHARDS, NONE)?], false)
+    add_shards(c, &[one(a, 0, &SHARDS, NONE)?])
 }
 
 pub fn shards(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    add_shards(c, &many(a, 0, &SHARDS, NONE)?, false)
+    add_shards(c, &many(a, 0, &SHARDS, NONE)?)
+}
+
+fn add_cases(c: C, new: &[[f32; 10]]) -> Out {
+    let k = asked(c)?;
+    let make = |v: &[f32; 10]| Case { x: v[0], y: v[1], h: v[2], length: v[3], angle: v[4], rgb: [v[5], v[6], v[7]], thick: v[8], alpha: v[9] };
+    add(&mut k.cases, (k.who, &mut k.any), new, make)
 }
 
 pub fn case(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    add_shards(c, &[one(a, 0, &CASES, NONE)?], true)
+    add_cases(c, &[one(a, 0, &CASES, NONE)?])
 }
 
 pub fn cases(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    add_shards(c, &many(a, 0, &CASES, NONE)?, true)
+    add_cases(c, &many(a, 0, &CASES, NONE)?)
 }
 
 /// What the player's view doesn't show is left out at the frame's end (`moved::lifts`), and a script isn't told.
@@ -690,7 +694,7 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
     };
     let lit = Lit::new(h, camera, nano);
     let world = terrain + 1..world_end;
-    let bursts = if asked.shards.all.is_empty() { Vec::new() } else { super::moved::bursts(&super::api::feature_blasts(h), ops, world.clone()) };
+    let bursts = if asked.shards.all.is_empty() && asked.cases.all.is_empty() { Vec::new() } else { super::moved::bursts(&super::api::feature_blasts(h), ops, world.clone()) };
     let (lifts, lift_ops) = super::moved::lifts(ops, world.clone(), asked.lifts.shared());
     let time = (tick as f64 / 30.0) as f32;
     let (builds, build_ops) = super::moved::builds(h, ops, world.clone(), asked.builds.shared());
@@ -721,6 +725,7 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
         shadows: asked.shadows,
         flares: asked.flares.shared(),
         shards: asked.shards.shared(),
+        cases: asked.cases.shared(),
         lifts,
         toppled,
         lift_ops,

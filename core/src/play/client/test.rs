@@ -817,15 +817,15 @@ fn many_are_asked_for_in_one_call() {
 }
 
 #[test]
-fn flares_shards_and_craters_are_asked_for() {
-    use crate::play::fx::{Flare, Mark, MarkKind, Shard};
+fn flares_shards_cases_and_craters_are_asked_for() {
+    use crate::play::fx::{Case, Flare, Mark, MarkKind, Shard};
     let _one = lock();
     let mut g = Game::new(&["Client.on('draw', function()
            Fx.flare(200, 100, 2000, 2, 1, 0.5, 0.25)
            Fx.shard(1, 2, 3, 4, 5, 6, 7, 1, 0.5, 0.25, 2)
            Fx.shards({10, 11}, 2, {30, 31.5}, 4, 5, 6, 7, 1, 1, 1, 0)
-           Fx.case(1, 2, 3, 4, 5, 6, 7, 1, 0.5, 0.25, 2)
-           Fx.cases({12, 13}, 2, 3, 4, 5, 6, 7, 1, 1, 1, {0, 0.25})
+           Fx.case(1, 2, 3, 4, 5, 1, 0.5, 0.25, 2, 3)
+           Fx.cases({12, 13}, 2, 3, 4, 5, 1, 1, 1, {0, 0.25}, 0.5)
            Fx.mark('crater', 50, 60, nil, nil, 30, nil, 0.5)
            Fx.marks('crater', {51, 52}, 61, nil, nil, 30, 0, 1)
          end)",
@@ -833,9 +833,9 @@ fn flares_shards_and_craters_are_asked_for() {
     let fx = g.battle(1).unwrap();
     assert_eq!(fx.flares[0], Flare { x: 200.0, y: 100.0, size: 1024.0, strength: 2.0, rgb: [1.0, 0.5, 0.25] });
     assert_eq!((fx.flares.len(), g.said(1)), (64, Vec::<String>::new()));
-    assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0, round: 0.0 });
-    assert_eq!(fx.shards[3], Shard { heat: 0.0, round: 1.0, ..fx.shards[0] });
-    assert_eq!(fx.shards[4..].iter().map(|s| (s.x, s.heat, s.round)).collect::<Vec<_>>(), [(12.0, 0.0, 0.05), (13.0, 0.0, 0.25)]);
+    assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0 });
+    assert_eq!(fx.cases[0], Case { x: 1.0, y: 2.0, h: 3.0, length: 4.0, angle: 5.0, rgb: [1.0, 0.5, 0.25], thick: 1.0, alpha: 1.0 });
+    assert_eq!(fx.cases[1..].iter().map(|c| (c.x, c.thick, c.alpha)).collect::<Vec<_>>(), [(12.0, 0.05, 0.5), (13.0, 0.25, 0.5)]);
     assert_eq!(fx.shards[1..3].iter().map(|s| (s.x, s.h)).collect::<Vec<_>>(), [(10.0, 30.0), (11.0, 31.5)]);
     let crater = |x: f32, y: f32, alpha: f32| Mark { kind: MarkKind::Crater, a: [x, y], b: [x, y], half: 30.0, phase: 0.0, alpha };
     assert_eq!(fx.marks, [crater(50.0, 60.0, 0.5), crater(51.0, 61.0, 1.0), crater(52.0, 61.0, 1.0)]);

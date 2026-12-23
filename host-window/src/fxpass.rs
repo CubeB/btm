@@ -17,7 +17,7 @@ use std::sync::Arc;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{TextureFormat as F, TextureUsages as U};
 
-use crate::fx::{half, mark_block, Flare, FxFrame, Ground, Light, MarkKind, Puff, Relief, Shape, Shard, Shore, Tilt, Wake, BLOCK, CAST, SEEN, SUN};
+use crate::fx::{half, mark_block, Case, Flare, FxFrame, Ground, Light, MarkKind, Puff, Relief, Shape, Shard, Shore, Tilt, Wake, BLOCK, CAST, SEEN, SUN};
 use crate::gpu::{tex, view};
 
 mod more;
@@ -440,16 +440,22 @@ impl<'a> Wreck<'a> {
     }
 }
 
-/// The plates from the lowest up, for each: x, y, height, size; its turn, and what its torn edge is made of; colour, heat, which for a
-/// cartridge case is how thick it is, below 0.
+/// The plates from the lowest up, for each: x, y, height, size; its turn, and what its torn edge is made of; colour, heat.
 fn shards(shards: &[Shard]) -> Vec<f32> {
     let mut by: Vec<&Shard> = shards.iter().collect();
     by.sort_by(|a, b| a.h.total_cmp(&b.h));
     let one = |s: &&Shard| {
         let seed = (s.size * 0.731 + s.rgb[0] * 5.13 + s.rgb[1] * 9.71 + s.rgb[2] * 3.37).fract();
-        [s.at[0], s.at[1], s.h, s.size.max(0.0), s.turn[0], s.turn[1], s.turn[2], seed, s.rgb[0], s.rgb[1], s.rgb[2], if s.round > 0.0 { -s.round.min(1.0) } else { s.heat.clamp(0.0, 1.0) }]
+        [s.at[0], s.at[1], s.h, s.size.max(0.0), s.turn[0], s.turn[1], s.turn[2], seed, s.rgb[0], s.rgb[1], s.rgb[2], s.heat.clamp(0.0, 1.0)]
     };
     by.iter().flat_map(one).collect()
+}
+
+/// The cartridge cases from the lowest up, for each: x, y, height, length; colour, how much it hides; its turn, how thick it is.
+fn cases(cases: &[Case]) -> Vec<f32> {
+    let mut by: Vec<&Case> = cases.iter().collect();
+    by.sort_by(|a, b| a.h.total_cmp(&b.h));
+    by.iter().flat_map(|c| [c.at[0], c.at[1], c.h, c.length.max(0.0), c.rgb[0], c.rgb[1], c.rgb[2], c.alpha.clamp(0.0, 1.0), c.angle, c.thick.clamp(0.0, 1.0)]).collect()
 }
 
 /// The parts of the lens flares, for each: its middle, its half width and height; its colour, and which part it is: 0 the star, 1 the
@@ -604,6 +610,7 @@ impl FxPass {
         let ring = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x3];
         let light = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         let shard = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+        let case = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2];
         let puff = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x2];
         let wake = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x3, 2 => Float32x2];
         let add = Some(wgpu::BlendState {
@@ -632,6 +639,7 @@ impl FxPass {
             ("keep", "vs", HDR, None, None),
             ("shard_fs", "shard_vs", HDR, None, Some(vertices(48, S::Instance, &shard))),
             ("shard_hot", "shard_vs", HDR, add, Some(vertices(48, S::Instance, &shard))),
+            ("case_fs", "case_vs", HDR, over, Some(vertices(40, S::Instance, &case))),
             ("plate_fs", "plate_vs", HDR, most, Some(vertices(48, S::Instance, &shard))),
             ("flare_fs", "flare_vs", HDR, add, Some(vertices(32, S::Instance, &light))),
             ("puff_fs", "puff_vs", HDR, over, Some(vertices(56, S::Instance, &puff))),
@@ -643,7 +651,7 @@ impl FxPass {
             ("paint", "vs", F::Rgba8Unorm, None, None),
             ("move_view", "vs", F::Rgba8Unorm, None, None),
         ] {
-            let strip = matches!(name, "ring_fs" | "many_fs" | "light_fs" | "mark_fs" | "crater_fs" | "puff_fs" | "flare_fs");
+            let strip = matches!(name, "ring_fs" | "many_fs" | "light_fs" | "mark_fs" | "crater_fs" | "puff_fs" | "flare_fs" | "case_fs");
             let target = Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
             let targets = [target.clone(), target];
             let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -752,7 +760,7 @@ impl FxPass {
         // the bindings a pipeline has are those its shaders use
         let (uniform, wrap, clamp) = match d.pipe {
             "paint" | "keep" => (false, false, false),
-            "web" | "ring_fs" | "many_fs" | "shard_fs" | "shard_hot" | "plate_fs" | "flare_fs" => (true, false, false),
+            "web" | "ring_fs" | "many_fs" | "shard_fs" | "shard_hot" | "case_fs" | "plate_fs" | "flare_fs" => (true, false, false),
             "shape" | "shade" | "bed" | "light_fs" => (true, false, true),
             "puff_fs" | "mark_fs" | "crater_fs" => (true, true, false),
             "surf" | "waves" | "water" => (true, true, true),
@@ -900,7 +908,7 @@ impl FxPass {
         let marked = fx.marks.iter().any(|m| !m.kind.stains());
         let crowd = crowded(fx.rings.iter().map(|r| r.strength), 8.0, 24.0);
         let asks = more::Asks::of(fx);
-        let shaped = asks.shape || !fx.lights.is_empty() || marked || !fx.puffs.is_empty() || fx.shadows.is_some() || !fx.shards.is_empty();
+        let shaped = asks.shape || !fx.lights.is_empty() || marked || !fx.puffs.is_empty() || fx.shadows.is_some() || !fx.shards.is_empty() || !fx.cases.is_empty();
         if fx.water.is_some() || !fx.wakes.is_empty() || shaped {
             self.follow_map(device, queue, &fx.ground, wait);
         }
@@ -927,6 +935,7 @@ impl FxPass {
         };
         let pieces = (!fx.shards.is_empty()).then(|| buffer(&shards(&fx.shards)));
         let count = fx.shards.len() as u32;
+        let brass = (!fx.cases.is_empty()).then(|| buffer(&cases(&fx.cases)));
         let casting = pieces.as_ref().filter(|_| fx.shadows.is_some());
         // wreckage in a view with no model casts shadows too
         let bare = (casting.is_some() && shape.is_none()).then(|| Shape::bare(inner, k as usize));
@@ -1055,12 +1064,16 @@ impl FxPass {
             m.bend(e, &s.bend, what, fx.rings.is_empty());
             bend = &s.bend;
         }
+        if (pieces.is_some() || brass.is_some()) && !std::ptr::eq(scene, &s.scene) {
+            self.draw_on(device, e, Draw { pipe: "keep", on: &s.scene, and: None, clear: true, scissor: area_fine, reads: &[(4, scene)], of: None });
+            scene = &s.scene;
+        }
         if let Some(b) = &pieces {
-            if !std::ptr::eq(scene, &s.scene) {
-                self.draw_on(device, e, Draw { pipe: "keep", on: &s.scene, and: None, clear: true, scissor: area_fine, reads: &[(4, scene)], of: None });
-                scene = &s.scene;
-            }
             self.draw_on(device, e, Draw { pipe: "shard_fs", on: &s.scene, and: Some(&s.shape), clear: false, scissor: area_fine, reads: &[(3, &s.mask), (15, pixels)], of: Some((b, 36, count)) });
+        }
+        if let Some(b) = &brass {
+            let of = Some((b, 4, fx.cases.len() as u32));
+            self.draw_on(device, e, Draw { pipe: "case_fs", on: &s.scene, and: None, clear: false, scissor: area_fine, reads: &[(3, &s.mask), (15, pixels)], of });
         }
         if sun.is_some() {
             let reads = [(14, relief.unwrap_or(blank)), (16, cast), (17, reach), (18, &s.shape)];

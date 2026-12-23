@@ -13,6 +13,7 @@ pub const MAX_PUFFS: usize = 2048;
 pub const MAX_MARKS: usize = 8192;
 pub const MAX_FLARES: usize = 64;
 pub const MAX_SHARDS: usize = 4096;
+pub const MAX_CASES: usize = 1024;
 pub const MAX_LIFTS: usize = 32;
 pub const MAX_TOPPLED: usize = 1024;
 pub const MAX_HAZES: usize = 256;
@@ -85,8 +86,7 @@ pub struct Flare {
 }
 
 /// A flying piece of wreckage: a small solid plate, `size` long, turned by the angles (radians, about the map's x, y and z axes), lit
-/// and shadowed as the models are. `heat` from 0 to 1 makes it glow. The game's explosions hide it. With a `round` over 0 it is a cartridge case: turned from metal, its
-/// base at one end of its length and its open mouth at the other, and as thick as that part of its length.
+/// and shadowed as the models are. `heat` from 0 to 1 makes it glow. The game's explosions hide it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shard {
     pub x: f32,
@@ -96,7 +96,21 @@ pub struct Shard {
     pub turn: [f32; 3],
     pub rgb: [f32; 3],
     pub heat: f32,
-    pub round: f32,
+}
+
+/// A cartridge case in the air or on the ground: a flat picture of one from its side, its base at one end of its `length` and its open
+/// mouth at the other. `angle` is where the mouth points on the screen, clockwise from the right; `thick` a part of the length.
+/// Models that are higher and the game's explosions hide it. `alpha` from 0 to 1 is how much it hides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Case {
+    pub x: f32,
+    pub y: f32,
+    pub h: f32,
+    pub length: f32,
+    pub angle: f32,
+    pub rgb: [f32; 3],
+    pub thick: f32,
+    pub alpha: f32,
 }
 
 /// Draws a unit `up` pixels of height above where it is. Only its picture moves: the unit in the match stays where it is.
@@ -288,7 +302,7 @@ pub struct Fx {
     /// Ranges of `Packet::ops` that draw things that give light (shots, beams, explosions, nano particles, flames), in order.
     pub emissive: Vec<Range<usize>>,
     /// The places in `Packet::ops` of the pictures of features that blow up and of the light of explosions (`@ExplosionFrame`), in
-    /// order, for a frame with shards: they hide those, and are no light.
+    /// order, for a frame with shards or cases: they hide those, and are no light.
     pub bursts: Vec<usize>,
     pub lights: Vec<Light>,
     pub rings: Vec<Ring>,
@@ -301,6 +315,7 @@ pub struct Fx {
     pub shadows: Option<Shadows>,
     pub flares: Vec<Flare>,
     pub shards: Vec<Shard>,
+    pub cases: Vec<Case>,
     /// Only those with an operation in the frame, each unit and each feature once.
     pub lifts: Vec<Lift>,
     pub toppled: Vec<Topple>,

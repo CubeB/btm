@@ -117,8 +117,20 @@ pub struct Shard {
     pub rgb: [f32; 3],
     /// 0 to 1: how much it glows.
     pub heat: f32,
-    /// Over 0 it is no plate but a cartridge case, and as thick as this part of its length.
-    pub round: f32,
+}
+
+/// A cartridge case in the air or on the ground: a flat picture of one from its side, its base at one end of its `length` and its open
+/// mouth at the other. `angle` is where the mouth points on the screen, clockwise from the right; `thick` a part of the length.
+#[derive(Clone, Copy, Debug)]
+pub struct Case {
+    pub at: [f32; 2],
+    pub h: f32,
+    pub length: f32,
+    pub angle: f32,
+    pub rgb: [f32; 3],
+    pub thick: f32,
+    /// 0 to 1: how much it hides.
+    pub alpha: f32,
 }
 
 /// Shadows cast from `FxFrame::shape`.
@@ -289,6 +301,7 @@ pub struct FxFrame {
     pub marks: Vec<Mark>,
     pub flares: Vec<Flare>,
     pub shards: Vec<Shard>,
+    pub cases: Vec<Case>,
     /// The frame's picture, `mask`, `under` and `shape` have this many pixels to one of the frame's, each way (0 is 1 too). All places and
     /// sizes, `view`'s too, are in the frame's.
     pub detail: u32,
