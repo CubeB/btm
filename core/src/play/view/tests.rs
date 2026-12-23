@@ -574,6 +574,61 @@ fn frame_parts_hold_events_radar_index_poses_and_the_first_tick_messages() {
     assert!(ctl.take_parts().poses.is_empty());
 }
 
+/// The simulation poses a unit that is aimed at and leaves its kept picture (scripts.md, `PoseUnitModel`): the poses of the ticks after it.
+#[test]
+fn a_live_session_drops_a_picture_of_another_turn() {
+    let picture = |live: bool| {
+        let mut w = World::basic(10);
+        let _own = w.unit(1, 0, 0, 0, 0);
+        let m = w.m();
+        // a model whose root piece is in the kept picture, posed at 0 0 0
+        let st = w.alloc(G::ModelState::SIZE);
+        let root = w.alloc(G::ModelPiece::SIZE);
+        m.w16(root + G::ModelPiece::flags, 7);
+        m.w32(st + G::ModelState::root, World::off(root));
+        let u = BLOCK_BASE + m.r32(w.game + G::Game::units) + G::Unit::SIZE;
+        m.w32(u + G::Unit::state, World::off(st));
+        m.w16(u + G::Unit::id, 1);
+        let mut host = Host::new(m);
+        host.game = w.game;
+        host.sim = w.sim;
+        let mut store = crate::wasm::Store::new(&crate::wasm::Engine::default(), host);
+        let mut ctl = ViewCtl::new();
+        if live {
+            ctl.follow_pictures();
+        }
+        // a draw of the unit, then ticks that pose it: the turn each leaves, and what the module is told
+        let draw = |ctl: &mut ViewCtl, store: &mut _, heading: i16, fresh: bool| {
+            ctl.poses.drawn(1, 1, [0, heading, 0], fresh);
+            m.w32(st + G::ModelState::cacheDrawCount, 1);
+            ctl.after_draw(store);
+        };
+        let tick = |ctl: &mut ViewCtl, store: &mut _, heading: i16| {
+            m.w16(st + G::ModelState::pos + 2, heading as u16);
+            ctl.end_of_tick(store, 5, &[], &|_, _| Vec::new());
+            ctl.take_parts().poses.iter().map(|p| (p.heading, p.dropped)).collect::<Vec<_>>()
+        };
+        draw(&mut ctl, &mut store, 0, true);
+        let mut told = vec![tick(&mut ctl, &mut store, 7)];
+        // small steps add up: the picture is still the one made at 0
+        draw(&mut ctl, &mut store, 7, false);
+        told.push(tick(&mut ctl, &mut store, 14));
+        // not drawn since: told once
+        told.push(tick(&mut ctl, &mut store, 500));
+        draw(&mut ctl, &mut store, 500, false);
+        told.push(tick(&mut ctl, &mut store, 500));
+        told.push(tick(&mut ctl, &mut store, -500));
+        // a root piece that is not in the picture leaves it
+        draw(&mut ctl, &mut store, -500, false);
+        m.w16(root + G::ModelPiece::flags, 5);
+        told.push(tick(&mut ctl, &mut store, 900));
+        told
+    };
+    assert_eq!(picture(true), [vec![(7, 0)], vec![(14, 1)], vec![(500, 0)], vec![], vec![(-500, 1)], vec![(900, 0)]]);
+    // a scripted run lists the poses as the recordings have them
+    assert_eq!(picture(false), [vec![(7, 0)], vec![(14, 0)], vec![(500, 0)], vec![], vec![(-500, 0)], vec![(900, 0)]]);
+}
+
 #[test]
 fn debris_with_geometry_and_a_texture_name() {
     let mut w = World::basic(2);
