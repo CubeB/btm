@@ -27,6 +27,8 @@ const LIMIT_FRAME: u32 = 4000;
 const MAX_ERRORS: u32 = 20;
 const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
+/// The site heights that are kept.
+const MAX_HEIGHTS: usize = 65536;
 
 /// The callbacks, by their numbers in client.c's `events`.
 const INPUT: u32 = 0;
@@ -734,7 +736,13 @@ fn test_sites<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32, sites: &[(i32, i
         }
     }
     invoke_raw(c, Module::Presentation, "ClientTest", &[Val::I32(at as i32), Val::I32(ty), Val::I32(sites.len() as i32)], &mut [])?;
-    Ok((0..sites.len() as u32).map(|i| (mem.r32(at + 16 * i + 8) != 0, mem.r32(at + 16 * i + 12) as i32)).collect())
+    let got: Vec<(bool, i32)> = (0..sites.len() as u32).map(|i| (mem.r32(at + 16 * i + 8) != 0, mem.r32(at + 16 * i + 12) as i32)).collect();
+    let known = &mut client(c).ground.sites;
+    if known.len() > MAX_HEIGHTS {
+        known.clear();
+    }
+    known.extend(sites.iter().zip(&got).map(|(s, g)| ((ty, s.0, s.1), g.1)));
+    Ok(got)
 }
 
 /// Those of the units, at most 512, that the interface could give an order to: `ClientOrders`.

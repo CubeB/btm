@@ -1,8 +1,8 @@
 //! What a client script draws, and its images (`specs/client-lua.md`, section 4.6): each call becomes the display operations the
 //! presentation's own drawing is made of.
-use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
+use super::api::{bad, coord, Fail, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{ground, is_covered, map_size, running};
+use super::{is_covered, map_size, running, test_sites};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -35,6 +35,8 @@ pub struct Ground {
     tnt: Option<Option<Arc<files::tnt::Tnt>>>,
     palette: Option<Arc<Palette>>,
     colors: HashMap<i32, i32>,
+    /// The heights of sites, by type and cell: of the terrain and the sea alone, so they stay for the match.
+    pub sites: HashMap<(i32, i32, i32), i32>,
 }
 
 struct Palette {
@@ -184,8 +186,12 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     }
     let (fx, fz) = footprint(h, ty);
     let (x0, z0, x1, z1) = (16 * cx, 16 * cz, 16 * (cx + fx), 16 * (cz + fz));
-    let y = ground(h, (x0 + x1) / 2, (z0 + z1) / 2);
-    let cl = running(h).0;
+    let known = running(h).0.ground.sites.get(&(ty, cx, cz)).copied();
+    let y = match known {
+        Some(y) => y,
+        None => test_sites(c, ty, &[(cx, cz)]).map_err(Fail::Trap)?.first().map_or(0, |s| s.1),
+    };
+    let cl = running(host(c)).0;
     let r = if is_covered(cl) {
         let Some([mx, my, mw, mh]) = cl.covering_rect() else { return Ok(()) };
         let on = |v: i32, from: i32, size: i32, cells: i32| from + (v as i64 * size as i64).div_euclid(16 * cells as i64) as i32;
@@ -193,7 +199,8 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     } else {
         let at = |x: i32, z: i32| to_screen(&cl.state, x as i64, y as i64, z as i64);
         let ((ax, ay), (bx, by)) = (at(x0, z0), at(x1, z1));
-        [ax as i32, ay as i32, bx as i32, by as i32]
+        // the game's box has its last lines on the pixels past the footprint
+        [ax as i32, ay as i32, bx as i32 + 1, by as i32 + 1]
     };
     outline(canvas(c)?, r, color);
     Ok(())

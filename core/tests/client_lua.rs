@@ -25,6 +25,9 @@ impl live::Front for Front {
     fn present(&mut self, p: live::Packet) -> bool {
         for op in &p.ops {
             if let LiveOp::Line(l) = op {
+                if l.starts_with("outline ") && p.frame == FRAMES {
+                    self.texts.push(l.clone());
+                }
                 if l.starts_with("text ") {
                     let t = unspell(l.rsplit(' ').next().unwrap().as_bytes());
                     self.texts.push(String::from_utf8_lossy(&t).into_owned());
@@ -67,7 +70,7 @@ impl Lockstep for Hook {
 /// The units of the match of `OFFERS`, by slot, type and place.
 const UNITS: &str = "spawn 5 0 ARMCK 1700 1000\nspawn 5 0 ARMPW 1700 1080\nspawn 5 0 ARMLAB 1920 1120\nspawn 5 0 ARMSOLAR 1920 960\nspawn 5 0 ARMFIG 1760 1100\n";
 
-/// Plays `MATCH`, with `UNITS` for the name "offers", with a client mod of each script: the texts drawn, the commands given and the sync hashes.
+/// Plays `MATCH`, with `UNITS` for the name "offers" and on a map with a sea for "water", with a client mod of each script: the texts drawn and the last frame's outlines, the commands given and the sync hashes.
 fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'static str)]) -> (Vec<String>, usize, Vec<(u32, u64)>) {
     let store = std::env::temp_dir().join(format!("btm-client-lua-{}-{name}", std::process::id()));
     let mut args = LaunchArgs::default();
@@ -81,10 +84,11 @@ fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'stat
     session::set_launch(args);
     let game = game.to_string();
     let offers = name == "offers";
+    let water = name == "water";
     // the core's modules call each other deeply through the interpreter
     let run = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
         let (mut front, mut hook) = (Front { script, texts: Vec::new() }, Hook::default());
-        let m = live::NetMatch { scenario: if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
+        let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut hook).unwrap();
         (front.texts, hook.commands, hook.hashes)
     });
@@ -166,6 +170,26 @@ end)
 Client.on("draw", function() Draw.text(200, 200, "[" .. table.concat(said, "; ") .. "]", 255) end)
 "#;
 
+/// Draws the site the game's own box is at, in colour 77, over a sloping seabed.
+const WATER: &str = r#"
+local n, ty = 0
+for k = 1, 2000 do if UnitDefs[k] and UnitDefs[k].unitname == "ARMRAD" then ty = k break end end
+Client.on("frame", function()
+  n = n + 1
+  if n == 20 then local u = View.units({"id", "own"}) for i = 1, u.n do if u.own[i] then UI.select({u.id[i]}) end end end
+  if n == 22 then UI.camera(151 * 16, 46 * 16) UI.mode(14, ty) end
+end)
+Client.on("draw", function()
+  local s = UI.state()
+  if s.mode ~= 14 then return end
+  Draw.site(ty, s.siteX, s.siteZ, 77)
+  local _, h = Site.test(ty, {s.siteX, s.siteZ})
+  local _, _, sea = Map.size()
+  local middle = Map.height(16 * s.siteX + 16, 16 * s.siteZ + 16)
+  Draw.text(150, 60, h[1] + 8 < middle and middle < sea and "a slope under water" or "flat", 255)
+end)
+"#;
+
 /// One test, since the launch arguments are the process's.
 #[test]
 fn client_mods_in_a_match() {
@@ -194,6 +218,13 @@ fn client_mods_in_a_match() {
     let order = "local n = 0 Client.on('frame', function() n = n + 1 if n == 30 then local u = View.units({'id', 'x', 'y', 'z'}) assert(Order.give({u.id[1]}, 2, u.x[1] - 80, u.y[1], u.z[1])) end end)";
     let (_, commands, hashes) = play(&game, "order", &[order], &[]);
     assert_eq!((commands, hashes == idle), (1, false));
+
+    // a drawn site is where the game's box is, also over water
+    let (texts, _, _) = play(&game, "water", &[WATER], &[(30, "mouse move 300 200")]);
+    assert!(texts.iter().any(|t| t == "a slope under water"));
+    let boxes: Vec<&str> = texts.iter().filter(|t| t.starts_with("outline ")).filter_map(|t| t.rsplit_once(' ')).map(|(at, _)| at).collect();
+    let (drawn, others) = boxes.split_last().unwrap();
+    assert!(texts.iter().any(|t| *t == format!("{drawn} 77")) && others.contains(drawn), "{boxes:?}");
 
     // only what the interface offers each unit is sent
     let (texts, commands, _) = play(&game, "offers", &[OFFERS], &[]);
