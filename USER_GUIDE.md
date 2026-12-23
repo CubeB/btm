@@ -47,7 +47,7 @@ Write one with the defaults, then edit it. An existing file is never overwritten
 ./btm-playtest --default-config ~/.config/btm/btm-config.toml
 ```
 
-In PowerShell, write the path as `"$env:APPDATA\btm\btm-config.toml"`.
+This is the Linux path. On macOS use `~/Library/Application\ Support/btm/btm-config.toml`, and in PowerShell `"$env:APPDATA\btm\btm-config.toml"`.
 
 The file is [TOML](https://toml.io):
 
@@ -244,7 +244,9 @@ The mods below and the tool that fills the store are in btm's source, not in the
 python3 -I tools/mod_store.py ~/.local/share/btm/store mods/megamap mods/snap
 ```
 
-It prints the digest of each mod, in order. Give a digest to btm:
+This is the Linux path of the store. On macOS use `~/Library/Application\ Support/btm/store`, and in PowerShell `"$env:LOCALAPPDATA\btm\store"`, here and below.
+
+The tool prints the digest of each mod, in order. Give a digest to btm:
 
 ```sh
 ./btm-playtest --game /path/to/totala --client-mod DIGEST
@@ -262,7 +264,7 @@ The mods are chosen when the program starts, and every match you play until you 
 
 | Mod | Flag | What it does |
 | --- | --- | --- |
-| [Megamap](mods/megamap/README.md) | `--client-mod` | Tab or the mouse wheel shows the whole map, to select and give orders on. The game's own Tab menu moves to Shift+Tab |
+| [Megamap](mods/megamap/README.md) | `--client-mod` | Tab or the mouse wheel shows the whole map, to select and give orders on. In a match between people, the game's own Tab menu moves to Shift+Tab; in other matches, use F2 for the options menu |
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, and reclaim orders to the wreck near it. Hold Alt to place exactly |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
@@ -308,7 +310,7 @@ A mod is a folder with a manifest, `mod.json`, and the files it names. This one 
 }
 ```
 
-`mod_store.py --fix` fills in the digests, then puts the mod in the store. Run it again after each change; the mod's digest changes too.
+`mod_store.py --fix` fills in the digests, then puts the mod in the store. Run it again after each change; the mod's digest changes too. Use your system's store path, as in [Loading a mod](#loading-a-mod).
 
 ```sh
 python3 -I tools/mod_store.py --fix ~/.local/share/btm/store my-mod
@@ -333,7 +335,7 @@ btm refuses a manifest with a key it doesn't know.
 
 - `data` is a game file. Its `path` is where the game looks for it, such as `units/ARMCOM.FBI`, and it replaces the game's file there. In the mod's folder the file is at the same path.
 - `lua` is a script, with a `name`.
-- `module` is a WebAssembly module that answers hooks, with a `name`.
+- `module` is a WebAssembly module that answers hooks, with a `name`, a `fuel_budget` and its `imports` ([mods.md](specs/mods.md), section 2).
 
 `"synced": false` makes a `data` or `lua` part a client part, which only affects the player who has it. A mod for `--client-mod` has only such parts, and only settings of scope `client`. Files that decide the match, such as units, weapons and maps, can't be client parts.
 
