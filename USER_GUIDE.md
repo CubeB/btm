@@ -153,7 +153,7 @@ The flags for scripted runs with no window, such as `--headless`, are in [playte
 
 ### In a match
 
-These are the game's own keys. A client mod can take some of them over, as its table says.
+These are the game's own keys. A client mod can take some of them over.
 
 **View and game**
 
@@ -238,15 +238,15 @@ btm looks for the store in this order: `--mod-store`, then `BTM_MOD_STORE` in th
 
 ### Loading a mod
 
-The mods below and the tool that fills the store are in btm's source, not in the program's archive. Download "Source code" from the same release, and use Python 3 in its folder:
+You need the mod's folder, the one with `mod.json` in it, and the tool that fills the store. The tool is in btm's source, not in the program's archive: download "Source code" from the same release, and run it with Python 3 in that folder:
 
 ```sh
-python3 -I tools/mod_store.py ~/.local/share/btm/store mods/megamap mods/snap
+python3 -I tools/mod_store.py ~/.local/share/btm/store path/to/mod
 ```
 
 This is the Linux path of the store. On macOS use `~/Library/Application\ Support/btm/store`, and in PowerShell `"$env:LOCALAPPDATA\btm\store"`, here and below.
 
-The tool prints the digest of each mod, in order. Give a digest to btm:
+The tool takes one or more mod folders and prints the digest of each, in order. Give a digest to btm:
 
 ```sh
 ./btm-playtest --game /path/to/totala --client-mod DIGEST
@@ -260,7 +260,9 @@ To see whether the mods load, without starting the game:
 
 The mods are chosen when the program starts, and every match you play until you close it has them.
 
-### The mods that come with btm
+### Example mods
+
+No mods ship with btm. Its source has a few as examples, to try or to start your own from. They aren't part of the game, and may move out of btm's repository.
 
 | Mod | Flag | What it does |
 | --- | --- | --- |
@@ -270,7 +272,7 @@ The mods are chosen when the program starts, and every match you play until you 
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
-Each mod's page has all of its keys and settings.
+Each example's page has all of its keys and settings.
 
 ### The mod menu
 
@@ -341,7 +343,7 @@ btm refuses a manifest with a key it doesn't know.
 
 **A setting** has a `name`, a `type` and a `default`. The type is `bool`, `int` (with `min` and `max`) or `choice` (with `choices`, a list of texts). With `"scope": "client"` each player sets it for themselves, and it is in the mod menu. Without it, it belongs to the match and is given with `--mod-setting`.
 
-The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [client-lua.md](specs/client-lua.md) for client scripts, and [hooks.md](specs/hooks.md) and [lua.md](specs/lua.md) for scripts that change the match. The mods in [mods/](mods/) are examples.
+The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [client-lua.md](specs/client-lua.md) for client scripts, and [hooks.md](specs/hooks.md) and [lua.md](specs/lua.md) for scripts that change the match. The [example mods](#example-mods) show both kinds.
 
 ## If something goes wrong
 
