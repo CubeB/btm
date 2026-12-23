@@ -52,6 +52,10 @@ enum Node {
     File { off: u32, size: u32, flag: u8, seq: usize },
 }
 
+/// A file of more chunks than `ALONE` is unpacked by up to `READERS` threads.
+const ALONE: usize = 8;
+const READERS: usize = 8;
+
 struct Archive {
     file: File,
     key: u8,
@@ -207,50 +211,71 @@ impl Archive {
         }
         let nchunks = (size + 65535) / 65536;
         let table = self.read_at(off, 4usize.checked_mul(nchunks)?)?;
+        let mut parts = Vec::with_capacity(nchunks);
         let mut pos = off + 4 * nchunks as u64;
-        let mut out = Vec::with_capacity(size.min(1 << 24));
-        for c in 0..nchunks {
-            let csize = u32::from_le_bytes([table[4 * c], table[4 * c + 1], table[4 * c + 2], table[4 * c + 3]]) as usize;
-            let chunk = self.read_at(pos, csize)?;
+        for b in table.chunks_exact(4) {
+            let csize = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            parts.push((pos, csize as usize));
             pos += csize as u64;
-            if chunk.len() < 19 || &chunk[0..4] != b"SQSH" {
-                return None;
-            }
-            let method = chunk[5];
-            let enc = chunk[6];
-            let clen = i32::from_le_bytes([chunk[7], chunk[8], chunk[9], chunk[10]]);
-            let ulen = i32::from_le_bytes([chunk[11], chunk[12], chunk[13], chunk[14]]);
-            if clen < 0 || !(0..=65536).contains(&ulen) || 19 + clen as usize > chunk.len() {
-                return None;
-            }
-            let mut body = chunk[19..19 + clen as usize].to_vec();
-            let sum = body.iter().fold(0u32, |a, &b| a.wrapping_add(b as u32));
-            if sum != u32::from_le_bytes([chunk[15], chunk[16], chunk[17], chunk[18]]) {
-                return None;
-            }
-            if enc != 0 {
-                for (i, b) in body.iter_mut().enumerate() {
-                    *b = (b.wrapping_sub(i as u8)) ^ (i as u8);
-                }
-            }
-            let data = match method {
-                0 => body,
-                1 => lz77(&body, (ulen as usize).min(1 << 20))?,
-                2 => zlib_inflate(&body)?,
-                _ => return None,
-            };
-            if data.len() != ulen as usize {
-                return None;
-            }
-            out.extend_from_slice(&data);
-            if out.len() > size {
-                return None;
-            }
         }
-        if out.len() != size {
+        let some = |parts: &[(u64, usize)]| -> Option<Vec<u8>> {
+            let mut out = Vec::new();
+            for &(pos, csize) in parts {
+                out.extend_from_slice(&self.chunk(pos, csize)?);
+            }
+            Some(out)
+        };
+        // a large file, as a map, by several threads
+        let each = nchunks.div_ceil(READERS).max(ALONE);
+        let out = if nchunks <= ALONE {
+            some(&parts)?
+        } else {
+            std::thread::scope(|s| {
+                let run: Vec<_> = parts.chunks(each).map(|p| (p, std::thread::Builder::new().spawn_scoped(s, || some(p)))).collect();
+                let mut out = Vec::with_capacity(size.min(1 << 24));
+                for (p, run) in run {
+                    // without a thread the part is read here
+                    out.extend_from_slice(&run.map_or_else(|_| some(p), |r| r.join().unwrap_or(None))?);
+                }
+                Some(out)
+            })?
+        };
+        (out.len() == size).then_some(out)
+    }
+
+    /// The contents of a chunk of a compressed file.
+    fn chunk(&self, pos: u64, csize: usize) -> Option<Vec<u8>> {
+        let chunk = self.read_at(pos, csize)?;
+        if chunk.len() < 19 || &chunk[0..4] != b"SQSH" {
             return None;
         }
-        Some(out)
+        let method = chunk[5];
+        let enc = chunk[6];
+        let clen = i32::from_le_bytes([chunk[7], chunk[8], chunk[9], chunk[10]]);
+        let ulen = i32::from_le_bytes([chunk[11], chunk[12], chunk[13], chunk[14]]);
+        if clen < 0 || !(0..=65536).contains(&ulen) || 19 + clen as usize > chunk.len() {
+            return None;
+        }
+        let mut body = chunk[19..19 + clen as usize].to_vec();
+        let sum = body.iter().fold(0u32, |a, &b| a.wrapping_add(b as u32));
+        if sum != u32::from_le_bytes([chunk[15], chunk[16], chunk[17], chunk[18]]) {
+            return None;
+        }
+        if enc != 0 {
+            for (i, b) in body.iter_mut().enumerate() {
+                *b = (b.wrapping_sub(i as u8)) ^ (i as u8);
+            }
+        }
+        let data = match method {
+            0 => body,
+            1 => lz77(&body, (ulen as usize).min(1 << 20))?,
+            2 => zlib_inflate(&body)?,
+            _ => return None,
+        };
+        if data.len() != ulen as usize {
+            return None;
+        }
+        Some(data)
     }
 }
 
@@ -334,8 +359,16 @@ pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
 
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
-        let mods = MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Self::mount_with(root, MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()).clone(), hidden)
+    }
+
+    /// Another mount of the same files.
+    pub fn again(&self) -> Vfs {
+        Self::mount_with(&self.root, self.mods.clone(), self.hidden.clone())
+    }
+
+    fn mount_with(root: &Path, mods: Vec<(Vec<Vec<u8>>, ModFile)>, hidden: Vec<Vec<Vec<u8>>>) -> Vfs {
         let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new(), mods, hidden };
         // Each name with the host path it came from: on Windows the path cannot be made again from the name's bytes.
         let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {

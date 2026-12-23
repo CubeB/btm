@@ -3,8 +3,11 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::formats::{Font, Gaf, Model, Picture, Tnt};
+use crate::pose::Pose;
+use crate::surface::{Plane, Surface};
 use crate::tables::Tables;
 use crate::vfs::Vfs;
 
@@ -183,23 +186,22 @@ pub fn circ_cos(st: &[i32], angle: i32, scale: i32) -> i32 {
 
 // ---------------------------------------------------------------- polygon scan conversion
 
+/// A corner of a filled polygon, with the `N` values that the fill interpolates.
 #[derive(Clone, Copy)]
-pub struct EV {
+pub struct EV<const N: usize = 4> {
     pub x: i32,
     pub y: i32,
-    pub a: [i32; 4],
+    pub a: [i32; N],
 }
 
 #[derive(Clone, Copy)]
-struct Side {
-    x: i32,
-    a: [i32; 4],
-    ok: bool,
+pub(crate) struct Side<const N: usize> {
+    pub x: i32,
+    pub a: [i32; N],
+    pub ok: bool,
 }
 
-const NOSIDE: Side = Side { x: 0, a: [0; 4], ok: false };
-
-fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, rows: &mut [Side]) {
+pub(crate) fn walk_side<const N: usize>(v: &[EV<N>], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, rows: &mut [Side<N>]) {
     let n = v.len();
     let mut i = imin;
     let mut cnt = 0usize;
@@ -209,8 +211,8 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
         if p.y < q.y {
             let dy = q.y.wrapping_sub(p.y);
             let dx = (q.x.wrapping_sub(p.x).wrapping_shl(16)).wrapping_div(dy);
-            let mut da = [0i32; 4];
-            for k in 0..4 {
+            let mut da = [0i32; N];
+            for k in 0..N {
                 da[k] = (q.a[k].wrapping_shl(16).wrapping_sub(p.a[k].wrapping_shl(16))).wrapping_div(dy);
             }
             let r0 = p.y.max(ys);
@@ -221,8 +223,8 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
                 }
                 let k = r.wrapping_sub(p.y);
                 let x = (p.x.wrapping_shl(16).wrapping_add(0xFFFF).wrapping_add(k.wrapping_mul(dx))) >> 16;
-                let mut a = [0i32; 4];
-                for m in 0..4 {
+                let mut a = [0i32; N];
+                for m in 0..N {
                     a[m] = p.a[m].wrapping_shl(16).wrapping_add(k.wrapping_mul(da[m]));
                 }
                 rows[cnt] = Side { x, a, ok: true };
@@ -234,12 +236,12 @@ fn walk_side(v: &[EV], imin: usize, imax: usize, step: isize, ys: i32, ye: i32, 
 }
 
 /// Fill the rows of a convex polygon; `f(x, y, attrs)` is called for each pixel (attributes interpolated, 16.16).
-pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, f: F) {
+pub fn fill_spans<const N: usize, F: FnMut(i32, i32, &[i32; N])>(v: &[EV<N>], c: &Clip, f: F) {
     fill_spans_x(v, c, c.l, c.r, f)
 }
 
 /// As `fill_spans`; the rows are cut by `c`, the columns drawn only from `xl` (inclusive) to `xr` (exclusive end bound as `c.r`).
-pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, xr: i32, mut f: F) {
+pub fn fill_spans_x<const N: usize, F: FnMut(i32, i32, &[i32; N])>(v: &[EV<N>], c: &Clip, xl: i32, xr: i32, mut f: F) {
     if v.len() < 2 {
         return;
     }
@@ -270,8 +272,9 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
         return;
     }
     let nrows = (ye - ys) as usize;
-    let mut left = vec![NOSIDE; nrows];
-    let mut right = vec![NOSIDE; nrows];
+    let none = Side { x: 0, a: [0; N], ok: false };
+    let mut left = vec![none; nrows];
+    let mut right = vec![none; nrows];
     walk_side(v, imin, imax, -1, ys, ye, &mut left);
     walk_side(v, imin, imax, 1, ys, ye, &mut right);
     for r in 0..nrows {
@@ -283,15 +286,15 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
         if n0 <= 0 {
             continue;
         }
-        let mut step = [0i32; 4];
-        for k in 0..4 {
+        let mut step = [0i32; N];
+        for k in 0..N {
             step[k] = rr.a[k].wrapping_sub(l.a[k]).wrapping_div(n0);
         }
         let mut start = l.a;
         let mut lx = l.x;
         if lx < xl {
             let m = xl.wrapping_sub(lx);
-            for k in 0..4 {
+            for k in 0..N {
                 start[k] = start[k].wrapping_add(step[k].wrapping_mul(m));
             }
             lx = xl;
@@ -302,11 +305,29 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
         let mut x = lx;
         while x < rx {
             f(x, y, &cur);
-            for k in 0..4 {
+            for k in 0..N {
                 cur[k] = cur[k].wrapping_add(step[k]);
             }
             x += 1;
         }
+    }
+}
+
+/// The planes of the screen, taken out of the renderer.
+pub(crate) struct Planes {
+    pub k: i32,
+    /// The size of each, which is the frame's.
+    pub w: i32,
+    pub h: i32,
+    pub p: Vec<Target>,
+}
+
+impl Planes {
+    /// The pixel at a place in fine pixels, which is on the screen.
+    #[inline]
+    pub fn at(&mut self, x: i32, y: i32) -> &mut u8 {
+        let k = self.k;
+        &mut self.p[(y % k * k + x % k) as usize].pix[(y / k * self.w + x / k) as usize]
     }
 }
 
@@ -363,6 +384,11 @@ pub struct Kept {
     /// The picture was made on the depth-plane path (a `cargo` picture always was).
     pub has_depth: bool,
     pub shadow: Option<Shadow>,
+    /// `Renderer::crisp` as the picture was made.
+    pub crisp: bool,
+    /// The picture's shape, while `Renderer::surface` is there. Its heights are from the unit's own `y`, as the picture is drawn
+    /// again while the unit moves.
+    pub shape: Option<Plane>,
 }
 
 pub struct Shadow {
@@ -390,13 +416,16 @@ pub struct Renderer {
     pub vfs: Vfs,
     pub targets: NameMap<Target>,
     pub pics: NameMap<Rc<Picture>>,
-    pub gafs: HashMap<String, Option<Rc<Gaf>>>,
+    pub gafs: HashMap<String, Option<Arc<Gaf>>>,
     pub gaf_pics: HashMap<String, Option<Rc<Picture>>>,
     /// `picture` by the name as the item gives it (a GAF frame's name: a name of a made picture is not kept here).
     pub named_pics: NameMap<Option<Rc<Picture>>>,
     pub fonts: HashMap<String, Option<Rc<Font>>>,
     pub maps: HashMap<String, Option<Rc<Tnt>>>,
     pub models: HashMap<String, Option<Rc<Model>>>,
+    pub(crate) stamps: Vec<crate::stamps::Stamp>,
+    pub(crate) gathers: bool,
+    pub(crate) ahead: Option<std::sync::mpsc::Receiver<crate::ahead::Loaded>>,
     pub tex_index: Option<HashMap<String, (String, usize)>>,
     /// A face's texture name as `tex_index` resolves it, by the name as the face gives it.
     pub tex_names: NameMap<Option<TexName>>,
@@ -407,6 +436,34 @@ pub struct Renderer {
     pub tick: i32,
     pub scroll: (i32, i32),
     pub anim: HashMap<(String, usize), AnimState>,
+    /// The shape of the models drawn on the screen; None (the default) makes none. Whoever sets it calls `begin_surface` at each
+    /// frame's start. It never changes a pixel of the frame.
+    pub surface: Option<Surface>,
+    /// Whether `model` items draw their own flat shadows (the default, and what the specs describe). The shadows that are items
+    /// of their own (a shot's `sprite_blend`) are drawn in either case.
+    pub flat_shadows: bool,
+    /// The 3D items are drawn at this many times the frame's detail in each direction (`set_detail`); 1 is the frame's own.
+    pub(crate) detail: u32,
+    /// The screen's planes after the first, which is the target `screen`: plane `j * detail + i` holds the sub-pixel (i, j) of each pixel.
+    pub(crate) planes: Vec<Target>,
+    /// Whether the planes may differ. If not, `screen` stands for them all.
+    pub(crate) split: bool,
+    pub(crate) fine: HashMap<String, crate::model::FineKept>,
+    pub(crate) pool: crate::model::Pool,
+    /// Draws structures' pictures at their own size, as the letter `a` does, and not from ones of twice the size. The kept pictures
+    /// follow when it changes.
+    pub crisp: bool,
+    /// Draws units that are being built as if they were finished. No kept picture has the effect, so none needs to follow.
+    pub whole: bool,
+    /// A mark, as `Surface::mark`, for each cargo of the next item with any, which takes them; 0 for none. A cargo with one is drawn as if it
+    /// were finished, and its pixels have its mark and not its carrier's.
+    pub cargo_marks: Vec<u8>,
+    /// How the next item is drawn, when not as it says. The item takes it.
+    pub pose: Option<Pose>,
+    /// The area of the last `terrain` item on the screen: where a posed item may draw, as its own area is that of its picture in place.
+    pub(crate) view: Option<Clip>,
+    /// The shapes of a doubled picture and of a composite, to use their memory again.
+    pub(crate) scratch: [Plane; 2],
 }
 
 /// A texture name of a model's face: its GAF file and entry, and the frames of the entry as `gaf_frame` gives them by the
@@ -414,7 +471,7 @@ pub struct Renderer {
 pub struct TexName {
     pub file: Rc<str>,
     pub entry: usize,
-    pub gaf: Option<Rc<Gaf>>,
+    pub gaf: Option<Arc<Gaf>>,
     pub frames: Vec<Option<Option<Rc<Picture>>>>,
 }
 
@@ -464,6 +521,7 @@ pub fn pnum(s: &str) -> i32 {
 impl Renderer {
     /// The screen takes another size and is blank; a target made before holds at least a frame of that size.
     pub fn resize_screen(&mut self, w: i32, h: i32) {
+        self.settle();
         self.frame = (w, h);
         for t in self.targets.values_mut().filter(|t| t.w < w || t.h < h) {
             let mut n = Target::new(t.w.max(w), t.h.max(h));
@@ -475,6 +533,113 @@ impl Renderer {
             *t = n;
         }
         self.targets.insert("screen".to_string(), Target::new(w, h));
+        self.split = false;
+        self.begin_surface();
+    }
+
+    /// Draws the 3D items at `k` (1 to 4) times the frame's detail in each direction, from the next frame on. Everything else keeps
+    /// to the frame's pixels, and so do all places in items. `fine_frame` gives the picture; `surface` has its size.
+    pub fn set_detail(&mut self, k: u32) {
+        self.settle();
+        let k = k.clamp(1, 4);
+        if k != self.detail {
+            self.detail = k;
+            self.split = false;
+            self.planes.clear();
+            self.fine.clear();
+            self.pool.clear();
+            // the pictures of the other detail are of older poses
+            self.kept.clear();
+        }
+    }
+
+    pub fn detail(&self) -> u32 {
+        self.detail
+    }
+
+    /// The planes of the screen, `detail` squared: plane `j * detail + i` holds the sub-pixel (i, j) of each pixel of the frame. Only
+    /// `model`, `projectile`, `debris` and `shard` items, and features that fall over, draw differently on them.
+    pub fn screen_planes(&self) -> impl Iterator<Item = &Target> {
+        let first = &self.targets["screen"];
+        let rest = (1..(self.detail * self.detail) as usize).map(move |i| if self.split { &self.planes[i - 1] } else { first });
+        std::iter::once(first).chain(rest)
+    }
+
+    /// The planes there are, to write on: one alone, of the target `screen`, stands for all while they don't differ.
+    pub fn screen_planes_mut(&mut self) -> impl Iterator<Item = &mut Target> {
+        let rest = if self.split { &mut self.planes[..] } else { &mut [] };
+        self.targets.get_mut("screen").into_iter().chain(rest)
+    }
+
+    /// The screen at its full detail: its width, its height and its pixels.
+    pub fn fine_frame(&self) -> (i32, i32, Vec<u8>) {
+        let (k, s) = (self.detail as usize, &self.targets["screen"]);
+        let (w, h) = (s.w as usize, s.h as usize);
+        let mut out = vec![0u8; w * h * k * k];
+        let planes: Vec<&Target> = self.screen_planes().collect();
+        if w * k > 0 {
+            for (y, rows) in out.chunks_exact_mut(w * k * k).enumerate() {
+                for (row, of) in rows.chunks_exact_mut(w * k).zip(planes.chunks_exact(k)) {
+                    let line = |i: usize| &of[i].pix[y * w..(y + 1) * w];
+                    if k == 2 {
+                        for ((o, a), b) in row.chunks_exact_mut(2).zip(line(0)).zip(line(1)) {
+                            (o[0], o[1]) = (*a, *b);
+                        }
+                    } else {
+                        for i in 0..k {
+                            for (o, a) in row.iter_mut().skip(i).step_by(k).zip(line(i)) {
+                                *o = *a;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (s.w * k as i32, s.h * k as i32, out)
+    }
+
+    /// The planes, to draw on at the full detail; `put_planes` gives them back.
+    pub(crate) fn fine_planes(&mut self) -> Planes {
+        self.settle();
+        let first = self.targets.remove("screen").unwrap_or_else(|| Target::new(self.frame.0, self.frame.1));
+        let mut p = std::mem::take(&mut self.planes);
+        // an item that failed half-way may have lost them
+        if !self.split || p.len() + 1 != (self.detail * self.detail) as usize {
+            self.split = true;
+            p.resize_with((self.detail * self.detail) as usize - 1, || Target::new(0, 0));
+            for t in &mut p {
+                (t.w, t.h, t.ext) = (first.w, first.h, first.ext);
+                t.pix.clone_from(&first.pix);
+            }
+        }
+        let (w, h) = (first.w, first.h);
+        p.insert(0, first);
+        Planes { k: self.detail as i32, w, h, p }
+    }
+
+    pub(crate) fn put_planes(&mut self, mut p: Planes) {
+        let first = p.p.remove(0);
+        self.targets.insert("screen".to_string(), first);
+        self.planes = p.p;
+    }
+
+    /// Draws a 2D item on every plane of the screen where they may differ.
+    pub(crate) fn on_planes(&mut self, mut draw: impl FnMut(&mut Renderer)) {
+        self.settle();
+        for i in 0..if self.split { self.planes.len() } else { 0 } {
+            let swap = |r: &mut Renderer| {
+                if let (Some(s), Some(p)) = (r.targets.get_mut("screen"), r.planes.get_mut(i)) {
+                    std::mem::swap(s, p);
+                }
+            };
+            swap(self);
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(self)));
+            swap(self);
+            if let Err(e) = res {
+                std::panic::resume_unwind(e);
+            }
+        }
+        draw(self);
     }
 
     pub fn new(vfs: Vfs, tab: Tables) -> Renderer {
@@ -493,6 +658,9 @@ impl Renderer {
             fonts: HashMap::new(),
             maps: HashMap::new(),
             models: HashMap::new(),
+            stamps: Vec::new(),
+            gathers: false,
+            ahead: None,
             tex_index: None,
             tex_names: NameMap::default(),
             kept: HashMap::new(),
@@ -502,6 +670,29 @@ impl Renderer {
             tick: 0,
             scroll: (0, 0),
             anim: HashMap::new(),
+            surface: None,
+            flat_shadows: true,
+            crisp: false,
+            whole: false,
+            cargo_marks: Vec::new(),
+            detail: 1,
+            planes: Vec::new(),
+            split: false,
+            fine: HashMap::new(),
+            pool: Default::default(),
+            pose: None,
+            view: None,
+            scratch: Default::default(),
+        }
+    }
+
+    /// Clears `surface`, when there is one, and gives it the screen's size: to be called before a frame's first item.
+    pub fn begin_surface(&mut self) {
+        self.take_ahead();
+        self.pool.next_frame();
+        if let Some(s) = &mut self.surface {
+            let k = self.detail as i32;
+            s.clear(self.frame.0 * k, self.frame.1 * k);
         }
     }
 
@@ -543,18 +734,18 @@ impl Renderer {
         self.targets.insert(tname.to_string(), t);
     }
 
-    pub fn gaf(&mut self, file: &str) -> Option<Rc<Gaf>> {
+    pub fn gaf(&mut self, file: &str) -> Option<Arc<Gaf>> {
         if let Some(g) = self.gafs.get(file) {
             return g.clone();
         }
-        let g = self.vfs.read(file).and_then(Gaf::parse).map(Rc::new);
+        let g = self.vfs.read(file).and_then(Gaf::parse).map(Arc::new);
         self.gafs.insert(file.to_string(), g.clone());
         g
     }
 
     /// A GAF frame by file, entry and frame, with the offsets of the name when given.
     pub fn gaf_frame(&mut self, file: &str, entry: &str, frame: usize, offs: Option<(i32, i32)>) -> Option<Rc<Picture>> {
-        let key = format!("{}\u{1}{}\u{1}{}\u{1}{:?}", file, entry, frame, offs);
+        let key = crate::ahead::frame_key(file, entry, frame, offs);
         if let Some(p) = self.gaf_pics.get(&key) {
             return p.clone();
         }
@@ -646,6 +837,11 @@ impl Renderer {
         let f = self.vfs.read(&format!("maps/{}.tnt", name)).and_then(Tnt::parse).map(Rc::new);
         self.maps.insert(name.to_string(), f.clone());
         f
+    }
+
+    /// The lowest and the highest corner of a model at rest, in pixels of height over its origin; the name is as in an item, in small letters.
+    pub fn model_span(&mut self, name: &str) -> Option<(f32, f32)> {
+        self.model(name).map(|m| m.span())
     }
 
     pub fn model(&mut self, name: &str) -> Option<Rc<Model>> {

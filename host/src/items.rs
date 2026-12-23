@@ -2,6 +2,8 @@
 
 use crate::formats::Picture;
 use crate::raster::*;
+use crate::stamps::Stamp;
+use crate::tables::Tables;
 use std::rc::Rc;
 
 fn pair(s: &str) -> (i32, i32) {
@@ -12,7 +14,7 @@ fn pair(s: &str) -> (i32, i32) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum SK {
+pub(crate) enum SK {
     Sprite,
     Opaque,
     Blend,
@@ -20,6 +22,22 @@ enum SK {
     Shadow,
     Lit(i32),
     Erase(i32),
+}
+
+impl SK {
+    /// The kind of a sprite item, whose fourth field is `row`.
+    fn of(kind: &str, row: i32) -> Option<SK> {
+        Some(match kind {
+            "sprite" => SK::Sprite,
+            "sprite_opaque" => SK::Opaque,
+            "sprite_blend" => SK::Blend,
+            "sprite_gray" => SK::Gray,
+            "sprite_shadow" => SK::Shadow,
+            "sprite_lit" => SK::Lit(row),
+            "sprite_erase" => SK::Erase(row),
+            _ => return None,
+        })
+    }
 }
 
 impl Renderer {
@@ -54,6 +72,53 @@ impl Renderer {
     }
 
     pub fn item(&mut self, tk: &[&str]) {
+        if self.pose.is_some() && self.posed_item(tk) {
+            return;
+        }
+        if self.detail == 1 {
+            return self.item_once(tk);
+        }
+        if self.gathered(tk) {
+            return;
+        }
+        if !matches!(tk[0], "projectile" | "debris" | "shard") {
+            self.settle();
+        }
+        if tk.get(1) != Some(&"screen") {
+            return self.item_once(tk);
+        }
+        match tk[0] {
+            // the whole view is drawn anew, on one plane until a model comes
+            "terrain" | "clear" => {
+                self.split &= tk[0] == "terrain" && !self.covers(tk);
+                self.on_planes(|r| r.item_once(tk));
+            }
+            "projectile" | "debris" | "shard" => self.item_once(tk),
+            _ => self.on_planes(|r| r.item_once(tk)),
+        }
+    }
+
+    /// Gathers a sprite, when it can be.
+    fn gathered(&mut self, tk: &[&str]) -> bool {
+        // on one plane until a model comes
+        if !self.gathers || tk.len() < 7 || tk[1] != "screen" || !(self.split || !self.stamps.is_empty()) || tk[6].starts_with("target:") {
+            return false;
+        }
+        let n = |i: usize| tk.get(i).map_or(0, |s| pnum(s));
+        let Some(sk) = SK::of(tk[0], n(9)) else { return false };
+        let Some(p) = self.picture(tk[6]) else { return false };
+        let clip = Clip { l: n(2), t: n(3), r: n(4).wrapping_sub(1), b: n(5).wrapping_sub(1) };
+        self.stamp(Stamp::Sprite { clip, p, at: (n(7), n(8)), sk });
+        true
+    }
+
+    /// Whether a `terrain` item draws over everything that was drawn at the full detail: that is always inside the view.
+    fn covers(&mut self, tk: &[&str]) -> bool {
+        let n = |i: usize| tk.get(i).map_or(0, |s| pnum(s));
+        self.view.is_none_or(|v| n(2) <= v.l && n(3) <= v.t && n(4) > v.r && n(5) > v.b)
+    }
+
+    fn item_once(&mut self, tk: &[&str]) {
         let kind = tk[0];
         if tk.len() < 6 {
             return;
@@ -298,15 +363,7 @@ impl Renderer {
             "sprite" | "sprite_opaque" | "sprite_blend" | "sprite_gray" | "sprite_shadow" | "sprite_lit" | "sprite_erase" => {
                 let pname = f.get(0).copied().unwrap_or("");
                 let (x, y) = (arg(1), arg(2));
-                let sk = match kind {
-                    "sprite" => SK::Sprite,
-                    "sprite_opaque" => SK::Opaque,
-                    "sprite_blend" => SK::Blend,
-                    "sprite_gray" => SK::Gray,
-                    "sprite_shadow" => SK::Shadow,
-                    "sprite_lit" => SK::Lit(arg(3)),
-                    _ => SK::Erase(arg(3)),
-                };
+                let Some(sk) = SK::of(kind, arg(3)) else { return };
                 match self.picture_or_target(pname) {
                     Some(p) => self.draw_sprite(tname, &clip, &p, x, y, sk),
                     None => {
@@ -326,111 +383,7 @@ impl Renderer {
 
     fn draw_sprite(&mut self, tname: &str, clip: &Clip, p: &Picture, x: i32, y: i32, sk: SK) {
         let tab = self.tab.clone();
-        let (blend, gray, light) = (&tab.blend, &tab.gray, &tab.light);
-        let mut t = self.target_mut(tname);
-        let layers: &[Picture] = if p.layers.is_empty() { std::slice::from_ref(p) } else { &p.layers };
-        let layered = !p.layers.is_empty();
-        match sk {
-            SK::Sprite => {
-                for l in layers {
-                    if layered && l.blend != 0 {
-                        draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
-                    } else {
-                        copy_cells(&mut t, clip, l, x, y);
-                    }
-                }
-            }
-            SK::Opaque => {
-                if !layered && p.compressed == 0 {
-                    let ox = x.wrapping_sub(p.xo);
-                    let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
-                            t.pix[(ty * t.w + tx) as usize] = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
-                        }
-                    }
-                } else {
-                    for l in layers {
-                        if layered && l.blend != 0 {
-                            draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
-                        } else {
-                            copy_cells(&mut t, clip, l, x, y);
-                        }
-                    }
-                }
-            }
-            SK::Blend => {
-                for l in layers {
-                    draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
-                }
-            }
-            SK::Gray => {
-                if p.compressed == 0 {
-                    for l in layers {
-                        if layered && l.compressed != 0 {
-                            continue;
-                        }
-                        draw_cells(&mut t, clip, l, x, y, |d, _| *d = gray[*d as usize]);
-                    }
-                }
-            }
-            SK::Shadow => {
-                for l in layers {
-                    draw_cells(&mut t, clip, l, x, y, |d, s| {
-                        let row = s as i32 - 79;
-                        if row >= 0 && row < 32 {
-                            *d = light[row as usize * 256 + *d as usize];
-                        }
-                    });
-                }
-            }
-            SK::Lit(row) => {
-                if layered {
-                    for l in layers {
-                        draw_cells(&mut t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
-                    }
-                } else if p.compressed != 0 {
-                    let row = (row & 31) as usize;
-                    draw_cells(&mut t, clip, p, x, y, |d, s| *d = light[row * 256 + s as usize]);
-                } else {
-                    // uncompressed: the key is the row, the light table is read at 256*s + d
-                    let ox = x.wrapping_sub(p.xo);
-                    let oy = y.wrapping_sub(p.yo);
-                    for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
-                        for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
-                            let s = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
-                            if s as i32 != row {
-                                let di = (ty * t.w + tx) as usize;
-                                let idx = s as usize * 256 + t.pix[di] as usize;
-                                if idx < light.len() {
-                                    t.pix[di] = light[idx];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            SK::Erase(parity) => {
-                if p.compressed == 0 {
-                    for l in layers {
-                        if layered && l.compressed != 0 {
-                            continue;
-                        }
-                        let ox = x.wrapping_sub(l.xo);
-                        let oy = y.wrapping_sub(l.yo);
-                        let (cl, ct, cr, cb) = (clip.l, clip.t, clip.r, clip.b);
-                        for ty in ct.max(oy).max(0)..(cb.wrapping_add(1)).min(oy.wrapping_add(l.h)).min(t.h) {
-                            for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
-                                let i = ((ty - oy) * l.w + (tx - ox)) as usize;
-                                if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
-                                    t.pix[(ty * t.w + tx) as usize] = 0;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        sprite_on(self.target_mut(tname), &tab, clip, p, x, y, sk);
     }
 
     fn quad(&mut self, tname: &str, clip: &Clip, f: &[&str], area: (i32, i32, i32, i32)) {
@@ -515,6 +468,9 @@ impl Renderer {
         let (sx, sy) = (pnum(f[1]), pnum(f[2]));
         self.cur_map = Some(name.clone());
         self.scroll = (sx, sy);
+        if tname == "screen" {
+            self.view = Some(Clip { l: area.0, t: area.1, r: area.2.wrapping_sub(1), b: area.3.wrapping_sub(1) });
+        }
         let map = match self.map(&name) {
             Some(m) => m,
             None => {
@@ -612,6 +568,114 @@ fn blit_copy(t: &mut Target, a: (i32, i32, i32, i32), spix: &[u8], sw: i32, sh: 
             let (sx, sy) = (x - bx, y - by);
             let v = if sx >= 0 && sy >= 0 && sx < sw && sy < sh { spix[(sy * sw + sx) as usize] } else { 0 };
             t.pix[(y * t.w + x) as usize] = v;
+        }
+    }
+}
+
+/// Draws a picture on a target.
+pub(crate) fn sprite_on(t: &mut Target, tab: &Tables, clip: &Clip, p: &Picture, x: i32, y: i32, sk: SK) {
+    let (blend, gray, light) = (&tab.blend, &tab.gray, &tab.light);
+    let layers: &[Picture] = if p.layers.is_empty() { std::slice::from_ref(p) } else { &p.layers };
+    let layered = !p.layers.is_empty();
+    match sk {
+        SK::Sprite => {
+            for l in layers {
+                if layered && l.blend != 0 {
+                    draw_cells(t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+                } else {
+                    copy_cells(t, clip, l, x, y);
+                }
+            }
+        }
+        SK::Opaque => {
+            if !layered && p.compressed == 0 {
+                let ox = x.wrapping_sub(p.xo);
+                let oy = y.wrapping_sub(p.yo);
+                for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                    for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
+                        t.pix[(ty * t.w + tx) as usize] = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
+                    }
+                }
+            } else {
+                for l in layers {
+                    if layered && l.blend != 0 {
+                        draw_cells(t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+                    } else {
+                        copy_cells(t, clip, l, x, y);
+                    }
+                }
+            }
+        }
+        SK::Blend => {
+            for l in layers {
+                draw_cells(t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+            }
+        }
+        SK::Gray => {
+            if p.compressed == 0 {
+                for l in layers {
+                    if layered && l.compressed != 0 {
+                        continue;
+                    }
+                    draw_cells(t, clip, l, x, y, |d, _| *d = gray[*d as usize]);
+                }
+            }
+        }
+        SK::Shadow => {
+            for l in layers {
+                draw_cells(t, clip, l, x, y, |d, s| {
+                    let row = s as i32 - 79;
+                    if row >= 0 && row < 32 {
+                        *d = light[row as usize * 256 + *d as usize];
+                    }
+                });
+            }
+        }
+        SK::Lit(row) => {
+            if layered {
+                for l in layers {
+                    draw_cells(t, clip, l, x, y, |d, s| *d = blend[s as usize * 256 + *d as usize]);
+                }
+            } else if p.compressed != 0 {
+                let row = (row & 31) as usize;
+                draw_cells(t, clip, p, x, y, |d, s| *d = light[row * 256 + s as usize]);
+            } else {
+                // uncompressed: the key is the row, the light table is read at 256*s + d
+                let ox = x.wrapping_sub(p.xo);
+                let oy = y.wrapping_sub(p.yo);
+                for ty in clip.t.max(oy).max(0)..(clip.b.wrapping_add(1)).min(oy.wrapping_add(p.h)).min(t.h) {
+                    for tx in clip.l.max(ox).max(0)..(clip.r.wrapping_add(1)).min(ox.wrapping_add(p.w)).min(t.w) {
+                        let s = p.pix[((ty - oy) * p.w + (tx - ox)) as usize];
+                        if s as i32 != row {
+                            let di = (ty * t.w + tx) as usize;
+                            let idx = s as usize * 256 + t.pix[di] as usize;
+                            if idx < light.len() {
+                                t.pix[di] = light[idx];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SK::Erase(parity) => {
+            if p.compressed == 0 {
+                for l in layers {
+                    if layered && l.compressed != 0 {
+                        continue;
+                    }
+                    let ox = x.wrapping_sub(l.xo);
+                    let oy = y.wrapping_sub(l.yo);
+                    let (cl, ct, cr, cb) = (clip.l, clip.t, clip.r, clip.b);
+                    for ty in ct.max(oy).max(0)..(cb.wrapping_add(1)).min(oy.wrapping_add(l.h)).min(t.h) {
+                        for tx in cl.max(ox).max(0)..(cr.wrapping_add(1)).min(ox.wrapping_add(l.w)).min(t.w) {
+                            let i = ((ty - oy) * l.w + (tx - ox)) as usize;
+                            if l.present(i) && ((tx + ty) & 1) == (parity & 1) {
+                                t.pix[(ty * t.w + tx) as usize] = 0;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

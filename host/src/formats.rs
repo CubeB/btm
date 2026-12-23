@@ -218,13 +218,53 @@ pub struct Piece {
 pub struct Model {
     /// Pieces in tree order (a piece, its children and theirs, then its next sibling); 0 is the root.
     pub pieces: Vec<Piece>,
+    /// The faces' normals (`crate::surface::corner_normals`), made when they are first asked for.
+    pub normals: std::cell::OnceCell<crate::surface::Normals>,
+    span: std::cell::OnceCell<(f32, f32)>,
+    /// The faces as the fine pictures read them, made when they are first asked for.
+    pub table: std::cell::OnceCell<crate::model::Table>,
     cells: usize,
     seen: std::collections::HashSet<usize>,
 }
 
 impl Model {
+    /// A model of (name, offset, vertices, flat faces with their colours, parent).
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub fn made(pieces: Vec<(&str, [i32; 3], Vec<[i32; 3]>, Vec<(i32, Vec<u16>)>, Option<usize>)>) -> Model {
+        let prim = |(colour, idx)| Prim { colour, idx, ext: Vec::new(), io: 0, tex: None };
+        let piece = |(name, offset, verts, faces, parent): (&str, _, _, Vec<_>, _)| Piece {
+            name: name.to_string(),
+            offset,
+            verts,
+            vo: 0,
+            prims: faces.into_iter().map(prim).collect(),
+            selection: -1,
+            parent,
+        };
+        Model { pieces: pieces.into_iter().map(piece).collect(), normals: Default::default(), span: Default::default(), table: Default::default(), cells: 0, seen: Default::default() }
+    }
+
+    /// The lowest and the highest corner of the model at rest, in pixels of height over its origin.
+    pub fn span(&self) -> (f32, f32) {
+        *self.span.get_or_init(|| {
+            let mut up: Vec<i32> = Vec::with_capacity(self.pieces.len());
+            let mut span = (i32::MAX, i32::MIN);
+            for p in &self.pieces {
+                // a piece comes after its parent
+                let of = p.parent.and_then(|q| up.get(q)).copied().unwrap_or(0).wrapping_add(p.offset[1]);
+                up.push(of);
+                for v in &p.verts {
+                    let y = v[1].wrapping_add(of);
+                    span = (span.0.min(y), span.1.max(y));
+                }
+            }
+            if span.0 > span.1 { (0.0, 0.0) } else { (span.0 as f32 / 65536.0, span.1 as f32 / 65536.0) }
+        })
+    }
+
     pub fn parse(d: &[u8]) -> Option<Model> {
-        let mut m = Model { pieces: Vec::new(), cells: 0, seen: Default::default() };
+        let mut m = Model { pieces: Vec::new(), normals: Default::default(), span: Default::default(), table: Default::default(), cells: 0, seen: Default::default() };
         m.chain(d, 0, None, 0)?;
         if m.pieces.is_empty() {
             return None;

@@ -17,6 +17,23 @@
   picture kinds, text and terrain.
 - `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (`s` alone: lit fills, doubled and shrunk; the letter `l` makes the fills plain, `a` keeps the own size), shadow,
   composite, build effect, cargo, texture clock).
+- `src/surface.rs`: the shape (normals and heights) of the models on the screen, for the effects pass of the play-test. Off unless
+  `Renderer::surface` is set, and it never changes a pixel. A picture's faces are then filled once with four more values
+  (`fill_face_n::<8>`), a kept picture keeps its shape with heights from the unit's `y`, and a doubled one averages the drawn pixels.
+- `src/pose.rs`: display-only poses for the next item (`Renderer::pose`): a unit lifted over its shadow, a feature falling about its foot, a
+  plant swaying about it.
+  Off unless set. `Renderer::crisp` draws structures' pictures at their own size, as with the letter `a`.
+- `src/fine.rs`: the 3D items at `Renderer::set_detail` (2 to 4) times the frame's detail. The screen is then that many squared planes of the
+  frame's size, one for each sub-pixel; 2D items run unchanged on each, and `fine_frame` puts them together. At 1 it is not used.
+  Units in the same pose share one kept picture (`Pool`, by a hash of all that the picture depends on), and `Renderer::prepare` makes the
+  pictures that a frame needs ahead, on up to 10 threads; which thread makes one changes nothing in it. Corners are turned once by the
+  piece's whole turn, and a small face's values are taken as even over it: both differ from the frame's own size by rounding only.
+  The pieces of a unit that did not move since the picture before are kept as a layer of their own, and only the others are drawn over it:
+  where faces of both have the same height, the moving one may win, a few pixels in a frame.
+- `src/stamps.rs`: at a detail over 1, between `Renderer::gather` and `Renderer::paint`, models, their shadows, sprites and flying pieces are
+  written down and put on the planes by several threads, each plane in the items' order. Every other item paints first what is gathered, so
+  the pixels are those of drawing at once. A caller that reads the screen itself calls `paint` before.
+- `src/ahead.rs`: `Renderer::read_ahead` reads the textures and all models on a thread; a frame that wants one earlier reads it itself.
 - `src/util.rs`: SHA-256 and inflate (no crates are used at all).
 
 No crates from crates.io: SHA-256, inflate and the archive reader are small and written here, so nothing is fetched.
