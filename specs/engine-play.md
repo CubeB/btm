@@ -1059,7 +1059,7 @@ a full sim event queue) ends the run through the module-fatal path with status 2
 
 ### 4.14 Matches of a mod with a higher unit limit (btm's own)
 
-This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.6): the original game stops at 500 units a player and the kit's
+This section is btm's own and, but for a frame's long input arrays, is reached only through a mod (`specs/mods.md`, 4.6): the original game stops at 500 units a player and the kit's
 `PlayerView` holds no more. Without such a mod a match plays exactly as the rest of this spec says, with the same bytes in every log.
 
 - **The unit limit** is the options record's `maxUnits` when it is not 0: `Game.maxUnits` and `maxUnitsSetting`, from which
@@ -1068,13 +1068,18 @@ This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.
   cell of the view keeps a unit's in 15 bits.
 - **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on, and the head's word 0x1c.
 
-**At the default limit or below** every table and area is where the kit puts it, with the kit's size.
+**At the default limit or below** every table and area is where the kit puts it, with the kit's size, but for a frame's input arrays that
+pass the scratch area.
+
+**At any limit**, with or without a mod:
+
+- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the host's second region,
+  the 256 MiB after the manifest's memory: its last 32 MiB at 250 or below. A mapped radar snapshot (4.6) passes the scratch area by
+  itself on a map of 1280 by 1280 (Seven Islands): 409,612 bytes. Above 250 a radar snapshot of many units, at 48 bytes for each, does so too.
 
 **Above 250**, in the host's memory and nowhere in the simulation's records:
 
-- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the host's second region,
-  the 256 MiB after the manifest's memory. A radar snapshot has 48 bytes for each unit.
-- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after them, its header of 16 bytes included, not the 2 MiB in the sim block.
+- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after the frame's input arrays, its header of 16 bytes included, not the 2 MiB in the sim block.
 - **The sim event queue** holds 65,536 records, not 4,096, or, when that is less than 40 x limit, the next power of two from there. It lies after the radar
   arena, its header first.
 - **The head words.** At each match load the core writes the offsets of the match's queue and arena to the head's words 0x2c and 0x30, and their
