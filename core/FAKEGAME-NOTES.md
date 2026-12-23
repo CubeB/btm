@@ -1,5 +1,8 @@
 # The synthetic game directory (`tools/fakegame.py`) and what running the core on it found
 
+For tests that need neither retail data nor the kit, the crate `made-data` makes a smaller game directory with invented names
+(`cargo run -- DIR` in `made-data`); `core/tests/made_data.rs` plays matches on it. What follows is about the script.
+
 There is no retail data on this machine. `tools/fakegame.py` builds a small, format-correct game directory so that
 `core play --game DIR /data/reference/scenarios/NAME.txt --out OUT` can be run end to end.
 

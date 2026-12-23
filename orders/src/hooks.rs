@@ -68,6 +68,11 @@ mod raise {
         !wanted(1, id, 256) || ask(1, [number(u), w as i32, id, number(target)], 1) != 0
     }
 
+    pub fn holds_weapons(u: u32, kind: u32) -> bool {
+        let ty = r16(u + U_DEF_INDEX) as i32;
+        !wanted(18, ty, 65536) || ask(18, [number(u), kind as i32, ty], 1) != 0
+    }
+
     pub fn level(u: u32, use_: i32, engine: i32) -> i32 {
         let ty = r16(u + U_DEF_INDEX) as i32;
         if !wanted(9, ty, 65536) {
@@ -107,6 +112,18 @@ pub fn reaches_out_of_water(_u: u32, _w: u32, _target: u32) -> bool {
     return raise::reaches_out_of_water(_u, _w, _target);
     #[cfg(not(feature = "mods"))]
     false
+}
+
+/// The claim of an order that works on a unit: all three slots, or with `WeaponSlotsForOrder` refused none, which releases those
+/// an earlier order held.
+#[inline(always)]
+pub fn claim_for_work(r: &crate::ord::Run) {
+    #[cfg(feature = "mods")]
+    if !raise::holds_weapons(r.u, crate::gettype::canon(r8(r.o + O_KIND))) {
+        crate::api::release_w(r.u, 3);
+        return;
+    }
+    crate::api::claim(r.u, 3);
 }
 
 /// The veteran level a unit being captured resists with.

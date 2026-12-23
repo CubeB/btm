@@ -53,7 +53,7 @@ pub fn k_mobile_build(r: &Run) -> u32 {
                 wake(o, 30);
                 return 2;
             }
-            claim(u, 3);
+            crate::hooks::claim_for_work(r);
             let q = opos(o);
             unsafe { snap_world_pos_to_footprint(e, addr_of(&q)) };
             let q = unsafe { core::ptr::read_volatile(&q) };
@@ -368,7 +368,7 @@ pub fn k_reclaim_unit(r: &Run) -> u32 {
                     8
                 } else {
                     announce(r, 21);
-                    claim(u, 3);
+                    crate::hooks::claim_for_work(r);
                     1
                 }
             } else {
@@ -606,7 +606,7 @@ pub fn k_repair_unit(r: &Run) -> u32 {
                 gain(o, 0xe8);
                 2
             } else {
-                claim(u, 3);
+                crate::hooks::claim_for_work(r);
                 start_building_script(r, build_heading(u, tp));
                 1
             }
@@ -655,7 +655,7 @@ pub fn k_repair_unit_nomove(r: &Run) -> u32 {
                 return 7;
             }
             if build_left_zero(v) && r8(u + U_ACTIVATE) & 1 != 0 {
-                claim(u, 3);
+                crate::hooks::claim_for_work(r);
                 1
             } else {
                 8

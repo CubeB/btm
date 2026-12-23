@@ -35,6 +35,8 @@ Every socket is on the loopback address; nothing here reaches another machine.
     wait; `players` shows them with their names; `kick` removes one, which is told and leaves with code 4, and another takes its
     slot; `map` to a map the game data does not have is refused; `start` fixes the match with the people present and their names,
     and every peer plays it to its last tick with one record;
+  * kickstart: the host's terminal gives `kick` and `start` at once; the match is made for the guest who is left.
+
   * lobbymap: the host changes the map to another the game data has; the guest sees it, and both play the new map in sync. The
     guest joined in slot 2 of 3 and plays slot 1 of the match made again for the two present;
   * lobbyfile: with a scenario file the map cannot be changed, and a match started with fewer people than its slots of people
@@ -348,6 +350,31 @@ def map_case(a, d, res):
     res.append(("the match is made again for the two present: the guest plays slot 1", "player1.name Bob" in t0 and "player2." not in t0 and "joined as slot 1" in log_of(bout), ""))
 
 
+def kick_start_case(a, d, res):
+    """The host removes a guest and starts in one go, so that both are read before the guest's drop is handled: the match is made for
+    the one who is left, who takes the slot of the one who is gone."""
+    port = free_port()
+    ticks = 300
+    host, hout = peer(a, d, None, None, ["--host", "--players", "3", "--port", str(port), "--advertise", LOOP, "--lobby", "--map", "Painted Desert", "--ticks", str(ticks), "--name", "Alice"], tag="host", stdin=subprocess.PIPE)
+    wait_for(os.path.join(hout, "port.txt"))
+    outs, procs = {"host": hout}, {"host": host}
+    for slot, name in ((1, "Bob"), (2, "Carol")):
+        procs[name], outs[name] = peer(a, d, None, None, ["--join", "%s:%d" % (LOOP, port), "--name", name], tag=name.lower())
+        wait_log(hout, 'slot %d joined as "%s"' % (slot, name))
+    typed(host, "kick 1\nstart")
+    codes = {}
+    for k in ("Bob", "Carol", "host"):
+        try:
+            codes[k] = procs[k].wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            procs[k].kill()
+            codes[k] = "timeout"
+    want = "lockstep: reached tick %d;" % ticks
+    res.append(("the two who are left reach the last tick", codes == {"Bob": 4, "Carol": 0, "host": 0} and all(last_line(outs[k]).startswith(want) for k in ("host", "Carol")), str(codes)))
+    t = scenario_of(hout)
+    res.append(("the match is theirs alone", t == scenario_of(outs["Carol"]) and "player1.name Carol" in t and "Bob" not in t and "player2." not in t, ""))
+
+
 def lobby_file_case(a, d, res):
     """A host with `--lobby` and a scenario file: its map cannot be changed, and a match started with fewer people than the scenario's
     slots of people keeps the others as players who do nothing."""
@@ -513,6 +540,11 @@ def run_case(a, case):
         res.append(("the killed peer leaves at one tick", len(leaves) == 1, "tick %s" % (leaves[0][1] if leaves else "none")))
         log = open(os.path.join(outs[0], "log.txt")).read()
         res.append(("the host says it dropped slot 2", "slot 2 is dropped" in log, ""))
+        # the killed peer's record is cut off: it replays as far as it goes
+        path2, r2 = record(outs[2])
+        hashes = sum(1 for l in r2 if l[0] == "h")
+        code, line = replay(a, d, path2, 2) if path2 else (None, "no record")
+        res.append(("the killed peer's record replays to its end", code == 0 and hashes > 1 and ("%d sync hashes equal to the record's" % hashes) in line, "exit %s, %s" % (code, line)))
     elif case == "desync":
         outs, codes, _, _ = match(a, d, "combat", [0, 1], poke=500)
         lines = {slot: last_line(outs[slot]) for slot in (0, 1)}
@@ -647,7 +679,8 @@ def run_case(a, case):
         other = os.path.join(d, "other.bin")
         with open(other, "wb") as f:
             f.write(b"another file")
-        time.sleep(0.5)
+        # by now the host has loaded the match: a guest who leaves must not make it start
+        time.sleep(4)
         g2, o2 = peer(a, os.path.join(d, "guest-other"), None, 1, ["--join", "%s:%d" % (LOOP, port), "--ai-mod", other])
         c2 = g2.wait(timeout=120)
         res.append(("a guest with another file is told so", c2 == 4 and "is another" in last_line(o2), "exit %s" % c2))
@@ -658,6 +691,8 @@ def run_case(a, case):
         c3, ch = g3.wait(timeout=300), host.wait(timeout=300)
         want = "lockstep: reached tick %d;" % ticks_of("walk")
         res.append(("a guest with the file plays the match", (ch, c3) == (0, 0) and last_line(o3).startswith(want), "exit %s and %s" % (ch, c3)))
+    elif case == "kickstart":
+        kick_start_case(a, d, res)
     elif case == "lobby":
         lobby_case(a, d, res)
     elif case == "lobbymap":
@@ -711,7 +746,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "lobbymap", "lobbyfile"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "kickstart", "lobbymap", "lobbyfile"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0

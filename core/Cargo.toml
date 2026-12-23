@@ -1,6 +1,7 @@
 [package]
 name = "engine-core"
 version = "0.1.4"
+license = "MIT"
 edition = "2021"
 
 [dependencies]
@@ -16,6 +17,10 @@ blake3 = { version = "1", features = ["pure"], optional = true }
 # where Cranelift has a back end (the list is build.rs's too); elsewhere the interpreter stays.
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "riscv64", target_arch = "s390x"))'.dependencies]
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+
+# the game data of tests/made_data.rs
+[dev-dependencies]
+btm-made-data = { path = "../made-data" }
 
 [features]
 default = ["jit"]

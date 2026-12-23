@@ -36,8 +36,8 @@ mod variant;
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod write;
+#[cfg(any(test, feature = "write"))]
+pub(crate) mod write;
 
 use std::borrow::Cow;
 use std::fmt;

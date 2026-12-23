@@ -24,6 +24,8 @@ Cases and checks:
   * build: a guest of another build joins, and the host warns that it runs another build.
   * internet: the host hosts "over the internet", accepts the notice, learns its address from a fake STUN server on loopback, and a
     guest joins by that code.
+  * hostexit, guestexit: the host (the guest) leaves a match by the options menu's Exit, to the main menu and to the desktop; a guest is
+    told that the host ended the match, and a host left alone wins, though the exit menu had paused the match.
   * hostleave, guestleave: the host (the guest) leaves the room by Previous Menu; the other is told within 2 seconds ("The host
     closed the game.", "Bob left.").
   * computer: the host alone puts a computer player in an open seat, sets its colour, side and team, opens another seat and gives
@@ -77,6 +79,10 @@ SEAT1 = (57, 99)
 YES = (239, 183)
 COMMANDER = (560, 103)
 SCORE_MAIN_MENU = (520, 425)
+EXIT = (62, 374)
+EXIT_TO_MENU = (385, 190)
+EXIT_GAME = (385, 221)
+EXIT_YES = (312, 254)
 
 
 def click(f, xy):
@@ -275,7 +281,7 @@ def main_case(a):
         r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", hr[i], "--slot", "1"], capture_output=True, text=True)
         line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
         all_h = sum(1 for l in a1 if l[0] == "h")
-        res.append(("match %d: the host's record replays headless as the other player" % (i + 1), ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+        res.append(("match %d: the host's record replays headless as the other player" % (i + 1), ("%d sync hashes equal to the record's" % all_h) in line and r.returncode == 0, "exit %d, %s" % (r.returncode, line)))
     return res
 
 
@@ -517,6 +523,48 @@ def guestleave_case(a):
     return leave_case(a, "guest")
 
 
+def exit_match(a, who, item):
+    """`who` leaves a match the menus started by the options menu's Exit, then `item` ("menu" or "game") and Yes."""
+    c = Case(a, "exit%s-%s" % (item, who))
+    env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_SCENARIO": os.path.join(SCEN, "decided.txt")}
+    other = "guest" if who == "host" else "host"
+    s = {"host": "55 shot\n" + host_session(60, "Alice") + "170 wait seats 2\n175 wait ms 1500\n" + click(210, START) + "230 wait started\n",
+         "guest": "55 shot\n" + guest_session(60, "Bob") + "180 wait phase 2\n185 wait ms 500\n230 wait started\n"}
+    # F2 opens the options menu, which pauses the match
+    s[who] += "500 key down 113\n502 key up 113\n" + click(510, EXIT) + click(520, EXIT_TO_MENU if item == "menu" else EXIT_GAME) + click(532, EXIT_YES) + "700 shot\n"
+    s[other] += "700 shot\n"
+    c.start("host", s["host"], 720, env)
+    c.wait_code()
+    c.start("guest", s["guest"], 720, env)
+    codes = c.finish()
+    mine, theirs = c.log(who), c.log(other)
+    left = codes[who] == 0 and "lockstep: the player left the match" in mine and "menu: failed" not in mine
+    if item == "menu":
+        def shot(f):
+            try:
+                return png_rgb(os.path.join(c.dir, who, "shots", "frame-%05d.png" % f))
+            except OSError:
+                return None
+        res = [("%s: Exit to Menu leaves the match for the main menu" % who, left and shot(700) is not None and shot(700) == shot(55), "exit %s" % codes[who])]
+    else:
+        res = [("%s: Exit Game leaves the match and ends the program" % who, left and not c.shot(who, 700), "exit %s" % codes[who])]
+    if who == "host":
+        told = [l for l in theirs.splitlines() if l.startswith("menu: failed: ")]
+        res.append(("and the guest is told", told == ["menu: failed: The host ended the match."], " / ".join(told)))
+    else:
+        # nobody else is left, so the match goes on just to its end
+        res.append(("and the pause ends with it: the host wins", "the player who paused it is gone" in theirs and "lockstep: the match is over after tick" in theirs, ""))
+    return res
+
+
+def hostexit_case(a):
+    return exit_match(a, "host", "menu") + exit_match(a, "host", "game")
+
+
+def guestexit_case(a):
+    return exit_match(a, "guest", "menu") + exit_match(a, "guest", "game")
+
+
 def rec_text(path):
     """The match's text a record holds (its `scenario` line, in hex)."""
     try:
@@ -538,7 +586,7 @@ def replay(a, c, rec, name, slot):
     r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", rec, "--slot", str(slot)], capture_output=True, text=True)
     line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
     n = sum(1 for l in rec_lines(rec) if l[0] == "h")
-    return ("%d sync hashes equal to the record's" % n) in line and "desync" not in line and n > 0, line
+    return ("%d sync hashes equal to the record's" % n) in line and r.returncode == 0 and n > 0, "exit %d, %s" % (r.returncode, line)
 
 
 def computer_case(a):
@@ -968,7 +1016,7 @@ def two_case(a):
     return [("two hosts are both listed", "menu: found Alice's game" in gl and "menu: found Carol's game" in gl and "wait: gave up" not in gl, "exit %s" % codes)]
 
 
-CASES = {"main": main_case, "room": room_case, "code": code_case, "named": named_case, "nohost": nohost_case, "kick": kick_case, "build": build_case, "internet": internet_case,
+CASES = {"main": main_case, "room": room_case, "code": code_case, "named": named_case, "nohost": nohost_case, "kick": kick_case, "hostexit": hostexit_case, "guestexit": guestexit_case, "build": build_case, "internet": internet_case,
          "hostleave": hostleave_case, "guestleave": guestleave_case, "computer": computer_case, "seats": seats_case,
          "found": found_case, "unfound": unfound_case, "gone": gone_case, "full": full_case, "two": two_case, "size": size_case,
          "portmap": portmap_natpmp_case, "upnp": portmap_upnp_case, "portmap-refused": portmap_refused_case, "portmap-gone": portmap_gone_case}

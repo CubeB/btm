@@ -27,7 +27,9 @@ fn run(a: &Args) -> Result<i32, String> {
         }
         engine_core::play::run(&core_args(a, scenario_out));
         let msg = std::fs::read_to_string(format!("{}/lockstep.txt", a.out)).unwrap_or_default();
-        return Ok(if msg.contains("desync") || !ended(&msg) { 3 } else { 0 });
+        // a match that was decided or left early has a record that ends before the scenario's last tick
+        let played = ended(&msg) || msg.contains(ls::RECORD_ENDS);
+        return Ok(if msg.contains("desync") || !played { 3 } else { 0 });
     }
     std::env::remove_var("CORE_LOCKSTEP");
     let c = match connect(a)? {
