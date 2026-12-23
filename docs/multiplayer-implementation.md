@@ -945,6 +945,8 @@ line of text for a wait.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
   `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
+- With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
+  the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
 - The core embeds both binaries (`core/src/play/machine.rs`). `machine::use_presentation_mp(true)`, which
   `btm-playtest` calls, makes later machines load the `mp` one; `core play` and every judged path load the plain
   one. The core declares the group `netlobby` in memory (`netlobby::declare`) only for a machine that loads

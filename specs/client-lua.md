@@ -247,18 +247,19 @@ number of rows. A column, a definition's field or a state's field that says whet
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
 | `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
 
-A contact has no type, and its position is the one the radar shows, not the unit's.
+A contact has no type, and its position is the one the radar shows, not the unit's. A feature's `x` and `z` are the middle of its
+footprint, and `y` the ground there; its sight is that of the middle of its north-west cell.
 
 | Function | Result |
 | --- | --- |
 | `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and its allies) |
 | `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
-| `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each cell of 32 world pixels, row by row, then its width and height |
+| `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
 | `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
-| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload`, and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
 | `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 
 **The interface.**
@@ -279,19 +280,20 @@ A contact has no type, and its position is the one the radar shows, not the unit
 
 **Orders.** *units* is a list of unit numbers, or `nil` for the selection. Each function sends the command the interface sends
 for the same act, through the same function of the host with the same checks: a single match applies it, a match between
-people submits it to lockstep, and a record holds it as any other. A unit the player doesn't control is left out. Each
-returns `true`, or `false` when nothing was sent.
+people submits it to lockstep, and a record holds it as any other. A unit the player can't select (the column `selectable`) is
+left out. Each returns `true`, or `false` when nothing was sent, as for a place or cell outside the map, or a target that is
+neither in `View.units` nor in `View.contacts`.
 
 | Function | Command |
 | --- | --- |
-| `Order.give(units, mode, x, y, z, target, queue)` | the group order of *mode* (not 14) at a place, on *target* (a unit number or `nil`), after the units' orders when *queue* is true, else in their place |
+| `Order.give(units, mode, x, y, z, target, queue)` | the group order of *mode* (not 11 or 14) at a place, on *target* (a unit number or `nil`), after the units' orders when *queue* is true, else in their place |
 | `Order.stop(units)` | the stop order |
 | `Order.build(units, type, cx, cz, queue)` | the build order of *type* with its north-west cell there. The site is not tested first |
 | `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative |
 | `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
 
 A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of
-the player's commands.
+the player's commands. At most 1024 actions of all mods together can wait in the queue: one more is an error.
 
 ### 4.6 Drawing, and covering the view
 
@@ -302,7 +304,8 @@ running order, so a later one draws over an earlier one. Before each callback th
 the layer's; after the last, the presentation's own target and clip are as they were. A draw function called outside a
 draw callback is an error.
 
-Coordinates are screen pixels, colours are palette indices 0 to 255, and x1, y1 are the first pixel outside.
+Coordinates are screen pixels from −1000000 to 1000000, colours are palette indices 0 to 255, and x1, y1 are the first pixel
+outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 
 | Function | What it draws |
 | --- | --- |
@@ -313,7 +316,7 @@ Coordinates are screen pixels, colours are palette indices 0 to 255, and x1, y1 
 | `Draw.clip(x0, y0, x1, y1)`, `Draw.clip()` | sets the clip, inside the layer's; the layer's own again |
 | `Draw.dots(xs, ys, colors, size)` | a filled square of *size* pixels, centred, for each entry of the lists |
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
-| `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, at the ground's height; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
+| `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, at the height of the ground in the footprint's middle; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
@@ -326,7 +329,7 @@ functions give `nil`.
 | `Image.gaf(path, entry, frame)` | a frame, from 0, of a GAF file's entry |
 | `Image.pixels(w, h, bytes[, transparent])` | *w* × *h* palette indices, row by row |
 | `Image.recolor(image, from, to)` | a copy with one palette index changed to another; pixels changed to the transparent index become transparent |
-| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
+| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers, or, where that is 16 pixels or more along an axis, of at least 8 evenly spaced ones along it. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
 | `Image.refresh(image)` | makes the fog of a map image anew from the current sight |
 
 `Image.size(image)` gives an image's width and height.
