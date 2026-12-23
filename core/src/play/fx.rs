@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The most of each kind one frame may hold; the scripts' calls past it fail.
+/// The most of each kind one frame may hold. What the scripts ask for past it is left out.
 pub const MAX_LIGHTS: usize = 1024;
 pub const MAX_RINGS: usize = 64;
 pub const MAX_WAKES: usize = 4096;

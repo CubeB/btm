@@ -717,7 +717,7 @@ fn many_are_asked_for_in_one_call() {
            Fx.marks('tread', xs, xs, xs, xs, xs, xs, 1)
            Fx.marks('wheel', xs, xs, xs, xs, xs, xs, xs)
            local function why(f, ...) return (select(2, pcall(f, ...)):gsub('^main.lua:%d+: ', '')) end
-           local t = {why(Fx.marks, 'tread', xs, xs, xs, xs, 1, 1, 1), why(Fx.marks, 'tank', xs), why(Fx.puffs, {1, 2}, {1}, 1, 1, 1, 1, 1, 1, 1),
+           local t = {why(Fx.marks, 'tank', xs), why(Fx.puffs, {1, 2}, {1}, 1, 1, 1, 1, 1, 1, 1),
              why(Fx.wakes, 1), why(Fx.lights, {1}, {0 / 0}, 1, 1, 1, 1), why(Fx.lights, {1}, 1, 1, 1, 1, 1, nil, 2), why(Fx.lights, {1}, {1, 'a'}, 1, 1, 1, 1), why(UI.select, {1.5})}
            error(table.concat(t, '; '), 0)
          end)"]);
@@ -732,7 +732,7 @@ fn many_are_asked_for_in_one_call() {
     assert_eq!(fx.marks[4001].kind, MarkKind::Wheel);
     assert_eq!(fx.puffs, [Puff { x: 10.0, y: 11.0, h: 12.0, radius: 13.0, alpha: 0.5, rgb: [1.0; 3], seed: 77.5 }]);
     assert_eq!(fx.shadows, Some(Shadows { strength: 0.5, softness: 3.0, lights: true }));
-    assert_eq!(g.said(0), ["Fx.marks: more than 8192 marks in a frame; Fx.marks: a mark is a \"tread\", a \"wheel\", a \"foot\", a \"crater\", a \"scorch\" or \"oil\"; Fx.puffs: argument 2 is a shorter list than it should be; \
+    assert_eq!(g.said(0), ["Fx.marks: a mark is a \"tread\", a \"wheel\", a \"foot\", a \"crater\", a \"scorch\" or \"oil\"; Fx.puffs: argument 2 is a shorter list than it should be; \
         Fx.wakes: argument 1 is not a list of numbers; Fx.lights: argument 2 has a number that is not finite; Fx.lights: argument 8 is more than the lists have; \
         bad argument #2 (a list of numbers is expected); UI.select: argument 1 is not a list of 32-bit integers"]);
 }
@@ -756,7 +756,7 @@ fn flares_shards_and_craters_are_asked_for() {
     let fx = g.battle(1).unwrap();
     assert_eq!(g.said(2), ["main.lua:1: Fx.shards: argument 13 is a shorter list than it should be"]);
     assert_eq!(fx.flares[0], Flare { x: 200.0, y: 100.0, size: 1024.0, strength: 2.0, rgb: [1.0, 0.5, 0.25] });
-    assert_eq!((fx.flares.len(), g.said(1)), (64, vec!["main.lua:1: Fx.flare: more than 64 flares in a frame".to_string()]));
+    assert_eq!((fx.flares.len(), g.said(1).len()), (64, 0));
     assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0, over: false });
     let over: Vec<_> = fx.shards[1..].iter().map(|s| (s.x, s.over)).collect();
     assert_eq!(over, [(10.0, false), (11.0, false), (12.0, true), (13.0, false), (14.0, true), (15.0, true)]);
@@ -936,9 +936,57 @@ fn effects_are_asked_for_in_draw_only_and_have_limits() {
     assert_eq!((fx.lights.len(), fx.rings.len(), fx.glow), (1024, 64, None));
     assert_eq!(g.said(0), ["main.lua:1: Fx.glow: only a \"draw\" callback can ask for effects"]);
     assert_eq!(g.client().mods[0].errors, 2);
-    assert_eq!((g.said(1).len(), g.said(2)), (0, vec!["main.lua:1: Fx.light: more than 1024 lights in a frame".to_string()]));
-    assert_eq!(g.said(3), ["main.lua:1: Fx.ring: more than 64 rings in a frame"]);
+    // too many are left out without a word, and two mods have as many each
+    assert!((1..4).all(|i| g.said(i).is_empty()));
+    assert_eq!((fx.lights[511].x, fx.lights[512].x, fx.lights[1023].x, fx.rings[63].x), (512.0, 1.0, 512.0, 64.0));
     assert_eq!(g.said(4), ["Fx.light: argument 1 is not a finite number; Fx.light: argument 2 is not a finite number; Fx.water: argument 1 is not a table; Fx.water: no field wet; Fx.water: surf is not a finite number; bad argument #1 (a table of at most 16 named values is expected)"]);
+}
+
+#[test]
+fn a_mod_with_too_many_effects_takes_none_of_anothers() {
+    let _one = lock();
+    let many = "Client.on('draw', function() for i = 1, 64 do Fx.ring(i, 0, 1, 1, 1) end end)";
+    let one = "Client.on('draw', function() Fx.ring(1000, 0, 1, 1, 1) end)";
+    for (scripts, at) in [([many, one], 63), ([one, many], 0)] {
+        let mut g = Game::new(&scripts);
+        // more frames than errors drop a mod
+        for tick in 1..=40 {
+            let fx = g.battle(tick).unwrap();
+            assert_eq!((fx.rings.len(), fx.rings[at].x), (64, 1000.0));
+            assert_eq!(fx.rings.iter().filter(|r| r.x < 1000.0).map(|r| r.x as i32).collect::<Vec<_>>(), (1..64).collect::<Vec<_>>());
+        }
+        assert!((0..2).all(|i| g.runs(i) && g.client().mods[i].errors == 0 && g.said(i).is_empty()));
+    }
+}
+
+#[test]
+fn a_mod_alone_has_all_a_frame_holds_and_no_error_past_it() {
+    let _one = lock();
+    let mut g = Game::new(&["local xs = {} for i = 1, 3000 do xs[i] = i end
+         Client.on('draw', function()
+           Fx.puffs(xs, 1, 1, 1, 1, 1, 1, 1, 0)
+           Fx.puffs({5000}, 1, 1, 1, 1, 1, 1, 1, 0)
+           for i = 1, 70 do Fx.ring(i, 0, 1, 1, 1) end
+           Fx.lights(xs, 1, 1, 1, 1, 1)
+           Fx.light(1, 1, 1, 1, 1, 1)
+         end)
+         Client.on('draw2', function() Fx.ring(1000, 0, 1, 1, 1) Fx.flare(7, 1, 1, 1, 1, 1, 1) end)"]);
+    for tick in 1..=40 {
+        let fx = g.battle(tick).unwrap();
+        assert_eq!((fx.puffs.len(), fx.rings.len(), fx.lights.len(), fx.flares.len()), (2048, 64, 1024, 1));
+        assert_eq!((fx.puffs[2047].x, fx.rings[63].x, fx.lights[1023].x), (2048.0, 64.0, 1024.0));
+    }
+    assert!(g.runs(0) && g.client().mods[0].errors == 0, "{:?}", g.said(0));
+}
+
+#[test]
+fn what_a_mod_does_not_need_of_its_share_goes_to_the_others() {
+    let _one = lock();
+    let rings = |n: i32, from: i32| format!("Client.on('draw', function() for i = 1, {n} do Fx.ring({from} + i, 0, 1, 1, 1) end end)");
+    let mut g = Game::new(&[&rings(60, 0), &rings(4, 100), &rings(50, 200)]);
+    let fx = g.battle(1).unwrap();
+    let of = |from: i32| fx.rings.iter().map(|r| r.x as i32 - from).filter(|x| (1..100).contains(x)).collect::<Vec<_>>();
+    assert_eq!((of(0), of(100), of(200)), ((1..=30).collect(), (1..=4).collect(), (1..=30).collect()));
 }
 
 /// A sight grid of 32 by 32 squares, with line of sight on and only the west half in sight.

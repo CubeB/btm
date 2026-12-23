@@ -20,29 +20,78 @@ use std::sync::Arc;
 
 type C<'a, 'b> = &'a mut Caller<'b, Host>;
 
+/// The things of one kind that the scripts asked for in this frame, in the order of the calls. The window gets at most `MAX`.
+struct List<T, const MAX: usize> {
+    all: Vec<T>,
+    /// Whose they are: a mod's place, and how many of its things follow each other.
+    of: Vec<(usize, usize)>,
+}
+
+impl<T, const MAX: usize> Default for List<T, MAX> {
+    fn default() -> Self {
+        List { all: Vec::new(), of: Vec::new() }
+    }
+}
+
+impl<T, const MAX: usize> List<T, MAX> {
+    /// How many more are kept of a mod: alone it can have all that a frame holds.
+    fn room(&self, who: usize) -> usize {
+        MAX - self.of.iter().filter(|o| o.0 == who).map(|o| o.1).sum::<usize>()
+    }
+
+    /// Those the frame has. When there are too many, each mod has an equal share, and what one doesn't need of its own goes to the
+    /// others; of a mod's things the first ones stay.
+    fn shared(mut self) -> Vec<T> {
+        if self.all.len() <= MAX {
+            return self.all;
+        }
+        let mut left: Vec<(usize, usize)> = Vec::new();
+        for (who, n) in &self.of {
+            match left.iter_mut().find(|l| l.0 == *who) {
+                Some(l) => l.1 += n,
+                None => left.push((*who, *n)),
+            }
+        }
+        left.sort_by_key(|l| l.1);
+        let (mut free, mods) = (MAX, left.len());
+        for (i, l) in left.iter_mut().enumerate() {
+            l.1 = l.1.min(free / (mods - i));
+            free -= l.1;
+        }
+        let mut who = self.of.iter().flat_map(|(who, n)| std::iter::repeat_n(*who, *n));
+        self.all.retain(|_| {
+            let mine = who.next().and_then(|w| left.iter_mut().find(|l| l.0 == w)).filter(|l| l.1 > 0);
+            mine.map(|l| l.1 -= 1).is_some()
+        });
+        self.all
+    }
+}
+
 /// What the scripts asked for in this frame.
 #[derive(Default)]
 struct Asked {
+    /// The mod whose call it is.
+    who: usize,
     any: bool,
-    lights: Vec<Light>,
-    rings: Vec<Ring>,
-    wakes: Vec<Wake>,
+    lights: List<Light, MAX_LIGHTS>,
+    rings: List<Ring, MAX_RINGS>,
+    wakes: List<Wake, MAX_WAKES>,
     glow: Option<Glow>,
     water: Option<Water>,
     shake: Shake,
-    puffs: Vec<Puff>,
-    marks: Vec<Mark>,
+    puffs: List<Puff, MAX_PUFFS>,
+    marks: List<Mark, MAX_MARKS>,
     shadows: Option<Shadows>,
-    flares: Vec<Flare>,
-    shards: Vec<Shard>,
-    lifts: Vec<Lift>,
-    toppled: Vec<Topple>,
+    flares: List<Flare, MAX_FLARES>,
+    shards: List<Shard, MAX_SHARDS>,
+    lifts: List<Lift, MAX_LIFTS>,
+    toppled: List<Topple, MAX_TOPPLED>,
     crisp: bool,
-    hazes: Vec<Haze>,
-    trails: Vec<Trail>,
+    hazes: List<Haze, MAX_HAZES>,
+    trails: List<Trail, MAX_TRAILS>,
     wind: Option<Wind>,
-    gusts: Vec<Gust>,
-    builds: Vec<Build>,
+    gusts: List<Gust, MAX_GUSTS>,
+    builds: List<Build, MAX_BUILDS>,
     grade: Option<Grade>,
 }
 
@@ -97,11 +146,12 @@ fn finite(a: &Arg) -> Option<f64> {
 /// What the frame asks for, inside a "draw" callback only.
 fn asked<'a>(c: C<'a, '_>) -> Out<&'a mut Asked> {
     let h: &'a mut Host = host(c);
-    let fx = &mut running(h).0.fx;
-    if !fx.open {
+    let cl = running(h).0;
+    if !cl.fx.open {
         return bad("only a \"draw\" callback can ask for effects");
     }
-    Ok(&mut fx.asked)
+    cl.fx.asked.who = cl.cur;
+    Ok(&mut cl.fx.asked)
 }
 
 /// The numbers of one light, wake, mark, puff or ring, by their ranges.
@@ -183,13 +233,17 @@ fn many<const N: usize>(a: &[Arg], first: usize, ranges: &Ranges<N>, optional: u
     Ok(out)
 }
 
-/// Adds to a list of the frame, which all mods share: all of them, or none past its most.
-fn add<T, const N: usize>(list: &mut Vec<T>, any: &mut bool, (max, what): (usize, &str), new: &[[f32; N]], make: impl FnMut(&[f32; N]) -> T) -> Out {
-    if new.len() > max - list.len() {
-        return bad(format!("more than {max} {what} in a frame"));
+/// Adds to a list of the frame. Those past the most that a mod can have are left out, and the script isn't told.
+fn add<T, const MAX: usize, const N: usize>(list: &mut List<T, MAX>, (who, any): (usize, &mut bool), new: &[[f32; N]], make: impl FnMut(&[f32; N]) -> T) -> Out {
+    let n = new.len().min(list.room(who));
+    if n > 0 {
+        list.all.extend(new[..n].iter().map(make));
+        match list.of.last_mut().filter(|o| o.0 == who) {
+            Some(o) => o.1 += n,
+            None => list.of.push((who, n)),
+        }
+        *any = true;
     }
-    list.extend(new.iter().map(make));
-    *any |= !new.is_empty();
     Ok(())
 }
 
@@ -210,16 +264,17 @@ fn shown_height(h: &Host, [left, top, sx, sz]: [i32; 4], x: f32, y: f32) -> f32 
 }
 
 fn add_lights(c: C, mut new: Vec<[f32; 7]>) -> Out {
-    asked(c)?;
+    let k = asked(c)?;
+    // of those left out no height is worked out
+    new.truncate(k.lights.room(k.who));
     let h = host(c);
     let w = running(h).0.state.w;
     let at = [w[super::word::RECT], w[super::word::RECT + 1], w[super::word::SCROLL], w[super::word::SCROLL + 1]];
-    // no more than can be added, so that a call that fails costs little
-    for l in new.iter_mut().take(MAX_LIGHTS).filter(|l| l[LIGHT_HEIGHT].is_nan()) {
+    for l in new.iter_mut().filter(|l| l[LIGHT_HEIGHT].is_nan()) {
         l[LIGHT_HEIGHT] = shown_height(h, at, l[0], l[1]);
     }
     let k = asked(c)?;
-    add(&mut k.lights, &mut k.any, (MAX_LIGHTS, "lights"), &new, |v| Light { x: v[0], y: v[1], h: v[LIGHT_HEIGHT], radius: v[2], rgb: [v[3], v[4], v[5]] })
+    add(&mut k.lights, (k.who, &mut k.any), &new, |v| Light { x: v[0], y: v[1], h: v[LIGHT_HEIGHT], radius: v[2], rgb: [v[3], v[4], v[5]] })
 }
 
 pub fn light(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -233,7 +288,7 @@ pub fn lights(c: C, a: &[Arg], _: &mut Enc) -> Out {
 pub fn ring(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let new = [one(a, 0, &RINGS, NONE)?];
     let k = asked(c)?;
-    add(&mut k.rings, &mut k.any, (MAX_RINGS, "rings"), &new, |v| Ring { x: v[0], y: v[1], radius: v[2], width: v[3], strength: v[4] })
+    add(&mut k.rings, (k.who, &mut k.any), &new, |v| Ring { x: v[0], y: v[1], radius: v[2], width: v[3], strength: v[4] })
 }
 
 /// No number may be left out.
@@ -242,7 +297,7 @@ const NONE: usize = usize::MAX;
 fn add_wakes(c: C, new: &[[f32; 10]]) -> Out {
     let k = asked(c)?;
     let make = |v: &[f32; 10]| Wake { a: [v[0], v[1]], b: [v[2], v[3]], half: [v[4], v[5]], height: [v[6], v[7]], foam: [v[8], v[9]] };
-    add(&mut k.wakes, &mut k.any, (MAX_WAKES, "wakes"), new, make)
+    add(&mut k.wakes, (k.who, &mut k.any), new, make)
 }
 
 pub fn wake(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -267,7 +322,7 @@ fn mark_kind(a: &[Arg]) -> Out<MarkKind> {
 
 fn add_marks(c: C, kind: MarkKind, new: &[[f32; 7]]) -> Out {
     let k = asked(c)?;
-    add(&mut k.marks, &mut k.any, (MAX_MARKS, "marks"), new, |v| Mark { kind, a: [v[0], v[1]], b: [v[2], v[3]], half: v[4], phase: v[5], alpha: v[6] })
+    add(&mut k.marks, (k.who, &mut k.any), new, |v| Mark { kind, a: [v[0], v[1]], b: [v[2], v[3]], half: v[4], phase: v[5], alpha: v[6] })
 }
 
 /// The arguments of marks with those that a crater or a stain has no use for: it ends where it is, and has no track before it.
@@ -293,7 +348,7 @@ pub fn marks(c: C, a: &[Arg], _: &mut Enc) -> Out {
 pub fn flare(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let new = [one(a, 0, &FLARES, NONE)?];
     let k = asked(c)?;
-    add(&mut k.flares, &mut k.any, (MAX_FLARES, "flares"), &new, |v| Flare { x: v[0], y: v[1], size: v[2], strength: v[3], rgb: [v[4], v[5], v[6]] })
+    add(&mut k.flares, (k.who, &mut k.any), &new, |v| Flare { x: v[0], y: v[1], size: v[2], strength: v[3], rgb: [v[4], v[5], v[6]] })
 }
 
 /// `over` says for each whether it is drawn over explosions.
@@ -301,7 +356,7 @@ fn add_shards(c: C, new: &[[f32; 11]], over: impl Fn(usize) -> bool) -> Out {
     let k = asked(c)?;
     let mut i = 0..;
     let make = |v: &[f32; 11]| Shard { x: v[0], y: v[1], h: v[2], size: v[3], turn: [v[4], v[5], v[6]], rgb: [v[7], v[8], v[9]], heat: v[10], over: i.next().is_some_and(&over) };
-    add(&mut k.shards, &mut k.any, (MAX_SHARDS, "shards"), new, make)
+    add(&mut k.shards, (k.who, &mut k.any), new, make)
 }
 
 pub fn shard(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -333,13 +388,13 @@ pub fn shards(c: C, a: &[Arg], _: &mut Enc) -> Out {
 pub fn lift(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let new = [one(a, 0, &LIFTS, NONE)?];
     let k = asked(c)?;
-    add(&mut k.lifts, &mut k.any, (MAX_LIFTS, "lifts"), &new, |v| Lift { unit: v[0] as i32, up: v[1] })
+    add(&mut k.lifts, (k.who, &mut k.any), &new, |v| Lift { unit: v[0] as i32, up: v[1] })
 }
 
 fn add_topples(c: C, new: &[[f32; 5]]) -> Out {
     let k = asked(c)?;
     let make = |v: &[f32; 5]| Topple { cx: v[0] as i32, cz: v[1] as i32, angle: v[2], heading: v[3], burnt: v[4] };
-    add(&mut k.toppled, &mut k.any, (MAX_TOPPLED, "topples"), new, make)
+    add(&mut k.toppled, (k.who, &mut k.any), new, make)
 }
 
 pub fn topple(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -353,7 +408,7 @@ pub fn topples(c: C, a: &[Arg], _: &mut Enc) -> Out {
 fn add_puffs(c: C, new: &[[f32; 9]]) -> Out {
     let k = asked(c)?;
     let make = |v: &[f32; 9]| Puff { x: v[0], y: v[1], h: v[2], radius: v[3], alpha: v[4], rgb: [v[5], v[6], v[7]], seed: v[8] };
-    add(&mut k.puffs, &mut k.any, (MAX_PUFFS, "puffs"), new, make)
+    add(&mut k.puffs, (k.who, &mut k.any), new, make)
 }
 
 pub fn puff(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -366,7 +421,7 @@ pub fn puffs(c: C, a: &[Arg], _: &mut Enc) -> Out {
 
 fn add_hazes(c: C, new: &[[f32; 5]]) -> Out {
     let k = asked(c)?;
-    add(&mut k.hazes, &mut k.any, (MAX_HAZES, "hazes"), new, |v| Haze { x: v[0], y: v[1], h: v[2], radius: v[3], strength: v[4] })
+    add(&mut k.hazes, (k.who, &mut k.any), new, |v| Haze { x: v[0], y: v[1], h: v[2], radius: v[3], strength: v[4] })
 }
 
 pub fn haze(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -380,7 +435,7 @@ pub fn hazes(c: C, a: &[Arg], _: &mut Enc) -> Out {
 fn add_trails(c: C, new: &[[f32; 13]]) -> Out {
     let k = asked(c)?;
     let make = |v: &[f32; 13]| Trail { a: [v[0], v[1]], b: [v[2], v[3]], half: [v[4], v[5]], height: [v[6], v[7]], alpha: [v[8], v[9]], rgb: [v[10], v[11], v[12]] };
-    add(&mut k.trails, &mut k.any, (MAX_TRAILS, "trails"), new, make)
+    add(&mut k.trails, (k.who, &mut k.any), new, make)
 }
 
 pub fn trail(c: C, a: &[Arg], _: &mut Enc) -> Out {
@@ -401,14 +456,14 @@ pub fn wind(c: C, a: &[Arg], _: &mut Enc) -> Out {
 pub fn gust(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let new = [one(a, 0, &GUSTS, NONE)?];
     let k = asked(c)?;
-    add(&mut k.gusts, &mut k.any, (MAX_GUSTS, "gusts"), &new, |v| Gust { x: v[0], y: v[1], radius: v[2], width: v[3], strength: v[4] })
+    add(&mut k.gusts, (k.who, &mut k.any), &new, |v| Gust { x: v[0], y: v[1], radius: v[2], width: v[3], strength: v[4] })
 }
 
 /// How far the unit is built is the view's (`moved::builds`).
 pub fn build(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let new = [one(a, 0, &BUILDS, NONE)?];
     let k = asked(c)?;
-    add(&mut k.builds, &mut k.any, (MAX_BUILDS, "builds"), &new, |v| Build { unit: v[0] as i32, progress: 0.0, strength: v[1], rgb: [v[2], v[3], v[4]] })
+    add(&mut k.builds, (k.who, &mut k.any), &new, |v| Build { unit: v[0] as i32, progress: 0.0, strength: v[1], rgb: [v[2], v[3], v[4]] })
 }
 
 /// The calls of a frame come one on the other.
@@ -642,13 +697,14 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
     };
     let lit = Lit::new(h, camera, nano);
     let world = terrain + 1..world_end;
-    let (lifts, lift_ops) = super::moved::lifts(ops, world.clone(), asked.lifts);
+    let (lifts, lift_ops) = super::moved::lifts(ops, world.clone(), asked.lifts.shared());
     let time = (tick as f64 / 30.0) as f32;
-    let (builds, build_ops) = super::moved::builds(h, ops, world.clone(), asked.builds);
+    let (builds, build_ops) = super::moved::builds(h, ops, world.clone(), asked.builds.shared());
     let wind = asked.wind.map(|w| Wind { time, ..w });
-    let still: HashSet<(i32, i32)> = asked.toppled.iter().map(|t| (t.cx, t.cz)).collect();
-    let sway_ops = super::moved::sways(h, ops, world.clone(), &still, (time, wind, &asked.gusts), camera, &ground);
-    let (toppled, topple_ops) = super::moved::topples(h, ops, world.clone(), asked.toppled, camera, &ground);
+    let (asked_topples, gusts) = (asked.toppled.shared(), asked.gusts.shared());
+    let still: HashSet<(i32, i32)> = asked_topples.iter().map(|t| (t.cx, t.cz)).collect();
+    let sway_ops = super::moved::sways(h, ops, world.clone(), &still, (time, wind, &gusts), camera, &ground);
+    let (toppled, topple_ops) = super::moved::topples(h, ops, world.clone(), asked_topples, camera, &ground);
     Some(Box::new(Fx {
         view,
         camera,
@@ -658,27 +714,27 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
         fog_start,
         screen_start: screen.unwrap_or(ops.len()).clamp(fog_start, ops.len()),
         emissive: lit.ranges(ops, world, view),
-        lights: asked.lights,
-        rings: asked.rings,
-        wakes: asked.wakes,
+        lights: asked.lights.shared(),
+        rings: asked.rings.shared(),
+        wakes: asked.wakes.shared(),
         glow: asked.glow,
         water: asked.water.map(|w| Water { time, ..w }),
         // the game is told the pointer's place in the picture before it was moved, and the menu's panel stays still
         shake: if menu { Shake::default() } else { asked.shake },
-        puffs: asked.puffs,
-        marks: asked.marks,
+        puffs: asked.puffs.shared(),
+        marks: asked.marks.shared(),
         shadows: asked.shadows,
-        flares: asked.flares,
-        shards: asked.shards,
+        flares: asked.flares.shared(),
+        shards: asked.shards.shared(),
         lifts,
         toppled,
         lift_ops,
         topple_ops,
         crisp: asked.crisp,
-        hazes: asked.hazes,
-        trails: asked.trails,
+        hazes: asked.hazes.shared(),
+        trails: asked.trails.shared(),
         wind,
-        gusts: asked.gusts,
+        gusts,
         sway_ops,
         builds,
         build_ops,

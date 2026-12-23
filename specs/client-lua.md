@@ -510,8 +510,10 @@ what the one before it left. They don't run for an order that a script gives.
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
   A load counts as a frame of its own.
-- **Effects.** A frame holds at most 1024 lights, 64 rings, 4096 wakes, 2048 puffs, 8192 marks, 64 flares, 4096 shards, 32 lifts, 1024 topples, 256 hazes, 2048 trails, 64 gusts and 128 builds, those of all the mods together. A call that would pass one is an error and adds
-  nothing.
+- **Effects.** A frame holds at most 1024 lights, 64 rings, 4096 wakes, 2048 puffs, 8192 marks, 64 flares, 4096 shards, 32 lifts, 1024 topples, 256 hazes, 2048 trails, 64 gusts and 128 builds, those of all the mods together. What a script
+  asks for past that is left out, without an error and without a word to the script: a mod alone can have all of a number, and the first things of its calls are the ones kept. When the mods
+  together ask for more of a kind than a frame holds, each mod that asks for some has an equal share of the number, rounded down; what a mod doesn't need of its share is divided in the same way among those that
+  ask for more, and what the rounding leaves goes to those that ask for the most. So no mod can use up another's.
 - **An error** in a callback ends that callback. What it drew, sent, queued and asked of the effects pass before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.
@@ -729,7 +731,7 @@ number past the end of its range counts as that end. A position is from -16384 t
 - **Many in one call.** `Fx.lights`, `Fx.wakes`, `Fx.puffs`, `Fx.marks`, `Fx.shards`, `Fx.topples`, `Fx.hazes` and `Fx.trails` take the arguments of `Fx.light`, `Fx.wake`, `Fx.puff`, `Fx.mark`, `Fx.shard`, `Fx.topple`, `Fx.haze` and `Fx.trail`, and
   after the last of them (*h* of a light counts, as `nil` when it is left out) an optional *n*. Each argument but the *kind* of `Fx.marks`, which is one for the call, is a list with
   a number for each thing, or one number for all of them. The first (*x*, *ax*) is always a list. The things are the first *n* entries of the lists; without
-  *n*, as many as the first list has. A list shorter than that is an error, and longer ones are not. A call adds all its things, or none when it is an error.
+  *n*, as many as the first list has. A list shorter than that is an error, and longer ones are not. A call adds all its things but those past the frame's number (section 4.8), or none when it is an error.
 - **Plants** are the features in the view that a script doesn't topple in the frame and whose category (section 4.5) has the word `trees` or `foliage`. The host works out how far the
   top of each is moved to the side, at most 48 pixels, from the wind, with a time of its own for each plant, and from the gusts; the foot and the shadow stay. Only the picture moves.
 - **Builds** are of the units that the view shows under construction, and how far one is built is the view's, never the script's word. For each unit the last call holds. One
