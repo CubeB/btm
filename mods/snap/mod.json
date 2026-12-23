@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Snap",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "05e50f089924410fb875cc8b3ee8c44b53a60bc7e85130771a2342124495e878", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "metal_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10},
+    {"name": "wreck_radius", "type": "int", "scope": "client", "default": 1, "min": 0, "max": 10}
+  ]
+}

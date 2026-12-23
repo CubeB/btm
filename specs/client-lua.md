@@ -227,17 +227,21 @@ A callback that returns `true` **consumes** the event: no later mod is offered i
   never is.
 - The window's close request, the music's ends and the settings events are not offered.
 
-`Client.held(key)` is `true` while the key of that code is held, whoever consumed its press.
+`Client.held(key)` is `true` while the key of that code is held, whoever consumed its press. In an "input" callback the keys
+are as the event it is given leaves them, and `shift`, `ctrl` and `alt` too; `UI.state()` is as the frame began.
 
 ### 4.5 Reads, the interface and orders
 
 **Column reads.** A function below with *columns* takes a list of column names and returns a table with a list for each,
 all of one length and order, and that length as `n`. An unknown column is an error. It is one host call whatever the
-number of rows.
+number of rows. A column, a definition's field or a state's field that says whether something is so is a boolean: `own`,
+`allied`, `selectable`, `building`, `sonar`, `seen`, `builder`, `flying`, `mobile`, `reclaimable`, `indestructible` and
+`geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
+`cx`, `cz` are its north-west cell.
 
 | Function | Rows | Columns |
 | --- | --- | --- |
-| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, 0 when idle or not the player's) |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none or isn't the player's) |
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
@@ -253,7 +257,7 @@ A contact has no type, and its position is the one the radar shows, not the unit
 | `Map.size()` | the width and height in cells, then the sea level |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
-| `UnitDefs[k]` | `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
 | `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` |
 | `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 
@@ -346,7 +350,7 @@ what the one before it left. They don't run for an order that a script gives.
 | Callback | Called | The table | It returns |
 | --- | --- | --- | --- |
 | "site" | in mode 14, whenever the presentation works out the site under the pointer: for each preview it draws and for the click that places it | `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered` | *cx*, *cz* |
-| "point" | in every other mode, when a click or a right press is about to give an order, and when the cursor's picture is worked out | `mode`, `x`, `y`, `z` (world pixels), `hover`, `hoverFeature` (its cx and cz, a list), and the same four | *x*, *z*; the height becomes the ground's there |
+| "point" | in every other mode, when a click or a right press is about to give an order, and when the cursor's picture is worked out | `mode`, `x`, `y`, `z` (world pixels), `hover`, `hoverFeature` (its cx and cz, a list), each `nil` for none, and the same four | *x*, *z*; the height becomes the ground's there |
 | "count" | when a click on a build button is about to add to a factory's queue, or take from it | `type`, `count` (negative to take), `shift`, `ctrl`, `alt` | the count, from −1000 to 1000; 0 sends nothing |
 
 - The preview and the click use the same replaced site, and its test is made after the replacement.
@@ -448,10 +452,11 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 **Snap** (`mods/snap/`): build sites that go to the metal, and reclaim orders that go to the wreck.
 
 - For a type with `extractsMetal` above 0, the site moves to the one with the most metal under the footprint among the
-  valid sites within the radius, in cells, of the pointer's site. Of equals it takes the nearest, then the most northern,
-  then the most western. With no metal in any, it doesn't move.
-- In the reclaim mode with no unit or feature under the pointer, the point moves to the nearest reclaimable feature whose cell
-  is within the wreck radius.
+  valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
+  nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
+- In the reclaim mode with no unit or feature under the pointer, the point moves to the middle of the nearest
+  reclaimable feature with a cell of its footprint within the wreck radius of the pointer's cell, along each axis. The distance is
+  from the point to the footprint, and of equals it takes the most northern, then the most western.
 - With Alt held, and while the battle view is covered, nothing moves.
 
 | Setting | Type | Default |
@@ -467,13 +472,15 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 | Ctrl+B | selects the next idle mobile builder, by unit number after the last one, and centres the camera on it | selects the units of category CTRL_B |
 | Ctrl+F | the same for idle factories | selects the units of category CTRL_F |
 | double left click on an own unit | selects the own units of its type on the screen; with Shift, adds them. Two presses within 400 ms and 4 pixels | two clicks |
-| W, B or Y held while a selection box is let go | only armed units, only builders or only factories of the box are selected. The keys are consumed only while the left button is held | the box selects all; the keys do what they do |
+| W, B or Y held while a selection box is let go | only armed units, only builders or only factories of the box are selected. The keys are consumed only while a box is dragged, and not with Ctrl or Alt | the box selects all; the keys do what they do |
 | Ctrl on a build button | the click adds or takes 100, whatever the step without Ctrl | the click counts as without Ctrl |
 
 A unit is **armed** when its categories have CTRL_W, a **builder** when they have CTRL_B, and a **factory** when they have
 CTRL_F. When no type of the game has the word, it is a type with a weapon, a mobile builder, or a builder that isn't
-mobile. **Idle** is a finished unit with no order but a standing one. Each key has a bool setting, on by default:
-`select_armed`, `idle_builder`, `idle_factory`, `double_click`, `drag_filter` and `hundred`.
+mobile. **On the screen** is a unit whose position is in the battle rect. **Idle** is a finished unit with no order but
+a standing one: `Standby`, `Standby_Mine`, `VTOL_Standby`, `VTOL_LandIfCan`, or a factory's `QMove` and `QPatrol`
+(`specs/orders.md`). A key held down acts once. A short click with W, B or Y held is the game's own click. Each key has a
+bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `double_click`, `drag_filter` and `hundred`.
 
 ### 4.13 Known gaps
 
