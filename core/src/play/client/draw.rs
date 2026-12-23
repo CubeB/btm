@@ -220,19 +220,21 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
         o.int(*v);
         return Ok(());
     }
-    let logo = file(h, b"anims\\fx.gaf", true).and_then(|b| gaf_frame(&b, b"radlogo", frame));
+    let logo = gaf_frame(c, b"anims\\fx.gaf", b"radlogo", frame)?;
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
-    running(h).0.ground.colors.insert(frame, v);
+    running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
     Ok(())
 }
 
 // ---- images
 
-fn gaf_frame(b: &[u8], entry: &[u8], frame: i32) -> Option<Arc<files::gaf::GafFrame>> {
-    let gaf = files::gaf::Gaf::parse(b).ok()?;
-    let f = gaf.find(entry)?.frames.get(usize::try_from(frame).ok()?)?;
-    Some(f.frame.clone())
+/// A frame of a GAF file, whose pixels are counted before they are decoded.
+fn gaf_frame(c: C, path: &[u8], entry: &[u8], frame: i32) -> Out<Option<Arc<files::gaf::GafFrame>>> {
+    let Some(bank) = read_bank(c, path)? else { return Ok(None) };
+    let Some(n) = gaf_cost(&bank, entry, frame) else { return Ok(None) };
+    spend(c, Cost::Pixels, n)?;
+    Ok(bank.frame(entry, frame as usize, n as u64).ok())
 }
 
 fn image_name(of: usize, slot: usize) -> Vec<u8> {
@@ -475,10 +477,7 @@ mod tests {
 
 pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, entry, frame) = (text_arg(a, 0)?, text_arg(a, 1)?, int(a, 2)?);
-    let bank = read_bank(c, path)?;
-    let cost = bank.as_ref().and_then(|b| gaf_cost(b, entry, frame));
-    spend(c, Cost::Pixels, cost.unwrap_or(0))?;
-    let i = bank.zip(cost).and_then(|(b, n)| b.frame(entry, frame as usize, n as u64).ok()).and_then(|f| {
+    let i = gaf_frame(c, path, entry, frame)?.and_then(|f| {
         let (w, h) = (f.width as i32, f.height as i32);
         let n = w as usize * h as usize;
         let whole = n > 0 && f.plain_pixels().len() == n && f.plain_transparent().len() == n;

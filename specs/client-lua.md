@@ -311,6 +311,9 @@ module itself decides what each unit does, as for a click.
 | `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative. `false` when the factory's build pages don't have the type |
 | `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
 
+An order to units more than 512 slots apart takes a command for each set of 512 slots with one of them (`specs/engine-play.md`, 4.14);
+when there is no room for all of them, none is sent.
+
 A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of
 the player's commands. At most 1024 actions of all mods together can wait in the queue, with at most 65536 numbers in them: one more is an error.
 
@@ -395,7 +398,9 @@ what the one before it left. They don't run for an order that a script gives.
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
   GAF frame with those of its parts. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
-  find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for.
+  find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
+  and doesn't read a file with more frame places than an eighth of its bytes, or more runs than four times what it counts, as one whose parts lie
+  over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
   A load counts as a frame of its own.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for

@@ -376,12 +376,20 @@ fn unit_rows(m: &Mem) -> Vec<u32> {
     v
 }
 
-/// A unit's row among `unit_rows`. A script can ask for many units one by one, so this makes no list.
+/// A unit's row among `unit_rows`. A script can ask for many units one by one, so this makes no list: the view has them by number.
 fn unit_row(m: &Mem, id: i32) -> Option<u32> {
     let t = tables(m);
-    let n = (vw(m, PV::unitCount).max(0) as usize).min(t.units_n) as u32;
-    let row = |i: u32| VIEW_BASE + t.units as u32 + ViewUnit::SIZE as u32 * i;
-    (0..n).map(row).find(|r| m.r16(r + ViewUnit::id as u32) as i32 == id && relation(m, *r) & UNSEEN == 0)
+    let (mut from, mut to) = (0, (vw(m, PV::unitCount).max(0) as usize).min(t.units_n) as u32);
+    while from < to {
+        let mid = (from + to) / 2;
+        let r = VIEW_BASE + t.units as u32 + ViewUnit::SIZE as u32 * mid;
+        match (m.r16(r + ViewUnit::id as u32) as i32).cmp(&id) {
+            std::cmp::Ordering::Equal => return (relation(m, r) & UNSEEN == 0).then_some(r),
+            std::cmp::Ordering::Less => from = mid + 1,
+            std::cmp::Ordering::Greater => to = mid,
+        }
+    }
+    None
 }
 
 fn relation(m: &Mem, r: u32) -> u8 {
@@ -900,8 +908,7 @@ fn group(c: C, a: &[Arg], g: Group) -> Out<bool> {
     let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE * m.r8(VIEW_BASE + PV::controller as u32) as usize) as u32;
     let first = m.r16(player + ViewPlayer::firstUnit as u32) as i32;
     let ours: std::collections::HashSet<i32> = controlled(&m).into_iter().collect();
-    let mut p = vec![0u8; 112];
-    let mut units: Vec<i32> = given.into_iter().filter(|u| ours.contains(u) && (0..512).contains(&(u - first))).collect();
+    let mut units: Vec<i32> = given.into_iter().filter(|u| ours.contains(u) && *u >= first).collect();
     units.sort_unstable();
     units.dedup();
     let (mode, ty) = match (g.kind, g.mode) {
@@ -910,14 +917,34 @@ fn group(c: C, a: &[Arg], g: Group) -> Out<bool> {
         (_, m) => (m, 0),
     };
     // orders themselves give a click in the default mode only to the units that can take it
-    let units = if mode == 1 { units } else { offered(c, mode, ty, g.place, g.target, &units)? };
-    if units.is_empty() {
+    if mode != 1 {
+        let mut can = Vec::new();
+        for some in units.chunks(SET as usize) {
+            can.extend(offered(c, mode, ty, g.place, g.target, some)?);
+        }
+        units = can;
+    }
+    // a command names units of 512 slots, so a large army's order is several (`specs/engine-play.md`, 4.14): all of them or none
+    let sets: Vec<&[i32]> = units.chunk_by(|a, b| (a - first) / SET == (b - first) / SET).collect();
+    if sets.is_empty() || !can_send(host(c), sets.len()) {
         return Ok(false);
     }
-    for i in units.iter().map(|u| (u - first) as usize) {
+    for set in sets {
+        let from = first + (set[0] - first) / SET * SET;
+        send(host(c), group_payload(&g, from, set))?;
+    }
+    Ok(true)
+}
+
+/// The slots of a group order's set of units.
+const SET: i32 = 512;
+
+fn group_payload(g: &Group, from: i32, set: &[i32]) -> Vec<u8> {
+    let mut p = vec![0u8; 112];
+    for i in set.iter().map(|u| (u - from) as usize) {
         p[48 + i / 8] |= 1 << (i % 8);
     }
-    for (at, v) in [(0, g.kind as i32), (4, unit_ref(first as u32) as i32), (8, g.mode), (12, g.ty), (16, g.queue as i32), (40, g.p0)] {
+    for (at, v) in [(0, g.kind as i32), (4, unit_ref(from as u32) as i32), (8, g.mode), (12, g.ty), (16, g.queue as i32), (40, g.p0)] {
         put(&mut p, at, v);
     }
     if let Some(t) = g.target {
@@ -929,17 +956,22 @@ fn group(c: C, a: &[Arg], g: Group) -> Out<bool> {
             put(&mut p, 28 + 4 * i, v);
         }
     }
-    send(host(c), p)
+    p
+}
+
+/// Whether the running mod and lockstep have room for `n` more commands in this frame.
+fn can_send(h: &Host, n: usize) -> bool {
+    let (Some(present), Some(cl)) = (h.present.as_deref(), h.client.as_deref()) else { return false };
+    let sent = present.requests.iter().filter(|r| matches!(r, Request::Send { .. })).count();
+    cl.mods[cl.cur].commands as usize + n <= MAX_COMMANDS as usize && cl.room.is_none_or(|room| sent + n <= room)
 }
 
 fn send(h: &mut Host, payload: Vec<u8>) -> Out<bool> {
-    let Some(present) = h.present.as_deref_mut() else { return Ok(false) };
-    let sent = present.requests.iter().filter(|r| matches!(r, Request::Send { .. })).count();
-    let Some(cl) = h.client.as_deref_mut() else { return Ok(false) };
-    let m = &mut cl.mods[cl.cur];
-    if m.commands >= MAX_COMMANDS || cl.room.is_some_and(|room| sent >= room) {
+    if !can_send(h, 1) {
         return Ok(false);
     }
+    let (Some(present), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) else { return Ok(false) };
+    let m = &mut cl.mods[cl.cur];
     otherimp::send(present, &payload).map_err(|e| Fail::Lua(e.into()))?;
     m.commands += 1;
     Ok(true)

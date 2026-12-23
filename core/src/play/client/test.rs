@@ -298,6 +298,7 @@ fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()
         local u, o, c = View.units({'id'}), View.orders(9001, {'kind'}), View.contacts({'id'})
+        Order.give({3, 700, 701, 1200}, 1, 40, 0, 40)
         error(u.n .. ',' .. u.id[u.n] .. ' ' .. o.n .. ',' .. o.kind[1] .. ' ' .. c.n .. ',' .. c.id[1], 0)
     end)"]);
     let t = Tables::of_limit(1500);
@@ -309,7 +310,7 @@ fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
     for i in 0..9001 {
         let u = VIEW_BASE + (t.units + ViewUnit::SIZE * i) as u32;
         h.mem.w16(u + ViewUnit::id as u32, i as u16 + 1);
-        h.mem.w8(u + ViewUnit::relation as u32, 1);
+        h.mem.w8(u + ViewUnit::relation as u32, 1 | 4 | 8);
     }
     let last = VIEW_BASE + (t.units + ViewUnit::SIZE * 9000) as u32;
     let order = PV::orders_N + 5;
@@ -322,4 +323,5 @@ fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
     h.mem.w8(blip + ViewBlip::flags as u32, 1);
     g.input(&[]);
     assert_eq!(g.said(0), ["9001,9001 1,13 1,12000"]);
+    assert_eq!(g.sent(), 3);
 }

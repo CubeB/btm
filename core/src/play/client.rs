@@ -13,7 +13,7 @@ use super::view::layout::PlayerView as PV;
 use crate::mods::session::Running;
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
-use files::gaf::GafSource;
+use files::gaf::{GafLimits, GafSource};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
@@ -777,13 +777,22 @@ fn read_file<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<O
     Ok(got)
 }
 
+/// What checking and indexing a GAF file of this size may take, so that what it counts bounds it: a frame's place and delay are 8 bytes, a
+/// run at least one. Frames of the game's own files share runs, which four times the count has room for.
+fn bank_limits(bytes: u64) -> GafLimits {
+    GafLimits { max_frame_refs: (bytes / 8).max(1), max_rle_commands: 4 * (bytes + FILE_COST as u64), ..Default::default() }
+}
+
 /// A GAF file of the player's namespace, for the running mod, read once a frame however many of its pictures are asked for.
 fn read_bank<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<Option<Arc<GafSource>>> {
     let cl = client(c);
     if let Some(b) = cl.mods[cl.cur].banks.get(path) {
         return Ok(b.clone());
     }
-    let b = read_file(c, path)?.and_then(|b| GafSource::new(b, Default::default()).ok()).map(Arc::new);
+    let b = read_file(c, path)?.and_then(|b| {
+        let limits = bank_limits(b.len() as u64);
+        GafSource::new(b, limits).ok()
+    }).map(Arc::new);
     let cl = client(c);
     cl.mods[cl.cur].banks.insert(path.to_vec(), b.clone());
     Ok(b)
