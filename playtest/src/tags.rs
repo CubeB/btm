@@ -55,6 +55,8 @@ pub struct Tagger {
     before: Vec<u8>,
     /// The rows of the lights of explosions, added up for each pixel of the frame.
     flash: Vec<u8>,
+    /// `grain` for each pixel of the planes, with their size: worked out once.
+    grain: ((usize, usize), Vec<Vec<u8>>),
     /// The masks of the last frame, with its view: all of them outside of that is 0.
     masks: (Vec<Target>, Area),
     ground: Option<(Arc<FxGround>, Arc<Ground>)>,
@@ -219,6 +221,11 @@ impl<'a> Tags<'a> {
         self.of.kept.iter_mut().for_each(|k| k.resize(n, 0));
         self.keep(r);
         self.has_ground = true;
+        if self.of.grain.0 != self.size || self.of.grain.1.len() != planes {
+            let (w, k) = (self.size.0, self.detail);
+            let plane = |i: usize| (0..n).map(|p| grain(p % w * k + i % k, p / w * k + i / k)).collect();
+            self.of.grain = (self.size, (0..planes).map(plane).collect());
+        }
         if !self.fx.emissive.is_empty() || !self.fx.bursts.is_empty() {
             self.of.hue.resize_with(planes, Vec::new);
             self.of.hue.iter_mut().for_each(|h| h.resize(n, 0));
@@ -297,14 +304,21 @@ impl<'a> Tags<'a> {
         let Some(a) = self.within([pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5])]) else { return };
         let Some(p) = r.picture(tk[6]) else { return };
         let (w, h) = self.size;
-        let mut sum = Target { w: w as i32, h: h as i32, pix: std::mem::take(&mut self.of.flash), ext: None };
+        let sum = &mut self.of.flash;
         if self.flash.is_none() {
-            sum.pix.clear();
-            sum.pix.resize(w * h, 0);
+            sum.clear();
+            sum.resize(w * h, 0);
         }
-        let clip = Clip { l: a[0] as i32, t: a[1] as i32, r: a[2] as i32 - 1, b: a[3] as i32 - 1 };
-        draw_cells(&mut sum, &clip, &p, pnum(tk[7]), pnum(tk[8]), |s, c| *s = s.saturating_add(c.saturating_sub(79)));
-        self.of.flash = sum.pix;
+        // it is one square without parts
+        let (left, top) = (pnum(tk[7]) - p.xo, pnum(tk[8]) - p.yo);
+        let a = [a[0].max(left.max(0) as usize), a[1].max(top.max(0) as usize), a[2].min((left + p.w).max(0) as usize), a[3].min((top + p.h).max(0) as usize)];
+        if a[0] >= a[2] || a[1] >= a[3] || p.pix.len() != (p.w * p.h) as usize {
+            return;
+        }
+        for y in a[1]..a[3] {
+            let from = (y as i32 - top) as usize * p.w as usize + (a[0] as i32 - left) as usize;
+            add_rows(&mut sum[y * w + a[0]..y * w + a[2]], &p.pix[from..]);
+        }
         let f = self.flash.unwrap_or(a);
         self.flash = Some([f[0].min(a[0]), f[1].min(a[1]), f[2].max(a[2]), f[3].max(a[3])]);
     }
@@ -360,16 +374,9 @@ impl<'a> Tags<'a> {
             }
         }
         if let Some(a) = self.flash {
-            let k = self.detail;
-            for (i, mask) in self.masks.iter_mut().enumerate() {
-                for y in a[1]..a[3] {
-                    let row = y * self.size.0;
-                    for x in a[0]..a[2] {
-                        let s = self.of.flash[row + x];
-                        if s > FAINT && (s >= WHITE || (s - FAINT) as f32 > grain(x * k + i % k, y * k + i / k) * (WHITE - FAINT) as f32) {
-                            mask.pix[row + x] |= FLASH;
-                        }
-                    }
+            for (mask, grain) in self.masks.iter_mut().zip(&self.of.grain.1) {
+                for row in rows(self.size, a) {
+                    whiten(&mut mask.pix[row.clone()], &self.of.flash[row.clone()], &grain[row]);
                 }
             }
         }
@@ -558,9 +565,25 @@ fn note(lit: &mut [u8], hue: &mut [u8], before: &[u8], now: &[u8], of: u8) {
     }
 }
 
-/// A number from 0 to 1 for a pixel, spread evenly over its neighbours and over any few of them.
-fn grain(x: usize, y: usize) -> f32 {
-    (52.982_92 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract()
+/// The sum of rows that a pixel's light must be above to hide: from `FAINT` to under `WHITE`, spread evenly over its neighbours and over
+/// any few of them.
+fn grain(x: usize, y: usize) -> u8 {
+    let g = (52.982_92 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract();
+    FAINT + (g * (WHITE - FAINT) as f32) as u8
+}
+
+/// The picture's index 79 is the row 0 of `Light`, and it has 32 of them.
+fn add_rows(sum: &mut [u8], pix: &[u8]) {
+    for (s, p) in sum.iter_mut().zip(pix) {
+        let row = p.wrapping_sub(79);
+        *s = s.saturating_add(if row < 32 { row } else { 0 });
+    }
+}
+
+fn whiten(mask: &mut [u8], sum: &[u8], least: &[u8]) {
+    for ((m, s), l) in mask.iter_mut().zip(sum).zip(least) {
+        *m |= (s > l) as u8 * FLASH;
+    }
 }
 
 fn shine(m: &mut [u8], lit: &[u8], hue: &[u8], now: &[u8]) {
