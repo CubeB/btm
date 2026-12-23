@@ -7,8 +7,8 @@ three random words, the allocators of the block and of the load region, the sim 
 and the `network` group, which a lockstep engine answers with a stub. It also answers the two world views, `econworld`
 and `pathworld`, through which economy and pathfinding read the match: the players, the unit table, the map and the
 visibility grid (section 4.9), but for three calls that stay the host's. It implements no subsystem and plays no part
-of the tick of its own. The host answers every other service (`kit:docs/module-abi.md`, section 9.3, "Who answers a
-service") and the three world view calls (`kit:docs/module-abi.md`, section 9.2, "A world view answered by a module").
+of the tick of its own. The host answers every other service but the parsers (`kit:docs/module-abi.md`, section 9.3, "Who answers a
+service"; the parser slots are under "Not specified here" in section 2) and the three world view calls (`kit:docs/module-abi.md`, section 9.2, "A world view answered by a module").
 
 ## 2. Interface
 
@@ -60,7 +60,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
   `files.ReadAt` besides `engine_host`'s. This spec states the first 58 exports, the `engine_host` imports and the other majors; the parser slots
   and the `files` imports are for a later change of it (ozgb/byte-tactics-moddable#1961), and a module is built for the whole entry.
 - `data`: `g_game`, `g_simGlobals`, `g_blockBase` (ABI 8.2). No `g_extTdf`, no `g_region`.
-- `majors`: `engine` 1, `engine_host` 1, `econworld` 5 and `pathworld` 4: a host refuses a module built for another major of any of them.
+- `majors`: `engine` 1, `engine_host` 1, `econworld` 5 and `pathworld` 4 (and `files` 3 at `interfaces-v264`, under "Not specified here"): a host refuses a module built for another major of any of them.
 - `data_base` 163840 (0x28000) and `table_base` 16: the first entry of the manifest. `layout` 1. `blocked`: the
   repository builds no engine module, so the entry is judged by a core that embeds the module and by
   `check-module` (ABI 19, "The in-repo game").
@@ -102,8 +102,8 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 | `engine_host.Log` | `[linear, int] -> void` | a diagnostic line, given the same way; nothing a run does depends on it |
 | `engine_host.TestMode` | `[] -> int` | the mode of the run: 1 in a test-mode run, 0 in a live run, the same answer for the whole run, since a run's mode never changes (`kit:interfaces/engine.h`; `kit:docs/core-gate.md`, the `events` group, whose `mode` call a vector gives once, as its first) |
 
-  The module imports all three (ABI 9.1: the lists are exact); what it writes with `Log`, and when, is free, and no verdict reads it. It has no `services`, `files`,
-  clock, random source or network import.
+  The module imports all three (ABI 9.1: the lists are exact); what it writes with `Log`, and when, is free, and no verdict reads it. It has no `services`,
+  clock, random source or network import, and of the `files` group only the two calls named under "Not specified here".
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. The
   entry has no `fuel_budget`, so the host never sets the counter (`specs/engine-core-transition.md`, section 5,
   "Fuel") and no budget is judged.
