@@ -38,6 +38,9 @@ pub mod lockstep_hook;
 pub mod syncdiag;
 pub mod viewer;
 pub mod netlobby;
+#[cfg(feature = "mods")]
+pub mod client;
+pub mod client_kind;
 pub mod fastimports;
 
 pub fn run(args: &[String]) -> i32 {

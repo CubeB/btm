@@ -26,7 +26,7 @@ unsafe fn point() -> (i32, i32, i32) {
 
 /// The unit whose screen hull holds the point (4.7, "The hover unit", on the battle view): the smallest pick size, the first in id order.
 #[inline(never)]
-unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
+pub(crate) unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
     let a = crate::a::st();
     let mut best: i64 = i64::MAX;
     let mut found = -1;
@@ -69,7 +69,7 @@ unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
 
 /// The hover unit on the minimap: the nearest hot spot with a squared distance below 4 (4.6).
 #[inline(never)]
-unsafe fn pick_minimap(mx: i32, my: i32) -> i32 {
+pub(crate) unsafe fn pick_minimap(mx: i32, my: i32) -> i32 {
     let mut best = 4;
     let mut found = -1;
     for i in 0..radar::hot_count() {
@@ -282,6 +282,10 @@ pub unsafe fn battle_event(ev: MouseEv) {
     }
     e::set_box_active(s.box_on != 0);
     e::compute_cursor(mx, my);
+    #[cfg(feature = "mods")]
+    let under = crate::mods::under(mx, my, ev.held);
+    #[cfg(feature = "mods")]
+    let ground = crate::mods::point_ground(mx, my, under);
     let p = point();
     // the hover feature
     s.hover_feature = match ordercur::feature_under(p) {
@@ -290,13 +294,46 @@ pub unsafe fn battle_event(ev: MouseEv) {
     };
     let onv = in_view(mx, my);
     let onm = on_minimap(mx, my);
+    #[cfg(feature = "mods")]
+    let onv = onv && ground;
+    #[cfg(feature = "mods")]
+    match under {
+        crate::mods::Under::Nothing => {
+            s.hover_unit = -1;
+            s.hover_feature = -1;
+        }
+        crate::mods::Under::Place(q) => s.hover_unit = crate::mods::unit_at(&q),
+        crate::mods::Under::View => {}
+    }
+    #[cfg(feature = "mods")]
+    {
+        crate::mods::SITE_FRESH = s.omode == 14 && onv;
+    }
+    // the place an order goes to, and the order mode it was found for
+    #[cfg(not(feature = "mods"))]
+    let aim = p;
+    #[cfg(feature = "mods")]
+    let (mut aim, mut aim_mode) = (p, 0);
     if s.omode == 14 && onv {
         side::site_values(p);
     } else if !onv && !onm {
         set_mode(19);
     } else {
-        s.hover_unit = if onv { pick_unit(mx, my) } else { pick_minimap(mx, my) };
-        set_mode(resolve(p));
+        #[cfg(not(feature = "mods"))]
+        let picked = if onv { pick_unit(mx, my) } else { pick_minimap(mx, my) };
+        #[cfg(feature = "mods")]
+        let picked = match under {
+            crate::mods::Under::Place(q) => crate::mods::unit_at(&q),
+            _ if onv => pick_unit(mx, my),
+            _ => pick_minimap(mx, my),
+        };
+        s.hover_unit = picked;
+        #[cfg(feature = "mods")]
+        {
+            aim = crate::mods::order_point(s.omode, p);
+            aim_mode = s.omode;
+        }
+        set_mode(resolve(aim));
     }
     // return on Shift up; stay in mode
     if s.ret_shift != 0 && s.shift == 0 {
@@ -324,6 +361,17 @@ pub unsafe fn battle_event(ev: MouseEv) {
         e::ms_step(mx, my, ev.held);
         return;
     }
+    #[cfg(feature = "mods")]
+    let boxless = crate::mods::covered() || !matches!(under, crate::mods::Under::View);
+    #[cfg(feature = "mods")]
+    if matches!(ev.kind, 2 | 4) && matches!(under, crate::mods::Under::Nothing) {
+        return;
+    }
+    // Shift let go, above, may have changed the mode of the order this press gives
+    #[cfg(feature = "mods")]
+    if matches!(ev.kind, 2..=4) && (onv || onm) && aim_mode != s.omode {
+        aim = crate::mods::order_point(s.omode, p);
+    }
     // 3. a right press
     if ev.kind == 4 {
         if s.omode != 1 {
@@ -333,6 +381,10 @@ pub unsafe fn battle_event(ev: MouseEv) {
         if itype == 0 {
             if onv {
                 if ev.held & HB_CTRL != 0 {
+                    #[cfg(feature = "mods")]
+                    if boxless {
+                        return;
+                    }
                     e::ms_start(mx, my);
                 } else {
                     clear_selection();
@@ -342,14 +394,14 @@ pub unsafe fn battle_event(ev: MouseEv) {
                 set_mode(19);
             }
         } else if onv || onm {
-            give_order(1, p, (ev.held & HB_SHIFT != 0) as i32);
+            give_order(1, aim, (ev.held & HB_SHIFT != 0) as i32);
         }
         return;
     }
     // 4. an order mode other than 1
     if s.omode != 1 {
         if ev.kind == 2 {
-            click(&ev, p);
+            click(&ev, aim);
         }
         return;
     }
@@ -359,7 +411,7 @@ pub unsafe fn battle_event(ev: MouseEv) {
             s.box_on = 0;
             let (dx, dz) = ((s.box_end[0] - s.box_start[0]).abs(), (s.box_end[1] - s.box_start[1]).abs());
             if s.pass_tick < s.box_time + 25 && dx < 32 && dz < 32 {
-                click(&ev, p);
+                click(&ev, aim);
             } else {
                 box_select(ev.held & HB_SHIFT != 0);
                 if sel_count() == 0 {
@@ -374,6 +426,12 @@ pub unsafe fn battle_event(ev: MouseEv) {
     // 6. a left press
     if ev.kind == 2 {
         if onv {
+            // a covered view has no box: the press itself is the click, as on the minimap
+            #[cfg(feature = "mods")]
+            if boxless {
+                click(&ev, aim);
+                return;
+            }
             let q = [p.0 >> 16, p.2 >> 16, p.1 >> 16];
             s.box_start = q;
             s.box_end = q;
@@ -385,7 +443,7 @@ pub unsafe fn battle_event(ev: MouseEv) {
                 e::drag_start();
                 set_mode(19);
             } else {
-                click(&ev, p);
+                click(&ev, aim);
             }
         }
     }

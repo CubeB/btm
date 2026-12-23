@@ -275,7 +275,7 @@ def main_case(a):
         r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", hr[i], "--slot", "1"], capture_output=True, text=True)
         line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
         all_h = sum(1 for l in a1 if l[0] == "h")
-        res.append(("match %d: the host's record replays headless as the other player" % (i + 1), ("%d sync hashes equal to the record's" % all_h) in line and "desync" not in line, line))
+        res.append(("match %d: the host's record replays headless as the other player" % (i + 1), ("%d sync hashes equal to the record's" % all_h) in line and r.returncode == 0, "exit %d, %s" % (r.returncode, line)))
     return res
 
 
@@ -538,7 +538,7 @@ def replay(a, c, rec, name, slot):
     r = subprocess.run([os.path.abspath(a.netplay), "--game", a.game, "--out", rd, "--replay", rec, "--slot", str(slot)], capture_output=True, text=True)
     line = ([l for l in r.stderr.splitlines() if l.startswith("lockstep")] or ["(no line)"])[-1]
     n = sum(1 for l in rec_lines(rec) if l[0] == "h")
-    return ("%d sync hashes equal to the record's" % n) in line and "desync" not in line and n > 0, line
+    return ("%d sync hashes equal to the record's" % n) in line and r.returncode == 0 and n > 0, "exit %d, %s" % (r.returncode, line)
 
 
 def computer_case(a):

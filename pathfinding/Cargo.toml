@@ -1,6 +1,7 @@
 [package]
 name = "pathfinding"
 version = "0.1.4"
+license = "MIT"
 edition = "2021"
 
 [lib]

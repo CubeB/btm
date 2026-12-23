@@ -724,7 +724,7 @@ its raise when its spec is written:
 - `AllowCommand`, `AllowBuild`, `AllowCloak`, `RepairAmount`, `ResourceIncome`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSlotsForOrder`, `WeaponSpread`, `ProjectileExpired`.
 - `GuardResponse` and other points whose answer is richer than the three kinds, such as a chosen action.
-- Unsynced scripts and hooks that do not affect the simulation, such as the interface's.
+- Hooks that do not affect the simulation, such as the interface's, are not of this spec: `specs/client-lua.md` has them.
 
 ### 4.10 Checks when the mod set is resolved
 
@@ -738,8 +738,9 @@ The resolver (`specs/mods.md`) refuses a mod set, naming the first mod in load o
 - a WASM handler's `filter` lists a subject outside its hook's range, or gives a key for a hook whose subject has no
   custom keys (a COB value number, a tick's phase).
 
-Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook calls it, and it can't call `Send` or
-`StoreWrite`. It may read stores, through `Store`, `StoreSize` and `FindMod`.
+Unsynced code (`specs/mods.md`, section 4.16) is never a handler: no hook of this spec calls it, and it can't call `Send`
+or `StoreWrite`. It runs as `specs/client-lua.md` says, with callbacks of its own, and version 1 of that API reads no
+store.
 
 ### 4.11 The questions of #199
 

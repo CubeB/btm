@@ -19,6 +19,10 @@ pub const EVENT_LBUTTON_DOWN: u32 = 0x201;
 pub const EVENT_LBUTTON_UP: u32 = 0x202;
 pub const EVENT_RBUTTON_DOWN: u32 = 0x204;
 pub const EVENT_RBUTTON_UP: u32 = 0x205;
+pub const EVENT_MBUTTON_DOWN: u32 = 0x207;
+pub const EVENT_MBUTTON_UP: u32 = 0x208;
+/// `a` holds the wheel's whole steps, an i32: positive away from the player.
+pub const EVENT_WHEEL: u32 = 0x20a;
 pub const EVENT_MEDIA_NOTIFY: u32 = 0x3b9;
 
 pub const BUTTON_LEFT: u32 = 0x01;
@@ -73,6 +77,9 @@ pub struct Input {
     pressed: [bool; 256],
     buttons: u32,
     pos: (i32, i32),
+    /// The part of a wheel step turned so far.
+    wheel: f64,
+    scripts: bool,
     focus: bool,
     /// An Alt Gr is held (the right Alt key where the layout names it so).
     altgr: bool,
@@ -94,7 +101,18 @@ impl Input {
             pos: (320, 240),
             focus: false,
             altgr: false,
+            wheel: 0.0,
+            scripts: false,
         }
+    }
+
+    /// Whether client scripts run, which take the wheel and the middle button; the game itself gets no event of theirs.
+    pub fn set_scripts(&mut self, on: bool) {
+        self.scripts = on;
+    }
+
+    pub fn scripts(&self) -> bool {
+        self.scripts
     }
 
     /// Queue an event: dropped at a full queue unless it is a kept kind. A move that follows a move replaces it.
@@ -197,7 +215,23 @@ impl Input {
         });
     }
 
-    /// A mouse button changed. Left and right queue an event with the state after it; the middle one only keeps its bit.
+    /// The wheel turned by `steps`, whose fractions add up to whole ones.
+    pub fn wheel(&mut self, steps: f64, now: u32) {
+        if !self.scripts {
+            return;
+        }
+        self.wheel += steps;
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        if whole != 0.0 {
+            let (x, y) = self.pos;
+            let buttons = self.buttons();
+            self.push(HostEvent { kind: EVENT_WHEEL, a: whole as i32 as u32, x, y, buttons, time_ms: now, ..HostEvent::default() });
+        }
+    }
+
+    /// A mouse button changed. Left and right queue an event with the state after it; the middle one only keeps its bit, but for
+    /// client scripts.
     pub fn mouse_button(&mut self, button: MouseKey, down: bool, now: u32) {
         let bit = match button {
             MouseKey::Left => BUTTON_LEFT,
@@ -214,7 +248,9 @@ impl Input {
             (MouseKey::Left, false) => EVENT_LBUTTON_UP,
             (MouseKey::Right, true) => EVENT_RBUTTON_DOWN,
             (MouseKey::Right, false) => EVENT_RBUTTON_UP,
-            (MouseKey::Middle, _) => return,
+            (MouseKey::Middle, _) if !self.scripts => return,
+            (MouseKey::Middle, true) => EVENT_MBUTTON_DOWN,
+            (MouseKey::Middle, false) => EVENT_MBUTTON_UP,
         };
         let (x, y) = self.pos;
         let b = self.buttons();
@@ -401,13 +437,28 @@ mod tests {
         assert_eq!(
             (d.kind, d.x, d.y, d.buttons),
             (EVENT_LBUTTON_DOWN, 5, 6, BUTTON_LEFT | BUTTON_SHIFT)
-        );
-        let u = i.pop().unwrap();
+        );        let u = i.pop().unwrap();
         assert_eq!(
             (u.kind, u.buttons),
             (EVENT_LBUTTON_UP, BUTTON_MIDDLE | BUTTON_SHIFT)
         );
         assert!(i.pop().is_none());
+    }
+
+    #[test]
+    fn scripts_get_the_middle_button_and_whole_wheel_steps() {
+        let mut i = Input::new();
+        i.wheel(1.0, 0);
+        assert!(i.pop().is_none());
+        i.set_scripts(true);
+        i.mouse_button(MouseKey::Middle, true, 0);
+        i.mouse_button(MouseKey::Middle, false, 0);
+        assert_eq!([i.pop(), i.pop()].map(|e| e.map(|e| e.kind)), [Some(EVENT_MBUTTON_DOWN), Some(EVENT_MBUTTON_UP)]);
+        for steps in [0.5, 0.5, -2.25, -0.75] {
+            i.wheel(steps, 0);
+        }
+        let got = [i.pop(), i.pop(), i.pop(), i.pop()].map(|e| e.map(|e| (e.kind, e.a as i32)));
+        assert_eq!(got, [Some((EVENT_WHEEL, 1)), Some((EVENT_WHEEL, -2)), Some((EVENT_WHEEL, -1)), None]);
     }
 
     #[test]

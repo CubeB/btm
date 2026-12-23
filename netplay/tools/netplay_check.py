@@ -513,6 +513,11 @@ def run_case(a, case):
         res.append(("the killed peer leaves at one tick", len(leaves) == 1, "tick %s" % (leaves[0][1] if leaves else "none")))
         log = open(os.path.join(outs[0], "log.txt")).read()
         res.append(("the host says it dropped slot 2", "slot 2 is dropped" in log, ""))
+        # the killed peer's record is cut off: it replays as far as it goes
+        path2, r2 = record(outs[2])
+        hashes = sum(1 for l in r2 if l[0] == "h")
+        code, line = replay(a, d, path2, 2) if path2 else (None, "no record")
+        res.append(("the killed peer's record replays to its end", code == 0 and hashes > 1 and ("%d sync hashes equal to the record's" % hashes) in line, "exit %s, %s" % (code, line)))
     elif case == "desync":
         outs, codes, _, _ = match(a, d, "combat", [0, 1], poke=500)
         lines = {slot: last_line(outs[slot]) for slot in (0, 1)}
