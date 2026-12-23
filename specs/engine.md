@@ -146,7 +146,7 @@ The parser slots (an address of the module's memory, of a record or of load data
 - **`SendScriptCallByName`'s text:** a NUL-terminated string the slot never reads.
 - **`engine_host` messages:** `length` bytes of the module's memory with no NUL.
 - **The parsers' texts:** a path, a key, a name, a default and the `dir`, `name` and `ext` of `BuildDataPath` are NUL-terminated strings of the module's memory
-  (`ext` and a default may be null; a null path, key, name or `dir` or `name` is outside the contract); the host has checked each lies in the memory, ends before its end and is at most 65536 bytes (`kit:docs/module-abi.md`, section 13).
+  (`ext` and a default may be null; a null path, key, record name, `dir` or `name` is outside the contract); the host has checked each lies in the memory, ends before its end and is at most 65536 bytes (`kit:docs/module-abi.md`, section 13).
 - **A file's layout:** `TdfFileLayout` (`kit:interfaces/services.h`), three 32-bit words in the module's memory: `root` at 0, `current` at 4 and `flags` at 8. `root` and
   `current` hold the address of a record or 0.
 - **`TdfRecord_GetFieldString`'s `dst`:** `size` bytes of the module's memory, `size` at least 1 (the host refuses a smaller one).
@@ -520,7 +520,7 @@ host keeps the handles of `kit:docs/module-abi.md`, section 8.1: before a `TdfRe
 before `TdfFile_Destruct`, `TdfFile_LoadFile` and `TdfFile_SelectRecord` it turns the handles in the layout's `root` and `current` words into addresses (`TdfFile_Construct` reads neither word), and after each of the four `TdfFile_*` slots it turns the addresses the slot left there into
 handles; at `TdfFile_Destruct` it releases the handles of the file's records. So the module reads and writes addresses only, and a handle's number, the
 table's size of 32 and the refusals of an unknown, a null and a stale handle (frozen `host` vectors `import_unknown_handle`, `import_null_handle`, `import_stale_handle`,
-`handles_32` and `handles_full`) are the host's. A `TdfRecord_*` slot is called with the address of a live record only: a read through the handle of a record that a `TdfFile_Destruct` or a second `TdfFile_LoadFile` freed is outside the contract (no module and no vector does it; the host refuses the handle of a destroyed file's record, `tdf_destruct`). A select
+`handles_32` and `handles_full`) are the host's. A `TdfRecord_*` slot is called with the address of a live record only: a read through the handle of a record of a destroyed file is refused by the host (`tdf_destruct`), and a read through the handle of a record that a second `TdfFile_LoadFile` freed is outside the contract (no module and no vector does it). A select
 or a read on a file that has no root (never loaded, or unloaded) is outside the contract: no module and no vector does it.
 
 #### `BuildDataPath(buffer, dir, name, ext)`
@@ -540,7 +540,7 @@ Frees every record of the file (the root and all records inside it), and writes 
 #### `TdfFile_LoadFile(file, path)`
 
 1. Asks `files.LengthByName` for the size of the file `path` names, and returns 0, changing nothing of the file, when the size is 0 (no file has that name, or it is empty).
-2. Otherwise reads the whole file with one `files.ReadAt` of that size from position 0 into a buffer it allocates. When the read gives no buffer, the call returns 0 and changes nothing of the
+2. Otherwise reads the whole file with a `files.ReadAt` of that size from position 0 into a buffer it allocates (that it is one call is Unrecorded). When the read gives no buffer, the call returns 0 and changes nothing of the
    file (Unrecorded: no vector or recording has a file that has a size and cannot be read).
 3. Reads the bytes as a TDF text (below). When it parses, the file's old records, if it had any, are freed, `root` becomes the address of the new root record, `current` becomes 0, `flags`
    becomes 0, and the call returns 1. `flags` is 0: no module reads that word (`kit:docs/module-abi.md`, section 9.3).
@@ -605,7 +605,7 @@ A **frame table**, or **animation**, is load data: an address of the load region
 then a 16-bit duration in ticks (the other two bytes of the second word are not read). No other byte of a table is read. A **cursor** is 12 bytes of the caller's memory: the frame index (16 bits) at 0, the ticks left (16 bits) at 2, the loop byte at 4, the
 address of the animation (32 bits, 0 for none) at 8; the bytes 5 to 7 are not read or written.
 
-**Load addresses.** A frame table, an animation (an argument or the one a cursor holds) and a frame address a table gives that is not 0 must lie in the used part of the load region: not below its base, and below its base plus the fill mark (the word at 0x24 of the head). One that does not ends the run with `Fail`
+**Load addresses.** A frame table, an animation (an argument or the one a cursor holds) and a frame address a table gives that is not 0 must lie in the used part of the load region, from its base to its base plus the fill mark (the word at 0x24 of the head). One that does not ends the run with `Fail`
 and `load_data: ` followed by the address in lower-case hexadecimal, with no prefix or leading zeros, and ` is not a load address` (`kit:docs/module-abi.md`, sections 9.3 and 13; vector `gaf_not_load_address`: `load_data: 14000000 is not a load address`, an address past the fill mark; an address exactly at the fill mark, or one just past it, is Unrecorded). The check is on the
 address alone, not on the frame count or the entries: an address inside the used part that lies in no allocation or copy is outside the contract (no module and no vector passes one), and so is a table whose count or entries run past its allocation. A 0 address is never refused.
 
