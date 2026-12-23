@@ -108,7 +108,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
   entry has no `fuel_budget`, so the host never sets the counter (`specs/engine-core-transition.md`, section 5,
   "Fuel") and no budget is judged.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3). It does no float arithmetic of its own,
-  and the three slots that take an `f32` ignore it; its build still runs the kit's canonical-NaN pass, or one written
+  and the slots that take an `f32` (the two share slots) ignore it, while `Wind` and `Tide` return one they only copy; its build still runs the kit's canonical-NaN pass, or one written
   from the rule, and last the pass's `--check` on the module as it ships (`specs/TEMPLATE.md`, section 2, "NaNs",
   gives the tool, its exit status and why the order of the two passes does not matter). The engine's loader refuses a
   module that breaks the rule (`specs/engine-core.md`, section 4.9).
@@ -457,9 +457,9 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   right by 1 to the word `height` points to.
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
-  centres of the two cells crosses, both ends included, lies within the class's pass map (its *x* below the map's `width` and its *y* below its `height`, both unsigned) and has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
-  of that one cell. Which cells the segment enters is decided exactly, with no rounding, when both cells are inside the map; a call with a cell outside the map is outside the contract. Where it passes
-  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+  centres of the two cells crosses, both ends included, has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
+  of that one cell. Which cells the segment enters is decided exactly, with no rounding; both cells must be inside the map, and a call with a cell outside it is outside the contract. Where it passes
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
   feature and class fields that `specs/map.md` names there (`Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
