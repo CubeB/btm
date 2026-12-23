@@ -358,12 +358,21 @@ fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32>
     (0..n).map(|i| VIEW_BASE + (base + size * i) as u32).collect()
 }
 
+/// The bit of a unit's relation that marks it unseen.
+const UNSEEN: u8 = 16;
+
 /// The view's units but those it marks unseen.
 fn unit_rows(m: &Mem) -> Vec<u32> {
-    const UNSEEN: u8 = 16;
     let mut v = rows(m, PV::unitCount, PV::units_N, PV::units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
     v
+}
+
+/// A unit's row among `unit_rows`. A script can ask for many units one by one, so this makes no list.
+fn unit_row(m: &Mem, id: i32) -> Option<u32> {
+    let n = (vw(m, PV::unitCount).max(0) as usize).min(PV::units_N) as u32;
+    let row = |i: u32| VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i;
+    (0..n).map(row).find(|r| m.r16(r + ViewUnit::id as u32) as i32 == id && relation(m, *r) & UNSEEN == 0)
 }
 
 fn relation(m: &Mem, r: u32) -> u8 {
@@ -371,7 +380,7 @@ fn relation(m: &Mem, r: u32) -> u8 {
 }
 
 fn shown(m: &Mem, id: i32) -> bool {
-    unit_rows(m).into_iter().any(|r| m.r16(r + ViewUnit::id as u32) as i32 == id)
+    unit_row(m, id).is_some()
 }
 
 /// Whether a relation has the bits of a unit the player can select and command.
@@ -555,8 +564,7 @@ fn orders(c: C, a: &[Arg], o: &mut Enc) -> Out {
     const OWN_OR_CONTROLLED: u8 = 1 | 4;
     let unit = int(a, 0)?;
     let m = host(c).mem;
-    let units: std::collections::HashMap<i32, u32> = unit_rows(&m).into_iter().map(|r| (m.r16(r + ViewUnit::id as u32) as i32, r)).collect();
-    let v: Vec<u32> = match units.get(&unit).filter(|r| relation(&m, **r) & OWN_OR_CONTROLLED != 0) {
+    let v: Vec<u32> = match unit_row(&m, unit).filter(|r| relation(&m, *r) & OWN_OR_CONTROLLED != 0) {
         Some(r) => {
             let (first, n) = (m.r32(r + ViewUnit::firstOrder as u32) as usize, m.r32(r + ViewUnit::orderCount as u32) as usize);
             (first..first.saturating_add(n).min(PV::orders_N)).map(|i| VIEW_BASE + (PV::orders + ViewOrder::SIZE * i) as u32).collect()
@@ -566,7 +574,7 @@ fn orders(c: C, a: &[Arg], o: &mut Enc) -> Out {
     use ViewOrder as O;
     // the view holds the target's number + 1
     let target = |r: u32| m.r16(r + O::target as u32) as i32 - 1;
-    let hidden = |r: u32| target(r) >= 0 && !units.contains_key(&target(r));
+    let hidden = |r: u32| target(r) >= 0 && !shown(&m, target(r));
     let place = |f: usize| move |r: u32| if hidden(r) { 0 } else { m.r32(r + f as u32) as i32 >> 16 };
     let known: [Column; 6] = [
         ("kind", false, &|r| m.r8(r + O::kind as u32) as i32),
