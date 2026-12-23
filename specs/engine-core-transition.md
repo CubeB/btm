@@ -237,13 +237,18 @@ lines (`kit:docs/core-gate.md`, "host").
   (its entry gives the data and table bases, `publishes`, the majors and the fuel budget). No call names that
   manifest, so the core carries it in itself. One instance of the module serves every `call` of a recording, so a static
   the module keeps lasts from one call to the next, and the handle table is cleared after each.
-- **A world view import past the recording's lines.** The core answers `FirstUnit`, `LastUnit` and `NextUnit` of either world view and
-  `econworld.UnitInfo` itself, from the block as `specs/engine.md`, section 4.9, states, once a call's recorded import lines have run
-  out, and the value lists the `i` line of each such import with its arguments (`kit:docs/core-gate.md`, "The world view
-  vectors"; vectors `walk_empty`, `walk_end`, `walk_removed`). Any other world view call past a recording's lines is not judged.
-  In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`, `Player.unitsEnd` and `Unit.flags`
-  are read by the walk and are in no economy slot's object set), not only the fields of the slot's sets. A unit of `econworld` is named by its slot in a value
-  (`Unit#3`), wherever the block holds the units, while a unit of `pathworld` is the block offset itself written as a decimal number (`i pathworld.NextUnit 3455304 = 3455584`); the vectors walk only `econworld`, because the placement of units, and so those offsets, is the allocator's. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
+- **A world view import past the recording's lines.** Once a call's recorded import lines have run out, the core answers a world view
+  import itself, from the block as `specs/engine.md`, section 4.9, states: every call of `econworld` but `Emit`, and every call of
+  `pathworld` but five, `BeginSearch` and `EndSearch` (with `Emit`, the three the host keeps) and `MoveClass`, `LineOfSight` and
+  `TerrainPass` (which no vector judges, so the core's answer for them is no oracle). The value lists the `i` line of each such import
+  with its arguments, and a call with no argument is its name alone (`i econworld.Tick`) (`kit:docs/core-gate.md`, "The world view
+  vectors"; the walk vectors `walk_empty`, `walk_end` and `walk_removed`, and the query vectors `world_scalars`, `world_players`,
+  `world_unit_info`, `world_type_info`, `world_cell_metal`, `path_scalars`, `path_search_steps`, `path_is_playing`, `path_seen`, `path_unit_state`, `path_pass` and `path_walk`). In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`,
+  `Player.unitsEnd`, `Unit.flags`, `Game.difficulty` and `PassMap#2.cells` (set by `path_pass`) are read by world view calls and are in no economy or
+  pathfinding slot's object set), not only the fields of the slot's sets. A unit of either world view is named by its slot in a value
+  (`Unit#3`), and a movement class of `pathworld` by its number (`MovementClass#2`, record 2 of `g_movementClasses`), wherever the block
+  holds them: in a recording `pathworld`'s units and classes are block offsets, which the allocator's placement decides, so the value
+  names them as `econworld`'s units are named. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
 - **A parser import past the recording's lines.** The core answers `BuildDataPath`, the seven TDF services and the four GAF services itself, as `specs/engine.md`, section 4.10, states them, once a call's recorded import lines have run out, and the value lists the `i` line of
   each with its arguments (`kit:docs/core-gate.md`, "The parser vectors"; vectors `tdf_walk`, `tdf_values`, `tdf_string`, `tdf_select`, `tdf_not_read`, `tdf_flags`, `tdf_parse_error`, `tdf_destruct`, `tdf_reload`, `tdf_handles_full`, `build_data_path`, `gaf_own`, `gaf_not_load_address`).
   The record a TDF call names is `rec#N`, numbered from 1 over the whole replay in the order the parses make records: the root first, then each record before the records inside it, in file order, and the records of a second load continue the count. A

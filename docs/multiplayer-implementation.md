@@ -71,8 +71,9 @@ trait Lockstep {
 ### 3.2 Threads
 
 - The simulation thread runs the match and calls the hook.
-- One network thread per session owns the UDP socket (`connect` in `netplay/src/lib.rs`). It receives with a
-  2 ms timeout, hands each datagram to the session, and after each receive runs the clock, the timeouts and the
+- One network thread per session owns the UDP socket (`connect` in `netplay/src/lib.rs`). It waits up to
+  2 ms for a datagram (`recv_within`, which never uses the socket's own read timeout: on Windows that can write to the
+  stack after the call), hands each datagram to the session, and after each receive runs the clock, the timeouts and the
   sends. On the host it closes ticks, so sequencing and relaying do not wait for a frame. The hook and the
   network thread share the session behind a mutex. There is no async runtime.
 - The host's terminal is read on a thread of its own and its lines reach the network thread over a channel.
