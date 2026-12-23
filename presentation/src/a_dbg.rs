@@ -136,7 +136,7 @@ pub unsafe fn draw_overlay() {
             let p1 = pt(x + 1, y);
             let p2 = pt(x + 1, y + 1);
             let p3 = pt(x, y + 1);
-            if p0.1 < crate::screen::h() {
+            if p0.1 < crate::screen::bh() {
                 any = true;
             }
             if mode == 3 {

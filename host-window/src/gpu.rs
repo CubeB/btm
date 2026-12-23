@@ -6,10 +6,15 @@
 //! factor and offset of section 4.4. Neither step changes a byte: the targets are formats with no conversion. A frame shown at
 //! a scale that is not whole (a match size other than 640 by 480, or a 640 by 480 frame filled to the window, `keys::set_fill`)
 //! is not covered by section 4.4: it is drawn sharp-bilinear, whole blocks with their edges blended, so that its pixels are even.
+//!
+//! A picture under the frame (`Under`) is converted to a texture of its own. The frame's index texture then has a second byte a
+//! pixel, not 0 where the picture shows; the frame texture has alpha 0 there, and the scaling step draws the picture at its own
+//! scale behind it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::display::Under;
 use crate::keys::Fit;
 
 pub const W: u32 = 640;
@@ -22,6 +27,8 @@ struct Params {
     border: vec4<f32>,
     cursor: i32,
     filtered: i32,
+    under: i32,
+    rect: vec4<i32>,
 }
 
 @group(0) @binding(0) var index_tex: texture_2d<u32>;
@@ -30,6 +37,7 @@ struct Params {
 @group(1) @binding(0) var frame_tex: texture_2d<f32>;
 @group(1) @binding(1) var cursor_tex: texture_2d<f32>;
 @group(1) @binding(2) var<uniform> params: Params;
+@group(1) @binding(3) var under_tex: texture_2d<f32>;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -39,8 +47,11 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn convert(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let i = textureLoad(index_tex, vec2<i32>(pos.xy), 0).r;
-    let c = textureLoad(palette_tex, vec2<i32>(i32(i), 0), 0);
+    let i = textureLoad(index_tex, vec2<i32>(pos.xy), 0);
+    if (i.g != 0u) {
+        return vec4<f32>(0.0);
+    }
+    let c = textureLoad(palette_tex, vec2<i32>(i32(i.r), 0), 0);
     return vec4<f32>(f32(c.r), f32(c.g), f32(c.b), 255.0) / 255.0;
 }
 
@@ -74,7 +85,40 @@ fn sharp_bilinear(p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
     let b = shown_texel(clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top));
     let e = shown_texel(clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top));
     let g = shown_texel(clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top));
-    return vec4<f32>(mix(mix(a, b, t.x), mix(e, g, t.x), t.y).rgb, 1.0);
+    return mix(mix(a, b, t.x), mix(e, g, t.x), t.y);
+}
+
+// The picture under the frame at a window pixel: sharp-bilinear when it is made larger, the mean of its pixels when smaller.
+fn under_at(p: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
+    let size = vec2<i32>(textureDimensions(under_tex));
+    let top = size - 1;
+    let to = vec2<f32>(size) / vec2<f32>(params.rect.zw);
+    let pace = vec2<f32>(dims) / vec2<f32>(params.shown) * to;
+    let corner = (vec2<f32>(p) * vec2<f32>(dims) / vec2<f32>(params.shown) - vec2<f32>(params.rect.xy)) * to;
+    if (max(pace.x, pace.y) > 1.001) {
+        let n = vec2<i32>(clamp(ceil(pace), vec2<f32>(1.0), vec2<f32>(8.0)));
+        var sum = vec3<f32>(0.0);
+        for (var y = 0; y < n.y; y++) {
+            for (var x = 0; x < n.x; x++) {
+                let q = corner + (vec2<f32>(f32(x), f32(y)) + 0.5) / vec2<f32>(n) * pace;
+                sum += textureLoad(under_tex, clamp(vec2<i32>(floor(q)), vec2<i32>(0), top), 0).rgb;
+            }
+        }
+        return sum / f32(n.x * n.y);
+    }
+    let k = max(floor(1.0 / pace + 0.001), vec2<f32>(1.0));
+    let texel = corner + 0.5 * pace;
+    let base = floor(texel);
+    let d = texel - base - 0.5;
+    let r = 0.5 - 0.5 / k;
+    let at = base + (d - clamp(d, -r, r)) * k;
+    let i0 = vec2<i32>(floor(at));
+    let t = at - floor(at);
+    let a = textureLoad(under_tex, clamp(i0, vec2<i32>(0), top), 0).rgb;
+    let b = textureLoad(under_tex, clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), top), 0).rgb;
+    let e = textureLoad(under_tex, clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), top), 0).rgb;
+    let g = textureLoad(under_tex, clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), top), 0).rgb;
+    return mix(mix(a, b, t.x), mix(e, g, t.x), t.y);
 }
 
 @fragment
@@ -84,15 +128,21 @@ fn scale(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         return params.border;
     }
     let dims = vec2<i32>(textureDimensions(frame_tex));
+    var c: vec4<f32>;
     if (params.filtered != 0) {
-        return sharp_bilinear(p, dims);
+        c = sharp_bilinear(p, dims);
+    } else {
+        c = shown_texel(p * dims / params.shown);
     }
-    return shown_texel(p * dims / params.shown);
+    if (params.under != 0 && c.a < 1.0) {
+        return vec4<f32>(c.rgb + under_at(p, dims) * (1.0 - c.a), 1.0);
+    }
+    return vec4<f32>(c.rgb, 1.0);
 }
 "#;
 
 /// The bytes of the shader's `Params`.
-const PARAMS_SIZE: u64 = 48;
+const PARAMS_SIZE: u64 = 64;
 
 /// The colour of the border and the letterbox (free).
 const BORDER: [f32; 4] = [0.05, 0.05, 0.08, 1.0];
@@ -178,6 +228,15 @@ struct Sized {
     cursor_tex: wgpu::Texture,
     src_group: wgpu::BindGroup,
     shade_group: wgpu::BindGroup,
+    under: Option<UnderTex>,
+}
+
+/// The textures of a picture under the frame.
+struct UnderTex {
+    size: (u32, u32),
+    index_tex: wgpu::Texture,
+    colour_tex: wgpu::Texture,
+    src_group: wgpu::BindGroup,
 }
 
 pub struct Gpu {
@@ -187,6 +246,8 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     size: (u32, u32),
     sized: Sized,
+    /// Where the picture under the frame lies.
+    rect: (u32, u32, u32, u32),
     palette_tex: wgpu::Texture,
     params_buf: wgpu::Buffer,
     src_layout: wgpu::BindGroupLayout,
@@ -235,14 +296,60 @@ impl Sized {
         shade_layout: &wgpu::BindGroupLayout,
         palette_tex: &wgpu::Texture,
         params_buf: &wgpu::Buffer,
+        under: Option<(u32, u32)>,
     ) -> Sized {
         use wgpu::{TextureFormat as F, TextureUsages as U};
+        let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+        let group = |index: &wgpu::Texture| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("convert"),
+                layout: src_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view(index)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view(palette_tex)),
+                    },
+                ],
+            })
+        };
+        let under = under.map(|(w, h)| {
+            let index_tex = tex(
+                device,
+                "under index",
+                w,
+                h,
+                F::R8Uint,
+                U::TEXTURE_BINDING | U::COPY_DST,
+            );
+            let colour_tex = tex(
+                device,
+                "under",
+                w,
+                h,
+                F::Rgba8Unorm,
+                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+            );
+            UnderTex {
+                size: (w, h),
+                src_group: group(&index_tex),
+                index_tex,
+                colour_tex,
+            }
+        });
         let index_tex = tex(
             device,
             "index",
             w,
             h,
-            F::R8Uint,
+            if under.is_some() {
+                F::Rg8Uint
+            } else {
+                F::R8Uint
+            },
             U::TEXTURE_BINDING | U::COPY_DST,
         );
         let frame_tex = tex(
@@ -261,21 +368,7 @@ impl Sized {
             F::Rgba8Unorm,
             U::TEXTURE_BINDING | U::COPY_DST,
         );
-        let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-        let src_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("convert"),
-            layout: src_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(&index_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(palette_tex)),
-                },
-            ],
-        });
+        let src_group = group(&index_tex);
         let shade_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scale"),
             layout: shade_layout,
@@ -292,6 +385,12 @@ impl Sized {
                     binding: 2,
                     resource: params_buf.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&view(
+                        under.as_ref().map_or(&frame_tex, |u| &u.colour_tex),
+                    )),
+                },
             ],
         });
         Sized {
@@ -300,6 +399,7 @@ impl Sized {
             cursor_tex,
             src_group,
             shade_group,
+            under,
         }
     }
 }
@@ -394,6 +494,7 @@ impl Gpu {
                     },
                     count: None,
                 },
+                tex_entry(3, wgpu::TextureSampleType::Float { filterable: false }),
             ],
         });
         let pipe_layout_convert = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -421,6 +522,7 @@ impl Gpu {
             &shade_layout,
             &palette_tex,
             &params_buf,
+            None,
         );
         let g = Gpu {
             instance,
@@ -429,6 +531,7 @@ impl Gpu {
             queue,
             size,
             sized,
+            rect: (0, 0, 0, 0),
             palette_tex,
             params_buf,
             src_layout,
@@ -492,27 +595,53 @@ impl Gpu {
             return;
         }
         self.size = size;
+        self.make_sized(None);
+    }
+
+    fn make_sized(&mut self, under: Option<(u32, u32)>) {
         self.sized = Sized::new(
             &self.device,
-            size,
+            self.size,
             &self.src_layout,
             &self.shade_layout,
             &self.palette_tex,
             &self.params_buf,
+            under,
         );
         self.cursor_on = false;
         self.cursor_layer = Vec::new();
     }
 
-    /// Send the frame's indices up as one byte a pixel.
-    pub fn upload_indices(&self, pixels: &[u8]) {
-        let (w, h) = self.size;
+    /// Send the frame up with the picture under it, if any. A change of that picture's size takes the cursor away.
+    pub fn upload_frame(&mut self, pixels: &[u8], under: Option<&Under>) {
+        let under = under.filter(|u| u.fits(self.size));
+        let size = under.map(|u| u.size);
+        if self.sized.under.as_ref().map(|u| u.size) != size {
+            self.make_sized(size);
+        }
+        let (Some(u), Some(t)) = (under, &self.sized.under) else {
+            return self.upload_indices(pixels);
+        };
+        self.rect = u.rect;
+        self.upload_bytes(&t.index_tex, u.size, 1, &u.pixels);
+        let mut both: Vec<u8> = pixels.iter().flat_map(|&i| [i, 0]).collect();
+        let (x, y, w, _) = u.rect;
+        for (row, clear) in u.clear.chunks_exact(w as usize).enumerate() {
+            let at = (y as usize + row) * self.size.0 as usize + x as usize;
+            for (i, &c) in clear.iter().enumerate() {
+                both[(at + i) * 2 + 1] = c;
+            }
+        }
+        self.upload_bytes(&self.sized.index_tex, self.size, 2, &both);
+    }
+
+    fn upload_bytes(&self, to: &wgpu::Texture, (w, h): (u32, u32), each: u32, bytes: &[u8]) {
         self.queue.write_texture(
-            self.sized.index_tex.as_image_copy(),
-            pixels,
+            to.as_image_copy(),
+            bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w),
+                bytes_per_row: Some(w * each),
                 rows_per_image: Some(h),
             },
             wgpu::Extent3d {
@@ -521,6 +650,11 @@ impl Gpu {
                 depth_or_array_layers: 1,
             },
         );
+    }
+
+    /// Send the frame's indices up as one byte a pixel.
+    fn upload_indices(&self, pixels: &[u8]) {
+        self.upload_bytes(&self.sized.index_tex, self.size, 1, pixels);
     }
 
     /// Send the palette up: 256 entries of four bytes.
@@ -541,12 +675,16 @@ impl Gpu {
         );
     }
 
-    /// The conversion step: the indices and the palette into the frame texture.
+    /// The conversion step: the indices and the palette into the frame texture, and into that of the picture under it.
     pub fn convert_frame(&self) {
-        let view = self
-            .sized
-            .frame_tex
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.convert_into(&self.sized.frame_tex, &self.sized.src_group);
+        if let Some(u) = &self.sized.under {
+            self.convert_into(&u.colour_tex, &u.src_group);
+        }
+    }
+
+    fn convert_into(&self, target: &wgpu::Texture, from: &wgpu::BindGroup) {
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -570,7 +708,7 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.convert);
-            pass.set_bind_group(0, &self.sized.src_group, &[]);
+            pass.set_bind_group(0, from, &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);
@@ -656,7 +794,12 @@ impl Gpu {
         }
         p.extend_from_slice(&((cursor && self.cursor_on) as i32).to_le_bytes());
         p.extend_from_slice(&(!fit.is_whole() as i32).to_le_bytes());
-        p.resize(PARAMS_SIZE as usize, 0);
+        p.extend_from_slice(&(self.sized.under.is_some() as i32).to_le_bytes());
+        // the uniform's rect is aligned to 16 bytes
+        p.resize(48, 0);
+        for v in [self.rect.0, self.rect.1, self.rect.2, self.rect.3] {
+            p.extend_from_slice(&(v as i32).to_le_bytes());
+        }
         self.queue.write_buffer(&self.params_buf, 0, &p);
         self.scale_pipeline(format);
         let pipe = &self.scale[&format];
@@ -931,5 +1074,56 @@ mod tests {
         assert_eq!(take_failure().as_deref(), Some("device lost"));
         let (_, mine) = scoped_failure(|| ());
         assert!(mine.is_none() && take_failure().is_none());
+    }
+
+    #[test]
+    fn a_picture_under_the_frame_keeps_its_own_resolution() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(mut g) = Gpu::new(instance, None) else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        g.resize((8, 6));
+        let mut palette = [0u8; 1024];
+        for (i, e) in palette.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            e[0] = i as u8;
+        }
+        g.upload_palette(&palette);
+        let mut clear = vec![1u8; 4 * 4];
+        clear[0] = 0;
+        let under = Under {
+            size: (8, 8),
+            pixels: (100..164).collect(),
+            rect: (2, 1, 4, 4),
+            clear,
+        };
+        let red = |g: &mut Gpu, window: (u32, u32)| -> Vec<u8> {
+            g.convert_frame();
+            g.scaled_to(window, true)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[0])
+                .collect()
+        };
+        // twice as large, each picture pixel is a window pixel, but where the frame lies over it and outside the rect
+        g.upload_frame(&[7; 48], Some(&under));
+        let out = red(&mut g, (16, 12));
+        assert_eq!(take_failure(), None);
+        for (i, &c) in out.iter().enumerate() {
+            let (x, y) = (i % 16, i / 16);
+            let inside = (4..12).contains(&x) && (2..10).contains(&y) && !(x < 6 && y < 4);
+            let want = if inside {
+                100 + (y - 2) * 8 + x - 4
+            } else {
+                7
+            };
+            assert_eq!(c as usize, want, "at {x}, {y}");
+        }
+        // at the frame's own size a window pixel is the mean of four
+        let out = red(&mut g, (8, 6));
+        assert!((122..=123).contains(&out[2 * 8 + 3]));
+        g.upload_frame(&[7; 48], None);
+        assert!(red(&mut g, (16, 12)).iter().all(|&c| c == 7));
     }
 }

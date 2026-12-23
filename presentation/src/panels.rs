@@ -1175,3 +1175,12 @@ pub unsafe fn draw_score_panel() {
         crate::send::header(crate::send::PLAYERS_COMPACT_RANKS, None);
     }
 }
+
+/// The screen is blank at another size: both bars are drawn whole in the next frame, the bottom one at its new place.
+#[cfg(feature = "mods")]
+pub unsafe fn draw_again() {
+    let s = st();
+    s.shown[0] = u32::MAX;
+    s.snap_ok = 0;
+    s.sd.ok = 0;
+}

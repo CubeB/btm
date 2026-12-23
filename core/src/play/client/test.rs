@@ -4,6 +4,7 @@ use crate::mods::machine_test::ONE_AT_A_TIME;
 use crate::mods::manifest::SettingKind;
 use crate::mods::session::{activate, Change, Script, Session, Setting};
 use crate::play::machine::Machine;
+use crate::play::present::display::LiveOp;
 use crate::play::present::Request;
 use crate::play::view::layout::{ViewPlayer, ViewUnit};
 
@@ -126,6 +127,84 @@ fn actions_come_in_the_order_they_were_queued() {
 }
 
 #[test]
+fn the_scales_are_queued_in_thousandths() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        UI.scale(1.5) UI.scale(2) UI.zoom(0.25) UI.zoom(1e9, 300, 200)
+        for _, bad in ipairs({{0}, {-1}, {0 / 0}, {'x'}, {}}) do assert(not pcall(UI.scale, bad[1])) end
+        assert(not pcall(UI.zoom, 1, 5))
+        UI.camera(1, 1)
+      end)"]);
+    g.input(&[]);
+    let all: Vec<Vec<i32>> = std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect();
+    assert_eq!(all, [vec![6, 1, 1500], vec![6, 1, 2000], vec![7, 1, 250], vec![7, 3, 1_000_000, 300, 200], vec![2, 2, 1, 1]]);
+}
+
+#[test]
+fn the_scales_end_with_the_mod_that_gave_them() {
+    let _one = lock();
+    let mut g = Game::new(&["UI.scale(2) UI.zoom(3)", "UI.zoom(4) Client.on('frame', function() error('no', 0) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [vec![6, 1, 2000], vec![7, 1, 3000], vec![7, 1, 4000]]);
+    // the first mod is switched off, whose zoom was not the last
+    g.client().defs[0].on = false;
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[6, 1, 1000]]);
+    (0..MAX_ERRORS).for_each(|_| drop(g.input(&[])));
+    assert_eq!(actions(&mut g), [[7, 1, 1000]]);
+}
+
+#[test]
+fn the_pointer_follows_the_screen_to_another_size() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('input', function(e) UI.camera(e.screenX, e.screenY) end)"]);
+    let mem = g.m.store.data().mem;
+    g.input(&[[4, 600, 400]]);
+    for (at, v) in [(word::SCREEN, 1280), (word::SCREEN + 1, 960), (word::SCREEN_POINTER, 1200), (word::SCREEN_POINTER + 1, 800)] {
+        mem.w32(STATE + 4 * at as u32, v);
+    }
+    g.input(&[[64, 1, 0]]);
+    assert_eq!([g.action(), g.action()], [[2, 2, 600, 400], [2, 2, 1200, 800]]);
+}
+
+/// A screen of 640 by 480 whose battle rect shows a view of 1024 by 832, twice as many pixels each way.
+#[test]
+fn a_scaled_view_has_coordinates_and_a_surface_of_its_own() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('input', function(e) UI.camera(e.x, e.y) UI.camera(e.screenX, e.screenY) end)
+         Client.on('frame', function() local s = UI.state() UI.camera(s.scale * 100 // 1, s.zoom * 100 // 1) UI.camera(s.screenX, s.screenY) end)
+         for i, name in ipairs({'draw', 'drawscreen'}) do Client.on(name, function() Draw.fill(-9, -9, 9999, 9999, i) end) end"]);
+    let mem = g.m.store.data().mem;
+    for (at, v) in [(word::RECT + 2, 1024), (word::RECT + 3, 832), (word::SCALE, 1500), (word::ZOOM, 500), (word::SCREEN_POINTER, 9), (word::SCREEN_POINTER + 1, 8)] {
+        mem.w32(STATE + 4 * at as u32, v);
+    }
+    // in the view, the minimap's column, the bar over the view and the one under it
+    g.input(&[[4, 128, 32, 0], [4, 639, 447, 0], [4, 100, 460, 0], [4, 300, 10, 0], [4, 300, 450, 0]].map(|[k, x, y, _]| [k, x, y]));
+    let at: Vec<Vec<i32>> = std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).map(|a| a[2..].to_vec()).collect();
+    let want = [[129, 33], [128, 32], [1151, 863], [639, 447], [100, 460], [100, 460], [300, 10], [300, 10], [300, 866], [300, 450], [150, 50], [9, 8]];
+    assert_eq!(at, want);
+
+    let h = g.m.store.data_mut();
+    let d = &mut h.present.as_deref_mut().unwrap().disp;
+    d.ensure();
+    d.live = Some(Vec::new());
+    view(h, 1152, 896);
+    draw_layer(&mut g.m.store, STATE, 1).unwrap();
+    view(g.m.store.data_mut(), 0, 0);
+    draw_layer(&mut g.m.store, STATE, 2).unwrap();
+    let ops = g.m.store.data_mut().present.as_deref_mut().unwrap().disp.live.take().unwrap();
+    let ops: Vec<String> = ops.into_iter().map(|o| match o {
+        LiveOp::Line(l) => l,
+        LiveOp::View(name, w, h) => format!("view {name} {w} {h}"),
+        LiveOp::ShowView { view, from, to } => format!("show {view} {from:?} {to:?}"),
+        _ => "other".into(),
+    }).collect();
+    assert_eq!(ops, ["view BATTLEVIEW 1152 896", "fill BATTLEVIEW 128 32 1152 864 1", "show BATTLEVIEW [128, 32, 1152, 864] [128, 32, 640, 448]", "fill screen 0 0 640 480 2"]);
+}
+
+#[test]
 fn a_failing_mod_is_dropped_and_the_others_run_on() {
     let _one = lock();
     let mut g = Game::new(&[
@@ -230,7 +309,7 @@ fn the_layers_under_the_fog_have_callbacks_of_their_own() {
 fn lines(g: &mut Game) -> Vec<String> {
     let d = &mut g.m.store.data_mut().present.as_deref_mut().unwrap().disp;
     let all = d.live.replace(Vec::new()).unwrap_or_default();
-    all.into_iter().filter_map(|o| if let crate::play::present::display::LiveOp::Line(l) = o { Some(l) } else { None }).collect()
+    all.into_iter().filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None }).collect()
 }
 
 #[test]

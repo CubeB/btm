@@ -27,7 +27,7 @@ unsafe fn point() -> (i32, i32, i32) {
 /// The unit whose screen hull holds the point (4.7, "The hover unit", on the battle view): the smallest pick size, the first in id order.
 #[inline(never)]
 pub(crate) unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
-    let a = crate::a::st();
+    let a = crate::a::st(); let (mx, my) = crate::screen::to_battle(mx, my);
     let mut best: i64 = i64::MAX;
     let mut found = -1;
     for i in 0..a.vis_n as usize {
