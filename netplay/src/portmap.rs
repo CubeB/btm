@@ -133,9 +133,8 @@ fn delete(w: &Way, port: u16) {
         Way::Pmp { gateway } => {
             if let Ok(s) = UdpSocket::bind(bind_for(*gateway.ip())) {
                 let _ = s.send_to(&pm::pmp_map_request(port, 0, 0), gateway);
-                let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
                 let mut b = [0u8; 32];
-                let _ = s.recv_from(&mut b);
+                let _ = crate::recv_within(&s, &mut b, Duration::from_millis(250));
             }
         }
         Way::Upnp { control, service, .. } => {
@@ -158,8 +157,7 @@ fn pmp_map(gw: SocketAddrV4, port: u16, deadline: Instant) -> Result<(SocketAddr
             let _ = s.send_to(req, gw);
             let until = (Instant::now() + wait).min(deadline);
             while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
-                let _ = s.set_read_timeout(Some(left));
-                match s.recv_from(&mut buf) {
+                match crate::recv_within(&s, &mut buf, left) {
                     Ok((n, from)) if from == SocketAddr::V4(gw) => {
                         if let Some(r) = want(&buf[..n]) {
                             return r;
@@ -206,8 +204,7 @@ fn upnp_map(ssdp: SocketAddrV4, port: u16, deadline: Instant, test: bool) -> Res
             let _ = s.send_to(q.as_bytes(), ssdp);
             sent += 1;
         }
-        let _ = s.set_read_timeout(Some(Duration::from_millis(300)));
-        if let Ok((n, SocketAddr::V4(from))) = s.recv_from(&mut buf) {
+        if let Ok((n, SocketAddr::V4(from))) = crate::recv_within(&s, &mut buf, Duration::from_millis(300)) {
             if let Some(url) = pm::ssdp_location(&buf[..n]).and_then(|l| pm::parse_url(&l)) {
                 // only a device on the local network, at the address it answered from
                 let local = if test { url.0.is_loopback() } else { url.0.is_private() || url.0.is_link_local() };

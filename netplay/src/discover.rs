@@ -193,7 +193,6 @@ impl Responder {
             None => SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, discover::PORT),
         };
         let sock = bind_shared(addr).map_err(|e| format!("cannot listen on UDP port {}: {e}", addr.port()))?;
-        sock.set_read_timeout(Some(Duration::from_millis(100))).map_err(|e| e.to_string())?;
         let own = crate::lan_address().ok();
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
@@ -208,7 +207,7 @@ impl Responder {
                 let mut last_game: Option<Game> = None;
                 let mut answered = 0u64;
                 while !st.load(Ordering::SeqCst) {
-                    let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+                    let Ok((n, from)) = crate::recv_within(&sock, &mut buf, Duration::from_millis(100)) else { continue };
                     let Some(nonce) = discover::read_query(&buf[..n]) else { continue };
                     if !on_this_network(from, own) {
                         continue;
@@ -359,7 +358,6 @@ fn ask(list: Arc<Mutex<Vec<Found>>>, looked: Arc<Mutex<Instant>>, stop: Arc<Atom
     if !test {
         let _ = sock.set_broadcast(true);
     }
-    let _ = sock.set_read_timeout(Some(Duration::from_millis(100)));
     let mut next_id = 1u32;
     let mut asked: Option<Instant> = None;
     // the numbers of the last three queries: an answer must carry one
@@ -377,7 +375,7 @@ fn ask(list: Arc<Mutex<Vec<Found>>>, looked: Arc<Mutex<Instant>>, stop: Arc<Atom
                 let _ = sock.send_to(&q, d);
             }
         }
-        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+        if let Ok((n, from)) = crate::recv_within(&sock, &mut buf, Duration::from_millis(100)) {
             let SocketAddr::V4(src) = from else { continue };
             if test && !src.ip().is_loopback() {
                 continue;
