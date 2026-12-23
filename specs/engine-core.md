@@ -583,6 +583,6 @@ ozgb/byte-tactics-moddable#1042).
 
 The services that the engine module answers (`specs/engine.md`: the random words, the allocators, the sim event queue and
 radar arena, the `network` group, and the world views `econworld` and `pathworld` but three of their calls) are stated for the module
-at `interfaces-v263` and `reference-traces-v125`, in the passages of sections 4.4 and 4.5 that say so and in `specs/engine.md`, section 4.9.
+at `interfaces-v264` and `reference-traces-v126`, in the passages of sections 4.4 and 4.5 that say so and in `specs/engine.md`, section 4.9.
 The core does not answer the world views itself when it loads that module (`specs/engine-core-transition.md`, section 2). This contract's statements of what is judged are unchanged: the draws of section 5 and
 the records of the queue are what the module does, and the core judged on them is the one that embeds it.

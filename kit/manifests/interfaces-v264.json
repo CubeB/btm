@@ -1,17 +1,17 @@
 {
  "tool_version": 1,
- "commit": "e85e72defe979870de323637011c4f58642b5ffc",
+ "commit": "496a9b355c3addefc1e069a9784cdbb2e784e4c7",
  "tags": {
-  "interfaces": "interfaces-v263",
-  "reference_traces": "reference-traces-v125"
+  "interfaces": "interfaces-v264",
+  "reference_traces": "reference-traces-v126"
  },
  "tag_commits": {
-  "interfaces": "e85e72defe979870de323637011c4f58642b5ffc",
-  "reference_traces": "e85e72defe979870de323637011c4f58642b5ffc"
+  "interfaces": "496a9b355c3addefc1e069a9784cdbb2e784e4c7",
+  "reference_traces": "496a9b355c3addefc1e069a9784cdbb2e784e4c7"
  },
  "version": {
-  "interfaces": "interfaces-v263",
-  "reference_traces": "reference-traces-v125"
+  "interfaces": "interfaces-v264",
+  "reference_traces": "reference-traces-v126"
  },
  "files": [
   {
@@ -91,8 +91,8 @@
   },
   {
    "path": "docs/core-gate.md",
-   "sha256": "ee82008e192b478b4e40bf3d2ccd80120efbfa97888c944b855eeacf85f9402a",
-   "size": 123970
+   "sha256": "479909ce3b7f414b82912f2f24d7f4ae9b9154c0770875ee2cdf713be03d5609",
+   "size": 132341
   },
   {
    "path": "docs/display-log.md",
@@ -116,8 +116,8 @@
   },
   {
    "path": "docs/module-abi.md",
-   "sha256": "5e2d9de54c1f39039cdbee744677490b469b794fe736c5e3cceabb5d83748fdb",
-   "size": 213870
+   "sha256": "cb7f202b97cb25babc33620ad9e94de5d89afbb7f9d4ed080dc46f61c3a50907",
+   "size": 219163
   },
   {
    "path": "docs/presentation-gate.md",
@@ -191,8 +191,8 @@
   },
   {
    "path": "interfaces/engine.h",
-   "sha256": "b756d268780f67e30bdfa09f5e7bf94ac12e6b80e7f5823dca9a422bb5166e40",
-   "size": 12007
+   "sha256": "82b239d66c047bcd759569cfb595b6ed9975187a5af438d491d918965571fdac",
+   "size": 14684
   },
   {
    "path": "interfaces/features.h",
@@ -281,8 +281,8 @@
   },
   {
    "path": "interfaces/services.h",
-   "sha256": "d838b006246bcb831aa1356b8c565148d40ef593242cf0ca985e2ca8a5e584b5",
-   "size": 7530
+   "sha256": "4a3231cc84ef0b352df395d739afc1246bf93304af37014fc8585a0176f9174a",
+   "size": 7565
   },
   {
    "path": "interfaces/sim_events.csv",
@@ -846,8 +846,8 @@
   },
   {
    "path": "reference/core/host.json",
-   "sha256": "6c16dd11cb2a3ec43282933218714fdb61cf7211364b4d13c87fcf15ba770cda",
-   "size": 51336
+   "sha256": "7a7aff03f6e6b71e6fb2361ad5cb7c5f78bc9d2da244103533acbe7e507c4798",
+   "size": 59752
   },
   {
    "path": "reference/core/host/alloc_dirty_again.txt",
@@ -881,6 +881,11 @@
   },
   {
    "path": "reference/core/host/block_word.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/build_data_path.txt",
    "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
    "size": 65
   },
@@ -998,6 +1003,16 @@
    "path": "reference/core/host/gaf_init_null_animation.txt",
    "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
    "size": 65
+  },
+  {
+   "path": "reference/core/host/gaf_not_load_address.txt",
+   "sha256": "da248337b0058e7f5012ebba73e40146a98325ce5f2a22a6e7d577fdb1b547c5",
+   "size": 84
+  },
+  {
+   "path": "reference/core/host/gaf_own.txt",
+   "sha256": "da248337b0058e7f5012ebba73e40146a98325ce5f2a22a6e7d577fdb1b547c5",
+   "size": 84
   },
   {
    "path": "reference/core/host/gaf_sequence_frame_null_cursor.txt",
@@ -1455,6 +1470,86 @@
    "size": 65
   },
   {
+   "path": "reference/core/host/tdf/game.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/bad.tdf.txt",
+   "sha256": "516ed598ba7c9149cb1dd87505fb9ab3ee742d23e50f3cc28a603e85514b9d93",
+   "size": 34
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/empty.tdf.txt",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/many.tdf.txt",
+   "sha256": "5801aab0a84d008e0ec4e18ebf6fe573fbc3481c602b1cdb63d44b67bab9fdee",
+   "size": 762
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/meteor.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf/gamedata/walk.tdf.txt",
+   "sha256": "51f59936448388f11c635fa631710463d8aa20841ab6e246c28ca56e61d5a333",
+   "size": 308
+  },
+  {
+   "path": "reference/core/host/tdf_destruct.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_flags.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_handles_full.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_not_read.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_parse_error.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_reload.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_select.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_string.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_values.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
+   "path": "reference/core/host/tdf_walk.txt",
+   "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
+   "size": 65
+  },
+  {
    "path": "reference/core/host/walk_empty.txt",
    "sha256": "67a181d98e73b30d65a8342342effa36f813bc4de47c42935318f50e7479b5ff",
    "size": 208
@@ -1600,6 +1695,16 @@
    "size": 755
   },
   {
+   "path": "reference/core/host/wind_meteors_build_data_path.wasm",
+   "sha256": "8b652f938dffacb8db8cac5d1813b4ab69fb9f5fd858613f548d2770b2925a18",
+   "size": 831
+  },
+  {
+   "path": "reference/core/host/wind_meteors_build_data_path.wat",
+   "sha256": "6b2039ad4e1c414f828677c298dc4cdf0f0fafd8a43cbe894c75d2bb68f5f29c",
+   "size": 2079
+  },
+  {
    "path": "reference/core/host/wind_meteors_capture_null_offset.wasm",
    "sha256": "34cc70a30143fb7b6379f2c5581949e9e2c16ae8ce0f8dafada2448634e1e549",
    "size": 521
@@ -1738,6 +1843,26 @@
    "path": "reference/core/host/wind_meteors_gaf_init_null_animation.wat",
    "sha256": "9444f71ff8af600553922c69d313ef41234282d4f5fc6c4768b9fba0f4db7264",
    "size": 947
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_not_load_address.wasm",
+   "sha256": "e7c506fc1ca6eaa485e9c3f205b83330e036ba421deafb0b52b67393bcccf54b",
+   "size": 682
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_not_load_address.wat",
+   "sha256": "fdd64877c5471f62fc2d945f50ab9ad87ba57e57309f944d7769da81ddeef677",
+   "size": 1721
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_own.wasm",
+   "sha256": "27e2f853446baa8ea7eff2a7edaeb08208611db91e067814ea3b488ea6c10a7d",
+   "size": 1054
+  },
+  {
+   "path": "reference/core/host/wind_meteors_gaf_own.wat",
+   "sha256": "b05025a5460f614fe8330c34986a7eff049e657a4a8f1e0dbe998ce039b8f09e",
+   "size": 3498
   },
   {
    "path": "reference/core/host/wind_meteors_gaf_sequence_frame_null_cursor.wasm",
@@ -2128,6 +2253,106 @@
    "path": "reference/core/host/wind_meteors_slot_dpid_above.wat",
    "sha256": "c221e2e5289d66df1d7c0617d7a3626324a425dcf5ef296a6ef9dd3cb3b8bc7b",
    "size": 820
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_destruct.wasm",
+   "sha256": "0468226532caac7c727f762262c2da840a125984ab5d03e41de041dc50175957",
+   "size": 869
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_destruct.wat",
+   "sha256": "320eddf2fa8ced734da9df9316e9c7f0ab094f36401b897c0d79bd79bef66b50",
+   "size": 1877
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_flags.wasm",
+   "sha256": "8b69e274218d76f957b840e7174ec0459ecf2c80dc487846c727a402c3b9b162",
+   "size": 740
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_flags.wat",
+   "sha256": "aa21bba69adfa819e1462c515e1a75967884b03c7c9ab7efb92e4dca4c59dc0e",
+   "size": 1634
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_handles_full.wasm",
+   "sha256": "c5c0b0f0b46b860da8e9f085779e93ffd4f47df988eca01a1cd0221d01d13d68",
+   "size": 1093
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_handles_full.wat",
+   "sha256": "a3cbf701c172c6c024060bc5e7a87780c1ba6048c6248691ddd80b11a2d015c5",
+   "size": 2763
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_not_read.wasm",
+   "sha256": "15271bebbcc1f2f31aac884c89ab1a26c47329486e1a3379fc908c504a44afa3",
+   "size": 681
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_not_read.wat",
+   "sha256": "35491230b72f4ec228e442ce23b79a02d3621a1d2617a5368339d6cb8ea2ca19",
+   "size": 1464
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_parse_error.wasm",
+   "sha256": "3261d0f9f134550fb309ac543b9708d540813c7ab3407a3b465fcf5f9b7e17b8",
+   "size": 601
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_parse_error.wat",
+   "sha256": "b77592406fbd778a5c8e38b17fcc0f20f938d063774db446dfb2bb362e62dcdf",
+   "size": 1042
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_reload.wasm",
+   "sha256": "c0fe0cec695bbd0325924c8c7af607cdf56b312773591d55a5e4e0a03c012fec",
+   "size": 1122
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_reload.wat",
+   "sha256": "c4f23a80b0ce0aed5e394099abf922676b18184648a8957553bcf602c355954f",
+   "size": 3050
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_select.wasm",
+   "sha256": "a4df81877594e8e45d72458e9d2ac04ec5b68fd85f06a4c2a5652a4bb59e9246",
+   "size": 1188
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_select.wat",
+   "sha256": "774bc805dd658a31622ee8f01f29f5f53839ac687c473c56b7725b200427c727",
+   "size": 3232
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_string.wasm",
+   "sha256": "563d11019b0141a9d050cc773d3a208ef0dc9e6dbd04dc5cbd11486401d1de72",
+   "size": 1080
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_string.wat",
+   "sha256": "8e2f9a145a0c18e5284f124c89d5a2021fcee9823296a9653e731f20487cc007",
+   "size": 2729
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_values.wasm",
+   "sha256": "29f055a6214f4d61731b812e153912efade6db502c84de84a258501e41ae7d02",
+   "size": 1148
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_values.wat",
+   "sha256": "e61849835e2cf27334b8025334ae9818c29b989dcf510ec33bbfbcba24b5d893",
+   "size": 2771
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_walk.wasm",
+   "sha256": "7c1d3aad262e191a0c249e61658d0a645f97edb647a6b820095d49f9d3cd637d",
+   "size": 1119
+  },
+  {
+   "path": "reference/core/host/wind_meteors_tdf_walk.wat",
+   "sha256": "77e9e7111fe844bb6af2d2607881439519a1248c27590d7ec8c2ced23ae39db4",
+   "size": 2699
   },
   {
    "path": "reference/core/loader.json",
@@ -14491,8 +14716,8 @@
   },
   {
    "path": "wasm/modules.json",
-   "sha256": "a231060a2a4dd62f36219925a94bebcf91fcc28bbcfbb6d9703e3b91787d670f",
-   "size": 124674
+   "sha256": "607c7aa09a56484e50b38235f6cf38ae16239100e77dee93e9de4238586108d5",
+   "size": 127444
   }
  ]
 }

@@ -244,7 +244,7 @@ lines (`kit:docs/core-gate.md`, "host").
   In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`, `Player.unitsEnd` and `Unit.flags`
   are read by the walk and are in no economy slot's object set), not only the fields of the slot's sets; the refusal
   of an `r` line outside the slot's sets still applies in every other replay. A unit of `econworld` is named by its slot in a value
-  (`Unit#3`), wherever the block holds the units; the vectors walk only `econworld`, because `pathworld`'s units are block offsets in a value.
+  (`Unit#3`), wherever the block holds the units, while a unit of `pathworld` is the block offset itself written as a decimal number (`i pathworld.NextUnit 3455304 = 3455584`); the vectors walk only `econworld`, because the placement of units, and so those offsets, is the allocator's. A call's lines have run out at the first world view import the module makes of which the recording has no line left in that call.
 - **A text out with a `size`** (`TdfRecord_GetFieldString`'s `dst`) is written as at most *size* - 1 bytes of the
   recorded text and then a 0, so a text longer than the buffer is cut (`kit:docs/replay-format.md`, "Services";
   vector `import_string_cut`).
@@ -308,5 +308,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
 
-The paragraph "The engine module" of section 2, and the replay rule of section 4.4 for the world views, are stated at `interfaces-v263`
-and `reference-traces-v125`, engine 1.1 (`specs/engine.md`); the pin above holds for the rest.
+The paragraph "The engine module" of section 2, and the replay rule of section 4.4 for the world views, are stated at `interfaces-v264`
+and `reference-traces-v126`, engine 1.1 (`specs/engine.md`); the pin above holds for the rest.

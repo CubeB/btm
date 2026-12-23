@@ -12,9 +12,9 @@ service") and the three world view calls (`kit:docs/module-abi.md`, section 9.2,
 
 ## 2. Interface
 
-### Slots (`kit:interfaces/engine.h`, version 1.1)
+### Slots (`kit:interfaces/engine.h`, version 1.2)
 
-The slots are the 58 members of `EngineEntries`, in the header's order. The host calls `LoadBegin` and `LoadEnd`
+The slots are the first 58 of the 70 members of `EngineEntries` (the other 12, the parser slots, are not specified here: see the manifest entry), in the header's order. The host calls `LoadBegin` and `LoadEnd`
 itself; it defines every other slot as the answer to the import of the same name (`kit:docs/module-abi.md`,
 section 19, "How the others reach it").
 
@@ -55,6 +55,10 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 - `exports`, the 58 slots of the table above in this order: `GameRand`, `RandomInt`, `SimAlloc`, `SimFree`,
   `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network slots, `LoadBegin`, `LoadEnd`, the 26 world
   view slots in the order above.
+- **Not specified here:** at `interfaces-v264` the entry has 12 more exports after those (`BuildDataPath`, the seven TDF services and the four GAF
+  services, the parser slots of `kit:docs/module-abi.md`, section 19), the major `files` 3, and the two imports `files.LengthByName` and
+  `files.ReadAt` besides `engine_host`'s. This spec states the first 58 exports, the `engine_host` imports and the other majors; the parser slots
+  and the `files` imports are for a later change of it (ozgb/byte-tactics-moddable#1961), and a module is built for the whole entry.
 - `data`: `g_game`, `g_simGlobals`, `g_blockBase` (ABI 8.2). No `g_extTdf`, no `g_region`.
 - `majors`: `engine` 1, `engine_host` 1, `econworld` 5 and `pathworld` 4: a host refuses a module built for another major of any of them.
 - `data_base` 163840 (0x28000) and `table_base` 16: the first entry of the manifest. `layout` 1. `blocked`: the
@@ -90,7 +94,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 | `UnitInfo`, `UnitState` | `[int, linear] -> int` |
 | `SeenSize` | `[linear, linear] -> void` |
 
-- Imports, every one listed and nothing else (besides `env.memory` and `env.__indirect_function_table`):
+- Imports of `engine_host`, every one listed and nothing else of that group (besides `env.memory`, `env.__indirect_function_table` and the two `files` imports above):
 
 | Import | Kinds | Used for |
 | --- | --- | --- |
@@ -336,7 +340,7 @@ of section 2), keeps nothing from one call to the next, calls no import and neve
 argument come before the slot runs (`kit:docs/module-abi.md`, section 9.2). An argument outside the ranges the importing modules
 use (`specs/economy.md`, `specs/pathfinding.md`) is outside the contract: a player outside 0 to 9 for a call that takes
 one, a unit that is not 0 or the block offset of a record of the unit table, a class that is not 0 or the block offset of one of the 32
-movement class records, a cell a call does not say it takes. The slots read the records below, as `kit:layout.json` places
+movement class records, a cell a call does not say it takes, a class index below 0 or above 31, a `Seen` cell outside the visibility grid, a `UnitInfo` or `UnitState` of the record one past the unit table (what `NextUnit` of the last player's last slot gives). The slots read the records below, as `kit:layout.json` places
 them (a field's offset in its record, and for a bit its place in the word):
 
 | Record | Field | Offset | Type |
@@ -404,21 +408,21 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Difficulty()`** returns `Game.difficulty`. **`Wind()`** returns `Game.windStrength` and **`Tide()`** `Game.tidal`, each as the
   float it holds, bit for bit. (Every recording holds +0.0 for both.)
 - **`SharingEnabled()`** returns 1 when bit 0 of `Game.netGameFlags` is set, or when the run is a test-mode run (`engine_host.TestMode`
-  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4: a player record with `Player.type` 3), and 0 otherwise.
+  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4: of the ten player records, one with `Player.type` 3, active or not), and 0 otherwise. A live run with a remote player and bit 0 clear, and any run that gives 0, are Unrecorded.
 - **`PlayerInfo(player, out)`** fills `EconPlayerInfo` from the record of the player: `active` is `Player.active` as it is, `controller`
   `Player.type` and `index` `Player.index`. With *i* the record `Player.info` names (0 for none, which makes the next four 0):
   `human` is 1 when `PlayerInfo.kind` of *i* is 1; `shareMetal`, `shareEnergy` and `shareMapping` are its bits 1, 2 and 5 of the byte at 151.
   `inGame` is 1 when `Player.unitCount` is not 0 or `Player.unitsCreated` is 0, and 0 otherwise; `storage` is bit 0 of `Player.flags`.
-- **`Allied(from, to)`** returns 1 when byte `to` (0 to 10) of `Player.allied` of player `from` is not 0, else 0.
+- **`Allied(from, to)`** returns 1 when byte `to` (0 to 10, the eleven bytes of the field) of `Player.allied` of player `from` is not 0, else 0.
 - **`UnitSlot(unit)`** returns (`unit` − `Game.units`) divided by 280, as a signed int.
 - **`UnitInfo(unit, out)`** fills `EconUnitInfo` from the record, whether or not the unit is in play: `player` is `Unit.playerIndex`; `type`
   `Unit.unitDefIndex`; `structure` bit 29 of `Unit.flags`; `active` bit 0 of `Unit.activateFlags`; `cloakOn` bit 11 of `Unit.flags` (the bit
-  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set; `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
+  that `Unit.cloakOn` is); `cloakBlocked` bit 12; `moving` 1 when bit 2 or bit 3 of `Unit.flags` is set (`kit:layout.json` names those two bits `unknown_110_2`, so the kit does not define them; the recordings' `moving` members are made with this reading); `workTime` `Unit.workTime` read as unsigned; `buildLeft` and `extraction` the two words as they are;
   `cellX`, `cellY`, `footprintX` and `footprintY` the four 16-bit values of `Unit.cell` and `Unit.footprint`, sign-extended;
   `hasScript` 1 when `Unit.script` is not 0. It returns 1 when bit 28 of `Unit.flags` is set (the unit is in play) and 0 otherwise. A
   slot no unit occupies has `Unit.flags` 0 and every field but `playerIndex` 0, and the recordings show it: result 0, `player` the
   slot's and every other member 0 (`i econworld.UnitInfo Unit#254 = 0`, then `o uinfo (1,0,0,0,0,0,0,0,f32:0x00000000,f32:0x00000000,0,0,0,0,0)`).
-  What a removed unit's members hold is what its record holds, and nothing judges them.
+  A removed unit's other members are not judged.
 - **`TypeInfo(type, out)`** fills `EconTypeInfo` with the ten floats of element `type` of `Game.defs` (`energymake`, `energyuse`, `metalmake`,
   `extractsMetal`, `windgenerator`, `tidalgenerator`, `cloakcost`, `cloakcostmoving`, `energystorage`, `metalstorage`, in that order), as they
   are, then `makesMetal` as an int. A `type` from 0 to `Game.unitDefCount` − 1 is the contract (the economy asks with the type of a unit).
@@ -428,18 +432,19 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 **`pathworld`.**
 
 - **`SearchStepLimit()`** returns the word at 0x1c of the block's head, unsigned: the search steps per tick the match sets
-  (`kit:docs/scenario-format.md`, the key `search_steps`, which the host writes there), or 0 for none. Every recording holds 0, and no
+  (`kit:docs/scenario-format.md`, the key `search_steps` and the `search` console command, which the host writes there whenever the setup or the
+  command sets it; the slot reads the word at each call), or 0 for none. Every recording holds 0, and no
   vector or recording judges another value: Unrecorded.
 - **`PlayerCount()`** returns `Game.numPlayers` and **`UnitsPerPlayer()`** `Game.unitsPerPlayer`, each as an unsigned 16-bit value.
-- **`IsPlaying(player)`** returns 1 when 0 ≤ `player` < 10 (signed), `Player.active` is not 0, `Player.type` is 1, 2 or 3 and `Player.index` is not
+- **`IsPlaying(player)`** says whether the player is in the match and plays: it returns 1 when 0 ≤ `player` < 10 (signed), `Player.active` is not 0, `Player.type` is 1, 2 or 3 and `Player.index` is not
   10, and 0 otherwise, for any `player`.
 - **`UnitState(unit, out)`** returns 0, writing nothing, when `Unit.unitDefIndex` is 0, or `Unit.motion` is 0, or the
   `UnitMotion.movementClass` of its record is 0. Otherwise it writes `PathUnitState` and returns 1: `player` is the index in `Game.players` of the
   record `Unit.player` names (offset minus that of `Game.players`, divided by 331; 0 when `Unit.player` is 0); `cell` the two 16-bit values
   of `Unit.cell`; `heading` `Unit.heading` as unsigned 16 bits; `moveClass` the `UnitMotion.movementClass` offset; `footprintX` and
   `footprintY` the `MovementClass.footprintX` and `footprintZ` of that class, sign-extended to 32-bit words (half cells).
-- **`MoveClass(index)`** returns the block offset of record `index` AND 31 of `g_movementClasses`, or 0 when that record's `name` word is 0. (The
-  pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+- **`MoveClass(index)`** returns the block offset of record `index` (0 to 31) of `g_movementClasses`, or 0 when that record's `name` word is 0.
+  (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`InBounds(class, x, y)`** and **`Pass(class, x, y)`** are `PassMapInBounds` and `PassMapGet` of `specs/map.md` on the pass map of the class's
   index: `InBounds` is 1 when *x* < `width` and *y* < `height` of that pass map, both compared as unsigned, and 0 otherwise; `Pass` is the 2-bit
   value of word `width` × ⌊*y* / 16⌋ + *x* of the map's `cells`, at bit 2 × (*y* mod 16), a result 0 to 3 (2 is never stored). Neither looks at
@@ -448,11 +453,13 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   right by 1 to the word `height` points to.
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
-  centres of the two cells crosses, both ends included, is `InBounds` and has `Pass` of at least 1, and 0 otherwise. Where the segment passes exactly
-  through the corner shared by four cells, the two cells beside the corner that it does not enter must pass as well, and the walk goes on
-  diagonally. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+  centres of the two cells crosses, both ends included, is `InBounds` and has `Pass` of at least 1, and 0 otherwise; two equal cells make a segment
+  of that one cell. Whether the segment crosses a cell's interior or only its corner is decided exactly, in integer arithmetic. Where it passes
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also be `InBounds` with `Pass` of at least 1, and it goes on to the cell
+  diagonally across. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when `InBounds` is 0, and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
-  gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell. (The pathfinding
+  gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
+  feature and class fields that `specs/map.md` names there and `Game.seaLevel`, and bounded by `Game.width` and `Game.height` as that footprint value is. (The pathfinding
   module never calls it, and no recording or vector does: Unrecorded.)
 
 ## 5. Exactness
@@ -532,8 +539,8 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
 The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of the 22 network slots and `SendScriptCall*` (which return 0), but the
 replayer answers those calls, so they do not judge the module. The world view slots are judged by a core that embeds this module and plays a scenario, and by what the recordings carry of their answers; the core
 gate's `host` vectors judge only the unit walk and `UnitInfo`'s result (example 10), and the kit's replay core answers no other world view call
-once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). Unrecorded, so unjudged: `SearchStepLimit` of a nonzero word,
-`Wind` and `Tide` other than +0.0, `Difficulty` other than 0 and 1, `Allied` of a pair that is not allied, `MoveClass`, `LineOfSight` and
+once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). Unrecorded, so unjudged: `SearchStepLimit` of a nonzero word, `SharingEnabled` of 0, `PlayerInfo.inGame` of 0 (every recording gives 1),
+`Wind` and `Tide` other than +0.0 (a NaN word in `Game.windStrength` or `Game.tidal` included), `Difficulty` other than 0 and 1, `Allied` of a pair that is not allied, `MoveClass`, `LineOfSight` and
 `TerrainPass`, a `UnitState` that answers 0, an argument the economy never passes to `TypeInfo`, and the walk of `pathworld` (its units are block
 offsets, which the allocator's placement decides). The kit's table of the head says the module does not read the word at 0x1c, which
 `SearchStepLimit` does: the kit holds the contradiction and has no vector for the word (Unrecorded). Still judged by no recording or vector
@@ -541,7 +548,7 @@ offsets, which the allocator's placement decides). The kit's table of the head s
 
 ## 8. Kit version
 
-Kit `interfaces-v263` and `reference-traces-v125`. The interface is `kit:interfaces/engine.h`, version 1.1, and the contract
+Kit `interfaces-v264` and `reference-traces-v126`. The interface is `kit:interfaces/engine.h`, version 1.2, and the contract
 of the module is `kit:docs/module-abi.md`, section 19. `services` 4.8, `network` 2, `sim_events` 1.0, `rand_stream` 1.0.
 `econworld` 5 and `pathworld` 4 (the majors of `kit:interfaces/economy.h` and `kit:interfaces/pathfinding.h`) are those of the world views of section 4.9, which was written at this pair from `kit:layout.json`, the two
 headers and the recordings it names.
