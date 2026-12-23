@@ -534,7 +534,7 @@ Writes 0 to `root`, `current` and `flags` of the layout (the vectors write the w
 
 #### `TdfFile_Destruct(file)`
 
-Frees every record of the file (the root and all records inside it; only that freeing is judged, as for what `TdfFile_LoadFile` allocates for the bytes), and writes 0 to `root`, `current` and `flags`. With a root of 0 it frees nothing and writes the same (Unrecorded: no vector destroys a file that was never loaded).
+Frees every record of the file (the root and all records inside it; only that freeing is judged; the allocation for the bytes `TdfFile_LoadFile` reads is not), and writes 0 to `root`, `current` and `flags`. With a root of 0 it frees nothing and writes the same (Unrecorded: no vector destroys a file that was never loaded).
 
 #### `TdfFile_LoadFile(file, path)`
 
