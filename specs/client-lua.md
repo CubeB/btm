@@ -397,7 +397,7 @@ what the one before it left. They don't run for an order that a script gives.
   tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
-  GAF frame with those of its parts. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
+  GAF frame with those of its parts, or their runs where they are more. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
   find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.

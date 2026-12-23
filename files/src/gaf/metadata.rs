@@ -68,6 +68,7 @@ pub struct GafMetadataFrame {
     pub(super) composite_depth: u32,
     pub(super) expanded_frames: u64,
     pub(super) expanded_pixels: u64,
+    pub(super) expanded_commands: u64,
 }
 
 impl GafMetadataFrame {
@@ -84,6 +85,11 @@ impl GafMetadataFrame {
     /// Pixels visited by a full traversal, counting a shared child once per reference.
     pub fn expanded_pixels(&self) -> u64 {
         self.expanded_pixels
+    }
+
+    /// RLE commands walked by a full traversal, counting a shared child once per reference. Not in Go.
+    pub fn expanded_commands(&self) -> u64 {
+        self.expanded_commands
     }
 }
 
@@ -399,6 +405,7 @@ fn index_frame_body(
         composite_depth: 0,
         expanded_frames: 0,
         expanded_pixels: 0,
+        expanded_commands: 0,
     };
     let data_start = to_usize(data_offset);
     if data_start > data.len() {
@@ -459,6 +466,9 @@ fn index_frame_body(
             }
             frame.expanded_frames += sub.expanded_frames;
             frame.expanded_pixels += sub.expanded_pixels;
+            frame.expanded_commands = frame
+                .expanded_commands
+                .saturating_add(sub.expanded_commands);
             // Go wraps `u32::MAX + 1` to zero here; saturating keeps the large value,
             // which the limit check below then rejects. Unreachable under the ceiling.
             let candidate = sub.composite_depth.saturating_add(1);
@@ -480,12 +490,14 @@ fn index_frame_body(
             return Err(GafError::RawPixelsTruncated { offset });
         }
     } else {
+        let before = budget.rle_commands;
         walk_rle(data, width, height, data_offset, None, Some(&mut *budget)).map_err(|e| {
             GafError::InFrame {
                 offset,
                 source: Box::new(e),
             }
         })?;
+        frame.expanded_commands = budget.rle_commands - before;
     }
     let frame = Arc::new(frame);
     cache.insert(offset, Arc::clone(&frame));

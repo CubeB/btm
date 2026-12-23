@@ -232,8 +232,8 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
 /// A frame of a GAF file, whose pixels are counted before they are decoded.
 fn gaf_frame(c: C, path: &[u8], entry: &[u8], frame: i32) -> Out<Option<Arc<files::gaf::GafFrame>>> {
     let Some(bank) = read_bank(c, path)? else { return Ok(None) };
-    let Some(n) = gaf_cost(&bank, entry, frame) else { return Ok(None) };
-    spend(c, Cost::Pixels, n)?;
+    let Some((n, runs)) = gaf_cost(&bank, entry, frame) else { return Ok(None) };
+    spend(c, Cost::Pixels, n.max(runs))?;
     Ok(bank.frame(entry, frame as usize, n as u64).ok())
 }
 
@@ -424,13 +424,26 @@ mod tests {
         let whole = files::gaf::Gaf::parse(&b).unwrap();
         let bank = files::gaf::GafSource::new(b, Default::default()).unwrap();
         for (i, n) in [(0, 4), (1, 32)] {
-            assert_eq!(super::gaf_cost(&bank, b"ICONS", i), Some(n));
+            assert_eq!(super::gaf_cost(&bank, b"ICONS", i), Some((n, 0)));
             let f = bank.frame("icons", i as usize, n as u64).unwrap();
             assert_eq!(f.plain_pixels(), whole.find("icons").unwrap().frames[i as usize].frame.plain_pixels());
         }
         for (entry, i) in [("icons", 2), ("icons", -1), ("none", 0)] {
             assert_eq!(super::gaf_cost(&bank, entry.as_bytes(), i), None);
         }
+    }
+
+    #[test]
+    fn a_gaf_frame_counts_its_runs() {
+        let mut b: Vec<u8> = [0x0001_0100u32, 1, 0, 16, 1, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+        b.resize(56, 0);
+        // a frame of one pixel after 1000 empty skips
+        b.extend([64u32, 0, 0x0001_0001, 0, 0x0109, 0, 88, 0].iter().flat_map(|w| w.to_le_bytes()));
+        b.extend(1002u16.to_le_bytes());
+        b.extend([1; 1000]);
+        b.extend([0, 7]);
+        let bank = files::gaf::GafSource::new(b, Default::default()).unwrap();
+        assert_eq!(super::gaf_cost(&bank, b"", 0), Some((1, 1001)));
     }
 
     #[test]
@@ -505,10 +518,11 @@ pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
     keep(c, i, o)
 }
 
-/// The pixels decoding a frame with its parts makes, by the bank's index: None for a frame it hasn't, and for one that is too large.
-fn gaf_cost(b: &files::gaf::GafSource, entry: &[u8], frame: i32) -> Option<usize> {
+/// The pixels decoding a frame with its parts makes and the runs it walks, by the bank's index: None for a frame it hasn't, and for one that is too large.
+fn gaf_cost(b: &files::gaf::GafSource, entry: &[u8], frame: i32) -> Option<(usize, usize)> {
     let f = &b.metadata().find(entry)?.frames.get(usize::try_from(frame).ok()?)?.frame;
-    usize::try_from(f.expanded_pixels()).ok().filter(|n| *n > 0 && *n <= MAX_PIXELS)
+    let n = usize::try_from(f.expanded_pixels()).ok().filter(|n| *n > 0 && *n <= MAX_PIXELS)?;
+    Some((n, usize::try_from(f.expanded_commands()).unwrap_or(usize::MAX)))
 }
 
 fn size_args(a: &[Arg]) -> Out<(i32, i32)> {
