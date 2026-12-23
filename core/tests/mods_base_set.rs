@@ -48,6 +48,12 @@ fn the_base_set_changes_nothing_and_a_set_changes_only_the_sync_hash() {
 
     let replay = play(&core, &game, &dir, "replay", &format!("replay:{}", dir.join("set.btmrec").display()), &args[..2]);
     assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
+    let hides = put(&store, br#"{"format": 1, "name": "Unarmed", "version": "0.1", "parts": [], "hides": ["Weapons"]}"#);
+    let hides = play(&core, &game, &dir, "hides", "", &[&args[..2], &["--mod-set".to_string(), hides]].concat());
+    assert!(hides.said.contains("reached tick 300"), "{}", hides.said);
+    assert!(hides.trace != base.trace, "a match without the game's weapon files is the same");
+    let replay = play(&core, &game, &dir, "hides-replay", &format!("replay:{}", dir.join("hides.btmrec").display()), &args[..2]);
+    assert!(replay.said.contains("sync hashes equal to the record's"), "{}", replay.said);
     // unsynced data is no file of the match: every player may have its own
     let broken = put(&store, b"no model");
     let look = put(&store, format!(r#"{{"format": 1, "name": "Look", "version": "0.1", "parts": [{{"kind": "data", "digest": "{broken}", "path": "objects3d/armcom.3do", "synced": false}}]}}"#).as_bytes());

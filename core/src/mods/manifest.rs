@@ -72,6 +72,8 @@ pub struct Manifest {
     pub max_units: u32,
     pub search_steps: u32,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
+    /// The files and directories of the game's own data that the set doesn't see.
+    pub hides: Vec<String>,
     pub hooks: Vec<Handler>,
     /// The settings of scope `synced`: the only ones the set's encoding, the match text and the region hold.
     pub settings: Vec<Setting>,
@@ -206,7 +208,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 12] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 13] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -292,6 +294,15 @@ fn check(v: &Json) -> Result<Manifest, String> {
             }
         }
         m.data_keys = Some(lists);
+    }
+    if let Some(h) = o.get("hides") {
+        for (i, x) in o.arr_of("hides", h, 256)?.iter().enumerate() {
+            let p = o.str_of("hides", x)?;
+            if !data_path(p) {
+                return Err(format!("key hides[{i}] is not a path of the game's namespace"));
+            }
+            m.hides.push(p.to_string());
+        }
     }
     if let Some(h) = o.get("hooks") {
         for (i, x) in o.arr_of("hooks", h, usize::MAX)?.iter().enumerate() {
@@ -517,7 +528,7 @@ impl Manifest {
         !self.parts.is_empty()
             && self.parts.iter().all(|p| !p.synced())
             && self.settings.is_empty()
-            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys"].contains(&k.as_str()))
+            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys", "hides"].contains(&k.as_str()))
     }
 
     /// The bytes of the mod's Lua arena: 0 without a synced part.
@@ -548,6 +559,13 @@ impl Manifest {
                 if !folded.insert((super::fold(path.as_bytes()), *synced)) {
                     return Err(format!("has two data parts at the path {path}"));
                 }
+            }
+        }
+        // A player without the unsynced part would have neither the game's file nor the mod's.
+        for (path, _) in folded.iter().filter(|(p, synced)| !synced && !folded.contains(&(p.clone(), true))) {
+            let hides = |h: &&String| path.strip_prefix(&super::fold(h.as_bytes())[..]).is_some_and(|rest| rest.first().is_none_or(|b| *b == b'/'));
+            if let Some(h) = self.hides.iter().find(hides) {
+                return Err(format!("hides {h}, where it has an unsynced part"));
             }
         }
         if let Some(k) = &self.unsupported_option {
@@ -718,6 +736,22 @@ mod tests {
         for p in ["features/ all/a.tdf", "features/all /a.tdf", "a.tdf ", " "] {
             assert!(bad(&part(p)).contains("parts[0].path"), "{p:?}");
         }
+    }
+
+    #[test]
+    fn hidden_paths() {
+        let hides = |list: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "hides": {list}}}"#);
+        assert_eq!(ok(&hides(r#"["download", "weapons/a b.tdf"]"#)).hides, ["download", "weapons/a b.tdf"]);
+        assert_eq!(bad(&hides(r#"["download", "../x"]"#)), "key hides[1] is not a path of the game's namespace");
+        assert_eq!(bad(&hides(r#""download""#)), "key hides is not an array");
+
+        let unsynced = |path: &str, more: &str| {
+            ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}", "synced": false}}{more}], "hides": ["Music"]}}"#)).check_rest()
+        };
+        assert_eq!(unsynced("music/1.mp3", "").unwrap_err(), "hides Music, where it has an unsynced part");
+        assert_eq!(unsynced("musical/1.mp3", ""), Ok(()));
+        let synced = format!(r#", {{"kind": "data", "digest": "{D}", "path": "music/1.mp3"}}"#);
+        assert_eq!(unsynced("music/1.mp3", &synced), Ok(()));
     }
 
     #[test]

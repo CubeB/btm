@@ -272,22 +272,41 @@ pub fn with_names(text: &str, names: &[(u8, String)]) -> String {
     t
 }
 
-/// The names of the maps in the game data (the `.ota` files of `maps`), as the files spell them. Empty when none can be read.
-pub fn game_maps(game: &str) -> Vec<String> {
-    let mut f = files::vfs::GameFiles::new(game);
+/// The names of the maps in the game data as the mod set of `a` leaves it (the `.ota` files of `maps`), as the files spell them. With
+/// `network`, only those with a multiplayer schema, as the engine's own list has them. A name too long for a match is left out. Empty when none can be read.
+pub fn game_maps(a: &Args, network: bool) -> Result<Vec<String>, String> {
+    let mut f = files::vfs::GameFiles::new(&a.game);
     engine_core::play::session::live::mount_all(&mut f);
+    #[cfg(feature = "mods")]
+    let hides = match engine_core::mods::session::start(&a.mods, None, None)?.set {
+        Some(set) => {
+            let hidden = set.hidden();
+            let any = !hidden.is_empty();
+            f.set_mod_files(set.data_files());
+            f.set_hidden(hidden);
+            any
+        }
+        None => false,
+    };
+    let plays = |n: &[u8]| matches!(f.load(&[&b"maps\\"[..], n].concat()), files::vfs::LoadOutcome::Data(d) if files::ota::Ota::parse(&d).is_ok_and(|o| o.has_network_schema()));
     let mut v: Vec<String> = f
         .list(b"maps\\*.ota", false)
         .into_iter()
+        .filter(|n| !network || plays(n))
         .filter_map(|n| {
             let n = String::from_utf8_lossy(&n).into_owned();
             let cut = n.len().checked_sub(4).filter(|i| n.is_char_boundary(*i) && n[*i..].eq_ignore_ascii_case(".ota"))?;
             Some(n[..cut].to_string())
         })
+        .filter(|n| n.len() <= join::MAX_MAP)
         .collect();
+    #[cfg(feature = "mods")]
+    if hides && v.is_empty() {
+        return Err("netplay: the mod set leaves no maps".to_string());
+    }
     v.sort_by_key(|n| n.to_lowercase());
     v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    v
+    Ok(v)
 }
 
 /// The commit this program was built from, as `build.rs` found it: 40 hex digits, with `-dirty` when the tree had changes then, or
@@ -2168,7 +2187,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let mut maps = Vec::new();
         if let Base::Generated(g) = &mut base {
             g.check_host_slot(a.slot).map_err(|e| format!("netplay: {e}"))?;
-            maps = game_maps(&a.game);
+            maps = game_maps(a, false)?;
             match maps.iter().find(|m| m.eq_ignore_ascii_case(&g.map)) {
                 Some(m) => g.map = m.clone(),
                 None if maps.is_empty() => eprintln!("netplay: the maps of the game data could not be listed; the map is not checked"),
@@ -2752,5 +2771,43 @@ mod tests {
     fn the_commit_is_shown_short() {
         let s = build_commit_short();
         assert!(s == "unknown" || s.len() == 12 || (s.len() == 18 && s.ends_with("-dirty")), "{s}");
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn a_host_chooses_of_the_maps_its_mod_set_leaves() {
+        use engine_core::mods::{hex, sha256};
+        let dir = std::env::temp_dir().join(format!("btm-netplay-maps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("game/maps")).unwrap();
+        std::fs::write(dir.join("game/maps/Old.ota"), "old").unwrap();
+        let put = |bytes: &[u8]| {
+            let d = sha256(bytes);
+            let h = hex(&d);
+            let at = dir.join("store/blobs").join(&h[..2]);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join(&h), bytes).unwrap();
+            d
+        };
+        let map = hex(&put(b"new"));
+        let set = put(format!(r#"{{"format": 1, "name": "Maps", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/New Map.ota"}}], "hides": ["maps"]}}"#).as_bytes());
+        let mut a = Args::new();
+        a.game = dir.join("game").display().to_string();
+        assert_eq!(game_maps(&a, false).unwrap(), ["Old"]);
+        a.mods.mod_set = Some(vec![set]);
+        a.mods.store = Some(dir.join("store").display().to_string());
+        assert_eq!(game_maps(&a, false).unwrap(), ["New Map"]);
+        assert_eq!(game_maps(&a, true).unwrap_err(), "netplay: the mod set leaves no maps", "a mission is no map of a room");
+        let map = hex(&put(b"[GlobalHeader]\n{\nSCHEMACOUNT=1;\n[Schema 0]\n{\nType=Network 1;\n}\n}\n"));
+        let two = put(format!(r#"{{"format": 1, "name": "Two", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/Z.ota"}}, {{"kind": "data", "digest": "{map}", "path": "maps/{}.ota"}}]}}"#, "L".repeat(65)).as_bytes());
+        a.mods.mod_set = Some(vec![two]);
+        assert_eq!(game_maps(&a, false).unwrap(), ["Old", "Z"]);
+        assert_eq!(game_maps(&a, true).unwrap(), ["Z"]);
+        let none = put(br#"{"format": 1, "name": "None", "version": "1", "parts": [], "hides": ["maps"]}"#);
+        a.mods.mod_set = Some(vec![none]);
+        assert_eq!(game_maps(&a, false).unwrap_err(), "netplay: the mod set leaves no maps");
+        a.mods.mod_set = Some(vec![[0; 32]]);
+        assert!(game_maps(&a, false).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

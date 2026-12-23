@@ -384,7 +384,13 @@ impl MenuLobby {
             return false;
         }
         if self.maps.is_empty() {
-            self.maps = game_maps(&self.game);
+            match game_maps(&self.base_args(), true) {
+                Ok(maps) => self.maps = maps,
+                Err(e) => {
+                    self.fail_now(&e);
+                    return false;
+                }
+            }
         }
         let maps = &self.maps;
         let map = maps.iter().find(|m| m.eq_ignore_ascii_case("Painted Desert")).or(maps.first()).cloned().unwrap_or_else(|| "Painted Desert".to_string());

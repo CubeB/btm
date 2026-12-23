@@ -135,6 +135,11 @@ impl Resolved {
         self.mods.iter().rev().flat_map(Mod::synced_data).collect()
     }
 
+    /// The paths of the game's own data that the set's mods hide.
+    pub fn hidden(&self) -> Vec<Vec<u8>> {
+        self.mods.iter().flat_map(|m| &m.manifest.hides).map(|p| p.as_bytes().to_vec()).collect()
+    }
+
     /// How a mod of the set is named in a refusal; by its short digest past the end.
     pub fn label_of(&self, i: usize) -> String {
         self.mods.get(i).map(Mod::label).unwrap_or_default()
