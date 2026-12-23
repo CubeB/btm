@@ -245,6 +245,9 @@ impl live::Front for Front {
     fn realtime(&self) -> bool {
         self.realtime
     }
+    fn player(&self) -> bool {
+        !self.headless
+    }
     fn paced(&mut self) {
         self.work_from = Instant::now();
     }
@@ -682,6 +685,7 @@ struct Drawn {
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     sounds: Vec<String>,
+    client_sounds: Vec<engine_core::play::client_sound::ClientSound>,
     map: Option<String>,
     /// The game's work on the frame, and the drawing so far.
     game: Duration,
@@ -697,7 +701,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
         let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -715,6 +719,7 @@ fn follow_session() {
 fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
+    let mut scripts = sounds::Player::default();
     let mut size = MIN_SIZE;
     let mut switching = false;
     let mut fps = Fps::new(a.fps);
@@ -748,6 +753,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
             host_window::winsys::resize_frame(size.0, size.1);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
+        f.client_sounds.iter().for_each(|s| scripts.play(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         fps.draw(&mut f.pix, f.size, &f.palette);
         let t = Instant::now();

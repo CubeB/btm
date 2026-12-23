@@ -532,5 +532,13 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         "{} {} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x}",
         input.frame, input.tick, s[0].0, s[0].1, s[0].2, s[1].0, s[1].1, s[1].2, s[2].0, s[2].1, s[2].2, sc, fnv1a(&sh)
     ));
+    // after the counts above, which are of the presentation's own requests
+    #[cfg(feature = "mods")]
+    let st = {
+        let lines = super::client::sound_lines(h);
+        let st = state(h);
+        st.sound.extend(lines);
+        st
+    };
     Ok(FrameOutcome { ret, requests: std::mem::take(&mut st.requests), drawn_units: std::mem::take(&mut st.drawn_units) })
 }

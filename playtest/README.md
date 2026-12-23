@@ -111,7 +111,8 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
     python3 -I tools/mod_store.py /tmp/store mods/megamap
     playtest/target/release/btm-playtest --game DIR --mod-store /tmp/store --client-mod DIGEST
 
-`--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
+`--headless` takes them the same way. What a script logs, and its errors, go to the error stream. The texts a mod keeps (`Client.save`)
+are kept in the player's own folder when it plays in the window; `--headless` keeps none, unless `BTM_CLIENT_SAVES=DIR` names a folder.
 
 F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
 is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.
