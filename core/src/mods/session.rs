@@ -139,10 +139,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
-    let values_of = |digest: &Digest, m: &Manifest| {
-        let given: Vec<(&str, &str)> = args.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
-        resolve::client_values(&label(digest, Some((&m.name, &m.version))), m, &given)
-    };
+    let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut running = Vec::new();
     let mut run = |m: &Manifest, files: &[Arc<Vec<u8>>], synced: &[resolve::Value], own: &[resolve::Value]| {
         let scripts = resolve::client_scripts(m, files, own);
@@ -341,11 +338,15 @@ fn difference(host: &Resolved, own: &Resolved, n: usize) -> String {
     format!("mods: the host's mod set differs at mod {n}: the host has {}, this player has {}", at(host, n), at(own, n))
 }
 
+/// The base modules that a mod's module may replace in this build.
+pub const REPLACEABLE: [&str; 0] = [];
+
 /// Refuses a set this build can't run: one with a replacement module, whose loading isn't in this build, or a synced Lua
 /// script larger than the engine's buffer for `Load` (`super::lua::MAX_SCRIPT`).
 pub fn runnable(r: &Resolved) -> Result<(), String> {
     for m in &r.modules {
         let i = match m.source {
+            Source::Replacement { .. } if REPLACEABLE.contains(&m.name.as_str()) => continue,
             Source::Replacement { mod_index, .. } => mod_index,
             Source::Base | Source::Handler { .. } | Source::Lua => continue,
         };

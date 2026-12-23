@@ -94,6 +94,15 @@ path of a match between people. The file is a scenario (`specs/engine-play.md`, 
     player1.side CORE
     spawn 5 0 ARMPW 1500 1100
 
+## Checking mods
+
+A build with `--features mods` says which mods it plays, with no game directory and no match (`specs/mods.md`, section 4.19):
+
+    btm-playtest --mod-interfaces                                       # what a mod may ask of this build, as JSON
+    btm-playtest --check-mods --mod-store DIR --mod-set A,B [--json]    # what the set resolves to, or why it is refused
+
+Each release has the first one's output beside every archive, as `<archive>-mods.json`.
+
 ## Client mods
 
 A build with `--features mods` runs client mods (`specs/client-lua.md`). `tools/mod_store.py` puts mod folders in a store and prints the

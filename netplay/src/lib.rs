@@ -25,6 +25,7 @@
 //! start fixes the match's text: a match made of the flags (`--map`) is made again for the people present, and every text gets the
 //! players' names.
 use btm_net::invite::{self, Invite};
+pub use btm_net::join::MAX_MATCH_TEXT;
 use btm_net::join::{self, Hello, Lobby, LobbyState, Refusal, Seat, Welcome};
 use btm_net::mac;
 use btm_net::msg::Verdict;
