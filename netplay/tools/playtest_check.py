@@ -151,7 +151,7 @@ def size_case(a, out):
     port = s.getsockname()[1]
     s.close()
     sizes = {"host": (1280, 960), "guest": (800, 600)}
-    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "800", "--tick-ms", "10", "--script", script]
+    common = [os.path.abspath(a.playtest), "--game", a.game, "--headless", "--frames", "8000", "--tick-ms", "10", "--script", script]
     dirs = {k: os.path.join(out, k) for k in ("host", "guest")}
     for d in dirs.values():
         os.makedirs(d, exist_ok=True)
@@ -292,7 +292,8 @@ def main():
     ap.add_argument("--game", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--scenario", default="ai")
-    ap.add_argument("--frames", type=int, default=2600)
+    # the frames are not paced: a fast machine needs many for the ticks of five sync hashes
+    ap.add_argument("--frames", type=int, default=8000)
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
