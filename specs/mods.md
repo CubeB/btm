@@ -508,7 +508,7 @@ The mods' `data` parts are layered over the game's data, which the files service
   data: a lookup and a search behave as if neither the disk nor an archive had it. Paths are compared after folding. The `data`
   parts of every mod stay, the hiding mod's and those before it, so a mod that hides a directory and has files in it replaces the
   whole directory. A set hides what any of its mods hides, from the simulation and from the player's view alike,
-  and from the maps a host can choose. A mod that hides the path of an unsynced `data` part of its own, or a directory above it, is refused
+  and from the maps a host can choose, whose names have at most 64 bytes. A mod that hides the path of an unsynced `data` part of its own, or a directory above it, is refused
   unless it has a synced part at that path too: a player who switches the unsynced part off would have no file there.
 - **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
   module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)

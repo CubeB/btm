@@ -273,7 +273,7 @@ pub fn with_names(text: &str, names: &[(u8, String)]) -> String {
 }
 
 /// The names of the maps in the game data as the mod set of `a` leaves it (the `.ota` files of `maps`), as the files spell them. With
-/// `network`, only those with a multiplayer schema, as the engine's own list has them. Empty when none can be read.
+/// `network`, only those with a multiplayer schema, as the engine's own list has them. A name too long for a match is left out. Empty when none can be read.
 pub fn game_maps(a: &Args, network: bool) -> Result<Vec<String>, String> {
     let mut f = files::vfs::GameFiles::new(&a.game);
     engine_core::play::session::live::mount_all(&mut f);
@@ -298,6 +298,7 @@ pub fn game_maps(a: &Args, network: bool) -> Result<Vec<String>, String> {
             let cut = n.len().checked_sub(4).filter(|i| n.is_char_boundary(*i) && n[*i..].eq_ignore_ascii_case(".ota"))?;
             Some(n[..cut].to_string())
         })
+        .filter(|n| n.len() <= join::MAX_MAP)
         .collect();
     #[cfg(feature = "mods")]
     if hides && v.is_empty() {
@@ -2798,7 +2799,7 @@ mod tests {
         assert_eq!(game_maps(&a, false).unwrap(), ["New Map"]);
         assert_eq!(game_maps(&a, true).unwrap_err(), "netplay: the mod set leaves no maps", "a mission is no map of a room");
         let map = hex(&put(b"[GlobalHeader]\n{\nSCHEMACOUNT=1;\n[Schema 0]\n{\nType=Network 1;\n}\n}\n"));
-        let two = put(format!(r#"{{"format": 1, "name": "Two", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/Z.ota"}}]}}"#).as_bytes());
+        let two = put(format!(r#"{{"format": 1, "name": "Two", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/Z.ota"}}, {{"kind": "data", "digest": "{map}", "path": "maps/{}.ota"}}]}}"#, "L".repeat(65)).as_bytes());
         a.mods.mod_set = Some(vec![two]);
         assert_eq!(game_maps(&a, false).unwrap(), ["Old", "Z"]);
         assert_eq!(game_maps(&a, true).unwrap(), ["Z"]);
