@@ -245,7 +245,7 @@ number of rows. A column, a definition's field or a state's field that says whet
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
-| `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target`, `x`, `y`, `z` |
+| `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
 
 A contact has no type, and its position is the one the radar shows, not the unit's.
 
@@ -258,7 +258,7 @@ A contact has no type, and its position is the one the radar shows, not the unit
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
 | `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
-| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload`, and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
 | `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 
 **The interface.**
@@ -267,8 +267,8 @@ A contact has no type, and its position is the one the radar shows, not the unit
 | --- | --- |
 | `UI.state()` | a table of the state record: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover` and `hoverFeature` (`nil` for none), `x`, `y`, `z` (the ground point in world pixels, `nil` when not valid), `siteX`, `siteZ`, `siteValid`, `covered`, `rightClick`, `dialog`, `typing`, `minimap` and `box` (each a list x, y, width, height; `box` `nil` when none is dragged) |
 | `UI.selection()` | the selected unit numbers, a list |
-| `UI.select(list)` | queues action 1 |
-| `UI.camera(x, z)` | queues action 2 |
+| `UI.select(list)` | queues action 1; an empty list clears the selection |
+| `UI.camera(x, z)` | queues action 2; *z* is in the flat picture of the ground, z − floor(y / 2) of a point |
 | `UI.mode(mode[, type])` | queues action 3 |
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
@@ -325,8 +325,8 @@ functions give `nil`.
 | `Image.pcx(path[, transparent])` | a PCX file of the player's namespace |
 | `Image.gaf(path, entry, frame)` | a frame, from 0, of a GAF file's entry |
 | `Image.pixels(w, h, bytes[, transparent])` | *w* × *h* palette indices, row by row |
-| `Image.recolor(image, from, to)` | a copy with one palette index changed to another |
-| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table |
+| `Image.recolor(image, from, to)` | a copy with one palette index changed to another; pixels changed to the transparent index become transparent |
+| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
 | `Image.refresh(image)` | makes the fog of a map image anew from the current sight |
 
 `Image.size(image)` gives an image's width and height.
@@ -340,7 +340,8 @@ functions give `nil`.
   the camera at the screen's edges. The arrow keys still scroll;
 - with a **pointed place**, the presentation takes that place and unit as what is under the pointer, wherever in the
   battle rect the pointer is: the cursor's picture, a click that gives an order, and a build site all follow it. The
-  covering mod sets it as the pointer moves. The state record's ground point, its valid flag, the hover unit and the site cell follow it
+  covering mod sets it as the pointer moves. A press uses the place that was pointed when `Input` took its event, however
+  much later the presentation handles it. The state record's ground point, its valid flag, the hover unit and the site cell follow it
   too; with none, the ground point isn't valid. It ends with action 5 or with the covering;
 - a press in the battle rect that no callback consumes and that has no pointed place does nothing.
 
@@ -401,14 +402,17 @@ descriptions of what the TADR features do. What they do is observable, so it is 
 
 - **Opening.** Tab opens and closes it, and the mod consumes Tab. In a match between people Tab opens the game's own
   share menu without the mod; with it, Shift+Tab, which the mod leaves alone, does. The wheel turned towards the
-  player opens it and turned away closes it, with the camera then at the pointer's place. Escape closes it.
+  player opens it and turned away closes it, with the camera then at the pointer's place. Escape closes it in the default order
+  mode; in another it is left to the game and to other mods.
 - **The picture** is the map with fog, as large as fits the battle rect with its proportions kept, centred. On it: indestructible
-  features; units and contacts; projectiles as 2 × 2 dots; and the camera's rectangle.
-- **Icons.** A unit in sight has its type's icon, and a contact the unknown icon, each in its owner's colour. A mod that
+  features, as dots of their size; units and contacts; projectiles as 2 × 2 dots; and the camera's rectangle.
+- **Icons.** A unit in sight has its type's icon, and a contact the icon for contacts, each in its owner's colour. A mod that
   ships `iconcfg.ini` in its data gives the icons: its [Icon] section, a list `category = file.pcx` whose first match wins;
-  or, with none, the files with the fixed names (COMMANDER, AIRCRAFTCOMBAT, AIRCONS, CONS, MOBILECOMBAT, FACTORY,
-  BUILDING, NONE, UNKNOWN and NUKEICON). Its [Option] section gives the colours that are replaced: FillColor (0) by the
-  owner's, TransparentColor (9) by nothing, SelectedColor (89) and HoverColor (84). The mod ships no icons, so
+  or, with none or with UseDefaultIcon=true, the files with the fixed names (COMMANDER, AIRCRAFTCOMBAT, AIRCONS, CONS,
+  MOBILECOMBAT, FACTORY, BUILDING, NONE, UNKNOWN and NUKEICON). The file is `Icon/iconcfg.ini`, else `iconcfg.ini`, with the PCX files in its folder. A
+  contact has the icon NONE, in a list the one of the category `nothing`; a type that no other icon fits has UNKNOWN, in a list
+  `unknow`. A commander has `<side>.pcx` first, when there is one. An icon whose file is missing is a dot.
+  The [Option] section gives the colours that are replaced: FillColor (0) by the owner's, TransparentColor (9) by nothing, SelectedColor (89) and HoverColor (84). The mod ships no icons, so
   without them units are dots: 3 pixels, 5 for a building, with a white outline when selected.
 - **Rings.** Radar, sonar and jammer rings of the selected units; with Shift, the weapon ranges of the own or allied unit
   under the pointer, and the order lines of the selected units.
