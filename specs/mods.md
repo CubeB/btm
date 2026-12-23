@@ -651,7 +651,7 @@ from carrying the declared lists, the join protocol doesn't change.
 Behind the `mods` cargo feature, and absent from a build without it:
 
 - the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off` and
-  `--client-setting`, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+  `--client-setting`, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -784,6 +784,50 @@ is not raised for it (`specs/hooks.md`, `CanTarget`).
 
 Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
 states what they do.
+
+### 4.19 What a program that manages mods asks btm
+
+Two commands of `btm-playtest`, behind the `mods` feature, tell a program such as the lobby which mods this build plays. Each is the first
+argument, needs no game directory, starts no match and writes no file of the store. The JSON of both has `schema`, 1, which
+changes when a key's meaning does; a reader ignores a key it doesn't know.
+
+**`--mod-interfaces`**, alone, prints an object that is the same for every run of one build:
+
+| Key | Value |
+| --- | --- |
+| `version` | the line `--version` prints |
+| `format` | the manifest's `format` (section 2) |
+| `requires` | each key `requires` may have, with the version this btm supports |
+| `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
+| `keys` | the top-level keys a manifest may have |
+| `hooks` | the names of the hook points that a module of this build raises, in the order of the catalogue |
+| `imports` | the names `imports` of a handler module may list |
+| `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |
+
+An option can be added with no change of the `options` version, so a program compares a mod's options by name and not by that version alone.
+A mod that asks for something this object doesn't have is refused by this build. One that asks for nothing else may still be
+refused, for another rule of section 2 or for what only its files show: `--check-mods` decides.
+
+A release has this object as a file beside each archive, `<archive's name without its ending>-mods.json`, so that a program knows which mods a
+build plays before it downloads the build.
+
+**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--json`, resolves the session as a start with these arguments
+does, client mods included, and loads it: the modules, the handler modules and the Lua runtimes. It doesn't run a script, which a match does only after the map is loaded, so it
+says nothing of an error in one. It exits with 0 when the set can be played. Otherwise it exits with 1 and writes the line of section 4.14 on the
+error stream; an error in the arguments is written there too. Without `--json` it prints the same facts as text for a person. With it, it prints:
+
+- when the set can be played, `ok`: `true`; `mod_set`: the mod-set digest, or null for the base set; `mods`: the set in load order,
+  each with `digest`, `name`, `version` and `settings`, the value of every setting of scope `synced` as a boolean, an integer or a string;
+  `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
+- when it is refused, `ok`: `false` and `error`: the line.
+
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units` and `search_steps` are each
+`{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
+less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
+
+A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}` says that the set's lines of the match text (section 4.8) take *B* bytes, more than
+the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
+supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
 
 ## 5. Exactness
 
