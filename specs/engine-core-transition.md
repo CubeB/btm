@@ -289,5 +289,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
 
-The paragraph "The engine module" of section 2 is stated at `interfaces-v258` and `reference-traces-v121`, engine 1.0
+The paragraph "The engine module" of section 2 is stated at `interfaces-v262` and `reference-traces-v124`, engine 1.0
 (`specs/engine.md`); the pin above holds for the rest.
