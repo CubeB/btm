@@ -644,3 +644,7 @@ req3 (core of e94de76, the review's fixes): groups commands, console, events, fu
 13. Kept: recorded in NONCONFORMANT.md.
 
 req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal (as the baseline); files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of the baseline, none worse.
+
+## CI clippy fix
+
+Renamed the test variable `GAME` to `game_base` in src/play/fastimports.rs (non-snake-case lint). No behaviour change. `cargo clippy --all-targets --target x86_64-unknown-linux-musl -- -D warnings` prints no error. Gate verdict of this build: see below.
