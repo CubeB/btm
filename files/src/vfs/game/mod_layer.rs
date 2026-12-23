@@ -195,6 +195,38 @@ impl GameFiles {
         self.view = Layer::of(files);
     }
 
+    /// Hides files and directories of the game's own data, from the simulation and the presentation alike. The mods' files at
+    /// those paths stay.
+    pub fn set_hidden(&mut self, paths: Vec<Vec<u8>>) {
+        self.hidden = paths.iter().map(|p| fold(p)).collect();
+    }
+
+    /// Whether a mod hides `name`, or a directory above it, of the game's own data.
+    pub(super) fn is_hidden(&self, name: &[u8]) -> bool {
+        if self.hidden.is_empty() {
+            return false;
+        }
+        let folded = fold(name);
+        self.hidden.iter().any(|h| {
+            folded
+                .strip_prefix(h.as_slice())
+                .is_some_and(|rest| rest.first().is_none_or(|&b| b == b'/'))
+        })
+    }
+
+    /// What is left of `found`, a search of `path` in the game's own data, without the hidden entries.
+    pub(super) fn shown(&self, path: &[u8], mut found: Vec<FindEntry>) -> Vec<FindEntry> {
+        if !self.hidden.is_empty() {
+            let dir = path
+                .iter()
+                .rposition(|&b| b == b'\\' || b == b'/')
+                .and_then(|at| path.get(..=at))
+                .unwrap_or(&[]);
+            found.retain(|e| !self.is_hidden(&[dir, &e.name].concat()));
+        }
+        found
+    }
+
     /// Whether the presentation is the one reading, until the next call.
     pub fn set_viewing(&mut self, on: bool) {
         self.viewing = on;

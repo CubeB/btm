@@ -89,6 +89,13 @@ impl Clock {
     }
 }
 
+/// The session of a live match or of its menus.
+fn live_sess(sc: &Scenario) -> Sess<'_> {
+    let mut s = new_sess(sc);
+    s.view.follow_pictures();
+    s
+}
+
 /// The state before the first match, which each later match starts from. The presentation module's memory is not part of it.
 struct Fresh {
     low: Vec<u8>,
@@ -256,7 +263,7 @@ impl<F: Front> Live<'_, F> {
             if !self.pace() {
                 return Ok(false);
             }
-            let mut digest = Digest::new();
+            let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
             let steps = if s.paused {
@@ -360,7 +367,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
     let mut live = Live { front, clock: Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }, next: Instant::now(), map: None, decided: false, left: false, closed: false };
-    let mut s = new_sess(&sc);
+    let mut s = live_sess(&sc);
     let mut last_tick = 0;
     let mut played = false;
     loop {
@@ -426,10 +433,10 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
             host(c).gw16(L::Game::effectiveGameSpeed, speed);
         }
         host(c).collect = true;
-        let mut digest = Digest::new();
+        let mut digest = Digest::unread();
         load::load_match(c, &msc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
-        let mut ms = new_sess(&msc);
+        let mut ms = live_sess(&msc);
         ms.frame = s.frame;
         #[cfg(feature = "mods")]
         super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""));
@@ -446,7 +453,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         #[cfg(feature = "mods")]
         super::super::client::end_match(host(c));
         last_tick = host(c).tick;
-        s = new_sess(&sc);
+        s = live_sess(&sc);
         s.frame = ms.frame;
         s.view = ms.view;
     }
@@ -513,7 +520,7 @@ impl<F: Front> Live<'_, F> {
                 }
                 self.next += UNIT;
             }
-            let mut digest = Digest::new();
+            let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
             let mut steps = 0;
@@ -771,7 +778,7 @@ impl<F: Front> Live<'_, F> {
             d.ensure();
             d.target_create(b"screen", w, h);
         }
-        let mut s = new_sess(&sc);
+        let mut s = live_sess(&sc);
         s.frame = frame;
         s.net = Some(Vec::new());
         let closed = |s: &Sess| Ok(("the player closed the match".to_string(), s.frame));
@@ -779,7 +786,7 @@ impl<F: Front> Live<'_, F> {
             return closed(&s);
         }
         host(c).collect = true;
-        let mut digest = Digest::new();
+        let mut digest = Digest::unread();
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         #[cfg(feature = "mods")]

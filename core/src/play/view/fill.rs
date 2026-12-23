@@ -186,6 +186,90 @@ fn unit_id_plus_one(rd: &Rd, off: u32) -> u16 {
     }
 }
 
+/// The sight byte of each cell of the grid, into `out`: 0 for a cell the viewer has not seen, 1 for a seen one, 2 for one in the
+/// viewer's sight, and with `eye` the bit of a cell in the controller's sight. `vis` holds a 16-bit mask a cell, whose bit `bit` is the
+/// viewer's, `vexp` and `cexp` a byte a cell; a cell past the end of one reads 0.
+fn fill_sight(out: &mut [u8], vis: &[u8], vexp: &[u8], cexp: &[u8], eye: bool, bit: u32) {
+    let n = out.len();
+    if vis.len() >= 2 * n && vexp.len() >= n {
+        // every cell is inside: no test of an index in the loop, which the compiler then turns into vector code
+        for ((o, m), e) in out.iter_mut().zip(vis.chunks_exact(2)).zip(vexp) {
+            let seen = (u16::from_le_bytes([m[0], m[1]]) >> bit) as u8 & 1;
+            *o = seen + (seen & (*e != 0) as u8);
+        }
+    } else {
+        for (k, o) in out.iter_mut().enumerate() {
+            let seen = vis.get(2 * k + (bit as usize >> 3)).map_or(false, |b| (b >> (bit & 7)) & 1 != 0);
+            *o = if !seen { 0 } else { 1 + (vexp.get(k).copied().unwrap_or(0) != 0) as u8 };
+        }
+    }
+    if eye {
+        for (o, c) in out.iter_mut().zip(cexp) {
+            if *c != 0 {
+                *o |= lay::C::VIEW_SIGHT_CONTROLLER_EYE as u8;
+            }
+        }
+    }
+}
+
+/// One pass over the occupancy grid (13 bytes a cell): the unit and the flag of each cell into `out`, two bytes a cell, and the numbers
+/// of the cells whose feature is below `limit` (at most 0xfffb) into `at`, in order. Most of a frame's fill is this pass, over a few
+/// megabytes on a large map, so where the processor is known to have it eight cells are read at a time.
+fn scan_cells(cells: &[u8], out: &mut [u8], limit: u16, at: &mut Vec<u32>) {
+    #[cfg(target_arch = "x86_64")]
+    let done = scan_cells_by_eight(cells, out, limit, at);
+    #[cfg(not(target_arch = "x86_64"))]
+    let done = 0;
+    let (cells, out) = (cells[13 * done..].chunks_exact(13), out[2 * done..].chunks_exact_mut(2));
+    for (i, (c, o)) in cells.zip(out).enumerate() {
+        let unit = u16::from_le_bytes([c[0], c[1]]) & 0x7fff;
+        let flag = if c[12] & 2 != 0 { lay::C::VIEW_CELL_FLAG as u16 } else { 0 };
+        o.copy_from_slice(&(unit | flag).to_le_bytes());
+        if u16::from_le_bytes([c[8], c[9]]) < limit {
+            at.push((done + i) as u32);
+        }
+    }
+}
+
+/// `scan_cells` for as many cells as whole groups of eight hold, with the vector instructions every x86-64 processor has. Returns how many.
+#[cfg(target_arch = "x86_64")]
+fn scan_cells_by_eight(cells: &[u8], out: &mut [u8], limit: u16, at: &mut Vec<u32>) -> usize {
+    use std::arch::x86_64::*;
+    const { assert!(lay::C::VIEW_CELL_FLAG == 1 << 15) };
+    // SAFETY: SSE2 is part of x86-64, and each load and store is of a 16-byte array that a checked slice gave
+    unsafe {
+        let load = |b: &[u8; 107], k: usize| {
+            let a: &[u8; 16] = b[13 * k..].first_chunk().unwrap();
+            _mm_loadu_si128(a.as_ptr().cast())
+        };
+        // the first two, four and eight of the eight cells' 16-bit words, side by side
+        let pairs = |f: unsafe fn(__m128i, __m128i) -> __m128i, x: &[__m128i; 8]| [f(x[0], x[1]), f(x[2], x[3]), f(x[4], x[5]), f(x[6], x[7])];
+        let limit = _mm_set1_epi16(limit as i16);
+        let mut i = 0;
+        // the last load of a group ends 3 bytes past it
+        while let (Some(b), Some(o)) = (cells.get(13 * i..).and_then(|c| c.first_chunk::<107>()), out.get_mut(2 * i..).and_then(|o| o.first_chunk_mut::<16>())) {
+            let x: [__m128i; 8] = std::array::from_fn(|k| load(b, k));
+            let low = pairs(_mm_unpacklo_epi16, &x);
+            let high = pairs(_mm_unpackhi_epi16, &x);
+            // word 0 of each cell (the unit), word 4 (the feature) and word 6 (its low byte is byte 12, the flags)
+            let unit = _mm_unpacklo_epi64(_mm_unpacklo_epi32(low[0], low[1]), _mm_unpacklo_epi32(low[2], low[3]));
+            let feature = _mm_unpacklo_epi64(_mm_unpacklo_epi32(high[0], high[1]), _mm_unpacklo_epi32(high[2], high[3]));
+            let flags = _mm_unpacklo_epi64(_mm_unpackhi_epi32(high[0], high[1]), _mm_unpackhi_epi32(high[2], high[3]));
+            let v = _mm_or_si128(_mm_and_si128(unit, _mm_set1_epi16(0x7fff)), _mm_slli_epi16::<15>(_mm_srli_epi16::<1>(flags)));
+            _mm_storeu_si128(o.as_mut_ptr().cast(), v);
+            // limit - feature, 0 when it would be below 0: 0 for a cell with no feature
+            let none = _mm_cmpeq_epi16(_mm_subs_epu16(limit, feature), _mm_setzero_si128());
+            let mut has = !(_mm_movemask_epi8(none) as u32) & 0x5555;
+            while has != 0 {
+                at.push(i as u32 + has.trailing_zeros() / 2);
+                has &= has - 1;
+            }
+            i += 8;
+        }
+        i
+    }
+}
+
 impl ViewCtl {
     /// Fills the whole `PlayerView` of the view region from the state. See the module's header.
     pub(super) fn fill_region(&mut self, mem: crate::play::mem::Mem, env: &Env) {
@@ -325,20 +409,7 @@ impl ViewCtl {
             let eye = controller != viewer;
             let bit = (viewer & 15) as u32;
             if let Some(out) = w.b.get_mut(PV::sight..PV::sight + n_grid) {
-                for (k, o) in out.iter_mut().enumerate() {
-                    let seen = vis_s.get(2 * k + (bit as usize >> 3)).map_or(false, |b| (b >> (bit & 7)) & 1 != 0);
-                    let mut v = if !seen {
-                        0u8
-                    } else if vexp_s.get(k).copied().unwrap_or(0) != 0 {
-                        2
-                    } else {
-                        1
-                    };
-                    if eye && cexp_s.get(k).copied().unwrap_or(0) != 0 {
-                        v |= lay::C::VIEW_SIGHT_CONTROLLER_EYE as u8;
-                    }
-                    *o = v;
-                }
+                fill_sight(out, vis_s, vexp_s, cexp_s, eye, bit);
             }
         }
         let sight = Sight { gw: gw as i32, gh: gh as i32, n: n_grid, los_on };
@@ -669,22 +740,17 @@ impl ViewCtl {
             let spots = blk(rd.r32(g + G::Game::spots));
             let cell_bytes = rd.slice(cells, n_cells * G::Cell::SIZE as usize);
             let mut nf = 0usize;
-            // the cells: the unit and the flag
+            // the cells: the unit and the flag, and which of them hold a feature
+            let mut at = std::mem::take(&mut self.feature_cells);
+            at.clear();
             if let Some(out) = w.b.get_mut(PV::cells..PV::cells + 2 * n_cells) {
-                for (i, o) in out.chunks_exact_mut(2).enumerate() {
-                    let c = &cell_bytes[i * 13..i * 13 + 13];
-                    let unit = u16::from_le_bytes([c[0], c[1]]) & 0x7fff;
-                    let v = unit | if c[12] & 2 != 0 { lay::C::VIEW_CELL_FLAG as u16 } else { 0 };
-                    o.copy_from_slice(&v.to_le_bytes());
-                }
+                scan_cells(&cell_bytes[..n_cells * 13], out, feat_count.min(0xfffb) as u16, &mut at);
             }
             if map_w > 0 && cell_bytes.len() == n_cells * 13 {
-                for i in 0..n_cells {
+                for &i in &at {
+                    let i = i as usize;
                     let c = &cell_bytes[i * 13..i * 13 + 13];
                     let feature = u16::from_le_bytes([c[8], c[9]]) as u32;
-                    if feature >= 0xfffb || feature >= feat_count {
-                        continue;
-                    }
                     if nf >= PV::features_N {
                         truncated |= TR_FEATURES as u16;
                         break;
@@ -742,6 +808,7 @@ impl ViewCtl {
                     nf += 1;
                 }
             }
+            self.feature_cells = at;
             w.w32(PV::featureCount, nf as u32);
         }
         w.w32(PV::cellCount, n_cells as u32);
@@ -1119,5 +1186,86 @@ impl Rd<'_> {
         let s = self.slice(a, n);
         let e = s.iter().position(|b| *b == 0).unwrap_or(s.len());
         s[..e].to_vec()
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    fn bytes(n: usize, seed: u32) -> Vec<u8> {
+        let mut x = seed;
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                if x >> 30 == 0 { 0 } else { (x >> 16) as u8 }
+            })
+            .collect()
+    }
+
+    /// The loop `fill_sight` replaced: every array read with its own test.
+    fn sight_by_cell(n: usize, vis: &[u8], vexp: &[u8], cexp: &[u8], eye: bool, bit: u32) -> Vec<u8> {
+        (0..n)
+            .map(|k| {
+                let seen = vis.get(2 * k + (bit as usize >> 3)).map_or(false, |b| (b >> (bit & 7)) & 1 != 0);
+                let mut v = if !seen {
+                    0u8
+                } else if vexp.get(k).copied().unwrap_or(0) != 0 {
+                    2
+                } else {
+                    1
+                };
+                if eye && cexp.get(k).copied().unwrap_or(0) != 0 {
+                    v |= lay::C::VIEW_SIGHT_CONTROLLER_EYE as u8;
+                }
+                v
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sight_grid_is_that_of_the_cell_by_cell_loop() {
+        for n in [0usize, 1, 7, 64, 1003] {
+            let (vis, vexp, cexp) = (bytes(2 * n, 1), bytes(n, 2), bytes(n, 3));
+            for bit in 0..16 {
+                for eye in [false, true] {
+                    for (vi, ve, ce) in [(2 * n, n, n), (0, n, n), (2 * n, 0, n), (2 * n, n, 0), (2 * n, n, n / 2)] {
+                        let mut out = bytes(n, 4);
+                        fill_sight(&mut out, &vis[..vi], &vexp[..ve], &cexp[..ce], eye, bit);
+                        assert_eq!(out, sight_by_cell(n, &vis[..vi], &vexp[..ve], &cexp[..ce], eye, bit), "{n} cells, bit {bit}, eye {eye}, {vi} {ve} {ce}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cells_are_those_of_the_two_loops() {
+        for n in [0usize, 1, 7, 8, 9, 15, 16, 17, 2003] {
+            let mut cells = bytes(13 * n, 9);
+            for (i, c) in cells.chunks_exact_mut(13).enumerate() {
+                match i % 5 {
+                    0 => c[8..10].copy_from_slice(&0xffffu16.to_le_bytes()),
+                    1 => c[8..10].copy_from_slice(&(0xfff9 + (i % 7) as u16).to_le_bytes()),
+                    2 => c[8..10].copy_from_slice(&((i % 60) as u16).to_le_bytes()),
+                    _ => {}
+                }
+            }
+            for count in [0u32, 1, 40, 0xfffa, 0xfffb, 0xfffc, 0x10000, u32::MAX] {
+                let (mut out, mut at) = (vec![0xaau8; 2 * n], Vec::new());
+                scan_cells(&cells, &mut out, count.min(0xfffb) as u16, &mut at);
+                let (mut want, mut want_at) = (Vec::new(), Vec::new());
+                for (i, c) in cells.chunks_exact(13).enumerate() {
+                    let unit = u16::from_le_bytes([c[0], c[1]]) & 0x7fff;
+                    let v = unit | if c[12] & 2 != 0 { lay::C::VIEW_CELL_FLAG as u16 } else { 0 };
+                    want.extend_from_slice(&v.to_le_bytes());
+                    let feature = u16::from_le_bytes([c[8], c[9]]) as u32;
+                    if !(feature >= 0xfffb || feature >= count) {
+                        want_at.push(i as u32);
+                    }
+                }
+                assert_eq!((out, at), (want, want_at), "{count} features");
+            }
+        }
     }
 }

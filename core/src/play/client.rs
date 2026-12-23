@@ -10,7 +10,7 @@ use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
 use super::view::layout::PlayerView as PV;
-use crate::mods::session::Running;
+use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
 use files::gaf::{GafLimits, GafSource};
@@ -21,6 +21,7 @@ use std::time::Instant;
 mod api;
 mod draw;
 mod lua;
+mod menu;
 #[cfg(test)]
 mod test;
 
@@ -28,6 +29,8 @@ const LIMIT_LOAD: u32 = 10000;
 const LIMIT_CALL: u32 = 1000;
 const LIMIT_FRAME: u32 = 4000;
 const MAX_ERRORS: u32 = 20;
+/// The traps of a mod in a match after which the mod menu can't start it again: each costs an instance's memory for good.
+const MAX_TRAPS: u32 = 8;
 const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
 /// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
@@ -43,6 +46,11 @@ const DRAWSCREEN: u32 = 3;
 const SITE: u32 = 4;
 const POINT: u32 = 5;
 const COUNT: u32 = 6;
+const DRAWGROUND: u32 = 7;
+const DRAWWORLD: u32 = 8;
+const SELECTION: u32 = 9;
+/// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
+const NANO_FIRST: i32 = 161;
 
 /// The state record's words, by offset / 4 (`specs/client-lua.md`, section 2).
 mod word {
@@ -113,35 +121,57 @@ const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units 
 const FILE_COST: usize = 65536;
 
 struct RunMod {
-    def: Running,
+    def: ScriptMod,
+    /// None when the mod was dropped, or has no script that is used.
     inst: Option<Inst>,
+    /// The tick its scripts started at.
+    start_tick: i32,
+    /// The mod menu changed its `defs` entry since its scripts started.
+    stale: bool,
     errors: u32,
     said: HashSet<String>,
     /// The count hook's firings and the commands of this frame.
     tally: u32,
     commands: u32,
     spent: [usize; 5],
+    /// Its "selection" callback failed in this frame. It runs once a unit, so one fault would else count as many errors.
+    selection_failed: bool,
     cover: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
+    /// The nano particles' colours it gives, and the turn it gave them in: the latest are used.
+    nano: Option<(u32, Vec<i32>)>,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
+}
+
+impl RunMod {
+    fn new(def: ScriptMod, start_tick: i32) -> RunMod {
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() }
+    }
+    fn new_frame(&mut self) {
+        (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; 5], false);
+        self.banks.clear();
+    }
 }
 
 /// The client mods of a machine, in `Host.client`.
 pub struct Client {
     runtime: lua::Runtime,
-    defs: Vec<Running>,
-    /// Empty but in a match whose first frame with a view has come.
+    /// The script mods, as the player has them set now.
+    defs: Vec<ScriptMod>,
+    /// One for each of `defs` in a match whose first frame with a view has come, else none.
     mods: Vec<RunMod>,
+    /// How often each mod has trapped in this match.
+    traps: Vec<u32>,
+    menu: menu::Menu,
     /// Instances of the matches before, to use again: a store keeps an instance's memory for as long as it lives.
     spare: Vec<Inst>,
     /// A match is loaded, and its mods run or are about to.
     playing: bool,
     started: bool,
     map: String,
-    start_tick: i32,
     clock: Instant,
     /// The mod whose code runs.
     cur: usize,
@@ -163,13 +193,15 @@ pub struct Client {
     pending: Vec<u8>,
     script: (Arc<Vec<u8>>, usize),
     ground: draw::Ground,
+    /// How many lists of nano colours the mods have given.
+    nano_turn: u32,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
 
-/// Whether the live session's machines run client mods.
+/// Whether the live session's machines have the client side: it has script mods.
 pub fn wanted() -> bool {
-    crate::mods::session::runs_scripts()
+    session::has_script_mods()
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -184,6 +216,8 @@ pub fn declare(core: &mut serde_json::Value) {
         "BuildSite": [["linear", "int", "linear"], "int"],
         "OrderPoint": [["linear", "int", "linear"], "int"],
         "BuildCount": [["linear", "int", "int"], "int"],
+        "Selection": [["linear"], "int"],
+        "Nano": [["int"], "int"],
     });
 }
 
@@ -221,6 +255,15 @@ pub fn resolve(name: &str) -> Option<Native> {
         "BuildCount" => |c, p, r| {
             let v = build_count(c, au32(p, 0), ai32(p, 1), ai32(p, 2))?;
             ret_i32(r, v);
+            Ok(())
+        },
+        "Selection" => |c, p, r| {
+            let v = selection(c, au32(p, 0))?;
+            ret_i32(r, v as i32);
+            Ok(())
+        },
+        "Nano" => |c, p, r| {
+            ret_i32(r, nano(host(c), ai32(p, 0)));
             Ok(())
         },
         _ => return None,
@@ -290,16 +333,17 @@ fn running(h: &mut Host) -> (&mut Client, Mem) {
 }
 
 impl Client {
-    pub fn new(engine: &Engine, store: &mut Store<Host>, defs: Vec<Running>) -> Result<Client, String> {
+    pub fn new(engine: &Engine, store: &mut Store<Host>, defs: Vec<ScriptMod>) -> Result<Client, String> {
         Ok(Client {
             runtime: lua::Runtime::new(engine, store)?,
             defs,
             mods: Vec::new(),
+            traps: Vec::new(),
+            menu: Default::default(),
             spare: Vec::new(),
             playing: false,
             started: false,
             map: String::new(),
-            start_tick: 0,
             clock: Instant::now(),
             cur: 0,
             state: State { w: [0; 40], selection: Vec::new() },
@@ -314,6 +358,7 @@ impl Client {
             pending: Vec::new(),
             script: Default::default(),
             ground: Default::default(),
+            nano_turn: 0,
             categories: HashMap::new(),
         })
     }
@@ -334,6 +379,7 @@ pub fn begin_match(h: &mut Host, map: &str) {
     if let Some(cl) = h.client.as_deref_mut() {
         cl.playing = true;
         cl.map = map.to_string();
+        cl.defs.iter_mut().for_each(session::recall);
         draw::prepare(h);
     }
 }
@@ -346,6 +392,7 @@ pub fn end_match(h: &mut Host) {
     let Some(cl) = h.client.as_deref_mut() else { return };
     cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
     (cl.playing, cl.started, cl.covered) = (false, false, false);
+    cl.menu = Default::default();
     cl.actions.clear();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -372,12 +419,20 @@ fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
 }
 
-fn drop_mod(h: &mut Host, i: usize, why: &str) {
+/// `trapped`: its instance can't be used again.
+fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
-    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
-    m.inst = None;
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    let Some(m) = cl.mods.get_mut(i) else { return };
+    let inst = m.inst.take();
+    if trapped {
+        cl.traps[i] += 1;
+    } else {
+        cl.spare.extend(inst);
+    }
+    m.nano = None;
     m.cover = false;
-    eprintln!("mods: client mod {} is dropped for the rest of the match: {why}", m.def.name);
+    eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
 }
 
 fn note_error(h: &mut Host, i: usize, text: String) {
@@ -388,53 +443,72 @@ fn note_error(h: &mut Host, i: usize, text: String) {
         m.said.insert(text);
     }
     if m.errors >= MAX_ERRORS {
-        drop_mod(h, i, &format!("{MAX_ERRORS} errors"));
+        drop_mod(h, i, &format!("{MAX_ERRORS} errors"), false);
     }
 }
 
 fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
-    let h = host(c);
-    let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
-    let Some(cl) = h.client.as_deref_mut() else { return Ok(()) };
+    let Some(cl) = host(c).client.as_deref_mut() else { return Ok(()) };
     cl.started = true;
-    cl.start_tick = tick;
     cl.clock = Instant::now();
     let w = cl.state.w;
     cl.pointer = (w[word::POINTER], w[word::POINTER + 1]);
     for k in 0..3 {
         cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
     }
-    for (i, def) in cl.defs.clone().into_iter().enumerate() {
-        let made = match client(c).spare.pop() {
-            Some(inst) => {
-                inst.reset();
-                Ok(inst)
-            }
-            None => client(c).runtime.clone().instance(c),
-        };
-        let cl = client(c);
-        cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() });
-        let inst = match made {
-            Ok(inst) => inst,
-            Err(e) => {
-                drop_mod(host(c), i, &e);
-                continue;
-            }
-        };
-        let mut r = inst.start(c);
-        for (name, text) in &def.scripts {
-            if r.is_err() {
-                break;
-            }
-            client(c).script = (text.clone(), 0);
-            r = inst.load(c, name, LIMIT_LOAD);
+    cl.traps = vec![0; cl.defs.len()];
+    cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
+    for i in 0..count(c) {
+        start_mod(c, i)?;
+    }
+    Ok(())
+}
+
+/// Starts mod `i` anew, as `defs` has it: what its scripts had made is gone.
+fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Error> {
+    let h = host(c);
+    draw::free_all(h, i);
+    let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
+    let cl = client(c);
+    let def = cl.defs[i].clone();
+    cl.spare.extend(cl.mods[i].inst.take());
+    cl.mods[i] = RunMod::new(def.clone(), tick);
+    cl.cur = i;
+    if def.used().next().is_none() {
+        return Ok(());
+    }
+    if cl.traps[i] >= MAX_TRAPS {
+        drop_mod(host(c), i, &format!("it trapped {MAX_TRAPS} times"), false);
+        return Ok(());
+    }
+    let made = match cl.spare.pop() {
+        Some(inst) => {
+            inst.reset();
+            Ok(inst)
         }
-        match r {
-            Ok(()) => {}
-            Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
-            Err(Failed::Trap(e) | Failed::Error(e)) => drop_mod(host(c), i, &e),
+        None => cl.runtime.clone().instance(c),
+    };
+    let inst = match made {
+        Ok(inst) => inst,
+        Err(e) => {
+            drop_mod(host(c), i, &e, false);
+            return Ok(());
         }
+    };
+    client(c).mods[i].inst = Some(inst.clone());
+    let mut r = inst.start(c);
+    for s in def.used() {
+        if r.is_err() {
+            break;
+        }
+        client(c).script = (s.text.clone(), 0);
+        r = inst.load(c, &s.name, LIMIT_LOAD);
+    }
+    match r {
+        Ok(()) => {}
+        Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
+        Err(Failed::Trap(e)) => drop_mod(host(c), i, &e, true),
+        Err(Failed::Error(e)) => drop_mod(host(c), i, &e, false),
     }
     Ok(())
 }
@@ -450,11 +524,12 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     let h = host(c);
     if let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) {
         m.tally += tally;
+        m.selection_failed |= event == SELECTION && r.is_err();
     }
     match r {
         Ok(v) => return Ok(Some(v)),
         Err(Failed::Trap(e)) if h.fatal.is_some() => return Err(crate::wasm::error(e)),
-        Err(Failed::Trap(e)) => drop_mod(h, i, &e),
+        Err(Failed::Trap(e)) => drop_mod(h, i, &e, true),
         Err(Failed::Error(e)) => note_error(h, i, e),
     }
     Ok(None)
@@ -473,10 +548,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     if !cl.started {
         start(c)?;
     }
-    for m in client(c).mods.iter_mut() {
-        (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
-        m.banks.clear();
-    }
+    client(c).mods.iter_mut().for_each(RunMod::new_frame);
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
         let at = events + 12 * k;
@@ -486,6 +558,12 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
                 mem.w32(events + 12 * left + 4 * j as u32, w as u32);
             }
             left += 1;
+        }
+    }
+    for i in 0..count(c) {
+        if client(c).mods[i].stale {
+            start_mod(c, i)?;
+            client(c).mods[i].new_frame();
         }
     }
     let mut nothing = Enc::default();
@@ -541,8 +619,8 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     if button != 0 {
         field = Some(("button", button));
     }
-    let mut taken = false;
-    if offered {
+    let mut taken = offered && menu::take(cl, kind, a, repeated);
+    if offered && !taken {
         let mut t = Enc::default();
         t.map(6 + field.is_some() as usize + repeated as usize).key("type").str(name.as_bytes());
         t.key("x").int(cl.pointer.0).key("y").int(cl.pointer.1);
@@ -596,33 +674,77 @@ fn covers(h: &mut Host, state: u32) -> i32 {
 fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -> Result<(), Error> {
     let h = host(c);
     let Some(cl) = enter(h, state) else { return Ok(()) };
-    let rect = if layer == 1 { cl.state.rect() } else { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] };
-    let Some(before) = h.present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(()) };
+    let (event, whole) = match layer {
+        1 => (DRAW, false),
+        2 => (DRAWSCREEN, true),
+        3 => (DRAWGROUND, false),
+        4 => (DRAWWORLD, false),
+        _ => return Ok(()),
+    };
+    let rect = if whole { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] } else { cl.state.rect() };
     let mut nothing = Enc::default();
     nothing.nil();
     let mut order: Vec<usize> = (0..count(c)).collect();
     if let Some(at) = client(c).mods.iter().position(|m| m.cover).filter(|_| layer == 1) {
         order[..=at].rotate_right(1);
     }
-    let mut r = Ok(None);
-    for i in order {
+    draw_each(c, &order, rect, event, &nothing).map(|_| ())
+}
+
+/// Calls the mods' drawing callback, each with a target and a clip of its own. Whether one of them returned `true`.
+fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i32; 4], event: u32, value: &Enc) -> Result<bool, Error> {
+    let Some(before) = host(c).present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(false) };
+    let mut r = Ok(false);
+    for &i in order {
         let h = host(c);
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
             p.disp.target(b"screen");
             p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
             cl.layer = Some(p.disp.clip);
         }
-        r = raise(c, i, if layer == 1 { DRAW } else { DRAWSCREEN }, &nothing);
-        if r.is_err() {
-            break;
+        match raise(c, i, event, value) {
+            Ok(v) => r = r.map(|yes| yes || matches!(v, Some([Arg::Bool(true), _]))),
+            Err(e) => {
+                r = Err(e);
+                break;
+            }
         }
     }
     let h = host(c);
+    if event == DRAWSCREEN && r.is_ok() {
+        menu::draw(h);
+    }
     if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
         (p.disp.cur, p.disp.clip) = before;
         cl.layer = None;
     }
-    r.map(|_| ())
+    r
+}
+
+/// `client.Selection`: the callbacks of a selected unit's box, whose record is the unit and its four corners. Whether a mod stands for it.
+fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<bool, Error> {
+    let h = host(c);
+    let mem = h.mem;
+    let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.started) else { return Ok(false) };
+    let order: Vec<usize> = (0..cl.mods.len()).filter(|i| !cl.mods[*i].selection_failed && cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
+    if order.is_empty() {
+        return Ok(false);
+    }
+    let rect = cl.state.rect();
+    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32);
+    let mean = |k: usize| (0..4).map(|i| p[2 * i + k] as f64).sum::<f64>() / 4.0;
+    let (x, y) = (mean(0), mean(1));
+    let radius = (0..4).map(|i| (p[2 * i] as f64 - x).hypot(p[2 * i + 1] as f64 - y)).fold(0.0, f64::max);
+    let mut t = Enc::default();
+    t.map(5).key("unit").int(mem.r32(record));
+    t.key("x").int(x.round() as i32).key("y").int(y.round() as i32).key("radius").int(radius.round() as i32).key("corners").ints(&p);
+    draw_each(c, &order, rect, SELECTION, &t)
+}
+
+/// `client.Nano`: the colour to draw nano particles of a colour of theirs in.
+fn nano(h: &Host, own: i32) -> i32 {
+    let latest = h.client.as_deref().and_then(|cl| cl.mods.iter().filter_map(|m| m.nano.as_ref()).max_by_key(|n| n.0));
+    latest.map_or(own, |(_, v)| v[(own - NANO_FIRST).rem_euclid(v.len() as i32) as usize])
 }
 
 fn hook_keys(t: &mut Enc, cl: &Client) {

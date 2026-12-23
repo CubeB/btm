@@ -173,6 +173,8 @@ jobs:
           version=$("$out/btm-playtest" --version)
           echo "$version"
           [[ $version == "btm-playtest "* && $version != *$'\n'* ]]
+          # Beside the archive, so that a program knows which mods the build plays before it downloads it.
+          "$out/btm-playtest" --mod-interfaces > "$out-mods.json"
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$NAME.zip" "$NAME"; else tar -czf "$NAME.tar.gz" "$NAME"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -181,6 +183,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*-mods.json
           if-no-files-found: error
 
   # Its own job so the release need not wait for a macOS runner: publish-macos adds it afterwards.
@@ -219,7 +222,7 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Write the release notes
-        run: sed "s|@NAME@|$NAME|g" .github/release-notes.md > notes.md
+        run: sed "s|@NAME@|$NAME|g; s|@COMMIT@|$(git rev-parse HEAD)|g" .github/release-notes.md > notes.md
       - name: Publish the tagged release
         if: github.event_name == 'push'
         run: |

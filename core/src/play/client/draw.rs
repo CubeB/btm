@@ -39,6 +39,13 @@ pub struct Ground {
     pub sites: HashMap<(i32, i32, i32), i32>,
 }
 
+impl Ground {
+    /// The palette's index nearest a colour; without a palette, black or white.
+    pub fn nearest(&self, rgb: [i32; 3]) -> i32 {
+        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest(rgb) as i32)
+    }
+}
+
 struct Palette {
     rgb: Vec<[i32; 3]>,
     gray: Vec<u8>,
@@ -124,8 +131,22 @@ pub fn circle(c: C, a: &[Arg], _: &mut Enc) -> Out {
     Ok(())
 }
 
+/// A text item's background for none.
+pub const NO_BACKGROUND: i32 = 254;
+
+/// A text as a `text` item has it.
+pub fn spell(t: &[u8]) -> Vec<u8> {
+    let mut spelled = Vec::with_capacity(t.len());
+    for b in t {
+        match b {
+            0x21..=0x7e if *b != b'%' => spelled.push(*b),
+            _ => spelled.extend(format!("%{b:02X}").bytes()),
+        }
+    }
+    spelled
+}
+
 pub fn text(c: C, a: &[Arg], _: &mut Enc) -> Out {
-    const NO_BACKGROUND: i32 = 254;
     let (x, y, t, color) = (coord(a, 0)?, coord(a, 1)?, text_arg(a, 2)?, color_arg(a, 3)?);
     let font: &[u8] = match a.get(4) {
         None | Some(Arg::Nil) => b"smlfont",
@@ -136,13 +157,7 @@ pub fn text(c: C, a: &[Arg], _: &mut Enc) -> Out {
     if t.len() > 1024 {
         return bad("the text is longer than 1024 bytes");
     }
-    let mut spelled = Vec::with_capacity(t.len());
-    for b in t {
-        match b {
-            0x21..=0x7e if *b != b'%' => spelled.push(*b),
-            _ => spelled.extend(format!("%{b:02X}").bytes()),
-        }
-    }
+    let spelled = spell(t);
     canvas(c)?;
     let h = host(c);
     if let Some(p) = h.present.as_deref_mut() {
@@ -224,6 +239,18 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
+    Ok(())
+}
+
+/// The colours of the nano particles from now on, in turn; their own again without any.
+pub fn nano(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    let colors = if matches!(a.first(), None | Some(Arg::Nil)) { &[][..] } else { ints(a, 0)? };
+    if colors.len() > 7 || colors.iter().any(|v| !(0..=255).contains(v)) {
+        return bad("at most 7 colours, palette indices from 0 to 255, are expected");
+    }
+    let cl = running(host(c)).0;
+    cl.nano_turn += 1;
+    cl.mods[cl.cur].nano = (!colors.is_empty()).then(|| (cl.nano_turn, colors.to_vec()));
     Ok(())
 }
 

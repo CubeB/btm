@@ -7,14 +7,21 @@ use super::routes::Module;
 use super::scenario::Scenario;
 use crate::wasm::AsContextMut;
 
+/// Whether `CORE_RNG` and `CORE_EVLOG` are set, asked once: a drain runs eight times a tick.
+fn logs() -> (bool, bool) {
+    static ON: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| (std::env::var_os("CORE_RNG").is_some(), std::env::var_os("CORE_EVLOG").is_some()))
+}
+
 /// Hands the sim events recorded since the last drain to the digest and empties the radar arena.
 pub fn drain<C: AsContextMut<Data = Host>>(c: &mut C, digest: &mut Digest, phase: &str) {
     let h = host(c);
     let recs: Vec<Rec> = h.pending().iter().map(|r| Rec { tick: r.tick, kind: r.kind, flags: r.flags, args: r.args }).collect();
-    if std::env::var_os("CORE_RNG").is_some() {
+    let (rng, evlog) = logs();
+    if rng {
         eprintln!("RNG tick {} {} seed {:#x} main {:#x} load {:#x}", h.tick, phase, h.seed_word(), h.stream_word(0), h.stream_word(1));
     }
-    if std::env::var_os("CORE_EVLOG").is_some() {
+    if evlog {
         for r in h.pending() {
             eprintln!("EV tick {} {} kind {} flags {:#x} args {:?}", r.tick, phase, r.kind, r.flags, r.args);
         }

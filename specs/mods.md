@@ -79,6 +79,7 @@ top-level object:
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
+| `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
@@ -503,7 +504,12 @@ The mods' `data` parts are layered over the game's data, which the files service
   doesn't make the file a loose one. `Seek` tells them apart: it gives the position for a loose file, and 0 for a mod's file
   as for any archived one. The presentation asks it whether a unit file is loose, which is no definition
   (`specs/presentation-battle.md`, 4.C.3), so it numbers the unit types of a mod as the simulation does.
-- **Removing.** A mod can replace a file, but can't remove one.
+- **Removing.** A path in a mod's `hides` takes the file at that path, or the directory and everything under it, out of the game's own
+  data: a lookup and a search behave as if neither the disk nor an archive had it. Paths are compared after folding. The `data`
+  parts of every mod stay, the hiding mod's and those before it, so a mod that hides a directory and has files in it replaces the
+  whole directory. A set hides what any of its mods hides, from the simulation and from the player's view alike,
+  and from the maps a host can choose, whose names have at most 64 bytes. A mod that hides the path of an unsynced `data` part of its own, or a directory above it, is refused
+  unless it has a synced part at that path too: a player who switches the unsynced part off would have no file there.
 - **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
   module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)
   read a namespace of the player's own by the same rules, with these files over the game's, the first winning: those of
@@ -569,7 +575,8 @@ A setting object has the keys:
 
 A setting of scope `synced` is one of the match, the same for every player, and what follows of this section and every
 other section that says "setting" without a scope is about these. A setting of scope `client` is each player's own: its value
-is the one the player's `--client-setting` gives, else its default. It has no word in the mod settings, no synced code can
+is the one the player's `--client-setting` gives, else its default, until the player changes it in the mod menu
+(`specs/client-lua.md`, section 4.10). It has no word in the mod settings, no synced code can
 read it, and it is not in the canonical encoding, the mod-set digest, the match text or the record. A
 `--client-setting` for a mod that is neither in the set nor among the player's client mods, or for a setting the mod
 doesn't declare with scope `client`, a value its type doesn't allow, and an input list that names a setting of scope
@@ -651,7 +658,7 @@ from carrying the declared lists, the join protocol doesn't change.
 Behind the `mods` cargo feature, and absent from a build without it:
 
 - the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off` and
-  `--client-setting`, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+  `--client-setting`, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -723,7 +730,7 @@ file holds. Those warnings are deferred.
   `specs/client-lua.md` states when they run, what they can read and change, and their limits. Running them changes no
   record, match text, digest or hash.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
-  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
+  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
   when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
   mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
   together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
@@ -756,7 +763,8 @@ A mod of the set may have unsynced parts, which every player has, since the mani
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
 switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
 record, and it changes nothing of the synced parts, the region or the hash. An unsynced `lua` part
-that is switched off is never loaded (`specs/client-lua.md`). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
+that is switched off is never loaded (`specs/client-lua.md`). During a match the mod menu switches a mod's unsynced `lua` parts, and a
+client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 
@@ -784,6 +792,50 @@ is not raised for it (`specs/hooks.md`, `CanTarget`).
 
 Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
 states what they do.
+
+### 4.19 What a program that manages mods asks btm
+
+Two commands of `btm-playtest`, behind the `mods` feature, tell a program such as the lobby which mods this build plays. Each is the first
+argument, needs no game directory, starts no match and writes no file of the store. The JSON of both has `schema`, 1, which
+changes when a key's meaning does; a reader ignores a key it doesn't know.
+
+**`--mod-interfaces`**, alone, prints an object that is the same for every run of one build:
+
+| Key | Value |
+| --- | --- |
+| `version` | the line `--version` prints |
+| `format` | the manifest's `format` (section 2) |
+| `requires` | each key `requires` may have, with the version this btm supports |
+| `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
+| `keys` | the top-level keys a manifest may have |
+| `hooks` | the names of the hook points that a module of this build raises, in the order of the catalogue |
+| `imports` | the names `imports` of a handler module may list |
+| `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |
+
+An option can be added with no change of the `options` version, so a program compares a mod's options by name and not by that version alone.
+A mod that asks for something this object doesn't have is refused by this build. One that asks for nothing else may still be
+refused, for another rule of section 2 or for what only its files show: `--check-mods` decides.
+
+A release has this object as a file beside each archive, `<archive's name without its ending>-mods.json`, so that a program knows which mods a
+build plays before it downloads the build.
+
+**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--json`, resolves the session as a start with these arguments
+does, client mods included, and loads it: the modules, the handler modules and the Lua runtimes. It doesn't run a script, which a match does only after the map is loaded, so it
+says nothing of an error in one. It exits with 0 when the set can be played. Otherwise it exits with 1 and writes the line of section 4.14 on the
+error stream; an error in the arguments is written there too. Without `--json` it prints the same facts as text for a person. With it, it prints:
+
+- when the set can be played, `ok`: `true`; `mod_set`: the mod-set digest, or null for the base set; `mods`: the set in load order,
+  each with `digest`, `name`, `version` and `settings`, the value of every setting of scope `synced` as a boolean, an integer or a string;
+  `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
+- when it is refused, `ok`: `false` and `error`: the line.
+
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units` and `search_steps` are each
+`{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
+less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
+
+A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}` says that the set's lines of the match text (section 4.8) take *B* bytes, more than
+the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
+supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
 
 ## 5. Exactness
 
@@ -878,7 +930,7 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
 ## Questions of #249
 
 - **Layering data files:** section 4.4. A mod's file replaces the game's, and an earlier mod's, by folded name; it reads
-  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod can't remove a file.
+  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod removes the game's files with `hides`.
 - **The player's game data:** the game data digest of section 5.2, over the mounted archives' contents. A record carries
   it; it is not part of the mod-set digest.
 - **Dependencies and conflicts:** left to the lobby program, except the conflicts of section 4.14.

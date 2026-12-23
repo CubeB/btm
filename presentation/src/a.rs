@@ -796,7 +796,7 @@ unsafe fn selection_box(u: usize) {
         Some(p) => p,
         None => return,
     };
-    let col = UI[10] as i32;
+    let col = UI[10] as i32; #[cfg(feature = "mods")] if crate::mods::selection(r16(u + U_ID), &pts) { return; }
     for k in 0..4 {
         let p = pts[k];
         let q = pts[(k + 1) % 4];
@@ -853,7 +853,7 @@ pub unsafe fn draw_frame() {
     // no name for it and draws no terrain (4.A.3 draws the map the session plays, and the host refuses any other).
     if gg.map[0] != 0 {
         display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, sw, sh - 32);
-    }
+    } #[cfg(feature = "mods")] crate::mods::draw_ground();
     // 2, 3. the map debug overlay
     note_anchors();
     if s.overlay != 0 && s.debug != 0 {
@@ -916,7 +916,7 @@ pub unsafe fn draw_frame() {
     if s.dmg_bars != 0 {
         crate::a_orders::draw_bars();
     }
-    d::draw_layer(9);
+    d::draw_layer(9); #[cfg(feature = "mods")] crate::mods::draw(4);
     // 17. the fog
     b::stage_fog();
     off_map(sw, sh);

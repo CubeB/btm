@@ -35,7 +35,10 @@ pub fn set_table(game: &str) -> usize {
     engine_core::play::session::live::mount_all(&mut f);
     // the sounds the presentation names are of its own view of the mods' files
     #[cfg(feature = "mods")]
-    f.set_mod_files(engine_core::mods::session::view_files());
+    {
+        f.set_mod_files(engine_core::mods::session::view_files());
+        f.set_hidden(engine_core::mods::session::hidden());
+    }
     let load = |n: &[u8]| match f.load(n) {
         LoadOutcome::Data(d) => Document::parse(&d).ok(),
         _ => None,

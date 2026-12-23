@@ -358,3 +358,25 @@ fn a_client_mods_data_is_read_before_the_sets() {
     assert!(alone.set.is_none());
     assert_eq!(texts(alone.view.unwrap()), pairs(&[("Sounds/Bell.wav", "gong")]));
 }
+
+#[test]
+fn a_script_mod_is_kept_with_its_scripts_off() {
+    use super::session::{start, Change};
+    let t = TestStore::new("script-mods");
+    let part = |kind: &str, name: &str, when: &str| format!(r#"{{"kind": "{kind}", "digest": "{}", {name}, "synced": false{when}}}"#, hex(&t.put(name.as_bytes())));
+    let parts = [
+        part("lua", r#""name": "main.lua""#, ""),
+        part("lua", r#""name": "more.lua""#, r#", "when": "more""#),
+        part("data", r#""path": "anims/snow.gaf""#, r#", "when": "snow""#),
+    ];
+    let client = |name: &str| format!(r#"{{"name": "{name}", "type": "bool", "default": false, "scope": "client"}}"#);
+    let settings = format!(r#"[{{"name": "rules", "type": "bool", "default": true}}, {}, {}]"#, client("snow"), client("more"));
+    let m = t.put(format!(r#"{}, "settings": {settings}}}"#, manifest("Scripts", &parts.join(", "))).as_bytes());
+    let mods = |more: &[(&str, String)]| start(&launch(&t, &[&[("--mod-set", hex(&m))], more].concat()), None, None).unwrap().script_mods;
+    let used = |more: &[(&str, String)]| mods(more)[0].used().map(|s| s.name.clone()).collect::<Vec<_>>();
+    assert_eq!(used(&[]), ["main.lua"]);
+    assert_eq!(used(&[("--client-setting", format!("{}:more=1", hex(&m)))]), ["main.lua", "more.lua"]);
+    assert_eq!(used(&[("--mod-unsynced-off", "1".to_string())]), [""; 0]);
+    let all: Vec<(String, u32, Change)> = mods(&[])[0].settings.iter().map(|s| (s.name.clone(), s.word, s.change)).collect();
+    assert_eq!(all, [("rules".to_string(), 1, Change::Never), ("snow".to_string(), 0, Change::BeforeMatch), ("more".to_string(), 0, Change::Any)]);
+}

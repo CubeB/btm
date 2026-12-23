@@ -155,3 +155,42 @@ fn a_mods_file_seeks_as_an_archived_one() {
         assert_eq!(f.seek(h, 1), position, "{path}");
     }
 }
+
+#[test]
+fn hidden_paths_leave_only_the_mods_files() {
+    let dir = TempDir::new();
+    let files: Vec<ArchiveFile> = [
+        ("weapons\\OLD.TDF", "old"),
+        ("weaponsets\\A.TDF", "set"),
+        ("download\\OLD.TDF", "old"),
+        ("features\\all worlds\\A.TDF", "a"),
+        ("features\\all worlds\\B.TDF", "b"),
+    ]
+    .iter()
+    .map(|(p, d)| ArchiveFile::new(p, d))
+    .collect();
+    write_file(dir.join("rev31.gp3"), authored_archive(&files, false));
+    write_file(dir.join("weapons/loose.tdf"), b"loose");
+    let mut f = GameFiles::new(dir.path());
+    f.mount();
+    let hidden = ["Weapons", "download", "features/all worlds/a.tdf"];
+    f.set_hidden(hidden.map(|p| p.as_bytes().to_vec()).into());
+    assert_eq!(f.load(b"weapons\\loose.tdf"), LoadOutcome::Nothing);
+    assert!(f.list(b"weapons\\*", false).is_empty());
+    layer(
+        &mut f,
+        &[
+            ("weapons/new.tdf", "new"),
+            ("features/all worlds/c.tdf", "c"),
+        ],
+    );
+    assert_eq!(f.list(b"weapons\\*.tdf", false), [b"new.tdf".to_vec()]);
+    assert_eq!(f.length_by_name(b"WEAPONS/old.tdf"), 0);
+    assert_eq!(f.length_by_name(b"weaponsets\\a.tdf"), 3);
+    assert_eq!(
+        f.list(b"features\\all worlds\\*", false),
+        [b"c.tdf".to_vec(), b"B.TDF".to_vec()]
+    );
+    let root = f.list(b"*", false);
+    assert!(!root.contains(&b"download".to_vec()) && root.contains(&b"weaponsets".to_vec()));
+}

@@ -50,6 +50,34 @@ pub fn push_name_field(out: &mut String, s: &[u8]) {
     }
 }
 
+/// `v` in decimal appended to `out`, as `write!` of a `{}` does. A frame has thousands of these, and the general formatter costs more than
+/// the rest of the call.
+pub fn push_int(out: &mut String, v: i32) {
+    let mut digits = [0u8; 11];
+    let (mut at, mut left) = (digits.len(), v.unsigned_abs());
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (left % 10) as u8;
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    if v < 0 {
+        at -= 1;
+        digits[at] = b'-';
+    }
+    out.push_str(std::str::from_utf8(&digits[at..]).unwrap_or_default());
+}
+
+/// Each of `vs` appended to `out` after a space.
+pub fn push_ints(out: &mut String, vs: &[i32]) {
+    for v in vs {
+        out.push(' ');
+        push_int(out, *v);
+    }
+}
+
 /// The bytes of a spelled name: every `%XX` decoded.
 pub fn unspell(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
@@ -302,21 +330,13 @@ impl Display {
         if !nonempty(area) {
             return;
         }
-        use std::fmt::Write;
-        let cur = self.cur;
-        let surf = &mut self.surfaces[cur];
+        let surf = &mut self.surfaces[self.cur];
         surf.used = true;
-        let target = surf.log.clone();
-        let battle = [128, 32, surf.w, surf.h - 32];
-        let scope = if !self.frame.has_view {
-            2
-        } else if surf.base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
-            0
-        } else {
-            1
-        };
-        let mut line = String::with_capacity(kind.len() + target.len() + fields.len() + 48);
-        let _ = write!(line, "{kind} {target} {} {} {} {}", area[0], area[1], area[2], area[3]);
+        let mut line = String::with_capacity(kind.len() + surf.log.len() + fields.len() + 48);
+        line.push_str(kind);
+        line.push(' ');
+        line.push_str(&surf.log);
+        push_ints(&mut line, &area);
         if !fields.is_empty() {
             line.push(' ');
             line.push_str(fields);
@@ -326,6 +346,15 @@ impl Display {
             l.push(LiveOp::Line(line));
             return;
         }
+        let battle = [128, 32, surf.w, surf.h - 32];
+        let scope = if !self.frame.has_view {
+            2
+        } else if surf.base.as_slice() == b"screen" && self.clip[0] >= battle[0] && self.clip[1] >= battle[1] && self.clip[2] <= battle[2] && self.clip[3] <= battle[3] {
+            0
+        } else {
+            1
+        };
+        let target = surf.log.clone();
         self.frame.items.push(Item { line, target, area, reads, scope, layer: 0 });
     }
 
@@ -717,5 +746,21 @@ pub fn assign_layers(items: &mut [Item]) {
             let src = surfaces.get_mut(r).unwrap();
             src.max_read = src.max_read.max(it.layer);
         }
+    }
+}
+
+#[cfg(test)]
+mod int_tests {
+    use super::*;
+
+    #[test]
+    fn an_integer_is_written_as_the_formatter_writes_it() {
+        let mut v = vec![0, 1, -1, 9, 10, -10, 99, 100, 12345, i32::MAX, i32::MIN, i32::MIN + 1];
+        for k in 0..32 {
+            v.extend([1i32.wrapping_shl(k), (-1i32).wrapping_shl(k), 1i32.wrapping_shl(k).wrapping_sub(1), 0x9e3779b9u32.wrapping_mul(k + 1) as i32]);
+        }
+        let mut out = String::new();
+        push_ints(&mut out, &v);
+        assert_eq!(out, v.iter().map(|v| format!(" {v}")).collect::<String>());
     }
 }

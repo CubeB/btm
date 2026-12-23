@@ -15,7 +15,9 @@
       "Draw": [["linear", "int"], "void"],
       "BuildSite": [["linear", "int", "linear"], "int"],
       "OrderPoint": [["linear", "int", "linear"], "int"],
-      "BuildCount": [["linear", "int", "int"], "int"]
+      "BuildCount": [["linear", "int", "int"], "int"],
+      "Selection": [["linear"], "int"],
+      "Nano": [["int"], "int"]
     }
   }
 }

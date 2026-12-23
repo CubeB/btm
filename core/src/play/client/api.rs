@@ -30,11 +30,13 @@ pub fn bad<T>(text: impl Into<String>) -> Out<T> {
 /// when they are first read.
 pub const NAMES: &[(&str, Api)] = &[
     ("Client.startTick=", |c, _, o| {
-        o.int(running(host(c)).0.start_tick);
+        let cl = running(host(c)).0;
+        o.int(cl.mods[cl.cur].start_tick);
         Ok(())
     }),
     ("Client.late=", |c, _, o| {
-        o.bool(running(host(c)).0.start_tick > 1);
+        let cl = running(host(c)).0;
+        o.bool(cl.mods[cl.cur].start_tick > 1);
         Ok(())
     }),
     ("Client.tick", |c, _, o| {
@@ -49,7 +51,7 @@ pub const NAMES: &[(&str, Api)] = &[
         let n = int(a, 0)?;
         let cl = running(host(c)).0;
         match usize::try_from(n as i64 - 1).ok().and_then(|i| cl.mods[cl.cur].def.settings.get(i)) {
-            Some(w) => o.int(*w as i32),
+            Some(s) => o.int(s.word as i32),
             None => o.nil(),
         };
         Ok(())
@@ -258,6 +260,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Draw.images", draw::images),
     ("Draw.site", draw::site),
     ("Draw.color", draw::color),
+    ("Draw.nano", draw::nano),
     ("Image.pcx", draw::image_pcx),
     ("Image.gaf", draw::image_gaf),
     ("Image.pixels", draw::image_pixels),
