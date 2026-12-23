@@ -427,7 +427,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   A removed unit's other members are not judged.
 - **`TypeInfo(type, out)`** fills `EconTypeInfo` with the ten floats of element `type` of `Game.defs` (`energymake`, `energyuse`, `metalmake`,
   `extractsMetal`, `windgenerator`, `tidalgenerator`, `cloakcost`, `cloakcostmoving`, `energystorage`, `metalstorage`, in that order), as they
-  are, then `makesMetal` as an int. A `type` from 0 to `Game.unitDefCount` − 1 is the contract (the economy asks with the type of a unit).
+  are, then `makesMetal` as an int. A `type` from 0 to `Game.unitDefCount` − 1 is the contract.
 - **`CellMetal(x, y)`** returns `Cell.metal` of cell *y* × `Game.width` + *x* of `Game.cells`, as an unsigned byte, when 0 ≤ *x* < `Game.width` and
   0 ≤ *y* < `Game.height`, and −1 otherwise (`specs/los_radar.md`, `GetMapCell`).
 
@@ -449,8 +449,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`MoveClass(index)`** returns the block offset of record `index` (0 to 31) of `g_movementClasses`, or 0 when the number is unused: the kit does not
   say what unused is, and the reading here is that the record's `name` word is 0 (Unrecorded).
   (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
-- **`InBounds(class, x, y)`** and **`Pass(class, x, y)`** are `PassMapInBounds` and `PassMapGet` of `specs/map.md` on the pass map of the class's
-  index: `InBounds` is 1 when *x* < `width` and *y* < `height` of that pass map, both compared as unsigned, and 0 otherwise; `Pass` is the 2-bit
+- **`InBounds(class, x, y)`** and **`Pass(class, x, y)`** answer from the pass map of the class's index (the pass map words of `specs/map.md`): `InBounds` is 1 when *x* < `width` and *y* < `height` of that pass map, both compared as unsigned, and 0 otherwise; `Pass` is the 2-bit
   value of word `width` × ⌊*y* / 16⌋ + *x* of the map's `cells`, at bit 2 × (*y* mod 16), a result 0 to 3 (2 is never stored). Neither looks at
   the map's `defined`, and `Pass` is asked only for a cell inside the map.
 - **`SeenSize(width, height)`** writes `Game.width` shifted right by 1 (arithmetic) to the word `width` points to and `Game.height` shifted
@@ -458,7 +457,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
   centres of the two cells crosses, both ends included, has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
-  of that one cell. Which cells the segment enters is decided exactly, with no rounding; both cells must be inside the map, and a call with a cell outside it is outside the contract. Where it passes
+  of that one cell. Which cells the segment enters is decided exactly, with no rounding; both cells must be inside the class's pass map, and a call with a cell outside it is outside the contract (the answer then is 0 when a crossed cell is outside it). Where it passes
   exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also have a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
 - **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
