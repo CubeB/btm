@@ -46,7 +46,13 @@ impl Rig {
 
 pub fn run(calls: &[Call]) -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(l) = eng::group_rig(true, 0) else { return out };
+    let l = match eng::group_rig(true, 0) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("the engine module did not load: {e}");
+            return out;
+        }
+    };
     let base = l.store.data().eng.block_base;
     let mut rig = Rig { l, base };
     for c in calls {

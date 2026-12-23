@@ -114,12 +114,16 @@ impl Fresh {
     fn restore(&self, h: &mut Host) {
         // the block and the load region go back to what they held: the module's allocator, its load words, the queue and the arena are in them
         let used = h.load_used();
+        // the two streams run on across matches: their words are in the block's head
+        let streams = (h.head(crate::engine::HEAD_MAIN), h.head(crate::engine::HEAD_LOAD));
         h.mem.fill(BLOCK_BASE, (h.block_extent() - BLOCK_BASE) as usize, 0);
         for (a, n) in used {
             h.mem.fill(a, n as usize, 0);
         }
         h.mem.write(0, &self.low);
         h.mem.write(BLOCK_BASE, &self.block);
+        h.set_head(crate::engine::HEAD_MAIN, streams.0);
+        h.set_head(crate::engine::HEAD_LOAD, streams.1);
         for (a, d) in &self.load {
             h.mem.write(*a, d);
         }
@@ -678,6 +682,7 @@ impl<F: Front> Live<'_, F> {
         let mut mach = Machine::new_with(true)?;
         mach.init_state();
         let c = &mut mach.store;
+        host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
         #[cfg(feature = "mods")]

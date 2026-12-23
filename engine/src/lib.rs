@@ -192,6 +192,42 @@ fn take_free(b: u32, chunk: u32) -> u32 {
     0
 }
 
+/// Merges every run of neighbouring free chunks and gives the free space back to the lists (the last one to the bump offset): the
+/// chunks lie one after the other from FIRST_TOP to the bump offset, each with its size in its first word. Run only when a request
+/// found no space, so that a block with room left in pieces holds what it has room for.
+fn defrag(b: u32) {
+    let top = b + rd(b + H_TOP);
+    let mut i = 0;
+    while i < NBINS {
+        wr(b + BINS + 4 * i, 0);
+        i += 1;
+    }
+    wr(b + H_LARGE, 0);
+    let mut at = b + FIRST_TOP;
+    let mut run = 0;
+    let mut run_len = 0u32;
+    while at < top {
+        let held = rd(at);
+        if held < MIN_CHUNK || held & 7 != 0 || at as u64 + held as u64 > top as u64 {
+            return;
+        }
+        if rd(at + 8) == FREE ^ at {
+            if run == 0 {
+                run = at;
+            }
+            run_len += held;
+        } else if run != 0 {
+            push_free(b, run, run_len);
+            run = 0;
+            run_len = 0;
+        }
+        at += held;
+    }
+    if run != 0 {
+        wr(b + H_TOP, run - b);
+    }
+}
+
 fn alloc(size: u32) -> u32 {
     let b = base();
     if rd(b + H_TOP) == 0 {
@@ -206,6 +242,10 @@ fn alloc(size: u32) -> u32 {
     }
     let want = want as u32;
     let mut c = take_free(b, want);
+    if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+        defrag(b);
+        c = take_free(b, want);
+    }
     let mut held = want;
     if c != 0 {
         held = rd(c);

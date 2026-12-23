@@ -394,6 +394,11 @@ pub fn resolve_engine_host(name: &str) -> Option<Native> {
             let (at, len) = (au32(p, 0), au32(p, 1));
             let h = host(c);
             let msg = String::from_utf8_lossy(&h.mem.read(at, len.min(4096) as usize)).into_owned();
+            // the end of the sim block (section 13): the text on the error output, then an abort; no log line, no dialog, not exit 2
+            if msg.starts_with("sim block: ") {
+                eprintln!("{msg}");
+                std::process::abort();
+            }
             // an import's refusal is a trap of the module that made the import; any other text ends the run as it stands
             let text = match (msg.starts_with("import "), h.stack.len().checked_sub(2).and_then(|i| h.stack.get(i))) {
                 (true, Some((m, _))) => format!("{} trapped at tick {}: {}", m.name(), h.tick, msg),
@@ -404,7 +409,9 @@ pub fn resolve_engine_host(name: &str) -> Option<Native> {
         "Log" => |c, p, _| {
             let (at, len) = (au32(p, 0), au32(p, 1));
             let msg = String::from_utf8_lossy(&host(c).mem.read(at, len.min(4096) as usize)).into_owned();
-            eprintln!("engine: {msg}");
+            if !msg.starts_with("sim block: ") {
+                eprintln!("engine: {msg}");
+            }
             Ok(())
         },
         "TestMode" => |c, _, r| {

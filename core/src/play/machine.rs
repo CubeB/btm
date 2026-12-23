@@ -523,11 +523,6 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     Ok(())
 }
 
-/// A match's start in the block: the queue and the arena are empty.
-pub fn reset_queue_and_arena<C: AsContextMut<Data = Host>>(c: &mut C) {
-    host(c).reset_queue();
-}
-
 /// The block's `SimAlloc` for the host's own records: zeroed, 8-byte aligned, from the module's allocator like any other.
 pub fn sim_alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> Result<u32, String> {
     engine_call(c, "SimAlloc", &[n as i32]).map(|a| a as u32)
@@ -620,6 +615,8 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
     let steps = ev.get(so..so + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
     if steps != 0 {
         host(c).pathfinding_search_steps = steps;
+        // the block header's word of the search steps (0x1c): the host's, which the module never reads
+        host(c).set_head(0x1c, steps);
     }
     Ok(1)
 }

@@ -16,7 +16,7 @@ chunks), 128 lists of free chunks of one size each (from 24 to 1040 bytes) in th
 bytes before each allocation: the chunk's size, the size last asked for, a tag that holds the chunk's address while the chunk is live,
 and the next free chunk. An address is live when its chunk's tag says so: the module checks that the address is 8-byte aligned, above
 the lists and below the bump offset, that the tag matches and that the chunk's size is sane. The chunk before the bump offset goes back
-to it when freed; other free chunks stay on their lists (no coalescing). A realloc grows a chunk in place when it is the last one.
+to it when freed; other free chunks stay on their lists; when a request finds no room, one pass merges every run of neighbouring free chunks (and returns the last to the bump offset) and the request is tried again. A realloc grows a chunk in place when it is the last one.
 
 ## Build
 
@@ -37,3 +37,8 @@ to it when freed; other free chunks stay on their lists (no coalescing). A reall
 - `RecordSimEvent` with `kind` 0: the spec calls it outside the contract; the module ignores it as it ignores 24 and above 35.
 - A `Fail` message of the load region: `load_data: the region is full` and `load_data: LoadAlloc outside a load`, from the text of
   section 13; the spec says the kit's `host` vectors judge them.
+
+## After the review of the first session
+
+- Fragmentation (review 4): `alloc` runs `defrag` once when no free chunk and no bump space holds a request; a block with room in pieces now holds what it has room for. Other calls are as before. The large list is still scanned linearly per miss (first fit); that cost is the module's own and not judged.
+- `LoadBegin`'s volatile read of `KEEP` (review 11) is kept: it keeps the table import and the element segment that ABI 9.1 requires, and a change of the module for no behaviour has its own risk with the fuel pass.

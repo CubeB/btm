@@ -293,6 +293,17 @@ mod tests {
     }
 
     #[test]
+    fn free_neighbours_are_merged_when_a_request_finds_no_room() {
+        let mut l = rig();
+        let ps: Vec<i32> = (0..27).map(|_| slot(&mut l, "SimAlloc", &[1 << 20])).collect();
+        for p in &ps[..26] {
+            slot(&mut l, "SimFree", &[*p]);
+        }
+        let big = slot(&mut l, "SimAlloc", &[26 << 20]) as u32;
+        assert!(big != 0 && big as i32 != ps[26]);
+    }
+
+    #[test]
     fn the_block_runs_out_with_the_text_of_section_13() {
         let mut l = rig();
         let msg = failure(&mut l, "SimAlloc", &[-1]);

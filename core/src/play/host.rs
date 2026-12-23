@@ -302,16 +302,9 @@ impl Host {
     /// The end of what the block holds: the address after its last nonzero byte (a block starts all 0, and the module writes only what it is
     /// asked for), for the snapshot of a fresh block and the diagnostic dumps.
     pub fn block_extent(&self) -> u32 {
-        let all = self.mem.all();
-        let (lo, hi) = (BLOCK_BASE as usize, (BLOCK_BASE as usize + self.block_size.max(64) as usize).min(all.len()));
-        let mut i = hi & !7;
-        while i > lo {
-            if all[i - 8..i].iter().any(|b| *b != 0) {
-                return i as u32;
-            }
-            i -= 8;
-        }
-        BLOCK_BASE
+        // the module's bump offset (the head's word 0x00, a block offset, 0 before its first allocation) bounds everything it wrote
+        let top = self.head(0).max(64);
+        (BLOCK_BASE + top).min(self.mem.all().len() as u32)
     }
 
     /// The depth of the module's load brackets.

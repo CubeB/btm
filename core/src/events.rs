@@ -45,7 +45,13 @@ fn rec_at(rig: &mut crate::loader::Loader<Group>, q: u32, n: u32) -> Rec {
 
 pub fn run(calls: &[Call]) -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(mut rig) = eng::group_rig(true, 0) else { return out };
+    let mut rig = match eng::group_rig(true, 0) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("the engine module did not load: {e}");
+            return out;
+        }
+    };
     let base = rig.store.data().eng.block_base;
     let game = rig.store.data().eng.game;
     let q = base + eng::rd32(&mut rig.store, base + eng::HEAD_QUEUE);

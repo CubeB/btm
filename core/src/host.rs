@@ -900,6 +900,7 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
             mem.data_mut(&mut l.store)[*a as usize..*a as usize + 4].copy_from_slice(&v.to_le_bytes());
         }
         // the objects the `r` lines name: a record of its class, with the class words at their offsets
+        let mut refused: Option<String> = None;
         let mut objs: HashMap<String, u64> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         let mut obj = |l: &mut Loader<State>, label: &str| -> u64 {
@@ -907,9 +908,16 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
                 return *o;
             }
             let class = label.split('#').next().unwrap_or("");
-            let st = l.store.data_mut();
-            let _ = st;
-            let at = eng::sim_alloc(&mut l.store, class_size(class) as u32).unwrap_or(0) as u64 - bb;
+            // a refusal of the module ends the run with its text: the object is placed nowhere, and the writes below are skipped
+            let p = match eng::sim_alloc(&mut l.store, class_size(class) as u32) {
+                Ok(p) => p,
+                Result::Err(text) => {
+                    refused.get_or_insert(text);
+                    objs.insert(label.to_string(), 0);
+                    return 0;
+                }
+            };
+            let at = p as u64 - bb;
             let m = mem.data_mut(&mut l.store);
             for e in &class_words {
                 if e["class"].as_str() == Some(class) && e.get("removed").is_none() {
@@ -967,6 +975,9 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
                 args.push((bb + u) as i32);
             }
             _ => {}
+        }
+        if let Some(text) = refused.take() {
+            return Result::Err(Err { class: eng::failure_class(&text), modules: vec![sub.to_string()], message: Some(text) });
         }
         l.tick();
         let res = l.call(sub, &c.slot, &args);

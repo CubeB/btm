@@ -608,3 +608,19 @@ The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163
 - That the ABI's "the host allocates the class word table by calling the module's `LoadAlloc`" means the process-start bracket of kind 0, which also holds `orders.RegisterAllOrderTypes` (the header's comment on `ENGINE_LOAD_PROCESS` says so).
 - What the host group's replayer does with a recorded import of a service the module answers (it answers `GameRand` from the recording and still calls the slot, so the words move as the module moves them).
 - Which tick a `host` recording's load call belongs to: the replayer treats a call at tick `-` or 0 as a load call, as before.
+
+## Answers to the review of the engine-module change (second session)
+
+1. Fixed: `net_match_on` sets `test_mode` on its machine (the lockstep match is a test-mode run, as NONCONFORMANT.md says).
+2. Fixed: `Fresh::restore` keeps the two stream words (head 0x10, 0x14) across a restore, as `h.rng` ran on across matches on `main`.
+3. Fixed: `replay_other` keeps the module's refusal of `SimAlloc` and ends the replay with its text; the dead `let _ = st;` is gone.
+4. Fixed in the module (merge pass on a request that finds no room; test `free_neighbours_are_merged_when_a_request_finds_no_room`). The linear scan of the large list stays, see the engine notes.
+5. Fixed: `Fail` with `sim block: ` writes the text to the error output and aborts (no log line, not exit 2); `Log` of that text is not printed a second time. A refusal of the other classes is as before.
+6. Fixed: `block_extent` is the head's word 0x00 (the module's bump offset) plus 64 at least, O(1).
+7. Partly: the unused `reset_queue_and_arena` is removed. `LOAD_MORE_*`/`HOST_PAGES` stay: `HOST_PAGES` fixes the addresses of the module windows above the view and of the mods' tests, and changing it is a change of layout outside this change. The shuffle-widening duplicate predates this change (`runtime.rs` and `rand.rs` have their own on `main`): outside this change.
+8. Fixed: the SET_SEARCH handler also writes the steps at head word 0x1c.
+9. Not changed: the check of `allocate_buckets`'s free step needed the old native allocator's table; the module's `SimFree` of a live allocation is judged by the gate's `host` vectors. Left as a note.
+10. Fixed: the `rand` and `events` groups write the load error to the error output (the output file is unchanged).
+11. Answered in the engine notes: kept.
+
+The fixes change the core, so the verdict of the next submission is the measure; no group, vector or scenario may be worse than req2's.
