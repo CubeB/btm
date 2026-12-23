@@ -1119,9 +1119,9 @@ fn in_blast(p: vec2<i32>) -> bool {
     return n > 4u;
 }
 
-fn shard_seen(p: vec2<i32>, h: f32, over: bool) -> u32 {
+fn shard_seen(p: vec2<i32>, h: f32) -> u32 {
     let seen = mask_at(p) & 3u;
-    if (seen == 0u || (!over && in_blast(p))) {
+    if (seen == 0u || in_blast(p)) {
         return 0u;
     }
     if (u.shape.z == 0.0) {
@@ -1158,13 +1158,13 @@ fn shard_fs(i: ShardOut) -> ShardPixel {
         h -= (hit.far - back) * EYE.y;
         own = hit.colour;
     }
-    let seen = shard_seen(vec2<i32>(i.pos.xy), h, i.rgb.z < 0.0);
+    let seen = shard_seen(vec2<i32>(i.pos.xy), h);
     if (seen == 0u) {
         discard;
     }
     let sun = normalize(SUN);
     let shine = max(dot(normal, normalize(sun + EYE)), 0.0);
-    var c = abs(i.rgb.rgb);
+    var c = i.rgb.rgb;
     if (case_) {
         // polished: a bright line along it, and dark where it turns away
         let away = smoothstep(0.05, 0.75, dot(normal, EYE));
@@ -1182,7 +1182,7 @@ fn shard_fs(i: ShardOut) -> ShardPixel {
 // What a hot one adds to the glow, whose picture is half as large.
 @fragment
 fn shard_hot(i: ShardOut) -> @location(0) vec4<f32> {
-    let seen = shard_seen(vec2<i32>(i.pos.xy * 2.0 * u.fine.x), i.h, i.rgb.z < 0.0);
+    let seen = shard_seen(vec2<i32>(i.pos.xy * 2.0 * u.fine.x), i.h);
     if (seen == 0u || i.rgb.w <= 0.02) {
         discard;
     }

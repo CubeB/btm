@@ -496,7 +496,7 @@ fn a_flare_is_in_the_world_only_and_many_leave_a_picture() {
 }
 
 fn shard(at: [f32; 2], h: f32, heat: f32) -> Shard {
-    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat, over: false, round: 0.0 }
+    Shard { at, h, size: 26.0, turn: [0.0; 3], rgb: [0.9; 3], heat, round: 0.0 }
 }
 
 #[test]
@@ -548,19 +548,14 @@ fn an_explosion_hides_the_wreckage_behind_it() {
     assert!(all.iter().any(|i| i % W < 284) && all.contains(&(120 * W + 284)));
     assert_eq!(part, all.iter().copied().filter(|i| i % W >= 290).collect::<Vec<_>>());
     assert!(part.contains(&(120 * W + 295)));
-    // one that is drawn over it is whole
-    let mut fx = blast(piece(0.0));
-    fx.shards[0].over = true;
-    assert_eq!(drawn(&mut g, fx), all);
     // one that is wholly behind it gives no glow either
     let mut fx = FxFrame { glow: Some((1.0, 30.0)), ..blast(piece(1.0)) };
     fx.shards[0].size = 8.0;
     fx.shards[0].at[0] = 275.0;
     let (hidden, none) = (with(&mut g, &fx), with(&mut g, &FxFrame { shards: vec![], ..fx.clone() }));
-    assert!(hidden.iter().zip(&none).all(|(a, b)| a.abs_diff(*b) <= 1));
-    fx.shards[0].over = true;
-    let seen = with(&mut g, &fx);
+    let seen = with(&mut g, &FxFrame { mask: fx.mask.iter().map(|m| m & !BLAST).collect(), ..fx });
     assert!(seen.iter().zip(&none).any(|(a, b)| a.abs_diff(*b) > 20));
+    assert!(hidden.iter().zip(&none).all(|(a, b)| a.abs_diff(*b) <= 1));
     assert_eq!(with(&mut g, &frame()), plain);
 }
 
