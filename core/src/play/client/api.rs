@@ -8,6 +8,7 @@ use crate::play::mem::Mem;
 use crate::play::present::{otherimp, unit_ref, Request};
 use crate::play::routes::kind as K;
 use crate::play::view::layout::{PlayerView as PV, ViewBlip, ViewFeature, ViewOrder, ViewPlayer, ViewProjectile, ViewUnit};
+use crate::play::view::tables::{self, Tables};
 use crate::wasm::{Caller, Error};
 
 pub enum Fail {
@@ -361,19 +362,25 @@ fn rows(m: &Mem, count: usize, max: usize, base: usize, size: usize) -> Vec<u32>
 /// The bit of a unit's relation that marks it unseen.
 const UNSEEN: u8 = 16;
 
+fn tables(m: &Mem) -> Tables {
+    Tables::of_record(&m.read(VIEW_BASE + tables::RECORD as u32, 4 * tables::RECORD_WORDS))
+}
+
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
 fn unit_rows(m: &Mem) -> Vec<u32> {
-    let mut v = rows(m, PV::unitCount, PV::units_N, PV::units, ViewUnit::SIZE);
+    let t = tables(m);
+    let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
     v
 }
 
 /// A unit's row among `unit_rows`. A script can ask for many units one by one, so this makes no list.
 fn unit_row(m: &Mem, id: i32) -> Option<u32> {
-    let n = (vw(m, PV::unitCount).max(0) as usize).min(PV::units_N) as u32;
-    let row = |i: u32| VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i;
+    let t = tables(m);
+    let n = (vw(m, PV::unitCount).max(0) as usize).min(t.units_n) as u32;
+    let row = |i: u32| VIEW_BASE + t.units as u32 + ViewUnit::SIZE as u32 * i;
     (0..n).map(row).find(|r| m.r16(r + ViewUnit::id as u32) as i32 == id && relation(m, *r) & UNSEEN == 0)
 }
 
@@ -397,7 +404,8 @@ fn controlled(m: &Mem) -> Vec<i32> {
 fn contact_rows(m: &Mem) -> Vec<u32> {
     const RADAR_OR_SONAR: u8 = 3;
     let units: std::collections::HashSet<u16> = unit_rows(m).into_iter().map(|r| m.r16(r + ViewUnit::id as u32)).collect();
-    let mut v = rows(m, PV::blipCount, PV::blips_N, PV::blips, ViewBlip::SIZE);
+    let t = tables(m);
+    let mut v = rows(m, PV::blipCount, t.units_n, t.blips, ViewBlip::SIZE);
     v.retain(|r| m.r8(r + ViewBlip::flags as u32) & RADAR_OR_SONAR != 0 && !units.contains(&m.r16(r + ViewBlip::id as u32)));
     v
 }
@@ -576,7 +584,8 @@ fn orders(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v: Vec<u32> = match unit_row(&m, unit).filter(|r| relation(&m, *r) & OWN_OR_CONTROLLED != 0) {
         Some(r) => {
             let (first, n) = (m.r32(r + ViewUnit::firstOrder as u32) as usize, m.r32(r + ViewUnit::orderCount as u32) as usize);
-            (first..first.saturating_add(n).min(PV::orders_N)).map(|i| VIEW_BASE + (PV::orders + ViewOrder::SIZE * i) as u32).collect()
+            let t = tables(&m);
+            (first..first.saturating_add(n).min(t.orders_n)).map(|i| VIEW_BASE + (t.orders + ViewOrder::SIZE * i) as u32).collect()
         }
         None => Vec::new(),
     };

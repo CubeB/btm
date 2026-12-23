@@ -286,3 +286,36 @@ fn another_players_units_show_what_the_panel_does() {
     g.input(&[]);
     assert_eq!(g.said(0), ["90,5,26 90,5,26 90,0,0 -1,0,0 70,0 0,0 0,0"]);
 }
+
+#[test]
+fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
+    use crate::play::view::layout::{ViewBlip, ViewOrder};
+    use crate::play::view::tables::{Tables, RECORD};
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local u, o, c = View.units({'id'}), View.orders(9001, {'kind'}), View.contacts({'id'})
+        error(u.n .. ',' .. u.id[u.n] .. ' ' .. o.n .. ',' .. o.kind[1] .. ' ' .. c.n .. ',' .. c.id[1], 0)
+    end)"]);
+    let t = Tables::of_limit(1500);
+    let h = g.m.store.data_mut();
+    for (i, w) in t.record().iter().enumerate() {
+        h.mem.w32(VIEW_BASE + (RECORD + 4 * i) as u32, *w);
+    }
+    h.mem.w32(VIEW_BASE + PV::unitCount as u32, 9001);
+    for i in 0..9001 {
+        let u = VIEW_BASE + (t.units + ViewUnit::SIZE * i) as u32;
+        h.mem.w16(u + ViewUnit::id as u32, i as u16 + 1);
+        h.mem.w8(u + ViewUnit::relation as u32, 1);
+    }
+    let last = VIEW_BASE + (t.units + ViewUnit::SIZE * 9000) as u32;
+    let order = PV::orders_N + 5;
+    h.mem.w32(last + ViewUnit::firstOrder as u32, order as u32);
+    h.mem.w32(last + ViewUnit::orderCount as u32, 1);
+    h.mem.w8(VIEW_BASE + (t.orders + ViewOrder::SIZE * order + ViewOrder::kind) as u32, 13);
+    h.mem.w32(VIEW_BASE + PV::blipCount as u32, 1);
+    let blip = VIEW_BASE + t.blips as u32;
+    h.mem.w16(blip + ViewBlip::id as u32, 12000);
+    h.mem.w8(blip + ViewBlip::flags as u32, 1);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["9001,9001 1,13 1,12000"]);
+}
