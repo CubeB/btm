@@ -10,7 +10,7 @@ use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
 use super::view::layout::PlayerView as PV;
-use crate::mods::session::Running;
+use crate::mods::session::{self, ScriptMod};
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
 use files::gaf::{GafLimits, GafSource};
@@ -21,6 +21,7 @@ use std::time::Instant;
 mod api;
 mod draw;
 mod lua;
+mod menu;
 #[cfg(test)]
 mod test;
 
@@ -28,6 +29,8 @@ const LIMIT_LOAD: u32 = 10000;
 const LIMIT_CALL: u32 = 1000;
 const LIMIT_FRAME: u32 = 4000;
 const MAX_ERRORS: u32 = 20;
+/// The traps of a mod in a match after which the mod menu can't start it again: each costs an instance's memory for good.
+const MAX_TRAPS: u32 = 8;
 const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
 /// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
@@ -113,8 +116,13 @@ const CAPS: [(usize, &str); 5] = [(16384, "sites are tested"), (262_144, "units 
 const FILE_COST: usize = 65536;
 
 struct RunMod {
-    def: Running,
+    def: ScriptMod,
+    /// None when the mod was dropped, or has no script that is used.
     inst: Option<Inst>,
+    /// The tick its scripts started at.
+    start_tick: i32,
+    /// The mod menu changed its `defs` entry since its scripts started.
+    stale: bool,
     errors: u32,
     said: HashSet<String>,
     /// The count hook's firings and the commands of this frame.
@@ -129,19 +137,32 @@ struct RunMod {
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
+impl RunMod {
+    fn new(def: ScriptMod, start_tick: i32) -> RunMod {
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() }
+    }
+    fn new_frame(&mut self) {
+        (self.tally, self.commands, self.spent) = (0, 0, [0; 5]);
+        self.banks.clear();
+    }
+}
+
 /// The client mods of a machine, in `Host.client`.
 pub struct Client {
     runtime: lua::Runtime,
-    defs: Vec<Running>,
-    /// Empty but in a match whose first frame with a view has come.
+    /// The script mods, as the player has them set now.
+    defs: Vec<ScriptMod>,
+    /// One for each of `defs` in a match whose first frame with a view has come, else none.
     mods: Vec<RunMod>,
+    /// How often each mod has trapped in this match.
+    traps: Vec<u32>,
+    menu: menu::Menu,
     /// Instances of the matches before, to use again: a store keeps an instance's memory for as long as it lives.
     spare: Vec<Inst>,
     /// A match is loaded, and its mods run or are about to.
     playing: bool,
     started: bool,
     map: String,
-    start_tick: i32,
     clock: Instant,
     /// The mod whose code runs.
     cur: usize,
@@ -167,9 +188,9 @@ pub struct Client {
     categories: HashMap<u32, Vec<Vec<u8>>>,
 }
 
-/// Whether the live session's machines run client mods.
+/// Whether the live session's machines have the client side: it has script mods.
 pub fn wanted() -> bool {
-    crate::mods::session::runs_scripts()
+    session::has_script_mods()
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -290,16 +311,17 @@ fn running(h: &mut Host) -> (&mut Client, Mem) {
 }
 
 impl Client {
-    pub fn new(engine: &Engine, store: &mut Store<Host>, defs: Vec<Running>) -> Result<Client, String> {
+    pub fn new(engine: &Engine, store: &mut Store<Host>, defs: Vec<ScriptMod>) -> Result<Client, String> {
         Ok(Client {
             runtime: lua::Runtime::new(engine, store)?,
             defs,
             mods: Vec::new(),
+            traps: Vec::new(),
+            menu: Default::default(),
             spare: Vec::new(),
             playing: false,
             started: false,
             map: String::new(),
-            start_tick: 0,
             clock: Instant::now(),
             cur: 0,
             state: State { w: [0; 40], selection: Vec::new() },
@@ -334,6 +356,7 @@ pub fn begin_match(h: &mut Host, map: &str) {
     if let Some(cl) = h.client.as_deref_mut() {
         cl.playing = true;
         cl.map = map.to_string();
+        cl.defs.iter_mut().for_each(session::recall);
         draw::prepare(h);
     }
 }
@@ -346,6 +369,7 @@ pub fn end_match(h: &mut Host) {
     let Some(cl) = h.client.as_deref_mut() else { return };
     cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
     (cl.playing, cl.started, cl.covered) = (false, false, false);
+    cl.menu = Default::default();
     cl.actions.clear();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -372,12 +396,19 @@ fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
 }
 
-fn drop_mod(h: &mut Host, i: usize, why: &str) {
+/// `trapped`: its instance can't be used again.
+fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
-    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
-    m.inst = None;
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    let Some(m) = cl.mods.get_mut(i) else { return };
+    let inst = m.inst.take();
+    if trapped {
+        cl.traps[i] += 1;
+    } else {
+        cl.spare.extend(inst);
+    }
     m.cover = false;
-    eprintln!("mods: client mod {} is dropped for the rest of the match: {why}", m.def.name);
+    eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
 }
 
 fn note_error(h: &mut Host, i: usize, text: String) {
@@ -388,53 +419,72 @@ fn note_error(h: &mut Host, i: usize, text: String) {
         m.said.insert(text);
     }
     if m.errors >= MAX_ERRORS {
-        drop_mod(h, i, &format!("{MAX_ERRORS} errors"));
+        drop_mod(h, i, &format!("{MAX_ERRORS} errors"), false);
     }
 }
 
 fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
-    let h = host(c);
-    let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
-    let Some(cl) = h.client.as_deref_mut() else { return Ok(()) };
+    let Some(cl) = host(c).client.as_deref_mut() else { return Ok(()) };
     cl.started = true;
-    cl.start_tick = tick;
     cl.clock = Instant::now();
     let w = cl.state.w;
     cl.pointer = (w[word::POINTER], w[word::POINTER + 1]);
     for k in 0..3 {
         cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
     }
-    for (i, def) in cl.defs.clone().into_iter().enumerate() {
-        let made = match client(c).spare.pop() {
-            Some(inst) => {
-                inst.reset();
-                Ok(inst)
-            }
-            None => client(c).runtime.clone().instance(c),
-        };
-        let cl = client(c);
-        cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() });
-        let inst = match made {
-            Ok(inst) => inst,
-            Err(e) => {
-                drop_mod(host(c), i, &e);
-                continue;
-            }
-        };
-        let mut r = inst.start(c);
-        for (name, text) in &def.scripts {
-            if r.is_err() {
-                break;
-            }
-            client(c).script = (text.clone(), 0);
-            r = inst.load(c, name, LIMIT_LOAD);
+    cl.traps = vec![0; cl.defs.len()];
+    cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
+    for i in 0..count(c) {
+        start_mod(c, i)?;
+    }
+    Ok(())
+}
+
+/// Starts mod `i` anew, as `defs` has it: what its scripts had made is gone.
+fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Error> {
+    let h = host(c);
+    draw::free_all(h, i);
+    let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
+    let cl = client(c);
+    let def = cl.defs[i].clone();
+    cl.spare.extend(cl.mods[i].inst.take());
+    cl.mods[i] = RunMod::new(def.clone(), tick);
+    cl.cur = i;
+    if def.used().next().is_none() {
+        return Ok(());
+    }
+    if cl.traps[i] >= MAX_TRAPS {
+        drop_mod(host(c), i, &format!("it trapped {MAX_TRAPS} times"), false);
+        return Ok(());
+    }
+    let made = match cl.spare.pop() {
+        Some(inst) => {
+            inst.reset();
+            Ok(inst)
         }
-        match r {
-            Ok(()) => {}
-            Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
-            Err(Failed::Trap(e) | Failed::Error(e)) => drop_mod(host(c), i, &e),
+        None => cl.runtime.clone().instance(c),
+    };
+    let inst = match made {
+        Ok(inst) => inst,
+        Err(e) => {
+            drop_mod(host(c), i, &e, false);
+            return Ok(());
         }
+    };
+    client(c).mods[i].inst = Some(inst.clone());
+    let mut r = inst.start(c);
+    for s in def.used() {
+        if r.is_err() {
+            break;
+        }
+        client(c).script = (s.text.clone(), 0);
+        r = inst.load(c, &s.name, LIMIT_LOAD);
+    }
+    match r {
+        Ok(()) => {}
+        Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
+        Err(Failed::Trap(e)) => drop_mod(host(c), i, &e, true),
+        Err(Failed::Error(e)) => drop_mod(host(c), i, &e, false),
     }
     Ok(())
 }
@@ -454,7 +504,7 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     match r {
         Ok(v) => return Ok(Some(v)),
         Err(Failed::Trap(e)) if h.fatal.is_some() => return Err(crate::wasm::error(e)),
-        Err(Failed::Trap(e)) => drop_mod(h, i, &e),
+        Err(Failed::Trap(e)) => drop_mod(h, i, &e, true),
         Err(Failed::Error(e)) => note_error(h, i, e),
     }
     Ok(None)
@@ -473,10 +523,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     if !cl.started {
         start(c)?;
     }
-    for m in client(c).mods.iter_mut() {
-        (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
-        m.banks.clear();
-    }
+    client(c).mods.iter_mut().for_each(RunMod::new_frame);
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
         let at = events + 12 * k;
@@ -486,6 +533,12 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
                 mem.w32(events + 12 * left + 4 * j as u32, w as u32);
             }
             left += 1;
+        }
+    }
+    for i in 0..count(c) {
+        if client(c).mods[i].stale {
+            start_mod(c, i)?;
+            client(c).mods[i].new_frame();
         }
     }
     let mut nothing = Enc::default();
@@ -541,8 +594,8 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     if button != 0 {
         field = Some(("button", button));
     }
-    let mut taken = false;
-    if offered {
+    let mut taken = offered && menu::take(cl, kind, a, repeated);
+    if offered && !taken {
         let mut t = Enc::default();
         t.map(6 + field.is_some() as usize + repeated as usize).key("type").str(name.as_bytes());
         t.key("x").int(cl.pointer.0).key("y").int(cl.pointer.1);
@@ -618,6 +671,9 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
         }
     }
     let h = host(c);
+    if layer == 2 && r.is_ok() {
+        menu::draw(h);
+    }
     if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
         (p.disp.cur, p.disp.clip) = before;
         cl.layer = None;

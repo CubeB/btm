@@ -872,7 +872,7 @@ impl Machine {
         m.load_modules(table, ptable, mp, client)?;
         #[cfg(feature = "mods")]
         if client {
-            let defs = crate::mods::session::active_session().map(|s| s.running).unwrap_or_default();
+            let defs = crate::mods::session::active_session().map(|s| s.script_mods).unwrap_or_default();
             let made = super::client::Client::new(&m.engine, &mut m.store, defs)?;
             m.store.data_mut().client = Some(Box::new(made));
         }

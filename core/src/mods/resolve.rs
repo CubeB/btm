@@ -1,7 +1,8 @@
 //! Resolving an input list into the resolved mod set (`specs/mods.md`, section 4.3), its canonical encoding and the mod-set
 //! digest (section 5.1).
 use super::input::Entry;
-use super::manifest::{self, Manifest, PartKind, SettingKind};
+use super::manifest::{self, Manifest, Part, PartKind, SettingKind};
+use super::session::Script;
 use super::store::Store;
 use super::{label, sha256, short, Digest, HOOKS};
 use std::sync::Arc;
@@ -156,15 +157,14 @@ pub fn unsynced_data(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> 
         .collect()
 }
 
-/// The client scripts of one mod that a player's client settings turn on (`specs/client-lua.md`, section 1), in the order of its
-/// parts, each with its name.
-pub fn client_scripts(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> Vec<(String, Arc<Vec<u8>>)> {
-    used_parts(m, files, values)
-        .filter_map(|(k, f)| match k {
-            PartKind::Lua { name, synced: false } => Some((name.clone(), f.clone())),
-            _ => None,
-        })
-        .collect()
+/// The unsynced scripts of one mod (`specs/client-lua.md`, section 1), used or not, in the order of its parts.
+pub fn unsynced_scripts(m: &Manifest, files: &[Arc<Vec<u8>>]) -> Vec<Script> {
+    let place = |when: &String| m.setting_order.iter().position(|(client, i)| *client && m.client_settings[*i].name == *when);
+    let script = |(p, f): (&Part, &Arc<Vec<u8>>)| match &p.kind {
+        PartKind::Lua { name, synced: false } => Some(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place) }),
+        _ => None,
+    };
+    m.parts.iter().zip(files).filter_map(script).collect()
 }
 
 fn used_parts<'a>(m: &'a Manifest, files: &'a [Arc<Vec<u8>>], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a Arc<Vec<u8>>)> {
