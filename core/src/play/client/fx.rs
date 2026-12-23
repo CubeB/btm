@@ -1,4 +1,4 @@
-//! What the client scripts ask of the effects pass (`specs/client-lua.md`, section 4.14): the calls of `Fx`, the explosions of the view by
+//! What the client scripts ask of the effects pass (`specs/client-lua.md`, section 4.15): the calls of `Fx`, the explosions of the view by
 //! number, and the frame's `Fx` for the window.
 use super::api::{bad, point_seen, Out};
 use super::lua::{Arg, Enc};
@@ -995,5 +995,7 @@ mod tests {
         let op = |l: &str| terrain(&LiveOp::Line(l.into()));
         assert_eq!(op("terrain screen 128 32 640 448 Coast%20To%20Coast 700 -12"), Some((VIEW, (700, -12))));
         assert_eq!(op("fill screen 128 32 640 448 0"), None);
+        // a scaled view, which has no effects
+        assert_eq!(op("terrain BATTLEVIEW 128 32 640 448 Coast%20To%20Coast 700 -12"), None);
     }
 }

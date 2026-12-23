@@ -46,7 +46,7 @@ fn show(g: &mut Gpu, pix: &[u8], fx: &FxFrame) -> Vec<u8> {
     let k = fx.detail.max(1) as usize;
     g.resize(((W * k) as u32, (H * k) as u32));
     g.upload_palette(&palette());
-    g.upload_indices(pix);
+    g.upload_frame(pix, None);
     g.convert_frame();
     g.effects(Some(fx), true);
     assert!(g.has_effects(), "the pass ran");

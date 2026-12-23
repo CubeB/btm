@@ -53,7 +53,7 @@ fn full() -> FxFrame {
 fn convert(g: &mut Gpu, pix: &[u8]) -> Vec<u8> {
     g.resize((W as u32, H as u32));
     g.upload_palette(&palette());
-    g.upload_indices(pix);
+    g.upload_frame(pix, None);
     g.convert_frame();
     g.effects(None, true);
     g.read_shown()
@@ -265,7 +265,7 @@ fn a_thin_beam_glows_in_its_own_colour() {
             pal[..4].copy_from_slice(&ground);
             pal[4..8].copy_from_slice(&colour);
             g.upload_palette(&pal);
-            g.upload_indices(&pix);
+            g.upload_frame(&pix, None);
             g.convert_frame();
             let mut fx = FxFrame { glow: Some((1.0, 40.0)), ..frame() };
             (0..W * H).filter(|&i| on_beam(i)).for_each(|i| fx.mask[i] = SEEN_FULL | EMISSIVE | BEAM);
@@ -775,7 +775,7 @@ fn a_finer_picture_has_the_same_effects_at_the_same_size() {
         let shape = Shape::of(area, k, fx.camera, W * k, &normals, &tops, &fx.ground);
         let finer = FxFrame { detail: k as u32, mask: larger(&fx.mask, W, k), shape, ..fx.clone() };
         g.resize(((W * k) as u32, (H * k) as u32));
-        g.upload_indices(&larger(&pix, W, k));
+        g.upload_frame(&larger(&pix, W, k), None);
         g.convert_frame();
         g.effects(Some(&finer), true);
         assert!(g.has_effects());

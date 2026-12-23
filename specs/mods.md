@@ -126,7 +126,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.3) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
-| `fx` | the effects pass and what came with it in the client Lua API, `specs/client-lua.md`, sections 4.11 and 4.14 | 1 |
+| `fx` | the effects pass and what came with it in the client Lua API, `specs/client-lua.md`, sections 4.11 and 4.15 | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
 A key that is left out is not needed. A value this btm doesn't support, and a key this table doesn't name, make the
@@ -791,7 +791,7 @@ key, or with a value that has no meaning below, gets the engine's rule.
 Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
 is not raised for it (`specs/hooks.md`, `CanTarget`).
 
-Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
+Five client mods, **Megamap**, **Hook**, **Snap**, **Hotkeys** and **Scale**, live there too; `specs/client-lua.md`, section 4.12,
 states what they do.
 
 ### 4.19 What a program that manages mods asks btm

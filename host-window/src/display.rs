@@ -36,6 +36,32 @@ pub enum CursorAt {
     Pointer,
 }
 
+/// A picture of its own resolution that shows through the frame (specs/host-window.md, section 4.4, "A picture under the frame").
+#[derive(PartialEq, Eq, Debug)]
+pub struct Under {
+    pub size: (u32, u32),
+    pub pixels: Vec<u8>,
+    /// Where it lies in the frame: x, y, width and height.
+    pub rect: (u32, u32, u32, u32),
+    /// A byte for each frame pixel of `rect`: not 0 where the picture shows.
+    pub clear: Vec<u8>,
+}
+
+impl Under {
+    /// Whether its parts fit each other and a frame of the size.
+    pub fn fits(&self, (w, h): (u32, u32)) -> bool {
+        let (x, y, rw, rh) = self.rect;
+        let area = |w: u32, h: u32| w as usize * h as usize;
+        rw > 0
+            && rh > 0
+            && x.checked_add(rw).is_some_and(|r| r <= w)
+            && y.checked_add(rh).is_some_and(|b| b <= h)
+            && self.clear.len() == area(rw, rh)
+            && !self.pixels.is_empty()
+            && self.pixels.len() == area(self.size.0, self.size.1)
+    }
+}
+
 pub struct Display {
     kind: Option<Kind>,
     size: (usize, usize),
@@ -50,6 +76,7 @@ pub struct Display {
     /// The effects of the next frame presented, and of the one shown.
     next_fx: Option<Arc<FxFrame>>,
     shown_fx: Option<Arc<FxFrame>>,
+    under: Option<Arc<Under>>,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -72,6 +99,7 @@ impl Default for Display {
             cursor_at: CursorAt::Fixed(0, 0),
             next_fx: None,
             shown_fx: None,
+            under: None,
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -97,6 +125,7 @@ pub struct Frame {
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
     pub fx: Option<Arc<FxFrame>>,
+    pub under: Option<Arc<Under>>,
 }
 
 impl Display {
@@ -113,6 +142,7 @@ impl Display {
             pixels: self.shown.clone(),
             palette: self.shown_pal,
             fx: self.shown_fx.clone(),
+            under: self.under.clone(),
         });
         let origin = match self.cursor_at {
             CursorAt::Fixed(x, y) => (x, y),
@@ -153,6 +183,13 @@ impl Display {
         self.next_fx = fx;
     }
 
+    /// The picture under the frames from here on, unless it does not fit them.
+    pub fn set_under(&mut self, under: Option<Under>) {
+        let size = (self.size.0 as u32, self.size.1 as u32);
+        self.under = under.filter(|u| u.fits(size)).map(Arc::new);
+        self.serial += 1;
+    }
+
     pub fn is_set_up(&self) -> bool {
         self.kind.is_some()
     }
@@ -184,6 +221,7 @@ impl Display {
     pub fn resize(&mut self, w: usize, h: usize) {
         self.size = (w, h);
         self.serial += 1;
+        self.under = None;
         self.cursor.clear();
         (self.next_fx, self.shown_fx) = (None, None);
         self.shown = vec![0; w * h];
@@ -205,6 +243,7 @@ impl Display {
         self.back = Vec::new();
         self.front = Vec::new();
         self.pal = [0; 1024];
+        self.under = None;
         self.cursor.clear();
         (self.next_fx, self.shown_fx) = (None, None);
         self.shown.fill(0);

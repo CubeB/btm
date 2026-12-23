@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "Scale",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "4fb23ce7c864c0d32fd5131cb98dc2a09c2ebfa4a45de8772018ad1cac6f61a8", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "panel_size", "type": "choice", "scope": "client", "choices": ["100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"], "default": "150%"},
+    {"name": "view_size", "type": "choice", "scope": "client", "choices": ["50%", "60%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"], "default": "100%"},
+    {"name": "wheel_zoom", "type": "bool", "scope": "client", "default": false},
+    {"name": "keys", "type": "bool", "scope": "client", "default": true}
+  ]
+}

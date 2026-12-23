@@ -9,7 +9,7 @@ use std::sync::Arc;
 use btm_raster::run::{make_renderer, next_frame, Run};
 
 use crate::cursor::{cursor_pixels, FrameCounts};
-use crate::display::CursorAt;
+use crate::display::{CursorAt, Under};
 use crate::fx::FxFrame;
 use crate::slots::{
     host_frame_lock, host_frame_present, host_frame_present_rect, host_frame_unlock,
@@ -106,11 +106,18 @@ pub fn present(pixels: &[u8], palette: &[u8], cursor: Overlay) {
 
 /// `present` with the cursor's pixels relative to `at`.
 pub fn present_at(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt) {
-    present_fx(pixels, palette, cursor, at, None);
+    present_over(pixels, palette, cursor, at, None, None);
 }
 
-/// `present_at` with the frame's effects.
-pub fn present_fx(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt, fx: Option<Arc<FxFrame>>) {
+/// `present_at` with a picture under the frame, or with effects: a frame with such a picture has none.
+pub fn present_over(
+    pixels: &[u8],
+    palette: &[u8],
+    cursor: Overlay,
+    at: CursorAt,
+    under: Option<Under>,
+    fx: Option<Arc<FxFrame>>,
+) {
     unsafe {
         // The palette is sent when the display's own differs (or there is no display to ask yet): a display closed and set
         // up again starts with a zero palette, whatever was sent before.
@@ -139,6 +146,7 @@ pub fn present_fx(pixels: &[u8], palette: &[u8], cursor: Overlay, at: CursorAt, 
     let windowed = {
         let mut d = lock(&shared().display);
         d.set_cursor(cursor, at);
+        d.set_under(under);
         d.set_fx(fx);
         d.kind() == Some(crate::display::Kind::Windowed)
     };

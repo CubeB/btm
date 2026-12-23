@@ -1025,5 +1025,5 @@ pub unsafe fn flush_speech() {
 
 /// The options menu's opening animation (4.6): the frames that start with the light bar running make the minimap's screen copy again.
 pub unsafe fn minimap_again() -> bool {
-    u().lb_start != 0
+    #[cfg(feature = "mods")] if crate::mods::blanked() { return true; } u().lb_start != 0
 }

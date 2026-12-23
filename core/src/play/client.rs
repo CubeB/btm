@@ -81,7 +81,16 @@ mod word {
     pub const SELECTION: usize = 30;
     pub const BUFFER: usize = 32;
     pub const BOX: usize = 34;
+    pub const SCALE: usize = 38;
+    pub const ZOOM: usize = 39;
+    pub const SCREEN_POINTER: usize = 40;
 }
+/// The actions of the two scales.
+const SCALE: i32 = 6;
+const ZOOM: i32 = 7;
+const STATE_WORDS: usize = 42;
+/// The surface of a scaled battle view, whose view is at 128, 32 as the screen's is.
+pub const VIEW_TARGET: &str = "BATTLEVIEW";
 const TYPING: i32 = 1;
 const DIALOG: i32 = 2;
 const COVERED: i32 = 4;
@@ -91,13 +100,13 @@ const BOXED: i32 = 16;
 /// The state record as an import gave it last.
 #[derive(Clone)]
 struct State {
-    w: [i32; 40],
+    w: [i32; STATE_WORDS],
     selection: Vec<i32>,
 }
 
 impl State {
     fn read(m: &Mem, at: u32) -> State {
-        let mut s = State { w: [0; 40], selection: Vec::new() };
+        let mut s = State { w: [0; STATE_WORDS], selection: Vec::new() };
         for (i, w) in s.w.iter_mut().enumerate() {
             *w = m.r32(at + 4 * i as u32) as i32;
         }
@@ -112,6 +121,24 @@ impl State {
     fn rect(&self) -> [i32; 4] {
         let r = &self.w[word::RECT..];
         [r[0], r[1], r[0].wrapping_add(r[2]), r[1].wrapping_add(r[3])]
+    }
+    /// Where the screen shows the battle rect.
+    fn shown_rect(&self) -> [i32; 4] {
+        let w = &self.w;
+        [w[word::RECT], w[word::RECT + 1], w[word::SCREEN], w[word::SCREEN + 1].wrapping_sub(32)]
+    }
+    /// A place of the screen as the scripts have it: in the battle rect's own pixels there, and as far under the rect below it.
+    fn to_battle(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let (r, s) = (self.rect().map(i64::from), self.shown_rect().map(i64::from));
+        let (px, py) = (x as i64, y as i64);
+        if r == s || px < s[0] || px >= s[2] || py < s[1] {
+            return (x, y);
+        }
+        if py >= s[3] {
+            return (x, (py + r[3] - s[3]) as i32);
+        }
+        let of = |p: i64, k: usize| r[k] + ((p - s[k]) * 2 + 1) * (r[k + 2] - r[k]) / (2 * (s[k + 2] - s[k]));
+        (of(px, 0) as i32, of(py, 1) as i32)
     }
 }
 
@@ -185,14 +212,20 @@ pub struct Client {
     cur: usize,
     state: State,
     held: [bool; 256],
-    /// The pointer after the last mouse event.
+    /// The pointer after the last mouse event, on the screen.
     pointer: (i32, i32),
+    /// The screen's size that `pointer` is of.
+    screen: [i32; 2],
     /// The last key press was consumed, and its characters go with it.
     eat_chars: bool,
     /// By button from 1: its press was consumed.
     eaten: [bool; 4],
     actions: VecDeque<Vec<i32>>,
     covered: bool,
+    /// By action, `SCALE` and `ZOOM`: the mod that gave the scale last.
+    scaled_by: [Option<usize>; 2],
+    /// The battle is being drawn on `VIEW_TARGET`.
+    scaled: bool,
     /// The clip of the draw point that is running.
     layer: Option<[i32; 4]>,
     /// The commands lockstep still takes from this player, when a match between people has a limit.
@@ -240,6 +273,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "BuildCount": [["linear", "int", "int"], "int"],
         "Selection": [["linear"], "int"],
         "Nano": [["int"], "int"],
+        "View": [["int", "int"], "void"],
     });
 }
 
@@ -291,6 +325,10 @@ pub fn resolve(name: &str) -> Option<Native> {
                 cl.fx.nano[(own - NANO_FIRST).rem_euclid(7) as usize] = color;
             }
             ret_i32(r, color);
+            Ok(())
+        },
+        "View" => |c, p, _| {
+            view(host(c), ai32(p, 0), ai32(p, 1));
             Ok(())
         },
         _ => return None,
@@ -373,13 +411,16 @@ impl Client {
             map: String::new(),
             clock: Instant::now(),
             cur: 0,
-            state: State { w: [0; 40], selection: Vec::new() },
+            state: State { w: [0; STATE_WORDS], selection: Vec::new() },
             held: [false; 256],
             pointer: (0, 0),
+            screen: [0; 2],
             eat_chars: false,
             eaten: [false; 4],
             actions: VecDeque::new(),
             covered: false,
+            scaled_by: [None; 2],
+            scaled: false,
             layer: None,
             room: None,
             pending: Vec::new(),
@@ -425,8 +466,9 @@ pub fn end_match(h: &mut Host) {
     }
     let Some(cl) = h.client.as_deref_mut() else { return };
     cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
-    (cl.playing, cl.started, cl.covered) = (false, false, false);
+    (cl.playing, cl.started, cl.covered, cl.scaled) = (false, false, false, false);
     cl.menu = Default::default();
+    cl.scaled_by = [None; 2];
     cl.actions.clear();
     cl.sounds = Default::default();
     cl.held = [false; 256];
@@ -457,10 +499,20 @@ fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
 }
 
+/// The scales mod `i` gave are 1 again.
+fn unscale(cl: &mut Client, i: usize) {
+    for (by, kind) in cl.scaled_by.iter_mut().zip([SCALE, ZOOM]) {
+        if by.take_if(|m| *m == i).is_some() {
+            cl.actions.push_back(vec![kind, 1, 1000]);
+        }
+    }
+}
+
 /// `trapped`: its instance can't be used again.
 fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
     let Some(cl) = h.client.as_deref_mut() else { return };
+    unscale(cl, i);
     let Some(m) = cl.mods.get_mut(i) else { return };
     let inst = m.inst.take();
     if trapped {
@@ -490,7 +542,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     cl.started = true;
     cl.clock = Instant::now();
     let w = cl.state.w;
-    cl.pointer = (w[word::POINTER], w[word::POINTER + 1]);
+    cl.pointer = (w[word::SCREEN_POINTER], w[word::SCREEN_POINTER + 1]);
     for k in 0..3 {
         cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
     }
@@ -508,6 +560,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     draw::free_all(h, i);
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
     let cl = client(c);
+    unscale(cl, i);
     let def = cl.defs[i].clone();
     cl.spare.extend(cl.mods[i].inst.take());
     cl.mods[i] = RunMod::new(def.clone(), tick);
@@ -583,6 +636,11 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     let mem = h.mem;
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing) else { return Ok(n) };
     cl.state = State::read(&mem, state);
+    let w = cl.state.w;
+    let screen = [w[word::SCREEN], w[word::SCREEN + 1]];
+    if std::mem::replace(&mut cl.screen, screen) != screen {
+        cl.pointer = (w[word::SCREEN_POINTER], w[word::SCREEN_POINTER + 1]);
+    }
     if !cl.started {
         start(c)?;
     }
@@ -666,8 +724,9 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     let mut taken = offered && menu::take(cl, kind, a, repeated);
     if offered && !taken {
         let mut t = Enc::default();
-        t.map(6 + field.is_some() as usize + repeated as usize).key("type").str(name.as_bytes());
-        t.key("x").int(cl.pointer.0).key("y").int(cl.pointer.1);
+        let (x, y) = cl.state.to_battle(cl.pointer);
+        t.map(8 + field.is_some() as usize + repeated as usize).key("type").str(name.as_bytes());
+        t.key("x").int(x).key("y").int(y).key("screenX").int(cl.pointer.0).key("screenY").int(cl.pointer.1);
         hook_keys(&mut t, cl);
         if let Some((k, v)) = field {
             t.key(k).int(v);
@@ -714,7 +773,7 @@ fn covers(h: &mut Host, state: u32) -> i32 {
     cl.covered as i32
 }
 
-/// What the scripts asked of the effects pass in the frame whose operations are given (`specs/client-lua.md`, section 4.14).
+/// What the scripts asked of the effects pass in the frame whose operations are given (`specs/client-lua.md`, section 4.15).
 pub fn effects(h: &mut Host, ops: &[super::present::display::LiveOp], tick: u32) -> Option<Box<super::fx::Fx>> {
     fx::take(h, ops, tick)
 }
@@ -727,6 +786,21 @@ pub fn sounds(h: &mut Host) -> Vec<super::fx::ClientSound> {
 /// Their lines of the sound log.
 pub fn sound_lines(h: &mut Host) -> Vec<String> {
     h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.lines))
+}
+
+/// `client.View`: the battle is drawn on a surface of that size from here on; or, with a size of 0, it is drawn and the screen
+/// shows it in its battle rect.
+fn view(h: &mut Host, w: i32, d: i32) {
+    let Some(p) = h.present.as_deref_mut() else { return };
+    let on = (1..=8192).contains(&w) && (1..=8192).contains(&d);
+    if let Some(cl) = h.client.as_deref_mut() {
+        cl.scaled = on;
+    }
+    if on {
+        p.disp.view_create(VIEW_TARGET, w, d);
+    } else {
+        p.disp.view_show();
+    }
 }
 
 /// `client.Draw`: the callbacks of a draw point, each with the layer's own target and clip.
@@ -769,7 +843,7 @@ fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i3
     for (&i, &event) in order.iter().flat_map(|i| events.iter().map(move |e| (i, e))) {
         let h = host(c);
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
-            p.disp.target(b"screen");
+            p.disp.target(if cl.scaled && event != DRAWSCREEN { VIEW_TARGET.as_bytes() } else { b"screen" });
             p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
             cl.layer = Some(p.disp.clip);
             cl.fx.open = matches!(event, DRAW | DRAW2);

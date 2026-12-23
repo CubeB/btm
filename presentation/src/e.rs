@@ -702,8 +702,8 @@ pub unsafe fn compute_cursor(mx: i32, my: i32) {
         px = w.wrapping_mul(mx - rx) / rw;
         ps = h.wrapping_mul(my - ry) / rh;
     } else {
-        px = SCROLL[0] + mx.max(128).min(crate::screen::w() - 1) - 128;
-        ps = SCROLL[1] + my.max(32).min(crate::screen::h() - 33) - 32;
+        #[cfg(feature = "mods")] let (mx, my) = crate::mods::pointed(mx, my); px = SCROLL[0] + mx.max(128).min(crate::screen::bw() - 1) - 128;
+        ps = SCROLL[1] + my.max(32).min(crate::screen::bh() - 33) - 32;
     }
     let x = px.max(0).min(16 * mw - 1);
     let y = ps.max(0).min(16 * mh - 1);

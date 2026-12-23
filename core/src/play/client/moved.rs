@@ -1,4 +1,4 @@
-//! The operations of a frame that draw the units and features the scripts move (`specs/client-lua.md`, section 4.14).
+//! The operations of a frame that draw the units and features the scripts move (`specs/client-lua.md`, section 4.15).
 use super::api::{feature_at, feature_file, unit_rows};
 use crate::play::fx::{Build, FxGround, Gust, Lift, Topple, Wind};
 use crate::play::host::{Host, VIEW_BASE};

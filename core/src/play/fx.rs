@@ -1,4 +1,4 @@
-//! What the unsynced scripts ask of the host's effects pass in a frame (`specs/client-lua.md`, section 4.14). It is display only: nothing
+//! What the unsynced scripts ask of the host's effects pass in a frame (`specs/client-lua.md`, section 4.15). It is display only: nothing
 //! here is read by the match, hashed or recorded. A frame with no `Fx` is shown exactly as one without mods.
 //!
 //! Positions are in frame pixels, as the items of the frame are. Colours are parts of 1.0 of light, and may be above it.
