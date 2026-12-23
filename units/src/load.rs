@@ -291,8 +291,46 @@ unsafe fn find(s: R, kind: u32, key: &[u8]) -> R {
         }
     }
 }
+/// The fields of the section `index` was last given, in order, while `IDX_OF` is that section: name and value.
+static mut IDX: [(R, R); 256] = [(NOR, NOR); 256];
+static mut IDX_N: usize = 0;
+static mut IDX_OF: R = NOR;
+
+/// Lists the fields of `s` for `fld`, which without the list reads the whole section for each key. A section with more
+/// fields than the list holds has none. `IDX_OF` must be `NOR` again before the text's memory can hold another text.
+#[inline(never)]
+unsafe fn index(s: R) {
+    IDX_OF = NOR;
+    IDX_N = 0;
+    let mut p = s.a();
+    loop {
+        match item(&mut p, s.b()) {
+            0 => break,
+            1 if IDX_N == 256 => return,
+            1 => {
+                *IDX.as_mut_ptr().add(IDX_N) = (INAME, IVAL);
+                IDX_N += 1;
+            }
+            _ => {}
+        }
+    }
+    IDX_OF = s;
+}
+/// The value of the last field of `s` named `key`; none when there is no such.
+#[inline(never)]
 unsafe fn fld(s: R, key: &[u8]) -> R {
-    find(s, 1, key)
+    if s.a() == 0 || s.0 != IDX_OF.0 {
+        return find(s, 1, key);
+    }
+    let mut i = IDX_N;
+    while i != 0 {
+        i -= 1;
+        let (name, value) = *IDX.as_ptr().add(i);
+        if name.n() as usize == key.len() && eqi(txt(name), key) {
+            return value;
+        }
+    }
+    NOR
 }
 unsafe fn sec(s: R, key: &[u8]) -> R {
     find(s, 2, key)
@@ -959,7 +997,9 @@ pub unsafe extern "C" fn LoadUnitTypes() {
         let f = read_tdf(bp(b"units\\", cs(d + D_NAME, 32), !0, b".FBI"));
         let s = sec(f, b"UNITINFO");
         if s.a() != 0 {
+            index(s);
             fbi(d, u, s);
+            IDX_OF = NOR;
             #[cfg(feature = "mods")]
             if let Some((a, t)) = ck {
                 a.set(t, u, custom_keys(a, s));
