@@ -140,6 +140,35 @@ fn the_scales_are_queued_in_thousandths() {
     assert_eq!(all, [vec![6, 1, 1500], vec![6, 1, 2000], vec![7, 1, 250], vec![7, 3, 1_000_000, 300, 200], vec![2, 2, 1, 1]]);
 }
 
+#[test]
+fn the_scales_end_with_the_mod_that_gave_them() {
+    let _one = lock();
+    let mut g = Game::new(&["UI.scale(2) UI.zoom(3)", "UI.zoom(4) Client.on('frame', function() error('no', 0) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [vec![6, 1, 2000], vec![7, 1, 3000], vec![7, 1, 4000]]);
+    // the first mod is switched off, whose zoom was not the last
+    g.client().defs[0].on = false;
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[6, 1, 1000]]);
+    (0..MAX_ERRORS).for_each(|_| drop(g.input(&[])));
+    assert_eq!(actions(&mut g), [[7, 1, 1000]]);
+}
+
+#[test]
+fn the_pointer_follows_the_screen_to_another_size() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('input', function(e) UI.camera(e.screenX, e.screenY) end)"]);
+    let mem = g.m.store.data().mem;
+    g.input(&[[4, 600, 400]]);
+    for (at, v) in [(word::SCREEN, 1280), (word::SCREEN + 1, 960), (word::SCREEN_POINTER, 1200), (word::SCREEN_POINTER + 1, 800)] {
+        mem.w32(STATE + 4 * at as u32, v);
+    }
+    g.input(&[[64, 1, 0]]);
+    assert_eq!([g.action(), g.action()], [[2, 2, 600, 400], [2, 2, 1200, 800]]);
+}
+
 /// A screen of 640 by 480 whose battle rect shows a view of 1024 by 832, twice as many pixels each way.
 #[test]
 fn a_scaled_view_has_coordinates_and_a_surface_of_its_own() {

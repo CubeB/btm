@@ -77,6 +77,9 @@ mod word {
     pub const ZOOM: usize = 39;
     pub const SCREEN_POINTER: usize = 40;
 }
+/// The actions of the two scales.
+const SCALE: i32 = 6;
+const ZOOM: i32 = 7;
 const STATE_WORDS: usize = 42;
 /// The surface of a scaled battle view, whose view is at 128, 32 as the screen's is.
 pub const VIEW_TARGET: &str = "BATTLEVIEW";
@@ -203,12 +206,16 @@ pub struct Client {
     held: [bool; 256],
     /// The pointer after the last mouse event, on the screen.
     pointer: (i32, i32),
+    /// The screen's size that `pointer` is of.
+    screen: [i32; 2],
     /// The last key press was consumed, and its characters go with it.
     eat_chars: bool,
     /// By button from 1: its press was consumed.
     eaten: [bool; 4],
     actions: VecDeque<Vec<i32>>,
     covered: bool,
+    /// By action, `SCALE` and `ZOOM`: the mod that gave the scale last.
+    scaled_by: [Option<usize>; 2],
     /// The battle is being drawn on `VIEW_TARGET`.
     scaled: bool,
     /// The clip of the draw point that is running.
@@ -380,10 +387,12 @@ impl Client {
             state: State { w: [0; STATE_WORDS], selection: Vec::new() },
             held: [false; 256],
             pointer: (0, 0),
+            screen: [0; 2],
             eat_chars: false,
             eaten: [false; 4],
             actions: VecDeque::new(),
             covered: false,
+            scaled_by: [None; 2],
             scaled: false,
             layer: None,
             room: None,
@@ -425,6 +434,7 @@ pub fn end_match(h: &mut Host) {
     cl.spare.extend(cl.mods.drain(..).filter_map(|m| m.inst));
     (cl.playing, cl.started, cl.covered, cl.scaled) = (false, false, false, false);
     cl.menu = Default::default();
+    cl.scaled_by = [None; 2];
     cl.actions.clear();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -451,10 +461,20 @@ fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
 }
 
+/// The scales mod `i` gave are 1 again.
+fn unscale(cl: &mut Client, i: usize) {
+    for (by, kind) in cl.scaled_by.iter_mut().zip([SCALE, ZOOM]) {
+        if by.take_if(|m| *m == i).is_some() {
+            cl.actions.push_back(vec![kind, 1, 1000]);
+        }
+    }
+}
+
 /// `trapped`: its instance can't be used again.
 fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
     let Some(cl) = h.client.as_deref_mut() else { return };
+    unscale(cl, i);
     let Some(m) = cl.mods.get_mut(i) else { return };
     let inst = m.inst.take();
     if trapped {
@@ -502,6 +522,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     draw::free_all(h, i);
     let tick = h.mem.r32(VIEW_BASE + PV::tick as u32) as i32;
     let cl = client(c);
+    unscale(cl, i);
     let def = cl.defs[i].clone();
     cl.spare.extend(cl.mods[i].inst.take());
     cl.mods[i] = RunMod::new(def.clone(), tick);
@@ -577,6 +598,11 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     let mem = h.mem;
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing) else { return Ok(n) };
     cl.state = State::read(&mem, state);
+    let w = cl.state.w;
+    let screen = [w[word::SCREEN], w[word::SCREEN + 1]];
+    if std::mem::replace(&mut cl.screen, screen) != screen {
+        cl.pointer = (w[word::SCREEN_POINTER], w[word::SCREEN_POINTER + 1]);
+    }
     if !cl.started {
         start(c)?;
     }

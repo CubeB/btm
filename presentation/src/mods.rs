@@ -64,6 +64,8 @@ static mut ASKED: (Option<i32>, Option<i32>) = (None, None);
 static mut ANCHOR: Option<(i32, i32)> = None;
 /// The frame has another size than the match's.
 static mut FRAMED: bool = false;
+/// The frame that blanked the screen for another size.
+static mut BLANKED: i32 = -1;
 /// The size of a view with a surface of its own.
 static mut VIEW: Option<(i32, i32)> = None;
 
@@ -90,6 +92,11 @@ pub unsafe fn match_start() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The scales.
 
+/// The minimap is to be drawn in this frame, which may have no radar event: a paused match has none.
+pub unsafe fn blanked() -> bool {
+    BLANKED == g().frame as i32
+}
+
 pub fn view_size() -> Option<(i32, i32)> {
     unsafe { VIEW }
 }
@@ -110,7 +117,7 @@ pub unsafe fn scale_start() {
         // `screen::apply` tells the host of a size only when it is above these
         (g().scr_w, g().scr_h) = (0, 0);
     }
-    (SCALE, ZOOM, ASKED, ANCHOR, FRAMED, VIEW) = (1000, 1000, (None, None), None, false, None);
+    (SCALE, ZOOM, ASKED, ANCHOR, FRAMED, VIEW, BLANKED) = (1000, 1000, (None, None), None, false, None, -1);
 }
 
 /// The frame takes the size, for the host too, which blanks it.
@@ -177,6 +184,7 @@ unsafe fn rescale() {
     if resized {
         crate::fe::light_bars();
         crate::panels::draw_again();
+        BLANKED = g().frame as i32;
         let ww = gui::w();
         for l in ww.layers.iter_mut().take(ww.n as usize) {
             l.dirty = 1;

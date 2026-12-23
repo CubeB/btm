@@ -620,7 +620,8 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 
 A script can set two scales, apart from each other: the **UI scale**, of the panels, the menus and the text, and the **zoom**, of the
 battle view. Both are 1 when a match starts, belong to the player's own display, and change no record, command or hash. The last
-action of a kind wins, whichever mod queued it.
+action of a kind wins, whichever mod queued it. When the mod that gave a scale last is switched off, dropped or started anew (section 4.10),
+that scale is 1 again, until another action gives it.
 
 With *W* × *H* the match's own size (`specs/presentation-interface.md`, section 4.11), *s* the UI scale and *z* the zoom:
 
@@ -646,7 +647,7 @@ that knows nothing of the scales works at any of them. The screen's own coordina
 A place (x, y) of the screen's battle rect, *w* × *h* pixels, is over the view's pixel floor((2(x − 128) + 1) × *vw* / 2*w*) + 128, and
 likewise for y, with *vw* the view's width.
 
-**What is shown.** The screen's battle rect has, in each pixel, the view's pixel that it is over. A host with a window shows the view
+**What is shown.** The screen's battle rect has, in each pixel, the view's pixel that it is over. A host with a window shows a screen that isn't of the match's size filled to the window, which it doesn't make larger for it, and shows the view
 there at the window's own resolution instead (`specs/host-window.md`, section 4.4). The score panel, the messages, the
 banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
 

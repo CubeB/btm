@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
+use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
@@ -139,12 +139,12 @@ pub const NAMES: &[(&str, Api)] = &[
         queue(c, 1, list)
     }),
     ("UI.camera", |c, a, _| queue(c, 2, &[int(a, 0)?, int(a, 1)?])),
-    ("UI.scale", |c, a, _| queue(c, 6, &[thousandths(a, 0)?])),
+    ("UI.scale", |c, a, _| scale(c, SCALE, &[thousandths(a, 0)?])),
     ("UI.zoom", |c, a, _| {
         let z = thousandths(a, 0)?;
         match (opt_int(a, 1)?, opt_int(a, 2)?) {
-            (Some(x), Some(y)) => queue(c, 7, &[z, x, y]),
-            (None, None) => queue(c, 7, &[z]),
+            (Some(x), Some(y)) => scale(c, ZOOM, &[z, x, y]),
+            (None, None) => scale(c, ZOOM, &[z]),
             _ => bad("a place needs both x and y"),
         }
     }),
@@ -891,6 +891,13 @@ fn ui_state(c: C, _: &[Arg], o: &mut Enc) -> Out {
         t.key("box").ints(&[b[0], b[1], b[2] - b[0], b[3] - b[1]]);
     }
     t.end(o)
+}
+
+fn scale(c: C, kind: i32, words: &[i32]) -> Out {
+    queue(c, kind, words)?;
+    let cl = running(host(c)).0;
+    cl.scaled_by[(kind - SCALE) as usize] = Some(cl.cur);
+    Ok(())
 }
 
 fn queue(c: C, kind: i32, words: &[i32]) -> Out {

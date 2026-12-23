@@ -275,6 +275,8 @@ frame:
 the `x` and `y` of every mouse event (`host-display.md`, section Input, "The mouse"), and the screen coordinates of
 `host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event (the move it makes is not reported as a `MOUSE_MOVE` either, and `host_cursor_get` called right after gives the position set) and moves the pointer to the centre of pixel `(x, y)`
 of the frame when the platform lets a program move the pointer; when it does not, `host_cursor_get` gives the position set until the pointer next moves.
+When the frame takes another size (a match at a size other than 640 by 480 starts or ends), the host works out the position in the new frame of
+a pointer that has been over the window, and queues it as a `MOUSE_MOVE` though the pointer lies still: else the game would show its cursor, and take a click, at a place of the old frame.
 
 **Confinement.** While the window has the focus the host asks the window system to keep the pointer inside the window's inner
 area (`winit`'s `CursorGrabMode::Confined`), for the pointer at the edge of the frame. The host
