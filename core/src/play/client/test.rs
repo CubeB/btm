@@ -202,6 +202,116 @@ fn the_covering_mod_draws_first() {
     assert_eq!(drawn(&mut g, 1), [1, 2, 3, 4]);
 }
 
+#[test]
+fn the_layers_under_the_fog_have_callbacks_of_their_own() {
+    let _one = lock();
+    let mut g = Game::new(&["for i, name in ipairs({'draw', 'drawscreen', 'drawground', 'drawworld'}) do
+           Client.on(name, function() Draw.fill(-9, -9, 9999, 9999, i) end)
+         end"]);
+    let mem = g.m.store.data().mem;
+    for (i, v) in [640, 480, 128, 32, 512, 416].into_iter().enumerate() {
+        mem.w32(STATE + 4 * (word::SCREEN + i) as u32, v);
+    }
+    g.input(&[]);
+    let mut drawn = |layer: i32| {
+        let d = &mut g.m.store.data_mut().present.as_deref_mut().unwrap().disp;
+        d.ensure();
+        d.live = Some(Vec::new());
+        draw_layer(&mut g.m.store, STATE, layer).unwrap();
+        lines(&mut g)
+    };
+    assert_eq!(drawn(1), ["fill screen 128 32 640 448 1"]);
+    assert_eq!(drawn(2), ["fill screen 0 0 640 480 2"]);
+    assert_eq!(drawn(3), ["fill screen 128 32 640 448 3"]);
+    assert_eq!(drawn(4), ["fill screen 128 32 640 448 4"]);
+    assert!(drawn(5).is_empty());
+}
+
+fn lines(g: &mut Game) -> Vec<String> {
+    let d = &mut g.m.store.data_mut().present.as_deref_mut().unwrap().disp;
+    let all = d.live.replace(Vec::new()).unwrap_or_default();
+    all.into_iter().filter_map(|o| if let crate::play::present::display::LiveOp::Line(l) = o { Some(l) } else { None }).collect()
+}
+
+#[test]
+fn a_mod_can_stand_for_a_selection_box() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('selection', function(b) Draw.circle(b.x, b.y, b.radius, 7) return b.unit == 2 end)",
+        "Client.on('selection', function(b) if b.unit == 3 then error('three', 0) end Draw.line(b.corners[1], b.corners[2], b.corners[3], b.corners[4], 8) end)",
+        "Client.on('frame', function() end)",
+    ]);
+    let mem = g.m.store.data().mem;
+    for (i, v) in [640, 480, 128, 32, 512, 416].into_iter().enumerate() {
+        mem.w32(STATE + 4 * (word::SCREEN + i) as u32, v);
+    }
+    let record = BUFFER;
+    let offer = |g: &mut Game, unit: u32| {
+        for (i, v) in [unit, 280, 200, 300, 180, 320, 200, 300, 220].into_iter().enumerate() {
+            mem.w32(record + 4 * i as u32, v);
+        }
+        let d = &mut g.m.store.data_mut().present.as_deref_mut().unwrap().disp;
+        d.ensure();
+        d.live = Some(Vec::new());
+        let stands = selection(&mut g.m.store, record).unwrap();
+        (stands, lines(g))
+    };
+    // before the mods run, the game's own box is drawn
+    assert_eq!(offer(&mut g, 1), (false, vec![]));
+    g.input(&[]);
+    let circle = "circle screen 280 180 321 221 300 200 20 7".to_string();
+    let line = "line screen 280 180 301 201 280 200 300 180 8".to_string();
+    assert_eq!(offer(&mut g, 1), (false, vec![circle.clone(), line.clone()]));
+    assert_eq!(offer(&mut g, 2), (true, vec![circle.clone(), line]));
+    assert_eq!(offer(&mut g, 3), (false, vec![circle]));
+    assert_eq!(g.said(1), ["three"]);
+}
+
+#[test]
+fn a_failing_selection_callback_counts_one_error_a_frame() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('selection', function() error('always', 0) end)",
+        "Client.on('selection', function() local n = 0 for i = 1, 400000 do n = n + i end return true end)",
+        "Client.on('selection', function() return true end)",
+    ]);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
+    for frame in 1..=2 {
+        g.input(&[]);
+        for _ in 0..30 {
+            assert!(selection(&mut g.m.store, BUFFER).unwrap());
+        }
+        assert_eq!([0, 1, 2].map(|i| g.client().mods[i].errors), [frame, frame, 0]);
+    }
+    assert!((0..3).all(|i| g.runs(i)));
+    assert_eq!(g.said(0), ["always"]);
+    assert!(g.said(1)[0].contains("instruction limit reached"));
+}
+
+#[test]
+fn nano_particles_take_the_colours_given_last() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Draw.nano({5}) local n = 0 Client.on('frame', function() n = n + 1 if n == 4 then Draw.nano({}) end end)",
+        "Draw.nano({1, 2, 3}) local n = 0 Client.on('frame', function() n = n + 1 if n == 2 then Draw.nano() elseif n == 3 then Draw.nano({9}) end end)",
+        "Client.on('frame', function() if not pcall(Draw.nano, {256}) and not pcall(Draw.nano, {1, 2, 3, 4, 5, 6, 7, 8}) then error('no', 0) end end)",
+    ]);
+    let colours = |g: &mut Game| -> Vec<i32> { (161..165).map(|c| nano(g.m.store.data(), c)).collect() };
+    assert_eq!(colours(&mut g), [161, 162, 163, 164]);
+    g.input(&[]);
+    assert_eq!(colours(&mut g), [1, 2, 3, 1]);
+    assert_eq!(g.said(2), ["no"]);
+    // the second gives its own up, and the first's are back
+    g.input(&[]);
+    assert_eq!(colours(&mut g), [5, 5, 5, 5]);
+    g.input(&[]);
+    assert_eq!(colours(&mut g), [9, 9, 9, 9]);
+    drop_mod(g.m.store.data_mut(), 1, "a test", false);
+    assert_eq!(colours(&mut g), [5, 5, 5, 5]);
+    g.input(&[]);
+    assert_eq!(colours(&mut g), [161, 162, 163, 164]);
+}
+
 /// Calls the presentation's own fuel export.
 fn fuel(g: &mut Game, set: Option<i64>) -> i64 {
     let i = g.m.store.data().mods[Module::Presentation as usize].instance.unwrap();
@@ -423,6 +533,18 @@ fn the_menu_switches_a_mod_off_and_starts_a_dropped_one() {
     g.client().defs[0].scripts[0] = script("", Some(0));
     g.input(&click(3, 1, 100));
     assert_eq!(said(&mut g), (1, true));
+}
+
+#[test]
+fn a_mod_switched_off_gives_up_its_nano_colours() {
+    let _one = lock();
+    let mut g = Game::of(vec![ScriptMod { digest: [8; 32], name: "Nano".into(), on: true, scripts: vec![script("Draw.nano({5})", None)], ..Default::default() }]);
+    g.input(&[F10]);
+    assert_eq!(nano(g.m.store.data(), 161), 5);
+    g.input(&click(1, 0, 100));
+    assert_eq!(nano(g.m.store.data(), 161), 161);
+    g.input(&click(1, 0, 100));
+    assert_eq!(nano(g.m.store.data(), 161), 5);
 }
 
 #[test]

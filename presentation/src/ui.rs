@@ -332,8 +332,8 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
     // The last pass ran after the draw of the frame before: a live run shows the site under the pointer as it is now.
     if crate::frame::live() && s.box_on == 0 {
         (mx, my) = e::cursor_pos();
-        if crate::screen::in_view(mx, my) {
-            e::compute_cursor(mx, my); #[cfg(feature = "mods")] if !crate::mods::point_ground(mx, my, crate::mods::under(mx, my, 0)) { return None; }
+        if cfg!(not(feature = "mods")) && crate::screen::in_view(mx, my) { // else `mods::draw_ground` made it
+            e::compute_cursor(mx, my);
             side::site_values(e::cursor_world16());
         }
     }

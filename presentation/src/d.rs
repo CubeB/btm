@@ -786,7 +786,7 @@ pub unsafe fn draw_layer(n: u32) {
                 K_NANO | K_WAKE => {
                     if b::in_sight(r.x, r.y, r.z) {
                         let x0 = s16(whole(r.x) - scx) + 128;
-                        let y0 = s16(whole(r.z) - scy) - (whole(r.y) >> 1) + 32;
+                        let y0 = s16(whole(r.z) - scy) - (whole(r.y) >> 1) + 32; #[cfg(feature = "mods")] let r = Rec { val: if kind == K_NANO { crate::mods::nano(r.val) } else { r.val }, ..r };
                         display::Fill(x0, y0, x0 + 2, y0 + 2, r.val);
                     }
                 }

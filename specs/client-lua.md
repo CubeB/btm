@@ -69,7 +69,9 @@ to `exports` and `slots`.
 | `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2), until the player has asked to leave the match |
 | `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
 | `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
-| `client.Draw` | `[linear, int] -> void` | at the two draw points (section 4.6) |
+| `client.Draw` | `[linear, int] -> void` | at the four draw points (section 4.6) |
+| `client.Selection` | `[linear] -> int` | for each selection box the battle view has (section 4.6), before its lines are made |
+| `client.Nano` | `[int] -> int` | seven times a frame, before `Covers`: once for each colour of a nano particle, 161 to 167 |
 | `client.BuildSite` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.OrderPoint` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.BuildCount` | `[linear, int, int] -> int` | section 4.7 |
@@ -81,7 +83,11 @@ to `exports` and `slots`.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
   when none is queued. *size* is at least 24576. The presentation applies each action before it asks for the next.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
-- `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer.
+- `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
+- `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
+  `specs/presentation-battle.md`, 4.A.5, step 3. It returns 1 when a mod stands for the box, and the presentation then makes
+  none of its lines.
+- `Nano(color)` returns the colour to draw the frame's nano particles of that colour in.
 - `BuildSite(state, type, site)`: *site* is two i32, the site's cell *cx*, *cz* (its north-west cell). `OrderPoint(state,
   mode, point)`: *point* is five i32: *x*, *y*, *z* (16.16), the unit under the pointer or −1, and the packed cell of the
   feature under the pointer (*cz* × 65536 + *cx*) or −1. Each returns 1 when the host changed the record, else 0.
@@ -201,7 +207,8 @@ In a frame with a view, in this order:
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
    as it needs them.
-5. It draws. "draw" and "drawscreen" callbacks run at the draw points.
+5. It draws. When a building is being placed, it first works out the preview's site, so `siteX`, `siteZ` and `siteValid`
+   are those of the preview at every draw point. "drawground", "selection", "drawworld", "draw" and "drawscreen" callbacks run at the draw points.
 
 An action queued in step 4 or 5 is applied in the next frame's step 3. A command is sent when its function is called, so
 it takes the same tick as a command the presentation sends in that frame.
@@ -214,7 +221,7 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 
 | Name | What it is |
 | --- | --- |
-| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "draw", "drawscreen", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
+| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "drawground", "drawworld", "draw", "drawscreen", "selection", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
 | `Client.startTick`, `Client.late` | the tick the scripts started at; `true` when it is more than 1 |
 | `Client.tick()` | the tick of the view |
 | `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
@@ -330,6 +337,17 @@ others', so that what they draw shows on its picture whichever loads first. Befo
 the layer's; after the last, the presentation's own target and clip are as they were. A draw function called outside a
 draw callback is an error.
 
+Two layers lie under these, both with the battle rect as the clip. "drawground" callbacks run on the ground layer: right after the
+terrain (`specs/presentation-battle.md`, 4.A.2, stage 1), under the features, units and effects. "drawworld" callbacks run on
+the world layer: after stage 16 and before the fog, which covers what they draw where the player has no sight. Neither runs while the view is
+covered.
+
+**"selection"** callbacks run for each selected unit whose box the battle view is about to draw (`specs/presentation-battle.md`, 4.A.5),
+where the box is drawn: under that unit and over what is behind it. The clip is the battle rect, and the draw functions
+work as in a draw callback. A callback gets a table: `unit`, its number; `corners`, a list of x and y in turn of the box's four
+corners on the screen; `x` and `y`, their mean, and `radius`, the distance from there to the furthest, all rounded. A callback that returns `true` stands for
+the box, whose own lines are then not drawn; every mod's callback is called all the same. A player who turned the game's selection boxes off has no such calls.
+
 Coordinates are screen pixels from −1000000 to 1000000, colours are palette indices 0 to 255, and x1, y1 are the first pixel
 outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 
@@ -344,6 +362,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
+| `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
 at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the
@@ -408,6 +427,8 @@ what the one before it left. They don't run for an order that a script gives.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.
+- **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
+  many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
 - **A dropped mod** is called no more for the rest of the match, unless the player sets it anew in the mod menu (section 4.10): its covering ends, its images are freed, and one line on
   the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
@@ -442,7 +463,7 @@ doesn't pause the match.
   after it, round from the last to the first.
 - **A mod that traps** 8 times in a match isn't started again in it.
 - **What a change does.** The mod's scripts end, and those that are used now start anew in the same frame, in a new state, with their
-  images, covering and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
+  images, covering, nano colours and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
   frame start it once.
 - **Data parts** are read as the match was loaded. So a setting that is the `when` of a `data` part is shown and can't be
   changed, and a mod's switch leaves its unsynced `data` parts as they are.

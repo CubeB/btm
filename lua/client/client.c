@@ -17,7 +17,7 @@ CLIENT_IMPORT("Seed") int32_t api_seed(void);
 #define INBOX 4096
 #define MAX_DEPTH 8
 
-static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count"};
+static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count", "drawground", "drawworld", "selection"};
 #define EVENTS (int)(sizeof events / sizeof events[0])
 
 enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER };

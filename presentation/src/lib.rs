@@ -1714,4 +1714,6 @@ import_group!(client, "client", {
     BuildSite(a, b, c) -> i32;
     OrderPoint(a, b, c) -> i32;
     BuildCount(a, b, c) -> i32;
+    Selection(a) -> i32;
+    Nano(a) -> i32;
 });
