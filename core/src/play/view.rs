@@ -138,6 +138,11 @@ impl ViewCtl {
         self.tex_gafs = bases.to_vec();
     }
 
+    /// A live session: a picture that a unit's turn has left out of date is dropped (specs/engine-play.md, 4.11 "Kept pictures").
+    pub fn follow_pictures(&mut self) {
+        self.poses.follow_pictures();
+    }
+
     /// The drawing of a model raises its kept picture's count: call it for each unit slot a frame drew (the pose scan reads the count).
     pub fn note_model_drawn<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, slot: u32) {
         let h = host(c);
@@ -149,6 +154,8 @@ impl ViewCtl {
             let h = host(c);
             let n = h.mem.r32(st + G::ModelState::cacheDrawCount);
             h.mem.w32(st + G::ModelState::cacheDrawCount, n.wrapping_add(1));
+            let turn = [0, 2, 4].map(|k| h.mem.r16(st + G::ModelState::pos + k) as i16);
+            self.poses.drawn(slot as usize, h.mem.r16(u + G::Unit::id), turn, n == 0);
         }
     }
 
