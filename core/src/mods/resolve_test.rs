@@ -163,6 +163,31 @@ fn the_module_set_and_the_handler_order() {
 }
 
 #[test]
+fn the_largest_unit_limit_and_search_steps_of_the_set_count() {
+    let t = TestStore::new("sizes");
+    let b = base(&[]);
+    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
+    let words = |list: &[Entry]| {
+        let r = resolve(list, &t.store(), &b, None).unwrap();
+        (r.options[OPTION_MAX_UNITS], r.options[OPTION_SEARCH_STEPS], r.digest)
+    };
+    let none = put("None", r#"{"cob_value_sets": [1]}"#);
+    let some = put("Some", r#"{"sizes": {"max_units": 1000}, "search_steps": 6665}"#);
+    let more = put("More", r#"{"sizes": {"max_units": 3200}}"#);
+    let (units, steps, _) = words(&[entry(none)]);
+    assert_eq!((units, steps), (0, 0));
+    let (units, steps, one) = words(&[entry(some)]);
+    assert_eq!((units, steps), (1000, 6665));
+    let (units, steps, both) = words(&[entry(more), entry(some), entry(none)]);
+    assert_eq!((units, steps), (3200, 6665));
+    // players with different limits have different sets
+    assert_ne!(one, both);
+    let example = t.put(include_bytes!("../../../mods/examples/large-armies/manifest.json"));
+    let (units, steps, _) = words(&[entry(example)]);
+    assert_eq!((units, steps), (1500, 6665));
+}
+
+#[test]
 fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
     let t = TestStore::new("decode");
     let m = t.put(format!(r#"{}, "settings": [{{"name": "on", "type": "bool", "default": false}}, {{"name": "mode", "type": "choice", "default": "a", "choices": ["a", "b c"]}}, {{"name": "n", "type": "int", "default": -3, "min": -5, "max": 5}}]}}"#, manifest("S", "")).as_bytes());

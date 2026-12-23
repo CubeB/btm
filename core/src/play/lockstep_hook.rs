@@ -192,15 +192,15 @@ pub fn validate(s: &Seats, slot: u8, p: &[u8]) -> Result<(), &'static str> {
     match kind {
         K::ORDERS_GROUP_COMMAND | K::ORDERS_GROUP_BUILD => {
             let Some((first, last)) = s.range[slot as usize] else { return Err("the player has no units") };
-            if ref_slot(s, word(p, 4)) != Some(first) {
-                return Err("the first unit is not the player's first");
-            }
+            // the set holds 512 units, so an order for more comes in parts: each starts a whole number of sets after the player's first
+            let from = ref_slot(s, word(p, 4)).filter(|u| *u >= first && *u <= last && (u - first) % 512 == 0);
+            let Some(from) = from else { return Err("the first unit does not start a set of the player's") };
             let t = word(p, 20);
             if t != 0 && ref_slot(s, t).is_none() {
                 return Err("the target is no unit");
             }
             // the unit set is relative to the first unit: a bit past the player's range would name another player's unit
-            let n = last - first + 1;
+            let n = last - from + 1;
             for i in 0..512u32 {
                 if p[48 + (i / 8) as usize] & (1 << (i % 8)) != 0 && i >= n {
                     return Err("the unit set leaves the player's range");
@@ -894,6 +894,30 @@ mod tests {
         assert!(validate(&s, 1, &payload(K::ORDERS_GROUP_COMMAND, &[(4, r(251)), (20, 7)])).is_err());
         assert_eq!(validate(&s, 1, &payload(K::ORDERS_GROUP_COMMAND, &[(4, r(251)), (20, r(3))])), Ok(()));
         assert_eq!(validate(&s, 1, &payload(K::ORDERS_GROUP_BUILD, &[(4, r(251))])), Ok(()));
+    }
+
+    #[test]
+    fn a_group_order_of_a_large_army_comes_in_sets_of_512() {
+        // two players of 3,200 units each
+        let mut s = seats2();
+        s.pool = 32_001;
+        s.range[0] = Some((1, 3200));
+        s.range[1] = Some((3201, 6400));
+        let set = |first: u32, bit: usize| {
+            let mut p = payload(K::ORDERS_GROUP_COMMAND, &[(4, r(first)), (8, 2)]);
+            p[48 + bit / 8] |= 1 << (bit % 8);
+            p
+        };
+        for k in 0..7 {
+            assert_eq!(validate(&s, 1, &set(3201 + 512 * k, 0)), Ok(()));
+        }
+        // the last set of the player starts at its unit 3072 and holds 128
+        assert_eq!(validate(&s, 1, &set(3201 + 3072, 127)), Ok(()));
+        assert!(validate(&s, 1, &set(3201 + 3072, 128)).is_err());
+        assert!(validate(&s, 0, &set(1 + 3072, 128)).is_err(), "the next player's first unit");
+        assert!(validate(&s, 1, &set(3201 + 512 * 7, 0)).is_err());
+        assert!(validate(&s, 1, &set(3201 + 100, 0)).is_err());
+        assert!(validate(&s, 1, &set(1, 0)).is_err());
     }
 
     #[test]

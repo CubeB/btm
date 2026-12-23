@@ -1647,6 +1647,30 @@ pub struct NetHook {
     inner: Arc<Mutex<Inner>>,
     record: Option<RecordWriter>,
     last: u32,
+    /// a guest's commands that wait for room: the host is sent at most `MAX_PENDING_COMMANDS` it has not acknowledged, and a control
+    /// group of a large army is a command for each unit
+    backlog: VecDeque<Vec<u8>>,
+    /// the most the backlog keeps: 0 without a mod that raises the unit limit, and a command with no room is then dropped
+    max_backlog: usize,
+}
+
+/// `NetHook::max_backlog` with such a mod: some keys' worth for an army of 3,200.
+const MAX_BACKLOG: usize = btm_net::session::MAX_WAITING_COMMANDS / 2;
+
+/// Whether the match's mod set raises the unit limit above the game's.
+fn large_armies() -> bool {
+    #[cfg(feature = "mods")]
+    return engine_core::mods::session::active().is_some_and(|s| s.options[engine_core::mods::resolve::OPTION_MAX_UNITS] > engine_core::play::view::tables::DEFAULT_LIMIT);
+    #[cfg(not(feature = "mods"))]
+    false
+}
+
+/// Gives the guest the commands that wait, oldest first, while it has room.
+fn send_waiting<A: Clone + PartialEq>(guest: &mut Guest<A>, backlog: &mut VecDeque<Vec<u8>>) {
+    while guest.has_room() {
+        let Some(w) = backlog.pop_front() else { return };
+        guest.submit(w);
+    }
 }
 
 impl Lockstep for NetHook {
@@ -1656,10 +1680,22 @@ impl Lockstep for NetHook {
         let mut g = self.inner.lock().unwrap();
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
-            Role::Guest { guest } => {
+            Role::Guest { guest } if self.max_backlog == 0 => {
                 if !guest.submit(w) {
                     eprintln!("netplay: an order is dropped: too many wait for the host");
                 }
+            }
+            Role::Guest { guest } => {
+                if cmd.cmd == Cmd::Leave {
+                    // nothing a player asked matters once it leaves
+                    self.backlog.clear();
+                }
+                if self.backlog.len() < self.max_backlog {
+                    self.backlog.push_back(w);
+                } else {
+                    eprintln!("netplay: an order is dropped: too many wait for the host");
+                }
+                send_waiting(guest, &mut self.backlog);
             }
         }
     }
@@ -1672,7 +1708,10 @@ impl Lockstep for NetHook {
                 Some((t, _)) if *t == next_tick => ready.pop_front().map(|(_, c)| c),
                 _ => None,
             },
-            Role::Guest { guest } => guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b)),
+            Role::Guest { guest } => {
+                send_waiting(guest, &mut self.backlog);
+                guest.take_bundle().filter(|(t, _)| *t == next_tick).map(|(_, b)| decode(&b))
+            }
         };
         match got {
             Some(cmds) => {
@@ -2417,9 +2456,15 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         session::activate(Some(s));
         session::note_game_data_of(std::path::Path::new(&a.game))?;
     }
+    let large = large_armies();
+    if large {
+        if let Role::Host { host, .. } = &mut inner.lock().unwrap().role {
+            host.max_waiting = btm_net::session::MAX_WAITING_COMMANDS;
+        }
+    }
     let record = RecordWriter::create(&rec_path, slot, delay, hash_every, &shared)?;
     let _ = std::fs::write(format!("{}/record.txt", a.out), format!("{rec_path}\n"));
-    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0 }, net, shared, slot, hash_every })))
+    Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 } }, net, shared, slot, hash_every })))
 }
 
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its

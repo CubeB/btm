@@ -92,6 +92,11 @@ pub struct Host {
     pub block_size: u32,
     /// `engine_host.TestMode`: 1 in a test-mode run, 0 in a live one.
     pub test_mode: bool,
+    /// The block offsets of the queue and the arena `start_block` made, which a match of the default unit limit uses.
+    pub queue_stock: u32,
+    pub arena_stock: u32,
+    /// Where the areas of a match above the default unit limit start (`view/tables.rs`); the end of the second region when it has none.
+    pub far_base: u32,
     // inboxes by Module index
     pub inbox: Vec<VecDeque<Vec<u8>>>,
     pub delivering: bool,
@@ -115,6 +120,9 @@ pub struct Host {
     /// the engine-side hooks the router needs (set by the match setup)
     pub quiet_fuel: bool,
     pub pathfinding_search_steps: u32,
+    /// what the mod set asks for (its options record), 0 for the stock value: the unit limit and the pathfinding steps of a tick
+    pub mod_max_units: u32,
+    pub mod_search_steps: u32,
     pub present: Option<Box<super::present::PresentState>>,
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
     pub collect: bool,
@@ -149,6 +157,9 @@ impl Host {
             in_tick: false,
             block_size: 0,
             test_mode: false,
+            queue_stock: 0,
+            arena_stock: 0,
+            far_base: LOAD_MORE_BASE + LOAD_MORE_SIZE,
             inbox: (0..17).map(|_| VecDeque::new()).collect(),
             delivering: false,
             stack: Vec::new(),
@@ -165,6 +176,8 @@ impl Host {
             emit_log: None,
             quiet_fuel: true,
             pathfinding_search_steps: 0,
+            mod_max_units: 0,
+            mod_search_steps: 0,
             present: None,
             collect: false,
             collected: Vec::new(),
@@ -231,6 +244,18 @@ impl Host {
         }
     }
 
+    /// Gives the match of this unit limit its queue, arena and frame area: the head words name the block's own, or the larger ones outside it.
+    pub fn place_areas(&mut self, limit: u32) {
+        use super::view::tables;
+        self.far_base = tables::far_base(limit);
+        let (queue, records) = tables::queue(limit).map_or((self.queue_stock, 0), |(a, n)| (a - BLOCK_BASE, n));
+        let (arena, bytes) = tables::arena(limit).map_or((self.arena_stock, 0), |(a, n)| (a - BLOCK_BASE, n));
+        self.set_head(eng::HEAD_QUEUE, queue);
+        self.set_head(eng::HEAD_QUEUE_RECORDS, records);
+        self.set_head(eng::HEAD_ARENA, arena);
+        self.set_head(eng::HEAD_ARENA_BYTES, bytes);
+    }
+
     /// The counters of the queue: `head`, `tail` and `dropped`.
     pub fn queue_counters(&self) -> (u32, u32, u32) {
         let q = self.queue_addr();
@@ -248,8 +273,12 @@ impl Host {
             return v;
         }
         let (mut i, tail) = (self.mem.r32(q), self.mem.r32(q + 4));
+        let cap = match self.head(eng::HEAD_QUEUE_RECORDS) {
+            0 => eng::QUEUE_RECORDS,
+            n => n,
+        };
         while i != tail {
-            let at = q + 16 + (i % eng::QUEUE_RECORDS) * 32;
+            let at = q + 16 + (i % cap) * 32;
             v.push(crate::events::parse_rec(&self.mem.read(at, 32)));
             i = i.wrapping_add(1);
         }

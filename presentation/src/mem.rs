@@ -16,7 +16,7 @@ pub const R_C: usize = PM + 0x1A_0000; // chapter 4.C: unit memories; 1 MiB
 pub const R_ROWS: usize = R_C + 0xC_0000;
 pub const R_E: usize = PM + 0x2A_0000; // chapter 4.E: camera, input, minimap state; 1 MiB
 pub const R_D: usize = PM + 0x3A_0000; // chapter 4.D: particle systems, shake; to 0x100_0000
-/// The selection and the control groups (lib.rs): 10 KiB, then 10 groups of 10 KiB; inside the tail of chapter 4.D's region
+/// The selection (ui.rs): the ids, then a bit for each unit number; inside the tail of chapter 4.D's region
 pub const R_SEL: usize = PM + 0xF0_0000;
 /// The interface part (ui.rs and its files): 768 KiB, `R_UI + 0x1_0000 * k` for the state of each file (see `ui.rs`).
 pub const R_UI: usize = PM + 0xF4_0000;
@@ -26,6 +26,11 @@ pub const R_FE: usize = PM + 0x2C0_0000;
 pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from here to the end of the memory), 16 MiB
 /// The music part's state (music.rs): the page after the globals, below the sine table at `R_G + 0x2000`.
 pub const R_MUSIC: usize = PM + 0x1000;
+
+/// Room for a record of each unit number: ten players of 3,200 units, the highest unit limit of a match (engine-play spec 4.14).
+pub const UNIT_IDS: usize = 32016;
+/// Room for a list of one player's units.
+pub const PLAYER_UNITS: usize = 3208;
 
 pub const NAME_RING: usize = 64;
 pub const NAME_SLOT: usize = 1024;

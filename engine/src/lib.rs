@@ -30,6 +30,9 @@ const H_FILL: u32 = 0x24;
 const H_MARK: u32 = 0x28;
 const H_QUEUE: u32 = 0x2c;
 const H_ARENA: u32 = 0x30;
+// btm's own (specs/engine.md, section 3): 0 for the kit's sizes
+const H_QUEUE_RECORDS: u32 = 0x34;
+const H_ARENA_BYTES: u32 = 0x38;
 
 // The data records (kit:layout.json)
 const GAME_TICKS: u32 = 232007;
@@ -38,7 +41,7 @@ const SIM_RANDOM_SEED: u32 = 48172;
 const LOAD_BASE: u32 = 0x1010_0000;
 const LOAD_SIZE: u64 = 67_108_864;
 const QUEUE_RECORDS: u32 = 4096;
-const ARENA_BYTES: u64 = 2_097_152;
+const ARENA_BYTES: u32 = 2_097_152;
 const BLOCK_CEILING: u32 = 268_435_456;
 
 // The allocator. Every allocation is a chunk: a header of 16 bytes (the chunk's size, the size last asked for, a tag that holds
@@ -78,6 +81,14 @@ fn wr16(a: u32, v: u16) {
 fn zero(a: u32, n: u32) {
     if n != 0 {
         unsafe { write_bytes(a as *mut u8, 0, n as usize) }
+    }
+}
+
+/// A size the host may give in the head, or the kit's when the word is 0.
+fn size_word(at: u32, stock: u32) -> u32 {
+    match rd(at) {
+        0 => stock,
+        n => n,
     }
 }
 
@@ -475,7 +486,8 @@ pub extern "C" fn RecordSimEvent(kind: u32, flags: u32, args: u32, count: u32) {
     let q = b + qo;
     let (head, tail) = (rd(q), rd(q + 4));
     let need = (count as u64).div_ceil(6).max(1);
-    if tail.wrapping_sub(head) as u64 + need > QUEUE_RECORDS as u64 {
+    let records = size_word(b + H_QUEUE_RECORDS, QUEUE_RECORDS);
+    if tail.wrapping_sub(head) as u64 + need > records as u64 {
         if unsafe { host_test_mode() } != 0 {
             fail(MSG_QUEUE_FULL);
         } else {
@@ -486,7 +498,7 @@ pub extern "C" fn RecordSimEvent(kind: u32, flags: u32, args: u32, count: u32) {
     let tick = game_tick();
     let mut t = tail;
     for r in 0..need as u32 {
-        let rec = q + 16 + (t % QUEUE_RECORDS) * 32;
+        let rec = q + 16 + (t % records) * 32;
         wr16(rec, kind as u16);
         wr16(rec + 2, if r == 0 { flags as u16 } else { flags as u16 | 0x8000 });
         wr(rec + 4, tick);
@@ -515,7 +527,7 @@ pub extern "C" fn SimCaptureAlloc(bytes: u32, offset: u32) -> u32 {
     let a = b + ao;
     let used = rd(a);
     let n = round8(bytes);
-    if used as u64 + n > ARENA_BYTES {
+    if used as u64 + n > size_word(b + H_ARENA_BYTES, ARENA_BYTES) as u64 {
         if unsafe { host_test_mode() } != 0 {
             fail(MSG_ARENA_FULL);
         } else {

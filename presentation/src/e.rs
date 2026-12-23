@@ -83,7 +83,7 @@ pub struct E {
     last_z: i32,
     mw: i32,
     mh: i32,
-    marks: [u32; 256],
+    marks: [u32; 1024],
 }
 
 #[inline(always)]
@@ -140,7 +140,7 @@ pub unsafe fn match_start() {
     s.drag_next = 0;
     s.ms = 0;
     s.kn = 0;
-    s.marks = [0; 256];
+    s.marks = [0; 1024];
     s.box_active = 0;
     s.last_valid = 0;
     s.mw = 0;
@@ -760,17 +760,17 @@ pub unsafe fn cursor_world16() -> (i32, i32, i32) {
 
 /// The visit marks: one for each unit number.
 pub unsafe fn mark(id: u32) -> bool {
-    id < 8192 && st().marks[(id >> 5) as usize] & (1 << (id & 31)) != 0
+    id < 32768 && st().marks[(id >> 5) as usize] & (1 << (id & 31)) != 0
 }
 
 unsafe fn mark_set(id: u32) {
-    if id < 8192 {
+    if id < 32768 {
         st().marks[(id >> 5) as usize] |= 1 << (id & 31);
     }
 }
 
 pub unsafe fn marks_clear() {
-    st().marks = [0; 256];
+    st().marks = [0; 1024];
 }
 
 /// Sets the mark of every unit of the controller in the visible list of the latest frame (4.A.2.1).

@@ -518,8 +518,10 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     let queue = sim_alloc(c, eng::QUEUE_BYTES)?;
     let arena = sim_alloc(c, eng::ARENA_BYTES)?;
     let h = host(c);
-    h.set_head(eng::HEAD_QUEUE, queue - BLOCK_BASE);
-    h.set_head(eng::HEAD_ARENA, arena - BLOCK_BASE);
+    h.queue_stock = queue - BLOCK_BASE;
+    h.arena_stock = arena - BLOCK_BASE;
+    h.set_head(eng::HEAD_QUEUE, h.queue_stock);
+    h.set_head(eng::HEAD_ARENA, h.arena_stock);
     Ok(())
 }
 
@@ -817,6 +819,8 @@ impl Machine {
         #[cfg(feature = "mods")]
         if let Some((r, options)) = region {
             r.write(&store.data().mem, &options);
+            store.data_mut().mod_max_units = options[crate::mods::resolve::OPTION_MAX_UNITS];
+            store.data_mut().mod_search_steps = options[crate::mods::resolve::OPTION_SEARCH_STEPS];
             store.data_mut().mod_region = Some(Box::new(r));
         }
         #[cfg(feature = "mods")]

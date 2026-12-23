@@ -11,6 +11,7 @@ as for every module) and ends with the `--check` of the canonical-NaN pass. The 
 
 The module keeps everything in the block: the streams at 0x10 and 0x14 (stepped by `GameRand` only), the generator's word in
 `SimGlobals.g_randomSeed`, the load words at 0x20 to 0x28, the queue and the arena at the offsets the host wrote at 0x2c and 0x30.
+The sizes of the queue and the arena are the head's words 0x34 and 0x38 when they are not 0 (btm's own: `specs/engine.md`, section 3, "Larger sizes").
 The allocator uses the head's own words 0x00 (the bump offset, 0 until the first call) and 0x04 (the head of the list of large free
 chunks), 128 lists of free chunks of one size each (from 24 to 1040 bytes) in the 512 bytes at block offset 64, and a header of 16
 bytes before each allocation: the chunk's size, the size last asked for, a tag that holds the chunk's address while the chunk is live,

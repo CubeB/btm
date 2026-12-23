@@ -25,6 +25,9 @@ pub const BYE_WAIT_MS: u64 = 500;
 pub const END_WAIT_MS: u64 = 500;
 /// The most commands a guest may have unacknowledged.
 pub const MAX_PENDING_COMMANDS: usize = 256;
+/// The most commands of a guest that wait at the host for a bundle in a match of large armies (`Host::max_waiting`): a control group of 3,200 units is a command for each, a bundle takes
+/// 64, and none is closed while the match is paused.
+pub const MAX_WAITING_COMMANDS: usize = 16384;
 /// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
 pub const MAX_AHEAD: usize = 900;
 /// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
@@ -91,6 +94,8 @@ pub struct Host<A> {
     pub paused: bool,
     /// 0 waits for ever
     pub drop_ms: u64,
+    /// the most commands of a guest that wait for a bundle; more are discarded
+    pub max_waiting: usize,
     /// datagrams that were not a packet of a link of this match
     pub rejected: u64,
     /// the last tick of the host's match, fixed when it starts to leave: every `Bye` names it
@@ -114,6 +119,7 @@ impl<A: Clone + PartialEq> Host<A> {
             pause_requests: 0,
             paused: false,
             drop_ms: DROP_MS,
+            max_waiting: MAX_PENDING_COMMANDS * 2,
             rejected: 0,
             end: None,
         }
@@ -291,10 +297,10 @@ impl<A: Clone + PartialEq> Host<A> {
                     l.dirty = true;
                 }
                 for c in fresh {
-                    // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than that waiting here is not an honest guest
+                    // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than this waiting here is not an honest guest
                     if c == crate::sequencer::PAUSE {
                         self.pause_requests += 1;
-                    } else if self.seq.waiting(slot) < MAX_PENDING_COMMANDS * 2 {
+                    } else if self.seq.waiting(slot) < self.max_waiting {
                         self.seq.push(slot, c);
                     }
                 }
@@ -557,6 +563,11 @@ impl<A: Clone + PartialEq> Guest<A> {
             left: false,
             ending: None,
         }
+    }
+
+    /// Whether a command would be taken now.
+    pub fn has_room(&self) -> bool {
+        self.out.len() < MAX_PENDING_COMMANDS
     }
 
     /// A command of this guest's player. False when too many wait unacknowledged: the command is not taken.

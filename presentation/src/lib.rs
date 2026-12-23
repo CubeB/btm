@@ -318,7 +318,6 @@ unsafe extern "C" fn keep_all() {
 const VIEW: u32 = 0x1410_0000;
 const VIEW_VIEWER: u32 = 8;
 const VIEW_UNIT_COUNT: u32 = 52;
-const VIEW_UNITS: u32 = 1144;
 const UNIT_SIZE: u32 = 84;
 const UNIT_ALIVE: u32 = 0x1000_0000;
 
@@ -956,7 +955,7 @@ unsafe fn find_unit(view: u32, id: u32) -> u32 {
     let mut hi = n;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let u = view + VIEW_UNITS + mid * UNIT_SIZE;
+        let u = view + view::V_UNITS as u32 + mid * UNIT_SIZE;
         let uid = rd16(u);
         if uid == id {
             return u;
@@ -1316,7 +1315,6 @@ pub(crate) unsafe fn queue_select(id: u32, tick: u32) {
 // The build queue of a factory of the controller's: a queue order that has appeared since the last frame asks for the
 // "addbuild" sound, except where a click of the build menu has asked for it already.
 const VIEW_ORDER_COUNT: u32 = 60;
-const VIEW_ORDERS: u32 = 3042668;
 const ORDER_SIZE: u32 = 24;
 const ORDER_QUEUE_BUILD: u32 = 12;
 static mut SCAN_TICK: u32 = 0;
@@ -1335,7 +1333,7 @@ unsafe fn note_click_add(tick: u32) {
 }
 
 unsafe fn new_build_orders(view: u32, tick: u32) {
-    let n = rd32(view + VIEW_ORDER_COUNT).min(65536);
+    let n = rd32(view + VIEW_ORDER_COUNT).min(view::V_ORDER_ROWS as u32);
     let prev = SCAN_TICK;
     let seen = SCAN_SEEN;
     SCAN_TICK = tick;
@@ -1344,7 +1342,7 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
         return;
     }
     for i in 0..n {
-        let o = view + VIEW_ORDERS + i * ORDER_SIZE;
+        let o = view + view::V_ORDERS as u32 + i * ORDER_SIZE;
         if rd8(o) != ORDER_QUEUE_BUILD {
             continue;
         }
@@ -1490,9 +1488,9 @@ unsafe fn save_prev_units(view: u32) {
     if gg.prev_rows == 0 {
         return;
     }
-    let n = rd32(view + VIEW_UNIT_COUNT).min(5001);
+    let n = rd32(view + VIEW_UNIT_COUNT).min(mem::UNIT_IDS as u32);
     for i in 0..n {
-        let u = view + VIEW_UNITS + i * UNIT_SIZE;
+        let u = view + view::V_UNITS as u32 + i * UNIT_SIZE;
         let d = gg.prev_rows + i as usize * 12;
         mem::w16(d, rd16(u));
         mem::w16(d + 2, rd16(u + 2));
@@ -1535,7 +1533,7 @@ pub(crate) unsafe fn battle_load_frame() {
     mem::perm_reset(mem::R_ARENA);
     fs::cache_clear();
     mem::zero(mem::R_DEFS, core::mem::size_of::<defs::Defs>());
-    gg.prev_rows = mem::alloc(5016 * 12);
+    gg.prev_rows = mem::alloc(mem::UNIT_IDS * 12);
     gg.prev_n = 0;
     if gg.file_kept == 0 && gg.map[0] != 0 {
         // a run that began in a match chooses its files by the name alone (4.B.2): the mission's when a campaign has it with a file
@@ -1662,6 +1660,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         gg.view = view as usize;
         if view != 0 {
             gg.last_view = view as usize;
+            view::locate(view as usize);
         }
         gg.match_event = match_event as i32;
         gg.input = p as usize;

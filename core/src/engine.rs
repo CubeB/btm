@@ -14,6 +14,9 @@ pub const HEAD_FILL: u32 = 0x24;
 pub const HEAD_MARK: u32 = 0x28;
 pub const HEAD_QUEUE: u32 = 0x2c;
 pub const HEAD_ARENA: u32 = 0x30;
+/// btm's own (`specs/engine.md`, section 3): the queue's records and the arena's bytes, 0 for the kit's sizes.
+pub const HEAD_QUEUE_RECORDS: u32 = 0x34;
+pub const HEAD_ARENA_BYTES: u32 = 0x38;
 
 pub const LOAD_PROCESS: i32 = 0;
 pub const LOAD_MATCH: i32 = 1;
@@ -362,5 +365,30 @@ mod tests {
         assert_eq!(at, a + 16);
         assert_eq!((rd32(&mut l.store, scratch), rd32(&mut l.store, a)), (0, 104));
         assert_eq!(failure(&mut l, "SimCaptureAlloc", &[2097152, scratch as i32]), "The sim radar arena is full.");
+    }
+
+    #[test]
+    fn the_heads_sizes_replace_the_kits() {
+        let mut l = rig();
+        let bb = l.store.data().eng.block_base;
+        let scratch = 720896u32;
+        // areas after the block's own queue and arena, as a match above the default unit limit has them outside the block
+        let far = sim_alloc(&mut l.store, 16 + 32 * 8192 + 16 + (4 << 20)).unwrap();
+        let (q, a) = (far, far + 16 + 32 * 8192);
+        for (w, v) in [(HEAD_QUEUE, q - bb), (HEAD_QUEUE_RECORDS, 8192), (HEAD_ARENA, a - bb), (HEAD_ARENA_BYTES, 4 << 20)] {
+            wr32(&mut l.store, bb + w, v);
+        }
+        // a ring that has wrapped: the last record's index is taken modulo the larger size
+        wr32(&mut l.store, q, 5000);
+        wr32(&mut l.store, q + 4, 5000);
+        for _ in 0..8192 {
+            slot(&mut l, "RecordSimEvent", &[1, 0, 0, 0]);
+        }
+        assert_eq!(rd32(&mut l.store, q + 4), 13192);
+        assert_eq!(rd32(&mut l.store, q + 16 + 32 * 8191) as u16, 1);
+        assert_eq!(rd32(&mut l.store, a), 0, "the ring ends before the arena");
+        assert_eq!(slot(&mut l, "SimCaptureAlloc", &[4 << 20, scratch as i32]) as u32, a + 16);
+        assert_eq!(failure(&mut l, "RecordSimEvent", &[1, 0, 0, 0]), "The sim event queue is full.");
+        assert_eq!(failure(&mut l, "SimCaptureAlloc", &[8, scratch as i32]), "The sim radar arena is full.");
     }
 }

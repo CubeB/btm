@@ -47,7 +47,7 @@ struct B {
     prev_opts: u32,
     have_prev: u32,
     /// The viewer's unit numbers in the view of the last frame that drew the fog (a bit set over the ids).
-    ids: [u8; 640],
+    ids: [u8; UNIT_IDS / 8 + 1],
     /// The ends (ticks) of the live death's watching points, at most 20.
     watch: [i32; 20],
     watch_n: u32,
@@ -1070,14 +1070,16 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
     let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || (!switched && (s.prev_len as usize != n || s.prev_opts != opts));
     // the viewer's unit numbers now, against those of the last frame that drew the fog
     let nu = r32(v + V_UNIT_COUNT) as usize;
-    let mut now = [0u8; 640];
+    let mark = tmp_mark();
+    let now = tmp_alloc(s.ids.len());
+    zero(now, s.ids.len());
     let mut fresh = false;
     for i in 0..nu {
         let u = v + V_UNITS + i * U_SIZE;
         if r8(u + U_OWNER) == viewer {
             let id = r16(u + U_ID) as usize;
-            if id < 5120 {
-                now[id >> 3] |= 1 << (id & 7);
+            if id < UNIT_IDS {
+                w8(now + (id >> 3), r8(now + (id >> 3)) | 1 << (id & 7));
                 if s.ids[id >> 3] & (1 << (id & 7)) == 0 {
                     fresh = true;
                 }
@@ -1087,7 +1089,8 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
     if los && fresh && !switched {
         anew = true;
     }
-    s.ids = now;
+    copy(s.ids.as_mut_ptr() as usize, now, s.ids.len());
+    tmp_release(mark);
     if !anew && !switched && n > 0 && s.prev_grid != 0 {
         // the sight grid itself
         anew = sight_differs(src, s.prev_grid as usize, n);

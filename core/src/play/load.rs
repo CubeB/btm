@@ -788,11 +788,13 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
         h.seed_generator(sc.game_seed);
         h.seed_stream(1, sc.crt_seed);
         h.set_game_tick(0);
+        h.place_areas(st.max_units);
         h.reset_queue();
         h.in_tick = false;
         // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
-        h.pathfinding_search_steps = sc.search_steps;
-        h.set_head(0x1c, sc.search_steps);
+        let steps = if h.mod_search_steps != 0 { h.mod_search_steps } else { sc.search_steps };
+        h.pathfinding_search_steps = steps;
+        h.set_head(0x1c, steps);
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);
