@@ -3346,7 +3346,11 @@ F2's release, which makes none.)
 
 **The light bar**, each frame while it runs, after the layers are blitted: if X < 277, X increases by 21, and on
 reaching 277 or more X becomes 277 and the module plays `OPTIONS`; when X passes L in that step (X > L, the old X < L),
-frame 2 of the common archive's `LIGHTBAR` is drawn into `FLIPSURFACE` at its own offsets. Then A increases by 6 while
+frame 2 of the common archive's `LIGHTBAR` is drawn into `FLIPSURFACE` at (0, 0) with its offsets taken as 0
+(`Sprite("anims/commongui.gaf:LIGHTBAR:2:0,0", 0, 0)`), as frame 1 is for the status panel (the battle spec's 4.A.8). The frame is an
+empty panel of 149 by 354, so it covers the whole surface: the back of the page that swings open, which stays at x 127 to 277 beside
+the options panel. (Unrecorded: no stored scenario runs the bar beyond L. The file's offsets, (121, 141), would leave most of the options menu's buttons
+on the page.) Then A increases by 6 while
 X < L, else decreases by 6 (not below 0). Then a `quad` on `screen` of the whole of `FLIPSURFACE` (source corners
 `1,1,127,1,127,351,1,351`, i.e. (1, 1) to (width - 1, height - 1)) onto:
 
