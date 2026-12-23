@@ -1,6 +1,7 @@
 -- The icons of a mod that ships an iconcfg.ini, by type and owner. A group is what is drawn with one image, or as dots of one
 -- size: the lists its drawing call takes, filled anew each tick.
 
+local fit = Megamap.fit
 local icons = {}
 Megamap.icons = icons
 
@@ -151,7 +152,7 @@ local function typeInfo(kind)
   local info = types[kind]
   if not info then
     local def = UnitDefs[kind] or {}
-    info = {def = def, picture = pictureOf(def), size = def.mobile and 3 or 5, plain = {}, chosen = {}}
+    info = {def = def, picture = pictureOf(def), size = def.mobile and fit.dot or fit.block, plain = {}, chosen = {}}
     types[kind] = info
   end
   return info
@@ -178,7 +179,7 @@ function icons.ofContact(owner)
   end
   local g = contacts[owner]
   if not g then
-    g = group(contactPicture, 3, owner, false)
+    g = group(contactPicture, fit.dot, owner, false)
     contacts[owner] = g
   end
   return g

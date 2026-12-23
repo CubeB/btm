@@ -409,7 +409,7 @@ descriptions of what the TADR features do. What they do is observable, so it is 
   player opens it and turned away closes it, with the camera then at the pointer's place. Escape closes it in the default order
   mode; in another it is left to the game and to other mods.
 - **The picture** is the map with fog, as large as fits the battle rect with its proportions kept, centred. On it: indestructible
-  features, as dots of their size; units and contacts; projectiles as 2 × 2 dots; and the camera's rectangle.
+  features, as dots of their size but no larger than a building without an icon; units and contacts; projectiles as 2 × 2 dots; and the camera's rectangle.
 - **Icons.** A unit in sight has its type's icon, and a contact the icon for contacts, each in its owner's colour. A mod that
   ships `iconcfg.ini` in its data gives the icons: its [Icon] section, a list `category = file.pcx` whose first match wins;
   or, with none or with UseDefaultIcon=true, the files with the fixed names (COMMANDER, AIRCRAFTCOMBAT, AIRCONS, CONS,
@@ -417,13 +417,16 @@ descriptions of what the TADR features do. What they do is observable, so it is 
   contact has the icon NONE, in a list the one of the category `nothing`; a type that no other icon fits has UNKNOWN, in a list
   `unknow`. A commander has `<side>.pcx` first, when there is one. An icon whose file is missing is a dot.
   The [Option] section gives the colours that are replaced: FillColor (0) by the owner's, TransparentColor (9) by nothing, SelectedColor (89) and HoverColor (84). The mod ships no icons, so
-  without them units are dots: 3 pixels, 5 for a building, with a white outline when selected.
+  without them units are dots: 3 pixels, 5 for a building, with a white outline when selected; in a battle rect at least 832 pixels
+  high, 5 and 9. A contact's dot has the size of a unit's.
 - **Rings.** Radar, sonar and jammer rings of the selected units; with Shift, the weapon ranges of the own or allied unit
   under the pointer, and the order lines of the selected units.
 - **Orders.** A click with an order mode or a build type set does what it does in the battle view, at the place under the
   pointer. In the default mode a left click on an own unit selects it, a drag selects the own units in the box, and any
   other click gives the default order, by the button the interface uses for it. A double click on an own unit selects all of its
-  type on the map; on ground it closes the megamap with the camera there. Features can't be targeted.
+  type on the map; on ground it closes the megamap with the camera there.
+  The default order never takes a feature: on ground it is a move, over a tree or a wreck too, for the selected units that can
+  move, and nothing for the others. An order mode, such as reclaim, takes the feature at the exact place under the pointer.
 
 | Setting | Type | Default |
 | --- | --- | --- |
