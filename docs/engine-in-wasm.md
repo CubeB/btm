@@ -59,8 +59,10 @@ load, free, dump or menu queries, which no match reaches. The 27 that change a m
 `services.rs`, `files_svc.rs`, `gaf_tables.rs`, `events.rs`, `rand.rs`: about 1,200 lines.
 
 - `GameRand`, `RandomInt`: the three random words, which are hashed every tick.
-- `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc`, `LoadAlloc`: the allocator decides which table element
-  an object takes, and the hash judges that (`specs/engine-core.md`, section 3, "Pointers are IDs").
+- `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc`, `LoadAlloc`: the addresses the allocator returns, its overhead
+  and where an allocation lies are free and never hashed, since a pointer hashes as an ID or as `heap`
+  (`specs/engine-core.md`, section 3, "Pointers are IDs"). Which table element an object takes is judged where the
+  module that owns the table chooses it.
 - `RecordSimEvent`, `SimCaptureAlloc`: the sim event queue and the radar arena, which are the second judged output.
 - `Emit`, `SchedPassDeliver`: outboxes, inboxes and the order of delivery.
 - `TdfFile_*`, `TdfRecord_*`, `BuildDataPath`: the parser of the game's text data. Its output is what every unit,
