@@ -1120,8 +1120,9 @@ fn in_blast(p: vec2<i32>) -> bool {
 }
 
 fn shard_seen(p: vec2<i32>, h: f32) -> u32 {
-    let seen = mask_at(p) & 3u;
-    if (seen == 0u || in_blast(p)) {
+    let tag = mask_at(p);
+    let seen = tag & 3u;
+    if (seen == 0u || (tag & 128u) != 0u || in_blast(p)) {
         return 0u;
     }
     if (u.shape.z == 0.0) {

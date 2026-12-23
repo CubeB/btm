@@ -976,10 +976,12 @@ mod tests {
             "sprite screen 280 180 320 220 anims/green%20trees.gaf:tree1:3 300 200",
             "sprite_shadow screen 280 180 320 220 anims/green%20trees.gaf:tree%20boom:3 300 200",
             "sprite_blend screen 280 180 320 220 anims/green%20trees.gaf:tree%20boom:0 300 200",
+            // the light of an explosion
+            "sprite_shadow screen 268 168 332 232 @ExplosionFrame:64x64:d108dcb141a1966b 300 200",
         ]);
-        assert_eq!(super::super::moved::bursts(&blasts, &all, 0..4), [0, 3]);
+        assert_eq!(super::super::moved::bursts(&blasts, &all, 0..5), [0, 3, 4]);
         assert_eq!(super::super::moved::bursts(&blasts, &all, 1..3), [0; 0]);
-        assert_eq!(dark().ranges(&all, 0..4, VIEW), [0..0; 0]);
+        assert_eq!(dark().ranges(&all, 0..5, VIEW), [0..0; 0]);
     }
 
     #[test]

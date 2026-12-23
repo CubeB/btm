@@ -728,7 +728,9 @@ number past the end of its range counts as that end. A position is from -16384 t
   without a word to the script. The selection box and the bars of a lifted unit are not moved.
 - **Wreckage** and cartridge cases, which count as shards, are hidden by the models that are higher where it is seen, and by the game's pictures of explosions, flames and shells (as told below), and of features that blow up (a `sprite` or `sprite_blend`
   of a feature's file with the entry that a feature's `seqnamedie` names and no feature's `seqname`), wherever they cover it, whatever its height:
-  a piece inside or behind an explosion comes out of it as it flies clear.
+  a piece inside or behind an explosion comes out of it as it flies clear. The light of explosions on the ground (`@ExplosionFrame`, `specs/presentation-battle.md`, section 4.D.6.4)
+  hides it too, by its strength: the rows of `Light` that the frame's lights have at a pixel are added up, and of the piece's pixels there none is left out up to a
+  sum of 24, all are from 60, and in between a share that grows evenly. The wreckage that the game itself draws stays as it draws it.
 - **Many in one call.** `Fx.lights`, `Fx.wakes`, `Fx.puffs`, `Fx.marks`, `Fx.shards`, `Fx.cases`, `Fx.topples`, `Fx.hazes` and `Fx.trails` take the arguments of `Fx.light`, `Fx.wake`, `Fx.puff`, `Fx.mark`, `Fx.shard`, `Fx.case`, `Fx.topple`, `Fx.haze` and `Fx.trail`, and
   after the last of them (*h* of a light counts, as `nil` when it is left out) an optional *n*. Each argument but the *kind* of `Fx.marks`, which is one for the call, is a list with
   a number for each thing, or one number for all of them. The first (*x*, *ax*) is always a list. The things are the first *n* entries of the lists; without

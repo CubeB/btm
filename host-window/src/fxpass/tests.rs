@@ -560,6 +560,24 @@ fn an_explosion_hides_the_wreckage_behind_it() {
 }
 
 #[test]
+fn the_light_of_an_explosion_hides_the_wreckage_pixel_by_pixel() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[GRAY as u8; W * H]);
+    let piece = FxFrame { shards: vec![shard([290.0, 120.0], 150.0, 0.0)], ..frame() };
+    let mut lit = piece.clone();
+    // all of it in the west, every other pixel in the east
+    for i in (0..W * H).filter(|i| i % W < 285 || (i % W + i / W) % 2 == 0) {
+        lit.mask[i] |= FLASH;
+    }
+    let all = changed(&with(&mut g, &piece), &plain);
+    let part = changed(&with(&mut g, &lit), &plain);
+    assert!(all.iter().any(|i| i % W < 285));
+    assert_eq!(part, all.iter().copied().filter(|i| i % W >= 285 && (i % W + i / W) % 2 == 1).collect::<Vec<_>>());
+    // it does nothing else
+    assert_eq!(with(&mut g, &FxFrame { shards: vec![], ..lit }), plain);
+}
+
+#[test]
 fn a_cartridge_case_is_round_with_a_rim_a_neck_and_a_dark_mouth() {
     let Some(mut g) = gpu() else { return };
     let plain = convert(&mut g, &[GRAY as u8; W * H]);

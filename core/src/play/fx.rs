@@ -287,8 +287,8 @@ pub struct Fx {
     pub screen_start: usize,
     /// Ranges of `Packet::ops` that draw things that give light (shots, beams, explosions, nano particles, flames), in order.
     pub emissive: Vec<Range<usize>>,
-    /// The places in `Packet::ops` of the pictures of features that blow up, in order, for a frame with shards: they hide those, and are
-    /// no light.
+    /// The places in `Packet::ops` of the pictures of features that blow up and of the light of explosions (`@ExplosionFrame`), in
+    /// order, for a frame with shards: they hide those, and are no light.
     pub bursts: Vec<usize>,
     pub lights: Vec<Light>,
     pub rings: Vec<Ring>,

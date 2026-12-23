@@ -21,6 +21,8 @@ pub const BEAM: u8 = 16;
 pub const STILL: u8 = 32;
 /// Of a picture of an explosion, a flame or a shell, which hides what flies behind it (`Shard`).
 pub const BLAST: u8 = 64;
+/// Of the white light of an explosion: a pixel of what flies isn't drawn on it. Where the light is weaker fewer pixels have it.
+pub const FLASH: u8 = 128;
 
 /// The map's ground: a height for each corner of its cells of 16 by 16 pixels, and the level of the sea.
 #[derive(Debug, Default)]
@@ -271,7 +273,7 @@ pub struct FxFrame {
     pub camera: (i32, i32),
     /// The same `Arc` for as long as the map is the same.
     pub ground: Arc<Ground>,
-    /// A byte for each pixel of the frame: `SEEN`, `GROUND`, `EMISSIVE`, `BEAM`, `STILL`, `BLAST`.
+    /// A byte for each pixel of the frame: `SEEN`, `GROUND`, `EMISSIVE`, `BEAM`, `STILL`, `BLAST`, `FLASH`.
     pub mask: Vec<u8>,
     pub lights: Vec<Light>,
     pub rings: Vec<Ring>,

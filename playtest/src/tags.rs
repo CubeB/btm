@@ -26,6 +26,10 @@ const PIECE: i32 = 80;
 const OF_BEAM: u8 = 2;
 const OF_BLAST: u8 = 4;
 
+/// The rows of `Light` that the lights of explosions add up to at a pixel: up to the first the ground shows, from the second it is white.
+const FAINT: u8 = 24;
+const WHITE: u8 = 60;
+
 type Area = [usize; 4];
 
 #[derive(PartialEq, Clone, Copy)]
@@ -49,6 +53,8 @@ pub struct Tagger {
     hue: Vec<Vec<u8>>,
     lit: Vec<Vec<u8>>,
     before: Vec<u8>,
+    /// The rows of the lights of explosions, added up for each pixel of the frame.
+    flash: Vec<u8>,
     /// The masks of the last frame, with its view: all of them outside of that is 0.
     masks: (Vec<Target>, Area),
     ground: Option<(Arc<FxGround>, Arc<Ground>)>,
@@ -92,6 +98,8 @@ pub struct Tags<'a> {
     spent: usize,
     has_ground: bool,
     has_light: bool,
+    /// Where the lights of explosions are.
+    flash: Option<Area>,
     /// The frame before the panels were drawn, of a view that is moved.
     under: Option<Vec<u8>>,
     /// In the pass's form; none while the view has no place on the frame.
@@ -139,7 +147,7 @@ pub fn picture(r: &Renderer) -> Vec<u8> {
 
 impl<'a> Tags<'a> {
     pub fn new(of: &'a mut Tagger, fx: &'a Fx) -> Tags<'a> {
-        Tags { of, fx, size: (0, 0), detail: 1, view: [0; 4], stage: Stage::World, range: 0, burst: false, spent: 0, has_ground: false, has_light: false, under: None, masks: Vec::new(), shape: None }
+        Tags { of, fx, size: (0, 0), detail: 1, view: [0; 4], stage: Stage::World, range: 0, burst: false, spent: 0, has_ground: false, has_light: false, flash: None, under: None, masks: Vec::new(), shape: None }
     }
 
     /// Whether operation `i` is one to look at: most of the world's are not.
@@ -243,6 +251,10 @@ impl<'a> Tags<'a> {
             self.range += 1;
         }
         self.burst = self.fx.bursts.binary_search(&i).is_ok();
+        if self.burst && tk[0] == "sprite_shadow" {
+            self.flash(tk, r);
+            return None;
+        }
         let within = self.burst || self.fx.emissive.get(self.range).is_some_and(|e| e.start <= i);
         if !within || !self.has_ground || self.stage != Stage::World || tk.len() < 6 || tk[1] != "screen" {
             return None;
@@ -275,6 +287,26 @@ impl<'a> Tags<'a> {
             }
         }
         Some(a)
+    }
+
+    /// The light of an explosion, which the game draws after all that stands on the ground.
+    fn flash(&mut self, tk: &[&str], r: &mut Renderer) {
+        if !self.has_ground || self.stage != Stage::World || tk.len() < 9 || tk[1] != "screen" {
+            return;
+        }
+        let Some(a) = self.within([pnum(tk[2]), pnum(tk[3]), pnum(tk[4]), pnum(tk[5])]) else { return };
+        let Some(p) = r.picture(tk[6]) else { return };
+        let (w, h) = self.size;
+        let mut sum = Target { w: w as i32, h: h as i32, pix: std::mem::take(&mut self.of.flash), ext: None };
+        if self.flash.is_none() {
+            sum.pix.clear();
+            sum.pix.resize(w * h, 0);
+        }
+        let clip = Clip { l: a[0] as i32, t: a[1] as i32, r: a[2] as i32 - 1, b: a[3] as i32 - 1 };
+        draw_cells(&mut sum, &clip, &p, pnum(tk[7]), pnum(tk[8]), |s, c| *s = s.saturating_add(c.saturating_sub(79)));
+        self.of.flash = sum.pix;
+        let f = self.flash.unwrap_or(a);
+        self.flash = Some([f[0].min(a[0]), f[1].min(a[1]), f[2].max(a[2]), f[3].max(a[3])]);
     }
 
     pub fn lit(&mut self, a: Area, tk: &[&str], r: &Renderer) {
@@ -324,6 +356,20 @@ impl<'a> Tags<'a> {
                 }
                 if self.has_light {
                     shine(m, &self.of.lit[i][row.clone()], &self.of.hue[i][row], now);
+                }
+            }
+        }
+        if let Some(a) = self.flash {
+            let k = self.detail;
+            for (i, mask) in self.masks.iter_mut().enumerate() {
+                for y in a[1]..a[3] {
+                    let row = y * self.size.0;
+                    for x in a[0]..a[2] {
+                        let s = self.of.flash[row + x];
+                        if s > FAINT && (s >= WHITE || (s - FAINT) as f32 > grain(x * k + i % k, y * k + i / k) * (WHITE - FAINT) as f32) {
+                            mask.pix[row + x] |= FLASH;
+                        }
+                    }
                 }
             }
         }
@@ -512,6 +558,11 @@ fn note(lit: &mut [u8], hue: &mut [u8], before: &[u8], now: &[u8], of: u8) {
     }
 }
 
+/// A number from 0 to 1 for a pixel, spread evenly over its neighbours and over any few of them.
+fn grain(x: usize, y: usize) -> f32 {
+    (52.982_92 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract()
+}
+
 fn shine(m: &mut [u8], lit: &[u8], hue: &[u8], now: &[u8]) {
     let n = m.len().min(lit.len()).min(hue.len()).min(now.len());
     let (m, lit, hue, now) = (&mut m[..n], &lit[..n], &hue[..n], &now[..n]);
@@ -638,6 +689,27 @@ mod tests {
         let m = d.draw(&mut packet(&list, Some(Fx { emissive: vec![], bursts: vec![2], ..fx() }))).1.unwrap().mask;
         let at = |x: usize, y: usize| m[y * 640 + x];
         assert_eq!((at(215, 112), at(222, 107), at(228, 107), at(302, 105)), (SEEN_FULL, SEEN_FULL | BLAST, SEEN_FULL, SEEN_FULL));
+    }
+
+    #[test]
+    fn the_light_of_an_explosion_hides_the_more_the_whiter_it_is() {
+        let mut d = drawer("flash");
+        // four bands of 20 by 40: nothing, and rows 10, 21 and 31 of the light
+        let pix = (0..3200).map(|i| [255, 89, 100, 110][i % 80 / 20]).collect();
+        d.r.pics.insert("@ExplosionFrame:t".into(), std::rc::Rc::new(Picture { w: 80, h: 40, transparent: 255, pix, ..Default::default() }));
+        let light = "sprite_shadow screen 128 32 640 448 @ExplosionFrame:t 200 200";
+        let list = ["fill screen 128 32 640 448 40", light, light, "fill screen 128 32 640 448 40"];
+        let fx = Fx { emissive: vec![], bursts: vec![1, 2], world_end: 3, ..fx() };
+        let m = d.draw(&mut packet(&list[..3], Some(fx.clone()))).1.unwrap().mask;
+        let share = |m: &[u8], band: usize| (0..800).filter(|i| m[(200 + i / 20) * 640 + 200 + band * 20 + i % 20] & FLASH != 0).count();
+        // two of them: 20, 42 and 62
+        assert_eq!((share(&m, 0), share(&m, 1), share(&m, 3)), (0, 0, 800));
+        assert!((360..440).contains(&share(&m, 2)), "{}", share(&m, 2));
+        assert_eq!(m.iter().filter(|m| **m & FLASH != 0).count(), share(&m, 2) + 800);
+        // a frame after it has none left over
+        let m = d.draw(&mut packet(&list[..2], Some(Fx { bursts: vec![1], world_end: 2, ..fx }))).1.unwrap().mask;
+        assert_eq!((share(&m, 1), share(&m, 2)), (0, 0));
+        assert!((120..190).contains(&share(&m, 3)), "{}", share(&m, 3));
     }
 
     #[test]

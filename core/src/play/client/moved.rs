@@ -85,9 +85,13 @@ fn file_of(name: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The pictures among the operations that are of a feature that blows up (`blasts`, `<file>:<entry>` in lower case).
+/// The pictures among the operations that are of a feature that blows up (`blasts`, `<file>:<entry>` in lower case), and the light of
+/// explosions on what is under them (`specs/presentation-battle.md`, 4.D.6.4).
 pub fn bursts(blasts: &HashSet<Vec<u8>>, ops: &[LiveOp], within: Range<usize>) -> Vec<usize> {
     let is = |l: &str| {
+        if let Some(shadow) = l.strip_prefix("sprite_shadow screen ") {
+            return shadow.split(' ').nth(4)?.starts_with("@ExplosionFrame:").then_some(());
+        }
         let mut w = l.strip_prefix("sprite screen ").or_else(|| l.strip_prefix("sprite_blend screen "))?.split(' ').skip(4);
         let name = w.next()?;
         // the explosions of `anims/fx.gaf` are told by their places
