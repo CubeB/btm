@@ -17,7 +17,7 @@ use std::sync::Arc;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{TextureFormat as F, TextureUsages as U};
 
-use crate::fx::{half, mark_block, Case, Flare, FxFrame, Ground, Light, MarkKind, Puff, Relief, Shape, Shard, Shore, Tilt, Wake, BLOCK, CAST, SEEN, SUN};
+use crate::fx::{half, mark_block, Case, Flare, FxFrame, Ground, Light, MarkKind, Puff, Relief, Shape, Shard, Shore, Tilt, Tones, Wake, BLOCK, CAST, SEEN, SUN};
 use crate::gpu::{tex, view};
 
 mod more;
@@ -187,11 +187,13 @@ struct Sized {
     under: wgpu::Texture,
 }
 
-/// The distances and the openness of a map's shores, and the map's size in pixels.
-type Coast = (wgpu::Texture, wgpu::Texture, [f32; 2]);
+/// What is worked out of a map's water, on a thread.
+type Toned = (Shore, Option<Tones>);
+/// The distances and the openness of a map's shores, the map's size in pixels, and its `Tones`.
+type Coast = (wgpu::Texture, wgpu::Texture, [f32; 2], Option<[wgpu::Texture; 2]>);
 
 enum Shores {
-    Working(Receiver<(Option<Relief>, Option<Shore>)>),
+    Working(Receiver<(Option<Relief>, Option<Toned>)>),
     /// No coast for a map with no water.
     Ready(Option<wgpu::Texture>, Option<Coast>),
 }
@@ -244,15 +246,28 @@ fn vertices(size: u64, step: wgpu::VertexStepMode, attributes: &[wgpu::VertexAtt
     wgpu::VertexBufferLayout { array_stride: size, step_mode: step, attributes }
 }
 
+/// A cross-section of a wake.
+#[derive(Clone, Copy)]
+struct Section {
+    at: [f32; 2],
+    half: f32,
+    height: f32,
+    foam: f32,
+}
+
 /// The pieces of the wakes as triangles: x, y; across, along, half width; height, foam. Pieces that join are one ribbon, with one
-/// cross-section where they meet; `along` counts from its higher end, which is the boat's.
+/// cross-section where they meet; `along` counts from its higher end, which is the boat's. A ribbon goes round its bends in a curve,
+/// and is no wider on the inner side of one than there is room, so that it doesn't lie over itself.
 fn ribbons(wakes: &[Wake]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(wakes.len() * 42);
-    let unit = |w: &Wake| {
-        let d = [w.b[0] - w.a[0], w.b[1] - w.a[1]];
-        let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
-        if l > 1e-3 { ([d[0] / l, d[1] / l], l) } else { ([0.0, 0.0], 0.0) }
+    let mut out = Vec::with_capacity(wakes.len() * 84);
+    let less = |a: [f32; 2], b: [f32; 2]| [a[0] - b[0], a[1] - b[1]];
+    let long = |v: [f32; 2]| (v[0] * v[0] + v[1] * v[1]).sqrt();
+    let unit = |v: [f32; 2]| {
+        let l = long(v);
+        if l > 1e-3 { [v[0] / l, v[1] / l] } else { [0.0; 2] }
     };
+    // how far a way turns into the next, in radians, above 0 to the right
+    let turn = |p: [f32; 2], q: [f32; 2]| (p[0] * q[1] - p[1] * q[0]).atan2(p[0] * q[0] + p[1] * q[1]);
     let mut from = 0;
     while from < wakes.len() {
         let mut to = from + 1;
@@ -261,33 +276,61 @@ fn ribbons(wakes: &[Wake]) -> Vec<f32> {
         }
         let run = &wakes[from..to];
         from = to;
-        let units: Vec<_> = run.iter().map(unit).collect();
-        let total: f32 = units.iter().map(|u| u.1).sum();
-        let last = run[run.len() - 1];
-        let ahead = run[0].height[0] + run[0].foam[0] < last.height[1] + last.foam[1];
-        // the way across at the joint before piece i: square to the mean of the two directions
-        let side = |i: usize| {
-            let (p, q) = (units[i.saturating_sub(1)].0, units[i.min(units.len() - 1)].0);
-            let s = [p[0] + q[0], p[1] + q[1]];
-            let l = (s[0] * s[0] + s[1] * s[1]).sqrt();
-            let d = if l > 0.2 { [s[0] / l, s[1] / l] } else { q };
-            // a little wider at a bend, so that the ribbon keeps its width
-            let wide = 1.0 / (d[0] * q[0] + d[1] * q[1]).abs().clamp(0.7, 1.0);
-            [-d[1] * wide, d[0] * wide]
-        };
-        let mut gone = 0.0;
-        for (i, w) in run.iter().enumerate() {
-            let next = gone + units[i].1;
-            let end = |at: [f32; 2], s: [f32; 2], way: f32, k: usize, v: f32| {
-                let along = if ahead { total - way } else { way };
-                [at[0] + s[0] * w.half[k] * v, at[1] + s[1] * w.half[k] * v, v, along, w.half[k], w.height[k], w.foam[k]]
-            };
-            let (sa, sb) = (side(i), side(i + 1));
-            let corners = [end(w.a, sa, gone, 0, -1.0), end(w.a, sa, gone, 0, 1.0), end(w.b, sb, next, 1, -1.0), end(w.b, sb, next, 1, 1.0)];
-            for c in [0, 1, 2, 2, 1, 3] {
-                out.extend_from_slice(&corners[c]);
+        let section = |w: &Wake, k: usize| Section { at: [w.a, w.b][k], half: w.half[k], height: w.height[k], foam: w.foam[k] };
+        let own: Vec<Section> = std::iter::once(section(&run[0], 0)).chain(run.iter().map(|w| section(w, 1))).collect();
+        let ways: Vec<_> = own.windows(2).map(|w| unit(less(w[1].at, w[0].at))).collect();
+        let bend = |i: usize| if i == 0 || i >= ways.len() { 0.0 } else { turn(ways[i - 1], ways[i]).abs() };
+        let mut all = vec![own[0]];
+        for (i, w) in own.windows(2).enumerate() {
+            let steps = ((bend(i) + bend(i + 1)) / 0.16).ceil().clamp(1.0, 6.0) as usize;
+            // the curve through the four around it
+            let (p, q) = (own[i.saturating_sub(1)].at, own[(i + 2).min(own.len() - 1)].at);
+            for k in 1..=steps {
+                let t = k as f32 / steps as f32;
+                let curve = |k: usize| {
+                    let (a, b, c, d) = (p[k], w[0].at[k], w[1].at[k], q[k]);
+                    b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+                };
+                let mix = |a: f32, b: f32| a + (b - a) * t;
+                let at = if k == steps { w[1].at } else { [curve(0), curve(1)] };
+                all.push(Section { at, half: mix(w[0].half, w[1].half), height: mix(w[0].height, w[1].height), foam: mix(w[0].foam, w[1].foam) });
             }
-            gone = next;
+        }
+        let ways: Vec<_> = all.windows(2).map(|w| less(w[1].at, w[0].at)).collect();
+        let n = all.len();
+        // the room to the left and to the right of each section
+        let mut room = vec![[f32::MAX; 2]; n];
+        for i in 1..n - 1 {
+            let a = turn(ways[i - 1], ways[i]);
+            if a.abs() > 1e-3 {
+                room[i][(a > 0.0) as usize] = 0.4 * (long(ways[i - 1]) + long(ways[i])) / a.abs();
+            }
+        }
+        for (i, j) in (1..n).map(|i| (i, i - 1)).chain((0..n - 1).rev().map(|i| (i, i + 1))) {
+            let far = 0.5 * long(ways[i.min(j)]);
+            (0..2).for_each(|k| room[i][k] = room[i][k].min(room[j][k] + far));
+        }
+        let total: f32 = ways.iter().map(|w| long(*w)).sum();
+        let ahead = all[0].height + all[0].foam < all[n - 1].height + all[n - 1].foam;
+        let mut gone = 0.0;
+        let mut last = None;
+        for (i, c) in all.iter().enumerate() {
+            let (p, q) = (unit(ways[i.saturating_sub(1)]), unit(ways[i.min(n - 2)]));
+            // the way across is square to the mean of the two directions
+            let s = [p[0] + q[0], p[1] + q[1]];
+            let d = if long(s) > 0.2 { unit(s) } else { q };
+            if i > 0 {
+                gone += long(ways[i - 1]);
+            }
+            let along = if ahead { total - gone } else { gone };
+            let ends = [-1.0f32, 1.0].map(|v| {
+                let r = c.half.min(room[i][(v > 0.0) as usize]) * v;
+                [c.at[0] - d[1] * r, c.at[1] + d[0] * r, v, along, c.half, c.height, c.foam]
+            });
+            if let Some(last) = last.replace(ends) {
+                let corners: [[f32; 7]; 4] = [last[0], last[1], ends[0], ends[1]];
+                [0, 1, 2, 2, 1, 3].iter().for_each(|&k: &usize| out.extend_from_slice(&corners[k]));
+            }
         }
     }
     out
@@ -613,6 +656,9 @@ impl FxPass {
         let case = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2];
         let puff = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x2];
         let wake = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x3, 2 => Float32x2];
+        // heights add up, and of the foam the most counts, so that no edge shows where wakes cross
+        let one = |operation| wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation };
+        let laid = Some(wgpu::BlendState { color: one(wgpu::BlendOperation::Add), alpha: one(wgpu::BlendOperation::Max) });
         let add = Some(wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
@@ -624,7 +670,7 @@ impl FxPass {
         for (name, vs, format, blend, buffer) in [
             ("web", "vs", HDR, None, None),
             ("surf", "vs", HDR, None, None),
-            ("wake_fs", "wake_vs", HDR, add, Some(vertices(28, S::Vertex, &wake))),
+            ("wake_fs", "wake_vs", HDR, laid, Some(vertices(28, S::Vertex, &wake))),
             ("waves", "vs", HDR, None, None),
             ("water", "vs", HDR, None, None),
             ("ring_fs", "ring_vs", HDR, add, Some(vertices(20, S::Instance, &ring))),
@@ -854,7 +900,13 @@ impl FxPass {
             let g = ground.clone();
             let limit = device.limits().max_texture_dimension_2d as usize;
             let work = move || {
-                let _ = tx.send((Relief::of(&g, limit), Shore::of(&g, limit)));
+                let _ = tx.send((
+                    Relief::of(&g, limit),
+                    Shore::of(&g, limit).map(|s| {
+                        let tones = Tones::of(&g, &s);
+                        (s, tones)
+                    }),
+                ));
             };
             // with no thread to be had, the sender is dropped and the map has no shores
             let _ = std::thread::Builder::new().name("fx-shore".into()).spawn(work);
@@ -876,7 +928,7 @@ impl FxPass {
             upload(queue, &t, &bytes, (w, h), 8);
             t
         });
-        *state = Shores::Ready(relief, shore.map(|s| {
+        *state = Shores::Ready(relief, shore.map(|(s, tones)| {
             let (w, h) = (s.size.0 as u32, s.size.1 as u32);
             let cells = tex(device, "fx shore", w, h, F::Rg16Float, U::TEXTURE_BINDING | U::COPY_DST);
             let bytes: Vec<u8> = s.cells.iter().flat_map(|c| [half(c[0]), half(c[1])]).flat_map(u16::to_le_bytes).collect();
@@ -884,7 +936,15 @@ impl FxPass {
             let (w, h) = (s.open_size.0 as u32, s.open_size.1 as u32);
             let open = tex(device, "fx open", w, h, F::R8Unorm, U::TEXTURE_BINDING | U::COPY_DST);
             upload(queue, &open, &s.open, (w, h), 1);
-            (cells, open, s.map)
+            let tones = tones.map(|t| {
+                let (w, h) = (t.size.0 as u32, t.size.1 as u32);
+                [("fx beach", &t.beach), ("fx sea", &t.sea)].map(|(name, v)| {
+                    let t = tex(device, name, w, h, F::Rgba8Unorm, U::TEXTURE_BINDING | U::COPY_DST);
+                    upload(queue, &t, v.as_flattened(), (w, h), 4);
+                    t
+                })
+            });
+            (cells, open, s.map, tones)
         }));
     }
 
@@ -968,7 +1028,7 @@ impl FxPass {
         let bright = fx.glow.is_some_and(|g| g.0 > 0.0);
         let glow = fx.glow.filter(|_| bright).or(asks.glow.then_some((0.8, 24.0)));
         let levels = glow.map_or(0, |g| ((g.1.max(2.0) / 2.0).log2().ceil() as usize + 1).clamp(2, LEVELS));
-        let wet = fx.water.unwrap_or(crate::fx::Water { time: 0.0, caustics: 0.0, scale: 48.0, surf: 0.0, surf_reach: 0.0 });
+        let wet = fx.water.unwrap_or(crate::fx::Water { time: 0.0, caustics: 0.0, scale: 48.0, surf: 0.0, surf_reach: 0.0, shallows: 0.0 });
         let flag = |on: bool| on as i32 as f32;
         let map = shores.map_or([1.0, 1.0], |s| s.2);
         // The corner is where the view's is, also when that is outside the frame.
@@ -987,7 +1047,7 @@ impl FxPass {
             sun.map_or([0.0; 4], |s| [s.strength.min(1.0), s.softness.clamp(0.3, 24.0), 1.0, flag(s.lights)]),
             [relief.map_or(1.0, |r| r.width() as f32), relief.map_or(1.0, |r| r.height() as f32), flag(marked), flag(smoky)],
             [k as f32, quality.waves as f32, quality.step, flag(quality.rich)],
-            [quality.web as f32 / 24.0, flag(bright), 0.0, 0.0],
+            [quality.web as f32 / 24.0, flag(bright), if shores.is_some_and(|s| s.3.is_some()) { wet.shallows } else { 0.0 }, 0.0],
             fx.grade.map_or([0.0; 4], |g| [g.hue, g.saturation, g.contrast, 1.0]),
             fx.grade.map_or([0.0; 4], |g| g.flash),
             [crowd, crowded(fx.lights.iter().map(|l| l.rgb.iter().fold(0.0, |a: f32, b| a.max(*b)) * l.radius), 10.0, 40.0), 0.0, 0.0],
@@ -1027,18 +1087,19 @@ impl FxPass {
         }
         let bed = if bed { &s.bed } else { blank };
         let mut scene = frame;
-        if let Some((cells, open, _)) = shores.filter(|_| water) {
+        if let Some((cells, open, _, tones)) = shores.filter(|_| water) {
             self.draw_on(device, e, Draw { pipe: "web", on: &self.web, and: None, clear: true, scissor: [0, 0, quality.web, quality.web], reads: &[], of: None });
             self.draw_on(device, e, Draw { pipe: "surf", on: &s.surface, and: None, clear: true, scissor: area, reads: &[(5, cells), (6, open), (8, &self.noise)], of: None });
             if !ribbon.is_empty() {
                 let b = buffer(&ribbon);
                 self.draw_on(device, e, Draw { pipe: "wake_fs", on: &s.surface, and: None, clear: false, scissor: area, reads: &[(8, &self.noise)], of: Some((&b, ribbon.len() as u32 / 7, 1)) });
             }
+            let (beach, sea) = tones.as_ref().map_or((blank, blank), |[b, s]| (b, s));
             let r = quality.waves;
             let coarse = [area[0] / r, area[1] / r, area[2].div_ceil(r), area[3].div_ceil(r)];
             let reads = [(5, cells), (7, &self.web), (8, &self.noise), (9, &s.surface), (26, bed)];
             self.draw_on(device, e, Draw { pipe: "waves", on: &s.web_light, and: Some(&s.wave), clear: true, scissor: coarse, reads: &reads, of: None });
-            let reads = [(3, &s.mask), (4, frame), (5, cells), (8, &self.noise), (18, what), (27, &s.web_light), (28, &s.wave)];
+            let reads = [(3, &s.mask), (4, frame), (5, cells), (8, &self.noise), (18, what), (27, &s.web_light), (28, &s.wave), (29, beach), (30, sea)];
             // only its pixels in the view are read
             self.draw_on(device, e, Draw { pipe: "water", on: &s.scene, and: None, clear: true, scissor: area_fine, reads: &reads, of: None });
             scene = &s.scene;

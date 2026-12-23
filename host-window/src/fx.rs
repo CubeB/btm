@@ -31,7 +31,12 @@ pub struct Ground {
     pub depth: u32,
     pub sea: u8,
     pub heights: Vec<u8>,
+    /// The mean colour of each block of `ART` by `ART` pixels of the map's picture, row by row; empty when it isn't known.
+    pub art: Vec<[u8; 3]>,
 }
+
+/// The side of a block of `Ground::art` in pixels.
+pub const ART: usize = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
@@ -150,6 +155,7 @@ pub struct Water {
     pub scale: f32,
     pub surf: f32,
     pub surf_reach: f32,
+    pub shallows: f32,
 }
 
 /// The view moved as a whole: turned by `angle` radians, clockwise on the screen, about its middle, moved by (x, y) pixels, and
@@ -853,6 +859,92 @@ impl Shore {
     }
 }
 
+/// The side in map pixels of a cell of `Tones`.
+const TONE: usize = 16;
+
+/// The colours that a map's own picture has at its coasts, spread over all of it so that they change slowly: with these the water
+/// goes over into the land, whatever a map's water and beaches look like.
+pub struct Tones {
+    pub size: (usize, usize),
+    /// Of the land near the shore, and how flat it is there.
+    pub beach: Vec<[u8; 4]>,
+    /// Of the water away from the shore, and how much it is clear water: not lava, acid or oil.
+    pub sea: Vec<[u8; 4]>,
+}
+
+impl Tones {
+    pub fn of(g: &Ground, s: &Shore) -> Option<Tones> {
+        let (aw, ah) = (g.width as usize * 16 / ART, g.depth as usize * 16 / ART);
+        let (w, h) = (g.width as usize * 16 / TONE, g.depth as usize * 16 / TONE);
+        // a map's picture is of whole tiles of 32 pixels
+        let row = aw / (32 / ART) * (32 / ART);
+        if row == 0 || g.art.len() < row {
+            return None;
+        }
+        let rows = (g.art.len() / row).min(ah);
+        let (mut beach, mut sea) = (vec![[0f32; 5]; w * h], vec![[0f32; 5]; w * h]);
+        for (i, (beach, sea)) in beach.iter_mut().zip(&mut sea).enumerate() {
+            let (x, y) = (i % w, i / w);
+            let [d, deep] = s.cells[(y * TONE + TONE / 2) / s.step * s.size.0 + (x * TONE + TONE / 2) / s.step];
+            let mut c = [0f32; 3];
+            for k in 0..4 {
+                let (ax, ay) = ((x * TONE / ART + k % 2).min(row - 1), (y * TONE / ART + k / 2).min(rows - 1));
+                (0..3).for_each(|j| c[j] += g.art[ay * row + ax][j] as f32 / 1020.0);
+            }
+            if d < 0.0 {
+                // the painted shore is up to a cell from that of the heights
+                let part = if (-80.0..-18.0).contains(&d) && deep > -60.0 { 1.0 } else { 1e-4 };
+                *beach = [c[0], c[1], c[2], (1.0 - (-deep - 10.0) / 34.0).clamp(0.0, 1.0), part];
+            } else {
+                *sea = [c[0], c[1], c[2], clear(c), (d / 110.0).min(1.0).powi(3) + 1e-5];
+            }
+        }
+        let bytes = |v: Vec<[f32; 5]>| fill(v, w, h).iter().map(|c| [0, 1, 2, 3].map(|k| (c[k] * 255.0).round().clamp(0.0, 255.0) as u8)).collect();
+        Some(Tones { size: (w, h), beach: bytes(beach), sea: bytes(sea) })
+    }
+}
+
+/// How much a colour is that of water: more blue than anything else, and not nearly black.
+fn clear([r, g, b]: [f32; 3]) -> f32 {
+    let most = r.max(g).max(b);
+    ((b - r.max(g)) / most.max(0.01) * 5.0).clamp(0.0, 1.0) * ((most - 0.07) * 16.0).clamp(0.0, 1.0)
+}
+
+/// Spreads the values of the cells that have them (four, and their weight) over those that have none.
+fn fill(v: Vec<[f32; 5]>, w: usize, h: usize) -> Vec<[f32; 5]> {
+    let mix = |a: [f32; 5], b: [f32; 5]| {
+        let sum = a[4] + b[4];
+        if sum <= 0.0 { a } else { [0, 1, 2, 3, 4].map(|k| if k == 4 { sum } else { (a[k] * a[4] + b[k] * b[4]) / sum }) }
+    };
+    let mut out = v;
+    if w > 1 || h > 1 {
+        let (sw, sh) = (w.div_ceil(2), h.div_ceil(2));
+        let mut small = vec![[0f32; 5]; sw * sh];
+        for (i, c) in out.iter().enumerate() {
+            let s = &mut small[i / w / 2 * sw + i % w / 2];
+            *s = mix(*s, *c);
+        }
+        small.iter_mut().for_each(|s| s[4] = s[4].min(1.0));
+        let small = fill(small, sw, sh);
+        for (i, c) in out.iter_mut().enumerate() {
+            let part = c[4].min(1.0);
+            // between the four nearest of the coarser cells
+            let at = |v: usize, n: usize| {
+                let p = ((v as f32 - 0.5) / 2.0).clamp(0.0, (n - 1) as f32);
+                (p as usize, (p as usize + 1).min(n - 1), p.fract())
+            };
+            let ((x0, x1, u), (y0, y1, t)) = (at(i % w, sw), at(i / w, sh));
+            for k in 0..4 {
+                let f = |x: usize, y: usize| small[y * sw + x][k];
+                let below = (f(x0, y0) * (1.0 - u) + f(x1, y0) * u) * (1.0 - t) + (f(x0, y1) * (1.0 - u) + f(x1, y1) * u) * t;
+                // what there is of a cell's own is mostly its neighbours' too
+                c[k] = c[k] * part * 0.4 + below * (1.0 - part * 0.4);
+            }
+        }
+    }
+    out
+}
+
 /// The greatest value within `r` cells, then the mean of those within `r / 2`.
 fn spread(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let pass = |v: &[f32], r: usize, across: bool, f: &dyn Fn(&mut dyn Iterator<Item = f32>) -> f32| -> Vec<f32> {
@@ -915,7 +1007,7 @@ mod tests {
         let on = |i: usize| (50..70).contains(&(i % 200)) && (60..80).contains(&(i / 200));
         let normals: Vec<[i8; 4]> = (0..200 * 200).map(|i| if on(i) { [0, 127, 0, 0] } else { [0; 4] }).collect();
         let heights: Vec<u16> = (0..200 * 200).map(|i| if on(i) { height * 16 } else { 0 }).collect();
-        let g = Ground { width: 20, depth: 20, sea: 0, heights: vec![10; 400] };
+        let g = Ground { width: 20, depth: 20, sea: 0, heights: vec![10; 400], art: vec![] };
         Shape::of([10, 10, 200, 200], 1, (0, 0), 200, &normals, &heights, &g).unwrap()
     }
 
@@ -953,7 +1045,7 @@ mod tests {
     #[test]
     fn a_hill_shades_the_ground_on_its_far_side_from_the_sun() {
         let heights = (0..40 * 40).map(|i| if i % 40 < 20 { 200 } else { 20 }).collect();
-        let r = Relief::of(&Ground { width: 40, depth: 40, sea: 0, heights }, 8192).unwrap();
+        let r = Relief::of(&Ground { width: 40, depth: 40, sea: 0, heights, art: vec![] }, 8192).unwrap();
         let sun = |x: usize| r.cells[(20 * 40 + x) * 4 + 2];
         assert_eq!((sun(5), sun(38)), (half(1.0), half(1.0)));
         assert_eq!(sun(22), 0);
@@ -1014,7 +1106,7 @@ mod tests {
 
     /// Land over the sea in the columns from 20 on.
     fn east(land: u8, floor: u8) -> Ground {
-        Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i % 40 >= 20 { land } else { floor }).collect() }
+        Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i % 40 >= 20 { land } else { floor }).collect(), art: vec![] }
     }
 
     #[test]
@@ -1032,7 +1124,7 @@ mod tests {
     #[test]
     fn a_cliff_in_front_hides_the_water_behind_it() {
         // Land of height 200 from row 20 on (z = 320) is drawn from row 320 - 100 on; the sea there is drawn from its row less 40.
-        let g = Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i / 40 >= 20 { 200 } else { 0 }).collect() };
+        let g = Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i / 40 >= 20 { 200 } else { 0 }).collect(), art: vec![] };
         let s = Shore::of(&g, 8192).unwrap();
         let water = |y: usize| s.cells[y / 4 * 160 + 80][0] > 0.0;
         assert!(water(200));
@@ -1050,7 +1142,7 @@ mod tests {
     fn a_wide_sea_is_open_and_a_brook_is_not() {
         let s = Shore::of(&east(120, 40), 8192).unwrap();
         assert!(s.open[10 * s.open_size.0] > 200);
-        let brook = Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i % 40 == 20 { 0 } else { 100 }).collect() };
+        let brook = Ground { width: 40, depth: 40, sea: 80, heights: (0..1600).map(|i| if i % 40 == 20 { 0 } else { 100 }).collect(), art: vec![] };
         assert!(Shore::of(&brook, 8192).unwrap().open.iter().all(|&o| o == 0));
     }
 }

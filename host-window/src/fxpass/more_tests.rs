@@ -33,7 +33,7 @@ fn inside(i: usize) -> bool {
 /// All of the view is land; `sea` puts it all under water.
 fn frame(sea: bool) -> FxFrame {
     let mask = (0..W * H).map(|i| if inside(i) { SEEN_FULL | GROUND } else { 0 }).collect();
-    let ground = Arc::new(Ground { width: 40, depth: 40, sea: if sea { 90 } else { 0 }, heights: vec![if sea { 20 } else { 100 }; 1600] });
+    let ground = Arc::new(Ground { width: 40, depth: 40, sea: if sea { 90 } else { 0 }, heights: vec![if sea { 20 } else { 100 }; 1600], art: vec![] });
     FxFrame { view: VIEW, camera: (40, 60), ground, mask, time: 3.0, crisp: true, ..Default::default() }
 }
 

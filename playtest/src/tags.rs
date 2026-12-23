@@ -64,6 +64,34 @@ pub struct Tagger {
     long: HashMap<String, i32>,
 }
 
+/// The mean colour of each block of the map that is shown (`Ground::art`).
+fn art(r: &mut Renderer) -> Option<Vec<[u8; 3]>> {
+    let map = r.map(&r.cur_map.clone()?)?;
+    let (w, h) = (map.grid_w().max(0) as usize, map.grid_h().max(0) as usize);
+    const N: usize = 32 / ART;
+    let mut tiles: HashMap<i32, [[u8; 3]; N * N]> = HashMap::new();
+    let mut out = vec![[0; 3]; w * N * h * N];
+    let mut row = [0u8; 32];
+    for i in 0..w * h {
+        let tile = map.tile_at((i % w) as i32, (i / w) as i32);
+        let means = tiles.entry(tile).or_insert_with(|| {
+            let mut sum = [[0u32; 3]; N * N];
+            for y in 0..32 {
+                map.tile_row(tile, y, 0, &mut row);
+                for (x, &p) in row.iter().enumerate() {
+                    let c = r.tab.pal.get(p as usize * 4..p as usize * 4 + 3).unwrap_or(&[0; 3]);
+                    (0..3).for_each(|k| sum[y / ART * N + x / ART][k] += c[k] as u32);
+                }
+            }
+            sum.map(|s| s.map(|v| (v / (ART * ART) as u32) as u8))
+        });
+        for (k, c) in means.iter().enumerate() {
+            out[(i / w * N + k / N) * w * N + i % w * N + k % N] = *c;
+        }
+    }
+    Some(out)
+}
+
 impl Tagger {
     /// `spec` is the item's: a model and its piece.
     fn long(&mut self, spec: &str, r: &mut Renderer) -> i32 {
@@ -178,7 +206,7 @@ impl<'a> Tags<'a> {
         if i != self.fx.world_end || self.stage == Stage::World || !r.surface.as_ref().is_some_and(|u| (u.w as usize, u.h as usize) == fine) {
             return;
         }
-        let (view, k, camera, ground) = (self.view, self.detail, self.fx.camera, self.ground());
+        let (view, k, camera, ground) = (self.view, self.detail, self.fx.camera, self.ground(r));
         self.shape = r.surface.take().map(|u| {
             std::thread::spawn(move || {
                 let shape = Shape::of(view, k, camera, fine.0, &u.normals, &u.heights, &ground);
@@ -187,12 +215,12 @@ impl<'a> Tags<'a> {
         });
     }
 
-    fn ground(&mut self) -> Arc<Ground> {
+    fn ground(&mut self, r: &mut Renderer) -> Arc<Ground> {
         let g = &self.fx.ground;
         match &self.of.ground {
             Some((of, ours)) if Arc::ptr_eq(of, g) => ours.clone(),
             _ => {
-                let ours = Arc::new(Ground { width: g.width, depth: g.depth, sea: g.sea, heights: g.heights.clone() });
+                let ours = Arc::new(Ground { width: g.width, depth: g.depth, sea: g.sea, heights: g.heights.clone(), art: art(r).unwrap_or_default() });
                 self.of.ground = Some((g.clone(), ours.clone()));
                 ours
             }
@@ -493,7 +521,7 @@ impl<'a> Tags<'a> {
     }
 
     /// All but the models' shapes.
-    fn put_together(&mut self, r: &Renderer) -> (Vec<u8>, Option<FxFrame>) {
+    fn put_together(&mut self, r: &mut Renderer) -> (Vec<u8>, Option<FxFrame>) {
         let s = screen(r);
         if self.stage == Stage::World || self.size != (s.w as usize, s.h as usize) {
             return (picture(r), None);
@@ -503,7 +531,7 @@ impl<'a> Tags<'a> {
         let still = self.under.take();
         let fine = (self.size.0 * k, self.size.1 * k);
         let fx = self.fx;
-        let ground = self.ground();
+        let ground = self.ground(r);
         let pix = picture(r);
         let mut mask = if k == 1 { std::mem::take(&mut self.masks[0].pix) } else { together(&self.masks, self.size, k) };
         if let Some(under) = &still {
@@ -534,7 +562,7 @@ impl<'a> Tags<'a> {
             shadows: fx.shadows.map(|s| Shadows { strength: s.strength, softness: s.softness, lights: s.lights }),
             shape: None,
             under: still,
-            water: fx.water.map(|w| Water { time: w.time, caustics: w.caustics, scale: w.scale, surf: w.surf, surf_reach: w.surf_reach }),
+            water: fx.water.map(|w| Water { time: w.time, caustics: w.caustics, scale: w.scale, surf: w.surf, surf_reach: w.surf_reach, shallows: w.shallows }),
             time: fx.time,
             hazes: fx.hazes.iter().map(|h| Haze { at: [h.x, h.y], h: h.h, radius: h.radius, strength: h.strength }).collect(),
             trails: fx.trails.iter().map(|t| Trail { a: t.a, b: t.b, half: t.half, height: t.height, alpha: t.alpha, rgb: t.rgb }).collect(),

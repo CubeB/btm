@@ -529,7 +529,7 @@ pub fn glow(c: C, a: &[Arg], _: &mut Enc) -> Out {
 
 pub fn water(c: C, a: &[Arg], _: &mut Enc) -> Out {
     // the time is the frame's (`take`)
-    let mut w = Water { time: 0.0, caustics: 0.0, scale: 64.0, surf: 0.0, surf_reach: 96.0 };
+    let mut w = Water { time: 0.0, caustics: 0.0, scale: 64.0, surf: 0.0, surf_reach: 96.0, shallows: 0.0 };
     let Some(Arg::Fields(given)) = a.first() else { return bad("argument 1 is not a table") };
     for (name, value) in given {
         let (to, low, high) = match name.as_slice() {
@@ -537,6 +537,7 @@ pub fn water(c: C, a: &[Arg], _: &mut Enc) -> Out {
             b"scale" => (&mut w.scale, 4.0, 1024.0),
             b"surf" => (&mut w.surf, 0.0, 1.0),
             b"reach" => (&mut w.surf_reach, 0.0, 1024.0),
+            b"shallows" => (&mut w.shallows, 0.0, 1.0),
             _ => return bad(format!("no field {}", String::from_utf8_lossy(name))),
         };
         match finite(value) {

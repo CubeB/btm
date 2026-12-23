@@ -15,7 +15,7 @@ fn gpu() -> Option<Gpu> {
 /// Sea in the west of the map, a beach at pixel 160 of it, land in the east.
 fn coast() -> Arc<Ground> {
     let heights = (0..40 * 40).map(|i| if i % 40 < 10 { 20 } else { 110 }).collect();
-    Arc::new(Ground { width: 40, depth: 40, sea: 65, heights })
+    Arc::new(Ground { width: 40, depth: 40, sea: 65, heights, art: vec![] })
 }
 
 fn palette() -> Vec<u8> {
@@ -37,7 +37,7 @@ fn frame() -> FxFrame {
     FxFrame { view: VIEW, camera: (40, 60), ground: coast(), mask, ..Default::default() }
 }
 
-const WATER: Water = Water { time: 3.0, caustics: 1.0, scale: 40.0, surf: 1.0, surf_reach: 60.0 };
+const WATER: Water = Water { time: 3.0, caustics: 1.0, scale: 40.0, surf: 1.0, surf_reach: 60.0, shallows: 1.0 };
 
 fn full() -> FxFrame {
     FxFrame {
@@ -151,6 +151,81 @@ fn caustics_change_the_water_and_nothing_else() {
     assert!(c.iter().all(|&i| distance(i) > -4.0 && fx.mask[i] & GROUND != 0));
     let water = (0..W * H).filter(|&i| inside(i) && fx.mask[i] & GROUND != 0 && distance(i) > 12.0).count();
     assert!(water > 10_000 && c.len() * 10 > water * 7, "{} of {water}", c.len());
+}
+
+/// A sea that gets deeper to the west, with its shore at column `shore` of the cells, its picture `water` and the land's `land`.
+fn painted(shore: usize, water: [u8; 3], land: [u8; 3]) -> Arc<Ground> {
+    let heights = (0..80 * 40).map(|i| (100 + (i % 80) as i32 * 4 - shore as i32 * 4 - 2).clamp(5, 108) as u8).collect();
+    let art = (0..160 * 80).map(|i| if i % 160 < shore * 2 { water } else { land }).collect();
+    Arc::new(Ground { width: 80, depth: 40, sea: 100, heights, art })
+}
+
+#[test]
+fn a_blue_sea_gets_a_soft_coast_and_acid_none() {
+    let Some(mut g) = gpu() else { return };
+    let (sea, sand) = ([30u8, 60, 140], [210u8, 190, 150]);
+    let shallows = |shallows: f32| Some(Water { caustics: 0.0, surf: 0.0, shallows, ..WATER });
+    // the shore is at column 60 of the cells, 960 of the map: 272 of the picture
+    let mut picture = |water: [u8; 3], much: f32| {
+        let mut colours = vec![0u8; 1024];
+        colours[4..7].copy_from_slice(&water);
+        colours[8..11].copy_from_slice(&sand);
+        let pix: Vec<u8> = (0..W * H).map(|i| if i % W < 272 { 1 } else { 2 }).collect();
+        g.resize((W as u32, H as u32));
+        g.upload_palette(&colours);
+        g.upload_frame(&pix, None);
+        g.convert_frame();
+        let ground = painted(60, water, sand);
+        with(&mut g, &FxFrame { ground, camera: (816, 60), water: shallows(much), ..frame() })
+    };
+    let column = |v: &[u8], x: usize| -> [f32; 3] { [0, 1, 2].map(|k| (60..240).map(|y| v[(y * W + x) * 4 + k] as f32).sum::<f32>() / 180.0) };
+    let (plain, soft) = (picture(sea, 0.0), picture(sea, 1.0));
+    let step = |v: &[u8]| (180..330).map(|x| (0..3).map(|k| (column(v, x)[k] - column(v, x + 2)[k]).abs()).fold(0.0, f32::max)).fold(0.0, f32::max);
+    assert!(step(&plain) > 100.0 && step(&soft) < 40.0, "{} {}", step(&plain), step(&soft));
+    // clear and greener near the shore, and dry land stays as it is
+    let (near, far) = (column(&soft, 255), column(&soft, 140));
+    assert!(near[1] > far[1] + 25.0 && near[0] > far[0], "{near:?} {far:?}");
+    assert_eq!(column(&soft, 380), column(&plain, 380));
+    let acid = [20, 110, 60];
+    assert_eq!(picture(acid, 0.0), picture(acid, 1.0));
+}
+
+#[test]
+fn the_caustics_are_in_the_shallows_and_not_over_the_deep() {
+    let Some(mut g) = gpu() else { return };
+    let plain = convert(&mut g, &[60; W * H]);
+    let water = Some(Water { surf: 0.0, shallows: 0.0, scale: 16.0, ..WATER });
+    // how much neighbours differ, which the web's thin lines do and a swell doesn't
+    let mut web = |camera: (i32, i32)| {
+        let v = with(&mut g, &FxFrame { ground: painted(60, [0; 3], [0; 3]), camera, water, ..frame() });
+        assert_ne!(v, plain);
+        let row = |y: usize| (140..260).map(|x| v[(y * W + x) * 4 + 1].abs_diff(v[(y * W + x + 3) * 4 + 1]) as u64).sum::<u64>();
+        (40..260).map(row).sum::<u64>()
+    };
+    let (shallow, deep) = (web((810, 60)), web((40, 60)));
+    assert!(shallow > deep * 4, "{shallow} {deep}");
+}
+
+#[test]
+fn a_wake_goes_round_a_bend_in_one_piece() {
+    // five pieces that turn right round by a quarter each, wider than there is room for
+    let at = [[0.0f32, 0.0], [40.0, 0.0], [60.0, 30.0], [30.0, 55.0], [0.0, 30.0]];
+    let wakes: Vec<Wake> = at.windows(2).map(|p| Wake { a: p[0], b: p[1], half: [40.0; 2], height: [0.0; 2], foam: [0.5; 2] }).collect();
+    let v = super::ribbons(&wakes);
+    let corners: Vec<&[f32]> = v.chunks(7).collect();
+    assert!(corners.len() > at.len() * 6 && corners.len().is_multiple_of(6));
+    for piece in corners.chunks(6) {
+        let side = |a: &[f32], b: &[f32], c: &[f32]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        // both triangles lie the same way round: the ribbon isn't folded over
+        let (one, two) = (side(piece[0], piece[1], piece[2]), side(piece[3], piece[4], piece[5]));
+        assert!(one <= 0.01 && two <= 0.01, "{one} {two}");
+    }
+    for two in corners.chunks(6).collect::<Vec<_>>().windows(2) {
+        assert_eq!((two[0][2], two[0][5]), (two[1][0], two[1][1]), "a gap");
+    }
+    // pieces that don't join are two ribbons
+    let apart = [Wake { b: [10.0, 0.0], ..wakes[0] }, wakes[2]];
+    assert_eq!(super::ribbons(&apart).len(), 2 * 6 * 7);
 }
 
 #[test]
@@ -296,7 +371,7 @@ fn everything_at_its_most_leaves_a_picture() {
         rings: vec![Ring { at: [260.0, 150.0], radius: 80.0, width: 1024.0, strength: 64.0 }; 64],
         wakes: vec![Wake { a: [180.0, 60.0], b: [180.0, 200.0], half: [512.0, 0.0], height: [1.0; 2], foam: [1.0; 2] }; 4096],
         glow: Some((4.0, 64.0)),
-        water: Some(Water { time: 1e6, caustics: 3.0, scale: 4.0, surf: 1.0, surf_reach: 1024.0 }),
+        water: Some(Water { time: 1e6, caustics: 3.0, scale: 4.0, surf: 1.0, surf_reach: 1024.0, shallows: 1.0 }),
         shake: Shake { x: 96.0, y: -96.0, angle: 0.2 },
         ..frame()
     };
@@ -570,7 +645,7 @@ fn the_light_of_an_explosion_hides_the_wreckage_pixel_by_pixel() {
     let piece = FxFrame { shards: vec![shard([290.0, 120.0], 150.0, 0.0)], ..frame() };
     let mut lit = piece.clone();
     // all of it in the west, every other pixel in the east
-    for i in (0..W * H).filter(|i| i % W < 285 || (i % W + i / W) % 2 == 0) {
+    for i in (0..W * H).filter(|i| i % W < 285 || (i % W + i / W).is_multiple_of(2)) {
         lit.mask[i] |= FLASH;
     }
     let all = changed(&with(&mut g, &piece), &plain);
@@ -677,7 +752,7 @@ fn a_crater_is_a_bowl_in_the_land_and_never_in_the_water() {
 /// A plate of 40 by 20 in the picture at height `h` with its middle over the map's place under (x, y) of a sea `deep` over its bed.
 fn over_sea(deep: impl Fn(usize) -> u8, h: u16, x: usize) -> FxFrame {
     let heights = (0..40 * 40).map(|i| 100 - deep(i % 40)).collect();
-    let ground = Arc::new(Ground { width: 40, depth: 40, sea: 100, heights });
+    let ground = Arc::new(Ground { width: 40, depth: 40, sea: 100, heights, art: vec![] });
     let mut normals = vec![[0i8; 4]; W * H];
     let mut tops = vec![0u16; W * H];
     // the same place on the map whatever its height
@@ -737,7 +812,7 @@ fn a_shadow_goes_from_the_bed_up_the_beach_with_no_seam() {
     // wide thing in the air over it throws its shadow on both.
     let mut fx = over_sea(|_| 0, 100, 180);
     let heights = (0..40 * 40).map(|i| (100 - (56 - 4 * (i % 40) as i32).clamp(-20, 60)) as u8).collect();
-    fx.ground = Arc::new(Ground { width: 40, depth: 40, sea: 100, heights });
+    fx.ground = Arc::new(Ground { width: 40, depth: 40, sea: 100, heights, art: vec![] });
     let (mut normals, mut tops) = (vec![[0i8; 4]; W * H], vec![0u16; W * H]);
     for i in (60..110).flat_map(|y| (200..330).map(move |x| y * W + x)) {
         normals[i] = [0, 127, 0, 0];

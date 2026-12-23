@@ -763,7 +763,7 @@ fn effects_are_the_frames_own_and_the_last_glow_and_water_hold() {
     assert_eq!(fx.rings, [Ring { x: 300.0, y: 200.25, radius: 10.0, width: 4.0, strength: 2.0 }]);
     assert_eq!(fx.wakes, [Wake { a: [1.0, 2.0], b: [3.0, 4.5], half: [5.0, 6.0], height: [0.5, 1.0], foam: [0.0, 0.0] }]);
     assert_eq!(fx.glow, Some(Glow { strength: 1.0, radius: 8.0 }));
-    assert_eq!(fx.water, Some(Water { time: 1.5, caustics: 3.0, scale: 64.0, surf: 0.0, surf_reach: 96.0 }));
+    assert_eq!(fx.water, Some(Water { time: 1.5, caustics: 3.0, scale: 64.0, surf: 0.0, surf_reach: 96.0, shallows: 0.0 }));
     use crate::play::fx::Shake;
     assert_eq!(fx.shake, Shake { x: -96.0, y: 3.5, angle: 0.1 });
     // the square of the first mod is over the world, and nothing of the screen layer follows

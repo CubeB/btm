@@ -195,6 +195,8 @@ pub struct Water {
     /// Waves that roll in to the coasts and break: how strong, and how far out in pixels they start.
     pub surf: f32,
     pub surf_reach: f32,
+    /// How much of a coast is drawn as clear shallows, from wet ground to deep water: 0 to 1.
+    pub shallows: f32,
 }
 
 /// How the battle view is moved as a whole, its overlays too, and never the panels: turned by `angle` radians (clockwise on the
