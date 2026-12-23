@@ -22,7 +22,8 @@ pub struct ImportOptions {
     pub name: Option<String>,
     /// The mod's version: the first 12 digits of the archive's own digest when `None`.
     pub version: Option<String>,
-    /// Leaves out the files whose paths a manifest can't hold, in place of refusing the archive.
+    /// Leaves out the files whose paths a manifest can't hold and those that can't be unpacked, in place of refusing the
+    /// archive.
     pub leave_out: bool,
 }
 
@@ -70,12 +71,34 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
             None => left_out.push(components.join(&b'/').escape_ascii().to_string()),
         }
     }
+    // Every file is unpacked before anything is written, so a refused archive leaves nothing in the store.
+    let mut damaged = Vec::new();
+    let mut unpacked = Vec::with_capacity(files.len());
+    for (path, record) in files {
+        let bytes = if record.size == 0 {
+            Ok(Vec::new())
+        } else {
+            read.read_record_range(record, 0, None)
+        };
+        match bytes {
+            Ok(bytes) => unpacked.push((path, bytes)),
+            Err(e) => damaged.push(format!("{path}: {e}")),
+        }
+    }
+    let files = unpacked;
     if !left_out.is_empty() && !options.leave_out {
         return Err(format!(
             "a manifest can't hold these paths (no spaces, nothing outside ASCII, and none of \\ / : * ?), and --leave-out imports the rest:\n  {}",
             left_out.join("\n  ")
         ));
     }
+    if !damaged.is_empty() && !options.leave_out {
+        return Err(format!(
+            "these files can't be unpacked, and --leave-out imports the rest:\n  {}",
+            damaged.join("\n  ")
+        ));
+    }
+    left_out.append(&mut damaged);
     if files.is_empty() {
         return Err("the archive has no file to import".to_string());
     }
@@ -87,14 +110,8 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     }
 
     let mut parts = Vec::with_capacity(files.len());
-    for (path, record) in &files {
-        let bytes = if record.size == 0 {
-            Vec::new()
-        } else {
-            read.read_record_range(*record, 0, None)
-                .map_err(|e| format!("{path}: {e}"))?
-        };
-        let digest = put(store, &bytes)?;
+    for (path, bytes) in &files {
+        let digest = put(store, bytes)?;
         parts.push(format!(
             "    {{\"kind\": \"data\", \"digest\": \"{digest}\", \"path\": {}}}",
             json_text(path)

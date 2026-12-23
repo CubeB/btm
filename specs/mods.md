@@ -445,7 +445,8 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   last is taken, as a lookup reaches only that one. The name is the archive's file name and the version the
   first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others, so the same archive under the
   same name makes the same mod for every player. An archive with a path that a part can't have (section 2), such as one
-  with a space, is refused with those paths listed; `--leave-out` imports the other files and lists the ones left out.
+  with a space, or with a file that can't be unpacked, is refused with those files listed, and nothing is written;
+  `--leave-out` imports the other files and lists the ones left out.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
   saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
   name counts as missing, and the message says it doesn't match.

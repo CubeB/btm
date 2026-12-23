@@ -40,9 +40,11 @@ fn main() -> ExitCode {
                 eprintln!("left out, so the game's own file is used if it has one: {path}");
             }
             eprintln!("{} {}: {} files", made.name, made.version, made.parts);
+            // Backslashes before the closing quote are doubled, or Windows reads the quote as part of the path.
+            let shown = store.display().to_string();
+            let end = "\\".repeat(shown.len() - shown.trim_end_matches('\\').len());
             eprintln!(
-                "play it with: --mod-store \"{}\" --mod-set {}",
-                store.display(),
+                "play it with: --mod-store \"{shown}{end}\" --mod-set {}",
                 made.digest
             );
             println!("{}", made.digest);

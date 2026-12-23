@@ -147,6 +147,31 @@ fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
 }
 
 #[test]
+fn a_file_that_cannot_be_unpacked_refuses_the_archive_unless_left_out() {
+    let dir = TempDir::new();
+    let files = [("units\\A.FBI", "good"), ("units\\B.FBI", "damaged")]
+        .map(|(p, d)| ArchiveFile::new(p, d));
+    let mut data = authored_archive(&files, true);
+    // The last chunk is the second file's: its marker is broken.
+    let at = data.windows(4).rposition(|w| w == b"SQSH").unwrap();
+    data[at] = b'X';
+    let patch = dir.join("patch.ufo");
+    write_file(&patch, data);
+    let store = dir.join("store");
+    let refused = import(&patch, &store, &ImportOptions::default()).unwrap_err();
+    assert!(refused.contains("units/B.FBI"), "{refused}");
+    assert!(!refused.contains("units/A.FBI"), "{refused}");
+    assert!(!store.exists());
+    let options = ImportOptions {
+        leave_out: true,
+        ..Default::default()
+    };
+    let made = import(&patch, &store, &options).unwrap();
+    assert_eq!((made.parts, made.left_out.len()), (1, 1));
+    assert_eq!(*parts(&dir, &made)[0].1, b"good");
+}
+
+#[test]
 fn a_file_that_is_no_archive_and_a_bad_name_are_refused() {
     let dir = TempDir::new();
     write_file(dir.join("no.ufo"), "not an archive at all, only some text");
