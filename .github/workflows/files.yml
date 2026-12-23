@@ -46,10 +46,10 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit tests
         run: cargo test --locked
-      - name: The made game data's tests
-        working-directory: made-data
-        run: cargo test --locked
       - name: Licences
         run: cargo deny --locked check licenses
       - name: wasm32 build
         run: cargo check --locked --target wasm32-unknown-unknown --no-default-features
+      - name: The made game data's tests
+        working-directory: made-data
+        run: cargo test --locked
