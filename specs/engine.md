@@ -410,7 +410,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`Difficulty()`** returns `Game.difficulty`. **`Wind()`** returns `Game.windStrength` and **`Tide()`** `Game.tidal`, each as the
   float it holds, bit for bit. (Every recording holds +0.0 for both.)
 - **`SharingEnabled()`** returns 1 when bit 0 of `Game.netGameFlags` is set, or when the run is a test-mode run (`engine_host.TestMode`
-  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4: of the ten player records, one with `Player.type` 3, active or not), and 0 otherwise. A live run with a remote player and bit 0 clear, and any run that gives 0, are Unrecorded.
+  returns 1) whose scenario has a remote slot (`kit:docs/scenario-format.md`, section 3.4: of the ten player records, one with `Player.type` 3, active or not), and 0 otherwise; the slot reads the player records at each call (a `Player.type` that changes during a match is Unrecorded). A live run with a remote player and bit 0 clear, and any run that gives 0, are Unrecorded.
 - **`PlayerInfo(player, out)`** fills `EconPlayerInfo` from the record of the player: `active` is `Player.active` as it is, `controller`
   `Player.type` and `index` `Player.index`. With *i* the record `Player.info` names (0 for none, which makes the next four 0):
   `human` is 1 when `PlayerInfo.kind` of *i* is 1; `shareMetal`, `shareEnergy` and `shareMapping` are its bits 1, 2 and 5 of the byte at 151.
@@ -457,11 +457,10 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   right by 1 to the word `height` points to.
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
-  centres of the two cells crosses, both ends included, lies within the class's pass map and has a pass value of at least 1 (the conditions `InBounds` and `Pass` state), and 0 otherwise; two equal cells make a segment
+  centres of the two cells crosses, both ends included, lies within the class's pass map (its *x* below the map's `width` and its *y* below its `height`, both unsigned) and has a pass value of at least 1 (the 2-bit value of the map's words, as for `Pass`), and 0 otherwise; two equal cells make a segment
   of that one cell. Whether the segment crosses a cell's interior or only its corner is decided exactly, in integer arithmetic. Where it passes
-  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and it goes on to the cell
-  diagonally across. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
-- **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (the condition `InBounds` states), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and the cell diagonally across is tested too. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
+- **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (its *x* not below `width` or its *y* not below `height`, both unsigned), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
   feature and class fields that `specs/map.md` names there (`Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
   `Cell.offsetX` at 11; `Game.features` at 82543, records of 256 bytes with the flags byte at 254, `Game.featureCount` at 82515 and `Game.seaLevel` at 82559; the
