@@ -642,3 +642,5 @@ req3 (core of e94de76, the review's fixes): groups commands, console, events, fu
 11. Kept: not judged; the per-call string is the stack entry's type as on the call path before.
 12. Kept: not judged, see the engine notes.
 13. Kept: recorded in NONCONFORMANT.md.
+
+req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal (as the baseline); files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of the baseline, none worse.
