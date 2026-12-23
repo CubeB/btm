@@ -97,6 +97,11 @@ pub struct Bad {
     pub what: String,
 }
 
+/// The manifest's `format`.
+pub const FORMAT: i64 = 1;
+/// The options a mod may set, each with the least and the largest value it takes.
+pub const OPTIONS: [(&str, i64, i64); 3] =
+    [("cob_value_sets", 1, 2), ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64), ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)];
 pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
 const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
 
@@ -203,10 +208,16 @@ fn who_of(v: &Json) -> Option<(String, String)> {
 
 const TOP: [&str; 12] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hooks", "settings", "sends", "store", "lua_memory"];
 
+/// An option's integer, within the limits OPTIONS gives it.
+fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
+    let (_, min, max) = OPTIONS.iter().find(|(n, ..)| *n == name).ok_or_else(|| format!("option {name} is not supported by this btm"))?;
+    o.int_of(&format!("options.{name}"), v, *min, *max)
+}
+
 fn check(v: &Json) -> Result<Manifest, String> {
     let o = Obj::new("", v, &TOP)?;
     let mut m = Manifest { keys: o.fields.iter().map(|(k, _)| k.clone()).collect(), ..Default::default() };
-    if o.need("format")?.int() != Some(1) {
+    if o.need("format")?.int() != Some(FORMAT) {
         return Err("key format is not 1".to_string());
     }
     m.name = o.str_of("name", o.need("name")?)?.to_string();
@@ -238,23 +249,28 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if let Some(op) = o.get("options") {
         let Json::Obj(fields) = op else { return Err("key options is not an object".to_string()) };
         for (k, val) in fields {
+            let path = |inner: &str| format!("{k}.{inner}");
+            if !OPTIONS.iter().any(|(n, ..)| n.split('.').next() == Some(k.as_str())) {
+                m.unsupported_option.get_or_insert_with(|| k.clone());
+                continue;
+            }
             match k.as_str() {
                 "cob_value_sets" => {
                     for n in o.arr_of("options.cob_value_sets", val, 2)? {
-                        m.cob_value_sets.push(o.int_of("options.cob_value_sets", n, 1, 2)? as u32);
+                        m.cob_value_sets.push(option(&o, k, n)? as u32);
                     }
                 }
                 "sizes" => {
                     let Json::Obj(sizes) = val else { return Err("key options.sizes is not an object".to_string()) };
-                    for (k, n) in sizes {
-                        if k == "max_units" {
-                            m.max_units = o.int_of("options.sizes.max_units", n, DEFAULT_LIMIT as i64, MAX_LIMIT as i64)? as u32;
+                    for (inner, n) in sizes {
+                        if inner == "max_units" {
+                            m.max_units = option(&o, &path(inner), n)? as u32;
                         } else {
-                            m.unsupported_option.get_or_insert_with(|| format!("sizes.{k}"));
+                            m.unsupported_option.get_or_insert_with(|| path(inner));
                         }
                     }
                 }
-                "search_steps" => m.search_steps = o.int_of("options.search_steps", val, STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)? as u32,
+                "search_steps" => m.search_steps = option(&o, k, val)? as u32,
                 _ => {
                     m.unsupported_option.get_or_insert_with(|| k.clone());
                 }

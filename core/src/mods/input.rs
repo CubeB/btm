@@ -1,5 +1,7 @@
 //! The input list of a mod set (`specs/mods.md`, section 4.1): the launch arguments and the match text's keys.
-use super::{unhex32, Digest};
+use super::manifest::Manifest;
+use super::resolve::{self, Value};
+use super::{label, unhex32, Digest};
 
 /// One mod of the input list, with the settings the list gives it as text.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -111,6 +113,12 @@ impl LaunchArgs {
             }
         }
         Ok(out)
+    }
+
+    /// The values this player gives a mod's client settings.
+    pub fn client_values(&self, digest: &Digest, m: &Manifest) -> Result<Vec<Value>, String> {
+        let given: Vec<(&str, &str)> = self.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
+        resolve::client_values(&label(digest, Some((&m.name, &m.version))), m, &given)
     }
 
     pub fn is_empty(&self) -> bool {
