@@ -304,6 +304,9 @@ press carries `LEFT`, a left release does not), the other buttons and the modifi
 | Middle button pressed, released | none | the `MIDDLE` bit of `buttons` is kept (the game ignores the events) |
 | The wheel and the other buttons | none | |
 
+With the `mods` feature and a running client script, the wheel and the middle button also reach the client scripts, and only
+them (`specs/client-lua.md`, section 2, "Input kinds 64 to 66"); the game still gets no event for them.
+
 The host sends no `HOST_EVENT_LBUTTON_DOUBLE` or `HOST_EVENT_RBUTTON_DOUBLE`: the second press of a quick pair is an ordinary
 press (`host-display.md`, section Input, "Double click").
 

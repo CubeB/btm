@@ -17,6 +17,18 @@ pub struct Session {
     /// The mods' files as this player's presentation and window read them, the first to win first: None when they are the
     /// simulation's, as without an unsynced data part.
     pub view: Option<Files>,
+    /// The mods whose client scripts run, in the running order (`specs/client-lua.md`, section 1).
+    pub running: Vec<Running>,
+}
+
+/// A mod with client scripts.
+#[derive(Clone, Debug, Default)]
+pub struct Running {
+    pub name: String,
+    /// The scripts' names and texts, in the manifest's order.
+    pub scripts: Vec<(String, Arc<Vec<u8>>)>,
+    /// Every setting's word, in declaration order.
+    pub settings: Vec<u32>,
 }
 
 /// Data files with their paths in the game's namespace.
@@ -114,31 +126,47 @@ pub fn view_files() -> Files {
     s.view.or_else(|| s.set.map(|r| r.data_files())).unwrap_or_default()
 }
 
-/// The files of the player's view: its client mods' data, the last one first, then of the set's mods, the latest first, each
-/// one's unsynced data before its synced data. None when no unsynced data is on.
-fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<Option<Files>, String> {
+/// The files of the player's view, and its running mods. The files are its client mods' data, the last one first, then the set's
+/// mods', the latest first, each one's unsynced data before its synced data: None when no unsynced data is on.
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<(Option<Files>, Vec<Running>), String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
-    let own = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>]| {
+    let values_of = |digest: &Digest, m: &Manifest| {
         let given: Vec<(&str, &str)> = args.client_settings.iter().filter(|(d, ..)| d == digest).map(|(_, n, v)| (n.as_str(), v.as_str())).collect();
-        resolve::unsynced_data(&label(digest, Some((&m.name, &m.version))), m, files, &given)
+        resolve::client_values(&label(digest, Some((&m.name, &m.version))), m, &given)
     };
+    let mut running = Vec::new();
+    let mut run = |m: &Manifest, files: &[Arc<Vec<u8>>], synced: &[resolve::Value], own: &[resolve::Value]| {
+        let scripts = resolve::client_scripts(m, files, own);
+        if !scripts.is_empty() {
+            let word = |(client, i): &(bool, usize)| if *client { own[*i].word() } else { synced[*i].word() };
+            running.push(Running { name: m.name.clone(), scripts, settings: m.setting_order.iter().map(word).collect() });
+        }
+    };
+    for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
+        if !args.unsynced_off.contains(&(i + 1)) {
+            run(&m.manifest, &m.files, &m.values, &values_of(&m.digest, &m.manifest)?);
+        }
+    }
+    for (d, m, files) in client {
+        run(m, files, &[], &values_of(d, m)?);
+    }
     let mut out = Files::new();
     for (d, m, files) in client.iter().rev() {
-        out.extend(own(d, m, files)?);
+        out.extend(resolve::unsynced_data(m, files, &values_of(d, m)?));
     }
     let mut unsynced = out.len();
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate().rev() {
-        let data = own(&m.digest, &m.manifest, &m.files)?;
+        let data = resolve::unsynced_data(&m.manifest, &m.files, &values_of(&m.digest, &m.manifest)?);
         if !args.unsynced_off.contains(&(i + 1)) {
             unsynced += data.len();
             out.extend(data);
         }
         out.extend(m.synced_data());
     }
-    Ok((unsynced > 0).then_some(out))
+    Ok(((unsynced > 0).then_some(out), running))
 }
 
 /// Makes the set of a match text the active one, with the program's mod arguments, until the guard is dropped.
@@ -164,6 +192,11 @@ pub fn active() -> Option<Arc<Resolved>> {
 
 pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Whether the active session has mods whose client scripts run.
+pub fn runs_scripts() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| !s.running.is_empty())
 }
 
 pub fn activate(s: Option<Session>) {
@@ -221,9 +254,12 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
     if let Some(s) = &set {
         runnable(s)?;
     }
-    let view = view_of(args, set.as_ref(), &client)?;
+    let (view, mut running) = view_of(args, set.as_ref(), &client)?;
+    if record.is_some() {
+        running.clear();
+    }
     let client_mods = client.into_iter().map(|(d, m, _)| (d, m)).collect();
-    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view })
+    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, running })
 }
 
 /// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or

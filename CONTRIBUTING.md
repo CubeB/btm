@@ -40,6 +40,12 @@ When a spec is wrong, incomplete, or contradicts the kit, open an issue labelled
 section, the kit file or recording, and what you observed. A spec writer answers it by changing the spec, which
 goes through review again. A spec question is never answered in free text.
 
+## Dependencies
+
+A crate from outside may only have a licence that `deny.toml` lists, and a copyleft one needs an exception there, by name, that
+a reviewer accepts. The `licences` workflow checks every crate; `sh tools/licences.sh` does the same locally, with cargo-deny
+0.22.1. A new crate of this repository says `license = "MIT"`.
+
 ## Commits
 
 - Source only. Built files (`*.wasm`, `target/`) are never committed: the hand-over refuses a branch with a

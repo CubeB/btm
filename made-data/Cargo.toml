@@ -1,0 +1,13 @@
+[package]
+name = "btm-made-data"
+version = "0.1.4"
+edition = "2021"
+license = "MIT"
+description = "Makes a small game directory whose content is all btm's own, for tests that need a running game."
+publish = false
+
+[dependencies]
+files = { package = "btm-files", path = "../files", features = ["write"] }
+
+[lints.rust]
+unsafe_code = "forbid"

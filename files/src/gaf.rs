@@ -36,8 +36,8 @@ mod variant;
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod write;
+#[cfg(any(test, feature = "write"))]
+pub(crate) mod write;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -269,6 +269,8 @@ pub struct GafLimits {
     /// Bounds decoded RLE commands across unique frames, including zero-length
     /// skips and overlapping short-row reads.
     pub max_rle_commands: u64,
+    /// Bounds the RLE rows walked across unique frames. Not in Go: an empty row is no command, and many frames can share one stream of them.
+    pub max_rle_rows: u64,
 }
 
 impl Default for GafLimits {
@@ -281,6 +283,7 @@ impl Default for GafLimits {
             max_expanded_frames: 1 << 16,
             max_expanded_pixels: 128 << 20,
             max_rle_commands: 128 << 20,
+            max_rle_rows: u64::MAX,
         }
     }
 }

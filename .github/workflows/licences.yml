@@ -1,0 +1,37 @@
+name: licences
+
+on:
+  push:
+    paths: &paths
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "deny.toml"
+      - "tools/licences.sh"
+      - ".github/workflows/licences.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+        with:
+          toolchain: "1.100.1"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-deny
+          key: licences-deny-0.22.1-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: licences-deny-0.22.1-
+      - name: Install cargo-deny
+        run: command -v cargo-deny || cargo install cargo-deny --version 0.22.1 --locked
+      - name: Licences
+        run: sh tools/licences.sh

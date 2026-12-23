@@ -320,14 +320,13 @@ A script gets these, as the Lua manual, chapter 6, defines them:
 | `math` | all of section 6.7; `math.randomseed` as below |
 | `utf8` | all of section 6.5 |
 
-There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script in this version is synced.
+There is no `io`, `os`, `package` (so no `require`) or `debug` library. Every script this runtime runs is synced.
 
 **Synced and unsynced.** A synced script runs here, in its mod's arena in the mod region, may answer hooks, send
 effects and write its mod's store, and is saved and hashed as section 3.4 says. An unsynced part (`specs/mods.md`,
-section 4.16) would run in a Lua state of its own on one client, outside the mod region and the match state, never
+section 4.16) runs in a Lua state of its own on one client, outside the mod region and the match state, never
 hashed or saved, answering no hook, with no `Send` or `StoreWrite`, and acting on the match only through the player's
-input. This runtime runs no unsynced part: running them, client mods included, is a later version, the issue "Mods:
-Unsynced Lua and client mods", under the rules of `specs/mods.md`, section 4.16.
+input. This runtime runs no unsynced part: the client Lua runtime does (`specs/client-lua.md`).
 
 - **`load`** treats its *mode* argument as `"t"` whatever it is given: a binary chunk gives `nil` and the message
   `attempt to load a binary chunk (mode is 't')`.

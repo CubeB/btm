@@ -26,7 +26,7 @@
 //! - The archive directory walk and the loose directory walk are iterative, so a
 //!   custom depth limit cannot overflow the stack.
 //! - Archive files are closed when dropped; [`Fs::close`] drops every mount.
-//! - Writing archives is not ported.
+//! - Writing archives is ported only as far as fixtures need it (feature `write`).
 
 use std::fmt;
 use std::io;
@@ -45,8 +45,8 @@ mod rehome;
 mod resource;
 mod wildcard;
 
-#[cfg(test)]
-mod hpi_write;
+#[cfg(any(test, feature = "write"))]
+pub(crate) mod hpi_write;
 #[cfg(test)]
 mod test_support;
 

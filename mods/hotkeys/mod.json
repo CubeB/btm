@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Hotkeys",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "ed40cd9aadccff83c9432fb3e621d4a501064edb3acdf12da6b91e15c654df84", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "select_armed", "type": "bool", "scope": "client", "default": true},
+    {"name": "idle_builder", "type": "bool", "scope": "client", "default": true},
+    {"name": "idle_factory", "type": "bool", "scope": "client", "default": true},
+    {"name": "double_click", "type": "bool", "scope": "client", "default": true},
+    {"name": "drag_filter", "type": "bool", "scope": "client", "default": true},
+    {"name": "hundred", "type": "bool", "scope": "client", "default": true}
+  ]
+}

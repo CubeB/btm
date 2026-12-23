@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
   pull_request:
     paths:
       - "files/**"
+      - "made-data/**"
       - ".github/workflows/files.yml"
 
 permissions:
@@ -33,18 +35,16 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.cargo/bin/cargo-deny
             files/target
-          key: files-${{ hashFiles('files/Cargo.lock') }}-deny-0.22.1
-      - name: Install cargo-deny
-        run: command -v cargo-deny || cargo install cargo-deny --version 0.22.1 --locked
+          key: files-${{ hashFiles('files/Cargo.lock') }}
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit tests
         run: cargo test --locked
-      - name: Licences
-        run: cargo deny --locked check licenses
       - name: wasm32 build
         run: cargo check --locked --target wasm32-unknown-unknown --no-default-features
+      - name: The made game data's tests
+        working-directory: made-data
+        run: cargo test --locked

@@ -1,0 +1,21 @@
+{
+  "majors": {
+    "client": 1
+  },
+  "exports": ["ClientTest", "ClientOrders"],
+  "slots": {
+    "ClientTest": [["linear", "int", "int"], "void"],
+    "ClientOrders": [["linear", "int", "int", "int"], "void"]
+  },
+  "imports": {
+    "client": {
+      "Input": [["linear", "linear", "int"], "int"],
+      "Actions": [["linear", "int"], "int"],
+      "Covers": [["linear"], "int"],
+      "Draw": [["linear", "int"], "void"],
+      "BuildSite": [["linear", "int", "linear"], "int"],
+      "OrderPoint": [["linear", "int", "linear"], "int"],
+      "BuildCount": [["linear", "int", "int"], "int"]
+    }
+  }
+}

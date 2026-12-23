@@ -11,8 +11,6 @@
 # TABLE_BASE is the module's table_base, the manifest's table_size (560).
 set -eu
 cd "$(dirname "$0")"
-here=$PWD
-work=$here/work
 [ -n "${GLOBAL_BASE:-}" ] || { echo "build: set GLOBAL_BASE, the module's place in the mod region (specs/mods.md)" >&2; exit 1; }
 # The Lua entry's stack_size in the specs. Measured with lua/test at LUAI_MAXCCALLS (string.gsub callbacks
 # 95 deep): 91 KiB of stack, 28 KiB of unwind data.
@@ -20,42 +18,8 @@ STACK_SIZE=${STACK_SIZE:-1048576}
 WINDOW=3145728
 TABLE_BASE=${TABLE_BASE:-560}
 UNWIND_BUFFER=${UNWIND_BUFFER:-65536}
-CC=${CC:-clang}
-WASM_TOOLS=${WASM_TOOLS:-wasm-tools}; export WASM_TOOLS
-WASM_OPT=${WASM_OPT:-wasm-opt}
-
-"$CC" --version | grep -qE 'clang version 22\.1\.8( |$)' || { echo "build: clang 22.1.8 is required" >&2; exit 1; }
-"$WASM_OPT" --version | grep -qE '^wasm-opt version 133( |$)' || { echo "build: wasm-opt (Binaryen) 133 is required" >&2; exit 1; }
-"$WASM_TOOLS" --version | grep -qE '^wasm-tools 1\.262\.0( |$)' || { echo "build: wasm-tools 1.262.0 is required" >&2; exit 1; }
-[ -f vendor/lua/lapi.c ] && [ -f vendor/wasi-libc/CMakeLists.txt ] || { echo "build: run git submodule update --init lua/vendor" >&2; exit 1; }
-
-# The module flags (core/manifest.json build_flags) for every object, libc included.
-flags="-mcpu=mvp -msign-ext -mbulk-memory -mmutable-globals -mno-nontrapping-fptoint"
-
-mkdir -p "$work"
-# wasi-libc's build links nothing static against the builtins; it only wants a file to copy.
-[ -f "$work/empty.a" ] || llvm-ar --format=gnu qc "$work/empty.a"
-if [ ! -f "$work/wasi-libc/build.ninja" ]; then
-  cmake -G Ninja -S vendor/wasi-libc -B "$work/wasi-libc" -DCMAKE_C_COMPILER="$CC" -DCMAKE_AR="$(command -v llvm-ar)" \
-    -DCMAKE_NM="$(command -v llvm-nm)" -DCMAKE_RANLIB="$(command -v llvm-ranlib)" -DTARGET_TRIPLE=wasm32-wasip1 \
-    -DBUILD_SHARED=OFF -DSETJMP=OFF -DBINDINGS_TARGET=OFF -DUSE_WASM_COMPONENT_LD=OFF -DBUILD_TESTS=OFF \
-    -DBUILTINS_LIB="$work/empty.a" -DCMAKE_C_FLAGS="$flags" >/dev/null
-fi
-ninja -C "$work/wasi-libc" >/dev/null
-sys=$work/wasi-libc/sysroot
-
-# Left out: lua.c, linit.c, ltests.c, onelua.c and the io, os, package and debug libraries.
-lua_srcs="lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes lparser lstate lstring ltable ltm
-  lundump lvm lzio lauxlib lbaselib lcorolib lmathlib lstrlib ltablib lutf8lib"
-obj=$work/obj
-rm -rf "$obj"
-mkdir -p "$obj"
-cflags="--target=wasm32-wasip1 --sysroot=$sys -O2 $flags -I$here/src/shim -include $here/src/config.h -I$here/vendor/lua"
-pids=
-for f in $lua_srcs; do
-  # shellcheck disable=SC2086
-  "$CC" $cflags -DBTM_SRC_$f -c "vendor/lua/$f.c" -o "$obj/$f.o" & pids="$pids $!"
-done
+obj=$PWD/work/obj
+. ./common.sh
 for f in module api store arena unwind libc; do
   # shellcheck disable=SC2086
   "$CC" $cflags -DBTM_UNWIND_BUFFER="$UNWIND_BUFFER" ${BTM_CFLAGS:-} -Wall -Wextra -c "src/$f.c" -o "$obj/$f.o" & pids="$pids $!"
