@@ -16,7 +16,8 @@ pub struct Drawer {
 
 impl Drawer {
     pub fn new(game: &str) -> Option<Drawer> {
-        let r = make_renderer(game)?;
+        let mut r = make_renderer(game)?;
+        r.read_ahead();
         let palette = r.tab.pal.to_vec();
         Some(Drawer { r, palette, map: String::new() })
     }
@@ -41,6 +42,7 @@ impl Drawer {
         self.r.tick = p.tick as i32;
         self.r.scroll = (0, 0);
         self.r.cur_map = None;
+        self.r.take_ahead();
         let mut ops = std::mem::take(&mut p.ops);
         for i in 0..ops.len() {
             if let LiveOp::Line(l) = &ops[i] {

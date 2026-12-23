@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::formats::{Font, Gaf, Model, Picture, Tnt};
 use crate::tables::Tables;
@@ -390,14 +391,15 @@ pub struct Renderer {
     pub vfs: Vfs,
     pub targets: NameMap<Target>,
     pub pics: NameMap<Rc<Picture>>,
-    pub gafs: HashMap<String, Option<Rc<Gaf>>>,
+    pub gafs: HashMap<String, Option<Arc<Gaf>>>,
     pub gaf_pics: HashMap<String, Option<Rc<Picture>>>,
     /// `picture` by the name as the item gives it (a GAF frame's name: a name of a made picture is not kept here).
     pub named_pics: NameMap<Option<Rc<Picture>>>,
     pub fonts: HashMap<String, Option<Rc<Font>>>,
     pub maps: HashMap<String, Option<Rc<Tnt>>>,
     pub models: HashMap<String, Option<Rc<Model>>>,
-    pub tex_index: Option<HashMap<String, (String, usize)>>,
+    pub(crate) ahead: Option<std::sync::mpsc::Receiver<crate::ahead::Loaded>>,
+    pub tex_index: Option<crate::ahead::TexIndex>,
     /// A face's texture name as `tex_index` resolves it, by the name as the face gives it.
     pub tex_names: NameMap<Option<TexName>>,
     pub kept: HashMap<String, Kept>,
@@ -414,7 +416,7 @@ pub struct Renderer {
 pub struct TexName {
     pub file: Rc<str>,
     pub entry: usize,
-    pub gaf: Option<Rc<Gaf>>,
+    pub gaf: Option<Arc<Gaf>>,
     pub frames: Vec<Option<Option<Rc<Picture>>>>,
 }
 
@@ -493,6 +495,7 @@ impl Renderer {
             fonts: HashMap::new(),
             maps: HashMap::new(),
             models: HashMap::new(),
+            ahead: None,
             tex_index: None,
             tex_names: NameMap::default(),
             kept: HashMap::new(),
@@ -543,18 +546,18 @@ impl Renderer {
         self.targets.insert(tname.to_string(), t);
     }
 
-    pub fn gaf(&mut self, file: &str) -> Option<Rc<Gaf>> {
+    pub fn gaf(&mut self, file: &str) -> Option<Arc<Gaf>> {
         if let Some(g) = self.gafs.get(file) {
             return g.clone();
         }
-        let g = self.vfs.read(file).and_then(Gaf::parse).map(Rc::new);
+        let g = self.vfs.read(file).and_then(Gaf::parse).map(Arc::new);
         self.gafs.insert(file.to_string(), g.clone());
         g
     }
 
     /// A GAF frame by file, entry and frame, with the offsets of the name when given.
     pub fn gaf_frame(&mut self, file: &str, entry: &str, frame: usize, offs: Option<(i32, i32)>) -> Option<Rc<Picture>> {
-        let key = format!("{}\u{1}{}\u{1}{}\u{1}{:?}", file, entry, frame, offs);
+        let key = crate::ahead::frame_key(file, entry, frame, offs);
         if let Some(p) = self.gaf_pics.get(&key) {
             return p.clone();
         }

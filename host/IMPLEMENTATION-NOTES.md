@@ -17,6 +17,8 @@
   picture kinds, text and terrain.
 - `src/model.rs`: `model`, `cargo`, `projectile`, `debris`, `shard` (pose, kept picture (`s` alone: lit fills, doubled and shrunk; the letter `l` makes the fills plain, `a` keeps the own size), shadow,
   composite, build effect, cargo, texture clock).
+- `src/ahead.rs`: `Renderer::read_ahead` reads the textures and all models on a thread of its own, for the play-test; a frame that wants one
+  earlier reads it itself, so the pixels are the same. The gate host doesn't call it.
 - `src/util.rs`: SHA-256 and inflate (no crates are used at all).
 
 No crates from crates.io: SHA-256, inflate and the archive reader are small and written here, so nothing is fetched.

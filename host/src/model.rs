@@ -389,18 +389,8 @@ impl Renderer {
 
     fn tex_lookup(&mut self, name: &str) -> Option<(String, usize)> {
         if self.tex_index.is_none() {
-            let mut idx = std::collections::HashMap::new();
             let files = self.vfs.list_files("textures");
-            let mut order: Vec<String> = files.into_iter().filter(|f| f.ends_with(".gaf") && f != "logos.gaf").collect();
-            order.push("logos.gaf".to_string());
-            for f in order {
-                let path = format!("textures/{}", f);
-                if let Some(g) = self.gaf(&path) {
-                    for (i, e) in g.entries.iter().enumerate() {
-                        idx.entry(e.name.to_ascii_lowercase()).or_insert((path.clone(), i));
-                    }
-                }
-            }
+            let idx = crate::ahead::index(files, |path| self.gaf(path));
             self.tex_index = Some(idx);
         }
         self.tex_index.as_ref().unwrap().get(&name.to_ascii_lowercase()).cloned()
