@@ -75,7 +75,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 | --- | --- | --- |
 | `engine_host.Fail` | `[linear, int] -> void` | ending the run with a message, given as an address and a length in bytes, no NUL |
 | `engine_host.Log` | `[linear, int] -> void` | a diagnostic line, given the same way; nothing a run does depends on it |
-| `engine_host.TestMode` | `[] -> int` | the mode of the run: 1 in a test-mode run, 0 in a live run, the answer at the time of the call (`kit:interfaces/engine.h`) |
+| `engine_host.TestMode` | `[] -> int` | the mode of the run: 1 in a test-mode run, 0 in a live run, the same answer for the whole run, since a run's mode never changes (`kit:interfaces/engine.h`; `kit:docs/core-gate.md`, the `events` group, whose `mode` call a vector gives once, as its first) |
 
   The module imports all three (ABI 9.1: the lists are exact); what it writes with `Log`, and when, is free, and no verdict reads it. It has no `services`, `files`,
   clock, random source or network import.
@@ -229,8 +229,10 @@ holds for a later call. A size from 0 to the block's size, as in 4.3, is in the 
 
 The call changes nothing, and the host never sees an event, in these cases:
 
-- `kind` (unsigned, so 4294967295 is above 35) is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event;
+- `kind` (unsigned, so 4294967295 is above 35) is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h` (`record_event_kind`, `record_event_kind_24`);
 - `count` is above 0 and `args` is null.
+
+A kind of 1 to 23 or of 25 to 35 and kind 0 (`SIM_EVENT_NONE`) are queued alike (`record_event_kind_zero`: kind 0 with one argument, 5, is recorded as any kind is).
 
 When the word at 0x2c is 0 the block has no queue: in a test-mode run (`engine_host.TestMode`) the call ends the run with
 `Fail` and the message of section 19, "What each slot does", for a block with no queue; in a live run it returns at once and
@@ -339,17 +341,15 @@ Examples 1 to 4 are vectors of the kit's core gate that run the module's slots t
 7. **Allocation.** `alloc_zero`: `SimAlloc(0)` is not null; `free_twice`: a second `SimFree` of an address already returned
    does nothing.
 8. **Ignored events.** `record_event_kind`: kind 36 changes nothing; `record_event_null_array`: kind 1 with a null array and
-   count 3 changes nothing; `capture_null_offset`: `SimCaptureAlloc(8, 0)` returns 0.
+   count 3 changes nothing; `record_event_kind_24`: kind 24 changes nothing; `record_event_kind_zero`: kind 0 with one argument, 5, is queued;
+   `capture_null_offset`: `SimCaptureAlloc(8, 0)` returns 0.
 9. **A snapshot.** `kit:tests/replay/los_radar/ai-antinuke-intercept.txt`, `i services.SimCaptureAlloc 104 = snapshot#1` at the start
    of a drain interval: `used` is 0, so the offset is 0 and `used` becomes 104.
 
 The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of the 22 network slots and `SendScriptCall*` (which return 0), but the
-replayer answers those calls, so they do not judge the module. Not covered by a recording or vector (gaps of the kit): every `SimRealloc` row but a null address, `SimFree` outside the block, the whole arena
-(only a null offset is vectored), a queue or arena that the host has not placed in either mode, allocator exhaustion, an invalid `GameRand` stream,
-`SimAllocTagged`'s size, the 22 network stubs, kinds 24 and 0, nesting and kind 2 of the brackets,
-`LoadEnd` at depth 0, a mark taken with no process-start load, and a full arena in a live run.
+replayer answers those calls, so they do not judge the module. Still judged by no recording or vector (`kit:docs/core-gate.md`, "Known limits", is the kit's own list): the point at which a block runs out (only a request larger than the block, `alloc_past_block`, and a free chunk that serves a request, `free_chunk_reused`, are judged), a long churn of mixed sizes in a nearly full block, the 22 network stubs (only the check of their pointer arguments is judged, `weapon_fire_origin` and the other refusal vectors), the capture and restore of a block (`alloc_dirty_again` judges what a restore must keep true of the allocator), and what `LoadEnd` at depth 0 does to the mark (`load-end-at-depth-0` leaves it unjudged).
 
 ## 8. Kit version
 
-Kit `interfaces-v258` and `reference-traces-v121`. The interface is `kit:interfaces/engine.h`, version 1.0, and the contract
+Kit `interfaces-v262` and `reference-traces-v124`. The interface is `kit:interfaces/engine.h`, version 1.0, and the contract
 of the module is `kit:docs/module-abi.md`, section 19. `services` 4.8, `network` 2, `sim_events` 1.0, `rand_stream` 1.0.
