@@ -12,11 +12,12 @@ use super::frame_types::*;
 use super::host::*;
 use super::machine::*;
 use super::routes::Module;
+use super::view::tables;
 use crate::wasm::{AsContextMut, Val};
 
 mod dispimp;
 pub mod display;
-mod otherimp;
+pub(crate) mod otherimp;
 pub mod test;
 
 pub use test::prestest;
@@ -298,7 +299,7 @@ fn failure<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> St
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
-fn set_fuel<C: AsContextMut<Data = Host>>(c: &mut C) {
+pub(super) fn set_fuel<C: AsContextMut<Data = Host>>(c: &mut C) {
     let f = host(c).mods[Module::Presentation as usize].fuel_set;
     if let Some(f) = f {
         let _ = f.call(&mut *c, &[Val::I64(2147483647)], &mut []);
@@ -381,10 +382,17 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         return Err("the presentation module is not loaded".to_string());
     }
     // the layout: the record, then the arrays
-    let base = SCRATCH_BASE;
     let p = &input.parts;
     // the music's ends come last among the frame's inputs
     let mut inputs = input.inputs.clone();
+    #[cfg(feature = "mods")]
+    let offered = h.client.is_some() && input.view;
+    #[cfg(not(feature = "mods"))]
+    let offered = false;
+    if !offered {
+        // the wheel and the middle button are the client scripts' alone (specs/client-lua.md, section 2)
+        inputs.retain(|e| !super::client_kind::is(e.kind));
+    }
     let st = state(h);
     if st.fade_end.is_some_and(|f| f <= input.frame as i32) {
         st.fade_end = None;
@@ -394,17 +402,21 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         inputs.extend(m.take_ends().into_iter().map(|a| FInput { kind: 12, a, b: 0 }));
     }
     let (n_in, n_ev, n_ra, n_po) = (inputs.len() as u32, p.events.len() as u32, p.radar.len() as u32, p.poses.len() as u32);
+    let rbytes: u32 = p.radar.iter().map(|r| align8(r.bytes.len() as u32)).sum();
+    // the record and the arrays are in the scratch area; above the default unit limit, arrays too long for it have an area of their own
+    let bytes = align8(56) as u64 + align8(12 * n_in) as u64 + 32 * n_ev as u64 + 16 * n_ra as u64 + rbytes as u64 + 16 * n_po as u64;
+    let own_area = h.far_base < LOAD_MORE_BASE + LOAD_MORE_SIZE;
+    let (base, room) = if bytes > SCRATCH_SIZE as u64 && own_area { (h.far_base, tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
+    if bytes > room as u64 {
+        let area = if base == SCRATCH_BASE { "the scratch area" } else { "their area" };
+        return Err(format!("frame {}: the input arrays take {} bytes and {area} holds {}", input.frame, bytes, room));
+    }
     let in_at = align8(base + 56);
     let ev_at = align8(in_at + 12 * n_in);
     let ra_at = align8(ev_at + 32 * n_ev);
     let rb_at = align8(ra_at + 16 * n_ra);
-    let rbytes: u32 = p.radar.iter().map(|r| align8(r.bytes.len() as u32)).sum();
     let po_at = align8(rb_at + rbytes);
     let end = po_at + 16 * n_po;
-    let need = end - base;
-    if need > SCRATCH_SIZE {
-        return Err(format!("frame {}: the input arrays take {} bytes and the scratch area holds {}", input.frame, need, SCRATCH_SIZE));
-    }
     h.mem.fill(base, 56, 0);
     wr32(h, base, input.frame as i32);
     wr32(h, base + 4, input.tick as i32);
@@ -485,7 +497,9 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         st.ui.push(line);
     }
     let saved_top = h.scratch_top;
-    h.scratch_top = end;
+    if base == SCRATCH_BASE {
+        h.scratch_top = end;
+    }
     set_fuel(c);
     let mut r = [Val::I32(0)];
     let res = invoke_raw(c, Module::Presentation, "Frame", &[Val::I32(base as i32)], &mut r);

@@ -7,6 +7,11 @@ pub struct Ext {
     pub e: i32,
 }
 
+extern "C" {
+    #[link_name = "sqrt"]
+    fn c_sqrt(x: f64) -> f64;
+}
+
 const TOP: u64 = 1 << 63;
 const ZERO: Ext = Ext { m: 0, e: 0 };
 
@@ -220,49 +225,11 @@ pub fn sqrt(x: f64) -> f64 {
     if (bits >> 63) != 0 {
         return f64::from_bits(0xfff8_0000_0000_0000);
     }
-    let e = ((bits >> 52) & 0x7ff) as i32;
-    if e == 0x7ff {
+    if (bits >> 52) == 0x7ff {
         return x;
     }
-    let mut m = bits & 0xf_ffff_ffff_ffff;
-    let mut exp2: i32;
-    if e == 0 {
-        exp2 = -1074;
-        while (m & (1 << 52)) == 0 {
-            m <<= 1;
-            exp2 -= 1;
-        }
-    } else {
-        m |= 1 << 52;
-        exp2 = e - 1075;
-    }
-    if (exp2 & 1) != 0 {
-        m <<= 1;
-        exp2 -= 1;
-    }
-    let mut root = 0u64;
-    let mut rem = 0u64;
-    for i in 0..56 {
-        let pair = if i <= 26 { (m >> (52 - 2 * i)) & 3 } else { 0 };
-        rem = (rem << 2) | pair;
-        let c = (root << 2) | 1;
-        if rem >= c {
-            rem -= c;
-            root = (root << 1) | 1;
-        } else {
-            root <<= 1;
-        }
-    }
-    let mut m = root >> 3;
-    let pair = root & 7;
-    if pair > 4 || (pair == 4 && (rem != 0 || (m & 1) != 0)) {
-        m += 1;
-    }
-    if m == (1 << 53) {
-        m >>= 1;
-        exp2 += 2;
-    }
-    f64::from_bits((((exp2 / 2 + 1049) as u64) << 52) | (m & 0xf_ffff_ffff_ffff))
+    // f64.sqrt of wasm is correctly rounded
+    unsafe { c_sqrt(x) }
 }
 
 /// Truncation toward zero to 64 bits, low 32 bits; 0 for NaN, infinity, 2^63 and above.
@@ -307,6 +274,70 @@ pub fn round_to_int(v: f64) -> i32 {
     t as i32
 }
 
+/// The mantissa (53 bits) and the exponent of a normal positive double.
+#[inline(always)]
+fn split(d: f64) -> (u64, i32) {
+    let b = d.to_bits();
+    ((b & 0xf_ffff_ffff_ffff) | (1 << 52), (b >> 52) as i32 - 1075)
+}
+
+/// Whether a remainder is so near to `half`, half a unit in the last place, that a rounding to 64 bits before the one
+/// to 53 could turn the result: what `hypot_fast` leaves to the exact way.
+#[inline(always)]
+fn near_half(rem: i64, half: u64) -> bool {
+    (rem.unsigned_abs().wrapping_sub(half) as i64).unsigned_abs() <= half >> 9
+}
+
+/// `hypot` of two values from 2^-60 to 2^60, `big` the larger, with one operation of the hardware for each step.
+///
+/// The definition rounds each step twice, to 64 bits and then to 53. That is the one correct rounding to 53 bits unless
+/// the exact value of the step lies within a rounding to 64 bits of the middle of two doubles. Each step's exact
+/// remainder says how far it is: near the middle (or where the spacing of the doubles changes) this gives None. A
+/// remainder is less than 2^63, so its low 64 bits are all of it.
+#[inline(always)]
+fn hypot_fast(big: f64, small: f64) -> Option<f64> {
+    let ok = |d: f64| (d.to_bits() >> 52).wrapping_sub(1023 - 60) < 120;
+    if !ok(big) || !ok(small) {
+        return None;
+    }
+    let (mb, eb) = split(big);
+    let (ms, es) = split(small);
+    // q = small / big, up to 1
+    let q = small / big;
+    let (mq, eq) = split(q);
+    let r = (ms << (es - eq - eb)).wrapping_sub(mq.wrapping_mul(mb)) as i64;
+    if near_half(2 * r, mb) || (mq == 1 << 52 && r != 0) {
+        return None;
+    }
+    // s = 1 + q * q, from 1 to 2: p + e is the exact square, s + t the exact 1 + p
+    let p = q * q;
+    let (mp, ep) = split(p);
+    let e = mq.wrapping_mul(mq).wrapping_sub(mp << (ep - 2 * eq)) as i64;
+    let unit = f64::from_bits(((2 * eq + 1023) as u64) << 52);
+    let s = 1.0 + p;
+    let d = (p - (s - 1.0)) + e as f64 * unit;
+    const HALF: f64 = 1.0 / 9007199254740992.0;
+    if fabs(d) >= HALF * (1.0 - 1.0 / 512.0) || (s >= 2.0 && d != 0.0) {
+        return None;
+    }
+    // the root of s, from 1 to 1.4143
+    let root = unsafe { c_sqrt(s) };
+    let (m, x) = split(s);
+    let (mr, xr) = split(root);
+    let r = (m << (x - 2 * xr)).wrapping_sub(mr.wrapping_mul(mr)) as i64;
+    if near_half(r, mr) {
+        return None;
+    }
+    let v = root * big;
+    let (mv, ev) = split(v);
+    let sh = ev - xr - eb;
+    let r = mr.wrapping_mul(mb).wrapping_sub(mv << sh) as i64;
+    if near_half(r, 1 << (sh - 1)) || (mv == 1 << 52 && r < 0) {
+        return None;
+    }
+    Some(v)
+}
+
 #[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
     let ax = fabs(x);
     let ay = fabs(y);
@@ -322,7 +353,19 @@ pub fn round_to_int(v: f64) -> i32 {
     if ax == 0.0 && ay == 0.0 {
         return 0.0;
     }
-    let big = if ax > ay { ax } else { ay };
+    let (big, small) = if ax > ay { (ax, ay) } else { (ay, ax) };
+    if small == 0.0 {
+        return big;
+    }
+    if let Some(r) = hypot_fast(big, small) {
+        return r;
+    }
+    hypot_exact(ax, ay, big)
+}
+
+/// The definition of `hypot`, for positive values, `big` the larger.
+#[inline(never)]
+pub fn hypot_exact(ax: f64, ay: f64, big: f64) -> f64 {
     let eb = ext_of_double(big);
     let ra = double_of_ext(ext_div(ext_of_double(ax), eb));
     let rb = double_of_ext(ext_div(ext_of_double(ay), eb));
@@ -512,7 +555,44 @@ fn dd_to_x87_double(v: Dd) -> f64 {
 }
 
 const RAD_TO_ANGLE: f64 = 10430.37835047;
-const ANGLE_TO_RAD: f64 = 9.587379924285e-05;
+pub const ANGLE_TO_RAD: f64 = 9.587379924285e-05;
+
+/// `v` rounded to an int as `round_to_int` does it, when a value up to `err` from `v` is sure to round to the same one.
+#[inline(always)]
+fn round_sure(v: f64, err: f64) -> Option<i32> {
+    // |v| is below 2^34
+    let t = v as i64;
+    let f = fabs(v - t as f64);
+    if fabs(f - 0.5) <= err {
+        return None;
+    }
+    let up = (f > 0.5) as i64;
+    let t = if v >= 0.0 { t + up } else { t - up };
+    Some(if t > 2147483647 || t < -2147483648 { i32::MIN } else { t as i32 })
+}
+
+/// The high word of an entry of the double-double tables.
+#[inline(always)]
+fn hi_word(t: &[u32], i: usize) -> f64 {
+    f64::from_bits(((t[4 * i] as u64) << 32) | t[4 * i + 1] as u64)
+}
+
+/// atan(n / d) for whole numbers 0 <= n <= d < 2^33, d not 0, to within 1e-15.
+#[inline(always)]
+fn atan_near(n: f64, d: f64) -> f64 {
+    let k = ((n * 16.0 / d + 0.5) as i32 & 31).min(16);
+    let kf = k as f64;
+    let u = (16.0 * n - kf * d) / (16.0 * d + kf * n);
+    let w = u * u;
+    let p = 1.0 + w * (-1.0 / 3.0 + w * (1.0 / 5.0 + w * (-1.0 / 7.0 + w * (1.0 / 9.0 + w * (-1.0 / 11.0)))));
+    hi_word(&ATAN16, k as usize) + u * p
+}
+
+/// The definition of the angle of (`ax`, `z`), `ax` not negative.
+#[inline(never)]
+pub fn angle_exact(ax: f64, z: f64) -> i32 {
+    round_to_int(dd_to_x87_double(dd_atan2_nonneg(ax, z)) * RAD_TO_ANGLE)
+}
 
 /// The angle of the vector (x, z): atan2(|x|, z) in 16-bit units, negated for a negative x. The full int.
 pub fn angle_of_vector(x: i32, z: i32) -> i32 {
@@ -520,8 +600,17 @@ pub fn angle_of_vector(x: i32, z: i32) -> i32 {
         return 0;
     }
     let ax = if x < 0 { -(x as i64) } else { x as i64 } as f64;
-    let a = dd_to_x87_double(dd_atan2_nonneg(ax, z as f64));
-    let r = round_to_int(a * RAD_TO_ANGLE);
+    let zf = z as f64;
+    let az = fabs(zf);
+    let mut a = if ax <= az { atan_near(ax, az) } else { hi_word(&PI_HALF, 1) - atan_near(az, ax) };
+    if z < 0 {
+        a = hi_word(&PI_HALF, 0) - a;
+    }
+    // doubles settle it unless the angle is next to the middle of two units
+    let r = match round_sure(a * RAD_TO_ANGLE, 1e-7) {
+        Some(r) => r,
+        None => angle_exact(ax, zf),
+    };
     if x < 0 {
         r.wrapping_neg()
     } else {
@@ -609,12 +698,44 @@ fn dd_signed_ext(v: Dd) -> (Ext, bool) {
     }
 }
 
+/// The sine and cosine of `theta`, |theta| < 3.2, to within 1e-15.
+#[inline(always)]
+fn sincos_near(theta: f64) -> (f64, f64) {
+    let half = hi_word(&PI_HALF, 1);
+    let k = (theta / half + if theta < 0.0 { -0.5 } else { 0.5 }) as i32;
+    let r = theta - k as f64 * half;
+    let w = r * r;
+    let s = r * (1.0 + w * (-1.0 / 6.0 + w * (1.0 / 120.0 + w * (-1.0 / 5040.0 + w * (1.0 / 362880.0
+        + w * (-1.0 / 39916800.0 + w * (1.0 / 6227020800.0 + w * (-1.0 / 1307674368000.0))))))));
+    let c = 1.0 + w * (-1.0 / 2.0 + w * (1.0 / 24.0 + w * (-1.0 / 720.0 + w * (1.0 / 40320.0 + w * (-1.0 / 3628800.0
+        + w * (1.0 / 479001600.0 + w * (-1.0 / 87178291200.0 + w * (1.0 / 20922789888000.0))))))));
+    match k & 3 {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
 pub fn rotate_point(angle: i32, x: i32, z: i32) -> (i32, i32) {
     if angle == 0 {
         return (x, z);
     }
     let t = (angle as i16) as i32;
     let theta = (t as f64) * ANGLE_TO_RAD;
+    // doubles settle it unless a coordinate is next to the middle of two ints
+    let (s, c) = sincos_near(theta);
+    let (fx, fz) = (x as f64, z as f64);
+    let err = (fabs(fx) + fabs(fz)) * 1e-14 + 1e-9;
+    if let (Some(rx), Some(rz)) = (round_sure(fx * c - fz * s, err), round_sure(fz * c + fx * s, err)) {
+        return (rx, rz);
+    }
+    rotate_exact(theta, x, z)
+}
+
+/// The definition of the rotation, by an angle in radians.
+#[inline(never)]
+pub fn rotate_exact(theta: f64, x: i32, z: i32) -> (i32, i32) {
     let (s, c) = dd_sincos(theta);
     let (se, sneg) = dd_signed_ext(s);
     let (ce, cneg) = dd_signed_ext(c);

@@ -99,13 +99,13 @@ of `kit:docs/module-abi.md`, section 9.3:
 
 | Import | What the core does |
 | --- | --- |
-| `GameRand`, `RandomInt` | the generators of `specs/engine-core.md`, sections 4.4 and 5, on the streams named by `kit:interfaces/rand_stream.h`, version 1.0 |
+| `GameRand`, `RandomInt` | the engine module's slots of the same name when the core loads it (`specs/engine.md`); otherwise the generators of `specs/engine-core.md`, sections 4.4 and 5, on the streams named by `kit:interfaces/rand_stream.h`, version 1.0 |
 | `FatalError` | ends the run with the message once the call has unwound (`kit:docs/module-abi.md`, section 13) |
 | `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString` | reads the game data through the files service (`kit:interfaces/files.h`, version 3.0) and hands the records out as handles |
 | `HapiBank_OpenAccount`, `HapiBank_SetIntegerItem`, `HapiBank_GetIntegerItem` | a saved-game bank's items, as handles; used only by save and load, which are outside the contract |
-| `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; `SimRealloc` resizes one, keeping the bytes up to the smaller size, and a moved one's old address is freed (a null address allocates, a size of 0 frees and returns null, a size the block cannot hold ends the game) |
-| `LoadAlloc` | an allocation in the load region (`kit:docs/module-abi.md`, section 18.4): zeroed, 8-byte aligned, never freed, legal only while a load slot or a reload runs (any other call ends the game with `load_data: LoadAlloc outside a load`), and a size the region cannot hold ends the game with `load_data: the region is full`; the region returns to its mark when the next match's load begins |
-| `RecordSimEvent`, `SimCaptureAlloc` | the sim event queue and the radar arena of `specs/engine-core.md`, section 4.5 |
+| `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` | with the engine module loaded, its slots (`SimAllocTagged` through `SimAlloc`); otherwise allocations in the state block, zeroed and 8-byte aligned, that last until they are freed; `SimRealloc` resizes one, keeping the bytes up to the smaller size, and a moved one's old address is freed (a null address allocates, a size of 0 frees and returns null, a size the block cannot hold ends the game) |
+| `LoadAlloc` | with the engine module loaded, its slot, the core calling `LoadBegin` and `LoadEnd` at the brackets of `kit:docs/module-abi.md`, section 18.4; otherwise an allocation in the load region (`kit:docs/module-abi.md`, section 18.4): zeroed, 8-byte aligned, never freed, legal only while a load slot or a reload runs (any other call ends the game with `load_data: LoadAlloc outside a load`), and a size the region cannot hold ends the game with `load_data: the region is full`; the region returns to its mark when the next match's load begins |
+| `RecordSimEvent`, `SimCaptureAlloc` | with the engine module loaded, its slots; otherwise the sim event queue and the radar arena of `specs/engine-core.md`, section 4.5 |
 | `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` | the frames of a frame table, load data outside the block (`kit:docs/module-abi.md`, section 7.1): a copy the host made or an allocation the module made with `LoadAlloc` (any other address ends the game as a load data error, section 13), read under the rule of section 18.4; and the sequence cursors in the block that step through them, `GetGafSequenceFrame` reading the frame a cursor shows |
 | `GetCobChecksum` | the checksum of the file a compiled script was loaded from, 0 for a null table; the engine reaches it, no module of the kit imports it |
 | `SchedPassDeliver` | runs the events queued for the module the argument names (its id: units 2, orders 3, players 4, weapons 6, ai 10, los_radar 11, scripts 13, movement 14), each through that module's `Apply` in the order they were published, and returns when its queue is empty; an id outside the table or of a module with no events does nothing (`kit:docs/module-abi.md`, section 9.3) |
@@ -120,6 +120,17 @@ fault, so the order between two faults of one call is not judged.
 
 The header comments give each import's result, and the recordings carry every call a recorded slot makes, with
 its arguments and result (`kit:docs/replay-format.md`, "Services").
+
+**The engine module.** A core that loads the kit's `engine` entry (the first entry of the manifest, `kit:docs/module-abi.md`,
+section 19) defines the imports of the rows of this table for `GameRand`, `RandomInt`, `SimAlloc`, `SimAllocTagged`, `SimFree`,
+`SimRealloc`, `LoadAlloc`, `RecordSimEvent` and `SimCaptureAlloc`, and every import of the `network` group, as calls of the module's
+slots of the same name, under the nesting rule of section 9.3 of that page. It defines the `engine_host` imports `Fail`, `Log` and
+`TestMode` for it, and calls `LoadBegin` and `LoadEnd` where section 18.4 opens and closes a bracket of the load. When it creates
+each match's block it writes the head words section 19, "The block's head", gives the host (the stream words, the block size and the search steps at 0x1c)
+and copies the three load words from the last block into it, all before the first call that reaches the module; then it
+allocates, through the module's `SimAlloc` and in this order, the simulation globals record, the queue (131088 bytes) and the arena
+(2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
+at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words, and the generator's word (which lies in the globals record, so only after that record is allocated), when `specs/engine-core.md`, section 4.1, says and as its section 5 gives, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say.
 
 ### Events
 
@@ -277,3 +288,6 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
+
+The paragraph "The engine module" of section 2 is stated at `interfaces-v262` and `reference-traces-v124`, engine 1.0
+(`specs/engine.md`); the pin above holds for the rest.

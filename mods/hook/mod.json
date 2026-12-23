@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Hook",
+  "version": "1.0",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "137c8294da35a4ca9c86d3d155a2e88d8900e74c7d06c9f00ee6fa34f85c7532", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "key", "type": "choice", "scope": "client", "choices": ["x", "c", "v"], "default": "x"},
+    {"name": "spacing", "type": "int", "scope": "client", "min": 0, "max": 16, "default": 0}
+  ]
+}

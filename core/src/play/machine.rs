@@ -5,6 +5,7 @@ use super::routes::{self, Built, Module, Target};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
+use crate::engine as eng;
 use crate::wasm::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Linker, Memory, Store, Table, Val, ValType};
 
 const MANIFEST: &str = include_str!("../../manifest.json");
@@ -18,9 +19,10 @@ macro_rules! wasm_bytes {
 /// The module binaries built into this program, by name: what two machines must have alike to play one match
 /// (docs/multiplayer-implementation.md, section 7, the build digest).
 pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
-    let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().skip(1).map(|n| (*n, plain_module_bytes(n))).collect();
+    let mut v: Vec<(&'static str, &'static [u8])> = MODULE_NAMES.iter().map(|n| (*n, plain_module_bytes(n))).collect();
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, section 10.2): the screens differ, so it is in
-    // the digest too
+    // the digest too. The mods builds of the presentation and the client Lua module are not: a player's own client mods choose them, and
+    // they reach the match only by the commands anyone can send
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
@@ -42,9 +44,24 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The binary a machine loads for the module `name`: `mp`, the multiplayer build of the presentation module; `mods`, the
-/// mods build of a module that has one (a set other than the base set).
-fn module_bytes(name: &str, mp: bool, mods: bool) -> &'static [u8] {
+/// What a machine loads in place of the plain builds.
+#[derive(Clone, Copy, Default)]
+struct Builds {
+    /// The multiplayer build of the presentation module.
+    mp: bool,
+    /// The mods build of a simulation module that has one: a set other than the base set.
+    mods: bool,
+    /// The mods build of the presentation module: client mods run (`specs/client-lua.md`).
+    client: bool,
+}
+
+/// The binary a machine loads for the module `name`.
+fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8] {
+    #[cfg(feature = "mods")]
+    if name == "presentation" && client {
+        return if mp { wasm_bytes!("presentation_mp_mods") } else { wasm_bytes!("presentation_mods") };
+    }
+    let _ = client;
     if name == "presentation" && mp {
         return wasm_bytes!("presentation_mp");
     }
@@ -71,6 +88,7 @@ pub fn mods_build(name: &str) -> Option<&'static [u8]> {
 
 fn plain_module_bytes(name: &str) -> &'static [u8] {
     match name {
+        "engine" => wasm_bytes!("engine"),
         "wind_meteors" => wasm_bytes!("wind_meteors"),
         "economy" => wasm_bytes!("economy"),
         "features" => wasm_bytes!("features"),
@@ -251,7 +269,7 @@ fn pose_inputs_key(h: &Host, unit: u32) -> u64 {
         feed(script, L::UnitScript::SIZE);
         let statics = h.blk(h.mem.r32(script + 16));
         if statics != 0 {
-            feed(statics, h.alloc_live.get(&statics).copied().unwrap_or(0));
+            feed(statics, h.alloc_size(statics));
         }
     }
     let state = h.blk(h.mem.r32(unit + L::Unit::state));
@@ -342,7 +360,7 @@ fn memocheck() -> bool {
 /// Only the presentation module itself reads the player's own layer of the mods' files (`specs/mods.md`, section 4.4): a module
 /// it calls reads the simulation's.
 #[cfg(feature = "mods")]
-fn view_files(h: &mut Host) {
+pub(super) fn view_files(h: &mut Host) {
     let on = matches!(h.stack.last(), Some((Module::Presentation, _)));
     if let Some(f) = h.files.as_mut() {
         f.set_viewing(on);
@@ -469,6 +487,112 @@ pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str,
     invoke(c, m, slot, &a, &mut [])
 }
 
+/// A store over a machine with every module loaded and the block started, for the tests that need the engine's allocator.
+#[cfg(test)]
+pub fn test_store() -> Store<Host> {
+    #[cfg(feature = "mods")]
+    let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = Machine::new().expect("the machine");
+    m.init_state();
+    m.store
+}
+
+/// A call of a slot of the engine module made by the host itself (the module's own fuel and data words, as any slot call).
+fn engine_call<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[i32]) -> Result<i32, String> {
+    let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
+    let mut r = [Val::I32(0)];
+    match invoke_raw(c, Module::Engine, slot, &a, &mut r) {
+        Ok(()) => Ok(match r[0] {
+            Val::I32(v) => v,
+            _ => 0,
+        }),
+        Err(e) => Err(host(c).fatal.clone().unwrap_or_else(|| e.to_string())),
+    }
+}
+
+/// Starts a block: the head words the host owns (the streams at 1 until seeded, the block's size, the load words of the last block), then the
+/// records through `SimAlloc` in the order of the transition spec, the Game record first, and the queue's and the arena's offsets in the head.
+pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    {
+        let h = host(c);
+        // the load words outlive a block (docs/module-abi.md, section 19, "The block's head"): the new block starts with the last one's
+        let w = [h.head(eng::HEAD_DEPTH), h.head(eng::HEAD_FILL), h.head(eng::HEAD_MARK)];
+        h.block_size = BLOCK_MAX;
+        h.mem.fill(BLOCK_BASE, 64, 0);
+        h.set_head(eng::HEAD_MAIN, 1);
+        h.set_head(eng::HEAD_LOAD, 1);
+        h.set_head(eng::HEAD_SIZE, BLOCK_MAX);
+        h.game = 0;
+        h.sim = 0;
+        h.set_head(eng::HEAD_DEPTH, w[0]);
+        h.set_head(eng::HEAD_FILL, w[1]);
+        h.set_head(eng::HEAD_MARK, w[2]);
+    }
+    let game = sim_alloc(c, super::layout_gen::Game::SIZE)?;
+    host(c).game = game;
+    host(c).mem.w32(GAME_WORD, game);
+    let sim = sim_alloc(c, super::layout_gen::SimGlobals::SIZE)?;
+    host(c).sim = sim;
+    let queue = sim_alloc(c, eng::QUEUE_BYTES)?;
+    let arena = sim_alloc(c, eng::ARENA_BYTES)?;
+    let h = host(c);
+    h.queue_stock = queue - BLOCK_BASE;
+    h.arena_stock = arena - BLOCK_BASE;
+    h.set_head(eng::HEAD_QUEUE, h.queue_stock);
+    h.set_head(eng::HEAD_ARENA, h.arena_stock);
+    Ok(())
+}
+
+/// The block's `SimAlloc` for the host's own records: zeroed, 8-byte aligned, from the module's allocator like any other.
+pub fn sim_alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> Result<u32, String> {
+    engine_call(c, "SimAlloc", &[n as i32]).map(|a| a as u32)
+}
+
+pub fn sim_free<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32) {
+    let _ = engine_call(c, "SimFree", &[addr as i32]);
+}
+
+/// The module's `LoadAlloc`, legal inside a bracket of the load only.
+pub fn load_alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> Result<u32, String> {
+    engine_call(c, "LoadAlloc", &[n as i32]).map(|a| a as u32)
+}
+
+/// Opens a bracket of the load (`docs/module-abi.md`, section 18.4): `LoadBegin` of the module.
+pub fn load_begin<C: AsContextMut<Data = Host>>(c: &mut C, kind: i32) -> Result<(), String> {
+    engine_call(c, "LoadBegin", &[kind]).map(|_| ())
+}
+
+/// Closes the innermost bracket: `LoadEnd` of the module with the kind its `LoadBegin` was given.
+pub fn load_end<C: AsContextMut<Data = Host>>(c: &mut C, kind: i32) {
+    let _ = engine_call(c, "LoadEnd", &[kind]);
+}
+
+/// The end of the process-start load: the fill mark becomes the mark.
+pub fn end_process_load<C: AsContextMut<Data = Host>>(c: &mut C) {
+    load_end(c, eng::LOAD_PROCESS);
+}
+
+/// `GameRand` of the module: one draw of a stream (0 main, 1 load).
+pub fn game_rand<C: AsContextMut<Data = Host>>(c: &mut C, stream: u32) -> u32 {
+    engine_call(c, "GameRand", &[stream as i32]).unwrap_or(0) as u32
+}
+
+/// `RandomInt` of the module.
+pub fn random_int<C: AsContextMut<Data = Host>>(c: &mut C, range: i32) -> u32 {
+    engine_call(c, "RandomInt", &[range]).unwrap_or(0) as u32
+}
+
+/// The shuffle draw of a range `d` (`specs/engine-core.md`, section 5): one `GameRand` draw, widened 15 bits at a time while the range is above the reach.
+pub fn shuffle_draw<C: AsContextMut<Data = Host>>(c: &mut C, stream: u32, d: u32) -> u32 {
+    let mut r = game_rand(c, stream);
+    let mut m: u32 = 0x7fff;
+    while m < d && m != 0xffff_ffff {
+        m = (m << 15) | 0x7fff;
+        r = (r << 15) | 0x7fff;
+    }
+    if d == 0 { 0 } else { r % d }
+}
+
 /// Hands the subscriber an event: through its `Apply` (or the engine's own handler for a module with none).
 pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     if m == Module::Pathfinding {
@@ -511,6 +635,8 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
     let steps = ev.get(so..so + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
     if steps != 0 {
         host(c).pathfinding_search_steps = steps;
+        // the block header's word of the search steps (0x1c): the host's, which the module never reads
+        host(c).set_head(0x1c, steps);
     }
     Ok(1)
 }
@@ -671,14 +797,28 @@ impl Machine {
 
     /// `with_presentation` also loads the presentation module (its imports are `present::resolve`'s).
     pub fn new_with(with_presentation: bool) -> Result<Machine, String> {
-        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst))
+        Machine::build(with_presentation, with_presentation && PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), false)
     }
 
-    /// `mp`: the presentation module is its multiplayer build, and the core's manifest declares the group that build imports.
-    fn build(with_presentation: bool, mp: bool) -> Result<Machine, String> {
+    /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
+    pub fn new_live() -> Result<Machine, String> {
+        #[cfg(feature = "mods")]
+        let client = super::client::wanted();
+        #[cfg(not(feature = "mods"))]
+        let client = false;
+        Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)
+    }
+
+    /// `mp`, `client`: the presentation module is its multiplayer or its mods build, and the core's manifest declares the groups
+    /// that build imports.
+    fn build(with_presentation: bool, mp: bool, client: bool) -> Result<Machine, String> {
         let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         if mp {
             super::netlobby::declare(&mut manifest);
+        }
+        #[cfg(feature = "mods")]
+        if client {
+            super::client::declare(&mut manifest);
         }
         let engine = crate::wasm::engine();
         let mut dummy_host = Host::new(Mem::new(std::ptr::null_mut(), 0));
@@ -711,6 +851,8 @@ impl Machine {
         #[cfg(feature = "mods")]
         if let Some((r, options)) = region {
             r.write(&store.data().mem, &options);
+            store.data_mut().mod_max_units = options[crate::mods::resolve::OPTION_MAX_UNITS];
+            store.data_mut().mod_search_steps = options[crate::mods::resolve::OPTION_SEARCH_STEPS];
             store.data_mut().mod_region = Some(Box::new(r));
         }
         #[cfg(feature = "mods")]
@@ -724,7 +866,13 @@ impl Machine {
         let table = crate::wasm::func_table(&mut store, tsize + table_extra).map_err(|e| format!("table: {e}"))?;
         let ptable = crate::wasm::func_table(&mut store, tsize).map_err(|e| format!("table: {e}"))?;
         let mut m = Machine { store, engine, memory, manifest, with_presentation };
-        m.load_modules(table, ptable, mp)?;
+        m.load_modules(table, ptable, mp, client)?;
+        #[cfg(feature = "mods")]
+        if client {
+            let defs = crate::mods::session::active_session().map(|s| s.running).unwrap_or_default();
+            let made = super::client::Client::new(&m.engine, &mut m.store, defs)?;
+            m.store.data_mut().client = Some(Box::new(made));
+        }
         #[cfg(feature = "mods")]
         if let Some(s) = &set {
             m.load_handler_modules(s)?;
@@ -735,37 +883,46 @@ impl Machine {
         Ok(m)
     }
 
-    /// Places the Game and SimGlobals records in the block, the radar arena and the class word table of the load region.
+    /// Starts the block as a match starts one (`specs/engine-core-transition.md`, section 2, "The engine module"): the head words the host
+    /// owns, the Game and SimGlobals records, the queue and the arena through the module's `SimAlloc`, and the class word table as the
+    /// first allocation of the load region, in the bracket of the process-start load, which stays open until `end_process_load`.
     pub fn init_state(&mut self) {
-        use super::layout_gen as L;
+        let c = &mut self.store;
+        if let Err(e) = start_block(c) {
+            eprintln!("engine: {e}");
+            host(c).fatal.get_or_insert(e);
+        }
         let layout: Value = serde_json::from_str(include_str!("class_words.json")).unwrap_or(Value::Null);
-        let h = self.store.data_mut();
-        h.game = BLOCK_BASE + GAME_OFF;
-        h.sim = (h.game + L::Game::SIZE + 15) & !15;
-        h.alloc_top = (h.sim + L::SimGlobals::SIZE + 15) & !15;
-        h.arena_base = h.sim_alloc(ARENA_SIZE).unwrap_or(0);
         // the class word table: a distinct nonzero word for every entry that is not removed
         let words = layout["class_words"].as_array().cloned().unwrap_or_default();
-        let mut n = 0u32;
-        for e in &words {
-            let idx = e["index"].as_u64().unwrap_or(0) as u32;
-            n = n.max(idx + 1);
-            if e.get("removed").is_none() {
-                h.mem.w32(LOAD_BASE + 4 * idx, 0x0050_0000 + 0x40 * (idx + 1));
+        let n = words.iter().map(|e| e["index"].as_u64().unwrap_or(0) as u32 + 1).max().unwrap_or(0);
+        let at = load_begin(c, eng::LOAD_PROCESS).and_then(|_| load_alloc(c, 4 * n));
+        match at {
+            Ok(at) => {
+                let h = host(c);
+                for e in &words {
+                    let idx = e["index"].as_u64().unwrap_or(0) as u32;
+                    if e.get("removed").is_none() {
+                        h.mem.w32(at + 4 * idx, 0x0050_0000 + 0x40 * (idx + 1));
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("engine: {e}");
+                host(c).fatal.get_or_insert(e);
             }
         }
-        h.load_top = (LOAD_BASE + 4 * n + 7) & !7;
-        h.load_mark = h.load_top;
     }
 
-    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool) -> Result<(), String> {
+    fn load_modules(&mut self, table: Table, ptable: Table, mp: bool, client: bool) -> Result<(), String> {
         let mut entries = self.manifest["modules"].as_array().cloned().unwrap_or_default();
         entries.retain(|e| self.with_presentation || e["name"] != "presentation");
         #[cfg(feature = "mods")]
         let mods = self.store.data().mod_region.is_some();
         #[cfg(not(feature = "mods"))]
         let mods = false;
-        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, mp, mods))).collect();
+        let builds = Builds { mp, mods, client };
+        let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, builds))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
         let table_slots = self.manifest["table_slots"].as_u64().unwrap_or(32);
@@ -797,7 +954,7 @@ impl Machine {
             crate::wasm::define(&mut linker, &self.store, "env", "memory", self.memory)?;
             let t = if module == Module::Presentation { ptable } else { table };
             crate::wasm::define(&mut linker, &self.store, "env", "__indirect_function_table", t)?;
-            let wasm = module_bytes(&name, mp, mods);
+            let wasm = module_bytes(&name, builds);
             // the bytes are validated before they are scanned, as the loader does (spec 4.9: `compile` precedes `nan_unwrapped`)
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{name}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {
@@ -1097,7 +1254,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" => None,
         g => Module::from_name(g),
     }
 }
@@ -1115,7 +1272,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
     let native = match g {
         "services" => super::services::resolve(n),
         "files" => super::files_svc::resolve(n),
-        "network" => Some(super::worlds::network_stub as Native),
+        "network" => super::services::resolve_network(n),
+        "engine_host" => super::services::resolve_engine_host(n),
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
@@ -1123,6 +1281,9 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), Arc<Onc
         "netlobby" => super::netlobby::resolve(n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
+        // only the presentation module's mods builds import it
+        #[cfg(feature = "mods")]
+        "client" => super::client::resolve(n),
         _ => None,
     };
     match native {
@@ -1173,7 +1334,7 @@ mod tests {
     fn the_multiplayer_presentation_fits() {
         #[cfg(feature = "mods")]
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        Machine::build(true, true).map(|_| ()).unwrap();
+        Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
         assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
@@ -1184,6 +1345,23 @@ mod tests {
             let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
             assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
         }
+    }
+
+    /// The presentation's two mods builds fit with the core's manifest and the client group's declaration, and the others do not import
+    /// the group.
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_mods_presentations_fit() {
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for mp in [false, true] {
+            assert!(Machine::build(true, mp, true).unwrap().store.data().client.is_some());
+        }
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
+        let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
+        assert_eq!(all.map(imports), [0, 0, 7, 7]);
+        let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
+        super::super::client::declare(&mut core);
+        assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
     }
 
     /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission

@@ -1,0 +1,1 @@
+{"format": 1, "name": "Large armies", "version": "1.0", "requires": {"options": 1}, "parts": [], "options": {"sizes": {"max_units": 1500}, "search_steps": 6665}}

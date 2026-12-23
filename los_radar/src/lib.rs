@@ -1079,9 +1079,8 @@ pub extern "C" fn UpdateUnitLineOfSight(u: u32) {
 
 // ---- radar snapshots -----------------------------------------------------
 
-fn unit_shown(u: u32, enabled: bool) -> bool {
-    ru16(u + U_DEFINDEX) != 0
-        && (enabled || ru32(u + U_FLAGS) & 0x300 != 0 || ru8(u + U_PLAYERINDEX) == view_index())
+fn unit_shown(u: u32, enabled: bool, view: u32) -> bool {
+    ru16(u + U_DEFINDEX) != 0 && (enabled || ru32(u + U_FLAGS) & 0x300 != 0 || ru8(u + U_PLAYERINDEX) == view)
 }
 
 /// (px, py, kind, colour) of a shown projectile.
@@ -1124,13 +1123,13 @@ fn record_radar_units() {
     let g = game();
     let enabled = map_flags() & 3 == 0 || ru8(g + G_MATCHFLAGS) & 2 != 0;
     let last = last_slot();
-    let vp = player_addr(view_index());
+    let view = view_index();
+    let vp = player_addr(view);
+    let units = units_addr();
     let mut nu = 0u32;
     let mut k = 0;
     while k <= last {
-        if unit_shown(unit_at(k), enabled) {
-            nu += 1;
-        }
+        nu += unit_shown(units.wrapping_add(k.wrapping_mul(UNIT_SIZE)), enabled, view) as u32;
         k += 1;
     }
     let pc = ri32(g + G_PROJCOUNT);
@@ -1149,10 +1148,11 @@ fn record_radar_units() {
     w32(snap, nu);
     w32(snap + 4, nj);
     let mut a = snap + 8;
+    let units_end = a + 48 * nu;
     k = 0;
-    while k <= last {
-        let u = unit_at(k);
-        if unit_shown(u, enabled) {
+    while a != units_end {
+        let u = units.wrapping_add(k.wrapping_mul(UNIT_SIZE));
+        if unit_shown(u, enabled, view) {
             let d = def_of(u);
             w16(a, k);
             w16(a + 2, ru16(u + U_ID));

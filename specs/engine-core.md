@@ -240,14 +240,17 @@ The logic draws from three generators, and from nothing else:
 | the load stream | `GameRand(RAND_STREAM_LOAD)` | no |
 | the generator of `RandomInt` | `RandomInt(range)` | yes, as the first random word of a row |
 
-Each is one 32-bit word, and section 5 gives each step. The main word and the generator's word are hashed at
+Each is one 32-bit word, and section 5 gives each step. When the core loads the engine module (`specs/engine.md`), the
+module holds the three words in the block and takes each step; the core seeds them and reads the main word and the
+generator's word for the hash. The main word and the generator's word are hashed at
 the end of every tick, and every value drawn lands in state or in a sim event, so the number of draws a tick
 makes from each generator, and their order within one generator, are fixed in effect. The order of draws from
 two different generators against each other is free.
 
 ### 4.5 The sim events of a tick
 
-The logic records sim events into a queue that the core owns, laid out and behaving as `kit:docs/sim-events.md`,
+The logic records sim events into a queue that the core owns (when the core loads the engine module, the queue lives in
+the block and the module appends to it, `specs/engine.md`, section 3; the core reads the records and empties it), laid out and behaving as `kit:docs/sim-events.md`,
 "The record" and "The queue", say. A record carries the tick counter at the moment it is recorded. The records
 of a tick are the ones that carry its counter, whichever part of the tick recorded them: the commands, the logic,
 or the end of the tick.
@@ -577,3 +580,8 @@ The majors of `services`, `rand_stream`, `state_writer`, `sim_events` and `files
 order of sim events and of random draws, what `WriteState` hashes, how `Emit` picks an outbox), are frozen until a
 clean-room core passes the core gate; their minors may still add to them (`kit:docs/core-gate.md`, "The freeze";
 ozgb/byte-tactics-moddable#1042).
+
+The services that the engine module answers (`specs/engine.md`: the random words, the allocators, the sim event queue and
+radar arena, the `network` group) are stated for the module at `interfaces-v262` and `reference-traces-v124`, in the passages
+of sections 4.4 and 4.5 that say so. This contract's statements of what is judged are unchanged: the draws of section 5 and
+the records of the queue are what the module does, and the core judged on them is the one that embeds it.

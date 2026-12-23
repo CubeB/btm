@@ -1,4 +1,5 @@
 //! The mod manifest (`specs/mods.md`, section 2, "The mod manifest"): reading and checking it.
+use crate::play::view::tables::{DEFAULT_LIMIT, MAX_LIMIT};
 use super::json::{self, Json, JsonError};
 use super::{Digest, HOOKS};
 
@@ -67,18 +68,27 @@ pub struct Manifest {
     /// The COB value sets the `options` key turns on, and any option key this btm doesn't support.
     pub cob_value_sets: Vec<u32>,
     pub unsupported_option: Option<String>,
+    /// The units each player can have (`options.sizes.max_units`) and the pathfinding steps of a tick (`options.search_steps`); 0 when left out.
+    pub max_units: u32,
+    pub search_steps: u32,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
     pub hooks: Vec<Handler>,
     /// The settings of scope `synced`: the only ones the set's encoding, the match text and the region hold.
     pub settings: Vec<Setting>,
     /// The settings of scope `client`, which each player picks for itself.
     pub client_settings: Vec<Setting>,
+    /// Every setting in declaration order: whether it is a client one, and its place in its list.
+    pub setting_order: Vec<(bool, usize)>,
     pub sends: Vec<i32>,
     pub store: u32,
     pub lua_memory: Option<i64>,
     /// The top-level keys the manifest has.
     pub keys: Vec<String>,
 }
+
+/// The pathfinding steps of a tick without a mod, and the most a mod may ask for.
+const STOCK_SEARCH_STEPS: i64 = 1333;
+const MAX_SEARCH_STEPS: i64 = 100_000;
 
 /// Why a manifest is refused: the mod's name and version when they could be read, and what is wrong.
 #[derive(Debug, PartialEq)]
@@ -87,7 +97,7 @@ pub struct Bad {
     pub what: String,
 }
 
-pub const SUPPORTED: [(&str, i64); 4] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1)];
+pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
 const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
 
 fn people_text(s: &str, max: usize) -> bool {
@@ -228,12 +238,26 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if let Some(op) = o.get("options") {
         let Json::Obj(fields) = op else { return Err("key options is not an object".to_string()) };
         for (k, val) in fields {
-            if k != "cob_value_sets" {
-                m.unsupported_option.get_or_insert_with(|| k.clone());
-                continue;
-            }
-            for n in o.arr_of("options.cob_value_sets", val, 2)? {
-                m.cob_value_sets.push(o.int_of("options.cob_value_sets", n, 1, 2)? as u32);
+            match k.as_str() {
+                "cob_value_sets" => {
+                    for n in o.arr_of("options.cob_value_sets", val, 2)? {
+                        m.cob_value_sets.push(o.int_of("options.cob_value_sets", n, 1, 2)? as u32);
+                    }
+                }
+                "sizes" => {
+                    let Json::Obj(sizes) = val else { return Err("key options.sizes is not an object".to_string()) };
+                    for (k, n) in sizes {
+                        if k == "max_units" {
+                            m.max_units = o.int_of("options.sizes.max_units", n, DEFAULT_LIMIT as i64, MAX_LIMIT as i64)? as u32;
+                        } else {
+                            m.unsupported_option.get_or_insert_with(|| format!("sizes.{k}"));
+                        }
+                    }
+                }
+                "search_steps" => m.search_steps = o.int_of("options.search_steps", val, STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)? as u32,
+                _ => {
+                    m.unsupported_option.get_or_insert_with(|| k.clone());
+                }
             }
         }
     }
@@ -264,6 +288,7 @@ fn check(v: &Json) -> Result<Manifest, String> {
             if m.settings.iter().chain(&m.client_settings).any(|e| e.name == s.name) {
                 return Err(format!("key settings[{i}].name repeats the name {}", s.name));
             }
+            m.setting_order.push((client, if client { m.client_settings.len() } else { m.settings.len() }));
             if client {
                 m.client_settings.push(s);
             } else {
@@ -569,6 +594,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_sets_the_unit_limit_and_the_search_steps_in_their_ranges() {
+        let of = |o: &str| read(format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "options": {o}}}"#).as_bytes());
+        let m = of("{}").unwrap();
+        assert_eq!((m.max_units, m.search_steps), (0, 0));
+        let m = of(r#"{"sizes": {"max_units": 3200}, "search_steps": 6665}"#).unwrap();
+        assert_eq!((m.max_units, m.search_steps), (3200, 6665));
+        assert!(m.check_rest().is_ok());
+        for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 3201}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#] {
+            assert!(of(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_whole_manifest_reads() {
         let t = format!(
             r#"{{"format": 1, "name": "TADR keys", "version": "0.1",
@@ -641,8 +679,10 @@ mod tests {
         assert_eq!(m.check_requires().unwrap_err(), "needs hooks version 2; this btm has hooks version 1");
         let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "requires": {"sizes": 1}}"#);
         assert_eq!(m.check_requires().unwrap_err(), "needs sizes version 1; this btm has no sizes");
-        let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "options": {"sizes": {}}}"#);
-        assert_eq!(m.check_rest().unwrap_err(), "option sizes is not supported by this btm");
+        for (o, k) in [(r#"{"nope": 1}"#, "nope"), (r#"{"sizes": {"max_shots": 9}}"#, "sizes.max_shots")] {
+            let m = ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "options": {o}}}"#));
+            assert_eq!(m.check_rest().unwrap_err(), format!("option {k} is not supported by this btm"));
+        }
         let m = ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "a/B"}}, {{"kind": "data", "digest": "{D}", "path": "A/b"}}]}}"#));
         assert_eq!(m.check_rest().unwrap_err(), "has two data parts at the path A/b");
         let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "hooks": [{"hook": "Nope", "part": "p"}]}"#);

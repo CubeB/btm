@@ -398,7 +398,8 @@ again by `FindBestTargetIfFireAtWill`.
 The radius *r* is the result of the import `weapons.GetWeaponRange(u, w)` when `useRange` ≠ 0, or
 `u.def.range` when it is 0 (with no import). Then the import
 `los_radar.GetVisibleEnemiesInRadius(u.playerIndex, u.pos, r, 0, buffer, capacity)` fills the candidate
-list, whose length is the count the import returns, the whole list even when it is above the capacity.
+list, whose length is the count the import returns, the whole list even when it is above the capacity. In a match of a mod
+that raises the unit limit (`specs/engine-play.md`, 4.14) more than 6144 enemies can be in range: the list is then the first 6144.
 
 The search makes at most 50 *picks* (13 recorded searches have more than 50 candidates), and ends sooner
 when no candidate is left. Pick *k* (from 1) draws *i* = `services.RandomInt(n)`, with *n* the list's

@@ -804,7 +804,8 @@ SET_BUILD_STATE, and orders' COMMAND, CLEAR_NET_DIRTY, UNLINK) are written out w
 - **List sizes**: no list of this section has a cap. The units in range, the repairable list, the ground allies, the
   enemy list and the pads each hold every unit their calls answer, and every count, index and `services.RandomInt`
   bound taken from one is the whole list's. The most units a list holds is the unit cap, `VIEW_MAX_UNITS` − 1 (5000,
-  `kit:interfaces/view.h`), so a second call's capacity *n* is at most 5000. A list that does not fit the 4096-byte stack
+  `kit:interfaces/view.h`), so a second call's capacity *n* is at most 5000. In a match above the game's unit limit
+  (`specs/engine-play.md`, 4.14) one place can hold more: a list then has the first 5001 units its calls answer. A list that does not fit the 4096-byte stack
   (ABI section 2.2) is held in the module's statics, never in the block, whose bytes are game state; the module
   restores those bytes before the slot returns, because the host hashes the statics after each tick (ABI section 12).
   The kit states the bound (`VIEW_MAX_UNITS`, `kit:interfaces/view.h`) and the statics rule (ABI section 12).

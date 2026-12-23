@@ -141,9 +141,35 @@ impl Resolved {
     }
 }
 
-/// The unsynced data files of one mod that a player's client settings turn on, in the order of its parts. `given` are the values
-/// the player gives, by name; a name it gives twice has the last value.
-pub fn unsynced_data(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(&str, &str)]) -> Result<Vec<(Vec<u8>, Arc<Vec<u8>>)>, String> {
+/// The unsynced data files of one mod that a player's client settings turn on, in the order of its parts.
+pub fn unsynced_data(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+    used_parts(m, files, values)
+        .filter_map(|(k, f)| match k {
+            PartKind::Data { path, synced: false } => Some((path.as_bytes().to_vec(), f.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The client scripts of one mod that a player's client settings turn on (`specs/client-lua.md`, section 1), in the order of its
+/// parts, each with its name.
+pub fn client_scripts(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> Vec<(String, Arc<Vec<u8>>)> {
+    used_parts(m, files, values)
+        .filter_map(|(k, f)| match k {
+            PartKind::Lua { name, synced: false } => Some((name.clone(), f.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn used_parts<'a>(m: &'a Manifest, files: &'a [Arc<Vec<u8>>], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a Arc<Vec<u8>>)> {
+    let on = move |w: &str| m.client_settings.iter().zip(values).any(|(s, v)| s.name == w && *v == Value::Bool(true));
+    m.parts.iter().zip(files).filter(move |(p, _)| p.when.as_deref().is_none_or(on)).map(|(p, f)| (&p.kind, f))
+}
+
+/// The values of a mod's client settings for a player. `given` are the values the player gives, by name; a name it gives twice has
+/// the last value.
+pub fn client_values(who: &str, m: &Manifest, given: &[(&str, &str)]) -> Result<Vec<Value>, String> {
     let mut values: Vec<Value> = m.client_settings.iter().map(|s| default_value(&s.kind)).collect();
     for (name, text) in given {
         let Some(i) = m.client_settings.iter().position(|s| s.name == *name) else {
@@ -151,16 +177,7 @@ pub fn unsynced_data(who: &str, m: &Manifest, files: &[Arc<Vec<u8>>], given: &[(
         };
         values[i] = setting_value(&m.client_settings[i].kind, text).ok_or_else(|| format!("mods: {who}: client setting {name} can't be {text:?}"))?;
     }
-    let on = |w: &str| m.client_settings.iter().zip(&values).any(|(s, v)| s.name == w && *v == Value::Bool(true));
-    let mut out = Vec::new();
-    for (p, f) in m.parts.iter().zip(files) {
-        if let PartKind::Data { path, synced: false } = &p.kind {
-            if p.when.as_deref().is_none_or(on) {
-                out.push((path.as_bytes().to_vec(), f.clone()));
-            }
-        }
-    }
-    Ok(out)
+    Ok(values)
 }
 
 fn refuse<T>(what: String) -> Result<T, String> {
@@ -242,6 +259,10 @@ fn wasm_exports(bytes: &[u8]) -> Vec<String> {
     out
 }
 
+/// The words of the options record (section 3.3) that hold the unit limit and the pathfinding steps, 0 for the stock ones.
+pub const OPTION_MAX_UNITS: usize = 3;
+pub const OPTION_SEARCH_STEPS: usize = 11;
+
 /// Resolves an input list (section 4.3): the mods with their settings, the data files, the module set, the hook handler
 /// order, the options record and the mod-set digest. `mod_set` is the match text's key, which the digest must equal.
 pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Digest>) -> Result<Resolved, String> {
@@ -293,6 +314,8 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         for s in &m.manifest.cob_value_sets {
             options[*s as usize] = 1;
         }
+        options[OPTION_MAX_UNITS] = options[OPTION_MAX_UNITS].max(m.manifest.max_units);
+        options[OPTION_SEARCH_STEPS] = options[OPTION_SEARCH_STEPS].max(m.manifest.search_steps);
     }
     let has_lua = mods.iter().any(|m| m.manifest.has_synced_lua());
     let mut r = Resolved { mods, modules, handlers, options, has_lua, encoding: Vec::new(), digest: [0; 32] };

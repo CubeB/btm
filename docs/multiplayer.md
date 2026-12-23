@@ -145,7 +145,8 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
 - Chat and the console are not carried.
 - A player who closes the window leaves: their units are destroyed. If the host leaves, the match ends for
   everyone.
-- The match ends when only allies are left. Teams are chosen in the room and stay as they are for the whole
+- The match ends about 5 seconds after only allies are left, as in a single-player match. A beaten player who
+  leaves in that time does not change who won; a winner who leaves gives the win up. Teams are chosen in the room and stay as they are for the whole
   match: a change of allies during a match is not carried between the machines.
 
 ## If something goes wrong

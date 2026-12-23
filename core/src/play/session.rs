@@ -42,6 +42,8 @@ pub fn parse_input(text: &str) -> Option<FInput> {
         }
         "mouse" => match w.get(1)?.to_ascii_lowercase().as_str() {
             "move" => FInput { kind: 4, a: num(w.get(2)?)?, b: num(w.get(3)?)? },
+            "mdown" => FInput { kind: super::client_kind::MIDDLE_DOWN, a: 0, b: 0 },
+            "mup" => FInput { kind: super::client_kind::MIDDLE_UP, a: 0, b: 0 },
             b @ ("left" | "right") => {
                 let down = w.get(2)?.eq_ignore_ascii_case("down");
                 let kind = match (b, down) {
@@ -54,6 +56,7 @@ pub fn parse_input(text: &str) -> Option<FInput> {
             }
             _ => return None,
         },
+        "wheel" => FInput { kind: super::client_kind::WHEEL, a: num(w.get(1)?)?, b: 0 },
         _ => return None,
     })
 }
@@ -550,7 +553,7 @@ fn passes<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, mu
                 let secs = {
                     let h = host(c);
                     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
-                    crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main)
+                    crate::statehash::sections_standalone(&ctx, h.seed_word(), h.stream_word(0))
                 };
                 let t: String = secs.iter().skip(3).filter(|(n, _)| !n.starts_with("df") && !n.starts_with("pm") && !n.starts_with("mo") || n == "motions" || n == "move_classes").map(|(_, v)| format!("{:05x} ", (*v >> 44) as u32)).collect();
                 super::run::ROW_DIAG.with(|d| *d.borrow_mut() = format!("t1 s:{:016x} v:{:016x} sec: {}", rows.tick, vh, t));

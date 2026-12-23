@@ -142,8 +142,8 @@ unsafe fn find(s: u32) -> Option<usize> {
 
 /// The owner word of a picture of the memory record `rec`: its record number, doubled, plus 1 for a shadow, plus 1 again.
 #[inline]
-fn owner_of(rec: usize, shadow: bool) -> u32 {
-    (((rec - crate::c::UREC) / crate::c::REC) as u32) * 2 + shadow as u32 + 1
+unsafe fn owner_of(rec: usize, shadow: bool) -> u32 {
+    (((rec - crate::c::urecs()) / crate::c::REC) as u32) * 2 + shadow as u32 + 1
 }
 
 /// The stretch that holds the picture of `rec` goes on holding none (the unit's picture went some other way than by a later one).

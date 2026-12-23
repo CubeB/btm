@@ -19,6 +19,7 @@
   "window": 32768,
   "table_slots": 32,
   "majors": {
+    "engine_host": 1,
     "files": 3,
     "host": 3,
     "network": 2,
@@ -40,6 +41,7 @@
   "signatures": {
     "ai": {"LoadProfiles": [[], "void"]},
     "commands": {"Send": [["linear", "int"], "void"]},
+    "engine_host": {"Fail": [["linear", "int"], "void"], "Log": [["linear", "int"], "void"], "TestMode": [[], "int"]},
     "display": {
       "FrameBegin": [["int", "int", "int"], "void"],
       "FrameEnd": [[], "void"],
@@ -367,6 +369,7 @@
   },
   "adapters": [],
   "modules": [
+    {"name": "engine", "data_base": 163840, "table_base": 16, "blocked": true},
     {"name": "wind_meteors", "data_base": 196608, "table_base": 48},
     {
       "name": "economy",

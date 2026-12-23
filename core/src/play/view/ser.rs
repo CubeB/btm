@@ -1,5 +1,6 @@
 //! The serialisation S of a filled `PlayerView` and its hash (docs/view.md, "The recorded view"; docs/trace-format.md, sections 3 and 6).
 use super::layout::{self as lay, PlayerView as PV};
+use super::tables::Tables;
 
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -58,8 +59,9 @@ fn rd32(v: &[u8], o: usize) -> usize {
 }
 
 /// Calls `f` with each part of S, in order, taken from the view region `v` (offset 0 is `PlayerView` offset 0). A part beyond the region
-/// is left out (a short region is a test's).
+/// is left out (a short region is a test's). The tables that grow with the unit limit are taken from where the view's record says they are.
 pub fn parts(v: &[u8], mut f: impl FnMut(&[u8])) {
+    let t = Tables::of_view(v);
     let mut put = |a: usize, n: usize| {
         if let Some(s) = v.get(a..a + n) {
             f(s)
@@ -68,10 +70,10 @@ pub fn parts(v: &[u8], mut f: impl FnMut(&[u8])) {
     put(0, PV::players);
     put(PV::players, PV::players_N * lay::ViewPlayer::SIZE);
     let cnt = |field: usize, cap: usize| rd32(v, field).min(cap);
-    put(PV::units, cnt(PV::unitCount, PV::units_N) * lay::ViewUnit::SIZE);
-    put(PV::pieces, cnt(PV::pieceCount, PV::pieces_N) * lay::ViewPiece::SIZE);
-    put(PV::orders, cnt(PV::orderCount, PV::orders_N) * lay::ViewOrder::SIZE);
-    put(PV::blips, cnt(PV::blipCount, PV::blips_N) * lay::ViewBlip::SIZE);
+    put(t.units, cnt(PV::unitCount, t.units_n) * lay::ViewUnit::SIZE);
+    put(t.pieces, cnt(PV::pieceCount, t.pieces_n) * lay::ViewPiece::SIZE);
+    put(t.orders, cnt(PV::orderCount, t.orders_n) * lay::ViewOrder::SIZE);
+    put(t.blips, cnt(PV::blipCount, t.units_n) * lay::ViewBlip::SIZE);
     put(PV::features, cnt(PV::featureCount, PV::features_N) * lay::ViewFeature::SIZE);
     put(PV::projectiles, cnt(PV::projectileCount, PV::projectiles_N) * lay::ViewProjectile::SIZE);
     put(PV::debris, cnt(PV::debrisCount, PV::debris_N) * lay::ViewDebris::SIZE);
@@ -84,9 +86,9 @@ pub fn parts(v: &[u8], mut f: impl FnMut(&[u8])) {
     let grid = rd32(v, PV::gridWidth).wrapping_mul(rd32(v, PV::gridHeight)).min(PV::sight_N);
     put(PV::sight, grid);
     put(PV::baseWidth, PV::unitsMore - PV::baseWidth);
-    let units = cnt(PV::unitCount, PV::units_N);
-    put(PV::unitsMore, units * lay::ViewUnitMore::SIZE);
-    put(PV::orderFlags, cnt(PV::orderCount, PV::orders_N) * 4);
+    let units = cnt(PV::unitCount, t.units_n);
+    put(t.units_more, units * lay::ViewUnitMore::SIZE);
+    put(t.order_flags, cnt(PV::orderCount, t.orders_n) * 4);
     put(PV::cells, rd32(v, PV::cellCount).min(PV::cells_N) * 2);
     put(PV::chatNames, PV::SIZE - PV::chatNames);
 }

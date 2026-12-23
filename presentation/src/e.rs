@@ -83,7 +83,7 @@ pub struct E {
     last_z: i32,
     mw: i32,
     mh: i32,
-    marks: [u32; 256],
+    marks: [u32; 1024],
 }
 
 #[inline(always)]
@@ -140,7 +140,7 @@ pub unsafe fn match_start() {
     s.drag_next = 0;
     s.ms = 0;
     s.kn = 0;
-    s.marks = [0; 256];
+    s.marks = [0; 1024];
     s.box_active = 0;
     s.last_valid = 0;
     s.mw = 0;
@@ -664,7 +664,7 @@ unsafe fn edge_scroll() {
         return;
     }
     let keys = crate::ui::scroll_arrows();
-    let (px, py) = cursor_pos();
+    let (px, py) = cursor_pos(); #[cfg(feature = "mods")] let (px, py) = if crate::mods::covered() { (1, 1) } else { (px, py) }; // no edge scrolling then
     let (mut x, mut y) = (SCROLL[0], SCROLL[1]);
     if keys & 1 != 0 || px == 0 {
         x -= d;
@@ -760,17 +760,17 @@ pub unsafe fn cursor_world16() -> (i32, i32, i32) {
 
 /// The visit marks: one for each unit number.
 pub unsafe fn mark(id: u32) -> bool {
-    id < 8192 && st().marks[(id >> 5) as usize] & (1 << (id & 31)) != 0
+    id < 32768 && st().marks[(id >> 5) as usize] & (1 << (id & 31)) != 0
 }
 
 unsafe fn mark_set(id: u32) {
-    if id < 8192 {
+    if id < 32768 {
         st().marks[(id >> 5) as usize] |= 1 << (id & 31);
     }
 }
 
 pub unsafe fn marks_clear() {
-    st().marks = [0; 256];
+    st().marks = [0; 1024];
 }
 
 /// Sets the mark of every unit of the controller in the visible list of the latest frame (4.A.2.1).
@@ -953,4 +953,29 @@ pub unsafe fn menus_sync() {
         s.cur[1] = x;
         s.cur[2] = y;
     }
+}
+
+/// The ground point under the position as `compute_cursor` finds it; the pointer's own stays.
+#[cfg(feature = "mods")]
+pub unsafe fn ground_at(mx: i32, my: i32) -> (i32, i32, i32) {
+    let s = st();
+    let keep = (s.cw, s.cwz);
+    compute_cursor(mx, my);
+    let p = cursor_world16();
+    (s.cw, s.cwz) = keep;
+    p
+}
+
+/// The place becomes the ground point under the pointer.
+#[cfg(feature = "mods")]
+pub unsafe fn put_ground(p: (i32, i32, i32)) {
+    let s = st();
+    s.cw = [p.0 >> 16, p.2 >> 16, p.1 >> 16];
+    s.cwz = p.2;
+}
+
+/// The height that `compute_cursor` gives a ground point there.
+#[cfg(feature = "mods")]
+pub unsafe fn ground_height(x: i32, z: i32) -> i32 {
+    crate::defs::ground(x, z).max(ri32(g().view + V_SEA_LEVEL))
 }

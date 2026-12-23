@@ -124,6 +124,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
 | `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.2) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
+| `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
 A key that is left out is not needed. A value this btm doesn't support, and a key this table doesn't name, make the
@@ -241,8 +242,10 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
-| 3 to 10 | | reserved for the table sizes of #200, which are deferred: 0, the stock size |
-| 11 to 15 | | reserved: 0 |
+| 3 | `maxUnits` | the most units each player can have, 250 to 3200 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
+| 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
+| 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
+| 12 to 15 | | reserved: 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -532,8 +535,16 @@ The presentation module is not in the module set.
 
 A mod's `options` object may hold the key `cob_value_sets`: an array of the integers 1 and 2, the COB value sets it turns
 on. The options record (section 3.3) is the union over the set: `cobValuesSet1` is 1 when any mod turns set 1 on, and
-`cobValuesSet2` is 1 when any mod turns set 2 on. The key `sizes` (the table sizes of #200) and any other key make the
-mod refused, as an option this btm doesn't support.
+`cobValuesSet2` is 1 when any mod turns set 2 on.
+
+It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
+
+- `sizes`, an object with the key `max_units`, an integer from 250 to 3200: the most units each player can have (`maxUnits`);
+- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
+
+They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of
+the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
+option this btm doesn't support. `mods/examples/large-armies/` is an example.
 
 ### 4.7 Settings
 
@@ -637,7 +648,8 @@ Behind the `mods` cargo feature, and absent from a build without it:
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
   section 5.3, version 2 of the record, and the mod set of a saved game;
-- the hook dispatch of `specs/hooks.md` and the Lua runtime of `specs/lua.md`.
+- the hook dispatch of `specs/hooks.md`, the Lua runtime of `specs/lua.md` and the client Lua runtime of
+  `specs/client-lua.md`.
 
 A build without the feature plays the base set only: it writes `btmrec 1`, names no mod-set digest and writes 0 to
 `g_modRegion`. Its traces, sync hashes, match texts and records are those of a build with the feature that plays the
@@ -697,11 +709,11 @@ file holds. Those warnings are deferred.
   manifest's `scratch`, 327680 bytes from 720896, `kit:docs/module-abi.md`, section 2.1; `specs/lua.md`, section 4.2),
   so a synced `lua` part whose name and file together are more than 327664 bytes refuses the set (section 4.14).
 - **Unsynced `data` parts** are files only the player's own presentation and window read (section 4.4).
-- **Unsynced `lua` parts** run, when they run at all, in a Lua state of their own on one client, outside the region (section
+- **Unsynced `lua` parts** run in a Lua state of their own on one client, outside the region (section
   3.5): never hashed, never saved in the match state, answering no hook, with no `Send` and no `StoreWrite`
-  (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do. This
-  version of btm runs no unsynced `lua` part: it reads, checks and records them as this section says, and the issue "Mods:
-  Unsynced Lua and client mods" adds running them, without changing these rules, the formats or the hash.
+  (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do.
+  `specs/client-lua.md` states when they run, what they can read and change, and their limits. Running them changes no
+  record, match text, digest or hash.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
   scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
   when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
@@ -735,13 +747,14 @@ file holds. Those warnings are deferred.
 A mod of the set may have unsynced parts, which every player has, since the manifest lists them. Each player may switch
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
 switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
-record, and it changes nothing of the synced parts, the region or the hash. In this version no unsynced `lua` part
-runs either way (section 4.16). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
+record, and it changes nothing of the synced parts, the region or the hash. An unsynced `lua` part
+that is switched off is never loaded (`specs/client-lua.md`). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 
-Two mods live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
-in `mods/tadr-keys/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
+Three mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, and one of a higher unit limit, in
+`mods/examples/large-armies/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
@@ -760,6 +773,9 @@ key, or with a value that has no meaning below, gets the engine's rule.
 
 Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
 is not raised for it (`specs/hooks.md`, `CanTarget`).
+
+Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
+states what they do.
 
 ## 5. Exactness
 
@@ -874,7 +890,6 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   different client mods play together; every player's list is declared to the peers and recorded, and the host's
   `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
 - **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
-- **Deferred:** the table sizes of #200 (reserved words of the options record; `sizes` is refused), behaviour options of
-  #1 other than the COB value sets, removing a file, running unsynced `lua` parts (the issue "Mods: Unsynced
-  Lua and client mods"), and the bytes of a saved game's file, which wait for btm to write
+- **Deferred:** the table sizes of #200 other than the units of a player (reserved words of the options record; other keys of `sizes` are refused), behaviour options of
+  #1 other than the COB value sets, removing a file, and the bytes of a saved game's file, which wait for btm to write
   saved games.
