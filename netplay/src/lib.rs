@@ -1548,7 +1548,16 @@ impl Inner {
                                 self.notes.push(format!("netplay: slot {slot} ({name:?}) is gone before the match began ({why}){more}"));
                             }
                         }
-                        Event::Dropped { slot, tick, why } => self.notes.push(format!("netplay: slot {slot} is dropped ({why}); it leaves in the bundle of tick {tick} or the next with room")),
+                        Event::Dropped { slot, tick, why } => {
+                            self.notes.push(format!("netplay: slot {slot} is dropped ({why}); it leaves in the bundle of tick {tick} or the next with room"));
+                            // the exit menu pauses the match, and nobody is left to let it go on
+                            if host.pause_left(slot) && *paused {
+                                *paused = false;
+                                host.paused = false;
+                                *due = Instant::now();
+                                self.notes.push("netplay: the match goes on: the player who paused it is gone".to_string());
+                            }
+                        }
                     }
                 }
                 for (to, d) in host.poll(now) {
