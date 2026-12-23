@@ -71,27 +71,36 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
             None => left_out.push(components.join(&b'/').escape_ascii().to_string()),
         }
     }
-    // Every file is unpacked before anything is written, so a refused archive leaves nothing in the store.
-    let mut damaged = Vec::new();
-    let mut unpacked = Vec::with_capacity(files.len());
-    for (path, record) in files {
-        let bytes = if record.size == 0 {
-            Ok(Vec::new())
-        } else {
-            read.read_record_range(record, 0, None)
-        };
-        match bytes {
-            Ok(bytes) => unpacked.push((path, bytes)),
-            Err(e) => damaged.push(format!("{path}: {e}")),
-        }
-    }
-    let files = unpacked;
     if !left_out.is_empty() && !options.leave_out {
         return Err(format!(
             "a manifest can't hold these paths (no spaces, nothing outside ASCII, and none of \\ / : * ?), and --leave-out imports the rest:\n  {}",
             left_out.join("\n  ")
         ));
     }
+    if files.len() > MAX_PARTS {
+        return Err(format!(
+            "the archive has {} files, and a mod holds at most {MAX_PARTS}",
+            files.len()
+        ));
+    }
+
+    // Every file is unpacked once before anything is written, so a refused archive leaves nothing in the store. The bytes
+    // are not kept: the unpacked files together may be far larger than the archive.
+    let unpack = |record: HpiRecord| {
+        if record.size == 0 {
+            Ok(Vec::new())
+        } else {
+            read.read_record_range(record, 0, None)
+        }
+    };
+    let mut damaged = Vec::new();
+    files.retain(|(path, record)| match unpack(*record) {
+        Ok(_) => true,
+        Err(e) => {
+            damaged.push(format!("{path}: {e}"));
+            false
+        }
+    });
     if !damaged.is_empty() && !options.leave_out {
         return Err(format!(
             "these files can't be unpacked, and --leave-out imports the rest:\n  {}",
@@ -102,16 +111,11 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     if files.is_empty() {
         return Err("the archive has no file to import".to_string());
     }
-    if files.len() > MAX_PARTS {
-        return Err(format!(
-            "the archive has {} files, and a mod holds at most {MAX_PARTS}",
-            files.len()
-        ));
-    }
 
     let mut parts = Vec::with_capacity(files.len());
-    for (path, bytes) in &files {
-        let digest = put(store, bytes)?;
+    for (path, record) in &files {
+        let bytes = unpack(*record).map_err(|e| format!("{path}: {e}"))?;
+        let digest = put(store, &bytes)?;
         parts.push(format!(
             "    {{\"kind\": \"data\", \"digest\": \"{digest}\", \"path\": {}}}",
             json_text(path)
