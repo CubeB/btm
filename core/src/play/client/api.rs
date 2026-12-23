@@ -139,6 +139,15 @@ pub const NAMES: &[(&str, Api)] = &[
         queue(c, 1, list)
     }),
     ("UI.camera", |c, a, _| queue(c, 2, &[int(a, 0)?, int(a, 1)?])),
+    ("UI.scale", |c, a, _| queue(c, 6, &[thousandths(a, 0)?])),
+    ("UI.zoom", |c, a, _| {
+        let z = thousandths(a, 0)?;
+        match (opt_int(a, 1)?, opt_int(a, 2)?) {
+            (Some(x), Some(y)) => queue(c, 7, &[z, x, y]),
+            (None, None) => queue(c, 7, &[z]),
+            _ => bad("a place needs both x and y"),
+        }
+    }),
     ("UI.mode", |c, a, _| {
         let mode = mode(a, 0)?;
         let ty = opt_int(a, 1)?.unwrap_or(0);
@@ -279,6 +288,16 @@ fn number(a: &Arg) -> Option<i64> {
         Arg::Float(f) if f.fract() == 0.0 && f.abs() < 9e15 => Some(*f as i64),
         _ => None,
     }
+}
+
+/// A scale, which the presentation brings into what it can show.
+fn thousandths(a: &[Arg], i: usize) -> Out<i32> {
+    let v = match a.get(i) {
+        Some(Arg::Int(v)) => *v as f64,
+        Some(Arg::Float(v)) => *v,
+        _ => return bad(format!("argument {} is not a number", i + 1)),
+    };
+    if v > 0.0 { Ok((v * 1000.0).round().clamp(1.0, 1e6) as i32) } else { bad("a scale is above 0") }
 }
 
 pub fn int(a: &[Arg], i: usize) -> Out<i32> {
@@ -834,9 +853,13 @@ fn ui_state(c: C, _: &[Arg], o: &mut Enc) -> Out {
         ("buildType", word::BUILD_TYPE),
         ("siteX", word::SITE),
         ("siteZ", word::SITE + 1),
+        ("screenX", word::SCREEN_POINTER),
+        ("screenY", word::SCREEN_POINTER + 1),
     ] {
         t.key(name).int(w[i]);
     }
+    t.key("scale").float(w[word::SCALE] as f64 / 1000.0);
+    t.key("zoom").float(w[word::ZOOM] as f64 / 1000.0);
     for (name, on) in [
         ("left", w[word::BUTTONS] & 1 != 0),
         ("right", w[word::BUTTONS] & 2 != 0),

@@ -790,7 +790,7 @@ key, or with a value that has no meaning below, gets the engine's rule.
 Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
 is not raised for it (`specs/hooks.md`, `CanTarget`).
 
-Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
+Five client mods, **Megamap**, **Hook**, **Snap**, **Hotkeys** and **Scale**, live there too; `specs/client-lua.md`, section 4.12,
 states what they do.
 
 ### 4.19 What a program that manages mods asks btm

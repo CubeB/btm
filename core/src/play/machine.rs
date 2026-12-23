@@ -1498,7 +1498,7 @@ mod tests {
         }
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 9, 9]);
+        assert_eq!(all.map(imports), [0, 0, 10, 10]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));

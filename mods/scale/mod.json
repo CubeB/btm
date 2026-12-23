@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "Scale",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "56fd4e12d28bdf1a3ec02f87addddb99265e70340826096752382746eca6b7f3", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "ui_percent", "type": "int", "scope": "client", "default": 150, "min": 100, "max": 400},
+    {"name": "view_percent", "type": "int", "scope": "client", "default": 100, "min": 25, "max": 400},
+    {"name": "wheel", "type": "bool", "scope": "client", "default": true},
+    {"name": "keys", "type": "bool", "scope": "client", "default": true}
+  ]
+}

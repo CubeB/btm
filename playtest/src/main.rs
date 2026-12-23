@@ -677,6 +677,7 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 /// A frame ready to be shown.
 struct Drawn {
     pix: Vec<u8>,
+    view: Option<draw::View>,
     palette: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
@@ -697,7 +698,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
         let pix = d.draw(&mut p);
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { pix, view: d.view.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -751,7 +752,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         // The counter shows the readings before this frame: presenting it is part of what it counts.
         fps.draw(&mut f.pix, f.size, &f.palette);
         let t = Instant::now();
-        host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
+        let under = f.view.take().map(|v| v.under(&f.pix, f.size));
+        host_window::listplayer::present_over(&f.pix, &f.palette, f.cursor, f.cursor_at, under);
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
         lock(&audio().mixer).frame_drawn(now_ms());
     }

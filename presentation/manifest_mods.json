@@ -17,7 +17,8 @@
       "OrderPoint": [["linear", "int", "linear"], "int"],
       "BuildCount": [["linear", "int", "int"], "int"],
       "Selection": [["linear"], "int"],
-      "Nano": [["int"], "int"]
+      "Nano": [["int"], "int"],
+      "View": [["int", "int"], "void"]
     }
   }
 }

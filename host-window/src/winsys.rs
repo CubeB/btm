@@ -345,8 +345,8 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     }
     if let Some(f) = snap.frame {
         w.gpu.resize(f.size);
-        w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
+        w.gpu.upload_frame(&f.pixels, f.under.as_deref());
         w.gpu.convert_frame();
         w.shown_serial = snap.serial;
     }
