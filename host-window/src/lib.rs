@@ -7,6 +7,8 @@ pub mod clipboard;
 pub mod cursor;
 pub mod display;
 pub mod font;
+pub mod fx;
+mod fxpass;
 pub mod gpu;
 pub mod input;
 pub mod keys;

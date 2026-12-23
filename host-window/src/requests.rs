@@ -126,6 +126,11 @@ pub fn sound_request(
     }
 }
 
+/// A sound of a client script (`specs/client-lua.md`, section 4.3): its samples, its amplitude and its place from the view's middle.
+pub fn client_sound(sound: Arc<Sound>, volume: f32, place: Option<(i32, i32)>) {
+    lock(&audio().mixer).client_play(sound, volume as f64, place);
+}
+
 /// The stream request: play the file as the mission data names it, at the effects master, once. A stream replaces another.
 pub fn stream_request(path: &str) {
     match read_game_file(path).and_then(|b| decode_sound(&b)) {

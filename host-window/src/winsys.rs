@@ -16,7 +16,7 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::display::Snapshot;
-use crate::gpu::{Gpu, Screen, Shown};
+use crate::gpu::{Ahead, Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
 use crate::platform::{self, HiddenPointer};
@@ -35,6 +35,10 @@ pub struct Win {
     /// Where the cursor's origin is in the cursor layer.
     shown_origin: (i32, i32),
     grab_refused_logged: bool,
+    /// A frame with effects has come, and the fast adapter was asked for.
+    asked_faster: bool,
+    /// What the first frame with effects needs, being made (`ready_effects`).
+    ahead: Option<std::thread::JoinHandle<Ahead>>,
     /// A `host_cursor_set` is moving the pointer to this frame position: the move it makes is not reported.
     suppress: Option<((i32, i32), Instant)>,
 }
@@ -143,9 +147,46 @@ pub fn set_title(title: &str) {
     }
 }
 
+/// The pixel of the frame as the game made it that is seen at a pixel of the frame as it is shown: another one only while the
+/// effects of the frame on the screen move its view (`fx::Tilt`).
+pub fn picture_position(x: i32, y: i32) -> (i32, i32) {
+    let g = win();
+    let Some((t, w)) = g.as_ref().and_then(|w| Some((w.gpu.tilt()?, w))) else { return (x, y) };
+    let size = w.gpu.size();
+    t.pointer((x, y), (size.0 as i32, size.1 as i32))
+}
+
 /// Queues the wheel's and the middle button's events too, for the client scripts (`specs/host-window.md`, section 4.6).
 pub fn set_scripts(on: bool) {
     lock(&shared().input).set_scripts(on);
+}
+
+/// Frames with effects may come: what the first of them needs is made ready on a thread, and the window goes over to the fast adapter once
+/// that is done, so that the first frame is shown without a wait. To be called again and again until frames with effects come.
+pub fn ready_effects() {
+    let mut guard = win();
+    let Some(w) = guard.as_mut().filter(|w| !w.asked_faster) else { return };
+    match &w.ahead {
+        None => w.ahead = std::thread::Builder::new().name("fx-ready".into()).spawn(w.gpu.ahead()).ok(),
+        Some(t) if !t.is_finished() => {}
+        Some(_) => {
+            if go_faster(w) {
+                let snap = w.snapshot();
+                show(w, snap, false, 0);
+            }
+        }
+    }
+}
+
+/// Moves the window to the fast adapter, once. True: the adapter is a new one, which has nothing yet: all is to be sent again.
+fn go_faster(w: &mut Win) -> bool {
+    w.asked_faster = true;
+    let ahead = w.ahead.take().and_then(|t| t.join().ok()).unwrap_or(Ahead::Nothing);
+    let went = w.screen.faster(&mut w.gpu, ahead);
+    if went {
+        (w.shown_serial, w.shown_origin) = (u64::MAX, (0, 0));
+    }
+    went
 }
 
 /// What `set_scripts` last set.
@@ -245,6 +286,8 @@ pub fn open(title: &str) -> bool {
         shown_serial: u64::MAX,
         shown_origin: (0, 0),
         grab_refused_logged: false,
+        asked_faster: false,
+        ahead: None,
         suppress: None,
     });
     // The first frame shown is the one that was last presented (black before any).
@@ -338,7 +381,10 @@ fn retry_surface() {
 }
 
 /// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
-fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
+fn show(w: &mut Win, mut snap: Snapshot, from_present: bool, round: u32) {
+    if !w.asked_faster && snap.frame.as_ref().is_some_and(|f| f.fx.is_some()) && go_faster(w) {
+        snap = w.snapshot();
+    }
     if w.cursor_visible != snap.windowed {
         platform::show_pointer(&w.window, &w.hidden_pointer, snap.windowed);
         w.cursor_visible = snap.windowed;
@@ -348,6 +394,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         w.gpu.upload_indices(&f.pixels);
         w.gpu.upload_palette(&f.palette);
         w.gpu.convert_frame();
+        w.gpu.effects(f.fx.as_deref(), false);
         w.shown_serial = snap.serial;
     }
     if let Some(c) = snap.cursor {

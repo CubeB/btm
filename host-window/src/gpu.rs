@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::fx::{FxFrame, Tilt};
+use crate::fxpass::{self, FxPass};
 use crate::keys::Fit;
 
 pub const W: u32 = 640;
@@ -180,6 +182,34 @@ struct Sized {
     shade_group: wgpu::BindGroup,
 }
 
+/// The effects pass, made at the first frame that asks for it.
+enum Effects {
+    Unused,
+    Made(Box<FxPass>),
+    /// This adapter can't run it.
+    Unfit,
+}
+
+impl Effects {
+    /// Makes the pass; or says why this adapter can't run it.
+    fn make(adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Box<FxPass>, String> {
+        match fxpass::unfit(adapter) {
+            Some(why) => Err(why.to_string()),
+            None => Ok(Box::new(FxPass::new(device, queue))),
+        }
+    }
+}
+
+/// What the first frame with effects needs, made ahead of it (`Gpu::ahead`).
+pub enum Ahead {
+    /// The machine's fast adapter, which is another one than the window's, with the effects pass on it.
+    Faster(Box<Gpu>),
+    /// The pass on the window's own adapter.
+    Same(Box<FxPass>),
+    /// Nothing could be made: the first frame tries again, and says why.
+    Nothing,
+}
+
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -197,12 +227,25 @@ pub struct Gpu {
     scale: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// Whether the cursor layer holds anything.
     cursor_on: bool,
+    /// The frame is scaled with no pixels blended, as its effects ask (`FxFrame::crisp`).
+    crisp: bool,
+    /// The frame's pixels to one of those its effects are given in.
+    detail: u32,
+    /// The effects' level of less work (`FxPass::set_level`).
+    level: Option<u32>,
     cursor_layer: Vec<u8>,
     /// The rows `[from, to)` of the layer that hold the cursor last put.
     cursor_rows: (u32, u32),
+    fx: Effects,
+    /// The scaling step's group with the effects' picture for the frame texture, while the frame shown has effects.
+    fx_group: Option<wgpu::BindGroup>,
 }
 
-fn tex(
+pub(crate) fn view(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+pub(crate) fn tex(
     device: &wgpu::Device,
     label: &str,
     w: u32,
@@ -224,6 +267,34 @@ fn tex(
         usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
+    })
+}
+
+/// What the scaling step reads: the picture, the cursor's layer and the parameters.
+fn shade_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    picture: &wgpu::Texture,
+    cursor: &wgpu::Texture,
+    params_buf: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scale"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view(picture)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view(cursor)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params_buf.as_entire_binding(),
+            },
+        ],
     })
 }
 
@@ -261,7 +332,6 @@ impl Sized {
             F::Rgba8Unorm,
             U::TEXTURE_BINDING | U::COPY_DST,
         );
-        let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         let src_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("convert"),
             layout: src_layout,
@@ -276,24 +346,7 @@ impl Sized {
                 },
             ],
         });
-        let shade_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scale"),
-            layout: shade_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(&frame_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&cursor_tex)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params_buf.as_entire_binding(),
-                },
-            ],
-        });
+        let shade_group = shade_group(device, shade_layout, &frame_tex, &cursor_tex, params_buf);
         Sized {
             index_tex,
             frame_tex,
@@ -310,8 +363,12 @@ impl Gpu {
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Gpu, GpuError> {
+        Gpu::preferring(instance, surface, wgpu::PowerPreference::from_env().unwrap_or_default())
+    }
+
+    fn preferring(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, power_preference: wgpu::PowerPreference) -> Result<Gpu, GpuError> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
+            power_preference,
             force_fallback_adapter: false,
             compatible_surface: surface,
             apply_limit_buckets: false,
@@ -319,6 +376,8 @@ impl Gpu {
         .map_err(|e| GpuError(format!("no graphics adapter can show the window: {e}")))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("host-window"),
+            // for the effects pass to see how long it takes; nothing else uses it
+            required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
             ..Default::default()
         }))
         .map_err(|e| GpuError(format!("the graphics adapter gave no device: {e}")))?;
@@ -438,8 +497,13 @@ impl Gpu {
             convert,
             scale: HashMap::new(),
             cursor_on: false,
+            crisp: false,
+            detail: 1,
+            level: Some(0),
             cursor_layer: Vec::new(),
             cursor_rows: (0, 0),
+            fx: Effects::Unused,
+            fx_group: None,
         };
         g.upload_palette(&[0u8; 1024]);
         g.upload_indices(&vec![0u8; (W * H) as usize]);
@@ -502,6 +566,7 @@ impl Gpu {
         );
         self.cursor_on = false;
         self.cursor_layer = Vec::new();
+        self.fx_group = None;
     }
 
     /// Send the frame's indices up as one byte a pixel.
@@ -574,6 +639,131 @@ impl Gpu {
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);
+    }
+
+    /// The effects of the frame just converted, or none. `wait` for a new map's shores to be worked out, or else its water has
+    /// no effects until they are.
+    pub fn effects(&mut self, fx: Option<&FxFrame>, wait: bool) {
+        self.crisp = fx.is_some_and(|f| f.crisp);
+        self.detail = fx.map_or(1, |f| f.detail.max(1));
+        self.fx_group = None;
+        let Some(fx) = fx else { return };
+        if matches!(self.fx, Effects::Unfit) {
+            return;
+        }
+        // What the pass does wrong turns it off; it doesn't end the program as other errors of the device do.
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut why = None;
+        if matches!(self.fx, Effects::Unused) {
+            match Effects::make(&self.adapter, &self.device, &self.queue) {
+                Ok(pass) => self.take_pass(pass),
+                Err(e) => why = Some(e),
+            }
+        }
+        let mut group = None;
+        if let (Effects::Made(pass), None) = (&mut self.fx, &why) {
+            if pass.draw(&self.device, &self.queue, &self.sized.frame_tex, &self.palette_tex, fx, wait) {
+                group = pass.shown().map(|t| {
+                    shade_group(&self.device, &self.shade_layout, t, &self.sized.cursor_tex, &self.params_buf)
+                });
+            }
+        }
+        let failed = pollster::block_on(scope.pop()).map(|e| e.to_string());
+        if let Some(why) = why.or(failed) {
+            eprintln!("no visual effects: {why}");
+            self.fx = Effects::Unfit;
+            return;
+        }
+        self.fx_group = group;
+    }
+
+    fn take_pass(&mut self, mut pass: Box<FxPass>) {
+        pass.set_level(self.level);
+        if self.adapter.get_info().device_type == wgpu::DeviceType::DiscreteGpu {
+            pass.set_alone();
+        }
+        self.fx = Effects::Made(pass);
+    }
+
+    /// The work that makes ready what the first frame with effects needs, for another thread: it takes a second or two (the fast adapter's
+    /// device and the pass's pipelines), in which no frame would be shown. `Screen::faster` takes the result.
+    pub fn ahead(&self) -> impl FnOnce() -> Ahead + Send + 'static {
+        let (instance, adapter, device, queue) = (self.instance.clone(), self.adapter.clone(), self.device.clone(), self.queue.clone());
+        move || {
+            let made = |adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue| {
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let pass = Effects::make(adapter, device, queue).map(|mut p| {
+                    p.make_all(device);
+                    p
+                });
+                let failed = pollster::block_on(scope.pop());
+                pass.ok().filter(|_| failed.is_none())
+            };
+            if let Some(mut fast) = Gpu::fast(&instance, &adapter, None) {
+                if let Some(pass) = made(&fast.adapter, &fast.device, &fast.queue) {
+                    fast.take_pass(pass);
+                }
+                return Ahead::Faster(Box::new(fast));
+            }
+            made(&adapter, &device, &queue).map_or(Ahead::Nothing, Ahead::Same)
+        }
+    }
+
+    /// The machine's fast adapter for the effects, when it is another one than `now` and the user has not chosen one (`WGPU_POWER_PREF`).
+    fn fast(instance: &wgpu::Instance, now: &wgpu::Adapter, surface: Option<&wgpu::Surface<'_>>) -> Option<Gpu> {
+        if wgpu::PowerPreference::from_env().is_some() {
+            return None;
+        }
+        let new = Gpu::preferring(instance.clone(), surface, wgpu::PowerPreference::HighPerformance).ok()?;
+        let (a, b) = (now.get_info(), new.adapter.get_info());
+        ((a.vendor, a.device) != (b.vendor, b.device) && b.device_type == wgpu::DeviceType::DiscreteGpu).then_some(new)
+    }
+
+    /// The frame as it is shown, with its effects when it has any, before the cursor and the scaling: 4 bytes a pixel.
+    pub fn read_shown(&self) -> Vec<u8> {
+        match (&self.fx, &self.fx_group) {
+            (Effects::Made(p), Some(_)) if p.shown().is_some() => {
+                p.shown().map(|t| self.read_texture(t, self.size.0, self.size.1)).unwrap_or_default()
+            }
+            _ => self.read_frame_texture(),
+        }
+    }
+
+    /// How much less work than all the effects are drawn with: 0 to `fxpass::LOWEST`; or None, as the adapter's time for them needs, which is
+    /// a window's. It is 0 at first, so that a picture that is read back depends on no clock.
+    pub fn set_effects_level(&mut self, level: Option<u32>) {
+        self.level = level;
+        if let Effects::Made(p) = &mut self.fx {
+            p.set_level(level);
+        }
+    }
+
+    pub fn effects_level(&self) -> u32 {
+        match &self.fx {
+            Effects::Made(p) => p.level(),
+            _ => self.level.unwrap_or(0),
+        }
+    }
+
+    /// Whether the frame last converted is shown with effects.
+    pub fn has_effects(&self) -> bool {
+        self.fx_group.is_some()
+    }
+
+    /// How the view of the frame shown is moved, if it is.
+    pub fn tilt(&self) -> Option<Tilt> {
+        match &self.fx {
+            Effects::Made(p) if self.has_effects() => p.tilt().map(|t| t.finer(self.detail)),
+            _ => None,
+        }
+    }
+
+    /// A device with no window to show on, for pictures read back.
+    pub fn offscreen() -> Result<Gpu, GpuError> {
+        Gpu::new(
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()),
+            None,
+        )
     }
 
     /// Put the cursor's pixels (`(x, y, red, green, blue)` for each one) over the picture shown; none removes it.
@@ -655,7 +845,7 @@ impl Gpu {
             p.extend_from_slice(&c.to_le_bytes());
         }
         p.extend_from_slice(&((cursor && self.cursor_on) as i32).to_le_bytes());
-        p.extend_from_slice(&(!fit.is_whole() as i32).to_le_bytes());
+        p.extend_from_slice(&((!fit.is_whole() && !self.crisp) as i32).to_le_bytes());
         p.resize(PARAMS_SIZE as usize, 0);
         self.queue.write_buffer(&self.params_buf, 0, &p);
         self.scale_pipeline(format);
@@ -683,7 +873,7 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_pipeline(pipe);
-            pass.set_bind_group(1, &self.sized.shade_group, &[]);
+            pass.set_bind_group(1, self.fx_group.as_ref().unwrap_or(&self.sized.shade_group), &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);
@@ -785,7 +975,8 @@ impl Screen {
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| GpuError(format!("no surface for the window: {e}")))?;
-        let gpu = Gpu::new(instance, Some(&surface))?;
+        let mut gpu = Gpu::new(instance, Some(&surface))?;
+        gpu.set_effects_level(None);
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
             .formats
@@ -832,6 +1023,37 @@ impl Screen {
                 config,
             },
         ))
+    }
+
+    /// Moves the window to the machine's fast adapter, when that is another one: for frames with effects, which cost an adapter built
+    /// into a processor most of a frame's time. The user's own choice (`WGPU_POWER_PREF`) stays. True: `gpu` is a new one, with no frame
+    /// and no cursor yet. When the fast one can't be had, all is as before. `ahead` is what was made ready, if anything was.
+    pub fn faster(&mut self, gpu: &mut Gpu, ahead: Ahead) -> bool {
+        let new = match ahead {
+            Ahead::Same(pass) => {
+                if matches!(gpu.fx, Effects::Unused) {
+                    gpu.take_pass(pass);
+                }
+                return false;
+            }
+            Ahead::Faster(g) => *g,
+            Ahead::Nothing => match Gpu::fast(&gpu.instance, &gpu.adapter, Some(&self.surface)) {
+                Some(g) => g,
+                None => return false,
+            },
+        };
+        if !self.surface.get_capabilities(&new.adapter).formats.contains(&self.format) {
+            return false;
+        }
+        let (a, b) = (gpu.adapter.get_info(), new.adapter.get_info());
+        // The new surface is configured once the old one is gone, as a driver may give one swapchain to a window.
+        let Ok(surface) = gpu.instance.create_surface(self.window.clone()) else { return false };
+        drop(std::mem::replace(&mut self.surface, surface));
+        self.surface.configure(&new.device, &self.config);
+        eprintln!("the effects are drawn by {}, not {}", b.name, a.name);
+        *gpu = new;
+        gpu.set_effects_level(None);
+        true
     }
 
     pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) {

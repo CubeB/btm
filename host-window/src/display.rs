@@ -2,6 +2,10 @@
 //!
 //! None of this needs a window: the slots work whether or not one is open, and the window code shows what `shown` holds.
 
+use std::sync::Arc;
+
+use crate::fx::FxFrame;
+
 /// The frame's size after `mode_set`.
 pub const W: usize = 640;
 pub const H: usize = 480;
@@ -43,6 +47,9 @@ pub struct Display {
     /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
+    /// The effects of the next frame presented, and of the one shown.
+    next_fx: Option<Arc<FxFrame>>,
+    shown_fx: Option<Arc<FxFrame>>,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -63,6 +70,8 @@ impl Default for Display {
             shown_pal: [0; 1024],
             cursor: Vec::new(),
             cursor_at: CursorAt::Fixed(0, 0),
+            next_fx: None,
+            shown_fx: None,
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -87,6 +96,7 @@ pub struct Frame {
     pub size: (u32, u32),
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
+    pub fx: Option<Arc<FxFrame>>,
 }
 
 impl Display {
@@ -102,6 +112,7 @@ impl Display {
             size: (self.size.0 as u32, self.size.1 as u32),
             pixels: self.shown.clone(),
             palette: self.shown_pal,
+            fx: self.shown_fx.clone(),
         });
         let origin = match self.cursor_at {
             CursorAt::Fixed(x, y) => (x, y),
@@ -137,6 +148,11 @@ impl Display {
         self.serial += 1;
     }
 
+    /// The effects of the next frame presented; the one after it has none again.
+    pub fn set_fx(&mut self, fx: Option<Arc<FxFrame>>) {
+        self.next_fx = fx;
+    }
+
     pub fn is_set_up(&self) -> bool {
         self.kind.is_some()
     }
@@ -169,6 +185,7 @@ impl Display {
         self.size = (w, h);
         self.serial += 1;
         self.cursor.clear();
+        (self.next_fx, self.shown_fx) = (None, None);
         self.shown = vec![0; w * h];
         self.back = vec![0; if self.kind.is_some() { w * h } else { 0 }];
         self.front = vec![
@@ -189,6 +206,7 @@ impl Display {
         self.front = Vec::new();
         self.pal = [0; 1024];
         self.cursor.clear();
+        (self.next_fx, self.shown_fx) = (None, None);
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
         self.front_touched = false;
@@ -261,6 +279,7 @@ impl Display {
         let src = if from_back { &self.back } else { &self.front };
         self.shown.copy_from_slice(src);
         self.shown_pal = self.pal;
+        self.shown_fx = self.next_fx.take();
         self.palette_dirty = false;
         self.front_touched = false;
         self.serial += 1;
@@ -461,6 +480,25 @@ mod tests {
             .snapshot(fixed.serial, fixed.cursor_origin, (8, 8))
             .cursor
             .is_none());
+    }
+
+    #[test]
+    fn effects_are_one_frames() {
+        let mut d = Display::default();
+        d.mode_set(640, 480, 0, None);
+        d.set_fx(Some(Arc::default()));
+        d.present(true).unwrap();
+        assert!(d.snapshot(0, (0, 0), (0, 0)).frame.unwrap().fx.is_some());
+        // a palette of the same frame keeps them; the next frame has its own
+        d.palette_apply();
+        assert!(d.refresh_palette());
+        assert!(d.snapshot(0, (0, 0), (0, 0)).frame.unwrap().fx.is_some());
+        d.present(true).unwrap();
+        assert!(d.snapshot(0, (0, 0), (0, 0)).frame.unwrap().fx.is_none());
+        d.set_fx(Some(Arc::default()));
+        d.present(true).unwrap();
+        d.resize(1024, 768);
+        assert!(d.snapshot(0, (0, 0), (0, 0)).frame.unwrap().fx.is_none());
     }
 
     #[test]
