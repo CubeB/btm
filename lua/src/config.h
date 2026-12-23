@@ -61,6 +61,17 @@ int btm_no_loadfile(void *L);
 #define luaL_loadfilex(L, f, m) btm_no_loadfile(L)
 #endif
 
+#if defined(BTM_COUNT_IN_PLACE) && defined(BTM_SRC_lvm)
+/* The client module's count hook is always on, and with a hook on Lua calls luaG_traceexec before every instruction,
+ * nearly always only to count it. This counts it in place, and calls the function for the one the hook fires at. The
+ * hook never yields, and there is no line hook. As without hooks, errors use the pc that the instructions save. */
+#define LUA_CORE
+#include "lua.h"
+#include "ldebug.h"
+#define luaG_traceexec(L, pc) \
+  ((L)->hookmask == LUA_MASKCOUNT && (L)->hookcount > 1 ? (--(L)->hookcount, 1) : (luaG_traceexec)(L, pc))
+#endif
+
 #if defined(BTM_SRC_lmathlib)
 /* math.random's first seed. The module reseeds it once the libraries are open, so this only keeps the
  * clock out of the link. */

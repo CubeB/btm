@@ -1,6 +1,7 @@
 /* Lua's error unwinding without wasm exception handling, which wasmi lacks. btm_throw starts an Asyncify
  * unwind. btm_try is left out of Asyncify's instrumentation (asyncify-removelist in build.sh), so the unwind
- * stops when it reaches it, like a C++ catch. Nothing is ever rewound: the saved locals are discarded. */
+ * stops when it reaches it, like a C++ catch. Nothing is ever rewound: the saved locals are discarded. The client
+ * module has tools/wasm_unwind.py in place of Asyncify, which saves none and leaves the buffer alone. */
 #include <stddef.h>
 
 __attribute__((import_module("asyncify"), import_name("start_unwind"))) void asyncify_start_unwind(void *);
