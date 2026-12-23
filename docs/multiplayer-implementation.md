@@ -320,8 +320,8 @@ match, and compares every recorded sync hash. Two peers' records of one match ar
   not carry the request to go on. The host acts on a pause request when it arrives, its own or a guest's, and
   each request turns the pause over. Any player may pause and any player may let the match go on.
 - When a guest leaves or is dropped, the pause it made ends: the exit menu pauses the match, and the one who opened
-  it is no longer there to let it go on. A pause is a player's while the number of its own requests is odd, so
-  another player's menu, opened and closed, does not take it over.
+  it is no longer there to let it go on. A pause is of the player whose request
+  made it. Another player's menu, opened and closed, does not take it over.
 - While paused the host closes no tick. Its `State` packets say that the match is paused, and each peer's
   notice is "paused by a player".
 - A dialog of the presentation module that pauses a single-player match sends `Pause` and so pauses everyone.

@@ -777,6 +777,13 @@ fn a_pause_ends_with_the_guest_who_made_it() {
     // guest 2 opens and closes a menu while guest 1 has the match paused: it is still guest 1's pause
     assert_eq!(pause_after(&[1, 2, 2], 2), (true, false));
     assert_eq!(pause_after(&[1, 2, 2], 1), (true, true));
+    // guest 1's pause was ended, and the pause there is now is another player's
+    assert_eq!(pause_after(&[1, 2, 3], 1), (true, false));
+    assert_eq!(pause_after(&[1, 2, 0], 1), (true, false));
+    assert_eq!(pause_after(&[1, 2, 3], 3), (true, true));
+    // guest 1 pauses again after guest 2 let the match go on
+    assert_eq!(pause_after(&[1, 2, 1], 1), (true, true));
+    assert_eq!(pause_after(&[1, 2, 1], 2), (true, false));
     // the match runs, and nobody's going pauses it
     assert_eq!(pause_after(&[1, 2], 1), (false, false));
     assert_eq!(pause_after(&[1, 1], 1), (false, false));
