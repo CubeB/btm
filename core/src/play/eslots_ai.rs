@@ -205,7 +205,7 @@ fn set_bit(set: &mut [u32; 16], id: u32) {
 }
 
 /// The words of a `Category` text, with 3.1c's extra words (units.md "The categories").
-fn category_words(text: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn category_words(text: &[u8]) -> Vec<Vec<u8>> {
     let text = &text[..text.len().min(99)];
     let mut starts: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;

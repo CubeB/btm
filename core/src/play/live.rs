@@ -322,7 +322,7 @@ pub fn mount_all(files: &mut files::vfs::GameFiles) {
 
 /// Plays a session against the game in `game` until the player quits.
 pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
-    let mut m = Machine::new_with(true)?;
+    let mut m = Machine::new_live()?;
     m.init_state();
     let r = session(&mut m.store, game, front);
     // `CORE_PROFILE=1`: where the session's time went
@@ -431,6 +431,8 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         host(c).present.get_or_insert_with(Default::default).match_started();
         let mut ms = new_sess(&msc);
         ms.frame = s.frame;
+        #[cfg(feature = "mods")]
+        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""));
         live.map = map;
         ms.push_outside(c, Outside::Load);
         for _ in 0..2 {
@@ -441,6 +443,8 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         if !live.play(c, &msc, &st, &mut ms)? {
             return Ok(());
         }
+        #[cfg(feature = "mods")]
+        super::super::client::end_match(host(c));
         last_tick = host(c).tick;
         s = new_sess(&sc);
         s.frame = ms.frame;
@@ -621,6 +625,10 @@ impl<F: Front> Live<'_, F> {
                 continue;
             }
             s.first_view = false;
+            #[cfg(feature = "mods")]
+            if let Some(cl) = host(c).client.as_deref_mut() {
+                cl.room = Some(ls.room());
+            }
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
             self.see_leave(&out);
             // what the player asked in this frame travels to every machine
@@ -709,7 +717,7 @@ impl<F: Front> Live<'_, F> {
     fn net_match_on(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         #[cfg(feature = "mods")]
         let _set = crate::mods::session::enter_match(&m.scenario)?;
-        let mut mach = Machine::new_with(true)?;
+        let mut mach = Machine::new_live()?;
         mach.init_state();
         let c = &mut mach.store;
         host(c).test_mode = true;
@@ -774,6 +782,8 @@ impl<F: Front> Live<'_, F> {
         let mut digest = Digest::new();
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
+        #[cfg(feature = "mods")]
+        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""));
         self.map = sc.map.clone();
         s.push_outside(c, Outside::Load);
         for _ in 0..2 {

@@ -448,6 +448,31 @@ impl Display {
         self.fonts.get(&key)?.clone()
     }
 
+    /// A `text` item, with a spelled font name and text: left out when it isn't wholly inside the clip, or the font isn't there.
+    pub fn text(&mut self, files: Option<&files::vfs::GameFiles>, font: &[u8], [fore, back, key]: [i32; 3], x: i32, y: i32, text: &[u8]) {
+        let Some(fnt) = self.font(files, font) else { return };
+        let raw = unspell(text);
+        let mut width: i32 = 0;
+        for b in raw.iter() {
+            if *b == 0 || *b == 10 {
+                break;
+            }
+            if let Some(g) = fnt.glyph(*b) {
+                width += g.width as i32;
+            }
+        }
+        let hh = fnt.height as i32;
+        let cl = self.clip;
+        let (cr, cb) = (cl[2] - 1, cl[3] - 1);
+        let (x1, y1) = (x.wrapping_add(width), y.wrapping_add(hh));
+        let inside = x >= cl[0] && x <= cr && x1 >= cl[0] && x1 <= cr && y >= cl[1] && y <= cb && y1 >= cl[1] && y1 <= cb;
+        if !inside {
+            return;
+        }
+        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), name_field(text));
+        self.add("text", [x, y, x1, y1], &f, None);
+    }
+
     // ---- the frame's end
 
     /// Layers, digests; the frame is closed.

@@ -505,7 +505,8 @@ unsafe fn sel_go(l: &Layer) {
     s.way = row.min(W_FOUND);
     s.found_id = if row >= 3 { s.sel_ids[row as usize] } else { 0 };
     poll();
-    if s.have == 0 {
+    // a record of a match here is the one of a program started with `--host` or `--join`, which has no menus' session
+    if s.have == 0 || s.phase == PH_MATCH {
         ask(D_INFO, text!("Multiplayer is not available in this program."));
         return;
     }
@@ -1831,26 +1832,29 @@ pub unsafe fn score_left() {
 }
 
 /// The match's notice (docs/multiplayer-implementation.md, section 10.1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn
-/// where the pause banner is: the game's own picture for a pause, a line of text for a wait. `paused` is the local pause.
+/// where the pause banner is: the game's own picture for a pause, a line of text for a wait. `paused` is this player's own pause request;
+/// what comes back is the pause the battle draws itself. In a match between people that is none: any player's request turns the one pause
+/// over, so only the session knows whether the match stands.
 #[inline(never)]
-pub unsafe fn draw_notice(x: i32, y: i32, paused: bool) {
+pub unsafe fn draw_notice(x: i32, y: i32, paused: u8) -> OwnPause {
     let s = st();
     if !poll() || s.phase != PH_MATCH {
-        return;
+        return OwnPause { paused };
     }
     let t = cut(&s.notice);
-    if t.is_empty() {
-        return;
-    }
-    let pause = t == text!("paused by a player");
-    if pause && !paused {
+    if t == text!("paused by a player") {
         display::Sprite(cs(text!("anims/igtitles.gaf:igpaused:0")), x, y);
-    }
-    if !pause {
+    } else if !t.is_empty() {
         let mut b = Sb::new();
         b.s(t);
         let font = cs(text!("comix"));
         let w = gui::font(false).map(|f| f.width(t)).unwrap_or(0);
         display::Text(font, 255, 254, 254, x - w / 2, y, b.ptr());
     }
+    OwnPause { paused: 0 }
+}
+
+/// The pause the battle draws itself (`draw_notice`).
+pub struct OwnPause {
+    pub paused: u8,
 }

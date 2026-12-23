@@ -845,7 +845,7 @@ pub unsafe fn draw_frame() {
     let gg = g();
     let (sw, sh) = (crate::screen::w(), crate::screen::h());
     display::Target(cs(b"screen"));
-    display::Clip(128, 32, sw, sh - 32);
+    display::Clip(128, 32, sw, sh - 32); #[cfg(feature = "mods")] if crate::mods::covered() { return draw_covered(sw, sh); }
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     // 1. the terrain
@@ -922,6 +922,34 @@ pub unsafe fn draw_frame() {
     off_map(sw, sh);
     // 18. the drag box
     drag_box();
+    #[cfg(feature = "mods")]
+    crate::mods::draw(1);
+    draw_over(sw, sh);
+}
+
+/// The frame of a covered view (specs/client-lua.md, section 4.6): the battle rect without the battle.
+#[cfg(feature = "mods")]
+#[inline(never)]
+unsafe fn draw_covered(sw: i32, sh: i32) {
+    display::Fill(128, 32, sw, sh - 32, 0);
+    note_anchors();
+    display::Clip(0, 0, sw, sh);
+    crate::panels::draw_bars();
+    crate::radar::panel_items();
+    display::Clip(128, 32, sw, sh - 32);
+    make_visible();
+    // the smoke of the pieces that fly while the view is covered, and the fog's masks, are there when it is uncovered
+    d::frame_creations();
+    b::fog_touch();
+    crate::mods::follow_site();
+    crate::mods::draw(1);
+    draw_over(sw, sh);
+}
+
+/// Stages 19 to 25: what lies over the battle.
+#[inline(always)]
+unsafe fn draw_over(sw: i32, sh: i32) {
+    let s = st();
     // 19. the score panel (the whole screen as the clip)
     display::Clip(0, 0, sw, sh);
     crate::panels::draw_score_panel();
@@ -932,7 +960,7 @@ pub unsafe fn draw_frame() {
     a_msg::draw_log();
     // 23. the debug text
     if s.debug != 0 {
-        a_msg::draw_debug(gg.frame);
+        a_msg::draw_debug(g().frame);
     }
     // 24. the pause picture and the banners
     a_msg::draw_banners();
@@ -941,6 +969,8 @@ pub unsafe fn draw_frame() {
     display::Clip(0, 0, sw, sh);
     crate::gui::blit_layers();
     crate::dlg::light_bar();
+    #[cfg(feature = "mods")]
+    crate::mods::draw(2);
 }
 
 /// A view larger than the map shows black where the map ends.

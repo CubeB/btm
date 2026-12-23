@@ -1,0 +1,580 @@
+# client-lua
+
+This spec is part of Milestone 3 ("Mods", #1): the issue "Mods: Unsynced Lua and client mods" (#289) and the
+presentation hooks of #336 that the four mods of section 4.12 need. It is behind the "mods" build feature: a build
+without it has nothing of this spec. With it, nothing here runs unless the player has a client mod with a "lua" part,
+or the mod set has a mod with an unsynced "lua" part that the player has not switched off (`specs/mods.md`, sections 4.16
+and 4.17).
+
+## 1. Role
+
+The client Lua runtime runs mods' unsynced Lua scripts on one player's machine. A script sees the player's input before
+the game does, reads the match as that player sees it, draws over the battle view or in its place, changes the player's
+own interface (selection, camera, order mode), moves the points of the player's orders and build sites, and gives orders
+as the player. It never writes match state: what it does to the match is only the commands a player could give, and they
+go the way the player's own commands go. Another player's machine never runs it, and a match with it and one without it
+that are given the same commands are the same match.
+
+Terms:
+
+- A **client script** is an unsynced "lua" part that is used: its "when", if it has one, is true for the player, and its
+  mod's unsynced parts are not switched off. A **running mod** is a mod with at least one client script.
+- The **running order** is the order running mods are called in: the mods of the set, in load order, then the player's
+  client mods, in the order of the player's list.
+- A **callback** is a function a script gave to `Client.on` (section 4.3).
+- The **battle rect** is the part of the screen that shows the map: from (128, 32) to the screen's right edge and 32
+  pixels above its bottom edge.
+- The **host** is btm's core and its host program; the **presentation** is the presentation module's mods build
+  (section 2).
+- An **error** is a Lua error; a **trap** is a WebAssembly trap or running out of fuel.
+- Unit numbers, type numbers, cells (16 world pixels) and 16.16 positions are those of `specs/hooks.md` and the player's
+  view (`kit:docs/view.md`). **World pixels** are whole pixels: the high 16 bits of a 16.16 position.
+
+## 2. Interface
+
+Two sides meet in this section. **Side A** is the client Lua module, the core's host side, the mods session and the host
+program. **Side B** is the presentation's mods build. The boundary between them is the import group `client` and the exports
+`ClientTest` and `ClientOrders`, and nothing else.
+
+| Side | Owns |
+| --- | --- |
+| A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 64 to 66 in the host program and its headless script |
+| B | everything in `presentation/`: the cargo feature "mods", which combines with "mp"; the manifest additions; the raises, the state record, the actions, `ClientTest` and `ClientOrders` |
+
+### The client Lua module
+
+- It is a WebAssembly module of btm's own, built from the same Lua 5.4.9 sources and configuration as `specs/lua.md`
+  states. It is not in the module set, and no digest, record or save names it.
+- **Each running mod has an instance of its own**, with a linear memory of its own that it does not share with the match,
+  another mod or the presentation. The mod's Lua state lives in an arena of 16777216 bytes (16 MiB) there. The instance
+  has no import that writes the shared memory.
+- Its imports and exports are side A's own: no other module, and no mod, sees them.
+- It meters itself by rule version 1 (ABI section 11) and keeps the canonical-NaN rule, version 1 (`specs/TEMPLATE.md`,
+  section 2, "NaNs").
+
+### The presentation's mods build
+
+The same source as the plain presentation built with the feature "mods", or with "mods" and "mp". A machine loads one of
+the two, by whether it plays with "mp", exactly when the session has at least one running mod; every other machine loads
+the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
+build without "mods" does.
+
+It adds to the plain manifest: "client" 1 to `majors`, the group below to `imports`, and `ClientTest` and `ClientOrders`
+to `exports` and `slots`.
+
+| Import | Kinds | When the presentation calls it |
+| --- | --- | --- |
+| `client.Input` | `[linear, linear, int] -> int` | once a frame, before it looks at any input of the frame, in a frame that has a view and whose battle state is made (section 4.2), until the player has asked to leave the match |
+| `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
+| `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
+| `client.Draw` | `[linear, int] -> void` | at the two draw points (section 4.6) |
+| `client.BuildSite` | `[linear, int, linear] -> int` | section 4.7 |
+| `client.OrderPoint` | `[linear, int, linear] -> int` | section 4.7 |
+| `client.BuildCount` | `[linear, int, int] -> int` | section 4.7 |
+
+- `Input(state, events, count)`: *events* is the frame's input array: *count* records of three i32, *kind*, *a*, *b*, as
+  `specs/presentation-interface.md`, section 2, gives them. The host runs the "input" and "frame" callbacks, takes the
+  consumed events out of the array in place, keeping the order of the others, and returns how many are left. The
+  presentation then uses that count wherever it used the frame's.
+- `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
+  when none is queued. *size* is at least 24576. The presentation applies each action before it asks for the next.
+- `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
+- `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer.
+- `BuildSite(state, type, site)`: *site* is two i32, the site's cell *cx*, *cz* (its north-west cell). `OrderPoint(state,
+  mode, point)`: *point* is five i32: *x*, *y*, *z* (16.16), the unit under the pointer or −1, and the packed cell of the
+  feature under the pointer (*cz* × 65536 + *cx*) or −1. Each returns 1 when the host changed the record, else 0.
+- `BuildCount(state, type, count)` returns the count to use.
+
+**`ClientTest`**, kinds `[linear, int, int] -> void`, is called by the host only from inside one of the imports above:
+`ClientTest(sites, type, count)` has *count* records of four i32 at *sites*, at most 256: *cx*, *cz*, *valid*, *height*. The
+presentation fills *valid* (1 or 0) and *height* (whole pixels) of each with what its own site preview would show for the
+type at that cell, as the view stands. It changes nothing else. *sites* is the state record's *buffer*. An import may so
+be running while the export runs: the presentation holds no state across a raise that `ClientTest` could change or that
+an answer could make stale.
+
+**`ClientOrders`**, kinds `[linear, int, int, int] -> void`, is called under the same terms: `ClientOrders(order, mode, type, count)`
+has at *order*, which is the state record's *buffer*, a place *x*, *y*, *z* (16.16), a target unit or −1, and then *count* unit
+numbers of the player's, at most 512. The presentation puts in the place of each unit number 1 when its interface could give that
+unit the order, were it selected alone, else 0. It changes nothing else.
+
+| Mode | The interface could give it |
+| --- | --- |
+| 2 to 9, 12, 13 | the unit's order cursor for the mode, the target when the view shows it, and the place is below 17 (`specs/presentation-interface.md`, section 4.7) |
+| 10 | the unit's type has `canstop`, so the stop button is not gray |
+| 14 | *type* is a building, a build page of the unit's type has its button, and the unit is finished and mobile |
+| 0 | *type* is not a building, a build page of the unit's type has its button, and the unit is finished |
+
+A build page's buttons are those of its file and of the download entries.
+
+**The state record** is 160 bytes in the presentation's memory, i32 little-endian, filled anew before each import that
+takes it. It is read-only to the host, apart from the bytes at *buffer*.
+
+| Offset | Field | Value |
+| ---: | --- | --- |
+| 0 | version | 1 |
+| 4 | flags | 1: a text field has the keyboard; 2: a dialog, a menu or the chat line is open over the battle; 4: the battle view is covered; 8: the right-click interface; 16: a selection box is being dragged |
+| 8 | modifiers | 1 Shift, 2 Ctrl, 4 Alt, as the presentation holds them |
+| 12, 16 | pointer | x, y on the screen |
+| 20 | buttons | 1 left, 2 right |
+| 24, 28 | screen | width, height |
+| 32, 36, 40, 44 | battle rect | x, y, width, height |
+| 48, 52 | scroll | the world pixels, x and z, at the battle rect's top left corner |
+| 56 | order mode | section 4.5 |
+| 60 | build type | the type being placed in mode 14, else 0 |
+| 64 | hover unit | the unit under the pointer, or −1; in mode 14 always −1 |
+| 68 | hover feature | its packed cell, or −1 |
+| 72, 76, 80 | ground point | x, y, z (16.16) under the pointer |
+| 84 | ground valid | 1 when the pointer is over the battle rect or the minimap, else 0 |
+| 88, 92, 96, 100 | minimap | x, y, width, height of the map's picture on the screen |
+| 104, 108 | site cell | cx, cz in mode 14 |
+| 112, 116 | site height, site valid | as the preview shows them |
+| 120 | selection count | |
+| 124 | selection address | that many i32 unit numbers, in the selection's order |
+| 128, 132 | buffer | the address and size, at least 4096 bytes, that `ClientTest` and `ClientOrders` use |
+| 136, 140, 144, 148 | selection box | x0, y0, x1, y1 on the screen, when flag 16 is set |
+| 152, 156 | reserved | 0 |
+
+**An action** is i32 words: *kind*, *n*, then *n* words.
+
+| Kind | Words | The presentation's effect |
+| ---: | --- | --- |
+| 1 | unit numbers, at most 5000 | the selection becomes those of them, in order and once each, that the player may select; the order mode goes back to 1 when the selection changes |
+| 2 | x, z | the camera stops following and is placed with that world pixel at the battle rect's middle, inside the camera's limits |
+| 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
+| 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
+| 5 | (none) | no pointed place |
+
+### Input kinds 64 to 66
+
+The host program gives three input kinds beside those of `specs/presentation-interface.md`, only when the session has a
+running mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up. *b*
+is 0. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
+headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`.
+
+### Events
+
+None. No sim event is recorded for anything here.
+
+### Fuel and NaNs
+
+Section 4.8 gives the client Lua module's fuel. The presentation's fuel and NaN rules are those of the plain build. Fuel
+that a callback burns is not the presentation's: each call of `ClientTest` and `ClientOrders` has a frame's full fuel of its own, the presentation
+goes on with what it had before the call, and it has the full fuel again with each action it is given. A trap in one of the two is the calling mod's trap.
+
+### Arguments outside the block
+
+- **The script's texts** are the bytes of the parts' files. There is no limit on their size but the arena.
+- **The host's commands** are those the presentation's own `commands.Send` takes, with its checks.
+
+## 3. State
+
+- **Owned:** each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
+  it is the player's machine's own, outside the shared memory. It is never hashed, saved or recorded, and it ends with
+  the match.
+- **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, and the files of the
+  player's own namespace (`specs/mods.md`, section 4.4).
+- **Between frames** the presentation keeps whether the view is covered and the pointed place.
+
+## 4. Behaviour
+
+Within one call, only the order of import calls is observable.
+
+### 4.1 Starting and ending
+
+- The running mods start in the first frame of a match that has a view, before that frame's input: for each, in the running
+  order, its state is made and its scripts run, in the manifest's order, in that one state.
+- A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
+- A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
+- They end when the match is left or its last frame is shown. The menus and the screens after a match have none.
+- **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
+  the kit.
+
+### 4.2 The frame
+
+In a frame with a view, in this order:
+
+1. The host offers each input event, in order, to the "input" callbacks (section 4.4).
+2. The "frame" callbacks run, once each.
+3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
+4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
+   as it needs them.
+5. It draws. "draw" and "drawscreen" callbacks run at the draw points.
+
+An action queued in step 4 or 5 is applied in the next frame's step 3. A command is sent when its function is called, so
+it takes the same tick as a command the presentation sends in that frame.
+
+### 4.3 Script API: `Client`
+
+The libraries are those of `specs/lua.md`, section 4.5, with one difference: `math.random` is seeded by the host from a source
+that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, but `UnitDefs` and `WeaponDefs`, which section
+4.5 here extends. Globals a script makes are seen by its mod's other scripts only.
+
+| Name | What it is |
+| --- | --- |
+| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "draw", "drawscreen", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
+| `Client.startTick`, `Client.late` | the tick the scripts started at; `true` when it is more than 1 |
+| `Client.tick()` | the tick of the view |
+| `Client.time()` | milliseconds of a clock that never goes back, from 0 at the start |
+| `Client.setting(n)` | the value of the mod's *n*th setting, from 1, in declaration order, as `Mod.setting` of `specs/lua.md` gives it; for a client setting, the player's value |
+| `Client.file(path)` | the bytes of a file of the player's namespace as a string, or `nil`. A mod's own icons and texts are unsynced "data" parts, read this way |
+| `Client.log(text)` | writes one line, the mod's name first, on the error stream |
+
+### 4.4 Input
+
+An "input" callback gets one table: `type`, `x`, `y` (the pointer after the event), `shift`, `ctrl`, `alt`, and:
+
+| `type` | Other fields |
+| --- | --- |
+| "keydown", "keyup" | `key`, the virtual-key code (`specs/host-window.md`, section 4.6); `repeated` on a "keydown" of a key already held |
+| "char" | `char`, the character's code |
+| "move" | none |
+| "down", "up" | `button`: 1 left, 2 right, 3 middle |
+| "wheel" | `steps` |
+
+A callback that returns `true` **consumes** the event: no later mod is offered it, and the presentation doesn't get it.
+
+- A key's or character's event is not offered while a text field has the keyboard. No event but "keyup", "up" and "move" is offered
+  while a dialog, a menu or the chat line is open.
+- A consumed "keydown" consumes the "char" events its press makes, without offering them.
+- "keyup" and "move" are offered and never consumed, and so is "keydown" of Shift, Ctrl and Alt: what a callback returns
+  for them is ignored.
+- The "up" of a consumed "down" is offered to every mod and always consumed; the "up" of a "down" that was not consumed
+  never is.
+- The window's close request, the music's ends and the settings events are not offered.
+
+`Client.held(key)` is `true` while the key of that code is held, whoever consumed its press. In an "input" callback the keys
+are as the event it is given leaves them, and `shift`, `ctrl` and `alt` too; `UI.state()` is as the frame began.
+
+### 4.5 Reads, the interface and orders
+
+**Column reads.** A function below with *columns* takes a list of column names and returns a table with a list for each,
+all of one length and order, and that length as `n`. An unknown column is an error. It is one host call whatever the
+number of rows. A column, a definition's field or a state's field that says whether something is so is a boolean: `own`,
+`allied`, `selectable`, `building`, `sonar`, `seen`, `builder`, `flying`, `mobile`, `reclaimable`, `indestructible` and
+`geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
+`cx`, `cz` are its north-west cell.
+
+| Function | Rows | Columns |
+| --- | --- | --- |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1` |
+| `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
+| `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
+| `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
+| `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
+
+A contact has no type, and its position is the one the radar shows, not the unit's. A feature's `x` and `z` are the middle of its
+footprint, and `y` the ground there; its sight is that of the middle of its north-west cell.
+
+| Function | Result |
+| --- | --- |
+| `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and the player it controls, as in the view: an ally's too) |
+| `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
+| `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
+| `Map.size()` | the width and height in cells, then the sea level |
+| `Map.height(x, z)` | the ground's height at a world pixel |
+| `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
+| `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+
+**The interface.**
+
+| Function | What it does |
+| --- | --- |
+| `UI.state()` | a table of the state record: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover` and `hoverFeature` (`nil` for none), `x`, `y`, `z` (the ground point in world pixels, `nil` when not valid), `siteX`, `siteZ`, `siteValid`, `covered`, `rightClick`, `dialog`, `typing`, `minimap` and `box` (each a list x, y, width, height; `box` `nil` when none is dragged) |
+| `UI.selection()` | the selected unit numbers, a list |
+| `UI.select(list)` | queues action 1; an empty list clears the selection |
+| `UI.camera(x, z)` | queues action 2; *z* is in the flat picture of the ground, z − floor(y / 2) of a point |
+| `UI.mode(mode[, type])` | queues action 3 |
+| `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
+| `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
+| `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
+
+*mode* is 1 default, 2 move, 3 attack, 4 special attack, 5 unload, 6 load, 7 guard, 8 repair, 9 patrol, 11 teleport,
+12 reclaim, 13 capture, 14 build.
+
+**Orders.** *units* is a list of unit numbers, or `nil` for the selection. Each function sends the command the interface sends
+for the same act, through the same function of the host with the same checks: a single match applies it, a match between
+people submits it to lockstep, and a record holds it as any other. A unit the player can't select (the column `selectable`) is
+left out. Each returns `true`, or `false` when nothing was sent, as for a place or cell outside the map, or a target that is
+neither in `View.units` nor in `View.contacts`.
+
+A mod can give a unit no order that the game's own interface would not. In each function but `Order.give` with mode 1, a unit
+to which the interface could not give the order were it selected alone is left out, by `ClientOrders`. In mode 1 the orders
+module itself decides what each unit does, as for a click.
+
+| Function | Command |
+| --- | --- |
+| `Order.give(units, mode, x, y, z, target, queue)` | the group order of *mode* (not 11 or 14) at a place, on *target* (a unit number or `nil`), after the units' orders when *queue* is true, else in their place. The place's height is that of the ground, or the sea's where that is higher: *y* is not used |
+| `Order.stop(units)` | the stop order |
+| `Order.build(units, type, cx, cz, queue)` | the build order of *type* with its north-west cell there, to those of the units that have it on their build pages. `false` when the site isn't valid by `ClientTest` |
+| `Order.produce(unit, type, count)` | adds *count* of *type* to a factory's queue, or takes them out when it is negative. `false` when the factory's build pages don't have the type |
+| `Site.test(type, sites)` | *sites* is a flat list cx1, cz1, cx2, cz2, ... of at most 256 sites; the result is a list of booleans and a list of heights, by `ClientTest` |
+
+An order to units more than 512 slots apart takes a command for each set of 512 slots with one of them (`specs/engine-play.md`, 4.14);
+when there is no room for all of them, none is sent.
+
+A mod can send at most 512 commands in a frame; past that the functions give `false`. So they do when lockstep takes no more of
+the player's commands. At most 1024 actions of all mods together can wait in the queue, with at most 65536 numbers in them: one more is an error.
+
+### 4.6 Drawing, and covering the view
+
+**The draw points.** "draw" callbacks run on the battle layer: after the units, effects, fog and the presentation's own site
+preview, and before the score panel, the messages and every panel; the clip is the battle rect. "drawscreen" callbacks run on
+the screen layer: after everything but the cursor, with the whole screen as the clip. In each, the mods are called in the
+running order, so a later one draws over an earlier one; but while a mod covers the view, its "draw" callback comes before the
+others', so that what they draw shows on its picture whichever loads first. Before each callback the target is the screen and the clip is
+the layer's; after the last, the presentation's own target and clip are as they were. A draw function called outside a
+draw callback is an error.
+
+Coordinates are screen pixels from −1000000 to 1000000, colours are palette indices 0 to 255, and x1, y1 are the first pixel
+outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
+
+| Function | What it draws |
+| --- | --- |
+| `Draw.fill(x0, y0, x1, y1, color)`, `Draw.rect(x0, y0, x1, y1, color)` | a filled rectangle; its outline |
+| `Draw.line(x0, y0, x1, y1, color)` | a line |
+| `Draw.circle(x, y, radius, color[, dashes])` | a circle, dashed when *dashes* is given |
+| `Draw.text(x, y, text, color[, font])` | text with no background; *font* is "small" (the default) or "normal". As the game's own, text that isn't wholly inside the clip isn't drawn |
+| `Draw.clip(x0, y0, x1, y1)`, `Draw.clip()` | sets the clip, inside the layer's; the layer's own again |
+| `Draw.dots(xs, ys, colors, size)` | a filled square of *size* pixels, centred, for each entry of the lists |
+| `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
+| `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
+| `Draw.color(player)` | not a drawing: the palette index of a player's colour |
+
+**Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
+at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the
+functions give `nil`.
+
+| Function | Image |
+| --- | --- |
+| `Image.pcx(path[, transparent])` | a PCX file of the player's namespace. A row has the header's bytes per line when that is more than the width and the file has them all, and what is past the width is dropped. The game itself reads rows of the width (`specs/presentation-frontend.md`) |
+| `Image.gaf(path, entry, frame)` | a frame, from 0, of a GAF file's entry |
+| `Image.pixels(w, h, bytes[, transparent])` | *w* × *h* palette indices, row by row |
+| `Image.recolor(image, from, to)` | a copy with one palette index changed to another; pixels changed to the transparent index become transparent |
+| `Image.map(w, h[, fog])` | the map's ground scaled to *w* × *h*: each pixel is the palette colour nearest the mean of the ground it covers. With *fog* true, a pixel whose place is unexplored is 0, and one explored but not in sight is its colour through the palette's gray table. A pixel that covers 4 pixels of the ground or more along both axes takes the mean from squares of 2, 4 or 8 pixels, the largest of which it covers two. The picture is of the flat ground art, so a point is at z − floor(y / 2) in it |
+| `Image.refresh(image)` | makes the fog of a map image anew from the current sight |
+
+`Image.size(image)` gives an image's width and height.
+
+**Covering.** The battle view is covered while any running mod's last `UI.cover` was true. While it is:
+
+- the presentation draws nothing of the battle in the battle rect: no ground, unit, effect, fog, order line, site preview
+  or box. The battle rect is filled with colour 0, and the battle layer is drawn on it. The panels, the minimap, the
+  messages and the sounds are as ever;
+- the pointer over the battle rect has no unit, feature or ground under it, and starts no selection box: a left press is
+  a click at once. A Ctrl right press starts no scrolling. The pointer at the screen's edges, the panels' too, doesn't scroll the camera. The arrow keys still scroll;
+- with a **pointed place**, the presentation takes that place and unit as what is under the pointer, wherever in the
+  battle rect the pointer is: the cursor's picture, a click that gives an order, and a build site all follow it. The
+  covering mod sets it as the pointer moves. A press uses the place that was pointed when `Input` took its event, with
+  the actions that `Input` queued applied, however much later the presentation handles it, and also when the view is no longer covered then. The feature
+  under the pointer is the one at that place. The state record's ground point, its valid flag, the hover unit and the site cell follow it
+  too; with none, the ground point isn't valid. It ends with action 5 or with the covering;
+- a press in the battle rect that no callback consumes and that has no pointed place does nothing.
+
+### 4.7 The three interface hooks
+
+A callback of these gets a table and returns nothing for "no change". The mods are called in the running order, each given
+what the one before it left. They don't run for an order that a script gives.
+
+| Callback | Called | The table | It returns |
+| --- | --- | --- | --- |
+| "site" | in mode 14, whenever the presentation works out the site under the pointer: for each preview it draws and for the click that places it | `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered` | *cx*, *cz* |
+| "point" | in every other mode, when a click or a right press is about to give an order, and when the cursor's picture is worked out | `mode`, `x`, `y`, `z` (world pixels), `hover`, `hoverFeature` (its cx and cz, a list), each `nil` for none, and the same four | *x*, *z*; the height becomes the ground's there |
+| "count" | when a click on a build button is about to add to a factory's queue, or take from it | `type`, `count` (negative to take), `shift`, `ctrl`, `alt` | the count, from −1000 to 1000; 0 sends nothing and makes no sound. It isn't called for a button that names no unit type |
+
+- The preview and the click use the same replaced site, and its test is made after the replacement.
+- An answer that is not of integers, or a cell or place outside the map, counts as no change and as an error of the mod.
+- A replaced point keeps the unit under the pointer: an order on a unit stays on that unit.
+
+### 4.8 Limits, errors and dropped mods
+
+- **Instructions** are counted as `specs/lua.md`, section 4.4, counts them. A script's load may take 10000 firings, a
+  callback 1000 (about 1,000,000 instructions), and all of a mod's callbacks of one frame together 4000. The firing that
+  reaches a limit raises `instruction limit reached`.
+- **Fuel** is 1100000000 for a load and 110000000 for a callback.
+- **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
+  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
+  67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
+  count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
+  GAF frame with those of its parts, or their runs where they are more. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
+  find it, to 67108864, the file that reaches it included. `Image.gaf` counts a path once a frame, however many of its frames are asked for,
+  and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
+  times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
+  A load counts as a frame of its own.
+- **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
+  event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
+  each different message.
+- **A dropped mod** is called no more for the rest of the match: its covering ends, its images are freed, and one line on
+  the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
+  match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
+- **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
+  of one frame within 4 ms. It is a goal for the runtime and the mods, not a limit that is enforced.
+
+### 4.9 What a script can see
+
+A script reads what the player's view holds and no more: `View` is made from that view, which leaves out what the player
+doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
+the definitions are the map's and the game's data, which every player has. Of what the view holds of another player's unit, a script gets only what the
+interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
+no sandbox against a player who changes btm itself.
+
+### 4.10 Settings
+
+A running mod's settings are those of its manifest (`specs/mods.md`, section 4.7). A client setting's value is the player's,
+from `--client-setting`, else the default. They don't change during a match.
+
+### 4.11 The version
+
+`requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
+section 2). A mod without it is run as one that needs version 1.
+
+### 4.12 The reference mods
+
+Four client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+not part of the base game and run only when a player loads them, or a set lists them. They are written from the
+descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
+
+**Megamap** (`mods/megamap/`): the whole map in place of the battle view.
+
+- **Opening.** Tab opens and closes it, and the mod consumes Tab. In a match between people Tab opens the game's own
+  share menu without the mod; with it, Shift+Tab, which the mod leaves alone, does. The wheel turned towards the
+  player opens it and turned away closes it, with the camera then at the pointer's place. Escape closes it in the default order
+  mode; in another it is left to the game and to other mods.
+- **The picture** is the map with fog, as large as fits the battle rect with its proportions kept, centred. On it: indestructible
+  features, as dots of their size but no larger than a building without an icon; units and contacts; projectiles as 2 × 2 dots; and the camera's rectangle.
+- **Icons.** A unit in sight has its type's icon, and a contact the icon for contacts, each in its owner's colour. A mod that
+  ships `iconcfg.ini` in its data gives the icons: its [Icon] section, a list `category = file.pcx` whose first match wins;
+  or, with none or with UseDefaultIcon=true, the files with the fixed names (COMMANDER, AIRCRAFTCOMBAT, AIRCONS, CONS,
+  MOBILECOMBAT, FACTORY, BUILDING, NONE, UNKNOWN and NUKEICON). The file is `Icon/iconcfg.ini`, else `iconcfg.ini`, with the PCX files in its folder. A
+  contact has the icon NONE, in a list the one of the category `nothing`; a type that no other icon fits has UNKNOWN, in a list
+  `unknow`. A commander has `<side>.pcx` first, when there is one. An icon whose file is missing is a dot.
+  The [Option] section gives the colours that are replaced: FillColor (0) by the owner's, TransparentColor (9) by nothing, SelectedColor (89) and HoverColor (84). The mod ships no icons, so
+  without them units are dots: 3 pixels, 5 for a building, with a white outline when selected; in a battle rect at least 832 pixels
+  high, 5 and 9. A contact's dot has the size of a unit's.
+- **Rings.** Radar, sonar and jammer rings of the selected units; with Shift, the weapon ranges of the own or allied unit
+  under the pointer, and the order lines of the selected units.
+- **Orders.** A click with an order mode or a build type set does what it does in the battle view, at the place under the
+  pointer. In the default mode a left click on an own unit selects it, a drag selects the own units in the box, and any
+  other click gives the default order, by the button the interface uses for it. A double click on an own unit selects all of its
+  type on the map; on ground it closes the megamap with the camera there.
+  The default order never takes a feature: on ground it is a move, over a tree or a wreck too, for the selected units that can
+  move, and nothing for the others. An order mode, such as reclaim, takes the feature at the exact place under the pointer.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `key` | choice: tab, backquote, m | tab |
+| `wheel` | bool | true |
+| `fog` | bool | true |
+| `rings` | bool | true |
+
+**Hook** (`mods/hook/`): lines, rows and rings of buildings.
+
+- With a build type set and X held, a left press in the battle rect starts a figure and the release places it, wherever the
+  pointer is then. The mod consumes that press, X while a build type is set, and Page Up and Page Down while a build
+  type is set and X is held or a figure is in progress. A press of X it consumed stays consumed, its repeats included, until X goes
+  up. X can be let go during the figure. Without a build type set, all of them do what they do in the game.
+- A right press or Escape during a figure ends it with nothing placed and the build type still set; the mod consumes it. A
+  figure also ends when the build type changes or goes, nothing is selected any more, or a dialog, a menu or the chat line opens.
+- **A line** runs from the press to the pointer, and not past it, along the longer axis, each building beside the last with the
+  spacing between them. With Ctrl, **rows** fill the rectangle between the two, along the longer axis and every other row back. It
+  starts at the site the preview shows at the press, so at the one the snap mod gives; the other sites don't snap.
+- **A ring** goes round the building whose footprint is under the press, when there is one: sites side by side along the four sides
+  of a rectangle around it at the spacing's distance, and at its corners. Where the building type's size doesn't divide a
+  side's length, the cells left over are gaps between that side's sites. No two sites of a figure overlap.
+- Page Up and Page Down make the spacing larger and smaller, from 0 to 16 cells; it starts at 0 and is kept for the match.
+- The figure's sites are previewed as outlines, in the placement box's colour for a valid site or for one that isn't, and the
+  placement box is on the last of them. A text beside the pointer tells the spacing while X is held,
+  and in a figure the number of valid sites too.
+- The release gives a build order for each valid site, in order from the press (a ring's go round from the site nearest to it), at most 200, among the figure's first
+  2048 sites on the map: the first in place of the builders' orders, or after them with Shift, and the
+  rest after it. The build type stays set while Shift is held, and when no site is valid.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `key` | choice: x, c, v | x |
+| `spacing` | int, 0 to 16 | 0 |
+
+**Snap** (`mods/snap/`): build sites that go to the metal, and reclaim orders that go to the wreck.
+
+- For a type with `extractsMetal` above 0, the site moves to the one with the most metal under the footprint among the
+  valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
+  nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
+- In the reclaim mode with no unit or feature under the pointer, the point moves to the middle of the nearest
+  reclaimable feature within the wreck radius: at most 16 pixels for each cell of it between the point and the feature's footprint, along each
+  axis. Both are taken where they are seen, at z − floor(y / 2), so a wreck under water is found under the pointer although the
+  pointer's place is on the surface. Of equals it takes the most northern, then the most western.
+- With Alt held, and while the battle view is covered, nothing moves.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `metal_radius` | int, 0 to 10 | 3 |
+| `wreck_radius` | int, 0 to 10 | 1 |
+
+**Hotkeys** (`mods/hotkeys/`): selection keys. Each consumes its key, so the game's own act of that key doesn't happen.
+
+| Key | What it does | What the game does without the mod |
+| --- | --- | --- |
+| Ctrl+S | selects the own mobile armed units on the screen, no aircraft | selects every own unit on the screen |
+| Ctrl+B | selects the next idle mobile builder, by unit number after the last one, and centres the camera on it | selects the units of category CTRL_B |
+| Ctrl+F | the same for idle factories | selects the units of category CTRL_F |
+| double left click on an own unit | selects the own units of its type on the screen; with Shift, adds them. Two presses within 400 ms and 4 pixels | two clicks |
+| W, B or Y held while a selection box is let go | only armed units, only builders or only factories of the box are selected. The keys are consumed only while a box is dragged, and not with Ctrl or Alt | the box selects all; the keys do what they do |
+| Ctrl on a build button | the click adds or takes 100, whatever the step without Ctrl | the click counts as without Ctrl |
+
+A unit is **armed** when its categories have CTRL_W, a **builder** when they have CTRL_B, and a **factory** when they have
+CTRL_F. When no type of the game has the word, it is a type with a weapon, a mobile builder, or a builder that isn't
+mobile. **On the screen** is a unit whose position is in the battle rect. **Idle** is a finished unit with no order but
+a standing one: `Standby`, `Standby_Mine`, `VTOL_Standby`, `VTOL_LandIfCan`, or a factory's `QMove` and `QPatrol`
+(`specs/orders.md`). A key held down acts once. A short click with W, B or Y held is the game's own click. Each key has a
+bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `double_click`, `drag_filter` and `hundred`.
+
+### 4.13 Known gaps
+
+- **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
+- Keys can't be set freely: a setting is a bool, an integer or a choice.
+- A script keeps nothing from one match to the next, and makes no sound.
+- A mod's unsynced parts can't be switched on or off during a match.
+- Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
+- The menus have no client Lua.
+
+## 5. Exactness
+
+Nothing here has to be bit for bit the same on two machines, since nothing here enters the match but as commands. The
+following are fixed, so that a mod behaves alike everywhere:
+
+- World pixels from 16.16 are the arithmetic shift right by 16. `UI.toScreen` rounds down.
+- A site's place in `Order.build` is, for a footprint *fx* by *fz*, x = (*fx* + 2*cx*) × 524288 and
+  z = (*fz* + 2*cz*) × 524288 in 16.16, and its height is the one `ClientTest` gives.
+- Integer arguments are Lua integers or floats of integral value; another number is an error.
+- Rows are in the order of the view's own; `View.contacts` keeps the order of the contacts.
+
+## 6. Quirks
+
+- **Q1.** An event consumed in the frame that covers or uncovers the view is offered before the change is seen: the change
+  comes with the frame's step 3.
+- **Q2.** `UI.state()` and `UI.selection()` give what the presentation last told: after `UI.select` in the same frame's step 1
+  or 2 they still give the old selection.
+
+## 7. Examples
+
+No recording of the kit has a client mod. These follow from the rules above.
+
+1. **A consumed key.** Two mods run, and the first consumes the key X. The frame's events are key down 88, character
+   120, move. The first mod is offered the key down and the move, the second only the move; `Input` returns 1, and the
+   presentation gets only the move. The later key up is offered to both and reaches the presentation.
+2. **A site.** A type of footprint 3 × 3 at cell (10, 20): x is 23 × 524288 = 12058624, which is world pixel 184, and z is
+   43 × 524288 = 22544384, world pixel 344.
+3. **A chain.** The pointer's site is (10, 20). The first mod's "site" callback returns 12, 20; the second is given
+   (12, 20) and returns nothing. `BuildSite` returns 1 with (12, 20), and the preview and the click both use it.
+4. **A screen position.** With scroll (1000, 500), a point at (1200, 40, 700) is at x = 1200 − 1000 + 128 = 328 and
+   y = 700 − 20 − 500 + 32 = 212.
+5. **The same match.** A match recorded with the four mods holds only commands. Replayed with none of them, it gives the
+   same sync hashes.
+
+No recording covers any part of this spec; btm's own tests do.
+
+## 8. Kit version
+
+Kit `interfaces-v239` with `reference-traces-v116`, for the kit's names this spec uses: the module ABI and the view. The `client`
+group, version 1, and the client Lua API, version 1, are btm's own and are not in the kit.

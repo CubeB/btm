@@ -41,6 +41,42 @@ each other, 1800 ticks. It is the case a player notices (btm#222), and where the
 `bench/air-battle.txt` adds 16 aircraft a side to a mixed fight of 40 ground units a side; the ignored test `cost` of
 `core/tests/tadr_keys.rs` measures the `nottoair` script of `mods/tadr-keys` in it.
 
+## The engine module
+
+What it costs to have the engine's services (the random numbers, the allocators and the event queue) in the engine module
+(btm#363, measured for btm#366): `bench/duel.txt` on the core of `main` before the module (b57d623) and on the pull
+request's last head (38603bb), the median of five runs each, on a Ryzen 7 9800X3D with Windows. As `CORE_TIMES` prints it, per tick:
+
+| | before | after | |
+| --- | ---: | ---: | ---: |
+| interpreter, simulation alone | 0.545 ms | 0.558 ms | +2.4% |
+| compiled, simulation alone | 0.186 ms | 0.198 ms | +6.5% |
+| interpreter, with the presentation module | 1.260 ms | 1.276 ms | +1.3% |
+| compiled, with the presentation module | 0.584 ms | 0.594 ms | +1.7% |
+
+That figure is the whole session's time over its ticks, so the load of the match is in it, and most of the loss is there:
+391,607 of the 391,659 `GameRand` calls of the run come before the second tick. With the time of a run of one tick
+(the median of five runs or more) taken off:
+
+| | load before | load after | tick before | tick after | |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| interpreter, simulation alone | 2306 ms | 2373 ms | 0.289 ms | 0.294 ms | +1.9% |
+| compiled, simulation alone | 901 ms | 982 ms | 0.086 ms | 0.089 ms | +3.5% |
+| interpreter, with the presentation module | 2442 ms | 2512 ms | 0.989 ms | 0.997 ms | +0.8% |
+| compiled, with the presentation module | 963 ms | 1043 ms | 0.477 ms | 0.478 ms | +0.2% |
+
+The load's 80 ms over those calls is about 0.2 us for each `GameRand`, against the 11 ns of a call from one module to
+another. `CORE_PROFILE=1` gives these calls, simulation alone. Its clock is in the times, and after the change it is in them twice, once
+for the import and once for the module's slot, so they show which call is dear and not what it costs:
+
+| | calls | interpreter, before | after | compiled, before | after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `GameRand` | 391,659 | 28 ns | 298 ns | 25 ns | 399 ns |
+| `RecordSimEvent` | 16,486 | 109 ns | 872 ns | 105 ns | 539 ns |
+| `LoadAlloc` | 4,386 | 436 ns | 954 ns | 439 ns | 1008 ns |
+
+Before and after, and on both runtimes, the runs wrote identical files.
+
 ## Where the modules' time goes
 
 `CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which
