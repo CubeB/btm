@@ -185,6 +185,12 @@ impl<F: Front> Live<'_, F> {
         if !self.front.wait_active() {
             return false;
         }
+        self.wait_frame();
+        true
+    }
+
+    /// The wait of `pace`, whether or not the window has the focus.
+    fn wait_frame(&mut self) {
         if self.front.realtime() {
             let now = Instant::now();
             if now < self.next {
@@ -195,7 +201,6 @@ impl<F: Front> Live<'_, F> {
             self.next += UNIT;
         }
         self.front.paced();
-        true
     }
 
     fn frame<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, s: &mut Sess, tick: u32, steps: u32, view: bool, ev: i32) -> Result<Next, String> {
@@ -511,15 +516,7 @@ impl<F: Front> Live<'_, F> {
                 said = notice;
             }
             // a match between people does not stop while the window has no focus (engine-play.md, the live loop): the others play on
-            if self.front.realtime() {
-                let now = Instant::now();
-                if now < self.next {
-                    std::thread::sleep(self.next - now);
-                } else if now - self.next > UNIT * 3 {
-                    self.next = now;
-                }
-                self.next += UNIT;
-            }
+            self.wait_frame();
             let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
@@ -663,6 +660,7 @@ impl<F: Front> Live<'_, F> {
                         }
                         self.next = Instant::now() + UNIT;
                     }
+                    self.front.paced();
                     // the others' hashes of the last ticks may come after the end: a desync they show undoes the result
                     if let Some(t) = ls.desync() {
                         self.decided = false;
