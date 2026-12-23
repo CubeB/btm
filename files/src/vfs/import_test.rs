@@ -132,11 +132,14 @@ fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
     let patch = archive(
         &dir,
         "patch.ufo",
-        &[("maps\\Two Words.ota", "map"), ("units\\A.FBI", "a")],
+        &[
+            ("maps\\What?.ota", "map"),
+            ("features\\all worlds\\A.TDF", "a"),
+        ],
     );
     let store = dir.join("store");
     let refused = import(&patch, &store, &ImportOptions::default()).unwrap_err();
-    assert!(refused.contains("maps/Two Words.ota"), "{refused}");
+    assert!(refused.contains("maps/What?.ota"), "{refused}");
     assert!(!store.exists());
     let options = ImportOptions {
         leave_out: true,
@@ -144,6 +147,8 @@ fn a_path_a_manifest_cannot_hold_refuses_the_archive_unless_left_out() {
     };
     let made = import(&patch, &store, &options).unwrap();
     assert_eq!((made.parts, made.left_out.len()), (1, 1));
+    let paths: Vec<Vec<u8>> = parts(&dir, &made).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(paths, [b"features/all worlds/A.TDF"]);
 }
 
 #[test]

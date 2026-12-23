@@ -119,8 +119,8 @@ fn read_by_both(path: &str) -> bool {
 
 fn data_path(s: &str) -> bool {
     (1..=255).contains(&s.len())
-        && s.bytes().all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'\\' | b':' | b'*' | b'?'))
-        && s.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+        && s.bytes().all(|b| (0x20..=0x7e).contains(&b) && !matches!(b, b'\\' | b':' | b'*' | b'?'))
+        && s.split('/').all(|c| !c.is_empty() && c != "." && c != ".." && !c.starts_with(' ') && !c.ends_with(' '))
 }
 
 fn parse_digest(s: &str) -> Option<Digest> {
@@ -693,6 +693,15 @@ mod tests {
         assert!(m.check_rest().unwrap_err().contains("outside 0 to 255"));
         let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "lua_memory": 1048576}"#);
         assert!(m.check_rest().unwrap_err().contains("no synced lua part"));
+    }
+
+    #[test]
+    fn paths_with_spaces() {
+        let part = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}"}}]}}"#);
+        ok(&part("features/all worlds/scars.tdf"));
+        for p in ["features/ all/a.tdf", "features/all /a.tdf", "a.tdf ", " "] {
+            assert!(bad(&part(p)).contains("parts[0].path"), "{p:?}");
+        }
     }
 
     #[test]

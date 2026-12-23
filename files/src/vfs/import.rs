@@ -73,7 +73,7 @@ pub fn import(archive: &Path, store: &Path, options: &ImportOptions) -> Result<I
     }
     if !left_out.is_empty() && !options.leave_out {
         return Err(format!(
-            "a manifest can't hold these paths (no spaces, nothing outside ASCII, and none of \\ / : * ?), and --leave-out imports the rest:\n  {}",
+            "a manifest can't hold these paths (nothing outside printable ASCII, none of \\ / : * ?, and no space at either end of a name), and --leave-out imports the rest:\n  {}",
             left_out.join("\n  ")
         ));
     }
@@ -161,8 +161,10 @@ fn data_path(components: &[Vec<u8>]) -> Option<String> {
         !c.is_empty()
             && c != b"."
             && c != b".."
+            && !c.starts_with(b" ")
+            && !c.ends_with(b" ")
             && c.iter().all(|b| {
-                (0x21..=0x7e).contains(b) && !matches!(b, b'/' | b'\\' | b':' | b'*' | b'?')
+                (0x20..=0x7e).contains(b) && !matches!(b, b'/' | b'\\' | b':' | b'*' | b'?')
             })
     });
     let path = String::from_utf8(components.join(&b'/')).ok()?;
