@@ -664,7 +664,7 @@ unsafe fn edge_scroll() {
         return;
     }
     let keys = crate::ui::scroll_arrows();
-    let (px, py) = cursor_pos();
+    let (px, py) = cursor_pos(); #[cfg(feature = "mods")] let (px, py) = if crate::mods::covered() { (1, 1) } else { (px, py) }; // no edge scrolling then
     let (mut x, mut y) = (SCROLL[0], SCROLL[1]);
     if keys & 1 != 0 || px == 0 {
         x -= d;
@@ -953,4 +953,29 @@ pub unsafe fn menus_sync() {
         s.cur[1] = x;
         s.cur[2] = y;
     }
+}
+
+/// The ground point under the position as `compute_cursor` finds it; the pointer's own stays.
+#[cfg(feature = "mods")]
+pub unsafe fn ground_at(mx: i32, my: i32) -> (i32, i32, i32) {
+    let s = st();
+    let keep = (s.cw, s.cwz);
+    compute_cursor(mx, my);
+    let p = cursor_world16();
+    (s.cw, s.cwz) = keep;
+    p
+}
+
+/// The place becomes the ground point under the pointer.
+#[cfg(feature = "mods")]
+pub unsafe fn put_ground(p: (i32, i32, i32)) {
+    let s = st();
+    s.cw = [p.0 >> 16, p.2 >> 16, p.1 >> 16];
+    s.cwz = p.2;
+}
+
+/// The height that `compute_cursor` gives a ground point there.
+#[cfg(feature = "mods")]
+pub unsafe fn ground_height(x: i32, z: i32) -> i32 {
+    crate::defs::ground(x, z).max(ri32(g().view + V_SEA_LEVEL))
 }
