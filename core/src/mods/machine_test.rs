@@ -70,12 +70,12 @@ fn data_word(m: &Machine, module: Module, name: &str) -> Option<u32> {
 /// Runs, through the scripts module's `QueryScript`, a one-script COB that reads unit value 69 (`specs/scripts.md`,
 /// "The value sets") into its first local and returns it. The script has no unit: value 69 needs none.
 fn query_value_69(m: &mut Machine) -> i32 {
-    let h = crate::play::machine::host(&mut m.store);
     let sc = crate::play::machine::sim_alloc(&mut m.store, 1348).unwrap();
     let t = crate::play::machine::sim_alloc(&mut m.store, 48).unwrap();
     let code = crate::play::machine::sim_alloc(&mut m.store, 64).unwrap();
     let names = crate::play::machine::sim_alloc(&mut m.store, 32).unwrap();
     let out = crate::play::machine::sim_alloc(&mut m.store, 16).unwrap();
+    let h = crate::play::machine::host(&mut m.store);
     let mem = h.mem;
     mem.fill(sc, 1348, 0);
     mem.fill(t, 48, 0);

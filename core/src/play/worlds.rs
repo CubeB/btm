@@ -518,7 +518,10 @@ pub(crate) fn p_line_of_sight(h: &Host, cls: u32, x0: i32, y0: i32, x1: i32, y1:
 fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
-        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => call_void(c, Module::Map, "RefreshMovedUnits", &[k as i32, h.blk(unit) as i32]),
+        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => {
+            let u = h.blk(unit);
+            call_void(c, Module::Map, "RefreshMovedUnits", &[k as i32, u as i32])
+        }
         _ => Ok(()),
     }
 }
@@ -527,7 +530,10 @@ fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::
 fn end_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
-        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => call_void(c, Module::Map, "RefreshUnitIfStale", &[k as i32, h.blk(unit) as i32]),
+        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => {
+            let u = h.blk(unit);
+            call_void(c, Module::Map, "RefreshUnitIfStale", &[k as i32, u as i32])
+        }
         _ => Ok(()),
     }
 }

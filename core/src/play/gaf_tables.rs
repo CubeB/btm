@@ -120,8 +120,8 @@ fn sight_masks(data: &[u8]) -> Option<u32> {
 
 /// Makes the tables of `Game` that the simulation reads, at the start of a match load.
 pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let h = host(c);
     if let Some(fx) = load_in_place(c, b"anims\\fx.gaf")? {
+        let h = host(c);
         let names: [(&[u8], u32); 9] = [
             (b"H2oBoom2", L::Game::src1),
             (b"lavasplash", L::Game::src2),
@@ -145,6 +145,7 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
     // the sight masks: the file and entry names are not in the kit, so the entry is found by what the recording of los_radar shows of it:
     // ten frames, the fifth of them 19 by 19 cells with the centre at (9, 9), transparency 9, and a first row of 7 transparent cells, 5 covered, 7 transparent
     let mut found: Option<(Vec<u8>, u32)> = None;
+    let h = host(c);
     let list = h.files.as_ref().map(|f| f.find(b"anims\\*.gaf", -1, 1)).unwrap_or_default();
     let mut loaded: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     for e in &list {
@@ -193,6 +194,7 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
     }
     if let Some((path, i)) = found {
         if let Some(b) = load_in_place(c, &path)? {
+            let h = host(c);
             let e = entry_at(h, b, i);
             h.gw32(L::Game::losTable, e);
         }
@@ -237,6 +239,7 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
             team.push(k >= rest.len());
         }
     }
+    let h = host(c);
     h.tex_gafs = bases.clone();
     let m = h.mem;
     // the first animation of each name, whatever its case: a set of models names thousands of faces

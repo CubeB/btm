@@ -147,10 +147,11 @@ pub fn fatal<T>(c: &mut impl AsContextMut<Data = Host>, msg: String) -> Result<T
     Err(err(msg))
 }
 
-/// The host data of a store or a caller. The reference is not tied to the borrow of `c`: the caller must not keep it across a call
-/// into a module, which may use the same data through a nested import.
-pub fn host<'a, C: AsContextMut<Data = Host>>(c: &mut C) -> &'a mut Host {
+/// The host data of a store or a caller. The reference borrows `c`, so it can't be kept across a call into a module, which may use the
+/// same data through a nested import.
+pub fn host<'a, C: AsContextMut<Data = Host>>(c: &'a mut C) -> &'a mut Host {
     let p: *mut Host = c.as_context_mut().data_mut();
+    // the context is made for this call only, but the data is the store's, which `c` borrows for 'a
     unsafe { &mut *p }
 }
 
