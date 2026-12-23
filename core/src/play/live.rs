@@ -488,6 +488,7 @@ impl<F: Front> Live<'_, F> {
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
+        let mut ending = lh::Ending::new(sc.ticks);
         // what the player is told of the session (waiting, paused), given to the front when it changes
         let mut said: Option<String> = None;
         loop {
@@ -557,14 +558,23 @@ impl<F: Front> Live<'_, F> {
                     i.set(k + 1);
                     radar.get(k).cloned().unwrap_or_default()
                 });
-                let stand = lh::standing(host(c));
-                if lockstep::is_sync_tick(n, every) || stand.over {
+                let over = ending.after_tick(n, lh::standing(host(c)));
+                if lockstep::is_sync_tick(n, every) || over {
                     let v = lockstep::sync_hash(c)?;
                     ls.hash(n, v);
                 }
-                if stand.over {
-                    decided = Some(stand);
+                if over {
+                    decided = Some(ending.standing().clone());
                 }
+            }
+            // the host went while the decided match waited for its end: it ends here, with its result
+            if ending.waiting() && ended.as_deref().is_some_and(|why| ls.host_gone(why)) {
+                if !lockstep::is_sync_tick(n, every) {
+                    let v = lockstep::sync_hash(c)?;
+                    ls.hash(n, v);
+                }
+                ended = None;
+                decided = Some(ending.standing().clone());
             }
             if let Some(t) = ls.desync() {
                 if let Some(dir) = &m.dump_dir {
@@ -618,6 +628,10 @@ impl<F: Front> Live<'_, F> {
             }
             if let Some(stand) = decided {
                 self.decided = true;
+                // nobody is waited for any more
+                if said.take().is_some() {
+                    self.front.status(None);
+                }
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
