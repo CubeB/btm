@@ -137,9 +137,9 @@ local function refresh(f, rows, force)
   local flat, sites, valid = layOut(f, rows), {}, 0
   for from = 1, #flat, 2 * TEST_BATCH do
     local batch = table.move(flat, from, math.min(from + 2 * TEST_BATCH - 1, #flat), 1, {})
-    local ok, heights = Site.test(f.type, batch)
+    local ok = Site.test(f.type, batch)
     for i = 1, #batch // 2 do
-      sites[#sites + 1] = {batch[2 * i - 1], batch[2 * i], ok[i], heights[i]}
+      sites[#sites + 1] = {batch[2 * i - 1], batch[2 * i], ok[i]}
       if ok[i] then valid = valid + 1 end
       if valid == MAX_ORDERS then break end
     end
@@ -251,14 +251,7 @@ Client.on("draw", function()
   if inView(st, st.pointerX, st.pointerY) then moveEnd(f, st.x, st.z) end
   refresh(f, st.ctrl)
   for _, s in ipairs(f.sites) do
-    local color = s[3] and VALID or INVALID
-    if st.covered then
-      Draw.site(f.type, s[1], s[2], color)
-    else
-      -- Draw.site is at the ground's height, so under water it is beside the placement box, which has the site's own.
-      local x, y = UI.toScreen(16 * s[1], s[4], 16 * s[2])
-      Draw.rect(x, y, x + 16 * f.fx + 1, y + 16 * f.fz + 1, color)
-    end
+    Draw.site(f.type, s[1], s[2], s[3] and VALID or INVALID)
   end
 end)
 

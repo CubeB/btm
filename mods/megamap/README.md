@@ -73,6 +73,5 @@ Without an `[Icon]` section the files have fixed names, each optional: `<side>` 
 
 - Features are dots, and only the indestructible ones are shown. A click on ground moves the units and never reclaims a tree or a
   wreck; pick the reclaim order for that, and click the exact place.
-- The picture of an icon should have an even width: one with an odd width is drawn slanted.
 - Order lines stop after 4000 orders in a frame.
 - An order whose target is out of view, a radar contact included, has no line.
