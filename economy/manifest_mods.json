@@ -1,0 +1,6 @@
+{
+  "majors": {"hooks": 1},
+  "imports": {"hooks": {"Raise": [["int", "linear", "int", "linear"], "int"]}},
+  "data": ["g_modRegion", "g_hookWords"],
+  "raises": ["ResourceIncome"]
+}

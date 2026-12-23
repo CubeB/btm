@@ -177,10 +177,10 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
   `RunOrders`, and AllowCommand on `GetOrderType` and on the event kind COMMAND; every other slot says "Hooks:
   none". The lines only fix where each hook runs (ABI section 6, "Hook points"); in this kit version the module
   calls none and behaves as section 4 states. With the `mods` feature its mods build, the one that runs with a set other than
-  the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget`, `CanReachOutOfWater` and
-  `VeterancyLevel` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
+  the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget`, `CanReachOutOfWater`,
+  `VeterancyLevel` and `WeaponSlotsForOrder` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
   `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then
-  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel"]`.
+  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel", "WeaponSlotsForOrder"]`.
 
 ### Arguments outside the block
 
@@ -1008,7 +1008,7 @@ is 0. Then, with *u* as the running unit *U*:
    i)` (asked only when W is not 0) is 0, or `D.weaponCategories{i}` contains `W.unitDefIndex` (looked at only when that
    answer was not 0): SET_UNIT (*i*, A).
 
-**The hooks.** In a build with the `mods` feature this module raises three hooks, each after the test of `specs/hooks.md`,
+**The hooks.** In a build with the `mods` feature this module raises four hooks, each after the test of `specs/hooks.md`,
 section 4.1, and as section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of
 this section states.
 
@@ -1025,6 +1025,9 @@ this section states.
 - `VeterancyLevel`, with the unit's type as the subject: use 5 for the captured unit's `killCount` ÷ 5 in the capture time, and
   use 6 for the reclaiming unit's in the reclaim pulse, whose factor (`killCount` + 5) ÷ 5 is that value plus 1. The result, held
   to 0 to 1000, takes the value's place.
+- `WeaponSlotsForOrder`, with the unit's type as the subject and the answer word 1, in place of the CLAIM (3) of these kinds'
+  states: `Capture` (state 0), `HelpBuild` (state 1), `MobileBuild` (state 1), `ReclaimUnit` (state 0), `RepairUnit` (state 1)
+  and `RepairUnitNoMove` (state 0). Allowed, the CLAIM (3) is published; refused, a RELEASE (3).
 
 ### `ExpandGroupCommand(command, size)`
 

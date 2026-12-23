@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The hook raise of specs/economy.md (specs/hooks.md); the plain build has none.
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3
