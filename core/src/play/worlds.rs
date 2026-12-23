@@ -15,7 +15,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
-use crate::wasm::{Caller, Val};
+use crate::wasm::Caller;
 
 
 const UNIT: u32 = L::Unit::SIZE;

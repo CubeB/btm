@@ -8,7 +8,6 @@ use wasmi::{Caller, Linker, Memory};
 
 const MANIFEST: &str = include_str!("play/manifest.json");
 const MODULE: &str = "wind_meteors";
-const GAME_OFF: u64 = 0x1000;
 const WEAPONS_OFF: u64 = 11507;
 const WEAPON_SIZE: u64 = 277;
 const WEAPON_FLAGS: u64 = 273;
@@ -127,13 +126,6 @@ pub struct State {
 impl HasEngine for State {
     fn eng(&mut self) -> &mut EngineState {
         &mut self.eng
-    }
-}
-
-impl State {
-    /// The Game record's block offset.
-    fn game_off(&self) -> u64 {
-        self.eng.game as u64 - self.block_base
     }
 }
 
@@ -1322,11 +1314,6 @@ fn wr(m: &mut [u8], a: u64, v: &[u8]) -> bool {
         }
         None => false,
     }
-}
-
-fn game_tick(c: &Caller<'_, State>) -> u32 {
-    let m = c.data().mem.unwrap().data(c);
-    rd32(m, c.data().eng.game as u64 + TICKS_OFF).unwrap_or(0)
 }
 
 /// The network id of a slot of the game record (the player's `id`), or -1 for none: slot 10 or a player of type 0.

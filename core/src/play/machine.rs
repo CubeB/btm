@@ -471,6 +471,14 @@ pub fn call_void<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str,
     invoke(c, m, slot, &a, &mut [])
 }
 
+/// A store over a machine with every module loaded and the block started, for the tests that need the engine's allocator.
+#[cfg(test)]
+pub fn test_store() -> Store<Host> {
+    let mut m = Machine::new().expect("the machine");
+    m.init_state();
+    m.store
+}
+
 /// A call of a slot of the engine module made by the host itself (the module's own fuel and data words, as any slot call).
 fn engine_call<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[i32]) -> Result<i32, String> {
     let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();

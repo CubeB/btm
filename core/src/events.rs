@@ -12,13 +12,6 @@ pub struct Rec {
 
 pub const CAP: u32 = 4096;
 
-/// The queue of a block, as the module keeps it (`docs/sim-events.md`, "The queue"; `specs/engine.md`, section 3): the host reads the
-/// records, drains them and empties the arena as section 19 of the ABI says.
-pub struct View {
-    pub queue: u32,
-    pub arena: u32,
-}
-
 pub fn parse_rec(b: &[u8]) -> Rec {
     let u32at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
     let mut args = [0u32; 6];

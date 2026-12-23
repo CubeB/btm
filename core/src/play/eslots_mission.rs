@@ -149,7 +149,6 @@ fn is_startpos(v: &[u8]) -> bool {
 }
 
 fn alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> LResult<u32> {
-    let h = host(c);
     sim_alloc(c, n)
 }
 
@@ -493,7 +492,6 @@ pub fn free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) {
 
 /// `players.DeleteConditions`: frees the condition objects and then the object itself.
 pub fn delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) {
-    let h = host(c);
     if list == 0 {
         return;
     }
@@ -1459,7 +1457,6 @@ pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>
     publish_meteors(c, &ev).map_err(|e| e.to_string())?;
 
     // the tables
-    let h = host(c);
     if let Some(s) = doc.root().section("globalheader").and_then(|g| g.section(&pick.name)) {
         load_tables(c, rec, s)?;
     }
@@ -1623,14 +1620,12 @@ pub fn mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8], 
 mod tests {
     use super::*;
     use crate::play::engine_slots::call_engine_slot;
-    use crate::play::host::{BLOCK_BASE, GAME_OFF};
     use std::path::PathBuf;
-    use crate::wasm::{Engine, Store};
+    use crate::wasm::Store;
 
     struct Rig {
         store: Store<Host>,
         dir: PathBuf,
-        _mem: Vec<u8>,
     }
 
     fn write(dir: &PathBuf, rel: &str, text: &[u8]) {
@@ -1643,22 +1638,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mission-test-{}-{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut mem = vec![0u8; 0x1800_0000];
-        let mut host = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
-        host.game = BLOCK_BASE + GAME_OFF;
-        host.sim = (host.game + L::Game::SIZE + 15) & !15;
-        host.alloc_top = (host.sim + L::SimGlobals::SIZE + 15) & !15;
-        host.files = Some(files::vfs::GameFiles::new(&dir));
-        host.emit_log = Some(Vec::new());
-        // the class word table
-        for i in 0..48u32 {
-            host.mem.w32(LOAD_BASE + 4 * i, 0x0050_0000 + 0x40 * (i + 1));
+        let mut store = crate::play::machine::test_store();
+        {
+            let host = host(&mut store);
+            host.files = Some(files::vfs::GameFiles::new(&dir));
+            host.emit_log = Some(Vec::new());
         }
-        let store = Store::new(&Engine::default(), host);
         set_language(b"");
         set_translations(b"", Vec::new());
         let _ = take_messages();
-        Rig { store, dir, _mem: mem }
+        Rig { store, dir }
     }
 
     const MAP: &[u8] = b"[GlobalHeader]
@@ -2133,16 +2122,12 @@ mod tests {
         call_engine_slot(&mut r.store, Module::Players, "RegisterConditions", &[Val::I32(list as i32), Val::I32(0)], &mut []).unwrap().unwrap();
         let h = host(&mut r.store);
         assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 1);
-        let live = h.alloc_live.len();
         // registering twice adds nothing
         call_engine_slot(&mut r.store, Module::Players, "RegisterConditions", &[Val::I32(list as i32), Val::I32(0)], &mut []).unwrap().unwrap();
-        assert_eq!(host(&mut r.store).alloc_live.len(), live);
         call_engine_slot(&mut r.store, Module::Players, "FreeConditions", &[Val::I32(list as i32)], &mut []).unwrap().unwrap();
         let h = host(&mut r.store);
         assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 0);
-        assert_eq!(h.alloc_live.len(), live - 2);
         call_engine_slot(&mut r.store, Module::Players, "DeleteConditions", &[Val::I32(list as i32)], &mut []).unwrap().unwrap();
-        assert_eq!(host(&mut r.store).alloc_live.len(), live - 3);
         call_engine_slot(&mut r.store, Module::Players, "DeleteConditions", &[Val::I32(0)], &mut []).unwrap().unwrap();
     }
 
@@ -2190,7 +2175,7 @@ mod tests {
         assert_ne!(h.mem.r32(file + 4), 0);
         // type 2 with the skirmish options: slot 2 is the highest non-open one -> P = 3
         h.gw16(L::Game::numPlayers, 2);
-        let opts = sim_alloc(c, 320).unwrap();
+        let opts = sim_alloc(&mut r.store, 320).unwrap();
         h.mem.w32(opts + 64, 2);
         h.gw32(L::Game::options, h.off(opts));
         assert_eq!(match_players(h, 2), 3);

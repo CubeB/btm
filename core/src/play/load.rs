@@ -378,7 +378,6 @@ fn call_regions<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(
     let esz = step!(c, call_i(c, Module::Economy, "RegionSize", &[einfo as i32]));
     let plsz = step!(c, call_i(c, Module::Players, "RegionSize", &[plinfo as i32]));
     let lsz = step!(c, call_i(c, Module::LosRadar, "RegionSize", &[linfo as i32]));
-    let h = host(c);
     let er = sim_alloc(c, esz as u32)?;
     let lr = sim_alloc(c, lsz as u32)?;
     let plr = sim_alloc(c, plsz as u32)?;

@@ -228,3 +228,128 @@ pub fn group_rig(test_mode: bool, streams: u32) -> Result<Loader<Group>, String>
 pub fn seed_addr<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>) -> u32 {
     with_eng(c, |e| e.sim) + crate::play::layout_gen::SimGlobals::g_randomSeed
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rig() -> Loader<Group> {
+        group_rig(true, 1).expect("the rig")
+    }
+
+    fn slot(l: &mut Loader<Group>, name: &str, args: &[i32]) -> i32 {
+        call(&mut l.store, name, args).unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    fn failure(l: &mut Loader<Group>, name: &str, args: &[i32]) -> String {
+        assert!(call(&mut l.store, name, args).is_err(), "{name} did not fail");
+        l.store.data_mut().eng.failure.take().expect("a message")
+    }
+
+    #[test]
+    fn allocations_are_zeroed_distinct_and_aligned() {
+        let mut l = rig();
+        let (a, b) = (slot(&mut l, "SimAlloc", &[0]) as u32, slot(&mut l, "SimAlloc", &[13]) as u32);
+        assert!(a != 0 && b != 0 && a != b && a % 8 == 0 && b % 8 == 0);
+        bytes(&mut l.store)[b as usize..b as usize + 13].fill(7);
+        slot(&mut l, "SimFree", &[b as i32]);
+        // a second free does nothing, and the freed bytes come back zeroed
+        slot(&mut l, "SimFree", &[b as i32]);
+        let c = slot(&mut l, "SimAlloc", &[13]) as u32;
+        assert!(bytes(&mut l.store)[c as usize..c as usize + 13].iter().all(|x| *x == 0));
+        // null and a dead address inside the block change nothing
+        slot(&mut l, "SimFree", &[0]);
+        slot(&mut l, "SimFree", &[(a + 4) as i32]);
+        assert_eq!(slot(&mut l, "SimRealloc", &[(a + 4) as i32, 8]), 0);
+    }
+
+    #[test]
+    fn free_and_realloc_outside_the_block_are_refused() {
+        let mut l = rig();
+        assert_eq!(failure(&mut l, "SimFree", &[16]), "import SimFree: the pointer is outside the sim block");
+        let mut l = rig();
+        assert_eq!(failure(&mut l, "SimRealloc", &[16, 8]), "import SimRealloc: the pointer is outside the sim block");
+    }
+
+    #[test]
+    fn realloc_keeps_the_asked_size_and_zeroes_the_rest() {
+        let mut l = rig();
+        let p = slot(&mut l, "SimRealloc", &[0, 24]) as u32;
+        bytes(&mut l.store)[p as usize..p as usize + 24].fill(9);
+        // shrunk and grown again: what the allocation did not hold reads 0
+        let q = slot(&mut l, "SimRealloc", &[p as i32, 8]) as u32;
+        let r = slot(&mut l, "SimRealloc", &[q as i32, 24]) as u32;
+        let m = &bytes(&mut l.store)[r as usize..r as usize + 24];
+        assert_eq!(&m[..8], &[9; 8]);
+        assert!(m[8..].iter().all(|x| *x == 0));
+        // a move keeps the bytes and frees the old address
+        let keep = slot(&mut l, "SimAlloc", &[8]) as u32;
+        let s = slot(&mut l, "SimRealloc", &[r as i32, 4000]) as u32;
+        assert!(bytes(&mut l.store)[s as usize..s as usize + 8].iter().all(|x| *x == 9));
+        assert_ne!(keep, s);
+        // a size of 0 frees and returns null
+        assert_eq!(slot(&mut l, "SimRealloc", &[s as i32, 0]), 0);
+        assert_eq!(slot(&mut l, "SimRealloc", &[s as i32, 8]), 0);
+    }
+
+    #[test]
+    fn the_block_runs_out_with_the_text_of_section_13() {
+        let mut l = rig();
+        let msg = failure(&mut l, "SimAlloc", &[-1]);
+        assert_eq!(msg, "sim block: out of memory, the match setup's block size is too small (size 33554432, ceiling 268435456)");
+    }
+
+    #[test]
+    fn the_load_region_follows_the_brackets() {
+        let mut l = rig();
+        assert_eq!(failure(&mut l, "LoadAlloc", &[8]), "load_data: LoadAlloc outside a load");
+        let mut l = rig();
+        let base = 269484032u32;
+        slot(&mut l, "LoadBegin", &[0]);
+        assert_eq!(slot(&mut l, "LoadAlloc", &[196]) as u32, base);
+        slot(&mut l, "LoadEnd", &[0]);
+        // a match load starts at the mark, and the same sizes give the same addresses
+        slot(&mut l, "LoadBegin", &[1]);
+        let (a, b) = (slot(&mut l, "LoadAlloc", &[24]) as u32, slot(&mut l, "LoadAlloc", &[40]) as u32);
+        slot(&mut l, "LoadEnd", &[1]);
+        slot(&mut l, "LoadBegin", &[1]);
+        assert_eq!((slot(&mut l, "LoadAlloc", &[24]) as u32, slot(&mut l, "LoadAlloc", &[40]) as u32), (a, b));
+        assert_eq!(a, base + 200);
+        assert_eq!(slot(&mut l, "LoadAlloc", &[0]) as u32, b + 40);
+        assert_eq!(failure(&mut l, "LoadAlloc", &[-1]), "load_data: the region is full");
+    }
+
+    #[test]
+    fn events_fill_the_queue_and_the_arena() {
+        let mut l = rig();
+        let bb = l.store.data().eng.block_base;
+        let q = bb + rd32(&mut l.store, bb + HEAD_QUEUE);
+        let scratch = 720896u32;
+        for i in 0..7 {
+            wr32(&mut l.store, scratch + 4 * i, 68075 + i);
+        }
+        let game = l.store.data().eng.game;
+        wr32(&mut l.store, game + 232007, 9);
+        slot(&mut l, "RecordSimEvent", &[3, 1, scratch as i32, 7]);
+        assert_eq!((rd32(&mut l.store, q), rd32(&mut l.store, q + 4)), (0, 2));
+        let r1 = &bytes(&mut l.store)[(q + 16 + 32) as usize..(q + 16 + 64) as usize];
+        assert_eq!(u16::from_le_bytes([r1[2], r1[3]]), 32769);
+        assert_eq!(u32::from_le_bytes([r1[4], r1[5], r1[6], r1[7]]), 9);
+        // ignored: kind 24 and 36, a null array with a count
+        slot(&mut l, "RecordSimEvent", &[24, 0, scratch as i32, 1]);
+        slot(&mut l, "RecordSimEvent", &[36, 0, scratch as i32, 1]);
+        slot(&mut l, "RecordSimEvent", &[1, 0, 0, 3]);
+        assert_eq!(rd32(&mut l.store, q + 4), 2);
+        for _ in 0..4094 {
+            slot(&mut l, "RecordSimEvent", &[1, 0, 0, 0]);
+        }
+        assert_eq!(failure(&mut l, "RecordSimEvent", &[1, 0, 0, 0]), "The sim event queue is full.");
+        // the arena
+        let a = bb + rd32(&mut l.store, bb + HEAD_ARENA);
+        assert_eq!(slot(&mut l, "SimCaptureAlloc", &[8, 0]), 0);
+        let at = slot(&mut l, "SimCaptureAlloc", &[100, scratch as i32]) as u32;
+        assert_eq!(at, a + 16);
+        assert_eq!((rd32(&mut l.store, scratch), rd32(&mut l.store, a)), (0, 104));
+        assert_eq!(failure(&mut l, "SimCaptureAlloc", &[2097152, scratch as i32]), "The sim radar arena is full.");
+    }
+}
