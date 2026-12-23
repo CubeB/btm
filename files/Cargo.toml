@@ -10,6 +10,8 @@ description = "Total Annihilation 3.1c data loading: HPI archives, the file name
 # gaf, three_do) do not need it, so `--no-default-features` leaves it out.
 default = ["vfs"]
 vfs = ["dep:miniz_oxide"]
+# The writers of the file formats (`write`), which the tests' fixtures use: for made game data.
+write = ["vfs"]
 # The mods' data files layered over the namespace (specs/mods.md, section 4.4).
 mods = ["vfs"]
 
@@ -17,6 +19,11 @@ mods = ["vfs"]
 name = "btm-files-loader"
 path = "src/bin/loader.rs"
 required-features = ["vfs"]
+
+[[bin]]
+name = "btm-mod-import"
+path = "src/bin/mod_import.rs"
+required-features = ["mods"]
 
 [dependencies]
 miniz_oxide = { version = "0.8", optional = true }

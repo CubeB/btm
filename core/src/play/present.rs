@@ -403,13 +403,12 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     }
     let (n_in, n_ev, n_ra, n_po) = (inputs.len() as u32, p.events.len() as u32, p.radar.len() as u32, p.poses.len() as u32);
     let rbytes: u32 = p.radar.iter().map(|r| align8(r.bytes.len() as u32)).sum();
-    // the record and the arrays are in the scratch area; above the default unit limit, arrays too long for it have an area of their own
+    // the record and the arrays are in the scratch area, or in an area of their own when they are too long for it: a snapshot of
+    // the radar's cells has a byte for each, and on the largest maps that is more than the scratch area
     let bytes = align8(56) as u64 + align8(12 * n_in) as u64 + 32 * n_ev as u64 + 16 * n_ra as u64 + rbytes as u64 + 16 * n_po as u64;
-    let own_area = h.far_base < LOAD_MORE_BASE + LOAD_MORE_SIZE;
-    let (base, room) = if bytes > SCRATCH_SIZE as u64 && own_area { (h.far_base, tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
+    let (base, room) = if bytes > SCRATCH_SIZE as u64 { (tables::frame_area(h.far_base), tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
     if bytes > room as u64 {
-        let area = if base == SCRATCH_BASE { "the scratch area" } else { "their area" };
-        return Err(format!("frame {}: the input arrays take {} bytes and {area} holds {}", input.frame, bytes, room));
+        return Err(format!("frame {}: the input arrays take {} bytes and their area holds {}", input.frame, bytes, room));
     }
     let in_at = align8(base + 56);
     let ev_at = align8(in_at + 12 * n_in);

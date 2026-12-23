@@ -1,8 +1,7 @@
 // Ported from Nanolathe (https://github.com/nanolathe-gg/nanolathe), formats/three_do_write.go, commit 9e8daaf1bc9429d55157a7f5abf2a1e35ecd5e46.
 // Copyright (c) 2026 Daniel G. Taylor and Nanolathe contributors. MIT License; see files/LICENSE-nanolathe.
 
-//! Test-only 3DO encoder, used to build fixtures. Writing is out of scope for the
-//! crate, so this exists only under `cfg(test)`.
+//! 3DO encoder, for the tests' fixtures and the feature `write`.
 
 #![allow(
     clippy::indexing_slicing,
@@ -19,7 +18,7 @@ use super::ThreeDo;
 /// primitive records, 12-byte vertices, NUL-terminated strings, all offsets
 /// absolute. Object i is written at i*52, so `objects[0]` must be the root and the
 /// child/sibling links are the parsed indexes. Textured primitives must be quads.
-pub(super) fn encode_three_do(model: &ThreeDo) -> Result<Vec<u8>, String> {
+pub fn encode_three_do(model: &ThreeDo) -> Result<Vec<u8>, String> {
     if model.objects.is_empty() || model.root != 0 {
         return Err("3do encode: model must have root object zero".into());
     }

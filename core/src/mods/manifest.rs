@@ -714,12 +714,16 @@ mod tests {
     }
 
     #[test]
-    fn paths_with_spaces_and_hidden_paths() {
+    fn paths_with_spaces() {
         let part = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}"}}]}}"#);
         ok(&part("features/all worlds/scars.tdf"));
         for p in ["features/ all/a.tdf", "features/all /a.tdf", "a.tdf ", " "] {
             assert!(bad(&part(p)).contains("parts[0].path"), "{p:?}");
         }
+    }
+
+    #[test]
+    fn hidden_paths() {
         let hides = |list: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "hides": {list}}}"#);
         assert_eq!(ok(&hides(r#"["download", "weapons/a b.tdf"]"#)).hides, ["download", "weapons/a b.tdf"]);
         assert_eq!(bad(&hides(r#"["download", "../x"]"#)), "key hides[1] is not a path of the game's namespace");

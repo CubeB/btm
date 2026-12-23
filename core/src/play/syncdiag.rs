@@ -59,8 +59,10 @@ pub fn after_tick<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
             let secs: String = super::lockstep::sync_sections(c).iter().map(|(n, v)| format!("{n} {v:016x}\n")).collect();
             let _ = std::fs::write(format!("{dir}/sections-{tick}.txt"), secs);
             #[cfg(feature = "mods")]
-            if let Some(r) = &host(c).mod_region {
-                let _ = std::fs::write(format!("{dir}/region-{tick}.bin"), host(c).mem.read(r.base, r.layout.size as usize));
+            let h = host(c);
+            #[cfg(feature = "mods")]
+            if let Some(r) = &h.mod_region {
+                let _ = std::fs::write(format!("{dir}/region-{tick}.bin"), h.mem.read(r.base, r.layout.size as usize));
             }
         }
     }

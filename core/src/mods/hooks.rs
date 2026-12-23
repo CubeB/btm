@@ -56,6 +56,8 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "UnitDamaged", kind: Kind::Event, fixed: 5, item: 0, subject: 1, range: 65536 },
     Point { name: "DamageAmount", kind: Kind::Value, fixed: 4, item: 0, subject: 1, range: 65536 },
     Point { name: "WeaponFired", kind: Kind::Event, fixed: 4, item: 0, subject: 2, range: 256 },
+    Point { name: "WeaponSlotsForOrder", kind: Kind::Allow, fixed: 3, item: 0, subject: 2, range: 65536 },
+    Point { name: "ResourceIncome", kind: Kind::Value, fixed: 3, item: 0, subject: 0, range: 32 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {
@@ -132,7 +134,7 @@ pub struct Hooks {
     pub handlers: Vec<Handler>,
     pub modules: Vec<HandlerModule>,
     /// Per raising module (by `Module` index), bit *h* when its manifest entry lists hook *h* in `raises`.
-    pub raises: [u32; 17],
+    pub raises: [u32; N as usize],
     /// Per mod: its manifest name and its `sends` list.
     pub names: Vec<String>,
     pub sends: Vec<Vec<i32>>,
@@ -147,7 +149,7 @@ pub struct Hooks {
 
 impl Hooks {
     pub fn new(names: Vec<String>, sends: Vec<Vec<i32>>) -> Hooks {
-        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; 17], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
+        Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, raised: 0, lua: None }
     }
 }
 
@@ -611,7 +613,8 @@ pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::was
 fn deliver_all<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     loop {
         let Some(q) = host(c).hooks.as_deref_mut().and_then(|k| k.queue.pop_front()) else { return Ok(()) };
-        let void = host(c).mods[q.target as usize].funcs.get("Apply").is_some_and(|f| crate::wasm::result_type(f, &*c).is_none());
+        let apply = host(c).mods[q.target as usize].funcs.get("Apply").cloned();
+        let void = apply.is_some_and(|f| crate::wasm::result_type(&f, &*c).is_none());
         let got = crate::play::machine::apply_event(c, q.target, &q.effect)?;
         let h = host(c);
         if let Some(reg) = h.mod_region.as_deref() {

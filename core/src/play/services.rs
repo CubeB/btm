@@ -306,7 +306,7 @@ fn tdf_select(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), 
     Ok(())
 }
 
-fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Option<&'a files::tdf::Section>, crate::wasm::Error> {
+fn tdf_section<'a>(c: &'a mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Option<&'a files::tdf::Section>, crate::wasm::Error> {
     if rec == 0 {
         return refuse(c, name, "null handle");
     }
@@ -316,6 +316,7 @@ fn tdf_section<'a>(c: &mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Opt
     if fi >= h.tdf.len() || rn == 0 || rn > h.tdf[fi].records.len() {
         return refuse(c, name, &format!("unknown handle {rec}"));
     }
+    let h = host(c);
     let path = &h.tdf[fi].records[rn - 1];
     let mut sec = h.tdf[fi].doc.root();
     for i in path {
