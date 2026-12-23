@@ -1,17 +1,17 @@
 {
  "tool_version": 1,
- "commit": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e",
+ "commit": "e85e72defe979870de323637011c4f58642b5ffc",
  "tags": {
-  "interfaces": "interfaces-v262",
-  "reference_traces": "reference-traces-v124"
+  "interfaces": "interfaces-v263",
+  "reference_traces": "reference-traces-v125"
  },
  "tag_commits": {
-  "interfaces": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e",
-  "reference_traces": "07c49a8d6de4ab2be79890d6fa97df2fe60c451e"
+  "interfaces": "e85e72defe979870de323637011c4f58642b5ffc",
+  "reference_traces": "e85e72defe979870de323637011c4f58642b5ffc"
  },
  "version": {
-  "interfaces": "interfaces-v262",
-  "reference_traces": "reference-traces-v124"
+  "interfaces": "interfaces-v263",
+  "reference_traces": "reference-traces-v125"
  },
  "files": [
   {
@@ -91,8 +91,8 @@
   },
   {
    "path": "docs/core-gate.md",
-   "sha256": "db41b127d52e61b0ee9f671be78fab2b2378590232eca4a1bef21023bde61ca4",
-   "size": 121038
+   "sha256": "ee82008e192b478b4e40bf3d2ccd80120efbfa97888c944b855eeacf85f9402a",
+   "size": 123970
   },
   {
    "path": "docs/display-log.md",
@@ -116,8 +116,8 @@
   },
   {
    "path": "docs/module-abi.md",
-   "sha256": "681a2ae9ee712025d928bf89bf6dda6ad988dc9bec2362fafda410e65b386c59",
-   "size": 210347
+   "sha256": "5e2d9de54c1f39039cdbee744677490b469b794fe736c5e3cceabb5d83748fdb",
+   "size": 213870
   },
   {
    "path": "docs/presentation-gate.md",
@@ -136,8 +136,8 @@
   },
   {
    "path": "docs/reference-traces.md",
-   "sha256": "30f2789ea208b8d5890df91163dc9421f91ef00513b7d85ecc08857c8d771547",
-   "size": 110429
+   "sha256": "5b46b6955ed0b1b437fe22f3620e897b32f299e60e08f7cd56b5767116e79057",
+   "size": 111421
   },
   {
    "path": "docs/replay-format.md",
@@ -191,8 +191,8 @@
   },
   {
    "path": "interfaces/engine.h",
-   "sha256": "c6c6e24e3529c79cb0693cf878ea714b7659fb9b36cc2b495ae37099a4977001",
-   "size": 7928
+   "sha256": "b756d268780f67e30bdfa09f5e7bf94ac12e6b80e7f5823dca9a422bb5166e40",
+   "size": 12007
   },
   {
    "path": "interfaces/features.h",
@@ -846,8 +846,8 @@
   },
   {
    "path": "reference/core/host.json",
-   "sha256": "9e7222714b5de3aba2d361bb824bb9622b84ada206a72ccc5e60b285526f3450",
-   "size": 49893
+   "sha256": "6c16dd11cb2a3ec43282933218714fdb61cf7211364b4d13c87fcf15ba770cda",
+   "size": 51336
   },
   {
    "path": "reference/core/host/alloc_dirty_again.txt",
@@ -908,6 +908,16 @@
    "path": "reference/core/host/console-features.txt",
    "sha256": "b9accda24e5c40cbb1a0fc5c3debeb513aa25528fdc55637bdad41fdc43f54e0",
    "size": 23371
+  },
+  {
+   "path": "reference/core/host/economy_walk.wasm",
+   "sha256": "1fd07dc2fe47cce2df9bac81136e20e83ca70d096492dbbe659df9fd8e80548a",
+   "size": 941
+  },
+  {
+   "path": "reference/core/host/economy_walk.wat",
+   "sha256": "70c8aebb6b8a372b442bea73987741d84a8492ceac9a551fc857bef5db4d6203",
+   "size": 2222
   },
   {
    "path": "reference/core/host/emit_kind.txt",
@@ -1443,6 +1453,21 @@
    "path": "reference/core/host/slot_dpid_above.txt",
    "sha256": "912ad175a9832b5c7460cce573381ba3c43566c50da91b5ec623186600c042b9",
    "size": 65
+  },
+  {
+   "path": "reference/core/host/walk_empty.txt",
+   "sha256": "67a181d98e73b30d65a8342342effa36f813bc4de47c42935318f50e7479b5ff",
+   "size": 208
+  },
+  {
+   "path": "reference/core/host/walk_end.txt",
+   "sha256": "7ada5b0172c757340d4874565f3e9b595ab3e1e764e0ce045d377ee6b0c61b72",
+   "size": 320
+  },
+  {
+   "path": "reference/core/host/walk_removed.txt",
+   "sha256": "6078a4a438cb151ba37cff8d87917f095f9eba3fde0e4174f4a34f2ae5119bdb",
+   "size": 292
   },
   {
    "path": "reference/core/host/weapon_fire_aim.txt",
@@ -2106,8 +2131,8 @@
   },
   {
    "path": "reference/core/loader.json",
-   "sha256": "2ea6b05798d3f5d142d33a8a58ea1f7167dd195a762779b740fd3c15c794b64c",
-   "size": 51540
+   "sha256": "a27364308cf21990c05a70eb794575aef8bbef226a35467a80577dc07698d40b",
+   "size": 52065
   },
   {
    "path": "reference/core/loader/adapt.wasm",
@@ -3198,6 +3223,31 @@
    "path": "reference/core/loader/size_budget_negative.json",
    "sha256": "c54c1af624014eaf2eedb298725be1600718412c373b29e4b142aa180e696e17",
    "size": 553
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.json",
+   "sha256": "3ab6226fe9a7f080ad44c2c02386353c5f8547c370787cb1e89faf03fcba3ba2",
+   "size": 484
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.wasm",
+   "sha256": "8ca5fafc4c97856b3e149b4ea0656b6ce8c461895135acbf94562ba7bc9a447c",
+   "size": 176
+  },
+  {
+   "path": "reference/core/loader/slots_past_range.wat",
+   "sha256": "c0a78b92efe8011a0ce1ade2be2bcb850fadb5c2569106dec4adb667c2b5d6c4",
+   "size": 585
+  },
+  {
+   "path": "reference/core/loader/slots_past_range_b.wasm",
+   "sha256": "8e8de770f16c5ce3be29a1bb56be963326bd1f2dbfd200ca0d520b201c292ab5",
+   "size": 88
+  },
+  {
+   "path": "reference/core/loader/slots_past_range_b.wat",
+   "sha256": "787e2d5e3455f5a8effab454ab37fd99f3e380988ef1072f2e44b2c5f692d586",
+   "size": 173
   },
   {
    "path": "reference/core/loader/stack_fraction.json",
@@ -14441,8 +14491,8 @@
   },
   {
    "path": "wasm/modules.json",
-   "sha256": "d192deb9e7384fb51c1a2e01a9f25499a83256588bc846dcd7e05a25cba11ca9",
-   "size": 120808
+   "sha256": "a231060a2a4dd62f36219925a94bebcf91fcc28bbcfbb6d9703e3b91787d670f",
+   "size": 124674
   }
  ]
 }
