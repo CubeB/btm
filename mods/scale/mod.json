@@ -4,12 +4,12 @@
   "version": "0.1",
   "requires": {"client_lua": 1},
   "parts": [
-    {"kind": "lua", "digest": "56fd4e12d28bdf1a3ec02f87addddb99265e70340826096752382746eca6b7f3", "name": "main.lua", "synced": false}
+    {"kind": "lua", "digest": "4fb23ce7c864c0d32fd5131cb98dc2a09c2ebfa4a45de8772018ad1cac6f61a8", "name": "main.lua", "synced": false}
   ],
   "settings": [
-    {"name": "ui_percent", "type": "int", "scope": "client", "default": 150, "min": 100, "max": 400},
-    {"name": "view_percent", "type": "int", "scope": "client", "default": 100, "min": 25, "max": 400},
-    {"name": "wheel", "type": "bool", "scope": "client", "default": true},
+    {"name": "panel_size", "type": "choice", "scope": "client", "choices": ["100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"], "default": "150%"},
+    {"name": "view_size", "type": "choice", "scope": "client", "choices": ["50%", "60%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"], "default": "100%"},
+    {"name": "wheel_zoom", "type": "bool", "scope": "client", "default": false},
     {"name": "keys", "type": "bool", "scope": "client", "default": true}
   ]
 }

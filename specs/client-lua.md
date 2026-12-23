@@ -592,17 +592,19 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 
 **Scale** (`mods/scale/`): larger panels on a dense screen, and a view that zooms.
 
-- At the start of a match, and after a change of its settings, the UI scale is `ui_percent` / 100 and the zoom `view_percent` / 100.
-- The wheel over the battle rect multiplies the zoom by 1.15 for each step away from the player and divides it by that for each step
+- At the start of a match, and after a change of its settings, the UI scale is `panel_size` and the zoom `view_size`, so the mod menu changes both
+  during the match.
+- With `wheel_zoom` on, the wheel over the battle rect multiplies the zoom by 1.15 for each step away from the player and divides it by that for each step
   towards the player, and the place under the pointer stays. The middle button over it gives the zoom of the setting again. Neither while the view is covered.
 - Ctrl with plus or minus, those of the number pad too, sets the UI scale to the next or the last multiple of 0.25, from 1. The game doesn't get
   the key.
 
 | Setting | Type | Default |
 | --- | --- | --- |
-| `ui_percent` | int, 100 to 400 | 150 |
-| `view_percent` | int, 25 to 400 | 100 |
-| `wheel`, `keys` | bool | true |
+| `panel_size` | choice: 100%, 125%, 150%, 175%, 200%, 250%, 300%, 400% | 150% |
+| `view_size` | choice: 50%, 60%, 75%, 100%, 125%, 150%, 175%, 200%, 250%, 300%, 400% | 100% |
+| `wheel_zoom` | bool | false |
+| `keys` | bool | true |
 
 ### 4.13 Known gaps
 
