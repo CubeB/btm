@@ -19,6 +19,8 @@ Terms:
 
 - A **client script** is an unsynced "lua" part that is used: its "when", if it has one, is true for the player, and its
   mod's unsynced parts are not switched off. A **running mod** is a mod with at least one client script.
+- A **script mod** is a mod of the set or a client mod of the player's with an unsynced "lua" part, used or not. The mod
+  menu (section 4.10) can make it a running mod, and end that, during a match.
 - The **running order** is the order running mods are called in: the mods of the set, in load order, then the player's
   client mods, in the order of the player's list.
 - A **callback** is a function a script gave to `Client.on` (section 4.3).
@@ -55,7 +57,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 ### The presentation's mods build
 
 The same source as the plain presentation built with the feature "mods", or with "mods" and "mp". A machine loads one of
-the two, by whether it plays with "mp", exactly when the session has at least one running mod; every other machine loads
+the two, by whether it plays with "mp", exactly when the session has at least one script mod; every other machine loads
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
@@ -153,7 +155,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 ### Input kinds 64 to 66
 
 The host program gives three input kinds beside those of `specs/presentation-interface.md`, only when the session has a
-running mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up. *b*
+script mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up. *b*
 is 0. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
 headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`.
 
@@ -174,9 +176,9 @@ goes on with what it had before the call, and it has the full fuel again with ea
 
 ## 3. State
 
-- **Owned:** each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
+- **Owned:** the mod menu's state, each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
   it is the player's machine's own, outside the shared memory. It is never hashed, saved or recorded, and it ends with
-  the match.
+  the match. What the player set in the mod menu stays until the program ends.
 - **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, and the files of the
   player's own namespace (`specs/mods.md`, section 4.4).
 - **Between frames** the presentation keeps whether the view is covered and the pointed place.
@@ -191,6 +193,7 @@ Within one call, only the order of import calls is observable.
   order, its state is made and its scripts run, in the manifest's order, in that one state.
 - A script that raises an error, doesn't compile, or reaches a limit while it loads drops its mod (section 4.8).
 - A match loaded from a saved game starts them the same way, with `Client.startTick` the tick it starts at.
+- A mod that the mod menu changes starts anew during the match (section 4.10), in the same way.
 - They end when the match is left or its last frame is shown. The menus and the screens after a match have none.
 - **Nothing runs** in a replay of a record, in a headless match with no presentation, or in a run that is judged against
   the kit.
@@ -199,8 +202,8 @@ Within one call, only the order of import calls is observable.
 
 In a frame with a view, in this order:
 
-1. The host offers each input event, in order, to the "input" callbacks (section 4.4).
-2. The "frame" callbacks run, once each.
+1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4).
+2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each.
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
    as it needs them.
@@ -221,7 +224,7 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 | `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "drawground", "drawworld", "draw", "drawscreen", "selection", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
 | `Client.startTick`, `Client.late` | the tick the scripts started at; `true` when it is more than 1 |
 | `Client.tick()` | the tick of the view |
-| `Client.time()` | milliseconds of a clock that never goes back, from 0 at the start |
+| `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
 | `Client.setting(n)` | the value of the mod's *n*th setting, from 1, in declaration order, as `Mod.setting` of `specs/lua.md` gives it; for a client setting, the player's value |
 | `Client.file(path)` | the bytes of a file of the player's namespace as a string, or `nil`. A mod's own icons and texts are unsynced "data" parts, read this way |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
@@ -359,7 +362,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.image(image, x, y)`, `Draw.images(image, xs, ys)` | an image with its top left corner there; the same image at many places |
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
-| `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped, and then the last of the other mods' lists is used |
+| `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
 at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the
@@ -426,7 +429,7 @@ what the one before it left. They don't run for an order that a script gives.
   each different message.
 - **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
   many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
-- **A dropped mod** is called no more for the rest of the match: its covering ends, its images are freed, and one line on
+- **A dropped mod** is called no more for the rest of the match, unless the player sets it anew in the mod menu (section 4.10): its covering ends, its images are freed, and one line on
   the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.
 - **Time.** On the machine the mods are measured on, a megamap over 1000 units and 1000 other rows keeps all its callbacks
@@ -440,10 +443,37 @@ the definitions are the map's and the game's data, which every player has. Of wh
 interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
 no sandbox against a player who changes btm itself.
 
-### 4.10 Settings
+### 4.10 Settings and the mod menu
 
-A running mod's settings are those of its manifest (`specs/mods.md`, section 4.7). A client setting's value is the player's,
-from `--client-setting`, else the default. They don't change during a match.
+A running mod's settings are those of its manifest (`specs/mods.md`, section 4.7). A client setting's value is the player's:
+the one set in the mod menu, else the one from `--client-setting`, else the default.
+
+**The mod menu** is a panel in the middle of the battle rect, in which the player changes its script mods during a match. The
+host has it, not the presentation, in every match that can have running mods (section 4.1), one between people included. It
+doesn't pause the match.
+
+- **Opening.** F10 without Ctrl or Alt opens and closes it, and Escape closes it, as does a click on the cross in its corner. The repeats of
+  an Escape that closed it are taken too, until the key goes up. The menu is closed when a match starts. The host takes F10, and Escape while the menu is open, before any mod is offered them.
+- **Rows.** For each script mod, in the running order: a row with its name and whether it is on, then a row for each of its
+  settings of scope `client`, in declaration order, with its value. A mod whose scripts should run but which was dropped
+  shows that instead. Its settings of scope `synced` are the match's, and aren't shown.
+- **Changing.** A left click on a mod's row switches its unsynced scripts on or off: for a mod of the set, the switch of
+  `specs/mods.md`, section 4.17. A click on a bool's row changes it. An int and a choice have a button on each side of the value:
+  the number goes down or up by 1, by 10 with Shift, by 100 with Ctrl, and stops at `min` and `max`; a choice goes to the one before or
+  after it, round from the last to the first.
+- **A mod that traps** 8 times in a match isn't started again in it.
+- **What a change does.** The mod's scripts end, and those that are used now start anew in the same frame, in a new state, with their
+  images, covering, nano colours and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
+  frame start it once.
+- **Data parts** are read as the match was loaded. So a setting that is the `when` of a `data` part is shown and can't be
+  changed, and a mod's switch leaves its unsynced `data` parts as they are.
+- **Later matches** of the same program start with what was last set. btm writes it nowhere: the next start of the program
+  has the launch arguments' values.
+- **Input.** A press of any button on the panel, and the wheel over it, are the menu's; the wheel scrolls the rows when they don't
+  all fit. Every other event goes on to the mods and the game as without the menu. While a dialog, a menu of the game or the
+  chat line is open, the mod menu isn't drawn and takes nothing.
+- **The match** is the same: no command is sent, and the menu changes no record, match text, digest or hash. A client mod that is
+  switched off stays declared (`specs/mods.md`, section 4.16), and one that the player didn't load can't be added.
 
 ### 4.11 The version
 
@@ -555,7 +585,8 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
 - A script keeps nothing from one match to the next, and makes no sound.
-- A mod's unsynced parts can't be switched on or off during a match.
+- A mod's unsynced data parts can't be switched on or off during a match, and what the mod menu sets isn't kept when the
+  program ends.
 - Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
 - The menus have no client Lua.
 

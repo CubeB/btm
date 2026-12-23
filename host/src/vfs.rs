@@ -298,6 +298,7 @@ pub struct Vfs {
     archives: Vec<(String, Archive)>,
     dircache: HashMap<PathBuf, Vec<(String, PathBuf)>>,
     mods: Vec<(Vec<Vec<u8>>, ModFile)>,
+    hidden: Vec<Vec<Vec<u8>>>,
 }
 
 type ModFile = std::sync::Arc<Vec<u8>>;
@@ -310,8 +311,22 @@ pub fn set_mod_files(files: Vec<(Vec<u8>, ModFile)>) {
     *MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()) = files.into_iter().map(|(p, f)| (split(&p), f)).collect();
 }
 
+/// The paths of the game's own data that the mods hide from every later mount, split and in lower case.
+static HIDDEN: std::sync::Mutex<Vec<Vec<Vec<u8>>>> = std::sync::Mutex::new(Vec::new());
+
+pub fn set_hidden(paths: Vec<Vec<u8>>) {
+    *HIDDEN.lock().unwrap_or_else(|e| e.into_inner()) = paths.iter().map(|p| p.split(|b| *b == b'/').map(<[u8]>::to_ascii_lowercase).collect()).collect();
+}
+
 fn sort_key(n: &str) -> Vec<u8> {
     name_bytes(n).iter().cloned().map(|b| b.to_ascii_uppercase()).collect()
+}
+
+/// The components of the file `name` of the directory `dir`.
+fn join(dir: &[Vec<u8>], name: &str) -> Vec<Vec<u8>> {
+    let mut v = dir.to_vec();
+    v.push(name_bytes(name).to_ascii_lowercase());
+    v
 }
 
 /// The `.hpi` archives a mount takes: ten, as one mount of the game does. A live host, which plays the campaigns too, lifts it.
@@ -320,7 +335,8 @@ pub static HPI_LIMIT: AtomicUsize = AtomicUsize::new(10);
 impl Vfs {
     pub fn mount(root: &Path) -> Vfs {
         let mods = MOD_FILES.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new(), mods };
+        let hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut v = Vfs { root: root.to_path_buf(), archives: Vec::new(), dircache: HashMap::new(), mods, hidden };
         // Each name with the host path it came from: on Windows the path cannot be made again from the name's bytes.
         let mut names: Vec<(String, PathBuf)> = match std::fs::read_dir(root) {
             Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| (os_name_bytes(&e.file_name()).iter().map(|&c| c as char).collect(), e.path())).collect(),
@@ -399,6 +415,9 @@ impl Vfs {
         if let Some((_, f)) = self.mods.iter().find(|(p, _)| *p == comps) {
             return Some(f.to_vec()).filter(|d| !d.is_empty());
         }
+        if self.is_hidden(&comps) {
+            return None;
+        }
         if let Some(p) = self.disk_find(&comps) {
             if p.is_file() {
                 return std::fs::read(p).ok().filter(|d| !d.is_empty());
@@ -410,6 +429,11 @@ impl Vfs {
             }
         }
         None
+    }
+
+    /// Whether a mod hides the path, or a directory above it, of the game's own data.
+    fn is_hidden(&self, comps: &[Vec<u8>]) -> bool {
+        self.hidden.iter().any(|h| comps.starts_with(h))
     }
 
     /// The names of the files directly in a directory, on disk and in every archive.
@@ -429,7 +453,7 @@ impl Vfs {
             if p.is_dir() {
                 let mut l: Vec<String> = self.disk_list(&p).iter().filter(|(_, path)| path.is_file()).map(|(n, _)| n.clone()).collect();
                 l.sort_by_cached_key(|n| sort_key(n));
-                out.extend(l.into_iter().filter(|n| seen.insert(n.clone())));
+                out.extend(l.into_iter().filter(|n| !self.is_hidden(&join(&comps, n)) && seen.insert(n.clone())));
             }
         }
         for (_, a) in &self.archives {
@@ -454,7 +478,7 @@ impl Vfs {
                     .collect();
                 l.sort_by_key(|(q, _)| *q);
                 for (_, n) in l {
-                    if seen.insert(n.clone()) {
+                    if !self.is_hidden(&join(&comps, &n)) && seen.insert(n.clone()) {
                         out.push(n);
                     }
                 }
@@ -485,6 +509,14 @@ mod tests {
         assert_eq!(v.read("music/1.mp3").unwrap(), b"carol");
         assert_eq!(v.list_files("textures"), ["a.gaf", "b.gaf"]);
         assert_eq!(Vfs::mount(&dir).read("textures/a.gaf").unwrap(), b"game");
+        set_mod_files(vec![(b"textures/c.gaf".to_vec(), std::sync::Arc::new(b"mod".to_vec()))]);
+        set_hidden(vec![b"Textures".to_vec()]);
+        let mut v = Vfs::mount(&dir);
+        set_mod_files(Vec::new());
+        set_hidden(Vec::new());
+        assert_eq!(v.read("textures/a.gaf"), None);
+        assert_eq!(v.read("textures/c.gaf").unwrap(), b"mod");
+        assert_eq!(v.list_files("textures"), ["c.gaf"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

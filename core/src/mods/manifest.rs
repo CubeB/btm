@@ -72,6 +72,8 @@ pub struct Manifest {
     pub max_units: u32,
     pub search_steps: u32,
     pub data_keys: Option<(Vec<String>, Vec<String>)>,
+    /// The files and directories of the game's own data that the set doesn't see.
+    pub hides: Vec<String>,
     pub hooks: Vec<Handler>,
     /// The settings of scope `synced`: the only ones the set's encoding, the match text and the region hold.
     pub settings: Vec<Setting>,
@@ -97,8 +99,13 @@ pub struct Bad {
     pub what: String,
 }
 
+/// The manifest's `format`.
+pub const FORMAT: i64 = 1;
+/// The options a mod may set, each with the least and the largest value it takes.
+pub const OPTIONS: [(&str, i64, i64); 3] =
+    [("cob_value_sets", 1, 2), ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64), ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)];
 pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
-const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
+pub const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
 
 fn people_text(s: &str, max: usize) -> bool {
     (1..=max).contains(&s.len()) && s.bytes().all(|b| b >= 0x20 && b != 0x7f)
@@ -119,8 +126,8 @@ fn read_by_both(path: &str) -> bool {
 
 fn data_path(s: &str) -> bool {
     (1..=255).contains(&s.len())
-        && s.bytes().all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'\\' | b':' | b'*' | b'?'))
-        && s.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+        && s.bytes().all(|b| (0x20..=0x7e).contains(&b) && !matches!(b, b'\\' | b':' | b'*' | b'?'))
+        && s.split('/').all(|c| !c.is_empty() && c != "." && c != ".." && !c.starts_with(' ') && !c.ends_with(' '))
 }
 
 fn parse_digest(s: &str) -> Option<Digest> {
@@ -201,12 +208,18 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-const TOP: [&str; 12] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 13] = ["format", "name", "version", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+
+/// An option's integer, within the limits OPTIONS gives it.
+fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
+    let (_, min, max) = OPTIONS.iter().find(|(n, ..)| *n == name).ok_or_else(|| format!("option {name} is not supported by this btm"))?;
+    o.int_of(&format!("options.{name}"), v, *min, *max)
+}
 
 fn check(v: &Json) -> Result<Manifest, String> {
     let o = Obj::new("", v, &TOP)?;
     let mut m = Manifest { keys: o.fields.iter().map(|(k, _)| k.clone()).collect(), ..Default::default() };
-    if o.need("format")?.int() != Some(1) {
+    if o.need("format")?.int() != Some(FORMAT) {
         return Err("key format is not 1".to_string());
     }
     m.name = o.str_of("name", o.need("name")?)?.to_string();
@@ -238,23 +251,28 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if let Some(op) = o.get("options") {
         let Json::Obj(fields) = op else { return Err("key options is not an object".to_string()) };
         for (k, val) in fields {
+            let path = |inner: &str| format!("{k}.{inner}");
+            if !OPTIONS.iter().any(|(n, ..)| n.split('.').next() == Some(k.as_str())) {
+                m.unsupported_option.get_or_insert_with(|| k.clone());
+                continue;
+            }
             match k.as_str() {
                 "cob_value_sets" => {
                     for n in o.arr_of("options.cob_value_sets", val, 2)? {
-                        m.cob_value_sets.push(o.int_of("options.cob_value_sets", n, 1, 2)? as u32);
+                        m.cob_value_sets.push(option(&o, k, n)? as u32);
                     }
                 }
                 "sizes" => {
                     let Json::Obj(sizes) = val else { return Err("key options.sizes is not an object".to_string()) };
-                    for (k, n) in sizes {
-                        if k == "max_units" {
-                            m.max_units = o.int_of("options.sizes.max_units", n, DEFAULT_LIMIT as i64, MAX_LIMIT as i64)? as u32;
+                    for (inner, n) in sizes {
+                        if inner == "max_units" {
+                            m.max_units = option(&o, &path(inner), n)? as u32;
                         } else {
-                            m.unsupported_option.get_or_insert_with(|| format!("sizes.{k}"));
+                            m.unsupported_option.get_or_insert_with(|| path(inner));
                         }
                     }
                 }
-                "search_steps" => m.search_steps = o.int_of("options.search_steps", val, STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)? as u32,
+                "search_steps" => m.search_steps = option(&o, k, val)? as u32,
                 _ => {
                     m.unsupported_option.get_or_insert_with(|| k.clone());
                 }
@@ -276,6 +294,15 @@ fn check(v: &Json) -> Result<Manifest, String> {
             }
         }
         m.data_keys = Some(lists);
+    }
+    if let Some(h) = o.get("hides") {
+        for (i, x) in o.arr_of("hides", h, 256)?.iter().enumerate() {
+            let p = o.str_of("hides", x)?;
+            if !data_path(p) {
+                return Err(format!("key hides[{i}] is not a path of the game's namespace"));
+            }
+            m.hides.push(p.to_string());
+        }
     }
     if let Some(h) = o.get("hooks") {
         for (i, x) in o.arr_of("hooks", h, usize::MAX)?.iter().enumerate() {
@@ -501,7 +528,7 @@ impl Manifest {
         !self.parts.is_empty()
             && self.parts.iter().all(|p| !p.synced())
             && self.settings.is_empty()
-            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys"].contains(&k.as_str()))
+            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys", "hides"].contains(&k.as_str()))
     }
 
     /// The bytes of the mod's Lua arena: 0 without a synced part.
@@ -532,6 +559,13 @@ impl Manifest {
                 if !folded.insert((super::fold(path.as_bytes()), *synced)) {
                     return Err(format!("has two data parts at the path {path}"));
                 }
+            }
+        }
+        // A player without the unsynced part would have neither the game's file nor the mod's.
+        for (path, _) in folded.iter().filter(|(p, synced)| !synced && !folded.contains(&(p.clone(), true))) {
+            let hides = |h: &&String| path.strip_prefix(&super::fold(h.as_bytes())[..]).is_some_and(|rest| rest.first().is_none_or(|b| *b == b'/'));
+            if let Some(h) = self.hides.iter().find(hides) {
+                return Err(format!("hides {h}, where it has an unsynced part"));
             }
         }
         if let Some(k) = &self.unsupported_option {
@@ -693,6 +727,31 @@ mod tests {
         assert!(m.check_rest().unwrap_err().contains("outside 0 to 255"));
         let m = ok(r#"{"format": 1, "name": "x", "version": "1", "parts": [], "lua_memory": 1048576}"#);
         assert!(m.check_rest().unwrap_err().contains("no synced lua part"));
+    }
+
+    #[test]
+    fn paths_with_spaces() {
+        let part = |path: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}"}}]}}"#);
+        ok(&part("features/all worlds/scars.tdf"));
+        for p in ["features/ all/a.tdf", "features/all /a.tdf", "a.tdf ", " "] {
+            assert!(bad(&part(p)).contains("parts[0].path"), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn hidden_paths() {
+        let hides = |list: &str| format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [], "hides": {list}}}"#);
+        assert_eq!(ok(&hides(r#"["download", "weapons/a b.tdf"]"#)).hides, ["download", "weapons/a b.tdf"]);
+        assert_eq!(bad(&hides(r#"["download", "../x"]"#)), "key hides[1] is not a path of the game's namespace");
+        assert_eq!(bad(&hides(r#""download""#)), "key hides is not an array");
+
+        let unsynced = |path: &str, more: &str| {
+            ok(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "data", "digest": "{D}", "path": "{path}", "synced": false}}{more}], "hides": ["Music"]}}"#)).check_rest()
+        };
+        assert_eq!(unsynced("music/1.mp3", "").unwrap_err(), "hides Music, where it has an unsynced part");
+        assert_eq!(unsynced("musical/1.mp3", ""), Ok(()));
+        let synced = format!(r#", {{"kind": "data", "digest": "{D}", "path": "music/1.mp3"}}"#);
+        assert_eq!(unsynced("music/1.mp3", &synced), Ok(()));
     }
 
     #[test]

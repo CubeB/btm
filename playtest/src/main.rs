@@ -3,6 +3,8 @@ mod alone;
 mod config;
 mod draw;
 mod fps;
+#[cfg(feature = "mods")]
+mod mods;
 mod music;
 mod sounds;
 
@@ -50,6 +52,10 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --default-config FILE  write a settings file with the defaults; - prints it
   --check-config [FILE]  print what is wrong with a settings file (default: as --config) and exit with 1, or say it is ok
   --config-schema  print the settings, their types, limits and defaults as JSON
+ in a build with mods:
+  --mod-interfaces print what a mod may ask of this btm as JSON
+  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--json]
+                   print what a mod set resolves to, or why it is refused, and start no match
  exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
  4 desync";
 
@@ -417,6 +423,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             a.mods.take(&k, it.next().as_deref())?;
             continue;
         }
+        #[cfg(feature = "mods")]
+        if mods::COMMANDS.contains(&k.as_str()) {
+            return Err(format!("{k} goes before anything else"));
+        }
         if config::COMMANDS.contains(&k.as_str()) {
             return Err(format!("{k} goes alone, before anything else"));
         }
@@ -695,7 +705,7 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
     Ok(())
 }
 
-/// The window gives the wheel and the middle button while the active session runs client scripts: a match joined from the menus
+/// The window gives the wheel and the middle button while the active session has script mods: a match joined from the menus
 /// has a session of its own.
 #[cfg(feature = "mods")]
 fn follow_session() {
@@ -778,7 +788,10 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     #[cfg(feature = "mods")]
-    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+    {
+        btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+        btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
+    }
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
@@ -932,13 +945,13 @@ mod tests {
     #[cfg(feature = "mods")]
     #[test]
     fn the_window_follows_the_active_session() {
-        use engine_core::mods::session::{activate, Running, Session};
+        use engine_core::mods::session::{activate, ScriptMod, Session};
         let given = || {
             follow_session();
             host_window::winsys::scripts()
         };
         assert!(!given());
-        activate(Some(Session { running: vec![Running::default()], ..Default::default() }));
+        activate(Some(Session { script_mods: vec![ScriptMod::default()], ..Default::default() }));
         assert!(given());
         activate(None);
         assert!(!given());
@@ -1122,6 +1135,10 @@ fn main() {
         return;
     }
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "mods")]
+    if let Some(code) = mods::command(&argv) {
+        std::process::exit(code);
+    }
     if let Some(done) = config::command(&argv) {
         match done {
             Ok(text) => print!("{text}"),

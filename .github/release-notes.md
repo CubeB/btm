@@ -2,6 +2,8 @@
 
 You need your own copy of Total Annihilation 3.1c: no game data is included. `--game` takes the game's directory, the one that holds the `.hpi` files.
 
+Each `-mods.json` file lists what a mod may ask of the build beside it. It is for programs that manage mods; you don't need it to play.
+
 ### Linux
 
 64-bit x86 with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later), on X11 or Wayland, with a Vulkan or OpenGL driver and ALSA (`libasound2t64` on Debian and Ubuntu, `alsa-lib` on Fedora and Arch).

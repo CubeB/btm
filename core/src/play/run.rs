@@ -520,7 +520,8 @@ pub(crate) fn print_profile(store: &mut Store<Host>) {
         }
         if PROBE_BUILD && probe_stem_is(&["long-great-divide-2p"]) {
             let t: Vec<String> = v.iter().take(12).map(|(k, e)| format!("{}:{}", k.replace("import ", "i.").replace("presentation", "pr").replace("units.", "u.").replace("pathfinding", "pf").replace("scripts.", "s.").replace("movement", "mv"), e.2 / 1_000_000_000)).collect();
-            probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, host(store).prof_hash_ns / 1_000_000_000, host(store).prof_logic_ns / 1_000_000_000, t.join(" ")));
+            let (hash, logic) = (host(store).prof_hash_ns, host(store).prof_logic_ns);
+            probe_note(&format!("PROF tot{} hash{} logic{} {}", tot / 1_000_000_000, hash / 1_000_000_000, logic / 1_000_000_000, t.join(" ")));
         }
         eprintln!("PROFILE (self ns in module code and the engine calls it makes; total {:.2} s)", tot as f64 / 1e9);
         // `CORE_PROFILE_SHOW=name,...`: those entries too, wherever they rank
@@ -529,8 +530,9 @@ pub(crate) fn print_profile(store: &mut Store<Host>) {
         for (k, e) in v.iter().enumerate().filter(|(i, (k, _))| *i < 70 || show.contains(&k.as_str())).map(|(_, x)| x) {
             eprintln!("  {k:<44} calls {:>9}  self {:>8.1} ms  total {:>8.1} ms  {:>6.0} ns/call", e.0, e.2 as f64 / 1e6, e.1 as f64 / 1e6, e.2 as f64 / e.0.max(1) as f64);
         }
-        eprintln!("  GetSweetSpot: {} calls, {} answered from the memo", host(store).sweet_calls, host(store).sweet_hits);
-        eprintln!("  tick logic (modules and engine): {:.1} ms; statehash rows: {:.1} ms", host(store).prof_logic_ns as f64 / 1e6, host(store).prof_hash_ns as f64 / 1e6);
+        let h = host(store);
+        eprintln!("  GetSweetSpot: {} calls, {} answered from the memo", h.sweet_calls, h.sweet_hits);
+        eprintln!("  tick logic (modules and engine): {:.1} ms; statehash rows: {:.1} ms", h.prof_logic_ns as f64 / 1e6, h.prof_hash_ns as f64 / 1e6);
     }
 }
 
