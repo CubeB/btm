@@ -61,7 +61,7 @@ pub fn rows_for<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<crate::stateh
     let h = host(c);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
     let t0 = std::time::Instant::now();
-    let r = crate::statehash::compute_tick(&ctx, h.rng.seed, h.rng.main);
+    let r = crate::statehash::compute_tick(&ctx, h.seed_word(), h.stream_word(0));
     let h = host(c);
     h.prof_hash_ns += t0.elapsed().as_nanos() as u64;
     r
@@ -79,7 +79,7 @@ pub fn note_sections<C: AsContextMut<Data = Host>>(c: &mut C, tick: u32) {
     }
     let h = host(c);
     let ctx = crate::statehash::Ctx { mem: h.mem.all(), game: h.game, sim: h.sim, block_base: BLOCK_BASE, block_end: BLOCK_BASE + BLOCK_MAX, load_base: LOAD_BASE };
-    let secs = crate::statehash::sections_standalone(&ctx, h.rng.seed, h.rng.main);
+    let secs = crate::statehash::sections_standalone(&ctx, h.seed_word(), h.stream_word(0));
     SECTION_DIAG.with(|d| d.borrow_mut().push((tick, secs)));
 }
 
@@ -175,7 +175,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
         host(store).files = Some(files);
-        host(store).rng.main = sc.crt_seed;
+        host(store).seed_stream(0, sc.crt_seed);
+        host(store).test_mode = true;
         host(store).gw16(L::Game::uiOptionFlags, 0x000c);
     }
     let mut digest = Digest::new();
@@ -185,16 +186,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     // process start: the sides, the records, the order types
     let sides = setup::load_sides(store);
     setup::alloc_records(store)?;
-    {
-        let h = host(store);
-        h.load_depth += 1;
-    }
     call_void(store, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| host(store).fatal.clone().unwrap_or_else(|| e.to_string()))?;
-    {
-        let h = host(store);
-        h.load_depth -= 1;
-        h.load_mark = h.load_top;
-    }
+    end_process_load(store);
     if sc.frontend {
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
@@ -910,7 +903,7 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         // a match built from a scenario: bits 2 and 3 for game types 1 and 2, bit 2 for game type 3 (what `docs/scenario-format.md` says of 0x0008 is not what the traces hold)
         h.gw16(L::Game::netGameFlags, if st.game_type == 3 { 0x0004 } else { 0x000c });
     }
-    em::set_mission_type(host(c), st.game_type as i32).map_err(|e| e.to_string())?;
+    em::set_mission_type(c, st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);

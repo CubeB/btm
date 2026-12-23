@@ -178,7 +178,7 @@ pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), St
     let entries = h.files.as_ref().map(|f| f.find(b"units\\*.FBI", -1, 1)).unwrap_or_default();
     let entries: Vec<files::vfs::FindEntry> = entries.into_iter().filter(|e| e.name != b"." && e.name != b".." && !e.is_dir()).collect();
     let count = entries.len() as u32 + 1;
-    let defs = h.sim_alloc(count * L::UnitDef::SIZE)?;
+    let defs = sim_alloc(c, count * L::UnitDef::SIZE)?;
     h.gw32(L::Game::defs, h.off(defs));
     h.gw32(L::Game::unitDefCount, count);
     let m = h.mem;
@@ -378,11 +378,10 @@ fn call_regions<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(
     let esz = step!(c, call_i(c, Module::Economy, "RegionSize", &[einfo as i32]));
     let plsz = step!(c, call_i(c, Module::Players, "RegionSize", &[plinfo as i32]));
     let lsz = step!(c, call_i(c, Module::LosRadar, "RegionSize", &[linfo as i32]));
-    let h = host(c);
-    let er = h.sim_alloc(esz as u32)?;
-    let lr = h.sim_alloc(lsz as u32)?;
-    let plr = h.sim_alloc(plsz as u32)?;
-    let pr = h.sim_alloc(psz as u32)?;
+    let er = sim_alloc(c, esz as u32)?;
+    let lr = sim_alloc(c, lsz as u32)?;
+    let plr = sim_alloc(c, plsz as u32)?;
+    let pr = sim_alloc(c, psz as u32)?;
     step!(c, call_void(c, Module::Economy, "Init", &[einfo as i32, 0, er as i32, esz]));
     step!(c, call_void(c, Module::LosRadar, "Init", &[linfo as i32, lr as i32, lsz]));
     step!(c, call_void(c, Module::Players, "Init", &[plinfo as i32, plr as i32, plsz]));
@@ -456,12 +455,12 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
             if st.start_random {
                 let mut do_shuffle = n > 2;
                 if n <= 2 {
-                    let v = host(c).rng.game_rand(1).0;
+                    let v = game_rand(c, 1);
                     do_shuffle = (v * 2) / 0x8000 != 0;
                 }
                 if do_shuffle {
                     for d in 1..n {
-                        let j = host(c).rng.shuffle_draw(1, d as u32).0 as usize;
+                        let j = shuffle_draw(c, 1, d as u32) as usize;
                         order.swap(d, j);
                     }
                 }
@@ -484,8 +483,8 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
                 if ty != 1 && ty != 2 {
                     continue;
                 }
-                let x = h.rng.random_int(bx as i32 - 160) as i32 + 80;
-                let z = h.rng.random_int(by as i32 - 160) as i32 + 80;
+                let x = random_int(c, bx as i32 - 160) as i32 + 80;
+                let z = random_int(c, by as i32 - 160) as i32 + 80;
                 let info = h.blk(h.mem.r32(a + L::Player::info));
                 if h.mem.r8(info + 155) & 0x80 != 0 {
                     continue;
@@ -775,21 +774,31 @@ pub(crate) fn begin_mods(h: &mut Host, game_seed: u32) {
 }
 
 fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
+    let r = load_steps_inner(c, sc, st, digest);
+    if r.is_err() && host(c).load_depth() != 0 {
+        // a failed load still closes its bracket, so the next match starts from the mark
+        load_end(c, crate::engine::LOAD_MATCH);
+    }
+    r
+}
+
+fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
     {
         let h = host(c);
-        h.rng.seed_int(sc.game_seed);
-        h.mem.w32(h.sim + L::SimGlobals::g_randomSeed, h.rng.seed);
-        h.rng.load = sc.crt_seed;
+        h.seed_generator(sc.game_seed);
+        h.seed_stream(1, sc.crt_seed);
         h.set_game_tick(0);
-        h.load_top = h.load_mark;
-        h.load_depth += 1;
-        h.queue = crate::events::Queue::new();
-        h.arena_top = 0;
+        h.reset_queue();
         h.in_tick = false;
+        // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
+        h.pathfinding_search_steps = sc.search_steps;
+        h.set_head(0x1c, sc.search_steps);
         h.gw16(L::Game::gameSpeed, 10);
         h.gw16(L::Game::effectiveGameSpeed, 10);
         h.gw16(L::Game::maxUnits, st.max_units as u16);
     }
+    // the bracket of the match load: the module returns the fill mark to the mark
+    load_begin(c, crate::engine::LOAD_MATCH)?;
     super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);
     // the engine's own load of the unit files comes before LoadUnitTypes
@@ -858,7 +867,7 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
     // row 17
     step!(c, call_void(c, Module::Players, "UpdatePlayersOnStream", &[1]));
     // row 18: the load region is sealed
-    host(c).load_depth -= 1;
+    load_end(c, crate::engine::LOAD_MATCH);
     // row 19
     super::eslots_players::init_player_resources(c);
     // row 20
@@ -871,7 +880,8 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
         let h = host(c);
         if h.g32(L::Game::fogGrid) == 0 {
             let rows = (h.g32(L::Game::height) / 2 + 2) * 4;
-            let a = h.sim_alloc(rows.max(16))?;
+            let a = sim_alloc(c, rows.max(16))?;
+            let h = host(c);
             h.gw32(L::Game::fogGrid, h.off(a));
         }
     }

@@ -106,9 +106,9 @@ fn read(h: &Host, it: &Item) -> u32 {
     };
     if it.kind == b'R' {
         return match it.off {
-            0 => h.rng.main,
-            1 => h.rng.load,
-            _ => h.rng.seed,
+            0 => h.stream_word(0),
+            1 => h.stream_word(1),
+            _ => h.seed_word(),
         };
     }
     let a = base + it.off;

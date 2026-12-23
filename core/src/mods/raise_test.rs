@@ -56,7 +56,7 @@ Mod.on("DamageAmount", function() n = n + 1 Store.write(0, string.pack("<I4", n)
     let us = units(&mut m);
     const ALIVE: u32 = 1 << 28;
     const DYING: u32 = 0x4000;
-    let ev = m.store.data_mut().sim_alloc(24).unwrap();
+    let ev = crate::play::machine::sim_alloc(&mut m.store, 24).unwrap();
     for (flags, asked) in [(0, 0), (ALIVE | DYING, 0), (ALIVE, 1)] {
         let h = m.store.data();
         h.mem.w32(us[1] + L::Unit::flags, flags);

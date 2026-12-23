@@ -3,17 +3,19 @@
 //! addresses in place, as the game does (docs/files-gate.md "COB, GAF and 3DO"; docs/module-abi.md 7.1, 9.3).
 use super::host::*;
 use super::layout_gen as L;
-use super::machine::host;
+use super::machine::{host, load_alloc};
 use crate::wasm::AsContextMut;
 
 /// Loads a GAF file into the load region with every offset made an address; returns its base address.
-pub fn load_in_place(h: &mut Host, path: &[u8]) -> Result<Option<u32>, String> {
+pub fn load_in_place<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> Result<Option<u32>, String> {
+    let h = host(c);
     let data = match h.files.as_ref().map(|f| f.load(path)) {
         Some(files::vfs::LoadOutcome::Data(d)) => d,
         Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
         _ => return Ok(None),
     };
-    let base = h.load_alloc(data.len() as u32)?;
+    let base = load_alloc(c, data.len() as u32)?;
+    let h = host(c);
     h.mem.write(base, &data);
     relocate(h, base, data.len() as u32);
     Ok(Some(base))
@@ -95,7 +97,7 @@ pub fn entry_at(h: &Host, base: u32, i: u32) -> u32 {
 /// Makes the tables of `Game` that the simulation reads, at the start of a match load.
 pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let h = host(c);
-    if let Some(fx) = load_in_place(h, b"anims\\fx.gaf")? {
+    if let Some(fx) = load_in_place(c, b"anims\\fx.gaf")? {
         let names: [(&[u8], u32); 9] = [
             (b"H2oBoom2", L::Game::src1),
             (b"lavasplash", L::Game::src2),
@@ -183,7 +185,7 @@ pub fn load_game_tables<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), S
         }
     }
     if let Some((path, i)) = found {
-        if let Some(b) = load_in_place(h, &path)? {
+        if let Some(b) = load_in_place(c, &path)? {
             let e = entry_at(h, b, i);
             h.gw32(L::Game::losTable, e);
         }
@@ -223,7 +225,7 @@ pub fn bind_models<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String
     for (k, n) in rest.iter().chain(logos.iter()).enumerate() {
         let mut path = b"textures\\".to_vec();
         path.extend_from_slice(n);
-        if let Some(b) = load_in_place(h, &path)? {
+        if let Some(b) = load_in_place(c, &path)? {
             bases.push(b);
             team.push(k >= rest.len());
         }
