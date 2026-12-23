@@ -91,7 +91,7 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 4. The scenario's `spawn` and `console` lines are fixtures: every machine applies them at their tick with nobody
    viewed. Its `order` lines are not applied; the people give the orders.
 5. A tick's logic runs with nobody viewed and nobody local; the frame is drawn with the seat put back (8.2).
-6. After ticks 0 and 1, every hash interval, and the tick the match is decided at, the sync hash goes to
+6. After ticks 0 and 1, every hash interval, and the tick the match ends at (8.5), the sync hash goes to
    `Lockstep::hash`.
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
@@ -123,7 +123,7 @@ given when its tick comes (its unit has died) is not given.
 - `core play` reaches it with `CORE_LOCKSTEP=record:FILE` (the hook `Local`: every player's orders, delayed
   `CORE_LOCKSTEP_DELAY` ticks, default 2, hashed every `CORE_LOCKSTEP_HASH` ticks, default 30) or
   `replay:FILE` (the hook `Replay`, which compares every sync hash with the record's).
-  `CORE_LOCKSTEP_END=1` stops the match at the tick it is decided; `CORE_LOCKSTEP_POKE=TICK` changes one
+  `CORE_LOCKSTEP_END=1` stops the match at the tick it ends at (8.5); `CORE_LOCKSTEP_POKE=TICK` changes one
   byte of the state after that tick.
 - `btm-netplay` installs its network hook with `lockstep_hook::install` and runs the same loop.
 
@@ -290,7 +290,7 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 ### 4.7 Desync detection
 
 - Each peer computes the sync hash after the load (tick 0), after tick 1, every hash interval (30 ticks;
-  `--hash-every N` on the host, sent in `Welcome`) and after the tick the match is decided at.
+  `--hash-every N` on the host, sent in `Welcome`) and after the tick the match ends at.
 - A guest sends its hashes in `State`. The host compares each with its own for the same tick. On the first
   mismatch it sends `Verdict` with the tick and each slot's hash in every packet to every guest, so every peer
   names the same tick.
@@ -373,7 +373,7 @@ btm-netplay --version
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
-- `--to-end` stops a headless match at the tick it is decided.
+- `--to-end` stops a headless match at the tick it ends at (8.5).
 
 **Launched by a lobby.** A program outside btm, such as [btm-lobby](https://github.com/ozgb/btm-lobby), may set a match up and start
 `btm-playtest` with it. btm only takes input: the lobby picks the UDP ports and the secret, does STUN, the router's
@@ -795,11 +795,18 @@ players still in are enemies. A commander's death takes its player's units with 
 so; that is the units module's and shows here as a player with no unit. A match in which no unit has been made
 is not over.
 
-When the match is decided the sync hash of that tick is compared like any other, so the peers agree on the tick.
+A decided match does not end at once: as in a single-player match, the module's countdown runs first
+(`lockstep_hook::Ending`; the rule is in `specs/engine-play.md`, 4.8). It is counted after tick 1 and every 30th tick,
+so the match ends 150 to 179 ticks after the one it was decided at, or at the scenario's last tick when that comes
+first, as the host closes no tick after it. Those ticks are played like any other. If the host leaves during them or
+its connection is lost (`Lockstep::host_gone`), the match ends at the last tick played with the result it had: a loser
+who leaves does not take the win away. Any other break-off gives no result.
+
+The sync hash of the tick the match ends at is compared like any other, so the peers agree on the tick.
 Then, in the windowed loop, the core sets `endGameFlags` (ended, and won or lost) and `endGameVictory` for the
 seat and gives the display the end as a single-player match does; the window stays with what the module shows
-after a match. A defeated player's machine keeps computing the match until it is decided. A headless match
-stops at the decision only with `--to-end` (`CORE_LOCKSTEP_END`).
+after a match. A defeated player's machine keeps computing the match until it ends. A headless match
+stops at the end only with `--to-end` (`CORE_LOCKSTEP_END`).
 
 ## 9. Checks
 
@@ -839,7 +846,7 @@ build and needs a nightly toolchain.
 - **equal:** with a delay of 0 the sync hash of every tick equals that of the same scenario with its orders
   applied as scripted lines, so a command delivered through the hook does what the order did;
 - **poke:** one byte of state changed during a replay is reported as a desync at the next hash tick;
-- **over:** with the match set to stop when decided, the recording and its replays stop after the same tick,
+- **over:** with the match set to stop at its end, the recording and its replays stop after the same tick,
   name the same player as still in, and agree on the last hash;
 - **kinds:** a hand-made record gives each of the 13 kinds, a speed and a leave; the payloads no player may send
   are refused on every replay and nothing else is.

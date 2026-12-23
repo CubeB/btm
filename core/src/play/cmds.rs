@@ -292,12 +292,12 @@ fn class_enabled(h: &Host, class: u32) -> bool {
 
 impl Host {
     pub fn mapped_game_type(&self) -> u32 {
-        // Mission.type of the mission record
-        let m = self.blk(self.g32(L::Game::mission));
-        if m == 0 {
-            return 2;
+        // the game type: Mission.type of the record Game.net points at (0 without one)
+        let net = self.g32(L::Game::net);
+        if net == 0 {
+            return 0;
         }
-        self.mem.r32(m + L::Mission::type_)
+        self.mem.r32(self.blk(net) + L::Mission::type_)
     }
 }
 
@@ -456,10 +456,10 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], harness: bo
         }
         "reloadaiprofiles" => {
             publish_ev(c, Ev::new(kind::AI_RELOAD_PROFILES))?;
-            let h = host(c);
-            h.load_depth += 1;
+            // a reload of the profiles allocates after what the match holds (docs/module-abi.md, section 18.6)
+            load_begin(c, crate::engine::LOAD_RELOAD).map_err(|e| err(e))?;
             let r = super::engine_slots::call_engine_slot(c, Module::Ai, "LoadProfiles", &[], &mut []).unwrap_or(Ok(()));
-            host(c).load_depth -= 1;
+            load_end(c, crate::engine::LOAD_RELOAD);
             r?;
         }
         "burnall" => publish_ev(c, Ev::new(kind::FEATURES_REMOVE_ALL))?,

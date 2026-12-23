@@ -7,13 +7,16 @@ description = "A headless peer of a multiplayer match of btm: the core under a l
 license = "MIT"
 
 [dependencies]
-engine-core = { path = "../core" }
+engine-core = { path = "../core", default-features = false }
 btm-net = { path = "../net" }
 files = { package = "btm-files", path = "../files" }
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.2"
 
 [features]
+default = ["jit"]
+# the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
+jit = ["engine-core/jit"]
 mods = ["engine-core/mods"]
 
 [profile.release]

@@ -1,12 +1,16 @@
 //! Where the view's six tables that grow with the match's unit limit are, and how many rows each holds (`specs/engine-play.md`, 4.14).
 //!
 //! With a limit of `STOCK_LIMIT` or below they are the `PlayerView`'s own arrays, at the kit's offsets. Above it they are in the tail of the
-//! load data's second region, which the load data then may not use, sized from the limit; the rest of the `PlayerView` stays where it is.
-//! Above `DEFAULT_LIMIT` the frame's input arrays and the radar arena have areas there too, before the tables: the stock ones are sized for
-//! the 2,500 units of the default limit.
+//! second region (`LOAD_MORE_BASE`), sized from the limit; the rest of the `PlayerView` stays where it is.
+//! Above `DEFAULT_LIMIT` the frame's input arrays, the radar arena and the sim event queue have areas there too, before the tables: the
+//! stock ones are sized for the 2,500 units of the default limit.
 //! Every offset is from `VIEW_BASE`. A record after the `PlayerView`, zero in a stock match, tells the presentation module where they are.
 use super::layout::{self as lay, PlayerView as PV};
+use crate::engine::QUEUE_RECORDS;
 use crate::play::host::{LOAD_MORE_BASE, LOAD_MORE_SIZE, VIEW_BASE};
+
+/// The header of the queue and of the arena.
+const HEADER: u32 = 16;
 
 /// The limit of a match that names none.
 pub const DEFAULT_LIMIT: u32 = 250;
@@ -26,7 +30,7 @@ pub const RECORD_WORDS: usize = 10;
 /// The room for a frame's input arrays when they pass the scratch area: up to 5 ticks, each with a radar snapshot of 48 bytes a unit, 16 bytes
 /// for the pose of each and the radar's cells.
 pub const FRAME_BYTES: u32 = 32 << 20;
-/// The radar arena: the captures between two drains of the events.
+/// The radar arena with its header: the captures between two drains of the events.
 pub const ARENA_BYTES: u32 = 16 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,27 +73,42 @@ fn sizes(limit: u32) -> [usize; 6] {
 
 /// The records of the sim event queue: the stock 4,096, or above the default limit at least 65,536 and four for each unit, since one phase can
 /// say something of every unit (the match's removal kills them all).
-pub fn event_queue(limit: u32) -> usize {
+fn event_queue(limit: u32) -> u32 {
     if limit <= DEFAULT_LIMIT {
-        4096
+        QUEUE_RECORDS
     } else {
-        (limit as usize * 10 * 4).next_power_of_two().max(65536)
+        (limit * 10 * 4).next_power_of_two().max(65536)
     }
 }
 
-/// The end of the load data's second region in a match of this limit: the frame area, the radar arena and then the tables follow it.
-pub fn load_end(limit: u32) -> u32 {
+/// The bytes of the event queue's area: its header and its records.
+fn queue_bytes(limit: u32) -> u32 {
+    HEADER + 32 * event_queue(limit)
+}
+
+/// Where the areas of a match of this limit start in the second region: the frame area, the radar arena, the event queue, then the tables.
+/// The region's end for a limit that needs none.
+pub fn far_base(limit: u32) -> u32 {
     let end = LOAD_MORE_BASE + LOAD_MORE_SIZE;
     if limit <= DEFAULT_LIMIT {
         return end;
     }
     let tables = if limit <= STOCK_LIMIT { 0 } else { sizes(limit.min(MAX_LIMIT)).iter().sum::<usize>() as u32 };
-    (end - FRAME_BYTES - ARENA_BYTES - tables) & !0xffff
+    (end - FRAME_BYTES - ARENA_BYTES - queue_bytes(limit.min(MAX_LIMIT)) - tables) & !0xffff
 }
 
-/// The radar arena of a match of this limit, its address and its bytes; None for the stock one in the sim block.
+/// The radar arena of a match of this limit: its header's address and the bytes after the header; None for the stock one in the sim block.
 pub fn arena(limit: u32) -> Option<(u32, u32)> {
-    (limit > DEFAULT_LIMIT).then(|| (load_end(limit) + FRAME_BYTES, ARENA_BYTES))
+    (limit > DEFAULT_LIMIT).then(|| (far_base(limit) + FRAME_BYTES, ARENA_BYTES - HEADER))
+}
+
+/// The sim event queue of a match of this limit: its header's address and its records; None for the stock one in the sim block.
+pub fn queue(limit: u32) -> Option<(u32, u32)> {
+    (limit > DEFAULT_LIMIT).then(|| (far_base(limit) + FRAME_BYTES + ARENA_BYTES, event_queue(limit)))
+}
+
+fn tables_at(limit: u32) -> usize {
+    (far_base(limit) + FRAME_BYTES + ARENA_BYTES + queue_bytes(limit) - VIEW_BASE) as usize
 }
 
 impl Tables {
@@ -99,7 +118,7 @@ impl Tables {
         }
         let limit = limit.min(MAX_LIMIT);
         let (units_n, pieces_n, orders_n) = counts(limit);
-        let mut at = (load_end(limit) + FRAME_BYTES + ARENA_BYTES - VIEW_BASE) as usize;
+        let mut at = tables_at(limit);
         let [units, pieces, orders, blips, units_more, order_flags] = sizes(limit).map(|n| {
             let a = at;
             at += n;
@@ -140,7 +159,7 @@ mod tests {
             assert_eq!(Tables::of_limit(l), STOCK);
         }
         for l in [MIN_LIMIT, DEFAULT_LIMIT] {
-            assert_eq!((load_end(l), event_queue(l), arena(l)), (LOAD_MORE_BASE + LOAD_MORE_SIZE, 4096, None));
+            assert_eq!((far_base(l), queue(l), arena(l)), (LOAD_MORE_BASE + LOAD_MORE_SIZE, None, None));
         }
         assert_eq!(STOCK.record(), [0; RECORD_WORDS]);
         assert!(RECORD + 4 * RECORD_WORDS <= VIEW_SIZE as usize);
@@ -152,11 +171,13 @@ mod tests {
     fn a_limit_above_the_default_has_larger_areas() {
         for l in [DEFAULT_LIMIT + 1, 410, STOCK_LIMIT, STOCK_LIMIT + 1, MAX_LIMIT] {
             let units = l * 10 + 1;
-            assert!(event_queue(l) >= 4 * units as usize - 4 && event_queue(l).is_power_of_two());
+            let (q, records) = queue(l).unwrap();
+            assert!(records >= 4 * units - 4 && records.is_power_of_two());
             let (at, n) = arena(l).unwrap();
             assert!(n >= 2 * 48 * units + (2 << 20) && FRAME_BYTES >= 5 * (64 * units + (1 << 20)));
-            assert_eq!(at, load_end(l) + FRAME_BYTES);
-            assert!(at + n <= if l > STOCK_LIMIT { VIEW_BASE + Tables::of_limit(l).units as u32 } else { LOAD_MORE_BASE + LOAD_MORE_SIZE });
+            assert_eq!(at, far_base(l) + FRAME_BYTES);
+            assert!(at + HEADER + n <= q && at % 8 == 0 && q % 8 == 0);
+            assert!(q + HEADER + 32 * records <= if l > STOCK_LIMIT { VIEW_BASE + Tables::of_limit(l).units as u32 } else { LOAD_MORE_BASE + LOAD_MORE_SIZE });
         }
     }
 
@@ -166,7 +187,7 @@ mod tests {
             let t = Tables::of_limit(l);
             assert_eq!(t.units_n, l as usize * 10 + 1);
             assert!(t.pieces_n > PV::pieces_N && t.orders_n > PV::orders_N);
-            let mut at = (load_end(l) + FRAME_BYTES + ARENA_BYTES - VIEW_BASE) as usize;
+            let mut at = tables_at(l);
             for (a, n) in [
                 (t.units, t.units_n * lay::ViewUnit::SIZE),
                 (t.pieces, t.pieces_n * lay::ViewPiece::SIZE),
@@ -179,8 +200,7 @@ mod tests {
                 at = a + n;
             }
             assert!(at <= (LOAD_MORE_BASE + LOAD_MORE_SIZE - VIEW_BASE) as usize);
-            // most of the region is still the load data's
-            assert!(load_end(l) - LOAD_MORE_BASE > 160 << 20);
+            assert!(far_base(l) >= LOAD_MORE_BASE);
         }
     }
 

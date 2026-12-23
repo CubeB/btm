@@ -76,7 +76,7 @@ const impl = {
       return h;
     },
     Close: (h) => (handles.delete(h), 0),
-    Seek: (h, p) => ((handles.get(h).pos = p), p),
+    Seek: (h, p) => ((handles.get(h).pos = p), 0), // 0, as for an archived file: a loose unit file is no definition
     Read: (h, buf, n) => {
       const f = handles.get(h);
       if (!f) return -1;

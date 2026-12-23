@@ -601,11 +601,11 @@ mod tests {
 }
 
 /// `adapted_import` for the modules of a play session, whose runtime is `crate::wasm`'s: the interpreter's function above, or
-/// with the `jit` feature the same adapter over the compiled runtime's types.
-#[cfg(not(feature = "jit"))]
+/// in a compiled build the same adapter over the compiled runtime's types.
+#[cfg(not(compiled))]
 pub use adapted_import as adapted_play_import;
 
-#[cfg(feature = "jit")]
+#[cfg(compiled)]
 pub fn adapted_play_import<T: 'static>(store: &mut crate::wasm::Store<T>, ad: Adapter, old: &Sig, cur: &Sig, target: crate::wasm::Func) -> crate::wasm::Func {
     use crate::wasm::{val_f32, val_f64, Func, Val, ValType};
     let kind = |k: &String| match k.as_str() {

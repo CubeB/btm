@@ -2101,3 +2101,18 @@ SPEC-QUESTIONS.md, "Music part": M-Q1 (the place of a page's `OPTIONS`), M-Q2 (t
 Merged `main` into this branch; the notes and NONCONFORMANT conflicts kept both sides. The mission-file code (`fe_camp::mission_stem_by_name`, `lib::battle_first_view`) is untouched by main's changes. Build: `sh build.sh` exit status 0, last line `worst stack depth 1376`.
 
 Verdict (merge, req1, `all`, module of the merge commit): `differs` only in `frontend-cc-mission` (display frame 96 `digest line 98`, frontend frame 96 `count`), which differs the same way on `main`. `mission-cc-skeeters` and `mission-core-tanks` are `equal` in every scope, sound included; battle, interface and sound `equal` everywhere; no difference that `main`'s module lacks. The gate took about 30 minutes to answer.
+
+## Frame 96 of `frontend-cc-mission`
+
+The press on the `Side1` picture runs the Core rule; its first step (`Core` status := 1) now releases and draws the other pressed buttons of the group (`Arm`: 5 items) through `gui_in::set_status_release`, as the Side step does; the Arm rule likewise. The opening's `side_controls` is unchanged (no draw). The missing 5 items were the released `Arm`. Local harness: counts of frames 94 to 98 equal. Build: `build.sh` exit 0, last line `worst stack depth 1376`. Unclear in the spec: why `Arm` is drawn and `Core` is not (Unrecorded there).
+
+### Second change: a list click leaves the bar alone
+
+Frame 166 of `frontend-cc-mission` (and of `frontend-krogoth-glamour`, a baseline difference: 272 against 265, the 7 items of the `CampaignKnob` bar) is the press on a campaign row. Interface spec 4.3.8, "The list to the bar", moves the bar when a scroll or selection moves the list's *first row*; a click that only changes the selection does not. `gui_in::list_act` called `list_to_bar` after every list redraw, which redrew the bar when the dragged knob (at most range - 1) differed from trunc(range x first / last first). It now calls it only when the first row moved. Local check: krogoth frame 166 falls by 7 items on the fake game.
+
+### Verdicts and hand-over
+
+- req1 (`all`, first commit only): `frontend-cc-mission` frame 96 equal; it then differed at frame 166 (count, same as `frontend-krogoth-glamour` on the baseline). Others as baseline.
+- req2 (`all`, both commits, module handed over): `battle`, `interface`, `sound` equal; `frontend` and `display` differ only in `frontend-krogoth-glamour` (now frame 232, `ordered`; the baseline's first difference was frame 166, so later) and `frontend-music-undo` (frame 674, as baseline). `frontend-cc-mission` is equal in every scope.
+- `build.sh` (FUEL_PASS=/data/tools/wasm_fuel.py) exit status 0, last line `worst stack depth 1376`; `wasm-tools validate` passes.
+- Unclear in the spec: why `Arm` is the button drawn released and `Core` not (4.B.5.6, Unrecorded); whether a list click that only changes the selection moves the bar (4.3.8 says the first row's move does). Noticed, not fixed: `frontend-krogoth-glamour` frame 232 and `frontend-music-undo` frame 674.

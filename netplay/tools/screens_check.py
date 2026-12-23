@@ -6,7 +6,7 @@ nobody types on a terminal and no option names a match. Every socket is on the l
 127.0.0.1 by the test knob `BTM_NET_TEST_ADVERTISE`, or by a fake STUN server on loopback in the case `internet`. A file stands for
 the clipboard (`BTM_CLIPBOARD_FILE`): the host's copy of its code and the guest's paste go through it, and the user's clipboard is
 not touched. The host plays the scenario `decided` in the place of the room's map (`BTM_NET_TEST_SCENARIO`), so that the match ends
-at tick 900 and the score screen follows.
+at tick 1050 (decided at tick 900, then the countdown) and the score screen follows.
 
 Cases and checks:
 
@@ -231,8 +231,8 @@ def main_case(a):
     c = Case(a, "main")
     res = []
     env = {"BTM_NET_TEST_ADVERTISE": LOOP, "BTM_NET_TEST_SCENARIO": os.path.join(SCEN, "decided.txt")}
-    # the first match: the host's room opens at about frame 150, Start when the guest is in; the match is decided at tick 900, about
-    # 30 seconds after it starts; the score screen's button at 1650
+    # the first match: the host's room opens at about frame 150, Start when the guest is in; the match is decided at tick 900
+    # and ends at 1050, about 35 seconds after it starts; the score screen's button at 1650
     h = host_session(60, "Alice") + "160 shot\n170 wait seats 2\n175 wait ms 1500\n200 shot\n" + click(210, START) + "230 wait started\n" + order(520) + "790 shot\n1600 shot\n"
     h += click(1650, SCORE_MAIN_MENU) + "1700 shot\n"
     # the second match: no name box this time
@@ -256,7 +256,7 @@ def main_case(a):
     res.append(("the host's Start fixed the match with both names", 'slot 0 "Alice", slot 1 "Bob"' in hl, ""))
     res.append(("the guest's pause shows the notice on the host, and goes away", "status: paused by a player" in hl and hl.find("the match is paused") < hl.find("the match goes on"), ""))
     res.append(("and on the guest", "status: paused by a player" in gl, ""))
-    over = "lockstep: the match is over after tick 900"
+    over = "lockstep: the match is over after tick 1050"
     res.append(("the first match is decided on both", hl.count(over) >= 1 and gl.count(over) >= 1, ""))
     res.append(("the second match is hosted, joined and decided in the same processes", hl.count('slot 1 joined as "Bob"') >= 2 and hl.count(over + ";") >= 2 and gl.count(over + ";") >= 2, "host %d, guest %d" % (hl.count(over + ";"), gl.count(over + ";"))))
     for k in ("host", "guest"):

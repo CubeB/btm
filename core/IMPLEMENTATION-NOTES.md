@@ -3,8 +3,9 @@
 ## What was built
 
 `/work/core` is a Rust crate (`engine-core`, binary `core`), one static non-PIE musl x86_64 executable
-(`.cargo/config.toml`: `+crt-static`, `relocation-model=static`; `readelf -d` shows no dynamic section, no
-interpreter). It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
+when built with `--target x86_64-unknown-linux-musl` (`.cargo/config.toml` gives that target `+crt-static` and
+`relocation-model=static`; `readelf -d` shows no dynamic section, no interpreter). wasmtime's C helper needs a C compiler
+for the target (`CC_x86_64_unknown_linux_musl`, clang will do). Without `--target` the build is the host's ordinary one. It answers `core GROUP CALLS OUT` (docs/core-gate.md) for the groups below, one module each in `src/`:
 
 | Group | File | Notes |
 | --- | --- | --- |
@@ -562,3 +563,89 @@ Answers: 3 (a map of 2048 or more rows): filed as a note. 4 (the two cursor valu
 Unclear: nothing new. Verdicts: see below.
 
 Verdict req1 (core sha256 283b7fe9...): hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318); play differs. `ui-console-unit-at-cursor` and `console-units` equal in every kind. Play per kind: commands 162 equal; trace 143 equal (19 differ, 5 failed); events 153 equal (9 differ, 5 failed); display 142 equal (20 differ); sound 154 equal (8 differ); ui 153 equal (14 differ); setup 10 equal: the same as 9c725d1, nothing worse than the head or the baseline.
+
+## Vector integer modules (loader `nan_vector_integer`)
+
+Cause: wasmi was built without its `simd` feature, so `Module::new` refused any module with a vector instruction as `compile`,
+though the module validates and the NaN rule (module-abi 3.3) leaves integer vector code alone. Change: `simd` added to the
+wasmi features in Cargo.toml (same version, Cargo.lock unchanged). The NaN scan still runs before wasmi's compile, so
+`nan_refused_vector` stays `nan_unwrapped`. Local loader group: 165 equal; host group 64 equal.
+Unclear: core-gate.md says nothing of which wasm features the runtime must support; the spec's silence on SIMD was the only hint.
+
+## Console class by game type (fix)
+
+`class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
+
+Verdicts: req1 (core 3648b746...): `play` per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal. `mission-cheats-locked` equal in every kind; each differing count is the baseline's minus one; other groups as the baseline. The specs and the kit were clear on the rule (game type 2 only, or the cheat code).
+
+## The engine module: the baseline (req1, the core of `main` b57d623, no change)
+
+Verdict req1 (core sha256 1ea10c63...): hash 9, rand 34, events 19, commands 9, loader 165, fuel 12, host 64, console 19, runtime 41 vectors, all equal; files (52 vectors), raster (65) and raster-made (46) failed ("cannot read --game", btm#318). `play`, 167 scenarios, per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal.
+The scenarios whose trace differs or fails in the baseline: allied-victory (tick 210), frontend-console-music, frontend-endgame, frontend-menu-settings, frontend-music-orders, frontend-music-undo, frontend-skirmish, frontend-still-mouse (all tick 1), long-great-divide-2p (40920), mission-kill-of-type (194), orders-air-fights (1000), orders-immediate (706), view-acid-plants (1), view-los-off-shots (160), view-mars-burn and view-steps (16); failed with no trace: screen-chat-1024, screen-hover-1600, screen-options-1024, screen-options-1600, screen-panels-1024. Events differ in allied-victory, long-great-divide-2p, orders-air-fights, orders-immediate, view-fleet, view-los-off-shots, view-mars-burn, view-steps, and fail in the same five screen scenarios.
+
+## The engine module: what was changed
+
+The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163840, `table_base` 16) answers the random words, the allocators, the sim event queue, the radar arena, the load allocator and the network stubs; the core hosts it as `specs/engine-core-transition.md` ("The engine module") says and keeps no native answer of those services.
+
+- `build_modules.sh` builds `engine` first and puts `modules/engine.wasm`, which `src/engine.rs` (the gate groups) and `src/play/machine.rs` embed. `manifest.json` has the placed entry, the major of `engine_host` and its three signatures; `src/play/manifest.json` is `tools/manifest.py combine`'s output (`compare` with the kit's `wasm/modules.json` lists the three differences it listed before).
+- `src/engine.rs`: the host side for the gate groups (the interpreter of `loader.rs`): `engine_host.Fail`, `Log` and `TestMode`, the call of a slot with the data words written first, the block's start (head words, then the game record, the globals record, the queue and the arena through `SimAlloc`, and the offsets of the last two in the head), and the tests of the module's slots. `rand.rs` and `events.rs` run the module: the host seeds the stream words and the generator's word, calls `GameRand`, `RandomInt` and `RecordSimEvent`, reads the queue from the block and drains it as section 19 of the ABI says. The shuffle's draws are `GameRand` calls.
+- `src/host.rs` (the `host` group): the engine is loaded before the fixture, the services of its row (`GameRand`, `RandomInt`, `SimAlloc`, `SimAllocTagged`, `SimFree`, `SimRealloc` (new), `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`) are calls of its slots after the host's own checks of the arguments, a refusal the module makes through `Fail` ends the replay as the old native refusal did (`import ...` an import's refusal, any other `fatal`), the class word table is the first `LoadAlloc` of the process-start bracket, a run of load calls is one match-load bracket, and the queue is drained and the arena emptied between ticks in the block. The recordings still answer `GameRand` and `RandomInt` from their lines (the replayer's own answer), after the module has stepped the word.
+- `src/play/`: `Host` no longer has `rng`, `queue`, the allocator, the load region's pointers or the arena; it reads the block's head (`stream_word`, `seed_word`, `pending`, `end_drain`, `load_fill`, ...). `machine.rs` loads the engine first, defines `engine_host`, routes the `services` and `network` imports of the engine's row to its slots (`services.rs`, `invoke_raw`, so a nested call counts on the stack as section 19 says), starts the block (`start_block`) and brackets the loads (`load_begin`, `load_end`: kind 0 from `init_state` to the end of `RegisterAllOrderTypes`, kind 1 for a match load, kind 2 for a profiles reload). Every allocation of the core (`sim_alloc`, `sim_free`, `load_alloc`) is a call of the module with the store at hand, so the functions that allocate (`eslots_mission.rs`, `load.rs`, `setup.rs`, `gaf_tables.rs`, ...) take the context. `fastimports.rs` reads the game record's address from a word of the host (`GAME_WORD`) since the allocator places it.
+- The tests of the core that built a bare `Host` use a store over the real machine (`machine::test_store`); 94 tests pass (89 on main) and the same three fail as on main (`campaign_mission_load_and_queries`, `size_tier_checksum_and_translation`, `world_views_against_recordings`); six of the passing ones are the engine module's slots (`engine::tests`).
+
+## The engine module: verdicts
+
+- Baseline, req1: above.
+- req2 (core of 68132f3): every vector, group by group and scenario by scenario and kind by kind, has the status and the fields of the baseline's (1532 vectors compared: none better, none worse, the `tick`, `line` and `value` of every `differs` the same). Groups: hash, rand, events, commands, loader, fuel, host, console, runtime equal; files, raster, raster-made failed as in the baseline (btm#318). `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal.
+- req3 (the core of the last commit before this line, sha256 54e54036...; tests, warnings and the notes changed since req2): the same, 1532 of 1532 vectors with the baseline's status and fields.
+- Before the first submission: the run of every reference scenario on the synthetic game directory (`tools/fakegame.py --all-maps`) with the baseline core and with this one wrote the same `trace.txt`, `events.txt`, `display.txt`, `sound.txt`, `ui.txt` and `commands.txt` byte for byte (the scenarios that need retail data fail in both with the same message).
+
+## The engine module: unclear in the specs and the kit
+
+- Where the game record lies (the transition spec lists three allocations through `SimAlloc`; the game record is a fourth, first).
+- Which block size the host writes at 0x18 (a multiple of 65536 from `block_size` to `block_max`: the core writes `block_max`).
+- Whether the streams hold 0 or 1 in a new block (the ABI says 1; the `rand` group's `state` reads 0 of an unseeded stream).
+- That the ABI's "the host allocates the class word table by calling the module's `LoadAlloc`" means the process-start bracket of kind 0, which also holds `orders.RegisterAllOrderTypes` (the header's comment on `ENGINE_LOAD_PROCESS` says so).
+- What the host group's replayer does with a recorded import of a service the module answers (it answers `GameRand` from the recording and still calls the slot, so the words move as the module moves them).
+- Which tick a `host` recording's load call belongs to: the replayer treats a call at tick `-` or 0 as a load call, as before.
+
+## Answers to the review of the engine-module change (second session)
+
+1. Fixed: `net_match_on` sets `test_mode` on its machine (the lockstep match is a test-mode run, as NONCONFORMANT.md says).
+2. Fixed: `Fresh::restore` keeps the two stream words (head 0x10, 0x14) across a restore, as `h.rng` ran on across matches on `main`.
+3. Fixed: `replay_other` keeps the module's refusal of `SimAlloc` and ends the replay with its text; the dead `let _ = st;` is gone.
+4. Fixed in the module (merge pass on a request that finds no room; test `free_neighbours_are_merged_when_a_request_finds_no_room`). The linear scan of the large list stays, see the engine notes.
+5. Fixed: `Fail` with `sim block: ` writes the text to the error output and aborts (no log line, not exit 2); `Log` of that text is not printed a second time. A refusal of the other classes is as before.
+6. Fixed: `block_extent` is the head's word 0x00 (the module's bump offset) plus 64 at least, O(1).
+7. Partly: the unused `reset_queue_and_arena` is removed. `LOAD_MORE_*`/`HOST_PAGES` stay: `HOST_PAGES` fixes the addresses of the module windows above the view and of the mods' tests, and changing it is a change of layout outside this change. The shuffle-widening duplicate predates this change (`runtime.rs` and `rand.rs` have their own on `main`): outside this change.
+8. Fixed: the SET_SEARCH handler also writes the steps at head word 0x1c.
+9. Not changed: the check of `allocate_buckets`'s free step needed the old native allocator's table; the module's `SimFree` of a live allocation is judged by the gate's `host` vectors. Left as a note.
+10. Fixed: the `rand` and `events` groups write the load error to the error output (the output file is unchanged).
+11. Answered in the engine notes: kept.
+
+The fixes change the core, so the verdict of the next submission is the measure; no group, vector or scenario may be worse than req2's.
+
+req3 (core of e94de76, the review's fixes): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal; files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of req2, none worse than the baseline.
+
+## Answers to the second review of the engine-module change (third session)
+
+1. Fixed: `defrag` checks the whole walk first and rebuilds the lists only when every header is a chunk.
+2. Fixed: `emit` (play) refuses a WEAPONS_SPAWN slot outside 0..256 as the gate's `Emit` does. The check "the kind is not routed from the module's outbox" is in neither the gate path nor the play path (the publishes table is the check both make): not added, outside this change.
+3. Fixed: `load_steps` writes the scenario's `search_steps` to `pathfinding_search_steps` and head word 0x1c at every match load (0 without the key).
+4. Fixed: a last chunk that cannot grow in the bump space falls back to alloc + copy + release.
+5. Fixed: a failed match load closes its bracket (`load_end`) when the depth is still above 0.
+6. Kept: the extra pages fix the addresses of the module windows above the view and of the mods' tests (layout outside this change); the unused load-region constants stay for that reason.
+7. Fixed: `host(c)` is re-fetched after each allocation at the listed sites.
+8. Kept: the hook delivery after a host-initiated call is the same path the module calls take; only builds with `mods` are affected.
+9. Kept: the comment is wrong in saying "bounds everything"; the extent is a safe upper bound of live data, stale freed bytes above it are never read (allocation zeroes on reuse).
+10. Outside this change (rand/events groups' line parsing is as on main).
+11. Kept: not judged; the per-call string is the stack entry's type as on the call path before.
+12. Kept: not judged, see the engine notes.
+13. Kept: recorded in NONCONFORMANT.md.
+
+req4 (core of the review-fix commit, sha256 17112c0a...): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal (as the baseline); files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of the baseline, none worse.
+
+## CI clippy fix
+
+Renamed the test variable `GAME` to `game_base` in src/play/fastimports.rs (non-snake-case lint). No behaviour change. `cargo clippy --all-targets --target x86_64-unknown-linux-musl -- -D warnings` prints no error. Gate verdict of this build: see below.
+Verdict of req1 (clippy fix): `commands`, `console`, `events`, `fuel`, `hash`, `host` (64), `loader` (165), `rand` equal; `files`, `raster`, `raster-made` failed (no game, as baseline); `play`: `commands` and `setup` equal, `display`, `sound`, `ui` differ, `events`, `trace` failed, the same per-kind statuses as the baseline; nothing worse.

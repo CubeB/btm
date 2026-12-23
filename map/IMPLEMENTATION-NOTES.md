@@ -9,8 +9,9 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
 /`__data_end` arguments that rustc adds.
 
 - Every block record is read through unaligned accesses at the offsets of `layout.json` (cells are 13 bytes).
-- `BuildAllPassMaps` does the full build row by row with the scratch block as a per-column flag array, so a
-  cell costs about `fz + 2` pass-value evaluations instead of the whole grown block.
+- `BuildAllPassMaps` does the full build row by row (`src/passbuild.rs`) with the scratch block as a per-column count
+  of open rows, so a cell costs one pass-value evaluation. `buildtest/` compares it with the spec's definition. A
+  footprint of more than 13 rows, which the counts do not hold, takes the older way, `fz + 2` evaluations a cell.
 - `RefreshMovedUnits` really writes `Game.ticks` into the unit's stamp for the call and restores the old stamp at
   the end, so the pass values and the synchronous subscribers see the spec's Q27 behaviour.
 - The reclaim pick writes its list entries past the end of an allocation when there are more qualifying features

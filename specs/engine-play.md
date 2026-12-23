@@ -730,6 +730,23 @@ When the end test finds the match over (4.5) and the core has the module (`after
    counting 33 ms each frame. `Load` is not called again and the module is not shut down.
 5. The trace has no row after the ending tick, and nothing is hashed after it.
 
+**A match between people.** The players module ends a match for the local player alone, and in a match that several machines
+compute no player is local while a tick runs. The core therefore finds the end itself, after each tick and from state that every
+machine shares, so that all of them end the match at the same tick:
+
+- A player that plays is *out* when its `unitCount` is 0 and its `unitsCreated` is not. The match is *decided* when some player
+  that plays has a `unitsCreated` other than 0 and every two players that play and are not out are allied, each to the other.
+- A decided match does not end at once. It ends by the countdown of `specs/players.md` ("Advance the countdown"), which the core
+  counts once for all the players: at tick 1 and at every tick divisible by 30, the ticks at which `UpdatePlayerBody` checks a
+  player whose clock started at 0. At such a tick a decided match advances the countdown, and a match that is not decided leaves
+  it as it is. So a match decided at tick 900 ends at tick 1050, and one decided at tick 901 at tick 1080. The ticks between
+  are played in full, with the players' commands.
+- A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
+- The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
+  who leaves loses every unit, so one who leaves before the end has not won.
+- When the host leaves, or the connection to it is lost, while the match is decided, the match ends at the last tick played, with
+  that result. A session that breaks off for any other reason gives no result, and neither does a desync.
+
 A live session returns to the menus and may start another match: `StartMatch` is accepted again, and the next load drops the
 state block and reopens the load region at its mark (`kit:docs/module-abi.md`, 18.4), reseeds the generator of `RandomInt` and
 the load stream (4.11) and sets the tick counter, the pass streak and the owed-tick remainder to 0. The main stream is never
@@ -1049,21 +1066,24 @@ This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.
   `units.AllocateUnitMemory` sizes the unit table. A campaign mission (game type 1) keeps 250, and its own `maxunits`. The highest limit is 3,200
   because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its target's number as a signed 16-bit value, and a
   cell of the view keeps a unit's in 15 bits.
-- **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on.
+- **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on, and the head's word 0x1c.
 
 **At the default limit or below** every table and area is where the kit puts it, with the kit's size.
 
 **Above 250**, in the host's memory and nowhere in the simulation's records:
 
-- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the end of the load data's second region,
-  which the load data then ends before. A radar snapshot has 48 bytes for each unit.
-- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after them, not the 2 MiB in the sim block.
-- **The sim event queue** holds 65,536 records, not 4,096, or, when that is less than 40 x limit, the next power of two from there.
+- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the host's second region,
+  the 256 MiB after the manifest's memory. A radar snapshot has 48 bytes for each unit.
+- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after them, its header of 16 bytes included, not the 2 MiB in the sim block.
+- **The sim event queue** holds 65,536 records, not 4,096, or, when that is less than 40 x limit, the next power of two from there. It lies after the radar
+  arena, its header first.
+- **The head words.** At each match load the core writes the offsets of the match's queue and arena to the head's words 0x2c and 0x30, and their
+  sizes to 0x34 and 0x38 (`specs/engine.md`, section 3, "Larger sizes"). At 250 or below the offsets are those of the block's own and the sizes are 0.
 
 **Above 500** also:
 
 - **The view.** The six tables of the `PlayerView` that grow with the units (`units`, `pieces`, `orders`, `blips`, `unitsMore`, `orderFlags`) are
-  not in the `PlayerView` but after the radar arena, at the end of the same region. With U = 10 x limit + 1 they
+  not in the `PlayerView` but after the sim event queue, at the end of the same region. With U = 10 x limit + 1 they
   hold U units, U blips and U `unitsMore` rows, and ceil(131072 x U / 5001) pieces and ceil(65536 x U / 5001) orders: the kit's proportions.
   Every other field of the `PlayerView` stays at its offset. The serialisation S has the same parts in the same order, with these tables' rows
   taken from where they are.

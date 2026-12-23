@@ -4,6 +4,8 @@
 `units/` is a `no_std` Rust cdylib written from `specs/units.md` and the data kit.
 - `src/lib.rs`: all 23 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
 - `src/math.rs`: the kit runtime's `rotate_point`, `angle_of_vector` and `scaled_cosine` (Align and Bob need them). `rotate_point` computes sin and cos to a correctly rounded 64-bit mantissa with 120-bit fixed-point (i128) Taylor series, then rounds each product to a double as the runtime rule says; there is no 65536-entry table because the window is 32 KiB. `angle_of_vector` is an f64 atan (table of atan(k/16) plus a short series). Both were checked off-line against `runtime/vectors/rotate_point.bin` and `angle_of_vector.bin` (0 mismatches of 5152 and 22795), and `scaled_cosine` against its vector.
+- Speed: a turn works in doubles, and `turn_exact`, the 120-bit way above, is only for a point too near the middle of two ints for them to settle it
+  (`turns_are_the_kit_s` in `src/math.rs` compares the two).
 - Speed: `rotate_point` is `Turn::new(angle).apply(x, z)`, so Align finds the heading's sin and cos once for its four
   corners, not four times. The series' 128-bit products (`mul64`) and divisions by its small constants (`divs`) use
   64-bit words and constant shifts, since a `u128` multiply or variable shift is a call into `compiler_builtins` in

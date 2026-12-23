@@ -233,19 +233,16 @@ pub unsafe fn list_name(arr: usize, i: usize) -> &'static [u8] {
     bytes(r32(arr + i * 8) as usize, r32(arr + i * 8 + 4) as usize)
 }
 
-/// True when a search of the disk alone finds the file (a loose file).
+/// True when a read of the path reads a loose file, not an archived one: only a loose file's `Seek` gives the position. A search of
+/// the disk alone doesn't tell, as it gives the mods' files too, which read as archived ones (`specs/mods.md`, section 4.4).
 #[inline(never)]
 pub unsafe fn on_disk(path: &[u8]) -> bool {
-    let mut b = Sb::new();
-    b.s(path);
-    let m = tmp_mark();
-    let fd = tmp_alloc(288);
-    zero(fd, 288);
-    let h = files::FindFirst(b.ptr(), fd as i32, -1, 0);
-    let r = h >= 0;
-    if r {
-        files::FindClose(h);
+    let b = native(path);
+    let h = files::OpenRead(b.ptr());
+    if h == 0 {
+        return false;
     }
-    tmp_release(m);
+    let r = files::Seek(h, 1) == 1;
+    files::Close(h);
     r
 }

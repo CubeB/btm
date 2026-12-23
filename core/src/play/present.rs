@@ -397,8 +397,8 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
     let rbytes: u32 = p.radar.iter().map(|r| align8(r.bytes.len() as u32)).sum();
     // the record and the arrays are in the scratch area; above the default unit limit, arrays too long for it have an area of their own
     let bytes = align8(56) as u64 + align8(12 * n_in) as u64 + 32 * n_ev as u64 + 16 * n_ra as u64 + rbytes as u64 + 16 * n_po as u64;
-    let own_area = h.load_end < LOAD_MORE_BASE + LOAD_MORE_SIZE;
-    let (base, room) = if bytes > SCRATCH_SIZE as u64 && own_area { (h.load_end, tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
+    let own_area = h.far_base < LOAD_MORE_BASE + LOAD_MORE_SIZE;
+    let (base, room) = if bytes > SCRATCH_SIZE as u64 && own_area { (h.far_base, tables::FRAME_BYTES) } else { (SCRATCH_BASE, SCRATCH_SIZE) };
     if bytes > room as u64 {
         let area = if base == SCRATCH_BASE { "the scratch area" } else { "their area" };
         return Err(format!("frame {}: the input arrays take {} bytes and {area} holds {}", input.frame, bytes, room));

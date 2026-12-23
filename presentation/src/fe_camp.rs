@@ -885,7 +885,7 @@ unsafe fn ng_selected(l: &mut Layer, gi: usize) -> bool {
 unsafe fn arm_rule(l: &mut Layer) {
     let s = st();
     if s.ni[N_ARM] > 0 {
-        gui::set_status(l, s.ni[N_ARM] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_ARM] as usize, 1);
     }
     if s.ni[N_SIDE0] > 0 {
         crate::gui_in::set_status_release(l, s.ni[N_SIDE0] as usize, 1);
@@ -910,7 +910,7 @@ unsafe fn arm_rule(l: &mut Layer) {
 unsafe fn core_rule(l: &mut Layer) {
     let s = st();
     if s.ni[N_CORE] > 0 {
-        gui::set_status(l, s.ni[N_CORE] as usize, 1);
+        crate::gui_in::set_status_release(l, s.ni[N_CORE] as usize, 1);
     }
     if s.ni[N_SIDE1] > 0 {
         crate::gui_in::set_status_release(l, s.ni[N_SIDE1] as usize, 1);

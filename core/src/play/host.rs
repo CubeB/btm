@@ -1,8 +1,8 @@
 //! The state the core keeps beside the modules: the host data of the wasmi store.
 use super::mem::Mem;
 use super::routes::{Built, Module, RouteCtx};
-use crate::events::Queue;
-use crate::rand::Rng;
+use super::layout_gen as L;
+use crate::engine as eng;
 use std::collections::{HashMap, VecDeque};
 use crate::wasm::{Func, Instance};
 
@@ -22,14 +22,16 @@ pub const MEMORY_PAGES: u32 = 6426;
 /// with many added units, features or weapons can fill the whole of it (btm#181). The stored scenarios never reach this region.
 pub const LOAD_MORE_BASE: u32 = MEMORY_PAGES * 65536;
 pub const LOAD_MORE_SIZE: u32 = 256 << 20;
-/// The pages of the memory the host makes: the manifest's and the load data's second region.
+/// The pages of the memory the host makes: the manifest's and the room the mod region starts after.
 pub const HOST_PAGES: u32 = MEMORY_PAGES + LOAD_MORE_SIZE / 65536;
 
-/// True when `a` is an address of the load data (either region).
+/// True when `a` is an address of the load data.
 pub fn in_load_region(a: u32) -> bool {
-    (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a) || (LOAD_MORE_BASE as u64..LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64).contains(&(a as u64))
+    (LOAD_BASE..LOAD_BASE + LOAD_SIZE).contains(&a)
 }
-pub const GAME_OFF: u32 = 0x1000;
+/// The word the host keeps the game record's address in, for the unit walk of `fastimports.rs`: below every module's window, above the hook
+/// words' zero area, written by nothing else.
+pub const GAME_WORD: u32 = HOOK_ZERO_AREA + 64;
 /// The 64 zero bytes `g_hookWords` points at with the base set (`specs/mods.md`, section 3.1): below every module's window,
 /// outside the block, written by nothing.
 pub const HOOK_ZERO_AREA: u32 = 65536;
@@ -83,28 +85,18 @@ pub struct Host {
     pub mods: Vec<ModInfo>,
     pub game: u32,
     pub sim: u32,
-    pub rng: Rng,
-    pub queue: Queue,
     pub fatal: Option<String>,
     pub tick: u32,
     pub in_tick: bool,
-    // block allocator
-    pub alloc_top: u32,
-    pub alloc_live: HashMap<u32, u32>,
-    pub alloc_free: HashMap<u32, Vec<u32>>,
-    // load region
-    pub load_top: u32,
-    pub load_mark: u32,
-    pub load_depth: u32,
-    /// Where the second region ends for the load data: before the view's larger tables in a match above the stock unit limit
-    /// (`view/tables.rs`).
-    pub load_end: u32,
-    // radar arena
-    pub arena_base: u32,
-    pub arena_size: u32,
-    /// the arena in the sim block, which a match of the default unit limit uses
+    /// The block's size: the word at 0x18 of its head, which the module reads (`docs/module-abi.md`, section 19).
+    pub block_size: u32,
+    /// `engine_host.TestMode`: 1 in a test-mode run, 0 in a live one.
+    pub test_mode: bool,
+    /// The block offsets of the queue and the arena `start_block` made, which a match of the default unit limit uses.
+    pub queue_stock: u32,
     pub arena_stock: u32,
-    pub arena_top: u32,
+    /// Where the areas of a match above the default unit limit start (`view/tables.rs`); the end of the second region when it has none.
+    pub far_base: u32,
     // inboxes by Module index
     pub inbox: Vec<VecDeque<Vec<u8>>>,
     pub delivering: bool,
@@ -153,8 +145,6 @@ impl Host {
             mods: Vec::new(),
             game: 0,
             sim: 0,
-            rng: Rng::default(),
-            queue: Queue::new(),
             fatal: None,
             tex_gafs: Vec::new(),
             sweet_memo: HashMap::new(),
@@ -165,17 +155,11 @@ impl Host {
             sweet_memo_off: false,
             tick: 0,
             in_tick: false,
-            alloc_top: 0,
-            alloc_live: HashMap::new(),
-            alloc_free: HashMap::new(),
-            load_top: LOAD_BASE,
-            load_mark: LOAD_BASE,
-            load_depth: 0,
-            load_end: LOAD_MORE_BASE + LOAD_MORE_SIZE,
-            arena_base: 0,
-            arena_size: ARENA_SIZE,
+            block_size: 0,
+            test_mode: false,
+            queue_stock: 0,
             arena_stock: 0,
-            arena_top: 0,
+            far_base: LOAD_MORE_BASE + LOAD_MORE_SIZE,
             inbox: (0..17).map(|_| VecDeque::new()).collect(),
             delivering: false,
             stack: Vec::new(),
@@ -213,67 +197,158 @@ impl Host {
         &mut self.mods[m as usize]
     }
 
-    /// An allocation of the block (zeroed, 8-byte aligned).
-    pub fn sim_alloc(&mut self, size: u32) -> Result<u32, String> {
-        let want = (size.max(1).wrapping_add(7)) & !7;
-        let addr = if let Some(a) = self.alloc_free.get_mut(&want).and_then(|v| v.pop()) {
-            a
-        } else {
-            let a = self.alloc_top;
-            let end = (a as u64) + want as u64;
-            if end > (BLOCK_BASE as u64 + BLOCK_MAX as u64) {
-                return Err(format!(
-                    "sim block: out of memory, the match setup's block size is too small (size {}, ceiling {})",
-                    BLOCK_MAX, BLOCK_MAX
-                ));
-            }
-            self.alloc_top = end as u32;
-            a
+    /// A word of the block's head.
+    pub fn head(&self, off: u32) -> u32 {
+        self.mem.r32(BLOCK_BASE + off)
+    }
+
+    pub fn set_head(&self, off: u32, v: u32) {
+        self.mem.w32(BLOCK_BASE + off, v)
+    }
+
+    /// The word of a random stream (0 the main stream, 1 the load stream): the word a trace hashes as `rng.crtHoldrand` for the main one.
+    pub fn stream_word(&self, which: u32) -> u32 {
+        self.head(if which == 1 { eng::HEAD_LOAD } else { eng::HEAD_MAIN })
+    }
+
+    /// Seeds a stream: the word becomes the seed (the module never seeds one).
+    pub fn seed_stream(&self, which: u32, seed: u32) {
+        self.set_head(if which == 1 { eng::HEAD_LOAD } else { eng::HEAD_MAIN }, seed)
+    }
+
+    /// The word of the generator of `RandomInt`: `SimGlobals.g_randomSeed`.
+    pub fn seed_word(&self) -> u32 {
+        self.mem.r32(self.sim + L::SimGlobals::g_randomSeed)
+    }
+
+    /// Seeds the generator of `RandomInt` (`specs/engine-core.md`, section 5): only once the globals record is allocated.
+    pub fn seed_generator(&self, seed: u32) {
+        self.mem.w32(self.sim + L::SimGlobals::g_randomSeed, (seed ^ 0x66e2_9572) | 1)
+    }
+
+    /// The address of the sim event queue, 0 while the block has none.
+    pub fn queue_addr(&self) -> u32 {
+        self.blk(self.head(eng::HEAD_QUEUE))
+    }
+
+    /// The address of the radar arena (its header), 0 while the block has none.
+    pub fn arena_addr(&self) -> u32 {
+        self.blk(self.head(eng::HEAD_ARENA))
+    }
+
+    /// The first byte of the radar arena after its header, where an offset `SimCaptureAlloc` wrote counts from.
+    pub fn arena_base(&self) -> u32 {
+        match self.arena_addr() {
+            0 => 0,
+            a => a + 16,
+        }
+    }
+
+    /// Gives the match of this unit limit its queue, arena and frame area: the head words name the block's own, or the larger ones outside it.
+    pub fn place_areas(&mut self, limit: u32) {
+        use super::view::tables;
+        self.far_base = tables::far_base(limit);
+        let (queue, records) = tables::queue(limit).map_or((self.queue_stock, 0), |(a, n)| (a - BLOCK_BASE, n));
+        let (arena, bytes) = tables::arena(limit).map_or((self.arena_stock, 0), |(a, n)| (a - BLOCK_BASE, n));
+        self.set_head(eng::HEAD_QUEUE, queue);
+        self.set_head(eng::HEAD_QUEUE_RECORDS, records);
+        self.set_head(eng::HEAD_ARENA, arena);
+        self.set_head(eng::HEAD_ARENA_BYTES, bytes);
+    }
+
+    /// The counters of the queue: `head`, `tail` and `dropped`.
+    pub fn queue_counters(&self) -> (u32, u32, u32) {
+        let q = self.queue_addr();
+        if q == 0 {
+            return (0, 0, 0);
+        }
+        (self.mem.r32(q), self.mem.r32(q + 4), self.mem.r32(q + 8))
+    }
+
+    /// The records pending in the queue, oldest first.
+    pub fn pending(&self) -> Vec<crate::events::Rec> {
+        let q = self.queue_addr();
+        let mut v = Vec::new();
+        if q == 0 {
+            return v;
+        }
+        let (mut i, tail) = (self.mem.r32(q), self.mem.r32(q + 4));
+        let cap = match self.head(eng::HEAD_QUEUE_RECORDS) {
+            0 => eng::QUEUE_RECORDS,
+            n => n,
         };
-        self.alloc_live.insert(addr, want);
-        self.mem.fill(addr, want as usize, 0);
-        Ok(addr)
+        while i != tail {
+            let at = q + 16 + (i % cap) * 32;
+            v.push(crate::events::parse_rec(&self.mem.read(at, 32)));
+            i = i.wrapping_add(1);
+        }
+        v
     }
 
-    /// Returns an allocation; false when the address is not a live one.
-    pub fn sim_free(&mut self, addr: u32) -> bool {
-        match self.alloc_live.remove(&addr) {
-            Some(n) => {
-                self.alloc_free.entry(n).or_default().push(addr);
-                true
-            }
-            None => false,
+    /// The end of a drain (`docs/sim-events.md`, "Draining"; `docs/module-abi.md`, section 19): `head` becomes `tail`, and the arena is
+    /// emptied: its `used` and `dropped` are 0.
+    pub fn end_drain(&self) {
+        let q = self.queue_addr();
+        if q != 0 {
+            self.mem.w32(q, self.mem.r32(q + 4));
+        }
+        self.empty_arena();
+    }
+
+    pub fn empty_arena(&self) {
+        let a = self.arena_addr();
+        if a != 0 {
+            self.mem.w32(a, 0);
+            self.mem.w32(a + 4, 0);
         }
     }
 
-    /// A `LoadAlloc`: from the first region while it has room, then from the second (`LOAD_MORE_BASE`); the rest of the first region is
-    /// left unused once an allocation has gone to the second.
-    pub fn load_alloc(&mut self, size: u32) -> Result<u32, String> {
-        let want = (size.wrapping_add(7)) & !7;
-        let mut a = self.load_top;
-        if a < LOAD_MORE_BASE && (a as u64) + (want as u64) > (LOAD_BASE as u64 + LOAD_SIZE as u64) {
-            a = LOAD_MORE_BASE;
+    /// The start of a match's queue: `head`, `tail` and `dropped` 0, and the arena emptied.
+    pub fn reset_queue(&self) {
+        let q = self.queue_addr();
+        if q != 0 {
+            self.mem.w32(q, 0);
+            self.mem.w32(q + 4, 0);
+            self.mem.w32(q + 8, 0);
         }
-        if a >= LOAD_MORE_BASE && (a as u64) + (want as u64) > self.load_end as u64 {
-            return Err("load_data: the region is full".to_string());
-        }
-        self.load_top = a + want;
-        self.mem.fill(a, want as usize, 0);
-        Ok(a)
+        self.empty_arena();
     }
 
-    /// The used parts of the load data, as (address, length): the first region from its base, and the second when the top is in it.
+    /// The bytes of the load region in use: the module's fill mark.
+    pub fn load_fill(&self) -> u32 {
+        self.head(eng::HEAD_FILL)
+    }
+
+    /// The size an allocation was last asked for, from the chunk header the module keeps before it (`engine/src/lib.rs`): the key of the
+    /// sweet-spot memo, which only has to cover the allocation's bytes (0 for an address that is none).
+    pub fn alloc_size(&self, addr: u32) -> u32 {
+        if addr < BLOCK_BASE + 16 || !self.mem.ok(addr, 1) {
+            return 0;
+        }
+        self.mem.r32(addr - 12)
+    }
+
+    /// The end of what the block holds: the address after its last nonzero byte (a block starts all 0, and the module writes only what it is
+    /// asked for), for the snapshot of a fresh block and the diagnostic dumps.
+    pub fn block_extent(&self) -> u32 {
+        // the module's bump offset (the head's word 0x00, a block offset, 0 before its first allocation) bounds everything it wrote
+        let top = self.head(0).max(64);
+        (BLOCK_BASE + top).min(self.mem.all().len() as u32)
+    }
+
+    /// The depth of the module's load brackets.
+    pub fn load_depth(&self) -> u32 {
+        self.head(eng::HEAD_DEPTH)
+    }
+
+    /// The used part of the load data, as (address, length).
     pub fn load_used(&self) -> Vec<(u32, u32)> {
-        if self.load_top >= LOAD_MORE_BASE {
-            vec![(LOAD_BASE, LOAD_SIZE), (LOAD_MORE_BASE, self.load_top - LOAD_MORE_BASE)]
-        } else {
-            vec![(LOAD_BASE, self.load_top - LOAD_BASE)]
-        }
+        vec![(LOAD_BASE, self.load_fill())]
     }
 
     /// The bytes of the load data in use, for a message.
     pub fn load_in_use(&self) -> u64 {
-        self.load_used().iter().map(|r| r.1 as u64).sum()
+        self.load_fill() as u64
     }
 
     /// A scratch copy of `bytes` (valid until the scratch top is restored); None when the area is full.
@@ -324,7 +399,6 @@ impl Host {
     pub fn set_game_tick(&mut self, t: u32) {
         self.tick = t;
         self.gw32(super::layout_gen::Game::ticks, t);
-        self.queue.tick = t;
         #[cfg(feature = "mods")]
         crate::mods::hooks::new_tick(self);
     }
@@ -379,28 +453,4 @@ impl RouteCtx for RuleCtx<'_> {
 pub fn build_event(host: &Host, route: &super::routes::Route, effect: &[u8]) -> Built {
     let mut ctx = RuleCtx { host };
     super::routes::build(route, effect, &mut ctx)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn load_alloc_goes_on_in_the_second_region() {
-        // a small memory: the fills of addresses past it are left out, the addresses are what is tested
-        let mut mem = vec![0u8; 4096];
-        let mut h = Host::new(Mem::new(mem.as_mut_ptr(), mem.len()));
-        h.load_top = LOAD_BASE + LOAD_SIZE - 16;
-        assert_eq!(h.load_alloc(10), Ok(LOAD_BASE + LOAD_SIZE - 16));
-        assert_eq!(h.load_used(), vec![(LOAD_BASE, LOAD_SIZE)]);
-        // 8 bytes are left in the first region: 9 do not fit, so they come from the second, and so does what follows
-        assert_eq!(h.load_alloc(9), Ok(LOAD_MORE_BASE));
-        assert_eq!(h.load_alloc(1), Ok(LOAD_MORE_BASE + 16));
-        assert_eq!(h.load_used(), vec![(LOAD_BASE, LOAD_SIZE), (LOAD_MORE_BASE, 24)]);
-        assert!(in_load_region(LOAD_MORE_BASE + 16) && !in_load_region(VIEW_BASE));
-        assert_eq!(h.load_alloc(LOAD_MORE_SIZE), Err("load_data: the region is full".to_string()));
-        assert_eq!(h.load_top, LOAD_MORE_BASE + 24);
-        assert_eq!(h.load_alloc(LOAD_MORE_SIZE - 24), Ok(LOAD_MORE_BASE + 24));
-        assert!((HOST_PAGES as u64) * 65536 >= LOAD_MORE_BASE as u64 + LOAD_MORE_SIZE as u64);
-    }
 }

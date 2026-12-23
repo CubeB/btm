@@ -197,11 +197,11 @@ impl ViewCtl {
         // the view and the presentation memory are written; the load data's second region above them is only read
         let (hi, more) = above.split_at_mut(above.len().min((LOAD_MORE_BASE - VIEW_BASE) as usize));
         let g = env.game;
-        // above the stock unit limit the load data ends before the region does, and the view's larger tables take the rest
+        // above the stock unit limit the view's larger tables are at the end of the second region
         let limit = Rd { b: &*lo, more: &*more }.r16(g + G::Game::maxUnits) as u32;
         let tab = Tables::of_limit(limit);
-        let far_at = tables::load_end(limit) - VIEW_BASE;
-        let (more, far) = more.split_at_mut(more.len().min((tables::load_end(limit) - LOAD_MORE_BASE) as usize));
+        let far_at = tables::far_base(limit) - VIEW_BASE;
+        let (more, far) = more.split_at_mut(more.len().min((tables::far_base(limit) - LOAD_MORE_BASE) as usize));
         let rd = Rd { b: lo, more };
         let mut w = Wr { b: hi, far, far_at: far_at as usize };
         let mut truncated: u16 = 0;
