@@ -1,4 +1,5 @@
 //! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
+mod alone;
 mod config;
 mod draw;
 mod fps;
@@ -31,6 +32,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
+  --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
@@ -324,6 +326,8 @@ struct Args {
     headless: bool,
     realtime: bool,
     script: Option<String>,
+    /// The text of the match a headless run plays alone, with no menus.
+    scenario: Option<String>,
     shots: String,
     frames: u32,
     /// a match between people: `--host` or `--join`
@@ -352,6 +356,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         headless: false,
         realtime: false,
         script: None,
+        scenario: None,
         shots: ".".into(),
         frames: 600,
         net: None,
@@ -473,6 +478,11 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             n.mods = a.mods.clone();
         }
         a.net = Some(n);
+    } else if let Some(path) = &n.scenario {
+        if !a.headless {
+            return Err("--scenario is for --host or --headless".into());
+        }
+        a.scenario = Some(std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
     }
     Ok(a)
 }
@@ -588,6 +598,9 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut 
             hi::EVENT_LBUTTON_UP => q.push(6, e.x, e.y),
             hi::EVENT_RBUTTON_DOWN => q.push(7, e.x, e.y),
             hi::EVENT_RBUTTON_UP => q.push(8, e.x, e.y),
+            hi::EVENT_WHEEL => q.push(13, e.a as i32, 0),
+            hi::EVENT_MBUTTON_DOWN => q.push(14, 0, 0),
+            hi::EVENT_MBUTTON_UP => q.push(15, 0, 0),
             _ => {}
         }
     }
@@ -737,6 +750,8 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     if !a.headless {
         // before the game's thread, which reads the music from it
         host_window::requests::set_game_dir(std::path::Path::new(&a.game));
+        #[cfg(feature = "mods")]
+        host_window::winsys::set_scripts(engine_core::play::client::wanted());
     }
     let link = Arc::new(Link::default());
     let (tx, rx) = sync_channel(1);
@@ -744,6 +759,17 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
+        None if a.scenario.is_some() => {
+            let mut text = a.scenario.clone().unwrap_or_default();
+            #[cfg(feature = "mods")]
+            text.push_str(&engine_core::mods::session::host_lines(&a.mods, Some(&text))?);
+            std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+                let m = live::NetMatch { scenario: std::mem::take(&mut text), hash_every: 30, dump_dir: None };
+                let mut hook = alone::Alone::new();
+                eprintln!("{}", live::run_match(&game, &mut front, &m, &mut hook)?);
+                Ok(0)
+            })
+        }
         None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front).map(|_| 0)),
         Some(c) => {
             let out = a.net.as_ref().map(|n| n.out.clone()).unwrap_or_default();
