@@ -499,6 +499,27 @@ fn human_slots(text: &str) -> Vec<u8> {
     (0..10u8).filter(|p| text.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == [format!("player{p}.controller").as_str(), "human"])).collect()
 }
 
+/// Waits up to `wait` for a datagram. The socket is asked again and again without blocking, and left so: a read timeout
+/// (`set_read_timeout`) must not be used on Windows, where a datagram that comes just as the time is up is written about after
+/// `recv_from` has returned, into the stack of whatever runs by then.
+pub(crate) fn recv_within(sock: &UdpSocket, buf: &mut [u8], wait: Duration) -> std::io::Result<(usize, SocketAddr)> {
+    sock.set_nonblocking(true)?;
+    let start = Instant::now();
+    let step = (wait / 20).clamp(Duration::from_millis(1), Duration::from_millis(5));
+    loop {
+        match sock.recv_from(buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                let left = wait.saturating_sub(start.elapsed());
+                if left.is_zero() {
+                    return Err(e);
+                }
+                std::thread::sleep(left.min(step));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// This machine's address on its network: the address a socket would send from. Connecting a UDP socket sends nothing.
 fn lan_address() -> Result<Ipv4Addr, String> {
     let s = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
@@ -527,7 +548,6 @@ fn stun_probe_at(sock: &UdpSocket, servers: &[String]) -> Result<Vec<(SocketAddr
     let start = Instant::now();
     let mut sends = [0u64, 500, 1500, 3500].into_iter().peekable();
     let mut first: Option<Instant> = None;
-    sock.set_read_timeout(Some(Duration::from_millis(50))).map_err(|e| e.to_string())?;
     let mut buf = [0u8; 2048];
     loop {
         let t = start.elapsed().as_millis() as u64;
@@ -542,7 +562,7 @@ fn stun_probe_at(sock: &UdpSocket, servers: &[String]) -> Result<Vec<(SocketAddr
         if t > 7500 || got.iter().all(|g| g.is_some()) || first.is_some_and(|f| f.elapsed() > Duration::from_secs(1)) {
             break;
         }
-        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+        if let Ok((n, from)) = recv_within(sock, &mut buf, Duration::from_millis(50)) {
             // only an answer of a server that was asked, to the request it was sent
             if let Some(i) = targets.iter().position(|(a, _)| *a == from) {
                 if let Some(addr) = stun::response(&targets[i].1, &buf[..n]) {
@@ -1885,7 +1905,6 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
     let config = own_text.map(|t| *blake3::hash(t.as_bytes()).as_bytes()).unwrap_or([0u8; 32]);
     let dh = random::<{ mac::DH }>();
     let hello = Hello { nonce, slot, config, build: build_digest(), data: data_digest(&a.game), key: mac::dh_public(&dh), name: name.to_string() }.seal(secret);
-    sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let mut last: Option<Instant> = None;
     let mut buf = [0u8; 2048];
@@ -1911,7 +1930,6 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
             eprintln!("netplay: no answer yet. To make a reply code, these STUN servers are about to be asked for this machine's address from outside: {}", servers.join(", "));
             eprintln!("netplay: they will see this machine's public IP address and nothing else. --stun HOST:PORT names other servers; --no-stun asks none.");
             let answers: Vec<SocketAddrV4> = stun_probe(sock, &servers).unwrap_or_default().into_iter().flatten().collect();
-            sock.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
             match (answers.first(), raw.try_into()) {
                 (Some(mine), Ok(sec)) => {
                     let symmetric = answers.iter().any(|x| x != mine);
@@ -1935,7 +1953,7 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
             last = Some(Instant::now());
             let _ = sock.send_to(&hello, to);
         }
-        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+        if let Ok((n, from)) = recv_within(sock, &mut buf, Duration::from_millis(20)) {
             heard |= from == to;
             if !punched && packet::open(&mac::hello_key(secret), &buf[..n]).is_ok_and(|p| p.ty == Type::Punch) {
                 punched = true;
@@ -2006,7 +2024,7 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
                 seat_number += 1;
             }
         }
-        let Ok((n, _)) = sock.recv_from(&mut buf) else { continue };
+        let Ok((n, _)) = recv_within(sock, &mut buf, Duration::from_millis(20)) else { continue };
         if host_left(&buf[..n]) {
             return Err(closed.to_string());
         }
@@ -2051,7 +2069,7 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
             body.push(want);
             let _ = sock.send_to(&hello_packet(secret, Type::Ready, &body), to);
         }
-        if let Ok((n, _)) = sock.recv_from(&mut buf) {
+        if let Ok((n, _)) = recv_within(sock, &mut buf, Duration::from_millis(20)) {
             if Lobby::open(secret, &nonce, &buf[..n]).is_some_and(|l| l.state == LobbyState::Kicked) {
                 return Err(removed.to_string());
             }
@@ -2400,7 +2418,6 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         (slot, delay, hash_every, nonce) = (j.slot, j.delay, j.hash_every, j.nonce);
         role = Role::Guest { guest: j.guest };
     }
-    sock.set_read_timeout(Some(Duration::from_millis(2))).map_err(|e| e.to_string())?;
     let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
@@ -2408,7 +2425,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         std::thread::spawn(move || {
             let mut buf = [0u8; 2048];
             loop {
-                let got = sock.recv_from(&mut buf).ok();
+                let got = recv_within(&sock, &mut buf, Duration::from_millis(2)).ok();
                 let mut g = inner.lock().unwrap();
                 if g.done {
                     return;
@@ -2540,6 +2557,23 @@ mod tests {
         assert!(Generated::new("Painted Desert", 11, &[], 0, None).is_err());
         assert!(Generated::new("  ", 2, &[], 0, None).is_err());
         assert_eq!(Generated::new("\"Red Hot Lava\"", 2, &[], 0, None).unwrap().map, "Red Hot Lava");
+    }
+
+    #[test]
+    fn a_datagram_is_waited_for_and_the_wait_ends() {
+        let (a, b) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        let to = a.local_addr().unwrap();
+        let mut buf = [0u8; 16];
+        let t = Instant::now();
+        assert_eq!(recv_within(&a, &mut buf, Duration::from_millis(30)).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert!(t.elapsed() >= Duration::from_millis(30));
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            b.send_to(b"hello", to).unwrap();
+            b.local_addr().unwrap()
+        });
+        let (n, from) = recv_within(&a, &mut buf, Duration::from_secs(20)).unwrap();
+        assert_eq!((&buf[..n], from), (&b"hello"[..], sender.join().unwrap()));
     }
 
     #[test]

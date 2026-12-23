@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "std::net::UdpSocket::set_read_timeout", reason = "on Windows a timed-out read can write to the stack after it has returned; use recv_within" },
+]
