@@ -384,7 +384,7 @@ impl MenuLobby {
             return false;
         }
         if self.maps.is_empty() {
-            match game_maps(&self.base_args()) {
+            match game_maps(&self.base_args(), true) {
                 Ok(maps) => self.maps = maps,
                 Err(e) => {
                     self.fail_now(&e);

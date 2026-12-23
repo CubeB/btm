@@ -271,9 +271,9 @@ pub fn with_names(text: &str, names: &[(u8, String)]) -> String {
     t
 }
 
-/// The names of the maps in the game data as the mod set of `a` leaves it (the `.ota` files of `maps`), as the files spell them. Empty
-/// when none can be read.
-pub fn game_maps(a: &Args) -> Result<Vec<String>, String> {
+/// The names of the maps in the game data as the mod set of `a` leaves it (the `.ota` files of `maps`), as the files spell them. With
+/// `network`, only those with a multiplayer schema, as the engine's own list has them. Empty when none can be read.
+pub fn game_maps(a: &Args, network: bool) -> Result<Vec<String>, String> {
     let mut f = files::vfs::GameFiles::new(&a.game);
     engine_core::play::session::live::mount_all(&mut f);
     #[cfg(feature = "mods")]
@@ -287,9 +287,11 @@ pub fn game_maps(a: &Args) -> Result<Vec<String>, String> {
         }
         None => false,
     };
+    let plays = |n: &[u8]| matches!(f.load(&[&b"maps\\"[..], n].concat()), files::vfs::LoadOutcome::Data(d) if files::ota::Ota::parse(&d).is_ok_and(|o| o.has_network_schema()));
     let mut v: Vec<String> = f
         .list(b"maps\\*.ota", false)
         .into_iter()
+        .filter(|n| !network || plays(n))
         .filter_map(|n| {
             let n = String::from_utf8_lossy(&n).into_owned();
             let cut = n.len().checked_sub(4).filter(|i| n.is_char_boundary(*i) && n[*i..].eq_ignore_ascii_case(".ota"))?;
@@ -2183,7 +2185,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let mut maps = Vec::new();
         if let Base::Generated(g) = &mut base {
             g.check_host_slot(a.slot).map_err(|e| format!("netplay: {e}"))?;
-            maps = game_maps(a)?;
+            maps = game_maps(a, false)?;
             match maps.iter().find(|m| m.eq_ignore_ascii_case(&g.map)) {
                 Some(m) => g.map = m.clone(),
                 None if maps.is_empty() => eprintln!("netplay: the maps of the game data could not be listed; the map is not checked"),
@@ -2789,15 +2791,21 @@ mod tests {
         let set = put(format!(r#"{{"format": 1, "name": "Maps", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/New Map.ota"}}], "hides": ["maps"]}}"#).as_bytes());
         let mut a = Args::new();
         a.game = dir.join("game").display().to_string();
-        assert_eq!(game_maps(&a).unwrap(), ["Old"]);
+        assert_eq!(game_maps(&a, false).unwrap(), ["Old"]);
         a.mods.mod_set = Some(vec![set]);
         a.mods.store = Some(dir.join("store").display().to_string());
-        assert_eq!(game_maps(&a).unwrap(), ["New Map"]);
+        assert_eq!(game_maps(&a, false).unwrap(), ["New Map"]);
+        assert_eq!(game_maps(&a, true).unwrap_err(), "netplay: the mod set leaves no maps", "a mission is no map of a room");
+        let map = hex(&put(b"[GlobalHeader]\n{\nSCHEMACOUNT=1;\n[Schema 0]\n{\nType=Network 1;\n}\n}\n"));
+        let two = put(format!(r#"{{"format": 1, "name": "Two", "version": "1", "parts": [{{"kind": "data", "digest": "{map}", "path": "maps/Z.ota"}}]}}"#).as_bytes());
+        a.mods.mod_set = Some(vec![two]);
+        assert_eq!(game_maps(&a, false).unwrap(), ["Old", "Z"]);
+        assert_eq!(game_maps(&a, true).unwrap(), ["Z"]);
         let none = put(br#"{"format": 1, "name": "None", "version": "1", "parts": [], "hides": ["maps"]}"#);
         a.mods.mod_set = Some(vec![none]);
-        assert_eq!(game_maps(&a).unwrap_err(), "netplay: the mod set leaves no maps");
+        assert_eq!(game_maps(&a, false).unwrap_err(), "netplay: the mod set leaves no maps");
         a.mods.mod_set = Some(vec![[0; 32]]);
-        assert!(game_maps(&a).is_err());
+        assert!(game_maps(&a, false).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
