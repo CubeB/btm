@@ -78,6 +78,11 @@ fn default_root() -> Option<PathBuf> {
     }
 }
 
+/// The player's own folder for what client mods keep, beside the default store (`specs/client-lua.md`, section 4.3).
+pub fn client_saves() -> Option<PathBuf> {
+    default_root().map(|r| r.with_file_name("client-saves"))
+}
+
 /// A store in a fresh folder of the system's temporary directory, for tests.
 #[cfg(test)]
 pub struct TestStore {

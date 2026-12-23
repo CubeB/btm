@@ -8,6 +8,9 @@ pub const LOAD_FUEL: i64 = 1_100_000_000;
 pub const CALL_FUEL: i64 = 110_000_000;
 const INBOX: usize = 4096;
 const RECORD_INBOX: u32 = 48;
+/// The arguments of a call, and the names of a table of them, that client.c gives at most.
+pub const MAX_ARGS: u32 = 14;
+const MAX_FIELDS: usize = 16;
 /// The module's own arena, which bounds every length a script can give.
 pub const ARENA: usize = 16_777_216;
 
@@ -22,6 +25,8 @@ const T_MAP: u32 = 7;
 const T_ERROR: u32 = 8;
 const T_LIST: u32 = 9;
 const T_STRINGS: u32 = 10;
+const T_FIELDS: u32 = 12;
+const T_FLOATS: u32 = 13;
 
 /// Values for a script, in the form `push` of client.c reads.
 #[derive(Default)]
@@ -96,7 +101,11 @@ pub enum Arg {
     Float(f64),
     Str(Vec<u8>),
     Ints(Vec<i32>),
+    /// A list of numbers that aren't all integers of 32 bits.
+    Floats(Vec<f32>),
     Strs(Vec<Vec<u8>>),
+    /// A table of named values, for an API name that ends in `{}`.
+    Fields(Vec<(Vec<u8>, Arg)>),
     Other,
 }
 
@@ -117,6 +126,15 @@ impl Arg {
                     _ => Vec::new(),
                 });
                 Arg::Strs(each.collect())
+            }
+            T_FLOATS if len <= ARENA / 4 && m.ok(p, 4 * len) => Arg::Floats(m.read(p, 4 * len).chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()),
+            T_FIELDS if len <= MAX_FIELDS && m.ok(p, 32 * len) => {
+                let each = (0..n).map(|i| match (Arg::read(m, p + 32 * i), m.r32(p + 32 * i + 16)) {
+                    (Arg::Str(name), T_NIL..=T_STRING | T_FLOATS) => (name, Arg::read(m, p + 32 * i + 16)),
+                    (Arg::Str(name), _) => (name, Arg::Other),
+                    _ => (Vec::new(), Arg::Other),
+                });
+                Arg::Fields(each.collect())
             }
             _ => Arg::Other,
         }

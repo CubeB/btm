@@ -1,13 +1,13 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{draw, ground, map_size, offered, read_file, running, say, test_sites, word, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
+use super::{draw, fx, ground, map_size, offered, read_file, running, say, test_sites, word, FeatureFile, State, BOXED, COVERED, DIALOG, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, RIGHT_CLICK, TYPING};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{host, view_files};
 use crate::play::mem::Mem;
 use crate::play::present::{otherimp, unit_ref, Request};
 use crate::play::routes::kind as K;
-use crate::play::view::layout::{PlayerView as PV, ViewBlip, ViewFeature, ViewOrder, ViewPlayer, ViewProjectile, ViewUnit};
+use crate::play::view::layout::{PlayerView as PV, ViewBlip, ViewDebris, ViewFeature, ViewOrder, ViewPlayer, ViewProjectile, ViewUnit};
 use crate::play::view::tables::{self, Tables};
 use crate::wasm::{Caller, Error};
 
@@ -27,7 +27,7 @@ pub fn bad<T>(text: impl Into<String>) -> Out<T> {
 }
 
 /// The API by name. A name that ends in `=` is a value read once at the start, one that ends in `[]` a table whose entries are made
-/// when they are first read.
+/// when they are first read, and one that ends in `{}` a function whose tables are of named values (`Arg::Fields`).
 pub const NAMES: &[(&str, Api)] = &[
     ("Client.startTick=", |c, _, o| {
         let cl = running(host(c)).0;
@@ -63,6 +63,21 @@ pub const NAMES: &[(&str, Api)] = &[
         };
         Ok(())
     }),
+    ("Client.save", |c, a, o| {
+        let t = text(a, 0)?;
+        let cl = running(host(c)).0;
+        o.bool(cl.saves.put(&cl.mods[cl.cur].def.name, t));
+        Ok(())
+    }),
+    ("Client.saved", |c, _, o| {
+        let cl = running(host(c)).0;
+        match cl.saves.get(&cl.mods[cl.cur].def.name) {
+            Some(t) => o.str(&t),
+            None => o.nil(),
+        };
+        Ok(())
+    }),
+    ("Client.sound", super::sounds::sound),
     ("Client.log", |c, a, _| {
         let t = String::from_utf8_lossy(text(a, 0)?).replace(['\n', '\r'], " ");
         let cl = running(host(c)).0;
@@ -77,6 +92,9 @@ pub const NAMES: &[(&str, Api)] = &[
     ("View.units", units),
     ("View.contacts", contacts),
     ("View.projectiles", projectiles),
+    ("View.explosions", explosions),
+    ("View.deaths", deaths),
+    ("View.hits", hits),
     ("View.features", features),
     ("View.orders", orders),
     ("View.player", |c, _, o| {
@@ -121,6 +139,10 @@ pub const NAMES: &[(&str, Api)] = &[
             }
         }
         o.str(&out);
+        Ok(())
+    }),
+    ("Map.lava", |c, _, o| {
+        o.bool(fx::lava(host(c)));
         Ok(())
     }),
     ("UnitDefs[]", unit_def),
@@ -261,6 +283,35 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Draw.site", draw::site),
     ("Draw.color", draw::color),
     ("Draw.nano", draw::nano),
+    ("Draw.rgb", draw::rgb),
+    ("Fx.light", fx::light),
+    ("Fx.lights", fx::lights),
+    ("Fx.ring", fx::ring),
+    ("Fx.wake", fx::wake),
+    ("Fx.wakes", fx::wakes),
+    ("Fx.mark", fx::mark),
+    ("Fx.marks", fx::marks),
+    ("Fx.puff", fx::puff),
+    ("Fx.puffs", fx::puffs),
+    ("Fx.shadows", fx::shadows),
+    ("Fx.crisp", fx::crisp),
+    ("Fx.haze", fx::haze),
+    ("Fx.hazes", fx::hazes),
+    ("Fx.trail", fx::trail),
+    ("Fx.trails", fx::trails),
+    ("Fx.wind", fx::wind),
+    ("Fx.gust", fx::gust),
+    ("Fx.build", fx::build),
+    ("Fx.grade{}", fx::grade),
+    ("Fx.flare", fx::flare),
+    ("Fx.shard", fx::shard),
+    ("Fx.shards", fx::shards),
+    ("Fx.lift", fx::lift),
+    ("Fx.topple", fx::topple),
+    ("Fx.topples", fx::topples),
+    ("Fx.glow", fx::glow),
+    ("Fx.water{}", fx::water),
+    ("Fx.shake", fx::shake),
     ("Image.pcx", draw::image_pcx),
     ("Image.gaf", draw::image_gaf),
     ("Image.pixels", draw::image_pixels),
@@ -338,7 +389,7 @@ fn mode(a: &[Arg], i: usize) -> Out<i32> {
     }
 }
 
-fn is_type(h: &Host, ty: i32) -> bool {
+pub fn is_type(h: &Host, ty: i32) -> bool {
     ty >= 1 && (ty as u32) < h.g32(L::Game::unitDefCount)
 }
 
@@ -372,7 +423,7 @@ fn tables(m: &Mem) -> Tables {
 const OWN_OR_CONTROLLED: u8 = 1 | 4;
 
 /// The view's units but those it marks unseen.
-fn unit_rows(m: &Mem) -> Vec<u32> {
+pub fn unit_rows(m: &Mem) -> Vec<u32> {
     let t = tables(m);
     let mut v = rows(m, PV::unitCount, t.units_n, t.units, ViewUnit::SIZE);
     v.retain(|r| relation(m, *r) & UNSEEN == 0);
@@ -442,6 +493,19 @@ fn line_of_sight(m: &Mem) -> bool {
     m.r16(VIEW_BASE + PV::sightOptions as u32) & 2 != 0
 }
 
+/// Whether a 16.16 point is in the player's sight, by the test the game's own effects are drawn by (`specs/presentation-battle.md`, 4.B.7).
+pub fn point_seen(m: &Mem, p: [i32; 3]) -> bool {
+    let [x, y, z] = p.map(|v| (v >> 16) as i16 as i32);
+    let (w, d) = grid(m);
+    let (cx, cz) = (x >> 5, (z - (y >> 1)) >> 5);
+    if !(0..w).contains(&cx) || !(0..d).contains(&cz) {
+        return false;
+    }
+    let at = (cz * w + cx) as usize;
+    let byte = if at < PV::sight_N { m.r8(VIEW_BASE + (PV::sight + at) as u32) & 3 } else { 0 };
+    if line_of_sight(m) { byte == 2 } else { byte != 0 }
+}
+
 /// The sight of the whole map, and its width and height. A row is of the ground's picture, where a point is at z - y / 2.
 pub fn sight_grid(m: &Mem) -> (Vec<u8>, usize, usize) {
     let (w, d) = grid(m);
@@ -500,8 +564,13 @@ fn at(a: &[Arg], i: usize) -> &Arg {
 }
 
 fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
-    const HIDE_DAMAGE: u32 = 1 << 14;
+    if let Arg::Strs(names) = at(a, 0) {
+        if names.iter().any(|n| n == b"speed") {
+            running(host(c)).0.fx.deaths.watched = true;
+        }
+    }
     let h: &Host = host(c);
+    let moves = h.client.as_deref().map(|cl| &cl.fx.deaths);
     let m = h.mem;
     let byte = |f: usize| move |r: u32| m.r8(r + f as u32) as i32;
     let half = |f: usize| move |r: u32| m.r16(r + f as u32) as i32;
@@ -509,12 +578,10 @@ fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let is = |bits: u8| move |r: u32| (relation(&m, r) & bits == bits) as i32;
     // what the interface's own panel shows of another player's unit
     let ours = |r: u32| relation(&m, r) & OWN_OR_CONTROLLED != 0;
-    let hides = |r: u32| {
-        let ty = half(U::unitDefIndex)(r);
-        is_type(h, ty) && m.r32(def_at(h, ty) + L::UnitDef::flags1) & HIDE_DAMAGE != 0
-    };
+    let hides = |r: u32| super::deaths::hides_damage(h, half(U::unitDefIndex)(r));
     use ViewUnit as U;
-    let known: [Column; 15] = [
+    let signed = |f: usize| move |r: u32| m.r16(r + f as u32) as i16 as i32;
+    let known: [Column; 21] = [
         ("id", false, &half(U::id)),
         ("type", false, &half(U::unitDefIndex)),
         ("owner", false, &byte(U::owner)),
@@ -522,12 +589,18 @@ fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("y", false, &place(U::y)),
         ("z", false, &place(U::z)),
         ("heading", false, &half(U::heading)),
-        ("health", false, &|r| if ours(r) || !hides(r) { half(U::health)(r) } else { -1 }),
+        ("pitch", false, &signed(U::pitch)),
+        ("bank", false, &signed(U::bank)),
+        ("flying", true, &|r| (m.r32(r + U::flags as u32) & 3 == 2) as i32),
+        ("speed", false, &|r| moves.map_or(0, |d| d.speed(half(U::id)(r)))),
+        ("moving", true, &|r| (byte(U::moved)(r) != 0) as i32),
+        ("health", false, &|r| if ours(r) || !hides(r) { signed(U::health)(r).max(0) } else { -1 }),
         ("kills", false, &|r| if ours(r) { half(U::killCount)(r) } else { 0 }),
         ("own", true, &is(1)),
         ("allied", true, &is(2)),
         ("selectable", true, &is(12)),
         ("building", true, &|r| (m.rf32(r + U::buildLeft as u32) != 0.0) as i32),
+        ("built", false, &|r| ((1.0 - m.rf32(r + U::buildLeft as u32) as f64).clamp(0.0, 1.0) * 1000.0) as i32),
         ("group", false, &byte(U::group)),
         ("order", false, &|r| if ours(r) { byte(U::orderKind)(r) } else { 0 }),
     ];
@@ -549,17 +622,110 @@ fn contacts(c: C, a: &[Arg], o: &mut Enc) -> Out {
     columns(at(a, 0), &contact_rows(&m), &known, o)
 }
 
+pub fn weapon_at(h: &Host, k: u32) -> u32 {
+    h.game + L::Game::weapons + L::WeaponDef::SIZE * k
+}
+
+/// A weapon's shot kind, or -1 for no weapon.
+pub fn shot_kind(h: &Host, weapon: u16) -> i32 {
+    if weapon < 256 { h.mem.r8(weapon_at(h, weapon as u32) + L::WeaponDef::shotKind) as i32 } else { -1 }
+}
+
 fn projectiles(c: C, a: &[Arg], o: &mut Enc) -> Out {
-    let m = host(c).mem;
+    let h: &mut Host = host(c);
+    let ui = running(h).0.ground.interface.clone();
+    let h: &Host = h;
+    let m = h.mem;
     let place = |f: usize| move |r: u32| m.r32(r + f as u32) as i32 >> 16;
     use ViewProjectile as P;
-    let known: [Column; 4] = [
-        ("weapon", false, &|r| m.r16(r + P::weaponIndex as u32) as i32),
+    let weapon = |r: u32| m.r16(r + P::weaponIndex as u32);
+    let start_seen = |r: u32| point_seen(&m, [P::startX, P::startY, P::startZ].map(|f| m.r32(r + f as u32) as i32));
+    // a start out of sight would tell where a hidden unit stands
+    let start = |f: usize, own: usize| move |r: u32| place(if start_seen(r) { f } else { own })(r);
+    let known: [Column; 12] = [
+        ("own", true, &|r| (m.r8(r + P::owner as u32) == m.r8(VIEW_BASE + PV::viewer as u32)) as i32),
+        ("weapon", false, &|r| weapon(r) as i32),
         ("x", false, &place(P::x)),
         ("y", false, &place(P::y)),
         ("z", false, &place(P::z)),
+        ("kind", false, &|r| shot_kind(h, weapon(r))),
+        ("startX", false, &start(P::startX, P::x)),
+        ("startY", false, &start(P::startY, P::y)),
+        ("startZ", false, &start(P::startZ, P::z)),
+        ("startSeen", true, &|r| start_seen(r) as i32),
+        ("tick", false, &|r| m.r32(r + P::spawnTick as u32) as i32),
+        ("color", false, &|r| match shot_kind(h, weapon(r)) {
+            fx::BEAM | fx::LIGHTNING => {
+                let k = m.r8(weapon_at(h, weapon(r) as u32) + L::WeaponDef::colour);
+                ui.as_ref().map_or(k, |t| t[k as usize]) as i32
+            }
+            _ => -1,
+        }),
     ];
     columns(at(a, 0), &rows(&m, PV::projectileCount, PV::projectiles_N, PV::projectiles, P::SIZE), &known, o)
+}
+
+fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let h: &mut Host = host(c);
+    let all = fx::explosions(h);
+    let h: &Host = h;
+    let m = h.mem;
+    let lava = fx::lava(h);
+    let ids: std::collections::HashMap<u32, i32> = all.iter().copied().collect();
+    let rows: Vec<u32> = all.iter().map(|b| b.0).collect();
+    use ViewDebris as D;
+    let half = |f: usize| move |r: u32| m.r16(r + f as u32);
+    let place = |f: usize| move |r: u32| m.r32(r + f as u32) as i32 >> 16;
+    let known: [Column; 7] = [
+        ("id", false, &|r| ids[&r]),
+        ("x", false, &place(D::x)),
+        ("y", false, &place(D::y)),
+        ("z", false, &place(D::z)),
+        ("frame", false, &|r| half(D::frame)(r) as i32),
+        ("size", false, &|r| fx::picture_size(h, half(D::sprite)(r), half(D::frame)(r))),
+        ("splash", true, &|r| fx::is_splash(half(D::sprite)(r), lava) as i32),
+    ];
+    columns(at(a, 0), &rows, &known, o)
+}
+
+/// The first call starts the watch, and has none yet.
+fn deaths(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let fx = &mut running(host(c)).0.fx;
+    (fx.deaths.watched, fx.hits.watched) = (true, true);
+    let (all, hits) = (&fx.deaths.now, &fx.hits);
+    let of = |r: u32| &all[r as usize];
+    let place = |i: usize| move |r: u32| of(r).place[i] >> 16;
+    let known: [Column; 7] = [
+        ("byMe", true, &|r| hits.struck(of(r)) as i32),
+        ("id", false, &|r| of(r).id),
+        ("type", false, &|r| of(r).ty),
+        ("owner", false, &|r| of(r).owner),
+        ("x", false, &place(0)),
+        ("y", false, &place(1)),
+        ("z", false, &place(2)),
+    ];
+    let rows: Vec<u32> = (0..all.len() as u32).collect();
+    columns(at(a, 0), &rows, &known, o)
+}
+
+/// The first call starts the watch, as that of the deaths, which tell a hit that was a unit's last.
+fn hits(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let fx = &mut running(host(c)).0.fx;
+    (fx.deaths.watched, fx.hits.watched) = (true, true);
+    let all = &fx.hits.now;
+    let of = |r: u32| &all[r as usize];
+    let known: [Column; 8] = [
+        ("x", false, &|r| of(r).place[0]),
+        ("y", false, &|r| of(r).place[1]),
+        ("z", false, &|r| of(r).place[2]),
+        ("target", false, &|r| of(r).target),
+        ("type", false, &|r| of(r).ty),
+        ("weapon", false, &|r| of(r).weapon),
+        ("damage", false, &|r| of(r).damage),
+        ("kill", true, &|r| of(r).kill as i32),
+    ];
+    let rows: Vec<u32> = (0..all.len() as u32).collect();
+    columns(at(a, 0), &rows, &known, o)
 }
 
 fn features(c: C, a: &[Arg], o: &mut Enc) -> Out {
@@ -690,7 +856,7 @@ fn custom(h: &Host, weapon: bool, k: u32, t: &mut Table) {
     }
 }
 
-fn def_at(h: &Host, ty: i32) -> u32 {
+pub fn def_at(h: &Host, ty: i32) -> u32 {
     h.blk(h.g32(L::Game::defs)) + L::UnitDef::SIZE * ty as u32
 }
 
@@ -700,7 +866,50 @@ pub fn footprint(h: &Host, ty: i32) -> (i32, i32) {
     (h.mem.r16(d + L::UnitDef::footprintx) as i32, h.mem.r16(d + L::UnitDef::footprintz) as i32)
 }
 
-fn feature_at(h: &Host, k: i32) -> Option<u32> {
+/// The width and length in pixels of a unit type's model at rest, from the pieces the match has loaded: over the corners of its faces,
+/// but for those of fewer than 3 and each piece's selection face, which the load makes its first.
+fn model_size(h: &Host, ty: i32) -> Option<(i32, i32)> {
+    use L::Object3do as O;
+    const MOST: usize = 4096;
+    let m = &h.mem;
+    let types = h.g32(L::Game::types);
+    if types == 0 {
+        return None;
+    }
+    let (mut low, mut high) = ([i64::MAX; 2], [i64::MIN; 2]);
+    let mut left = vec![(m.r32(h.blk(types) + 4 * ty as u32), [0i64; 2])];
+    let mut walked = 0;
+    while let Some((node, from)) = left.pop() {
+        if node == 0 || !m.ok(node, O::SIZE as usize) {
+            continue;
+        }
+        walked += 1;
+        if walked > MOST {
+            return None;
+        }
+        left.push((m.r32(node + O::sibling), from));
+        let place = [from[0] + m.r32(node + O::box_x) as i32 as i64, from[1] + m.r32(node + O::box_z) as i32 as i64];
+        left.push((m.r32(node + O::child), place));
+        let (points, faces, n) = (m.r32(node + O::vertices), m.r32(node + O::faces), m.r32(node + O::faceCount).min(MOST as u32));
+        let first = (m.r32(node + O::firstFace) as i32 != -1) as u32;
+        for f in (first..n).map(|k| faces + L::PieceFrame::SIZE * k) {
+            let (count, corners) = (m.r32(f + L::PieceFrame::count), m.r32(f + L::PieceFrame::indices));
+            if !(3..=MOST as u32).contains(&count) {
+                continue;
+            }
+            for v in (0..count).map(|k| points + 12 * m.r16(corners + 2 * k) as u32) {
+                for (i, at) in [v, v + 8].into_iter().enumerate() {
+                    let p = place[i] + m.r32(at) as i32 as i64;
+                    (low[i], high[i]) = (low[i].min(p), high[i].max(p));
+                }
+            }
+        }
+    }
+    let size = |i: usize| i32::try_from((high[i] - low[i] + 0xffff) >> 16).ok();
+    if low[0] > high[0] { None } else { Some((size(0)?, size(1)?)) }
+}
+
+pub fn feature_at(h: &Host, k: i32) -> Option<u32> {
     (k >= 0 && (k as u32) < h.g32(L::Game::featureCount)).then(|| h.blk(h.g32(L::Game::features)) + L::Feature::SIZE * k as u32)
 }
 
@@ -755,6 +964,18 @@ fn unit_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     t.key("builder").bool(flags & 1 << 6 != 0);
     t.key("flying").bool(flags & 1 << 11 != 0);
     t.key("mobile").bool(m.r8(d + U::mobile) != 0);
+    t.key("canHover").bool(flags & 1 << 12 != 0);
+    t.key("floater").bool(flags & 1 << 19 != 0);
+    t.key("amphibious").bool(flags & 1 << 21 != 0);
+    let class = m.r32(d + U::movementclass);
+    let class = if class == 0 { 0 } else { m.r32(h.blk(class) + L::MovementClass::name) };
+    t.key("movementClass").str(&if class == 0 { Vec::new() } else { cstr(&m, class, 100) });
+    t.key("waterline").int(m.r8(d + U::draft) as i32);
+    t.key("minWaterDepth").int(half(U::minwaterdepth) as i16 as i32);
+    t.key("modelHeight").int(half(U::modelMaxYHigh) as i16 as i32);
+    let (width, length) = model_size(h, k).unwrap_or((16 * half(U::footprintx), 16 * half(U::footprintz)));
+    t.key("modelWidth").int(width);
+    t.key("modelLength").int(length);
     let weapons = h.game + L::Game::weapons;
     let armed: Vec<i32> = (0..3).map(|i| m.r32(d + U::weapons + 4 * i)).filter(|w| *w != 0).map(|w| (h.blk(w).wrapping_sub(weapons) / L::WeaponDef::SIZE) as i32).filter(|w| *w != 0).collect();
     t.key("weapons").ints(&armed);
@@ -781,10 +1002,46 @@ fn weapon_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     t.key("coverage").int(m.r32(d + W::coverage) as i32);
     t.key("area").int(m.r16(d + W::areaOfEffect) as i32);
     t.key("reload").int(m.r16(d + W::reloadTime) as i32);
+    t.key("kind").int(m.r8(d + W::shotKind) as i32);
+    t.key("damage").int(m.r16(d + W::damage) as i32);
+    t.key("velocity").float(m.r32(d + W::speed) as i32 as f64 / 65536.0);
+    t.key("shake").int(m.r32(d + W::shakeMagnitude) as i32);
     let flags = m.r32(d + W::flags);
+    t.key("ballistic").bool(flags & 1 << 1 != 0);
+    t.key("startSmoke").bool(flags & 1 << 9 != 0);
     t.key("targetable").bool(flags & 1 << 29 != 0);
     t.key("interceptor").bool(flags & 1 << 30 != 0);
     t.end(o)
+}
+
+/// The features of the game's files, by their names in lower case, read when they are first asked for: of the first record of a name, as
+/// the game takes it.
+fn feature_files(h: &mut Host) -> &std::collections::HashMap<Vec<u8>, FeatureFile> {
+    if h.client.as_deref().is_some_and(|cl| cl.feature_files.is_none()) {
+        let mut all = std::collections::HashMap::new();
+        let paths = h.files.as_mut().map_or(Vec::new(), |f| {
+            f.set_viewing(false);
+            f.tree(b"features", b"*.tdf", -1, 1)
+        });
+        for path in paths {
+            let Some(d) = file(h, &path, false).and_then(|f| files::tdf::Document::parse(&f).ok()) else { continue };
+            for s in d.root().sections() {
+                let word = |k: &str| s.raw_value(k).unwrap_or_default().trim_ascii().to_ascii_lowercase();
+                all.entry(s.name().to_ascii_lowercase()).or_insert_with(|| FeatureFile { category: word("category"), pictures: word("filename") });
+            }
+        }
+        view_files(h);
+        if let Some(cl) = h.client.as_deref_mut() {
+            cl.feature_files = Some(all);
+        }
+    }
+    h.client.as_deref().and_then(|cl| cl.feature_files.as_ref()).expect("the machine runs client mods")
+}
+
+/// What the file of the feature type at `d` says, or nothing when there is none of its name.
+pub fn feature_file(h: &mut Host, d: u32) -> FeatureFile {
+    let name = cstr(&h.mem, d + L::Feature::name, 32).to_ascii_lowercase();
+    feature_files(h).get(&name).cloned().unwrap_or_default()
 }
 
 fn feature_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
@@ -796,7 +1053,11 @@ fn feature_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     };
     let m = h.mem;
     let mut t = Table::default();
+    t.key("category").str(&feature_file(h, d).category);
     t.key("name").str(&cstr(&m, d + F::name, 32));
+    t.key("height").int(m.r8(d + F::height) as i32);
+    t.key("model").bool(m.r16(d + F::flags16) & 1 == 0);
+    t.key("flammable").bool(m.r16(d + F::flags16) & 1 << 4 != 0);
     t.key("footprintX").int(m.r16(d + F::footprintX) as i32);
     t.key("footprintZ").int(m.r16(d + F::footprintZ) as i32);
     t.key("metal").int(m.rf32(d + F::metal) as i32);

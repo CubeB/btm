@@ -265,6 +265,12 @@ pub fn has_script_mods() -> bool {
     lock(&ACTIVE).as_ref().is_some_and(|s| !s.script_mods.is_empty())
 }
 
+/// Whether a client script of the active session, used or not, names the visual effects (`Fx`): only then is it worth making them ready.
+pub fn names_effects() -> bool {
+    let named = |t: &[u8]| t.windows(3).any(|w| w == b"Fx.");
+    lock(&ACTIVE).as_ref().is_some_and(|s| s.script_mods.iter().flat_map(|m| &m.scripts).any(|x| named(&x.text)))
+}
+
 pub fn activate(s: Option<Session>) {
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = s;
 }

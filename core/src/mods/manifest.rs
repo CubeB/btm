@@ -104,7 +104,7 @@ pub const FORMAT: i64 = 1;
 /// The options a mod may set, each with the least and the largest value it takes.
 pub const OPTIONS: [(&str, i64, i64); 3] =
     [("cob_value_sets", 1, 2), ("sizes.max_units", DEFAULT_LIMIT as i64, MAX_LIMIT as i64), ("search_steps", STOCK_SEARCH_STEPS, MAX_SEARCH_STEPS)];
-pub const SUPPORTED: [(&str, i64); 5] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1)];
+pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("fx", 1)];
 pub const IMPORTS: [&str; 8] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite"];
 
 fn people_text(s: &str, max: usize) -> bool {

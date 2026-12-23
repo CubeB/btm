@@ -178,7 +178,7 @@ goes on with what it had before the call, and it has the full fuel again with ea
 
 - **Owned:** the mod menu's state, each running mod's Lua state, its images (section 4.6), its count of errors, and the queue of actions. All of
   it is the player's machine's own, outside the shared memory. It is never hashed, saved or recorded, and it ends with
-  the match. What the player set in the mod menu stays until the program ends.
+  the match, but for the text of `Client.save`. What the player set in the mod menu stays until the program ends.
 - **Read:** the player's view of the last tick, the map, the unit, weapon and feature definitions, and the files of the
   player's own namespace (`specs/mods.md`, section 4.4).
 - **Between frames** the presentation keeps whether the view is covered and the pointed place.
@@ -203,12 +203,16 @@ Within one call, only the order of import calls is observable.
 In a frame with a view, in this order:
 
 1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4).
-2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each.
+2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each, and after each its mod's "frame2".
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
    as it needs them.
 5. It draws. When a building is being placed, it first works out the preview's site, so `siteX`, `siteZ` and `siteValid`
-   are those of the preview at every draw point. "drawground", "selection", "drawworld", "draw" and "drawscreen" callbacks run at the draw points.
+   are those of the preview at every draw point. "drawground", "selection", "drawworld", "draw" and "drawscreen" callbacks run at the draw points,
+   and after each "draw" its mod's "draw2".
+
+"frame2" and "draw2" can do all that "frame" and "draw" can, and what this spec says of these holds for them too. They give a mod with much to do
+a second callback with a budget of its own (section 4.8). They run whether or not the mod has the first of the two, and after an error in it.
 
 An action queued in step 4 or 5 is applied in the next frame's step 3. A command is sent when its function is called, so
 it takes the same tick as a command the presentation sends in that frame.
@@ -221,13 +225,39 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 
 | Name | What it is |
 | --- | --- |
-| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "drawground", "drawworld", "draw", "drawscreen", "selection", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
+| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "frame2", "drawground", "drawworld", "draw", "draw2", "drawscreen", "selection", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
 | `Client.startTick`, `Client.late` | the tick the scripts started at; `true` when it is more than 1 |
 | `Client.tick()` | the tick of the view |
 | `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
 | `Client.setting(n)` | the value of the mod's *n*th setting, from 1, in declaration order, as `Mod.setting` of `specs/lua.md` gives it; for a client setting, the player's value |
 | `Client.file(path)` | the bytes of a file of the player's namespace as a string, or `nil`. A mod's own icons and texts are unsynced "data" parts, read this way |
+| `Client.save(text)` | keeps a string of at most 4096 bytes, any bytes, for the mod on this machine, in place of the one before. `true` when it is kept; `false` when it is longer or this run keeps nothing (below) |
+| `Client.saved()` | the string kept last, in this match or in an earlier one, or `nil` |
+| `Client.sound(path, volume[, x, z])` | plays a sound file of the player's namespace (below). `true` when it is played, `false` when it is not. *volume* is an amplitude, any finite number, held to 0 to 1; *x*, *z* a place in world pixels, both or neither |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
+
+**Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
+digits and a digest of the whole name, in the folder that the environment variable `BTM_CLIENT_SAVES` names when it is set and not empty,
+else in the folder `client-saves` beside the default mod store's `store` (`specs/mods.md`, section 4.2). Without the variable, a run with no
+player at it (a headless one, in real time or not) keeps nothing and reads nothing. A changed text is written beside the frames, at most once a second for a mod, and at the
+match's end; the file is replaced whole. A file that is missing, longer or can't be read counts as none, and one that can't be written
+is a line on the error stream: neither is an error of the script. The text is the player's own: no other machine is told of it, and it is in no
+hash, record or save of the match. A script that makes orders depend on it makes them as a player would.
+
+**Sounds.** *path* is as in `Client.file`, so a mod's own sounds are unsynced "data" parts. The file is a RIFF WAVE file of at most 1048576 bytes with a
+"fmt " chunk before its "data" chunk: format 1 (PCM), 1 or 2 channels, 8 or 16 bits a sample, 8000 to 48000 frames a second, and at least one frame. A
+"data" chunk that is cut short plays as far as it goes. It is played once from its start.
+
+- The result is `false`, and nothing plays, for a file that is missing or is not as above, when the scripts of all mods have started 8 sounds in this frame, and
+  for a new path when 64 paths have been asked for in the match or the sounds kept would pass 16777216 samples. A path is read once a match, and that reading counts as one of `Client.file`.
+- The amplitude is *volume* times the player's volume of the game's effects. With a place, it is also panned and fainter with distance as a sound of the
+  game's own in the positional sound mode is, whatever the player's sound mode: the place it is given has the ground's height there, or the sea's where that is higher, and is taken
+  from the middle of the battle rect as `specs/presentation-sound.md`, section 4.5, does it.
+- At most 16 sounds of scripts play at once: one more cuts the oldest. They take none of the voices of the game's own sounds, which play as they do without
+  them, and they end when the game stops all of its sounds.
+- Each sound played is a line of the frame's sound log, after those of the presentation: the tick, `client_sound`, the mod's name, `/` and the path (a byte that is not
+  printable ASCII as `?`), the volume in thousandths, then x, `-` and z of the place from the middle, or three `-`. A run with no window logs it and plays nothing. The counts and
+  digests of the presentation's own sound requests leave it out.
 
 ### 4.4 Input
 
@@ -260,20 +290,63 @@ are as the event it is given leaves them, and `shift`, `ctrl` and `alt` too; `UI
 **Column reads.** A function below with *columns* takes a list of column names and returns a table with a list for each,
 all of one length and order, and that length as `n`. An unknown column is an error. It is one host call whatever the
 number of rows. A column, a definition's field or a state's field that says whether something is so is a boolean: `own`,
-`allied`, `selectable`, `building`, `sonar`, `seen`, `builder`, `flying`, `mobile`, `reclaimable`, `indestructible` and
-`geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
+`allied`, `selectable`, `building`, `moving`, `sonar`, `seen`, `startSeen`, `splash`, `builder`, `flying`, `mobile`, `canHover`, `floater`,
+`amphibious`, `reclaimable`, `indestructible` and `geothermal`, and the flags and buttons of `UI.state()`. `building` is true while the unit is under construction. A feature's
 `cx`, `cz` are its north-west cell.
 
 | Function | Rows | Columns |
 | --- | --- | --- |
-| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1` |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1`. The `health` of a unit that is dying is 0 |
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
-| `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z` |
+| `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own` |
+| `View.explosions(columns)` | the explosions in sight, splashes included | `id`, `x`, `y`, `z`, `frame`, `size`, `splash` |
+| `View.deaths(columns)` | the units that the player just saw blow up | `id`, `type`, `owner`, `x`, `y`, `z`, `byMe` |
+| `View.hits(columns)` | the player's own shots that just hit an enemy unit it sees | `x`, `y`, `z`, `target`, `type`, `weapon`, `damage`, `kill` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
 | `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
 
 A contact has no type, and its position is the one the radar shows, not the unit's. A feature's `x` and `z` are the middle of its
 footprint, and `y` the ground there; its sight is that of the middle of its north-west cell.
+
+A **death** is a unit that the view showed when the match's last view was read and shows no more, whose last place is in sight by the test of
+`specs/presentation-battle.md`, section 4.B.7, while an explosion that is in sight too began near that place: at most 24 pixels away along each axis, and
+16 more for each tick since. The explosion's picture is one of the four of the type's `explodeas` and `selfdestructas` weapons, on land and on water. So a unit
+that goes out of sight, hides, is loaded, is captured or is reclaimed is none, and neither is one that dies with no such explosion: one that is unfinished, one whose
+death weapon has no picture, and one whose death weapon a mod's hook replaces. `x`, `y`, `z` is where the unit was last shown. A death is given in one frame
+only, the first after it. The first call of `View.deaths` by any mod starts the watch and gives no row.
+
+A **hit** is worked out from the view alone, when the match's last view was *p* ticks ago. An own shot (`own`) of that view is gone: the shots of one weapon and firing tick
+are told apart by where each was going. A unit of that view that is neither the player's own, nor allied, nor controlled by it was damaged since: its
+`recentlyDamaged` is above what it was less *p* (and above 0), or it is one of this frame's deaths. The hit is on the nearest such unit to where the shot ended. That is an explosion that just
+began, with the picture of the shot's weapon, at most 32 pixels over the ground from the way the shot would have gone in the *p* ticks; the unit is then at most half the weapon's `area`, or 16 pixels where that
+is more, away from it. Without such an explosion it is that way itself, and 16 pixels. Both distances are over the ground and from the unit's middle, less 8 pixels for each cell of its footprint's longer side.
+
+Each shot gives at most one hit, in one frame only. `x`, `y`, `z` is the explosion's place, or the unit's without one. `target` and `type` are the unit's. `damage` is the health that
+the unit lost since the view before, shared evenly between the hits on it that came together, the first ones taking what is left over; for a unit that blew up it is all the health it had, and for a
+type with `hidedamage=1` it is 0. `kill` is true when the unit's health
+ran out in that step, or when it blew up in it with health left or with `hidedamage=1`; of hits that came together, only the last has it. It may blow up some ticks later: `View.deaths` tells that. So it is a good guess and no record: a shot that is fired and ends between two views is
+missed, damage of others that came in the same ticks is counted with it, and only one of the units that a blast hits is told. The first call of `View.hits` or
+`View.deaths` by any mod starts the watch and gives no row.
+
+`byMe` of a death is true when a hit struck that unit in the last 30 ticks: the player had a hand in it, whoever's the last blow was. `own` of a projectile is true for one that the player fired.
+
+`flying` is true for a unit in the air (bits 0 and 1 of the view's `flags` are 2), so not for an aircraft that has landed. `speed` is how fast the unit's place moved over the ground between the last two views, in pixels a
+second of 30 ticks, rounded; it is 0 for a unit that the view before didn't show, and in the first frame in which a script asks for it. `built` is how far the unit is built, from 0 to 1000 for a finished one, rounded down.
+
+A unit's `y` is its own height, in the air for an aircraft. `heading`, `pitch` and `bank` are its angles, 65536 to a turn: `heading` from 0 to 65535, the other two from
+-32768 to 32767. `moving` is true when its own movement changed its place in the last tick; it is false for a structure and for a unit that is carried.
+
+A projectile's `kind` is its weapon's shot kind, 0 to 7 (`specs/presentation-battle.md`, section 4.D.5): 0 a beam, 1, 3 and 6 a model,
+2 a lens, 4 a shell, 5 a flame, 7 lightning. `startX`, `startY`, `startZ` are where it was fired from, the place of the weapon's muzzle piece, in world pixels, and `tick` the tick it was fired
+at. A start that is not in sight would tell of a unit the player doesn't see: `startSeen` is then false and the start is the
+projectile's own place. The start of a beam follows its end once the beam's `duration` is over (`specs/weapons.md`), so the muzzle is the start in the row's first ticks. `color` is the palette index that a beam or a lightning is drawn in, and -1 for the other kinds.
+
+An explosion is a row of the view's debris that has a picture and whose place is in sight by the test of
+`specs/presentation-battle.md`, section 4.B.7. The view holds the rows of unseen places too, and a script isn't given them. `id` is a
+number from 1 that stays with the explosion and is not used again in the match. It is given when the explosion is first
+read in sight, so an `id` that a script hasn't seen is a new explosion, and the numbers tell nothing of those that nobody saw. `frame` is the
+number of its picture's frame, from 0, and `size` that frame's longer side in pixels, 0 when it isn't known. `splash` is true for a splash
+of water.
 
 | Function | Result |
 | --- | --- |
@@ -281,11 +354,23 @@ footprint, and `y` the ground there; its sight is that of the middle of its nort
 | `View.sight(x, z)` | 0 unexplored, 1 explored, 2 in sight, for a world pixel; 0 outside the map. With line of sight off every explored cell is 2 |
 | `View.sightGrid()` | the whole grid: a string of one byte (0, 1 or 2) for each square of 32 pixels of the flat picture of the ground, where a point is at z − floor(y / 2), row by row, then its width and height |
 | `Map.size()` | the width and height in cells, then the sea level |
+| `Map.lava()` | `true` when the map's sea is lava: its `lavaworld` is not 0 |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
-| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
-| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), and the booleans `targetable` and `interceptor`, the weapon file's keys of those names |
-| `FeatureDefs[k]` | `name`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), `kind` (a projectile's, above), `damage` (the default one), `velocity` (pixels a tick), `shake` (the key `shakemagnitude`), and the booleans `ballistic`, `startSmoke`, `targetable` and `interceptor`, the weapon file's keys of those names |
+| `FeatureDefs[k]` | `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
+
+A feature type's `category` is the key of that name in the feature's file, in lower case, and "" without one; `height` is the key `height` as the game keeps it, 0 to
+255; `model` is true for one drawn as a model, a wreck for example, and false for one drawn as a picture; `flammable` is the key `flamable`.
+A **tree** is a type whose `category` is `trees`.
+
+`canHover`, `floater`, `amphibious`, `waterline` and `minWaterDepth` are the keys of the unit's file of those names, as
+`specs/units.md` reads them. `movementClass` is the name of the type's movement class, as the game's `gamedata/moveinfo.tdf` writes it, and "" for a type without one. `modelHeight`, `modelWidth` (along x) and `modelLength` (along z) are the size in pixels of the type's
+model at rest and unturned: the height is the one the game itself uses, and the other two are over the corners of the model's faces, but
+for a piece's selection face and faces of fewer than 3 corners, rounded up. They are 16 times the footprint when the match has no model for the type. A
+**surface ship** is a unit whose type is `mobile` and a `floater`, isn't `flying` and hasn't `canHover`, and whose `y` + `modelHeight` is above the
+sea level; at or below it, it is a submarine.
 
 **The interface.**
 
@@ -363,6 +448,7 @@ outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 | `Draw.site(type, cx, cz, color)` | the outline of the type's footprint at that cell, on the pixels of the game's own placement box: at the height `ClientTest` gives the site, which is the lowest ground under the building, or the water's for one that floats; while the view is covered, its place in the covering mod's map rectangle, or nothing when that mod gave none |
 | `Draw.color(player)` | not a drawing: the palette index of a player's colour |
 | `Draw.nano(colors)` | not a drawing, and it can be called at any time: the nano particles' colours from the next frame on, a list of at most 7. A particle of colour 161 + *i* (`specs/presentation-battle.md`, 4.D.4.5) takes entry *i* of them, counted from 0 and round again. The list given last wins; an empty list, or `nil`, gives up the mod's own, and so does the mod's being dropped or started anew (section 4.10), and then the last of the other mods' lists is used |
+| `Draw.rgb(color)` | not a drawing: the red, green and blue of a palette index, three numbers from 0 to 1. It can be called at any time |
 
 **Images.** Each function gives a handle, or `nil` when the file isn't there or isn't what it should be. They can be called
 at any time. `Image.free(image)` gives one up. A mod holds at most 256 images and 16777216 pixels; past that the
@@ -412,7 +498,7 @@ what the one before it left. They don't run for an order that a script gives.
 ### 4.8 Limits, errors and dropped mods
 
 - **Instructions** are counted as `specs/lua.md`, section 4.4, counts them. A script's load may take 10000 firings, a
-  callback 1000 (about 1,000,000 instructions), and all of a mod's callbacks of one frame together 4000. The firing that
+  callback 1000 (about 1,000,000 instructions), and all of a mod's callbacks of one frame together 6000. The firing that
   reaches a limit raises `instruction limit reached`.
 - **Fuel** is 1100000000 for a load and 110000000 for a callback.
 - **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
@@ -424,7 +510,9 @@ what the one before it left. They don't run for an order that a script gives.
   and doesn't read a file with more places of frames and parts than a quarter of its bytes or 1048576, or more runs or more rows than four
   times what it counts, or more than 134217728 runs, as one whose pieces lie over each other can have. `Draw.color` counts as `Image.gaf` when it reads a colour.
   A load counts as a frame of its own.
-- **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
+- **Effects.** A frame holds at most 1024 lights, 64 rings, 4096 wakes, 2048 puffs, 8192 marks, 64 flares, 4096 shards, 32 lifts, 1024 topples, 256 hazes, 2048 trails, 64 gusts and 128 builds, those of all the mods together. A call that would pass one is an error and adds
+  nothing.
+- **An error** in a callback ends that callback. What it drew, sent, queued and asked of the effects pass before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.
 - **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
@@ -438,9 +526,10 @@ what the one before it left. They don't run for an order that a script gives.
 ### 4.9 What a script can see
 
 A script reads what the player's view holds and no more: `View` is made from that view, which leaves out what the player
-doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
+doesn't see. Where the view holds more, for the presentation to put under the fog, a script gets less: `View.explosions` leaves out
+those out of sight, and `View.projectiles` a start out of sight. `View.hits` and `View.deaths` are worked out from the view's rows and name no unit that it didn't show. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
 the definitions are the map's and the game's data, which every player has. Of what the view holds of another player's unit, a script gets only what the
-interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
+interface shows (section 4.5) and what its picture does (`flying`, `built`), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
 no sandbox against a player who changes btm itself.
 
 ### 4.10 Settings and the mod menu
@@ -479,6 +568,13 @@ doesn't pause the match.
 
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
+
+The key `fx` is the major version of the effects pass and of what came with it, which is 1: `Fx` (section 4.14), `Client.save`, `Client.saved`,
+`Client.sound`, the "frame2" and "draw2" callbacks, `Draw.rgb`, `Map.lava`, `View.explosions`, `View.deaths`, `View.hits`, the
+columns `pitch`, `bank`, `moving`, `flying`, `speed` and `built` of `View.units`, the columns of `View.projectiles` but `weapon`, `x`, `y` and `z`, and the fields
+`canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `modelHeight`, `modelWidth` and `modelLength` of `UnitDefs`, `kind`, `damage`, `velocity`, `shake`,
+`ballistic` and `startSmoke` of `WeaponDefs`, and `category`, `height`, `model` and `flammable` of `FeatureDefs`. A mod that needs any of them gives the key, so that a btm without them refuses the mod and says
+what it needs. One that can do without tests for the table or the function (`if Fx then`), and gives no key.
 
 ### 4.12 The reference mods
 
@@ -584,11 +680,91 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
 
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
-- A script keeps nothing from one match to the next, and makes no sound.
+- A script keeps only one short text from one match to the next (`Client.save`).
+- The option that turns the game's sounds off doesn't reach `Client.sound`, only the volume of the effects does: a mod with sounds has a setting of its own.
 - A mod's unsynced data parts can't be switched on or off during a match, and what the mod menu sets isn't kept when the
   program ends.
 - Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
 - The menus have no client Lua.
+
+### 4.14 The effects pass
+
+The **effects pass** is a pass of the host's window over the frame, which adds light and moves pixels of the battle after its items are drawn.
+A script asks for it with `Fx`, in a "draw" or "draw2" callback only: anywhere else, "drawscreen" included, a function of `Fx` is an error. What is asked
+for holds for that frame alone. This section states what the scripts give the pass; what it paints is display only, and the match, the
+records and the hashes know nothing of it.
+
+Positions are pixels of the frame, as those of section 4.6, but may lie between pixels. Every argument is a finite number, else the call is an error; a
+number past the end of its range counts as that end. A position is from -16384 to 16384.
+
+| Function | What it asks for | Ranges |
+| --- | --- | --- |
+| `Fx.light(x, y, radius, r, g, b, h)` | a soft round light, added to the picture: full in the middle and nothing at *radius*. *h* is its height, on the scale of a unit's `y`; without it, that of the ground, or of the sea where it is higher, that shows at *x*, *y* | *radius* to 4096; *r*, *g*, *b* 0 to 16, where 1 is full; *h* -1024 to 4096 |
+| `Fx.ring(x, y, radius, width, strength)` | a shockwave: the picture is bent outwards by up to *strength* pixels, in a ring of *width* at *radius* | *radius* to 4096, *width* to 1024, *strength* to 64 |
+| `Fx.wake(ax, ay, bx, by, halfA, halfB, heightA, heightB, foamA, foamB)` | a piece of a wake between two cross-sections, at *a* and at *b*: each a middle, half its width in pixels, the height of the water and the foam on it. Only on water | half widths to 512; heights and foam 0 to 1 |
+| `Fx.puff(x, y, h, radius, alpha, r, g, b, seed)` | a soft puff of smoke at height *h*, over the world and under the fog of war, the later over the earlier. *alpha* is how much it hides in the middle, and *seed* picks its shape | *h* -1024 to 4096; *radius* to 1024; *alpha* 0 to 1; *r*, *g*, *b* 0 to 16; *seed* -1000000 to 1000000 |
+| `Fx.mark(kind, ax, ay, bx, by, half, phase, alpha)` | a mark pressed into the ground, never on water: a run of a track from *a* to *b* for the *kind* "tread" or "wheel", one print for "foot", its heel at *a* and its toe at *b*, a blast crater for "crater", a burn for "scorch" or an oil stain for "oil", these three with the middle at *a* and *half* the radius; their *bx*, *by* and *phase* are not looked at and may be `nil`. *half* is half its width, *phase* the length of the track before *a*, *alpha* how strong it is | *half* to 256; *phase* -1000000 to 1000000; *alpha* 0 to 1 |
+| `Fx.flare(x, y, size, strength, r, g, b)` | a camera's lens flare on something bright: a star and a streak at the place, and ghosts on the line through the battle rect's middle | *size* to 1024; *strength*, *r*, *g*, *b* 0 to 16 |
+| `Fx.shard(x, y, h, size, ax, ay, az, r, g, b, heat [, over])` | a flying piece of wreckage: a solid plate *size* long at height *h*, turned by the angles in radians about the map's x, y and z axes. *heat* makes it glow; *over* draws it over explosions, which hide the others | *h* -1024 to 4096; *size* to 256; angles -1000000 to 1000000; *r*, *g*, *b* 0 to 16; *heat* 0 to 1 |
+| `Fx.lift(unit, up)` | the unit of that number is drawn *up* pixels of height above where it is, with what it carries and its shadow | *up* 0 to 4096 |
+| `Fx.topple(cx, cz, angle, heading, burnt)` | the feature whose north-west cell is *cx*, *cz* is drawn falling over about its foot, with its shadow: *angle* radians from upright, towards *heading* on the screen (0 to the right, clockwise). *burnt* makes it darker | *angle* 0 to pi; *heading* -1000000 to 1000000; *burnt* 0 to 1 |
+| `Fx.shadows(strength, softness, lights)` | shadows cast from the shapes of the models and the ground, in place of the game's flat ones; with *lights* true, the strongest lights cast them too | *strength* 0 to 1; *softness* 0 to 64 |
+| `Fx.crisp(on)` | with *on* true, the sharpest picture: structures are drawn as with the anti-alias option off, whatever the option says, and the picture that `Fx.shake` moves and the frame scaled to the window take the nearest pixel, without blending | a boolean, false when nothing asks |
+| `Fx.glow(strength, radius)` | bright pixels of the things that give light (below) spread by *strength* over about *radius* pixels | *strength* to 4, *radius* to 64 |
+| `Fx.water(fields)` | how the water looks: a table with any of `caustics` (strength, default 0), `scale` (the size in pixels of a caustic cell, default 64), `surf` (the strength of the waves that roll in to the coasts, default 0) and `reach` (how far out in pixels they start, default 96). Another field is an error | `caustics` 0 to 3; `surf` 0 to 1; `scale` 4 to 1024; `reach` to 1024 |
+| `Fx.haze(x, y, h, radius, strength)` | hot air at height *h*: the picture of the world behind it shimmers by up to *strength* pixels, full in the middle and nothing at *radius* | *h* -1024 to 4096; *radius* to 1024; *strength* to 32 |
+| `Fx.trail(ax, ay, bx, by, halfA, halfB, hA, hB, alphaA, alphaB, r, g, b)` | a piece of a ribbon of vapour in the air from *a* to *b*, with half its width, its height and how much it hides at each end | half widths to 256; *hA*, *hB* -1024 to 4096; *alphaA*, *alphaB* 0 to 1; *r*, *g*, *b* 0 to 16 |
+| `Fx.wind(strength, heading)` | the wind, towards *heading* on the screen (0 to the right, clockwise): plants sway, and waves of light run over green ground | *strength* to 4; *heading* -1000000 to 1000000 |
+| `Fx.gust(x, y, radius, width, strength)` | a blast's push: plants and grass bend away from *x*, *y*, most at *radius* and in a band of *width* about it | *radius* to 4096; *width* to 1024; *strength* to 4 |
+| `Fx.build(unit, strength, r, g, b)` | the unit of that number, while it is under construction, shown as a hologram of that colour above the part that is built | *strength* to 4; *r*, *g*, *b* 0 to 16 |
+| `Fx.grade(fields)` | the colours of the battle's whole picture: a table with any of `hue` (turned by so many radians, default 0), `saturation` and `contrast` (default 1, for none) and `flash` (a list of red, green, blue and alpha that is laid over it, default none). Another field is an error, and so is a `flash` that is not four finite numbers | `hue` -1000000 to 1000000; `saturation` and `contrast` 0 to 4; `flash` colours 0 to 4, its alpha 0 to 1 |
+| `Fx.shake(x, y, angle)` | the picture of the battle is turned by *angle* radians, clockwise on the screen, about the battle rect's middle, then moved by *x*, *y* pixels, and enlarged by just enough to leave no bare edge | *x*, *y* -96 to 96; *angle* -0.2 to 0.2 |
+
+- **Lifts and topples** change the picture alone: the unit and the feature stay in the match as and where they are, for orders, clicks and shots too. Each unit and
+  each feature has one: the last call holds. One that the frame draws nothing of (it isn't in the player's view, or isn't on the screen) is left out, without an error and
+  without a word to the script. The selection box and the bars of a lifted unit are not moved.
+- **Wreckage** is hidden by the models that are higher where it is seen, and by the game's pictures of explosions, flames and shells wherever they cover it, whatever its height:
+  a piece inside or behind an explosion comes out of it as it flies clear. One with *over* true is hidden by no such picture. `Fx.shards` takes *over* last, after how many there are:
+  true or false for all, or a list with a number for each, where 0 is false.
+- **Many in one call.** `Fx.lights`, `Fx.wakes`, `Fx.puffs`, `Fx.marks`, `Fx.shards`, `Fx.topples`, `Fx.hazes` and `Fx.trails` take the arguments of `Fx.light`, `Fx.wake`, `Fx.puff`, `Fx.mark`, `Fx.shard`, `Fx.topple`, `Fx.haze` and `Fx.trail`, and
+  after the last of them (*h* of a light counts, as `nil` when it is left out) an optional *n*. Each argument but the *kind* of `Fx.marks`, which is one for the call, is a list with
+  a number for each thing, or one number for all of them. The first (*x*, *ax*) is always a list. The things are the first *n* entries of the lists; without
+  *n*, as many as the first list has. A list shorter than that is an error, and longer ones are not. A call adds all its things, or none when it is an error.
+- **Plants** are the features in the view that a script doesn't topple in the frame and whose category (section 4.5) has the word `trees` or `foliage`. The host works out how far the
+  top of each is moved to the side, at most 48 pixels, from the wind, with a time of its own for each plant, and from the gusts; the foot and the shadow stay. Only the picture moves.
+- **Builds** are of the units that the view shows under construction, and how far one is built is the view's, never the script's word. For each unit the last call holds. One
+  that another carries, as a unit in a factory is, counts as any other. Another unit, and one that the frame doesn't draw, is left out without an error and without a word to the script.
+- The calls of `Fx.grade` in a frame come one on the other, over all mods too: hues add up, saturations and contrasts multiply, each held to 4 at the most, and a flash is laid over
+  those before it.
+- Lights, rings, wakes, puffs, marks, flares, shards, hazes, trails and gusts add up over all calls of all mods, in the order they were made. Of `Fx.glow`, of `Fx.water`, of `Fx.shadows`, of `Fx.wind` and of `Fx.crisp`, the last call of the frame holds, whichever
+  mod made it; fields it leaves out have their defaults, not those of an earlier call.
+- The calls of `Fx.shake` add up, over all mods too, and after each the sum is held to the ranges of the table. It moves all that shows inside the
+  battle rect but what the "drawscreen" callbacks draw, which comes last and stays where it is drawn: a mod's panel is drawn there. The
+  pointer that scripts and the game get is the place in the picture as it was before the shake, so it is right for the battle, and for a
+  panel in the battle rect only while nothing shakes. A mod with such a panel asks for no shake while it is open, and while
+  the mod menu (section 4.10) is shown the picture isn't moved at all.
+- The pass's time, for the water, the wind and all else that moves by itself, is the match's tick over 30, in seconds, so it stands still while the match is paused.
+- The pass gets the world as one part and what lies over it as another. The **world** is the frame's items before those of the
+  "drawworld" callbacks (section 4.6), what "drawground" and "selection" callbacks draw among them. What "drawworld" callbacks draw, the fog of war, the
+  drag box, the site preview, everything else the scripts draw, the panels and the messages come after it.
+  The effects are dimmed under the gray fog of war, also in a frame with "drawworld" drawings, and don't show under the black.
+- In a frame in which no call of `Fx` succeeded, one without a battle, and one whose view is covered, there is no pass: the window shows the frame's
+  items as it does without this section. What a script asks for while the view is covered is dropped, and is no error.
+
+**What gives light** is told from the world's items, by these rules, for those on the screen that lie inside the battle rect:
+
+| Thing | The item |
+| --- | --- |
+| a projectile drawn as a model | each `projectile` |
+| a shell | a `sprite` of `anims/fx.gaf` with the entry `cannonshell`, `plasmasm`, `plasmamd` or `ultrashell` |
+| flames, thrust, teleport sparks | a `sprite_blend` of `anims/fx.gaf` with the entry `flamestream` |
+| nano particles | a `fill` of at most 2 by 2 pixels in one of the seven colours that `client.Nano` gave for the frame |
+| a beam | a `line` with the ends that `specs/presentation-battle.md`, section 4.D.5, gives a projectile of kind 0 in the view, and the line of its second colour |
+| lightning | a `line` at most 24 pixels long along each axis, with both ends within 9 pixels of the straight line between the ends of a projectile of kind 7 |
+| an explosion | a `sprite` at the screen position of an explosion in sight that is no splash of water, with its frame's number |
+
+Smoke, shadows, wakes, units, features (burning ones too), and what the scripts draw after the world give none. The rules go by the item, so a line or a
+picture of something else that is the same in all of this counts as well.
 
 ## 5. Exactness
 
@@ -598,7 +774,7 @@ following are fixed, so that a mod behaves alike everywhere:
 - World pixels from 16.16 are the arithmetic shift right by 16. `UI.toScreen` rounds down.
 - A site's place in `Order.build` is, for a footprint *fx* by *fz*, x = (*fx* + 2*cx*) × 524288 and
   z = (*fz* + 2*cz*) × 524288 in 16.16, and its height is the one `ClientTest` gives.
-- Integer arguments are Lua integers or floats of integral value; another number is an error.
+- Integer arguments are Lua integers or floats of integral value; another number is an error. Those of `Fx` are any finite numbers.
 - Rows are in the order of the view's own; `View.contacts` keeps the order of the contacts.
 
 ## 6. Quirks

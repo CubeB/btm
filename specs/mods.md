@@ -126,6 +126,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.3) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
+| `fx` | the effects pass and what came with it in the client Lua API, `specs/client-lua.md`, sections 4.11 and 4.14 | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
 A key that is left out is not needed. A value this btm doesn't support, and a key this table doesn't name, make the

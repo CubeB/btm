@@ -7,6 +7,7 @@ use super::*;
 use std::time::{Duration, Instant, SystemTime};
 
 /// What one `Frame` call drew and asked for.
+#[derive(Default)]
 pub struct Packet {
     pub frame: u32,
     pub tick: u32,
@@ -17,6 +18,10 @@ pub struct Packet {
     pub sounds: Vec<String>,
     /// The map of a match that has just been loaded.
     pub map: Option<String>,
+    /// What the unsynced scripts ask of the effects pass; None shows the frame as it is.
+    pub fx: Option<Box<crate::play::fx::Fx>>,
+    /// The sounds the unsynced scripts start; each has its line in `sounds` too, of the kind `client_sound`.
+    pub client_sounds: Vec<crate::play::fx::ClientSound>,
 }
 
 pub trait Front {
@@ -29,6 +34,11 @@ pub trait Front {
     fn wait_active(&mut self) -> bool;
     /// False runs as fast as it can, one tick a frame.
     fn realtime(&self) -> bool;
+    /// A player sits at it, so the client mods keep their texts in the player's own folder (`specs/client-lua.md`, section 4.3); false for a
+    /// run by a script.
+    fn player(&self) -> bool {
+        false
+    }
     /// The wait for the frame's thirtieth of a second is over: its work starts.
     fn paced(&mut self) {}
     /// The first value of the display size option, which the matches are shown at; the menus are 640 by 480.
@@ -222,7 +232,11 @@ impl<F: Front> Live<'_, F> {
             cursor: st.disp.frame.cursor.clone(),
             sounds: std::mem::take(&mut st.sound),
             map: self.map.take(),
+            fx: None,
+            client_sounds: Vec::new(),
         };
+        #[cfg(feature = "mods")]
+        let p = Packet { fx: super::super::client::effects(host(c), &p.ops, tick), client_sounds: super::super::client::sounds(host(c)), ..p };
         if !self.front.present(p) {
             self.closed = true;
             return Ok(Next::Quit);
@@ -439,7 +453,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, front: &mut F
         let mut ms = live_sess(&msc);
         ms.frame = s.frame;
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""), live.front.player());
         live.map = map;
         ms.push_outside(c, Outside::Load);
         for _ in 0..2 {
@@ -520,6 +534,7 @@ impl<F: Front> Live<'_, F> {
                 }
                 self.next += UNIT;
             }
+            self.front.paced();
             let mut digest = Digest::unread();
             tick::drain(c, &mut digest, "outside");
             s.push_outside(c, Outside::Deferred);
@@ -663,6 +678,7 @@ impl<F: Front> Live<'_, F> {
                         }
                         self.next = Instant::now() + UNIT;
                     }
+                    self.front.paced();
                     // the others' hashes of the last ticks may come after the end: a desync they show undoes the result
                     if let Some(t) = ls.desync() {
                         self.decided = false;
@@ -790,7 +806,7 @@ impl<F: Front> Live<'_, F> {
         load::load_match(c, &sc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
         #[cfg(feature = "mods")]
-        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""));
+        super::super::client::begin_match(host(c), sc.map.as_deref().unwrap_or(""), self.front.player());
         self.map = sc.map.clone();
         s.push_outside(c, Outside::Load);
         for _ in 0..2 {

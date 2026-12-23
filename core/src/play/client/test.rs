@@ -47,7 +47,7 @@ impl Game {
         }
         h.mem.w32(STATE + 4 * word::BUFFER as u32, BUFFER);
         h.mem.w32(STATE + 4 * word::BUFFER as u32 + 4, BUFFER_SIZE as u32);
-        begin_match(h, "Nowhere");
+        begin_match(h, "Nowhere", false);
         g
     }
     /// A frame's `Input`: the events the presentation is left with.
@@ -72,6 +72,37 @@ impl Game {
         let h = self.m.store.data_mut();
         let n = action(h, BUFFER, BUFFER_SIZE);
         (0..n as u32 / 4).map(|i| h.mem.r32(BUFFER + 4 * i) as i32).collect()
+    }
+    /// A frame of a battle whose items are a terrain, one shot, and what the "draw" callbacks draw over them.
+    fn battle(&mut self, tick: u32) -> Option<Box<crate::play::fx::Fx>> {
+        self.input(&[]);
+        self.drawn(Some(2), tick)
+    }
+    /// The drawing of a frame, with the world's end after so many of its items.
+    fn drawn(&mut self, world: Option<usize>, tick: u32) -> Option<Box<crate::play::fx::Fx>> {
+        self.drawn_with(&["projectile screen 128 32 640 448 shot:base 0 0 0 - - -"], world, tick)
+    }
+    /// The same with other items after the terrain.
+    fn drawn_with(&mut self, items: &[&str], world: Option<usize>, tick: u32) -> Option<Box<crate::play::fx::Fx>> {
+        use crate::play::present::display::LiveOp;
+        let h = self.m.store.data_mut();
+        h.mem.w32(STATE + 4 * word::RECT as u32, 128);
+        h.mem.w32(STATE + 4 * word::RECT as u32 + 4, 32);
+        h.mem.w32(STATE + 4 * word::RECT as u32 + 8, 512);
+        h.mem.w32(STATE + 4 * word::RECT as u32 + 12, 416);
+        let d = &mut h.present.as_deref_mut().unwrap().disp;
+        d.ensure();
+        d.live = Some(["terrain screen 128 32 640 448 Nowhere 40 7"].iter().chain(items).map(|l| LiveOp::Line(l.to_string())).collect());
+        // what the presentation asks before it draws
+        let given = std::array::from_fn(|i| nano(h, NANO_FIRST + i as i32));
+        let fx = &mut h.client.as_deref_mut().unwrap().fx;
+        (fx.world, fx.nano) = (world, given);
+        for layer in [1, 2] {
+            draw_layer(&mut self.m.store, STATE, layer).unwrap();
+        }
+        let h = self.m.store.data_mut();
+        let ops = h.present.as_deref_mut().unwrap().disp.live.take().unwrap();
+        effects(h, &ops, tick)
     }
     fn sent(&mut self) -> usize {
         let p = self.m.store.data_mut().present.as_deref_mut().unwrap();
@@ -181,7 +212,7 @@ fn a_match_after_the_first_starts_the_mods_anew() {
         g.input(&[]);
         assert_eq!(g.action(), [2, 2, 1, 7]);
         let h = g.m.store.data_mut();
-        begin_match(h, "Nowhere");
+        begin_match(h, "Nowhere", false);
     }
 }
 
@@ -310,6 +341,45 @@ fn nano_particles_take_the_colours_given_last() {
     assert_eq!(colours(&mut g), [5, 5, 5, 5]);
     g.input(&[]);
     assert_eq!(colours(&mut g), [161, 162, 163, 164]);
+}
+
+#[test]
+fn nano_particles_give_light_in_the_colours_they_are_given() {
+    let _one = lock();
+    let mut g = Game::new(&["local n = 0 Client.on('frame', function() n = n + 1 Draw.nano(n > 1 and {5} or nil) end) Client.on('draw', function() Fx.glow(1, 8) end)"]);
+    let items = ["fill screen 200 100 202 102 161", "sprite screen 1 1 9 9 x 0", "fill screen 210 100 212 102 5"];
+    let mut lit = |tick| {
+        g.input(&[]);
+        g.drawn_with(&items, Some(4), tick).unwrap().emissive
+    };
+    assert_eq!(lit(1), std::slice::from_ref(&(1..2)));
+    assert_eq!(lit(2), std::slice::from_ref(&(3..4)));
+}
+
+#[test]
+fn the_view_stands_still_under_the_mod_menu() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function() Fx.shake(5, 0, 0) Fx.glow(1, 8) end)"]);
+    assert_eq!(g.battle(1).unwrap().shake.x, 5.0);
+    g.input(&[F10]);
+    let fx = g.drawn(Some(2), 2).unwrap();
+    assert!(fx.shake == Default::default() && fx.glow.is_some());
+    g.input(&[[2, F10[1], 0], F10]);
+    assert_eq!(g.drawn(Some(2), 3).unwrap().shake.x, 5.0);
+}
+
+#[test]
+fn the_world_ends_before_the_world_layer() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('drawground', function() Draw.fill(130, 40, 140, 50, 1) end) Client.on('drawworld', function() Draw.fill(130, 40, 140, 50, 2) end)"]);
+    g.input(&[]);
+    let d = &mut g.m.store.data_mut().present.as_deref_mut().unwrap().disp;
+    d.ensure();
+    d.live = Some(Vec::new());
+    for layer in [3, 4] {
+        draw_layer(&mut g.m.store, STATE, layer).unwrap();
+    }
+    assert_eq!((g.client().fx.world, g.client().fx.fog), (Some(1), Some(2)));
 }
 
 /// Calls the presentation's own fuel export.
@@ -510,7 +580,7 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
     assert_eq!(frame(&mut g, &[[1, 27, 0], [3, 27, 0], [2, 27, 0], [1, 27, 0], [3, 27, 0]]).0, 3);
     assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
     // the next match has what was set
-    begin_match(g.m.store.data_mut(), "Nowhere");
+    begin_match(g.m.store.data_mut(), "Nowhere", false);
     assert_eq!(frame(&mut g, &[]).1, [1, 5, 2, 0]);
 }
 
@@ -582,4 +652,750 @@ fn starting_failing_mods_again_uses_bounded_memory() {
         g.input(&click(2, 1, 100));
     }
     assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
+}
+
+#[test]
+fn effects_are_the_frames_own_and_the_last_glow_and_water_hold() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local n = 0
+         Client.on('frame', function() n = n + 1 end)
+         Client.on('draw', function()
+           if n == 2 then return end
+           Draw.fill(130, 40, 132, 42, 164)
+           Fx.light(200.5, 100, 40, 1, 0.5, 99, 25)
+           Fx.ring(300, 200.25, 10, 4, 2)
+           Fx.glow(1, 8)
+           Fx.shake(-90, 2, 0.05)
+           Fx.water{caustics = 0.5, surf = 1, reach = 40}
+         end)",
+        "Client.on('draw', function()
+           Fx.wake(1, 2, 3, 4.5, 5, 6, 0.5, 2, 0, -1)
+           Fx.water{caustics = 9}
+           Fx.shake(-20, 1.5, 0.05)
+         end)",
+    ]);
+    let fx = g.battle(45).unwrap();
+    assert_eq!((fx.view, fx.camera, fx.terrain_end, fx.world_end), ([128, 32, 640, 448], (40, 7), 1, 2));
+    // the script's own square is no nano particle: it comes after the world
+    assert_eq!(fx.emissive, std::slice::from_ref(&(1..2)));
+    use crate::play::fx::{Glow, Light, Ring, Wake, Water};
+    assert_eq!(fx.lights, [Light { x: 200.5, y: 100.0, h: 25.0, radius: 40.0, rgb: [1.0, 0.5, 16.0] }]);
+    assert_eq!(fx.rings, [Ring { x: 300.0, y: 200.25, radius: 10.0, width: 4.0, strength: 2.0 }]);
+    assert_eq!(fx.wakes, [Wake { a: [1.0, 2.0], b: [3.0, 4.5], half: [5.0, 6.0], height: [0.5, 1.0], foam: [0.0, 0.0] }]);
+    assert_eq!(fx.glow, Some(Glow { strength: 1.0, radius: 8.0 }));
+    assert_eq!(fx.water, Some(Water { time: 1.5, caustics: 3.0, scale: 64.0, surf: 0.0, surf_reach: 96.0 }));
+    use crate::play::fx::Shake;
+    assert_eq!(fx.shake, Shake { x: -96.0, y: 3.5, angle: 0.1 });
+    // the square of the first mod is over the world, and nothing of the screen layer follows
+    assert_eq!(fx.screen_start, 3);
+    assert_eq!((fx.ground.width, fx.ground.depth, fx.ground.heights.len()), (64, 64, 4096));
+    let next = g.battle(46).unwrap();
+    assert!(next.lights.is_empty() && next.glow.is_none() && next.wakes.len() == 1);
+    assert!(Arc::ptr_eq(&fx.ground, &next.ground));
+    // a covered view has no world, and what was asked for then isn't kept
+    g.input(&[]);
+    assert!(g.drawn(None, 47).is_none());
+    assert_eq!(g.battle(48).unwrap().wakes.len(), 1);
+    assert!((0..2).all(|i| g.said(i).is_empty()), "{:?} {:?}", g.said(0), g.said(1));
+}
+
+#[test]
+fn many_are_asked_for_in_one_call() {
+    use crate::play::fx::{Mark, MarkKind, Puff, Shadows};
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function()
+           Fx.lights({200, 201.5, 7}, {100, 101, 7}, 40, 1, {0.5, 0.25}, 0, {9, 300}, 2)
+           Fx.light(300, 200, 40, 1, 1, 1)
+           Fx.lights({}, {}, 1, 1, 1, 1)
+           Fx.wakes({1}, {2}, {3}, {4}, 5, 6, 0, 1, 0, 1)
+           Fx.mark('foot', 1, 2, 3, 4, 5, 6, 0.5)
+           Fx.puffs({10}, {11}, {12}, 13, 0.5, 1, 1, 1, {77.5})
+           Fx.shadows(1, 4)
+           Fx.shadows(0.5, 3, true)
+           local xs = {} for i = 1, 4000 do xs[i] = i + 0.5 end
+           Fx.marks('tread', xs, xs, xs, xs, xs, xs, 1)
+           Fx.marks('wheel', xs, xs, xs, xs, xs, xs, xs)
+           local function why(f, ...) return (select(2, pcall(f, ...)):gsub('^main.lua:%d+: ', '')) end
+           local t = {why(Fx.marks, 'tread', xs, xs, xs, xs, 1, 1, 1), why(Fx.marks, 'tank', xs), why(Fx.puffs, {1, 2}, {1}, 1, 1, 1, 1, 1, 1, 1),
+             why(Fx.wakes, 1), why(Fx.lights, {1}, {0 / 0}, 1, 1, 1, 1), why(Fx.lights, {1}, 1, 1, 1, 1, 1, nil, 2), why(Fx.lights, {1}, {1, 'a'}, 1, 1, 1, 1), why(UI.select, {1.5})}
+           error(table.concat(t, '; '), 0)
+         end)"]);
+    let h = g.m.store.data_mut();
+    h.mem.w32(VIEW_BASE + PV::seaLevel as u32, 60);
+    let fx = g.battle(1).unwrap();
+    assert_eq!(fx.lights.iter().map(|l| [l.x, l.y, l.h, l.radius, l.rgb[1]]).collect::<Vec<_>>(), [[200.0, 100.0, 9.0, 40.0, 0.5], [201.5, 101.0, 300.0, 40.0, 0.25], [300.0, 200.0, 60.0, 40.0, 1.0]]);
+    assert_eq!((fx.wakes[0].b, fx.wakes[0].half, fx.wakes[0].foam), ([3.0, 4.0], [5.0, 6.0], [0.0, 1.0]));
+    assert_eq!(fx.marks.len(), 8001);
+    assert_eq!(fx.marks[0], Mark { kind: MarkKind::Foot, a: [1.0, 2.0], b: [3.0, 4.0], half: 5.0, phase: 6.0, alpha: 0.5 });
+    assert_eq!(fx.marks[4000], Mark { kind: MarkKind::Tread, a: [4000.5; 2], b: [4000.5; 2], half: 256.0, phase: 4000.5, alpha: 1.0 });
+    assert_eq!(fx.marks[4001].kind, MarkKind::Wheel);
+    assert_eq!(fx.puffs, [Puff { x: 10.0, y: 11.0, h: 12.0, radius: 13.0, alpha: 0.5, rgb: [1.0; 3], seed: 77.5 }]);
+    assert_eq!(fx.shadows, Some(Shadows { strength: 0.5, softness: 3.0, lights: true }));
+    assert_eq!(g.said(0), ["Fx.marks: more than 8192 marks in a frame; Fx.marks: a mark is a \"tread\", a \"wheel\", a \"foot\", a \"crater\", a \"scorch\" or \"oil\"; Fx.puffs: argument 2 is a shorter list than it should be; \
+        Fx.wakes: argument 1 is not a list of numbers; Fx.lights: argument 2 has a number that is not finite; Fx.lights: argument 8 is more than the lists have; \
+        bad argument #2 (a list of numbers is expected); UI.select: argument 1 is not a list of 32-bit integers"]);
+}
+
+#[test]
+fn flares_shards_and_craters_are_asked_for() {
+    use crate::play::fx::{Flare, Mark, MarkKind, Shard};
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function()
+           Fx.flare(200, 100, 2000, 2, 1, 0.5, 0.25)
+           Fx.shard(1, 2, 3, 4, 5, 6, 7, 1, 0.5, 0.25, 2)
+           Fx.shards({10, 11}, 2, {30, 31.5}, 4, 5, 6, 7, 1, 1, 1, 0)
+           Fx.shard(12, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, true)
+           Fx.shards({13, 14}, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, 2, {0, 1})
+           Fx.shards({15, 16}, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, 1, true)
+           Fx.mark('crater', 50, 60, nil, nil, 30, nil, 0.5)
+           Fx.marks('crater', {51, 52}, 61, nil, nil, 30, 0, 1)
+         end)",
+         "Client.on('draw', function() for i = 1, 64 do Fx.flare(i, 0, 1, 1, 1, 1, 1) end end)",
+         "Client.on('draw', function() Fx.shards({1, 2}, 2, 3, 4, 5, 6, 7, 1, 1, 1, 0, 2, {1}) end)"]);
+    let fx = g.battle(1).unwrap();
+    assert_eq!(g.said(2), ["main.lua:1: Fx.shards: argument 13 is a shorter list than it should be"]);
+    assert_eq!(fx.flares[0], Flare { x: 200.0, y: 100.0, size: 1024.0, strength: 2.0, rgb: [1.0, 0.5, 0.25] });
+    assert_eq!((fx.flares.len(), g.said(1)), (64, vec!["main.lua:1: Fx.flare: more than 64 flares in a frame".to_string()]));
+    assert_eq!(fx.shards[0], Shard { x: 1.0, y: 2.0, h: 3.0, size: 4.0, turn: [5.0, 6.0, 7.0], rgb: [1.0, 0.5, 0.25], heat: 1.0, over: false });
+    let over: Vec<_> = fx.shards[1..].iter().map(|s| (s.x, s.over)).collect();
+    assert_eq!(over, [(10.0, false), (11.0, false), (12.0, true), (13.0, false), (14.0, true), (15.0, true)]);
+    assert_eq!(fx.shards[1..3].iter().map(|s| (s.x, s.h)).collect::<Vec<_>>(), [(10.0, 30.0), (11.0, 31.5)]);
+    let crater = |x: f32, y: f32, alpha: f32| Mark { kind: MarkKind::Crater, a: [x, y], b: [x, y], half: 30.0, phase: 0.0, alpha };
+    assert_eq!(fx.marks, [crater(50.0, 60.0, 0.5), crater(51.0, 61.0, 1.0), crater(52.0, 61.0, 1.0)]);
+}
+
+#[test]
+fn a_topple_names_the_items_of_its_feature() {
+    use crate::play::fx::Topple;
+    use crate::play::view::layout::ViewFeature as F;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function()
+           Fx.topple(10, 8, 9, 0, 0)
+           Fx.topples({10, 11, 12, 30}, 8, {1, 1.5, 1, 1}, 0.5, 0)
+           Fx.lift(2, 100)
+           Fx.lift(77, 100)
+         end)"]);
+    let h = g.m.store.data_mut();
+    const FEATURES: u32 = 0x40_0000;
+    h.gw32(L::Game::features, FEATURES);
+    h.gw32(L::Game::featureCount, 1);
+    let d = h.blk(FEATURES);
+    h.mem.w16(d + L::Feature::footprintX, 1);
+    h.mem.w16(d + L::Feature::footprintZ, 1);
+    // the second type of a file has no name of it in the table
+    h.mem.write(d + L::Feature::filename, b"REUSE\0");
+    h.mem.write(d + L::Feature::name, b"Tree1\0");
+    h.client.as_deref_mut().unwrap().feature_files = Some([(b"tree1".to_vec(), FeatureFile { category: b"trees".to_vec(), pictures: b"Green Trees".to_vec() })].into());
+    h.mem.w32(VIEW_BASE + PV::featureCount as u32, 3);
+    // a tree, a wreck, and a tree that the view doesn't show
+    for (i, (cx, model, spot, drawn)) in (0u32..).zip([(10u16, 0u8, 0u16, 1u8), (11, 1, 0x800 | 5, 1), (12, 0, 0, 0)]) {
+        let r = VIEW_BASE + PV::features as u32 + F::SIZE as u32 * i;
+        h.mem.w16(r + F::cellX as u32, cx);
+        h.mem.w16(r + F::cellZ as u32, 8);
+        h.mem.w16(r + F::spot as u32, spot);
+        h.mem.w8(r + F::model as u32, model);
+        h.mem.w8(r + F::drawn as u32, drawn);
+    }
+    let items = [
+        "sprite_blend screen 250 150 262 165 anims/green%20trees.gaf:shad:0 256 161",
+        "sprite screen 250 150 262 165 anims/fx.gaf:Explode3:0 256 161",
+        "sprite screen 250 150 262 165 anims/green%20trees.gaf:tree1:0 256 161",
+        "sprite screen 288 150 298 165 anims/green%20trees.gaf:tree1:0 288 161",
+        "model screen 270 150 290 165 wreck wreck 272 161 0 0 0 0 0 0 1 00000000 0 bf4ccccd,3f800000,3e800000 f5 k stz -",
+        "model screen 270 150 290 165 armpw armpw 272 161 0 0 0 0 0 0 1 00000000 0 bf4ccccd,3f800000,3e800000 2 k tu -",
+    ];
+    g.input(&[]);
+    let fx = g.drawn_with(&items, Some(7), 1).unwrap();
+    let t = |cx, angle| Topple { cx, cz: 8, angle, heading: 0.5, burnt: 0.0 };
+    assert_eq!(fx.toppled, [t(10, 1.0), t(11, 1.5)]);
+    assert_eq!(fx.topple_ops, [(1, 0), (3, 0), (5, 1)]);
+    assert_eq!((fx.lifts.len(), fx.lifts[0].unit, fx.lifts[0].up, fx.lift_ops.as_slice()), (1, 2, 100.0, [(6, 0)].as_slice()));
+}
+
+#[test]
+fn a_unit_that_is_gone_from_sight_died_only_with_an_explosion_of_its_own() {
+    use crate::play::view::layout::ViewDebris as D;
+    let _one = lock();
+    let script = "Client.on('frame', function()
+        local d, t = View.deaths({'id', 'type', 'owner', 'x', 'y', 'z'}), {}
+        for i = 1, d.n do t[i] = table.concat({d.id[i], d.type[i], d.owner[i], d.x[i], d.y[i], d.z[i]}, ',') end
+        error('[' .. table.concat(t, ' ') .. ']', 0)
+    end)";
+    const DEFS: u32 = 0x40_0000;
+    const SEQUENCE: u32 = 0x42_0000;
+    // the units of the view by number and place, and an explosion's weapon and place
+    type Tick<'a> = (u32, &'a [(u16, u32)], Option<(u16, u32)>);
+    let told = |ticks: &[Tick]| -> Vec<String> {
+        let mut g = Game::new(&[script]);
+        let h = g.m.store.data_mut();
+        half_in_sight(h);
+        h.gw32(L::Game::defs, DEFS);
+        let weapon = |k: u32| L::Game::weapons + L::WeaponDef::SIZE * k;
+        let game = h.game;
+        for k in [3u32, 4] {
+            h.mem.w32(game + weapon(k) + L::WeaponDef::explosionSeq, h.blk(SEQUENCE + 256 * k));
+        }
+        let own = h.off(game + weapon(3));
+        h.mem.w32(h.blk(DEFS) + L::UnitDef::SIZE * 2 + L::UnitDef::explodeas, own);
+        ticks
+            .iter()
+            .map(|(tick, units, blast)| {
+                let h = g.m.store.data_mut();
+                h.mem.w32(VIEW_BASE + PV::tick as u32, *tick);
+                h.mem.w32(VIEW_BASE + PV::unitCount as u32, units.len() as u32);
+                for (i, (id, x)) in (0u32..).zip(*units) {
+                    let u = VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i;
+                    h.mem.w16(u + ViewUnit::id as u32, *id);
+                    h.mem.w16(u + ViewUnit::unitDefIndex as u32, 2);
+                    h.mem.w8(u + ViewUnit::owner as u32, 1);
+                    h.mem.w8(u + ViewUnit::relation as u32, 0);
+                    h.mem.w32(u + ViewUnit::x as u32, x << 16);
+                }
+                h.mem.w32(VIEW_BASE + PV::debrisCount as u32, blast.is_some() as u32);
+                if let Some((weapon, x)) = blast {
+                    let r = VIEW_BASE + PV::debris as u32;
+                    h.mem.w16(r + D::sprite as u32, 10 + 2 * weapon);
+                    h.mem.w32(r + D::x as u32, x << 16);
+                }
+                if let Some(m) = g.client().mods.first_mut() {
+                    m.said.clear();
+                    m.errors = 0;
+                }
+                g.input(&[]);
+                g.said(0).remove(0)
+            })
+            .collect()
+    };
+    let start: Tick = (1, &[(5, 100), (6, 300)], None);
+    let same: Tick = (2, &[(5, 100), (6, 300)], None);
+    // it blows up, and the tick's next frame doesn't tell it again
+    assert_eq!(told(&[start, same, (3, &[(6, 300)], Some((3, 104))), (3, &[(6, 300)], Some((3, 104)))]), ["[]", "[]", "[5,2,1,100,0,0]", "[]"]);
+    // it hides or is loaded; another weapon's shot goes off by it; its own kind's explosion is far away; it left the sight
+    assert_eq!(told(&[start, same, (3, &[(6, 300)], None)])[2], "[]");
+    assert_eq!(told(&[start, same, (3, &[(6, 300)], Some((4, 104)))])[2], "[]");
+    assert_eq!(told(&[start, same, (3, &[(6, 300)], Some((3, 400)))])[2], "[]");
+    assert_eq!(told(&[(1, &[(5, 600)], None), (2, &[(5, 600)], None), (3, &[], Some((3, 600)))])[2], "[]");
+}
+
+#[test]
+fn a_crisp_picture_is_asked_for_in_each_frame() {
+    let _one = lock();
+    let mut g = Game::new(&["local n = 0 Client.on('draw', function() n = n + 1 if n == 2 then error('no') end Fx.crisp(n ~= 3) end)", "Client.on('draw', function() Fx.glow(1, 1) end)"]);
+    assert_eq!([1, 2, 3, 4].map(|t| g.battle(t).unwrap().crisp), [true, false, false, true]);
+}
+
+#[test]
+fn a_panel_of_the_screen_layer_has_the_pointer_and_does_not_shake() {
+    let _one = lock();
+    // a panel at (200, 200) with a slider: a press on it, the moves while the button is held, and the release are the mod's
+    let mut g = Game::new(&["local held, at = false, 0
+        Client.on('input', function(e)
+          if e.type == 'down' and e.button == 1 and e.x >= 200 and e.x < 300 and e.y >= 200 and e.y < 220 then held = true end
+          if held and (e.type == 'move' or e.type == 'down') then at = e.x end
+          if e.type == 'up' then held = false end
+          return held or e.key == 120
+        end)
+        Client.on('draw', function() Fx.shake(1, 0, 0) end)
+        Client.on('drawscreen', function() Draw.fill(200, 200, 300, 220, 5) Draw.fill(at, 200, at + 4, 220, 9) end)"]);
+    let fx = g.battle(1).unwrap();
+    assert_eq!((fx.world_end, fx.screen_start), (2, 2));
+    // the press doesn't reach the game, so it starts no selection box; the moves do, and move the pointer alone
+    assert_eq!(g.input(&[[4, 210, 205], [5, 210, 205], [4, 400, 600], [6, 400, 600], [1, 120, 0], [5, 50, 50]]), [[4, 210, 205], [4, 400, 600], [5, 50, 50]]);
+}
+
+#[test]
+fn a_mod_keeps_no_text_in_a_run_without_a_player() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function() error(tostring(Client.save('x')) .. tostring(Client.saved()), 0) end)"]);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["falsenil"]);
+}
+
+#[test]
+fn a_frame_without_effects_has_none() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function() Draw.fill(130, 40, 140, 50, 5) pcall(Fx.light, 0 / 0, 0, 1, 1, 1, 1) end)"]);
+    assert!(g.battle(1).is_none());
+}
+
+#[test]
+fn effects_are_asked_for_in_draw_only_and_have_limits() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('frame', function() Fx.glow(1, 1) end) Client.on('drawscreen', function() Fx.glow(1, 1) end)",
+        "Client.on('draw', function() for i = 1, 1000 do Fx.light(i, 0, 1, 1, 1, 1) end end)",
+        "Client.on('draw', function() for i = 1, 1000 do Fx.light(i, 0, 1, 1, 1, 1) end end)",
+        "Client.on('draw', function() for i = 1, 65 do Fx.ring(i, 0, 1, 1, 1) end end)",
+        "Client.on('draw', function()
+           local function why(f, ...) return select(2, pcall(f, ...)) end
+           error(table.concat({why(Fx.light, 'a'), why(Fx.light, 1, math.huge), why(Fx.water, 1), why(Fx.water, {wet = 1}), why(Fx.water, {surf = 'x'}), why(Fx.water, {5})}, '; '), 0)
+         end)",
+    ]);
+    let fx = g.battle(1).unwrap();
+    assert_eq!((fx.lights.len(), fx.rings.len(), fx.glow), (1024, 64, None));
+    assert_eq!(g.said(0), ["main.lua:1: Fx.glow: only a \"draw\" callback can ask for effects"]);
+    assert_eq!(g.client().mods[0].errors, 2);
+    assert_eq!((g.said(1).len(), g.said(2)), (0, vec!["main.lua:1: Fx.light: more than 1024 lights in a frame".to_string()]));
+    assert_eq!(g.said(3), ["main.lua:1: Fx.ring: more than 64 rings in a frame"]);
+    assert_eq!(g.said(4), ["Fx.light: argument 1 is not a finite number; Fx.light: argument 2 is not a finite number; Fx.water: argument 1 is not a table; Fx.water: no field wet; Fx.water: surf is not a finite number; bad argument #1 (a table of at most 16 named values is expected)"]);
+}
+
+/// A sight grid of 32 by 32 squares, with line of sight on and only the west half in sight.
+fn half_in_sight(h: &Host) {
+    h.mem.w32(VIEW_BASE + PV::gridWidth as u32, 32);
+    h.mem.w32(VIEW_BASE + PV::gridHeight as u32, 32);
+    h.mem.w16(VIEW_BASE + PV::sightOptions as u32, 2);
+    for i in 0..1024 {
+        h.mem.w8(VIEW_BASE + PV::sight as u32 + i, if i % 32 < 16 { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn a_shots_start_out_of_sight_is_not_told() {
+    use crate::play::view::layout::ViewProjectile as P;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local p, t = View.projectiles({'kind', 'x', 'startX', 'startY', 'startZ', 'startSeen', 'tick', 'color'}), {}
+        for i = 1, p.n do t[i] = table.concat({p.kind[i], p.x[i], p.startX[i], p.startY[i], p.startZ[i], tostring(p.startSeen[i]), p.tick[i], p.color[i]}, ',') end
+        error(table.concat(t, ' ') .. ' ' .. tostring(Map.lava()), 0)
+    end)"]);
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    for (k, kind, colour) in [(3u32, 0u8, 9u8), (4, 4, 1)] {
+        let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * k;
+        h.mem.w8(w + L::WeaponDef::shotKind, kind);
+        h.mem.w8(w + L::WeaponDef::colour, colour);
+    }
+    h.mem.w32(VIEW_BASE + PV::projectileCount as u32, 3);
+    for (i, (weapon, start)) in (0u32..).zip([(3u16, 200), (3, 700), (4, 210)]) {
+        let r = VIEW_BASE + PV::projectiles as u32 + P::SIZE as u32 * i;
+        h.mem.w16(r + P::weaponIndex as u32, weapon);
+        for (f, v) in [(P::x, 100), (P::y, 10), (P::z, 90), (P::startX, start), (P::startY, 20), (P::startZ, 80)] {
+            h.mem.w32(r + f as u32, v << 16);
+        }
+        h.mem.w32(r + P::spawnTick as u32, 77);
+    }
+    g.input(&[]);
+    assert_eq!(g.said(0), ["0,100,200,20,80,true,77,9 0,100,100,10,90,false,77,9 4,100,210,20,80,true,77,-1 false"]);
+}
+
+#[test]
+fn explosions_keep_their_numbers_and_unseen_ones_are_left_out() {
+    use crate::play::view::layout::ViewDebris as D;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local e, t = View.explosions({'id', 'x', 'frame', 'size', 'splash'}), {}
+        for i = 1, e.n do t[i] = table.concat({e.id[i], e.x[i], e.frame[i], e.size[i], tostring(e.splash[i])}, ',') end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const SEQUENCE: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    let (sequence, picture) = (h.blk(SEQUENCE), h.blk(SEQUENCE + 256));
+    h.mem.w16(sequence, 20);
+    for f in 0..20 {
+        h.mem.w32(sequence + 40 + 8 * f, picture);
+    }
+    h.mem.w16(picture + L::GafFrame::width, 30);
+    h.mem.w16(picture + L::GafFrame::height, 44);
+    h.gw32(L::Game::src1 + 4 * 3, sequence);
+    let w = h.game + L::Game::weapons + L::WeaponDef::SIZE * 2;
+    h.mem.w32(w + L::WeaponDef::splash, sequence);
+    let mut told = |tick: u32, rows: &[(u16, u16, u32)]| -> String {
+        let h = g.m.store.data_mut();
+        h.mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        h.mem.w32(VIEW_BASE + PV::debrisCount as u32, rows.len() as u32);
+        for (i, (sprite, frame, x)) in (0u32..).zip(rows) {
+            let r = VIEW_BASE + PV::debris as u32 + D::SIZE as u32 * i;
+            h.mem.w16(r + D::sprite as u32, *sprite);
+            h.mem.w16(r + D::frame as u32, *frame);
+            h.mem.w32(r + D::x as u32, x << 16);
+            h.mem.w32(r + D::z as u32, 100 << 16);
+        }
+        // the mod starts in the first of these frames
+        if let Some(m) = g.client().mods.first_mut() {
+            m.said.clear();
+            m.errors = 0;
+        }
+        g.input(&[]);
+        g.said(0).remove(0)
+    };
+    // the second has no picture, and the third is out of sight
+    assert_eq!(told(1, &[(3, 15, 100), (0xffff, 0, 90), (3, 0, 700), (13, 2, 50)]), "1,100,15,44,false 2,50,2,44,true");
+    assert_eq!(told(1, &[(3, 15, 100), (0xffff, 0, 90), (3, 0, 700), (13, 2, 50)]), "1,100,15,44,false 2,50,2,44,true");
+    // one more on the place of the first, which goes on
+    assert_eq!(told(2, &[(3, 16, 100), (13, 3, 50), (3, 0, 100)]), "1,100,16,44,false 2,50,3,44,true 3,100,0,44,false");
+    // the first ended, and a new one started where it was
+    assert_eq!(told(3, &[(3, 1, 100), (3, 0, 100)]), "3,100,1,44,false 4,100,0,44,false");
+    // a picture goes on by a frame a tick at the most
+    assert_eq!(told(5, &[(3, 4, 100)]), "5,100,4,44,false");
+}
+
+#[test]
+fn a_type_tells_how_it_floats_and_its_models_size() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local t = {}
+        for k = 1, 2 do
+          local d = UnitDefs[k]
+          t[k] = table.concat({tostring(d.floater), tostring(d.canHover), tostring(d.amphibious), d.movementClass, d.waterline, d.minWaterDepth, d.modelHeight, d.modelWidth, d.modelLength}, ',')
+        end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const DEFS: u32 = 0x40_0000;
+    const TYPES: u32 = 0x41_0000;
+    const MODEL: u32 = 0x42_0000;
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    h.gw32(L::Game::types, TYPES);
+    use L::UnitDef as U;
+    for (ty, flags) in [(1, 1u32 << 19), (2, 1 << 12 | 1 << 21)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w32(d + U::flags1, flags);
+        h.mem.w8(d + U::draft, 6);
+        h.mem.w16(d + U::minwaterdepth, 12);
+        h.mem.w16(d + U::modelMaxYHigh, 31);
+        h.mem.w16(d + U::footprintx, 3);
+        h.mem.w16(d + U::footprintz, 5);
+    }
+    h.mem.w32(h.blk(DEFS) + U::SIZE * 2 + U::movementclass, MODEL + 4096);
+    let class = h.blk(MODEL + 4096);
+    h.mem.w32(class + L::MovementClass::name, class + 64);
+    h.mem.write(class + 64, b"TANKSH2\0");
+    // the first type's model: a piece with a selection face, which doesn't count, and a child 10 to the east
+    use L::{Object3do as O, PieceFrame as F};
+    let at = h.blk(MODEL);
+    h.mem.w32(h.blk(TYPES) + 4, at);
+    for (i, (x, z)) in (0u32..).zip([(-90i32, -90i32), (90, -90), (0, 90), (-8, -20), (8, -20), (0, 20)]) {
+        h.mem.w32(at + 512 + 12 * i, (x << 16) as u32);
+        h.mem.w32(at + 512 + 12 * i + 8, (z << 16) as u32);
+        h.mem.w16(at + 800 + 2 * i, i as u16);
+    }
+    for (node, first, east, faces, n, child) in [(at, 0u32, 0u32, 1024, 2, at + 64), (at + 64, u32::MAX, 10, 1056, 1, 0)] {
+        for (f, v) in [(O::firstFace, first), (O::box_x, east << 16), (O::vertices, at + 512), (O::faces, at + faces), (O::faceCount, n), (O::child, child)] {
+            h.mem.w32(node + f, v);
+        }
+    }
+    for (face, corners) in [(at + 1024, at + 800), (at + 1056, at + 806)] {
+        h.mem.w32(face + F::count, 3);
+        h.mem.w32(face + F::indices, corners);
+    }
+    g.input(&[]);
+    assert_eq!(g.said(0), ["true,false,false,,6,12,31,26,40 false,true,true,TANKSH2,6,12,31,48,80"]);
+}
+
+#[test]
+fn haze_trails_wind_and_grades_are_asked_for() {
+    use crate::play::fx::{Grade, Gust, Haze, Mark, MarkKind, Trail, Wind};
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function()
+           Fx.haze(1, 2, 3, 4000, 5)
+           Fx.hazes({10, 11}, 2, 3, 4, 99)
+           Fx.trail(1, 2, 3, 4, 5, 6, 7, 8, 0.25, 2, 1, 0.5, 3)
+           Fx.trails({1, 2, 3}, 2, 3, 4, 5, 6, 7, 8, 0, 1, 1, {0.25, 0.5, 1}, 3, 2)
+           Fx.wind(1, 2) Fx.wind(0.5, 3)
+           Fx.gust(1, 2, 3, 4, 5)
+           Fx.mark('scorch', 50, 60, nil, nil, 30, nil, 0.5)
+           Fx.marks('oil', {51}, 61, nil, nil, 30, nil, 1)
+           Fx.grade{hue = 0.5, saturation = 0.5, flash = {1, 0, 0, 0.5}}
+         end)
+         Client.on('draw2', function()
+           Fx.grade{hue = 0.25, contrast = 2, saturation = 0.5, flash = {0, 9, 0, 0.5}}
+           local function why(f, ...) return select(2, pcall(f, ...)) end
+           error(table.concat({why(Fx.grade, {flash = {1, 2}}), why(Fx.grade, {flash = 1}), why(Fx.grade, {flash = {1, 2, 3, 0 / 0}}), why(Fx.grade, {hue = {1}}), why(Fx.grade, {flash = {1, 2, 3, 4, 5}}), why(Fx.grade, {tint = 1}),
+             why(Fx.trail, 1, 2, 3, 4, 5, 6, 7, 8, 1, 1, 1, 1)}, '; '), 0)
+         end)"]);
+    let fx = g.battle(45).unwrap();
+    let haze = |x, radius, strength| Haze { x, y: 2.0, h: 3.0, radius, strength };
+    assert_eq!(fx.hazes, [haze(1.0, 1024.0, 5.0), haze(10.0, 4.0, 32.0), haze(11.0, 4.0, 32.0)]);
+    let trail = |x, alpha, green| Trail { a: [x, 2.0], b: [3.0, 4.0], half: [5.0, 6.0], height: [7.0, 8.0], alpha, rgb: [1.0, green, 3.0] };
+    assert_eq!(fx.trails, [trail(1.0, [0.25, 1.0], 0.5), trail(1.0, [0.0, 1.0], 0.25), trail(2.0, [0.0, 1.0], 0.5)]);
+    assert_eq!((fx.time, fx.wind), (1.5, Some(Wind { time: 1.5, strength: 0.5, heading: 3.0 })));
+    assert_eq!(fx.gusts, [Gust { x: 1.0, y: 2.0, radius: 3.0, width: 4.0, strength: 4.0 }]);
+    let stain = |kind, x, y, alpha| Mark { kind, a: [x, y], b: [x, y], half: 30.0, phase: 0.0, alpha };
+    assert_eq!(fx.marks, [stain(MarkKind::Scorch, 50.0, 60.0, 0.5), stain(MarkKind::Oil, 51.0, 61.0, 1.0)]);
+    let Some(Grade { hue, saturation, contrast, flash }) = fx.grade else { panic!("no grade") };
+    assert_eq!((hue, saturation, contrast, flash[2], flash[3]), (0.75, 0.25, 2.0, 0.0, 0.75));
+    assert!((flash[0] - 1.0 / 3.0).abs() < 1e-6 && (flash[1] - 8.0 / 3.0).abs() < 1e-6, "{flash:?}");
+    let four = "Fx.grade: flash is not a list of 4 finite numbers";
+    assert_eq!(g.said(0), [format!("{four}; {four}; {four}; Fx.grade: hue is not a finite number; {four}; Fx.grade: no field tint; Fx.trail: argument 13 is not a finite number")]);
+}
+
+#[test]
+fn the_second_callbacks_have_a_budget_of_their_own() {
+    let _one = lock();
+    let mut g = Game::new(&["local order = ''
+        local function spin(n) for i = 1, n do end end
+        Client.on('frame2', function() order = order .. 'F' spin(200000) end)
+        Client.on('frame', function() order = 'f' spin(200000) end)
+        Client.on('draw2', function() Fx.glow(1, 1) order = order .. 'D' error(order, 0) end)
+        Client.on('draw', function() order = order .. 'd' while true do end end)"]);
+    let fx = g.battle(1).unwrap();
+    assert!(fx.glow.is_some());
+    let said = g.said(0);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.contains(&"fFdD".to_string()), "{said:?}");
+}
+
+#[test]
+fn plants_sway_and_units_under_construction_are_told() {
+    use crate::play::view::layout::ViewFeature as F;
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('draw', function()
+           Fx.gust(250, 161, 6, 40, 1)
+           Fx.topple(12, 8, 1, 0, 0)
+           Fx.build(2, 1, 1, 1, 1) Fx.build(2, 2, 1, 1, 1) Fx.build(3, 1, 1, 1, 1) Fx.build(9, 1, 1, 1, 1)
+         end)", "Client.on('draw', function() local u = View.units{'built', 'flying'} error(u.built[2] .. ' ' .. u.built[3] .. ' ' .. tostring(u.flying[2]) .. ' ' .. tostring(u.flying[3]), 0) end)"]);
+    let h = g.m.store.data_mut();
+    const FEATURES: u32 = 0x40_0000;
+    h.gw32(L::Game::features, FEATURES);
+    h.gw32(L::Game::featureCount, 2);
+    let d = h.blk(FEATURES);
+    for (i, name) in [(0, b"Tree1\0"), (1, b"Rock1\0")] {
+        let d = d + L::Feature::SIZE * i;
+        h.mem.w16(d + L::Feature::footprintX, 1);
+        h.mem.w16(d + L::Feature::footprintZ, 1);
+        h.mem.w8(d + L::Feature::height, 40);
+        h.mem.write(d + L::Feature::name, name);
+    }
+    let file = |category: &[u8]| FeatureFile { category: category.to_vec(), pictures: b"green".to_vec() };
+    h.client.as_deref_mut().unwrap().feature_files = Some([(b"tree1".to_vec(), file(b"trees")), (b"rock1".to_vec(), file(b"rocks"))].into());
+    h.mem.w32(VIEW_BASE + PV::featureCount as u32, 3);
+    // a tree, a rock and a tree that falls
+    for (i, (cx, ty)) in (0u32..).zip([(10u16, 0u16), (11, 1), (12, 0)]) {
+        let r = VIEW_BASE + PV::features as u32 + F::SIZE as u32 * i;
+        h.mem.w16(r + F::cellX as u32, cx);
+        h.mem.w16(r + F::cellZ as u32, 8);
+        h.mem.w16(r + F::featureIndex as u32, ty);
+        h.mem.w8(r + F::drawn as u32, 1);
+    }
+    let unit = |i: usize| VIEW_BASE + (PV::units + ViewUnit::SIZE * i) as u32;
+    h.mem.w32(unit(1) + ViewUnit::buildLeft as u32, 0.25f32.to_bits());
+    h.mem.w32(unit(2) + ViewUnit::flags as u32, 2);
+    let items = [
+        "sprite_blend screen 250 150 262 165 anims/green.gaf:shad:0 256 161",
+        "sprite screen 250 150 262 165 anims/green.gaf:tree1:0 256 161",
+        "sprite screen 250 150 262 165 anims/green.gaf:rock1:0 272 161",
+        "sprite screen 250 150 262 165 anims/green.gaf:tree1:0 288 161",
+        "model screen 270 150 290 165 armpw armpw 272 161 0 0 0 0 0 0 1 00000000 0 bf4ccccd,3f800000,3e800000 2 k tu -",
+        "model screen 270 150 290 165 armpw armpw 272 161 0 0 0 0 0 0 1 00000000 0 bf4ccccd,3f800000,3e800000 3 k tu -",
+    ];
+    g.input(&[]);
+    // one that another carries, as a factory does
+    let mut held = items;
+    let cargo = items[4].replace("model ", "cargo ");
+    (held[4], held[5]) = (items[5], &cargo);
+    assert_eq!(g.drawn_with(&held, Some(7), 1).unwrap().build_ops, [(6, 0)]);
+    g.input(&[]);
+    let fx = g.drawn_with(&items, Some(7), 1).unwrap();
+    // the gust's middle is 6 pixels to the west, so the tree is at its strongest
+    assert_eq!(fx.sway_ops, [(2, 20.0)]);
+    assert_eq!(fx.topple_ops, [(4, 0)]);
+    assert_eq!(fx.builds.iter().map(|b| (b.unit, b.progress, b.strength)).collect::<Vec<_>>(), [(2, 0.75, 2.0)]);
+    assert_eq!(fx.build_ops, [(5, 0)]);
+    assert_eq!(g.said(1), ["750 1000 false true"]);
+}
+
+/// The hits and deaths told in each tick. A tick: the enemy units (number, place, health, damage timer), the shots (owner, place), and
+/// whether the shots' explosion is there, or that of a unit's end, and where.
+type Fight<'a> = (u32, &'a [(u16, u32, u16, u8)], &'a [(u8, u32)], Option<(u16, u32)>);
+
+fn fought(ticks: &[Fight], hidden: bool) -> Vec<String> {
+    use crate::play::view::layout::{ViewDebris as D, ViewProjectile as P};
+    const DEFS: u32 = 0x40_0000;
+    const SEQUENCE: u32 = 0x42_0000;
+    let mut g = Game::new(&["Client.on('frame', function()
+        local h, t = View.hits({'x', 'target', 'type', 'weapon', 'damage', 'kill'}), {}
+        for i = 1, h.n do t[#t + 1] = table.concat({h.x[i], h.target[i], h.type[i], h.weapon[i], h.damage[i], tostring(h.kill[i])}, ',') end
+        local d = View.deaths({'id', 'byMe'})
+        for i = 1, d.n do t[#t + 1] = d.id[i] .. tostring(d.byMe[i]) end
+        error('[' .. table.concat(t, ' ') .. ']', 0)
+    end)"]);
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    h.gw32(L::Game::defs, DEFS);
+    h.gw32(L::Game::unitDefCount, 3);
+    let game = h.game;
+    let weapon = |k: u32| game + L::Game::weapons + L::WeaponDef::SIZE * k;
+    for k in [3u32, 4] {
+        h.mem.w32(weapon(k) + L::WeaponDef::explosionSeq, h.blk(SEQUENCE + 256 * k));
+    }
+    let def = h.blk(DEFS) + L::UnitDef::SIZE * 2;
+    h.mem.w32(def + L::UnitDef::explodeas, h.off(weapon(3)));
+    h.mem.w32(def + L::UnitDef::flags1, (hidden as u32) << 14);
+    h.mem.w16(def + L::UnitDef::footprintx, 2);
+    h.mem.w16(def + L::UnitDef::footprintz, 2);
+    ticks
+        .iter()
+        .map(|(tick, units, shots, blast)| {
+            let h = g.m.store.data_mut();
+            h.mem.w32(VIEW_BASE + PV::tick as u32, *tick);
+            h.mem.w32(VIEW_BASE + PV::unitCount as u32, units.len() as u32);
+            for (i, (id, x, health, damaged)) in (0u32..).zip(*units) {
+                let u = VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i;
+                h.mem.w16(u + ViewUnit::id as u32, *id);
+                h.mem.w16(u + ViewUnit::unitDefIndex as u32, 2);
+                h.mem.w8(u + ViewUnit::owner as u32, 1);
+                h.mem.w8(u + ViewUnit::relation as u32, 0);
+                h.mem.w16(u + ViewUnit::health as u32, *health);
+                h.mem.w8(u + ViewUnit::recentlyDamaged as u32, *damaged);
+                h.mem.w32(u + ViewUnit::x as u32, x << 16);
+            }
+            h.mem.w32(VIEW_BASE + PV::projectileCount as u32, shots.len() as u32);
+            for (i, (owner, x)) in (0u32..).zip(*shots) {
+                let r = VIEW_BASE + PV::projectiles as u32 + P::SIZE as u32 * i;
+                h.mem.w16(r + P::weaponIndex as u32, 4);
+                h.mem.w8(r + P::owner as u32, *owner);
+                h.mem.w32(r + P::x as u32, x << 16);
+                h.mem.w32(r + P::startX as u32, 0);
+            }
+            h.mem.w32(VIEW_BASE + PV::debrisCount as u32, blast.is_some() as u32);
+            if let Some((weapon, x)) = blast {
+                let r = VIEW_BASE + PV::debris as u32;
+                h.mem.w16(r + D::sprite as u32, 10 + 2 * weapon);
+                h.mem.w32(r + D::x as u32, x << 16);
+            }
+            if let Some(m) = g.client().mods.first_mut() {
+                m.said.clear();
+                m.errors = 0;
+            }
+            g.input(&[]);
+            g.said(0).remove(0)
+        })
+        .collect()
+}
+
+#[test]
+fn a_hit_is_an_own_shot_that_ends_at_an_enemy_damaged_then() {
+    let _one = lock();
+    let start: Fight = (1, &[(5, 200, 100, 0), (6, 300, 100, 0)], &[(0, 160)], None);
+    let flies: Fight = (2, &[(5, 200, 100, 0), (6, 300, 100, 0)], &[(0, 180)], None);
+    let lands: Fight = (3, &[(5, 200, 70, 240), (6, 300, 100, 0)], &[], Some((4, 195)));
+    // it lands, and is told once; the unit blows up later, of whatever
+    let later: Fight = (13, &[(6, 300, 100, 0)], &[], Some((3, 200)));
+    assert_eq!(fought(&[start, flies, lands, lands, later], false), ["[]", "[]", "[195,5,2,4,30,false]", "[]", "[5true]"]);
+    // much later it is no longer the player's
+    assert_eq!(fought(&[start, flies, lands, (90, lands.1, &[], None), (91, later.1, &[], later.3)], false)[4], "[5false]");
+    // the shot's own end is the unit's, whose explosion the view has too
+    assert_eq!(fought(&[start, flies, (3, later.1, &[], Some((3, 200)))], false)[2], "[200,5,2,4,100,true 5true]");
+    // a type that keeps its health to itself; one hit while the timer still runs from another
+    assert_eq!(fought(&[start, flies, lands], true)[2], "[195,5,2,4,0,false]");
+    assert_eq!(fought(&[start, (2, &[(5, 200, 70, 200), (6, 300, 100, 0)], flies.2, None), (3, &[(5, 200, 60, 199), (6, 300, 100, 0)], &[], None)], false)[2], "[]");
+    // another player's shot; a miss; a unit that is damaged elsewhere; a shot that flies on
+    assert_eq!(fought(&[(1, start.1, &[(1, 160)], None), (2, flies.1, &[(1, 180)], None), lands], false)[2], "[]");
+    assert_eq!(fought(&[start, flies, (3, flies.1, &[], Some((4, 195)))], false)[2], "[]");
+    assert_eq!(fought(&[start, flies, (3, &[(5, 200, 100, 0), (6, 300, 80, 240)], &[], Some((4, 195)))], false)[2], "[]");
+    assert_eq!(fought(&[start, flies, (3, lands.1, &[(0, 200)], None)], false)[2], "[]");
+    // the health runs out, and the wreck blows up some ticks later: one kill
+    let dying: Fight = (3, &[(5, 200, 65500, 240), (6, 300, 100, 0)], &[], Some((4, 195)));
+    assert_eq!(fought(&[start, flies, dying, later], false)[2..], ["[195,5,2,4,100,true]", "[5true]"]);
+    // two that land together share the damage
+    assert_eq!(fought(&[(1, start.1, &[(0, 160), (0, 150)], None), (2, flies.1, &[(0, 180), (0, 190)], None), (3, &[(5, 200, 95, 240)], &[], None)], false)[2], "[200,5,2,4,3,false 200,5,2,4,2,false]");
+    assert_eq!(fought(&[(1, start.1, &[(0, 160), (0, 150)], None), (2, flies.1, &[(0, 180), (0, 190)], None), (3, &[(5, 200, 0, 240)], &[], None)], false)[2], "[200,5,2,4,50,false 200,5,2,4,50,true]");
+}
+
+#[test]
+fn a_mods_sound_is_placed_in_the_view_and_logged() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local t = {}
+        for i, v in ipairs{Client.sound('a.wav', 0.5), Client.sound('a.wav', 3, 700, 300), Client.sound('b.wav', 1)} do t[i] = tostring(v) end
+        for i = 1, 7 do t[#t + 1] = tostring(Client.sound('a.wav', 1)) end
+        t[#t + 1] = select(2, pcall(Client.sound, 'a.wav', 1, 5))
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    let pcm = Arc::new(crate::play::fx::Pcm { rate: 22050, channels: 1, data: vec![1] });
+    for (at, v) in [(word::RECT + 2, 512), (word::RECT + 3, 416), (word::SCROLL, 100), (word::SCROLL + 1, 50)] {
+        g.m.store.data().mem.w32(STATE + 4 * at as u32, v);
+    }
+    g.m.store.data().mem.w32(VIEW_BASE + PV::seaLevel as u32, 20);
+    g.client().sounds.give(b"a.wav", Some(pcm.clone()));
+    g.client().sounds.give(b"b.wav", None);
+    g.input(&[]);
+    assert_eq!(g.said(0), ["true true false true true true true true true false Client.sound: a place is both x and z"]);
+    let h = g.m.store.data_mut();
+    let (all, lines) = (sounds(h), sound_lines(h));
+    assert_eq!((all.len(), all[0].volume, all[0].place), (8, 0.5, None));
+    assert_eq!((all[1].volume, all[1].place, Arc::ptr_eq(&all[1].sound, &pcm)), (1.0, Some((344, -32)), true));
+    assert_eq!(lines[..2], ["1 client_sound M0/a.wav 500 - - -", "1 client_sound M0/a.wav 1000 344 - -32"]);
+    assert_eq!((sounds(h).len(), sound_lines(h).len()), (0, 0));
+}
+
+/// The client module counts instructions in place (lua/src/config.h): the count, the errors' places and coroutines are Lua's own.
+#[test]
+fn instructions_are_counted_as_luas_hook_counts_them() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('frame', function() for i = 1, 500000 do end end)
+         Client.on('frame2', function()
+           local co = coroutine.wrap(function() for i = 1, 300000 do if i % 1000 == 0 then coroutine.yield(i) end end return 0 end)
+           while co() ~= 0 do end
+         end)",
+        "local function inner(t)
+           local a = 1
+           return a + t.x.y
+         end
+         local function sorted() table.sort({3, 1, 2}, function(a, b)
+           return a < b.z end) end
+         Client.on('frame', function()
+           local t = {select(2, pcall(inner, {})), select(2, pcall(sorted)), select(2, pcall(function() return 1 < {} end)),
+             select(2, coroutine.resume(coroutine.create(function()
+               local s = 'a' .. {}
+             end))), select(2, pcall(function() local n = 0 for i = 1, 'x' do n = n + i end end)), select(2, pcall(function() error('own') end)),
+             select(2, pcall(string.rep))}
+           error(table.concat(t, '; '), 0)
+         end)",
+    ]);
+    g.input(&[]);
+    // as with the hook called for every instruction
+    assert_eq!(g.client().mods[0].tally, 1402);
+    assert_eq!(g.said(1), ["main.lua:3: attempt to index a nil value (field 'x'); main.lua:6: attempt to index a number value (local 'b'); main.lua:8: attempt to compare number with table; \
+        main.lua:10: attempt to concatenate a table value; main.lua:11: bad 'for' limit (number expected, got string); main.lua:11: own; bad argument #1 to 'string.rep' (string expected, got no value)"]);
+}
+
+/// Errors unwind the module's own calls (tools/wasm_unwind.py) from any depth, and leave Lua fit to go on.
+#[test]
+fn errors_unwind_from_any_depth() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "local function deep(n) return (string.gsub('a', 'a', function() if n == 0 then error({n = 7}) end return deep(n - 1) end)) end
+         local function endless() return (string.gsub('a', 'a', endless)) end
+         local function stack() return 1 + stack() end
+         local keep = {}
+         local function memory() for i = 1, 1e6 do keep[i] = string.rep('x', 1000000) .. i end end
+         local function closed(log)
+           local a <close> = setmetatable({}, {__close = function(_, e) log[#log + 1] = 'a' .. e error('second', 0) end})
+           local b <close> = setmetatable({}, {__close = function(_, e) log[#log + 1] = 'b' .. e end})
+           error('first', 0)
+         end
+         Client.on('frame', function()
+           local t = {}
+           for i = 1, 300 do local ok, e = pcall(deep, i % 40) assert(not ok and e.n == 7) end
+           local function add(...) local ok, e = pcall(...) t[#t + 1] = tostring(ok) .. ' ' .. tostring(e):gsub('^main.lua:%d+: ', ''):sub(1, 40) end
+           for i = 1, 3 do add(endless) end
+           add(stack)
+           add(memory) keep = {} collectgarbage()
+           local log = {} add(closed, log) t[#t + 1] = table.concat(log, ',')
+           add(coroutine.wrap(function() pcall(coroutine.yield) coroutine.yield() end))
+           local co = coroutine.create(function() local ok, e = pcall(function() coroutine.yield(1) deep(20) end) error(e.n, 0) end)
+           coroutine.resume(co) t[#t + 1] = tostring(select(2, coroutine.resume(co)))
+           add(function() xpcall(deep, function(e) error('in the handler', 0) end, 3) return 'after' end)
+           add(pcall, pcall, error, 'x')
+           add(load, 'x = = 1') t[#t + 1] = select(2, load('x = = 1'))
+           add(function() return #string.rep('ab', 1000) + select('#', table.unpack({}, 1, 200)) end)
+           t[#t + 1] = tostring(select('#', string.byte(string.rep('a', 100), 1, -1)))
+           error(table.concat(t, '; '), 0)
+         end)",
+        // the limit is reached in the depth, and again after it is caught
+        "Client.on('frame', function() for i = 1, 3 do pcall(function() string.gsub('a', 'a', function() while true do end end) end) end while true do end end)
+         Client.on('draw', function() error('still here', 0) end)",
+    ]);
+    g.battle(1);
+    assert_eq!(g.said(0), ["false C stack overflow; false C stack overflow; false C stack overflow; false not enough memory; false not enough memory; false second; bfirst,afirst; true nil; 7; \
+        true after; true true; true nil; [string \"x = = 1\"]:1: unexpected symbol near '='; true 2200; 100"]);
+    let mut said = g.said(1);
+    said.sort();
+    assert_eq!(said, ["instruction limit reached", "still here"]);
 }

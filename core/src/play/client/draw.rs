@@ -35,6 +35,8 @@ pub struct Ground {
     land: Option<Arc<Land>>,
     palette: Option<Arc<Palette>>,
     colors: HashMap<i32, i32>,
+    /// By the interface's colours, the palette index they are drawn in.
+    pub interface: Option<Arc<Vec<u8>>>,
     /// The heights of sites, by type and cell: of the terrain and the sea alone, so they stay for the match.
     pub sites: HashMap<(i32, i32, i32), i32>,
 }
@@ -56,6 +58,12 @@ impl Palette {
         let mut p = Palette { rgb: b.chunks_exact(4).take(256).map(|c| [c[0] as i32, c[1] as i32, c[2] as i32]).collect(), gray: Vec::new() };
         p.gray = p.rgb.iter().map(|c| (c[0] + c[1] + c[2]) / 3).map(|g| p.nearest([g, g, g])).collect();
         p
+    }
+    /// For each colour of the interface's palette file the index of the nearest here, as the presentation finds it
+    /// (`specs/presentation-battle.md`, chapter 4.A): by the sum of the differences, the lowest index of equals.
+    fn interface(&self, gui: &[u8]) -> Vec<u8> {
+        let far = |c: &[u8], p: &[i32; 3]| (0..3).map(|i| (c[i] as i32 - p[i]).abs()).sum::<i32>();
+        gui.chunks_exact(4).take(256).map(|c| (0..self.rgb.len()).min_by_key(|i| far(c, &self.rgb[*i])).unwrap_or(0) as u8).collect()
     }
     fn nearest(&self, c: [i32; 3]) -> u8 {
         let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
@@ -239,6 +247,16 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
+    Ok(())
+}
+
+/// A palette index's red, green and blue, each from 0 to 1.
+pub fn rgb(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let k = color_arg(a, 0)? as usize;
+    let rgb = running(host(c)).0.ground.palette.as_ref().map_or([0; 3], |p| p.rgb[k]);
+    for v in rgb {
+        o.float(v as f64 / 255.0);
+    }
     Ok(())
 }
 
@@ -590,10 +608,11 @@ pub fn image_recolor(c: C, a: &[Arg], o: &mut Enc) -> Out {
 pub fn prepare(h: &mut Host) {
     let Some(map) = h.client.as_deref().map(|cl| cl.map.clone()) else { return };
     let palette = file(h, b"palettes\\palette.pal", true).filter(|b| b.len() >= 1024).map(|b| Arc::new(Palette::new(&b)));
+    let interface = file(h, b"palettes\\guipal.pal", true).filter(|b| b.len() >= 1024).zip(palette.as_ref()).map(|(b, p)| Arc::new(p.interface(&b)));
     let tnt = file(h, format!("maps\\{map}.tnt").as_bytes(), true).and_then(|b| files::tnt::Tnt::parse(&b).ok());
     let land = palette.as_ref().zip(tnt).map(|(p, t)| Arc::new(Land::new(t, p)));
     if let Some(cl) = h.client.as_deref_mut() {
-        (cl.ground.palette, cl.ground.land) = (palette, land);
+        (cl.ground.palette, cl.ground.land, cl.ground.interface) = (palette, land, interface);
     }
 }
 

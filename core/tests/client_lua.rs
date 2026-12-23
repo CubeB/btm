@@ -16,13 +16,19 @@ const FRAMES: u32 = 120;
 struct Front {
     script: &'static [(u32, &'static str)],
     texts: Vec<String>,
+    /// The wait before the frame is over: its work is timed from there.
+    paced: bool,
 }
 
 impl live::Front for Front {
     fn input(&mut self, frame: u32, _battle: bool) -> Vec<FInput> {
         self.script.iter().filter(|(f, _)| *f == frame).map(|(_, l)| parse_input(l).expect("an input line")).collect()
     }
+    fn paced(&mut self) {
+        self.paced = true;
+    }
     fn present(&mut self, p: live::Packet) -> bool {
+        assert!(std::mem::take(&mut self.paced) || p.tick == 0, "frame {} was given with no word of its start", p.frame);
         for op in &p.ops {
             if let LiveOp::Line(l) = op {
                 if l.starts_with("outline ") && p.frame == FRAMES {
@@ -87,7 +93,7 @@ fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'stat
     let water = name == "water";
     // the core's modules call each other deeply through the interpreter
     let run = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
-        let (mut front, mut hook) = (Front { script, texts: Vec::new() }, Hook::default());
+        let (mut front, mut hook) = (Front { script, texts: Vec::new(), paced: false }, Hook::default());
         let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut hook).unwrap();
         (front.texts, hook.commands, hook.hashes)

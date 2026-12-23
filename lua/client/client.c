@@ -13,16 +13,18 @@ CLIENT_IMPORT("Seed") int32_t api_seed(void);
 #include <errno.h>
 
 #define ARENA_SIZE 16777216
-#define MAX_ARGS 8
+#define MAX_ARGS 14
+#define MAX_FIELDS 16
+#define MAX_FIELD_LIST 4
 #define INBOX 4096
 #define MAX_DEPTH 8
 
-static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count", "drawground", "drawworld", "selection"};
+static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count", "drawground", "drawworld", "selection", "frame2", "draw2"};
 #define EVENTS (int)(sizeof events / sizeof events[0])
 
-enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER };
+enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER, T_FIELDS, T_FLOATS };
 
-/* An argument for the host, or a callback's result. T_BOOL and the lists have their value or count in n. */
+/* An argument for the host, or a callback's result. T_BOOL, the lists and T_FIELDS have their value or count in n. */
 struct val {
   uint32_t tag, n;
   union {
@@ -160,7 +162,19 @@ static void scalar(lua_State *L, int i, struct val *v) {
   }
 }
 
-/* A list of integers or of strings, copied to a buffer that stays on the Lua stack until the function returns. */
+/* The list at the stack's place i as numbers of 32 bits. A number out of their range becomes an infinity. */
+static void floats(lua_State *L, int i, int arg, uint32_t n, struct val *v) {
+  float *out = lua_newuserdatauv(L, n * sizeof(float), 0);
+  for (uint32_t k = 0; k < n; k++) {
+    if (lua_rawgeti(L, i, (lua_Integer)k + 1) != LUA_TNUMBER) luaL_error(L, "bad argument #%d (a list of numbers is expected)", arg);
+    out[k] = (float)lua_tonumber(L, -1);
+    lua_pop(L, 1);
+  }
+  v->tag = T_FLOATS;
+  v->u.p = (uint32_t)(uintptr_t)out;
+}
+
+/* A list of integers, of numbers when one isn't an integer of 32 bits, or of strings, copied to a buffer that stays on the Lua stack until the function returns. */
 static void list(lua_State *L, int i, int arg, struct val *v) {
   uint32_t n = (uint32_t)lua_rawlen(L, i);
   luaL_checkstack(L, 4, NULL);
@@ -183,25 +197,64 @@ static void list(lua_State *L, int i, int arg, struct val *v) {
   }
   int32_t *out = lua_newuserdatauv(L, n * sizeof(int32_t), 0);
   for (uint32_t k = 0; k < n; k++) {
-    int ok = lua_rawgeti(L, i, (lua_Integer)k + 1) == LUA_TNUMBER;
-    lua_Integer x = ok ? lua_tointegerx(L, -1, &ok) : 0;
-    if (!ok || x < INT32_MIN || x > INT32_MAX) luaL_error(L, "bad argument #%d (a list of integers is expected)", arg);
-    out[k] = (int32_t)x;
+    int number = lua_rawgeti(L, i, (lua_Integer)k + 1) == LUA_TNUMBER, ok = 0;
+    lua_Integer x = number ? lua_tointegerx(L, -1, &ok) : 0;
     lua_pop(L, 1);
+    if (!number) luaL_error(L, "bad argument #%d (a list of numbers is expected)", arg);
+    if (!ok || x < INT32_MIN || x > INT32_MAX) {
+      lua_pop(L, 1);
+      floats(L, i, arg, n, v);
+      return;
+    }
+    out[k] = (int32_t)x;
   }
   v->u.p = (uint32_t)(uintptr_t)out;
 }
 
-/* Upvalues: the function's number, and 1 when it is a table's __index, whose first argument is the table. */
+/* A table of named scalars and short lists of numbers, copied as pairs of a name and its value to a buffer that stays on the Lua stack. */
+static void fields(lua_State *L, int i, int arg, struct val *v) {
+  luaL_checkstack(L, 4, NULL);
+  struct val *out = lua_newuserdatauv(L, 2 * MAX_FIELDS * sizeof(struct val) + MAX_FIELDS * MAX_FIELD_LIST * sizeof(float), 0);
+  float *lists = (float *)(out + 2 * MAX_FIELDS);
+  uint32_t n = 0;
+  lua_pushnil(L);
+  while (lua_next(L, i)) {
+    if (n == MAX_FIELDS || lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "bad argument #%d (a table of at most %d named values is expected)", arg, MAX_FIELDS);
+    scalar(L, -2, &out[2 * n]);
+    struct val *value = &out[2 * n + 1];
+    scalar(L, -1, value);
+    if (lua_type(L, -1) == LUA_TTABLE && lua_rawlen(L, -1) <= MAX_FIELD_LIST) {
+      value->tag = T_FLOATS;
+      value->n = (uint32_t)lua_rawlen(L, -1);
+      value->u.p = (uint32_t)(uintptr_t)lists;
+      for (uint32_t k = 0; k < value->n; k++) {
+        if (lua_rawgeti(L, -1, (lua_Integer)k + 1) != LUA_TNUMBER) luaL_error(L, "bad argument #%d (a list of numbers is expected)", arg);
+        *lists++ = (float)lua_tonumber(L, -1);
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+    n++;
+  }
+  v->tag = T_FIELDS;
+  v->n = n;
+  v->u.i = 0;
+  v->u.p = (uint32_t)(uintptr_t)out;
+}
+
+/* Upvalues: the function's number, and its form: 0, INDEX when it is a table's __index, whose first argument is the
+ * table, or FIELDS when its tables are of named values. */
+enum { INDEX = 1, FIELDS };
 static int call(lua_State *L) {
-  int index = (int)lua_tointeger(L, lua_upvalueindex(2));
+  int form = (int)lua_tointeger(L, lua_upvalueindex(2)), index = form == INDEX;
   int n = lua_gettop(L) - index;
   struct val args[MAX_ARGS];
   if (n > MAX_ARGS) n = MAX_ARGS;
   for (int i = 0; i < n; i++) {
     int at = i + 1 + index;
-    if (lua_type(L, at) == LUA_TTABLE) list(L, at, i + 1, &args[i]);
-    else scalar(L, at, &args[i]);
+    if (lua_type(L, at) != LUA_TTABLE) scalar(L, at, &args[i]);
+    else if (form == FIELDS) fields(L, at, i + 1, &args[i]);
+    else list(L, at, i + 1, &args[i]);
   }
   int32_t len = api_call((int32_t)lua_tointeger(L, lua_upvalueindex(1)), args, n, outbox, sizeof outbox);
   const unsigned char *p = outbox;
@@ -236,17 +289,18 @@ static int client_on(lua_State *L) {
   return luaL_error(L, "Client.on: no callback is called '%s'", name);
 }
 
-/* A name is "Table.field" for a function, "Table.field=" for a value read now, or "Table[]" for a table whose
- * missing keys are asked of the host. */
+/* A name is "Table.field" for a function, "Table.field{}" for one whose tables are of named values, "Table.field=" for
+ * a value read now, or "Table[]" for a table whose missing keys are asked of the host. */
 static void open_api_table(lua_State *L) {
   char name[64];
   for (int32_t i = 0, n; (n = api_name(i, name, sizeof name - 1)) > 0; i++) {
     name[n] = '\0';
-    int index = name[n - 1] == ']', value = name[n - 1] == '=';
+    int index = name[n - 1] == ']', value = name[n - 1] == '=', named = name[n - 1] == '}';
     char *dot = strchr(name, index ? '[' : '.');
     char *field = dot + 1;
     *dot = '\0';
     if (value) name[n - 1] = '\0';
+    if (named) name[n - 2] = '\0';
     if (lua_getglobal(L, name) != LUA_TTABLE) {
       lua_pop(L, 1);
       lua_newtable(L);
@@ -255,7 +309,7 @@ static void open_api_table(lua_State *L) {
     }
     if (index) lua_newtable(L);
     lua_pushinteger(L, i);
-    lua_pushinteger(L, index);
+    lua_pushinteger(L, index ? INDEX : named ? FIELDS : 0);
     lua_pushcclosure(L, call, 2);
     if (value) lua_call(L, 0, 1);
     lua_setfield(L, -2, index ? "__index" : field);

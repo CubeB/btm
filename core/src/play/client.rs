@@ -19,15 +19,21 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod api;
+mod deaths;
 mod draw;
+mod fx;
+mod hits;
 mod lua;
 mod menu;
+mod moved;
+mod saves;
+mod sounds;
 #[cfg(test)]
 mod test;
 
 const LIMIT_LOAD: u32 = 10000;
 const LIMIT_CALL: u32 = 1000;
-const LIMIT_FRAME: u32 = 4000;
+const LIMIT_FRAME: u32 = 6000;
 const MAX_ERRORS: u32 = 20;
 /// The traps of a mod in a match after which the mod menu can't start it again: each costs an instance's memory for good.
 const MAX_TRAPS: u32 = 8;
@@ -49,6 +55,8 @@ const COUNT: u32 = 6;
 const DRAWGROUND: u32 = 7;
 const DRAWWORLD: u32 = 8;
 const SELECTION: u32 = 9;
+const FRAME2: u32 = 10;
+const DRAW2: u32 = 11;
 /// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO_FIRST: i32 = 161;
 
@@ -195,8 +203,20 @@ pub struct Client {
     ground: draw::Ground,
     /// How many lists of nano colours the mods have given.
     nano_turn: u32,
+    fx: fx::State,
+    saves: saves::Saves,
+    sounds: sounds::Sounds,
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
+    feature_files: Option<HashMap<Vec<u8>, FeatureFile>>,
+}
+
+/// What the client side reads of a feature's record that the match's table of types doesn't hold.
+#[derive(Clone, Default)]
+pub struct FeatureFile {
+    category: Vec<u8>,
+    /// The key `filename`: the table says `REUSE` for all types of a file but the first.
+    pictures: Vec<u8>,
 }
 
 /// Whether the live session's machines have the client side: it has script mods.
@@ -263,7 +283,12 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "Nano" => |c, p, r| {
-            ret_i32(r, nano(host(c), ai32(p, 0)));
+            let (h, own) = (host(c), ai32(p, 0));
+            let color = nano(h, own);
+            if let Some(cl) = h.client.as_deref_mut() {
+                cl.fx.nano[(own - NANO_FIRST).rem_euclid(7) as usize] = color;
+            }
+            ret_i32(r, color);
             Ok(())
         },
         _ => return None,
@@ -282,14 +307,14 @@ fn lua_import(name: &str) -> Option<Native> {
         },
         "Call" => |c, p, r| {
             let m = running(host(c)).1;
-            let args: Vec<Arg> = (0..au32(p, 2).min(8)).map(|i| Arg::read(&m, au32(p, 1) + 16 * i)).collect();
+            let args: Vec<Arg> = (0..au32(p, 2).min(lua::MAX_ARGS)).map(|i| Arg::read(&m, au32(p, 1) + 16 * i)).collect();
             let mut out = Enc::default();
             if let Some((name, f)) = api::NAMES.get(ai32(p, 0) as usize) {
                 match f(c, &args, &mut out) {
                     Ok(()) => {}
                     Err(api::Fail::Lua(text)) => {
                         out.0.clear();
-                        out.error(&format!("{}: {text}", name.trim_end_matches(['=', '[', ']'])));
+                        out.error(&format!("{}: {text}", name.trim_end_matches(['=', '[', ']', '{', '}'])));
                     }
                     Err(api::Fail::Trap(e)) => return Err(e),
                 }
@@ -359,7 +384,11 @@ impl Client {
             script: Default::default(),
             ground: Default::default(),
             nano_turn: 0,
+            fx: Default::default(),
+            saves: Default::default(),
+            sounds: Default::default(),
             categories: HashMap::new(),
+            feature_files: None,
         })
     }
 
@@ -373,11 +402,13 @@ impl Client {
     }
 }
 
-/// A match is loaded: its mods start in its first frame with a view. `map` is the map's file name without its ending.
-pub fn begin_match(h: &mut Host, map: &str) {
+/// A match is loaded: its mods start in its first frame with a view. `map` is the map's file name without its ending; `player`: a
+/// player sits at it, not a script.
+pub fn begin_match(h: &mut Host, map: &str, player: bool) {
     end_match(h);
     if let Some(cl) = h.client.as_deref_mut() {
         cl.playing = true;
+        cl.saves.open(player);
         cl.map = map.to_string();
         cl.defs.iter_mut().for_each(session::recall);
         draw::prepare(h);
@@ -394,12 +425,16 @@ pub fn end_match(h: &mut Host) {
     (cl.playing, cl.started, cl.covered) = (false, false, false);
     cl.menu = Default::default();
     cl.actions.clear();
+    cl.sounds = Default::default();
     cl.held = [false; 256];
     cl.eaten = [false; 4];
     cl.eat_chars = false;
     cl.room = None;
     cl.ground = Default::default();
+    cl.fx = Default::default();
+    cl.saves.close();
     cl.categories.clear();
+    cl.feature_files = None;
 }
 
 /// The client side, taken anew after each call into a mod, which can change it.
@@ -548,7 +583,12 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     if !cl.started {
         start(c)?;
     }
-    client(c).mods.iter_mut().for_each(RunMod::new_frame);
+    let cl = client(c);
+    cl.fx.start_frame();
+    cl.saves.frame();
+    cl.sounds.now.clear();
+    cl.mods.iter_mut().for_each(RunMod::new_frame);
+    deaths::update(host(c));
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
         let at = events + 12 * k;
@@ -570,6 +610,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     nothing.nil();
     for i in 0..count(c) {
         raise(c, i, FRAME, &nothing)?;
+        raise(c, i, FRAME2, &nothing)?;
     }
     Ok(left as i32)
 }
@@ -670,17 +711,38 @@ fn covers(h: &mut Host, state: u32) -> i32 {
     cl.covered as i32
 }
 
+/// What the scripts asked of the effects pass in the frame whose operations are given (`specs/client-lua.md`, section 4.14).
+pub fn effects(h: &mut Host, ops: &[super::present::display::LiveOp], tick: u32) -> Option<Box<super::fx::Fx>> {
+    fx::take(h, ops, tick)
+}
+
+/// The sounds that the scripts started in the frame (`specs/client-lua.md`, section 4.3).
+pub fn sounds(h: &mut Host) -> Vec<super::fx::ClientSound> {
+    h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.now))
+}
+
+/// Their lines of the sound log.
+pub fn sound_lines(h: &mut Host) -> Vec<String> {
+    h.client.as_deref_mut().map_or(Vec::new(), |cl| std::mem::take(&mut cl.sounds.lines))
+}
+
 /// `client.Draw`: the callbacks of a draw point, each with the layer's own target and clip.
 fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -> Result<(), Error> {
     let h = host(c);
+    let drawn = h.present.as_deref().and_then(|p| p.disp.live.as_ref()).map(Vec::len);
     let Some(cl) = enter(h, state) else { return Ok(()) };
-    let (event, whole) = match layer {
-        1 => (DRAW, false),
-        2 => (DRAWSCREEN, true),
-        3 => (DRAWGROUND, false),
-        4 => (DRAWWORLD, false),
+    let (events, whole): (&[u32], bool) = match layer {
+        1 => (&[DRAW, DRAW2], false),
+        2 => (&[DRAWSCREEN], true),
+        3 => (&[DRAWGROUND], false),
+        4 => (&[DRAWWORLD], false),
         _ => return Ok(()),
     };
+    match layer {
+        2 => cl.fx.screen = drawn,
+        4 => cl.fx.world = drawn,
+        _ => {}
+    }
     let rect = if whole { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] } else { cl.state.rect() };
     let mut nothing = Enc::default();
     nothing.nil();
@@ -688,19 +750,26 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
     if let Some(at) = client(c).mods.iter().position(|m| m.cover).filter(|_| layer == 1) {
         order[..=at].rotate_right(1);
     }
-    draw_each(c, &order, rect, event, &nothing).map(|_| ())
+    let r = draw_each(c, &order, rect, events, &nothing).map(|_| ());
+    if layer == 4 {
+        let h = host(c);
+        let drawn = h.present.as_deref().and_then(|p| p.disp.live.as_ref()).map(Vec::len);
+        client(c).fx.fog = drawn;
+    }
+    r
 }
 
-/// Calls the mods' drawing callback, each with a target and a clip of its own. Whether one of them returned `true`.
-fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i32; 4], event: u32, value: &Enc) -> Result<bool, Error> {
+/// Calls the mods' drawing callbacks, a mod's one after the other, each with a target and a clip of its own. Whether one of them returned `true`.
+fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i32; 4], events: &[u32], value: &Enc) -> Result<bool, Error> {
     let Some(before) = host(c).present.as_deref().map(|p| (p.disp.cur, p.disp.clip)) else { return Ok(false) };
     let mut r = Ok(false);
-    for &i in order {
+    for (&i, &event) in order.iter().flat_map(|i| events.iter().map(move |e| (i, e))) {
         let h = host(c);
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
             p.disp.target(b"screen");
             p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
             cl.layer = Some(p.disp.clip);
+            cl.fx.open = matches!(event, DRAW | DRAW2);
         }
         match raise(c, i, event, value) {
             Ok(v) => r = r.map(|yes| yes || matches!(v, Some([Arg::Bool(true), _]))),
@@ -711,12 +780,13 @@ fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i3
         }
     }
     let h = host(c);
-    if event == DRAWSCREEN && r.is_ok() {
+    if events.contains(&DRAWSCREEN) && r.is_ok() {
         menu::draw(h);
     }
     if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
         (p.disp.cur, p.disp.clip) = before;
         cl.layer = None;
+        cl.fx.open = false;
     }
     r
 }
@@ -738,7 +808,7 @@ fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<boo
     let mut t = Enc::default();
     t.map(5).key("unit").int(mem.r32(record));
     t.key("x").int(x.round() as i32).key("y").int(y.round() as i32).key("radius").int(radius.round() as i32).key("corners").ints(&p);
-    draw_each(c, &order, rect, SELECTION, &t)
+    draw_each(c, &order, rect, &[SELECTION], &t)
 }
 
 /// `client.Nano`: the colour to draw nano particles of a colour of theirs in.

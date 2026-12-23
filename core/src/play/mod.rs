@@ -11,6 +11,7 @@ pub mod refviews;
 pub mod load;
 pub mod tick;
 pub mod present;
+pub mod fx;
 pub mod frame_types;
 pub mod view;
 pub mod iface_cmds;

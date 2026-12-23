@@ -137,9 +137,14 @@ fn on_off(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
 }
 
-/// Draws the open menu; a dialog hides it, since the dialog has the input then.
+/// Whether the menu is on the screen; a dialog hides it, since the dialog has the input then.
+pub fn shown(cl: &Client) -> bool {
+    cl.menu.open && !cl.state.flag(DIALOG)
+}
+
+/// Draws the open menu.
 pub fn draw(h: &mut Host) {
-    let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.menu.open && !cl.state.flag(DIALOG)) else { return };
+    let Some(cl) = h.client.as_deref_mut().filter(|cl| shown(cl)) else { return };
     let Some(p) = h.present.as_deref_mut() else { return };
     let (d, files) = (&mut p.disp, h.files.as_ref());
     let [back, bar, edge, plain, dim, good, poor] =
