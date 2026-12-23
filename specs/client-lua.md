@@ -204,7 +204,8 @@ In a frame with a view, in this order:
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
    as it needs them.
-5. It draws. "drawground", "selection", "drawworld", "draw" and "drawscreen" callbacks run at the draw points.
+5. It draws. When a building is being placed, it first works out the preview's site, so `siteX`, `siteZ` and `siteValid`
+   are those of the preview at every draw point. "drawground", "selection", "drawworld", "draw" and "drawscreen" callbacks run at the draw points.
 
 An action queued in step 4 or 5 is applied in the next frame's step 3. A command is sent when its function is called, so
 it takes the same tick as a command the presentation sends in that frame.
@@ -423,6 +424,8 @@ what the one before it left. They don't run for an order that a script gives.
 - **An error** in a callback ends that callback. What it drew, sent and queued before stays; its answer is "no change", and an
   event it was given is not consumed. The message goes on the error stream as `Client.log` writes a line, at most once for
   each different message.
+- **A "selection" callback that fails** isn't called again in that frame, so a frame counts at most one error of it however
+  many units are selected. The boxes of the units left are the game's own, unless another mod stands for them.
 - **A dropped mod** is called no more for the rest of the match: its covering ends, its images are freed, and one line on
   the error stream names it with the reason. A mod is dropped by a trap, by a failed load, or by its 20th error in the
   match. The match, the other mods and the other players are not touched: nothing a mod does ends a match.

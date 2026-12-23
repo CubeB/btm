@@ -253,6 +253,27 @@ fn a_mod_can_stand_for_a_selection_box() {
 }
 
 #[test]
+fn a_failing_selection_callback_counts_one_error_a_frame() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.on('selection', function() error('always', 0) end)",
+        "Client.on('selection', function() local n = 0 for i = 1, 400000 do n = n + i end return true end)",
+        "Client.on('selection', function() return true end)",
+    ]);
+    g.m.store.data_mut().present.as_deref_mut().unwrap().disp.ensure();
+    for frame in 1..=2 {
+        g.input(&[]);
+        for _ in 0..30 {
+            assert!(selection(&mut g.m.store, BUFFER).unwrap());
+        }
+        assert_eq!([0, 1, 2].map(|i| g.client().mods[i].errors), [frame, frame, 0]);
+    }
+    assert!((0..3).all(|i| g.runs(i)));
+    assert_eq!(g.said(0), ["always"]);
+    assert!(g.said(1)[0].contains("instruction limit reached"));
+}
+
+#[test]
 fn nano_particles_take_the_colours_given_last() {
     let _one = lock();
     let mut g = Game::new(&[

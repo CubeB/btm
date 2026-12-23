@@ -383,6 +383,14 @@ pub unsafe fn draw(layer: i32) {
     client::Draw(state(), layer);
 }
 
+/// The ground layer, the first draw point. The site is made before it, so that every draw point tells the one the preview shows.
+pub unsafe fn draw_ground() {
+    if crate::frame::live() && !ui::drag_active() {
+        follow_site();
+    }
+    draw(3);
+}
+
 /// Offers the selection box of a unit, by its corners on the screen; true when a mod stands for it.
 #[inline(never)]
 pub unsafe fn selection(unit: u32, corners: &[(i32, i32); 4]) -> bool {

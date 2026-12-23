@@ -126,6 +126,8 @@ struct RunMod {
     tally: u32,
     commands: u32,
     spent: [usize; 5],
+    /// Its "selection" callback failed in this frame. It runs once a unit, so one fault would else count as many errors.
+    selection_failed: bool,
     cover: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
@@ -436,7 +438,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         };
         let cl = client(c);
         cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() });
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], selection_failed: false, cover: false, map_rect: None, images: Vec::new(), nano: None, banks: HashMap::new() });
         let inst = match made {
             Ok(inst) => inst,
             Err(e) => {
@@ -472,6 +474,7 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     let h = host(c);
     if let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) {
         m.tally += tally;
+        m.selection_failed |= event == SELECTION && r.is_err();
     }
     match r {
         Ok(v) => return Ok(Some(v)),
@@ -496,7 +499,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
         start(c)?;
     }
     for m in client(c).mods.iter_mut() {
-        (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
+        (m.tally, m.commands, m.spent, m.selection_failed) = (0, 0, [0; 5], false);
         m.banks.clear();
     }
     let mut left = 0;
@@ -667,7 +670,7 @@ fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<boo
     let h = host(c);
     let mem = h.mem;
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.started) else { return Ok(false) };
-    let order: Vec<usize> = (0..cl.mods.len()).filter(|i| cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
+    let order: Vec<usize> = (0..cl.mods.len()).filter(|i| !cl.mods[*i].selection_failed && cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
     if order.is_empty() {
         return Ok(false);
     }
