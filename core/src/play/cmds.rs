@@ -587,8 +587,8 @@ fn assign<C: AsContextMut<Data = Host>>(c: &mut C, w: &[&[u8]]) -> Result<(), cr
     let h = host(c);
     let local = h.g8(L::Game::localPlayer) as u32;
     let arg = |n: usize| -> i32 { w.get(n).map(|x| atoi(x)).unwrap_or(0) };
-    let ev = group_event(h, local, 0, t as u32, 0, 0, 0, [0, 0, 0], [arg(2).wrapping_mul(0) + arg(1), arg(2)], &selected_units(h, local));
-    publish_ev(c, ev)
+    let evs = group_events(h, local, 0, t as u32, 0, 0, 0, [0, 0, 0], [arg(2).wrapping_mul(0) + arg(1), arg(2)], &selected_units(h, local));
+    publish_all(c, evs)
 }
 
 /// The units of player `p` (block offsets) that carry the selected bit.
@@ -606,22 +606,32 @@ pub fn selected_units(h: &Host, p: u32) -> Vec<u32> {
     v
 }
 
-/// An ORDERS_GROUP_COMMAND (or BUILD) of the player `p`'s units `sel` (docs/commands.md 6.2).
+fn publish_all<C: AsContextMut<Data = Host>>(c: &mut C, evs: Vec<Ev>) -> Result<(), crate::wasm::Error> {
+    evs.into_iter().try_for_each(|ev| publish_ev(c, ev))
+}
+
+/// The slots `slots` (from a player's first) in sets of 512, each with its first slot; one empty set for no slot.
+fn slot_sets(slots: impl Iterator<Item = u32>) -> Vec<(u32, [u8; 64])> {
+    let mut sets = std::collections::BTreeMap::new();
+    for i in slots {
+        sets.entry(i / 512 * 512).or_insert([0u8; 64])[(i % 512 / 8) as usize] |= 1 << (i % 8);
+    }
+    if sets.is_empty() {
+        sets.insert(0, [0; 64]);
+    }
+    sets.into_iter().collect()
+}
+
+/// The ORDERS_GROUP_COMMANDs (or BUILDs) of the player `p`'s units `sel` (docs/commands.md 6.2): one for each set of 512 slots that holds one of
+/// them (specs/engine-play.md, 4.14).
 #[allow(clippy::too_many_arguments)]
-pub fn group_event(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32, has_pos: u32, pos: [i32; 3], params: [i32; 2], sel: &[u32]) -> Ev {
+pub fn group_events(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32, has_pos: u32, pos: [i32; 3], params: [i32; 2], sel: &[u32]) -> Vec<Ev> {
     let a = player_addr(h, p);
     let first = h.mem.r32(a + L::Player::unitsBegin);
     let firstu = h.blk(first);
-    let mut bits = vec![0u8; 64];
-    for u in sel {
-        let i = (u - firstu) / 280;
-        if i < 512 {
-            bits[(i / 8) as usize] |= 1 << (i % 8);
-        }
-    }
     let k = if mode == 14 { kind::ORDERS_GROUP_BUILD } else { kind::ORDERS_GROUP_COMMAND };
-    Ev::new(k)
-        .u("unit", first)
+    let event = |(slot, bits): (u32, [u8; 64])| Ev::new(k)
+        .u("unit", first + slot * 280)
         .u("mode", mode)
         .u("type", ty)
         .u("queue", queue)
@@ -632,7 +642,8 @@ pub fn group_event(h: &Host, p: u32, mode: u32, ty: u32, queue: u32, target: u32
         .i("pos[2]", pos[2])
         .i("params[0]", params[0])
         .i("params[1]", params[1])
-        .raw("units", &bits)
+        .raw("units", &bits);
+    slot_sets(sel.iter().map(|u| (u - firstu) / 280)).into_iter().map(event).collect()
 }
 
 /// The units of a selector `slot:type:n` or `slot:all`.
@@ -762,8 +773,8 @@ fn order_inner<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
         let gh = ground_height(c, x << 16, z << 16).map_err(e)?;
         let h = host(c);
         let tgt = if matches!(mode, 5 | 10 | 14) { 0 } else { target };
-        let ev = group_event(h, slot, mode, 0, queue, tgt, 1, [x << 16, gh << 16, z << 16], [0, 0], units);
-        return publish_ev(c, ev).map_err(e);
+        let evs = group_events(h, slot, mode, 0, queue, tgt, 1, [x << 16, gh << 16, z << 16], [0, 0], units);
+        return publish_all(c, evs).map_err(e);
     }
     let h = host(c);
     let mission_type = |c: &mut C, name: &str| -> Result<i32, String> {
@@ -801,8 +812,8 @@ fn order_inner<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
                 }
             }
             let h = host(c);
-            let ev = group_event(h, slot, 0, t as u32, queue, 0, 0, [0, 0, 0], params, units);
-            publish_ev(c, ev).map_err(e)
+            let evs = group_events(h, slot, 0, t as u32, queue, 0, 0, [0, 0, 0], params, units);
+            publish_all(c, evs).map_err(e)
         }
         "qbuild" => {
             let name = rest.first().ok_or("testmode: qbuild needs a unit type")?;
@@ -886,6 +897,20 @@ fn build_order<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, units: &[u32]
     }
     let height = h.mem.r32(h.sim + L::SimGlobals::g_lastPlaceHeight) as i32;
     let pos = [(fx + cx as i32 * 2) << 19, height.wrapping_shl(16), (fz + cz as i32 * 2) << 19];
-    let ev = group_event(h, slot, 14, 0, 0, 0, 1, pos, [t, 0], units);
-    publish_ev(c, ev).map_err(e)
+    let evs = group_events(h, slot, 14, 0, 0, 0, 1, pos, [t, 0], units);
+    publish_all(c, evs).map_err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_names_its_units_in_sets_of_512_slots() {
+        assert_eq!(slot_sets([].into_iter()), vec![(0, [0; 64])]);
+        let sets = slot_sets([0, 9, 511, 512, 1600].into_iter());
+        let on = |b: &[u8; 64]| (0..512).filter(|i| b[i / 8] >> (i % 8) & 1 != 0).collect::<Vec<_>>();
+        let got: Vec<_> = sets.iter().map(|(f, b)| (*f, on(b))).collect();
+        assert_eq!(got, vec![(0, vec![0, 9, 511]), (512, vec![0]), (1536, vec![64])]);
+    }
 }

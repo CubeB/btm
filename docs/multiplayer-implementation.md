@@ -224,8 +224,8 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 | Bound | Value |
 | --- | --- |
-| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message |
-| commands of a guest waiting at the host for a bundle | 512; more are discarded |
+| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 8192 more first wait on the guest until there is room |
+| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 16384, since a control group of 3,200 units is 3,200 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
 | bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |

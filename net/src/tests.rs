@@ -362,6 +362,30 @@ fn a_bundle_keeps_its_bounds_and_shares_its_room() {
 }
 
 #[test]
+fn a_leave_does_not_wait_for_a_large_armys_commands() {
+    use crate::sequencer::{LEAVE, MAX_BEFORE_LEAVE, MAX_PER_SLOT};
+    for by_command in [false, true] {
+        let mut s = Sequencer::new(1, 0, 0);
+        for _ in 0..crate::session::MAX_WAITING_COMMANDS {
+            s.push(2, vec![9]);
+        }
+        if by_command {
+            s.push(2, LEAVE.to_vec());
+        } else {
+            s.leave(2);
+        }
+        let mut given = 0;
+        let ticks = (1..).find(|_| {
+            let (_, b) = s.close();
+            given += b.0.iter().filter(|(_, c)| *c != LEAVE).count();
+            b.0.iter().any(|(slot, c)| *slot == 2 && *c == LEAVE)
+        });
+        assert_eq!(given, MAX_BEFORE_LEAVE);
+        assert!(ticks.unwrap() <= MAX_BEFORE_LEAVE / MAX_PER_SLOT + 1);
+    }
+}
+
+#[test]
 fn a_leave_comes_once_after_what_the_player_gave() {
     let mut s = Sequencer::new(1, 0, 0);
     s.push(2, cmd(2, 1));

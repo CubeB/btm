@@ -42,35 +42,49 @@ unsafe fn go(a: usize, n: usize) {
     commands::Send(a as i32, n as i32);
 }
 
-/// An `OrdersGroupCommand` (112 bytes) for the selection; `first` is the first unit slot of the controller's range.
+/// The units one `OrdersGroupCommand` can name: a bit for each slot from its first unit on.
+const SET: usize = 512;
+
+/// An `OrdersGroupCommand` (112 bytes) for the selection, its set starting at the first unit slot of the controller's range. A selected
+/// unit past that set (a unit limit above 500) is named by a further command, whose set starts `SET` slots later, and so on: one command
+/// for each set that holds a selected unit, and the first set's when none does.
 pub unsafe fn group_command(kind: i32, mode: i32, ty: i32, queue: i32, target: Option<u32>, pos: Option<[i32; 3]>, p0: i32, p1: i32) {
-    let b = zbuf(112);
     let first = first_slot();
-    wi32(b, kind);
-    w32(b + 4, unit_ref(first));
-    wi32(b + 8, mode);
-    wi32(b + 12, ty);
-    wi32(b + 16, queue);
-    if let Some(t) = target {
-        w32(b + 20, unit_ref(t));
-    }
-    if let Some(p) = pos {
-        wi32(b + 24, 1);
-        wi32(b + 28, p[0]);
-        wi32(b + 32, p[1]);
-        wi32(b + 36, p[2]);
-    }
-    wi32(b + 40, p0);
-    wi32(b + 44, p1);
+    let sets = PLAYER_UNITS.div_ceil(SET);
+    let bits = zbuf(sets * SET / 8);
+    let mut held = 0u32;
     for i in 0..ui::sel_count() {
-        let id = ui::sel_at(i);
-        let k = id as i32 - first as i32;
-        if (0..512).contains(&k) {
-            let w = b + 48 + (k as usize / 32) * 4;
+        let k = ui::sel_at(i) as i32 - first as i32;
+        if (0..(sets * SET) as i32).contains(&k) {
+            let w = bits + (k as usize / 32) * 4;
             w32(w, r32(w) | (1 << (k % 32)));
+            held |= 1 << (k as usize / SET);
         }
     }
-    go(b, 112);
+    for q in 0..sets {
+        if held & (1 << q) == 0 && !(q == 0 && held == 0) {
+            continue;
+        }
+        let b = zbuf(112);
+        wi32(b, kind);
+        w32(b + 4, unit_ref(first + (q * SET) as u32));
+        wi32(b + 8, mode);
+        wi32(b + 12, ty);
+        wi32(b + 16, queue);
+        if let Some(t) = target {
+            w32(b + 20, unit_ref(t));
+        }
+        if let Some(p) = pos {
+            wi32(b + 24, 1);
+            wi32(b + 28, p[0]);
+            wi32(b + 32, p[1]);
+            wi32(b + 36, p[2]);
+        }
+        wi32(b + 40, p0);
+        wi32(b + 44, p1);
+        copy(b + 48, bits + q * SET / 8, SET / 8);
+        go(b, 112);
+    }
 }
 
 /// The first slot of the controller's range of the unit array.

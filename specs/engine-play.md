@@ -186,7 +186,7 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    slot's `info` record, `PlayerInfo`; the slot table above is only the lobby's list of slot ids) holds
    the map name, the host flag (set for the local player's slot only), the scenario's `mapping`, `line_of_sight`, `los_type`,
    `commander_death` and start-position setting, `cheating` 0, the unit limit (the game's unit-limit setting, 250 when
-   nothing sets it, kept in 16 bits), and the slot's `metal` and `energy` (the scenario's values, 1000 by default, kept in 16
+   nothing sets it, kept in 16 bits; a mod can raise it, 4.14), and the slot's `metal` and `energy` (the scenario's values, 1000 by default, kept in 16
    bits, not times 100). The host slot that the start resources read is the first slot from 0 to 9 whose type is not 0 and
    whose host flag is set, or the slot itself when none has it. A **watching**
    slot is one whose record has its watching bit set; no scenario key sets it, and the load skips such a slot after its two draws
@@ -1056,6 +1056,48 @@ starts) and `names a frame that the game did not draw, the run ended first` (any
 format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
+
+### 4.14 Matches of a mod with a higher unit limit (btm's own)
+
+This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.6): the original game stops at 500 units a player and the kit's
+`PlayerView` holds no more. Without such a mod a match plays exactly as the rest of this spec says, with the same bytes in every log.
+
+- **The unit limit** is the options record's `maxUnits` when it is not 0: `Game.maxUnits` and `maxUnitsSetting`, from which
+  `units.AllocateUnitMemory` sizes the unit table. A campaign mission (game type 1) keeps 250, and its own `maxunits`. The highest limit is 3,200
+  because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its target's number as a signed 16-bit value, and a
+  cell of the view keeps a unit's in 15 bits.
+- **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on, and the head's word 0x1c.
+
+**At the default limit or below** every table and area is where the kit puts it, with the kit's size.
+
+**Above 250**, in the host's memory and nowhere in the simulation's records:
+
+- **A frame's input arrays** (4.6) that together pass the scratch area are in 32 MiB of their own in the host's second region,
+  the 256 MiB after the manifest's memory. A radar snapshot has 48 bytes for each unit.
+- **The radar arena** (`SimCaptureAlloc`) is the 16 MiB after them, its header of 16 bytes included, not the 2 MiB in the sim block.
+- **The sim event queue** holds 65,536 records, not 4,096, or, when that is less than 40 x limit, the next power of two from there. It lies after the radar
+  arena, its header first.
+- **The head words.** At each match load the core writes the offsets of the match's queue and arena to the head's words 0x2c and 0x30, and their
+  sizes to 0x34 and 0x38 (`specs/engine.md`, section 3, "Larger sizes"). At 250 or below the offsets are those of the block's own and the sizes are 0.
+
+**Above 500** also:
+
+- **The view.** The six tables of the `PlayerView` that grow with the units (`units`, `pieces`, `orders`, `blips`, `unitsMore`, `orderFlags`) are
+  not in the `PlayerView` but after the sim event queue, at the end of the same region. With U = 10 x limit + 1 they
+  hold U units, U blips and U `unitsMore` rows, and ceil(131072 x U / 5001) pieces and ceil(65536 x U / 5001) orders: the kit's proportions.
+  Every other field of the `PlayerView` stays at its offset. The serialisation S has the same parts in the same order, with these tables' rows
+  taken from where they are.
+- **The view's record.** The 10 words after the `PlayerView` (offset 17393816) say so to the presentation module: 0x4c425456, the rows of
+  units, pieces and orders, and the offsets from the view's start of `units`, `pieces`, `orders`, `blips`, `unitsMore` and `orderFlags`. They are
+  0 at a limit of 500 or below. The module reads them only when the view's `maxUnits` is above 500, so a host that has no such record is never
+  asked for one.
+
+**A command to more than 512 units.** The set of an `OrdersGroupCommand` has a bit for each of 512 slots from its `unit` on. A command for units
+further on is given as further commands, each with `unit` a multiple of 512 slots after the player's first (`specs/presentation-interface.md`,
+"Giving an order"). In a match between people the peers take a group command whose `unit` is such a slot of its player's own range, and whose
+set stays inside the range. When a player leaves such a match, at most 512 of the commands it had given and the host had not yet played come before
+its leave; the rest are dropped. Each command is expanded alone (`specs/orders.md`, `ExpandGroupCommand`), so each set keeps its formation around its
+own centre.
 
 ## 5. Exactness
 

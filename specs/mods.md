@@ -242,8 +242,10 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
-| 3 to 10 | | reserved for the table sizes of #200, which are deferred: 0, the stock size |
-| 11 to 15 | | reserved: 0 |
+| 3 | `maxUnits` | the most units each player can have, 250 to 3200 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
+| 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
+| 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
+| 12 to 15 | | reserved: 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -533,8 +535,16 @@ The presentation module is not in the module set.
 
 A mod's `options` object may hold the key `cob_value_sets`: an array of the integers 1 and 2, the COB value sets it turns
 on. The options record (section 3.3) is the union over the set: `cobValuesSet1` is 1 when any mod turns set 1 on, and
-`cobValuesSet2` is 1 when any mod turns set 2 on. The key `sizes` (the table sizes of #200) and any other key make the
-mod refused, as an option this btm doesn't support.
+`cobValuesSet2` is 1 when any mod turns set 2 on.
+
+It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
+
+- `sizes`, an object with the key `max_units`, an integer from 250 to 3200: the most units each player can have (`maxUnits`);
+- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
+
+They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of
+the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
+option this btm doesn't support. `mods/examples/large-armies/` is an example.
 
 ### 4.7 Settings
 
@@ -742,8 +752,9 @@ that is switched off is never loaded (`specs/client-lua.md`). A mod that wants f
 
 ### 4.18 The reference mods
 
-Two mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
-in `mods/tadr-keys/`, and an example of the COB value sets, in `mods/examples/cob-values/`. They are not part of the
+Three mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, and one of a higher unit limit, in
+`mods/examples/large-armies/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
@@ -879,6 +890,6 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   different client mods play together; every player's list is declared to the peers and recorded, and the host's
   `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
 - **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
-- **Deferred:** the table sizes of #200 (reserved words of the options record; `sizes` is refused), behaviour options of
+- **Deferred:** the table sizes of #200 other than the units of a player (reserved words of the options record; other keys of `sizes` are refused), behaviour options of
   #1 other than the COB value sets, removing a file, and the bytes of a saved game's file, which wait for btm to write
   saved games.
