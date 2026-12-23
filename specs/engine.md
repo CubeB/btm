@@ -561,7 +561,7 @@ but not including the line's line feed, becomes spaces, and so does a `/*` and e
 | --- | --- |
 | `[` | a record: its name is the text between the `[` and the first `]` that follows it anywhere in the text, trimmed (below); after the `]`, spaces and the like may come, and then a `{` is required; the text after the `{` is the body of the new record, a child of this one, in file order, which ends at its `}`; reading goes on after that `}` |
 | `}` | the end of this record's body; in the root it ends the whole reading, and whatever follows is not read (Unrecorded: no fixture has a `}` outside a record) |
-| the end of the text | the end of the body; in the root it ends the reading, and inside a record it is the error `End of file - nextblock not zero` |
+| the end of the text | the end of the body; in the root it ends the reading, and inside a record it is a parse error (below) |
 | anything else | a field: its name is the trimmed text from here up to the first `=` that follows anywhere in the text, its value the trimmed text after that `=` up to the first `;` that follows it anywhere in the text; reading goes on after the `;` |
 
 Trimmed text is the text without the spaces, tabs, carriage returns and line feeds at either end; text with nothing else is empty. A name and a value keep every other
@@ -574,9 +574,7 @@ included, its value becomes *v*. Otherwise the field is kept as a new one placed
 and a name read again with the case of the first of its group replaces that field's value (`kit:docs/files-gate.md`, "The TDF reading": the same rule, as the sorted list the file reading shows). A lookup of a key takes the first field of its *G*.
 
 *Errors.* A text that fails ends the run (`Fail`) with `Parse error in .TDF File! ` and the cause, then ` - name = '` and the name of the record being read when it failed (`root` for the root, the trimmed name for another), `' from file ` and the path as it was
-given to the slot. The causes: a field with no `=` after it, `Data field - '=' not found` (judged by `tdf_parse_error`: `Parse error in .TDF File! Data field - '=' not found - name = 'Meteor' from file gamedata\bad.tdf`); no `;` after the `=`, `Data field - ';' not found`;
-a `[` with no `]` after it, `Sub-record - closing ']' not found`; a `]` not followed by a `{`, `Sub-record - opening '{' not found`; the end of the text inside a record, `End of file - nextblock not zero`. Only the first is judged by a vector: the texts of the others
-are Unrecorded.
+given to the slot. The causes are a field with no `=` after it, whose cause text is `Data field - '=' not found` (judged by `tdf_parse_error`: `Parse error in .TDF File! Data field - '=' not found - name = 'Meteor' from file gamedata\bad.tdf`); a field with no `;` after its `=`; a `[` with no `]` after it; a `]` not followed by a `{`; and the end of the text inside a record. For each of the last four the run ends the same way with a cause text of its own, which is Unrecorded: the kit stores only the first cause's text, so a module's text for the others is not judged.
 
 #### `TdfFile_SelectRecord(file, name)`
 
