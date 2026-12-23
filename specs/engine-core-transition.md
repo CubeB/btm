@@ -130,7 +130,7 @@ each match's block it writes the head words section 19, "The block's head", give
 and copies the three load words from the last block into it, all before the first call that reaches the module; then it
 allocates, through the module's `SimAlloc` and in this order, the simulation globals record, the queue (131088 bytes) and the arena
 (2097168 bytes), and writes the queue's and the arena's block offsets into the head. It drains the queue and empties the arena as section 19 says
-at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words, and the generator's word (which lies in the globals record, so only after that record is allocated), when `specs/engine-core.md`, section 4.1, says and as its section 5 gives, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say. (At `interfaces-v264` the module also answers `BuildDataPath`, the TDF services and the GAF services, and imports two calls of the files service; those rows stay as the host's behaviour here until a later change specifies the module's slots, ozgb/byte-tactics-moddable#1961.)
+at each drain, and at each match's start sets the queue's head, tail and dropped words and the arena's used and dropped words to 0, and reads the main stream's word and the generator's word of `RandomInt` for the hash. It seeds the stream words, and the generator's word (which lies in the globals record, so only after that record is allocated), when `specs/engine-core.md`, section 4.1, says and as its section 5 gives, and writes the module's data words before each slot call as section 8 of the ABI page says. The host answers the other services as the rows above say. (At `interfaces-v267` the module also answers `BuildDataPath`, the TDF services and the GAF services, and imports two calls of the files service; those rows stay as the host's behaviour here until a later change specifies the module's slots, ozgb/byte-tactics-moddable#1961.)
 
 **The world views.** A module imports the `econworld` and `pathworld` groups, the world views of `kit:interfaces/economy.h` and
 `kit:interfaces/pathfinding.h` (`kit:docs/module-abi.md`, sections 4.2 and 9.2). A core that loads the `engine` entry defines
@@ -237,13 +237,18 @@ lines (`kit:docs/core-gate.md`, "host").
   (its entry gives the data and table bases, `publishes`, the majors and the fuel budget). No call names that
   manifest, so the core carries it in itself. One instance of the module serves every `call` of a recording, so a static
   the module keeps lasts from one call to the next, and the handle table is cleared after each.
-- **A world view import past the recording's lines.** The core answers `FirstUnit`, `LastUnit` and `NextUnit` of either world view and
-  `econworld.UnitInfo` itself, from the block as `specs/engine.md`, section 4.9, states, once a call's recorded import lines have run
-  out, and the value lists the `i` line of each such import with its arguments (`kit:docs/core-gate.md`, "The world view
-  vectors"; vectors `walk_empty`, `walk_end`, `walk_removed`). Any other world view call past a recording's lines is not judged.
-  In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`, `Player.unitsEnd` and `Unit.flags`
-  are read by the walk and are in no economy slot's object set), not only the fields of the slot's sets. A unit of `econworld` is named by its slot in a value
-  (`Unit#3`), wherever the block holds the units, while a unit of `pathworld` is the block offset itself written as a decimal number (`i pathworld.NextUnit 3455304 = 3455584`); the vectors walk only `econworld`, because the placement of units, and so those offsets, is the allocator's. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
+- **A world view import past the recording's lines.** Once a call's recorded import lines have run out, the core answers a world view
+  import itself, from the block as `specs/engine.md`, section 4.9, states: every call of `econworld` but `Emit`, and every call of
+  `pathworld` but five, `BeginSearch` and `EndSearch` (with `Emit`, the three the host keeps) and `MoveClass`, `LineOfSight` and
+  `TerrainPass` (which no vector judges, so the core's answer for them is no oracle). The value lists the `i` line of each such import
+  with its arguments, and a call with no argument is its name alone (`i econworld.Tick`) (`kit:docs/core-gate.md`, "The world view
+  vectors"; the walk vectors `walk_empty`, `walk_end` and `walk_removed`, and the query vectors `world_scalars`, `world_players`,
+  `world_unit_info`, `world_type_info`, `world_cell_metal`, `path_scalars`, `path_search_steps`, `path_is_playing`, `path_seen`, `path_unit_state`, `path_pass` and `path_walk`). In this replay a recording's `r` lines may set any field of the replay schema (`Player.unitsBegin`,
+  `Player.unitsEnd`, `Unit.flags`, `Game.difficulty` and `PassMap#2.cells` (set by `path_pass`) are read by world view calls and are in no economy or
+  pathfinding slot's object set), not only the fields of the slot's sets. A unit of either world view is named by its slot in a value
+  (`Unit#3`), and a movement class of `pathworld` by its number (`MovementClass#2`, record 2 of `g_movementClasses`), wherever the block
+  holds them: in a recording `pathworld`'s units and classes are block offsets, which the allocator's placement decides, so the value
+  names them as `econworld`'s units are named. A call's lines are consumed in order, and they have run out when the recording has no import line left in that call; a recorded line of another import than the one the module makes is the replay's ordinary mismatch, not an answer of the core.
 - **A text out with a `size`** (`TdfRecord_GetFieldString`'s `dst`) is written as at most *size* - 1 bytes of the
   recorded text and then a 0, so a text longer than the buffer is cut (`kit:docs/replay-format.md`, "Services";
   vector `import_string_cut`).
@@ -307,5 +312,5 @@ order (`kit:docs/core-gate.md`, "Known limits"). The scenario mode, and the modu
 Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0 and `files` 3.0.
 
-The paragraph "The engine module" of section 2, and the replay rule of section 4.4 for the world views, are stated at `interfaces-v264`
-and `reference-traces-v126`, engine 1.2 (`specs/engine.md`); the pin above holds for the rest.
+The paragraph "The engine module" of section 2, and the replay rule of section 4.4 for the world views, are stated at `interfaces-v267`
+and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the pin above holds for the rest.
