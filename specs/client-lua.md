@@ -431,8 +431,8 @@ the one set in the mod menu, else the one from `--client-setting`, else the defa
 host has it, not the presentation, in every match that can have running mods (section 4.1), one between people included. It
 doesn't pause the match.
 
-- **Opening.** F10 without Ctrl or Alt opens and closes it, and Escape closes it, as does a click on the cross in its corner. The
-  menu is closed when a match starts. The host takes F10, and Escape while the menu is open, before any mod is offered them.
+- **Opening.** F10 without Ctrl or Alt opens and closes it, and Escape closes it, as does a click on the cross in its corner. The repeats of
+  an Escape that closed it are taken too, until the key goes up. The menu is closed when a match starts. The host takes F10, and Escape while the menu is open, before any mod is offered them.
 - **Rows.** For each script mod, in the running order: a row with its name and whether it is on, then a row for each of its
   settings of scope `client`, in declaration order, with its value. A mod whose scripts should run but which was dropped
   shows that instead. Its settings of scope `synced` are the match's, and aren't shown.
@@ -440,6 +440,7 @@ doesn't pause the match.
   `specs/mods.md`, section 4.17. A click on a bool's row changes it. An int and a choice have a button on each side of the value:
   the number goes down or up by 1, by 10 with Shift, by 100 with Ctrl, and stops at `min` and `max`; a choice goes to the one before or
   after it, round from the last to the first.
+- **A mod that traps** 8 times in a match isn't started again in it.
 - **What a change does.** The mod's scripts end, and those that are used now start anew in the same frame, in a new state, with their
   images, covering and count of errors gone. Nothing of a script's state is kept. The other mods run on. Several changes of a mod in one
   frame start it once.

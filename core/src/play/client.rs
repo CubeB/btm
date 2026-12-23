@@ -29,6 +29,8 @@ const LIMIT_LOAD: u32 = 10000;
 const LIMIT_CALL: u32 = 1000;
 const LIMIT_FRAME: u32 = 4000;
 const MAX_ERRORS: u32 = 20;
+/// The traps of a mod in a match after which the mod menu can't start it again: each costs an instance's memory for good.
+const MAX_TRAPS: u32 = 8;
 const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
 /// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
@@ -152,6 +154,8 @@ pub struct Client {
     defs: Vec<ScriptMod>,
     /// One for each of `defs` in a match whose first frame with a view has come, else none.
     mods: Vec<RunMod>,
+    /// How often each mod has trapped in this match.
+    traps: Vec<u32>,
     menu: menu::Menu,
     /// Instances of the matches before, to use again: a store keeps an instance's memory for as long as it lives.
     spare: Vec<Inst>,
@@ -312,6 +316,7 @@ impl Client {
             runtime: lua::Runtime::new(engine, store)?,
             defs,
             mods: Vec::new(),
+            traps: Vec::new(),
             menu: Default::default(),
             spare: Vec::new(),
             playing: false,
@@ -391,10 +396,17 @@ fn say(name: &str, text: &str) {
     eprintln!("{name}: {text}");
 }
 
-fn drop_mod(h: &mut Host, i: usize, why: &str) {
+/// `trapped`: its instance can't be used again.
+fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     draw::free_all(h, i);
-    let Some(m) = h.client.as_deref_mut().and_then(|cl| cl.mods.get_mut(i)) else { return };
-    m.inst = None;
+    let Some(cl) = h.client.as_deref_mut() else { return };
+    let Some(m) = cl.mods.get_mut(i) else { return };
+    let inst = m.inst.take();
+    if trapped {
+        cl.traps[i] += 1;
+    } else {
+        cl.spare.extend(inst);
+    }
     m.cover = false;
     eprintln!("mods: client mod {} is dropped until it is set anew in the mod menu, or the match ends: {why}", m.def.name);
 }
@@ -407,7 +419,7 @@ fn note_error(h: &mut Host, i: usize, text: String) {
         m.said.insert(text);
     }
     if m.errors >= MAX_ERRORS {
-        drop_mod(h, i, &format!("{MAX_ERRORS} errors"));
+        drop_mod(h, i, &format!("{MAX_ERRORS} errors"), false);
     }
 }
 
@@ -420,6 +432,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     for k in 0..3 {
         cl.held[16 + k] = w[word::MODIFIERS] & (1 << k) != 0;
     }
+    cl.traps = vec![0; cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
     for i in 0..count(c) {
         start_mod(c, i)?;
@@ -440,6 +453,10 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     if def.used().next().is_none() {
         return Ok(());
     }
+    if cl.traps[i] >= MAX_TRAPS {
+        drop_mod(host(c), i, &format!("it trapped {MAX_TRAPS} times"), false);
+        return Ok(());
+    }
     let made = match cl.spare.pop() {
         Some(inst) => {
             inst.reset();
@@ -450,7 +467,7 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     let inst = match made {
         Ok(inst) => inst,
         Err(e) => {
-            drop_mod(host(c), i, &e);
+            drop_mod(host(c), i, &e, false);
             return Ok(());
         }
     };
@@ -466,7 +483,8 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     match r {
         Ok(()) => {}
         Err(Failed::Trap(e)) if host(c).fatal.is_some() => return Err(crate::wasm::error(e)),
-        Err(Failed::Trap(e) | Failed::Error(e)) => drop_mod(host(c), i, &e),
+        Err(Failed::Trap(e)) => drop_mod(host(c), i, &e, true),
+        Err(Failed::Error(e)) => drop_mod(host(c), i, &e, false),
     }
     Ok(())
 }
@@ -486,7 +504,7 @@ fn raise<C: AsContextMut<Data = Host>>(c: &mut C, i: usize, event: u32, value: &
     match r {
         Ok(v) => return Ok(Some(v)),
         Err(Failed::Trap(e)) if h.fatal.is_some() => return Err(crate::wasm::error(e)),
-        Err(Failed::Trap(e)) => drop_mod(h, i, &e),
+        Err(Failed::Trap(e)) => drop_mod(h, i, &e, true),
         Err(Failed::Error(e)) => note_error(h, i, e),
     }
     Ok(None)

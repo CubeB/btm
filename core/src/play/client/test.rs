@@ -395,7 +395,8 @@ fn the_menu_changes_a_setting_and_starts_its_mod_anew() {
     state(&mut g, DIALOG);
     assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
     state(&mut g, 0);
-    // Escape closes it once, and its character goes too
+    // Escape closes it once, and the characters and repeats of that press go too
+    assert_eq!(frame(&mut g, &[[1, 27, 0], [3, 27, 0], [1, 27, 0], [3, 27, 0]]).0, 0);
     assert_eq!(frame(&mut g, &[[1, 27, 0], [3, 27, 0], [2, 27, 0], [1, 27, 0], [3, 27, 0]]).0, 3);
     assert_eq!(frame(&mut g, &click(10, 1, 30)).0, 2);
     // the next match has what was set
@@ -439,4 +440,24 @@ fn a_menu_longer_than_the_view_scrolls() {
     g.input(&[[4, 400, 240], [64, 1, 0]]);
     g.input(&at(21));
     assert_eq!(on(&mut g), [0, 38, 39]);
+}
+
+#[test]
+fn starting_failing_mods_again_uses_bounded_memory() {
+    let _one = lock();
+    let one = |digest: u8, text: &str| ScriptMod { digest: [digest; 32], name: "Fails".into(), on: true, scripts: vec![script(text, None)], ..Default::default() };
+    let trap = "Client.on('frame', function() string.find(('a'):rep(5000), ('a*'):rep(20) .. 'b') end)";
+    let mut g = Game::of(vec![one(6, "error('no')"), one(7, trap)]);
+    g.input(&[F10]);
+    // an instance that ended with an error is used again
+    for _ in 0..12 {
+        g.input(&click(2, 0, 100));
+        assert!(g.client().spare.len() <= 1);
+    }
+    // each off and on is one more trap, up to the limit
+    for _ in 0..12 {
+        g.input(&click(2, 1, 100));
+        g.input(&click(2, 1, 100));
+    }
+    assert_eq!((g.client().traps[1], g.runs(1)), (MAX_TRAPS, false));
 }

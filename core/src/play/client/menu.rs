@@ -25,6 +25,8 @@ pub struct Menu {
     open: bool,
     /// The first row shown.
     top: usize,
+    /// The press of Escape that is held closed the menu, so its repeats aren't the game's.
+    escape: bool,
 }
 
 /// A row: the mod, and its setting; None for the mod's own switch.
@@ -52,12 +54,15 @@ fn place(state: &State, n: usize) -> (Rect, usize) {
 pub fn take(cl: &mut Client, kind: i32, a: i32, repeated: bool) -> bool {
     let [shift, ctrl, alt] = cl.modifiers();
     if kind == 1 {
+        let menu = &mut cl.menu;
         let toggles = a == KEY_F10 && !ctrl && !alt;
-        let closes = a == KEY_ESCAPE && cl.menu.open;
-        if !repeated && (toggles || closes) {
-            cl.menu.open = toggles && !cl.menu.open;
+        if toggles && !repeated {
+            menu.open = !menu.open;
         }
-        return toggles || closes;
+        if a == KEY_ESCAPE && !repeated {
+            menu.escape = std::mem::take(&mut menu.open);
+        }
+        return toggles || a == KEY_ESCAPE && menu.escape;
     }
     if !cl.menu.open || !matches!(kind, 5 | 7 | MIDDLE_DOWN | WHEEL) {
         return false;
