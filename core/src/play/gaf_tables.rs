@@ -15,6 +15,7 @@ pub fn load_in_place<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> Re
         _ => return Ok(None),
     };
     let base = load_alloc(c, data.len() as u32)?;
+    let h = host(c);
     h.mem.write(base, &data);
     relocate(h, base, data.len() as u32);
     Ok(Some(base))

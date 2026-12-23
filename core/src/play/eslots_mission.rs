@@ -153,8 +153,8 @@ fn alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> LResult<u32> {
 }
 
 fn alloc_text<C: AsContextMut<Data = Host>>(c: &mut C, t: &[u8]) -> LResult<u32> {
-    let h = host(c);
     let a = alloc(c, t.len() as u32 + 1)?;
+    let h = host(c);
     h.mem.write(a, t);
     Ok(a)
 }
@@ -278,8 +278,8 @@ fn class_word(h: &Host, entry: u32) -> u32 {
 
 /// `players.NewConditions`: an empty conditions object, active, with no victory or defeat conditions (a linear address).
 pub fn new_conditions<C: AsContextMut<Data = Host>>(c: &mut C) -> LResult<u32> {
-    let h = host(c);
     let a = alloc(c, L::MissionConditions::SIZE)?;
+    let h = host(c);
     h.mem.w32(a + L::MissionConditions::active, 1);
     Ok(a)
 }
@@ -342,18 +342,19 @@ fn scan_name_ints(t: &[u8], n: usize) -> (Vec<u8>, Vec<i32>) {
 fn make_condition<C: AsContextMut<Data = Host>>(c: &mut C, list: u32, victory: bool, entry: u32, size: u32, base: bool) -> LResult<u32> {
     let h = host(c);
     let m = h.mem;
-    let c = alloc(c, size)?;
-    m.w32(c, class_word(h, entry));
+    let obj = alloc(c, size)?;
+    let h = host(c);
+    m.w32(obj, class_word(h, entry));
     if base {
-        m.w32(c + 12, class_word(h, entry + 1));
+        m.w32(obj + 12, class_word(h, entry + 1));
     }
     let (arr, cnt) = if victory { (L::MissionConditions::victory, L::MissionConditions::victoryCount) } else { (L::MissionConditions::defeat, L::MissionConditions::defeatCount) };
     let n = m.r32(list + cnt);
     if n < 16 {
-        m.w32(list + arr + 4 * n, h.off(c));
+        m.w32(list + arr + 4 * n, h.off(obj));
         m.w32(list + cnt, n + 1);
     }
-    Ok(c)
+    Ok(obj)
 }
 
 fn put_name(m: &Mem, at: u32, name: &[u8]) {
@@ -623,6 +624,7 @@ pub fn set_mission_type<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32) -> LRe
     }
     free_record(c);
     let a = alloc(c, L::Mission::SIZE)?;
+    let h = host(c);
     h.mem.w32(a + L::Mission::type_, ty as u32);
     h.gw32(L::Game::net, h.off(a));
     Ok(())
@@ -1179,6 +1181,7 @@ fn load_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32, s: &Section) -
         let subs: Vec<&Section> = units.sections().collect();
         let n = subs.len() as u32;
         let table = alloc(c, (L::MissionUnit::SIZE * n).max(1))?;
+        let h = host(c);
         m.w32(rec + L::Mission::units, h.off(table));
         m.w32(rec + L::Mission::unitCount, n);
         for (i, u) in subs.iter().enumerate() {
@@ -1187,6 +1190,7 @@ fn load_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32, s: &Section) -
                 let (t, found) = rd_str(u, key, 1024, b"");
                 if found {
                     let a = alloc_text(c, &t)?;
+                    let h = host(c);
                     m.w32(at + f, h.off(a));
                 }
             }

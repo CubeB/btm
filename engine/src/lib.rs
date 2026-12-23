@@ -197,6 +197,15 @@ fn take_free(b: u32, chunk: u32) -> u32 {
 /// found no space, so that a block with room left in pieces holds what it has room for.
 fn defrag(b: u32) {
     let top = b + rd(b + H_TOP);
+    // the walk is checked first: a header that is not a chunk leaves the lists as they are
+    let mut at = b + FIRST_TOP;
+    while at < top {
+        let held = rd(at);
+        if held < MIN_CHUNK || held & 7 != 0 || at as u64 + held as u64 > top as u64 {
+            return;
+        }
+        at += held;
+    }
     let mut i = 0;
     while i < NBINS {
         wr(b + BINS + 4 * i, 0);
@@ -208,9 +217,6 @@ fn defrag(b: u32) {
     let mut run_len = 0u32;
     while at < top {
         let held = rd(at);
-        if held < MIN_CHUNK || held & 7 != 0 || at as u64 + held as u64 > top as u64 {
-            return;
-        }
         if rd(at + 8) == FREE ^ at {
             if run == 0 {
                 run = at;
@@ -383,16 +389,14 @@ pub extern "C" fn SimRealloc(p: u32, size: u32) -> u32 {
     let top = rd(b + H_TOP);
     if c + held == b + top {
         // the last chunk grows into the bump space
-        if want > rd(b + H_SIZE) as u64 || top as u64 - held as u64 + want > rd(b + H_SIZE) as u64 {
-            fail_out_of_memory(b);
-            return 0;
+        if want <= rd(b + H_SIZE) as u64 && top as u64 - held as u64 + want <= rd(b + H_SIZE) as u64 {
+            let new = want as u32;
+            wr(b + H_TOP, top - held + new);
+            wr(c, new);
+            wr(c + 4, size);
+            zero(p + asked, new - HEADER - asked);
+            return p;
         }
-        let new = want as u32;
-        wr(b + H_TOP, top - held + new);
-        wr(c, new);
-        wr(c + 4, size);
-        zero(p + asked, new - HEADER - asked);
-        return p;
     }
     let q = alloc(size);
     if q == 0 {

@@ -38,10 +38,10 @@ pub struct Setup {
 
 /// The block offset of the array of eleven `PlayerInfo` records and of the skirmish options, allocated once.
 pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let h = host(c);
     let mut first = 0;
     for i in 0..11u32 {
         let a = sim_alloc(c, L::PlayerInfo::SIZE)?;
+        let h = host(c);
         if i == 0 {
             first = a;
         }
@@ -50,6 +50,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
     }
     let _ = first;
     let o = sim_alloc(c, 32 * 10)?;
+    let h = host(c);
     h.gw32(L::Game::options, h.off(o));
     Ok(())
 }

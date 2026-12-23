@@ -626,3 +626,19 @@ The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163
 The fixes change the core, so the verdict of the next submission is the measure; no group, vector or scenario may be worse than req2's.
 
 req3 (core of e94de76, the review's fixes): groups commands, console, events, fuel, hash, host, loader, rand, runtime equal; files, raster, raster-made failed as in the baseline. `play`: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal: the counts of req2, none worse than the baseline.
+
+## Answers to the second review of the engine-module change (third session)
+
+1. Fixed: `defrag` checks the whole walk first and rebuilds the lists only when every header is a chunk.
+2. Fixed: `emit` (play) refuses a WEAPONS_SPAWN slot outside 0..256 as the gate's `Emit` does. The check "the kind is not routed from the module's outbox" is in neither the gate path nor the play path (the publishes table is the check both make): not added, outside this change.
+3. Fixed: `load_steps` writes the scenario's `search_steps` to `pathfinding_search_steps` and head word 0x1c at every match load (0 without the key).
+4. Fixed: a last chunk that cannot grow in the bump space falls back to alloc + copy + release.
+5. Fixed: a failed match load closes its bracket (`load_end`) when the depth is still above 0.
+6. Kept: the extra pages fix the addresses of the module windows above the view and of the mods' tests (layout outside this change); the unused load-region constants stay for that reason.
+7. Fixed: `host(c)` is re-fetched after each allocation at the listed sites.
+8. Kept: the hook delivery after a host-initiated call is the same path the module calls take; only builds with `mods` are affected.
+9. Kept: the comment is wrong in saying "bounds everything"; the extent is a safe upper bound of live data, stale freed bytes above it are never read (allocation zeroes on reuse).
+10. Outside this change (rand/events groups' line parsing is as on main).
+11. Kept: not judged; the per-call string is the stack entry's type as on the call path before.
+12. Kept: not judged, see the engine notes.
+13. Kept: recorded in NONCONFORMANT.md.

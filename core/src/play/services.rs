@@ -360,10 +360,12 @@ fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate
         Some(n) if *n != size as u32 => return refuse(c, "Emit", "the size is not the payload's size of its kind"),
         _ => {}
     }
-    if caller == Module::WindMeteors && kind == 80 {
+    if kind == 80 && effect.len() >= 8 {
         // WEAPONS_SPAWN's weapon slot is one of the 256 of the table
-        let w = u32::from_le_bytes([effect[4], effect[5], effect[6], effect[7]]);
-        let _ = w;
+        let w = i32::from_le_bytes([effect[4], effect[5], effect[6], effect[7]]);
+        if !(0..256).contains(&w) {
+            return refuse(c, "Emit", "the weapon slot is outside the table of weapons");
+        }
     }
     publish(c, caller, &effect)
 }
