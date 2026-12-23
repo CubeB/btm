@@ -223,12 +223,16 @@ fn files_read_have_a_cap_though_none_is_found() {
            local n = 0
            local function more(f, ...) while n < 2000 and pcall(f, ...) do n = n + 1 end end
            more(Image.gaf, 'none.gaf', 'x', 0)
-           local gaf = pcall(Image.gaf, 'none.gaf', 'x', 0)
+           local once = n
+           n = 0
+           local function each() return Image.gaf('none' .. n .. '.gaf', 'x', 0) end
+           more(each)
+           local gaf = pcall(each)
            local pcx, file = pcall(Image.pcx, 'none.pcx'), pcall(Client.file, 'none')
-           error(n .. ' ' .. tostring(gaf or pcx or file), 0)
+           error(once .. ' ' .. n .. ' ' .. tostring(gaf or pcx or file), 0)
          end)"]);
     g.input(&[]);
-    assert_eq!(g.said(0), ["1024 false"]);
+    assert_eq!(g.said(0), ["2000 1023 false"]);
 }
 
 #[test]

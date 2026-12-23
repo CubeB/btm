@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, read_file, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -336,9 +336,17 @@ pub fn images(c: C, a: &[Arg], _: &mut Enc) -> Out {
 
 pub fn image_pcx(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, t) = (text_arg(a, 0)?, transparent(a, 1)?);
-    let i = read_file(c, path)?.and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
-    spend(c, Cost::Pixels, i.as_ref().map_or(0, |i| i.pix.len()))?;
+    let b = read_file(c, path)?;
+    spend(c, Cost::Pixels, b.as_deref().and_then(pcx_cost).unwrap_or(0))?;
+    let i = b.and_then(|b| pcx(&b)).map(|(w, h, pix)| picture(w, h, pix, t));
     keep(c, i, o)
+}
+
+/// The pixels decoding a PCX file makes, by its header: 0 for one that is too large and so is not decoded.
+fn pcx_cost(b: &[u8]) -> Option<usize> {
+    let word = |at: usize| Some(u16::from_le_bytes([*b.get(at)?, *b.get(at + 1)?]) as usize);
+    let (w, h) = (word(8)?.checked_sub(word(4)?)? + 1, word(10)?.checked_sub(word(6)?)? + 1);
+    [w, word(66)?].into_iter().map(|w| w * h).filter(|n| *n <= MAX_PIXELS).max()
 }
 
 /// A PCX file's size and pixels. The game reads rows of the image's width, whatever the header's bytes per line; paint programs pad a
@@ -381,6 +389,48 @@ mod tests {
         assert_eq!(file(3, 4, &[1, 2]), None);
     }
 
+    #[test]
+    fn a_pcx_counts_its_pixels_before_it_is_decoded() {
+        let header = |width: u16, height: u16, line: u16| {
+            let mut b = vec![0u8; 128];
+            b[8..10].copy_from_slice(&(width - 1).to_le_bytes());
+            b[10..12].copy_from_slice(&(height - 1).to_le_bytes());
+            b[66..68].copy_from_slice(&line.to_le_bytes());
+            super::pcx_cost(&b)
+        };
+        assert_eq!((header(3, 2, 4), header(3, 2, 3), header(4096, 4096, 4096)), (Some(8), Some(6), Some(super::MAX_PIXELS)));
+        assert_eq!((header(4097, 4096, 4097), super::pcx_cost(&[0; 9])), (None, None));
+    }
+
+    #[test]
+    fn a_gaf_frame_counts_its_own_pixels() {
+        let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        // one entry of two frames
+        let mut b = words(&[0x0001_0100, 1, 0, 16, 2, 0]);
+        b.extend(b"icons");
+        b.resize(56, 0);
+        b.extend(words(&[72, 0, 96, 0]));
+        let frame = |w: u16, h: u16, data: u32| {
+            let mut f = [w.to_le_bytes(), h.to_le_bytes(), [0; 2], [0; 2]].concat();
+            f.extend([9, 0, 0, 0]);
+            f.extend(words(&[0, data, 0]));
+            f
+        };
+        b.extend(frame(2, 2, 120));
+        b.extend(frame(8, 4, 120));
+        b.extend((1..=32).collect::<Vec<u8>>());
+        let whole = files::gaf::Gaf::parse(&b).unwrap();
+        let bank = files::gaf::GafSource::new(b, Default::default()).unwrap();
+        for (i, n) in [(0, 4), (1, 32)] {
+            assert_eq!(super::gaf_cost(&bank, b"ICONS", i), Some(n));
+            let f = bank.frame("icons", i as usize, n as u64).unwrap();
+            assert_eq!(f.plain_pixels(), whole.find("icons").unwrap().frames[i as usize].frame.plain_pixels());
+        }
+        for (entry, i) in [("icons", 2), ("icons", -1), ("none", 0)] {
+            assert_eq!(super::gaf_cost(&bank, entry.as_bytes(), i), None);
+        }
+    }
+
     /// A map of 2 by 2 tiles, of which three are of one colour each and the last is a checkerboard.
     fn land(p: &super::Palette) -> super::Land {
         let mut b = vec![0u8; 64];
@@ -403,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_reduced_ground_has_the_means_of_the_whole_one() {
-        let colors: Vec<u8> = (0..256u32).flat_map(|i| [i as u8 * 40, i as u8 * 40, i as u8 * 40, 0]).collect();
+        let colors: Vec<u8> = (0..256u32).flat_map(|i| [(i * 40) as u8, (i * 40) as u8, (i * 40) as u8, 0]).collect();
         let p = super::Palette::new(&colors);
         let land = land(&p);
         // the checkerboard of 0 and 120 is 60, between colour 1 and 2
@@ -425,14 +475,22 @@ mod tests {
 
 pub fn image_gaf(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let (path, entry, frame) = (text_arg(a, 0)?, text_arg(a, 1)?, int(a, 2)?);
-    let i = read_file(c, path)?.and_then(|b| gaf_frame(&b, entry, frame)).and_then(|f| {
+    let bank = read_bank(c, path)?;
+    let cost = bank.as_ref().and_then(|b| gaf_cost(b, entry, frame));
+    spend(c, Cost::Pixels, cost.unwrap_or(0))?;
+    let i = bank.zip(cost).and_then(|(b, n)| b.frame(entry, frame as usize, n as u64).ok()).and_then(|f| {
         let (w, h) = (f.width as i32, f.height as i32);
         let n = w as usize * h as usize;
         let whole = n > 0 && f.plain_pixels().len() == n && f.plain_transparent().len() == n;
         whole.then(|| Image { hidden: f.plain_transparent().to_vec(), transparent: Some(f.color_key), ..picture(w, h, f.plain_pixels().to_vec(), None) })
     });
-    spend(c, Cost::Pixels, i.as_ref().map_or(0, |i| i.pix.len()))?;
     keep(c, i, o)
+}
+
+/// The pixels decoding a frame with its parts makes, by the bank's index: None for a frame it hasn't, and for one that is too large.
+fn gaf_cost(b: &files::gaf::GafSource, entry: &[u8], frame: i32) -> Option<usize> {
+    let f = &b.metadata().find(entry)?.frames.get(usize::try_from(frame).ok()?)?.frame;
+    usize::try_from(f.expanded_pixels()).ok().filter(|n| *n > 0 && *n <= MAX_PIXELS)
 }
 
 fn size_args(a: &[Arg]) -> Out<(i32, i32)> {

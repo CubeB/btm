@@ -13,6 +13,7 @@ use super::view::layout::PlayerView as PV;
 use crate::mods::session::Running;
 use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
+use files::gaf::GafSource;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
@@ -124,6 +125,8 @@ struct RunMod {
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
+    /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
+    banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
 /// The client mods of a machine, in `Host.client`.
@@ -411,7 +414,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
         };
         let cl = client(c);
         cl.cur = i;
-        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new() });
+        cl.mods.push(RunMod { def: def.clone(), inst: made.as_ref().ok().cloned(), errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; 5], cover: false, map_rect: None, images: Vec::new(), banks: HashMap::new() });
         let inst = match made {
             Ok(inst) => inst,
             Err(e) => {
@@ -472,6 +475,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     }
     for m in client(c).mods.iter_mut() {
         (m.tally, m.commands, m.spent) = (0, 0, [0; 5]);
+        m.banks.clear();
     }
     let mut left = 0;
     for k in 0..n.max(0) as u32 {
@@ -771,6 +775,18 @@ fn read_file<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<O
     let spent = &mut cl.mods[cl.cur].spent[Cost::Files as usize];
     *spent = (*spent + got.as_ref().map_or(0, Vec::len)).min(CAPS[Cost::Files as usize].0);
     Ok(got)
+}
+
+/// A GAF file of the player's namespace, for the running mod, read once a frame however many of its pictures are asked for.
+fn read_bank<C: AsContextMut<Data = Host>>(c: &mut C, path: &[u8]) -> api::Out<Option<Arc<GafSource>>> {
+    let cl = client(c);
+    if let Some(b) = cl.mods[cl.cur].banks.get(path) {
+        return Ok(b.clone());
+    }
+    let b = read_file(c, path)?.and_then(|b| GafSource::new(b, Default::default()).ok()).map(Arc::new);
+    let cl = client(c);
+    cl.mods[cl.cur].banks.insert(path.to_vec(), b.clone());
+    Ok(b)
 }
 
 /// Calls an export of the presentation, which is itself in a call, for the running mod: on fuel of its own, and a trap is the mod's.
