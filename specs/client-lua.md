@@ -75,6 +75,7 @@ to `exports` and `slots`.
 | `client.BuildSite` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.OrderPoint` | `[linear, int, linear] -> int` | section 4.7 |
 | `client.BuildCount` | `[linear, int, int] -> int` | section 4.7 |
+| `client.View` | `[int, int] -> void` | twice a frame while a scale is not 1: before it draws the battle, and after the battle layer (section 4.14) |
 
 - `Input(state, events, count)`: *events* is the frame's input array: *count* records of three i32, *kind*, *a*, *b*, as
   `specs/presentation-interface.md`, section 2, gives them. The host runs the "input" and "frame" callbacks, takes the
@@ -92,6 +93,9 @@ to `exports` and `slots`.
   mode, point)`: *point* is five i32: *x*, *y*, *z* (16.16), the unit under the pointer or −1, and the packed cell of the
   feature under the pointer (*cz* × 65536 + *cx*) or −1. Each returns 1 when the host changed the record, else 0.
 - `BuildCount(state, type, count)` returns the count to use.
+- `View(w, h)` with both above 0 makes the **battle surface**, a target named `BATTLEVIEW` of *w* × *h* pixels, the current target, with
+  the whole of it as the clip. `View(0, 0)` shows its battle rect in the screen's and makes the screen the target again, with the
+  screen's battle rect as the clip.
 
 **`ClientTest`**, kinds `[linear, int, int] -> void`, is called by the host only from inside one of the imports above:
 `ClientTest(sites, type, count)` has *count* records of four i32 at *sites*, at most 256: *cx*, *cz*, *valid*, *height*. The
@@ -114,7 +118,7 @@ unit the order, were it selected alone, else 0. It changes nothing else.
 
 A build page's buttons are those of its file and of the download entries.
 
-**The state record** is 160 bytes in the presentation's memory, i32 little-endian, filled anew before each import that
+**The state record** is 168 bytes in the presentation's memory, i32 little-endian, filled anew before each import that
 takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
 | Offset | Field | Value |
@@ -122,10 +126,10 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 0 | version | 1 |
 | 4 | flags | 1: a text field has the keyboard; 2: a dialog, a menu or the chat line is open over the battle; 4: the battle view is covered; 8: the right-click interface; 16: a selection box is being dragged |
 | 8 | modifiers | 1 Shift, 2 Ctrl, 4 Alt, as the presentation holds them |
-| 12, 16 | pointer | x, y on the screen |
+| 12, 16 | pointer | x, y in view coordinates (section 4.14) |
 | 20 | buttons | 1 left, 2 right |
 | 24, 28 | screen | width, height |
-| 32, 36, 40, 44 | battle rect | x, y, width, height |
+| 32, 36, 40, 44 | battle rect | x, y, width, height, in view coordinates |
 | 48, 52 | scroll | the world pixels, x and z, at the battle rect's top left corner |
 | 56 | order mode | section 4.5 |
 | 60 | build type | the type being placed in mode 14, else 0 |
@@ -139,8 +143,9 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 120 | selection count | |
 | 124 | selection address | that many i32 unit numbers, in the selection's order |
 | 128, 132 | buffer | the address and size, at least 4096 bytes, that `ClientTest` and `ClientOrders` use |
-| 136, 140, 144, 148 | selection box | x0, y0, x1, y1 on the screen, when flag 16 is set |
-| 152, 156 | reserved | 0 |
+| 136, 140, 144, 148 | selection box | x0, y0, x1, y1 in view coordinates, when flag 16 is set |
+| 152, 156 | scales | the UI scale and the zoom that are in effect, in thousandths (section 4.14) |
+| 160, 164 | screen pointer | x, y on the screen |
 
 **An action** is i32 words: *kind*, *n*, then *n* words.
 
@@ -151,6 +156,8 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 3 | mode, type | the order mode becomes *mode*; *type* is the build type for 14. A mode the selection can't use changes nothing, nor does mode 11, which has no button. Mode 1 is the interface's own return to the default: the pressed order or build button is released too |
 | 4 | x, y, z (16.16), unit or −1 | the **pointed place** (section 4.6) |
 | 5 | (none) | no pointed place |
+| 6 | scale | the UI scale, in thousandths (section 4.14) |
+| 7 | zoom, or zoom, x, y | the zoom, in thousandths, and the place in view coordinates that stays where it is; without one, the battle rect's middle |
 
 ### Input kinds 64 to 66
 
@@ -231,7 +238,8 @@ that is not the match's. The API of `specs/lua.md`, section 4.7, is not there, b
 
 ### 4.4 Input
 
-An "input" callback gets one table: `type`, `x`, `y` (the pointer after the event), `shift`, `ctrl`, `alt`, and:
+An "input" callback gets one table: `type`, `x`, `y` (the pointer after the event, in view coordinates), `screenX`, `screenY` (the same on the
+screen, section 4.14), `shift`, `ctrl`, `alt`, and:
 
 | `type` | Other fields |
 | --- | --- |
@@ -291,11 +299,13 @@ footprint, and `y` the ground there; its sight is that of the middle of its nort
 
 | Function | What it does |
 | --- | --- |
-| `UI.state()` | a table of the state record: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover` and `hoverFeature` (`nil` for none), `x`, `y`, `z` (the ground point in world pixels, `nil` when not valid), `siteX`, `siteZ`, `siteValid`, `covered`, `rightClick`, `dialog`, `typing`, `minimap` and `box` (each a list x, y, width, height; `box` `nil` when none is dragged) |
+| `UI.state()` | a table of the state record: `pointerX`, `pointerY`, `left`, `right`, `shift`, `ctrl`, `alt`, `screenW`, `screenH`, `viewX`, `viewY`, `viewW`, `viewH`, `scrollX`, `scrollZ`, `mode`, `buildType`, `hover` and `hoverFeature` (`nil` for none), `x`, `y`, `z` (the ground point in world pixels, `nil` when not valid), `siteX`, `siteZ`, `siteValid`, `scale`, `zoom`, `screenX`, `screenY` (section 4.14), `covered`, `rightClick`, `dialog`, `typing`, `minimap` and `box` (each a list x, y, width, height; `box` `nil` when none is dragged) |
 | `UI.selection()` | the selected unit numbers, a list |
 | `UI.select(list)` | queues action 1; an empty list clears the selection |
 | `UI.camera(x, z)` | queues action 2; *z* is in the flat picture of the ground, z − floor(y / 2) of a point |
 | `UI.mode(mode[, type])` | queues action 3 |
+| `UI.scale(s)` | queues action 6: the UI scale, a number above 0 |
+| `UI.zoom(z[, x, y])` | queues action 7: the zoom, a number above 0, and the place that stays where it is |
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
@@ -348,7 +358,7 @@ work as in a draw callback. A callback gets a table: `unit`, its number; `corner
 corners on the screen; `x` and `y`, their mean, and `radius`, the distance from there to the furthest, all rounded. A callback that returns `true` stands for
 the box, whose own lines are then not drawn; every mod's callback is called all the same. A player who turned the game's selection boxes off has no such calls.
 
-Coordinates are screen pixels from −1000000 to 1000000, colours are palette indices 0 to 255, and x1, y1 are the first pixel
+Coordinates are pixels of the layer's target, view coordinates but for "drawscreen" (section 4.14), from −1000000 to 1000000, colours are palette indices 0 to 255, and x1, y1 are the first pixel
 outside. A radius is at most 32767, a dot's size 1024, and a text 1024 bytes.
 
 | Function | What it draws |
@@ -482,7 +492,7 @@ section 2). A mod without it is run as one that needs version 1.
 
 ### 4.12 The reference mods
 
-Four client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
+Five client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. They are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -580,6 +590,22 @@ a standing one: `Standby`, `Standby_Mine`, `VTOL_Standby`, `VTOL_LandIfCan`, or 
 (`specs/orders.md`). A key held down acts once. A short click with W, B or Y held is the game's own click. Each key has a
 bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `double_click`, `drag_filter` and `hundred`.
 
+**Scale** (`mods/scale/`): larger panels on a dense screen, and a view that zooms.
+
+- At the start of a match, and after a change of its settings, the UI scale is `panel_size` and the zoom `view_size`, so the mod menu changes both
+  during the match.
+- With `wheel_zoom` on, the wheel over the battle rect multiplies the zoom by 1.15 for each step away from the player and divides it by that for each step
+  towards the player, and the place under the pointer stays. The middle button over it gives the zoom of the setting again. Neither while the view is covered.
+- Ctrl with plus or minus, those of the number pad too, sets the UI scale to the next or the last multiple of 0.25, from 1. The game doesn't get
+  the key.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `panel_size` | choice: 100%, 125%, 150%, 175%, 200%, 250%, 300%, 400% | 150% |
+| `view_size` | choice: 50%, 60%, 75%, 100%, 125%, 150%, 175%, 200%, 250%, 300%, 400% | 100% |
+| `wheel_zoom` | bool | false |
+| `keys` | bool | true |
+
 ### 4.13 Known gaps
 
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
@@ -589,6 +615,43 @@ bool setting, on by default: `select_armed`, `idle_builder`, `idle_factory`, `do
   program ends.
 - Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
 - The menus have no client Lua.
+
+### 4.14 The scales
+
+A script can set two scales, apart from each other: the **UI scale**, of the panels, the menus and the text, and the **zoom**, of the
+battle view. Both are 1 when a match starts, belong to the player's own display, and change no record, command or hash. The last
+action of a kind wins, whichever mod queued it. When the mod that gave a scale last is switched off, dropped or started anew (section 4.10),
+that scale is 1 again, until another action gives it.
+
+With *W* × *H* the match's own size (`specs/presentation-interface.md`, section 4.11), *s* the UI scale and *z* the zoom:
+
+- **The screen** is *W* / *s* by *H* / *s* pixels, rounded. The host shows it in the place of a screen of *W* × *H*, so everything on it is *s* times
+  as large. The panels are laid out as in a match of that size.
+- **The view** is the battle rect in pixels of the match's own size, divided by *z*: one world pixel takes *z* of those pixels each
+  way, whatever *s* is. So a change of the UI scale alone leaves the units as large as they are.
+- **The limits.** *s* is brought between 0.25 and the largest that leaves the screen 640 by 480, *z* between 0.25 and 4. The screen is
+  at most 3840 by 2160, and the view at most what a match of 3840 by 2160 shows, 3712 by 2096. `UI.state()` gives the scales in effect.
+
+**When they take effect.** At once, with the frame's other actions, before `Covers`. While a dialog, a menu of the game or the chat line is open
+both wait until it is closed. At a change of the zoom the world pixel at its place stays there, and at a change of the UI scale alone the one
+at the middle of the view, each inside the camera's limits. At a change of the screen's size the pointer, and the events that are not
+handled yet, keep their place in proportion, and the panels are all drawn anew.
+
+**View coordinates.** While a scale is not 1, the battle is drawn on a surface of its own, on which the battle rect begins at (128, 32) as on the
+screen and has the view's size. The positions a script gets and gives are those of that surface: in the state record and `UI.state()`, in
+input events, in `UI.toScreen`, `UI.cover` and "selection", and in the draw functions on the ground, world and battle layers. A place of the
+screen outside its battle rect has its own coordinates there, but one below the rect is as far below the view's. So a mod
+that knows nothing of the scales works at any of them. The screen's own coordinates are those of "drawscreen", of `screenW`, `screenH` and
+`minimap`, and of `screenX` and `screenY`. With both scales 1 the two are the same.
+
+A place (x, y) of the screen's battle rect, *w* × *h* pixels, is over the view's pixel floor((2(x − 128) + 1) × *vw* / 2*w*) + 128, and
+likewise for y, with *vw* the view's width.
+
+**What is shown.** The screen's battle rect has, in each pixel, the view's pixel that it is over. A host with a window shows a screen that isn't of the match's size filled to the window, which it doesn't make larger for it, and shows the view
+there at the window's own resolution instead (`specs/host-window.md`, section 4.4). The score panel, the messages, the
+banners, the game's menus and the mod menu are drawn on the screen, at the UI scale.
+
+**After the match** the screen keeps its size until something sets another, and the next match starts with both scales 1.
 
 ## 5. Exactness
 

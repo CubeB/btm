@@ -1527,7 +1527,7 @@ unsafe fn find_prev_row(id: u32) -> Option<(u32, bool, u32)> {
 pub(crate) unsafe fn battle_load_frame() {
     let gg = mem::g();
     let (w, h) = fe_opt::display_size();
-    screen::set_logical(w, h);
+    #[cfg(feature = "mods")] mods::scale_start(); screen::set_logical(w, h);
     gg.tables = 0;
     gg.in_match = 0;
     mem::perm_reset(mem::R_ARENA);
@@ -1716,4 +1716,5 @@ import_group!(client, "client", {
     BuildCount(a, b, c) -> i32;
     Selection(a) -> i32;
     Nano(a) -> i32;
+    View(a, b);
 });

@@ -683,7 +683,7 @@ pub unsafe fn make_visible() {
         let right = x2 + 128;
         let top = z1 + 32 - (y2 >> 1);
         let bottom = z2 + 32 - (y1 >> 1);
-        if !(left < crate::screen::w() && right >= 128 && top < crate::screen::h() - 32 && bottom >= 32) {
+        if !(left < crate::screen::bw() && right >= 128 && top < crate::screen::bh() - 32 && bottom >= 32) {
             continue;
         }
         if (s.vis_n as usize) < s.vis.len() {
@@ -843,16 +843,16 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
-    let (sw, sh) = (crate::screen::w(), crate::screen::h());
-    display::Target(cs(b"screen"));
-    display::Clip(128, 32, sw, sh - 32); #[cfg(feature = "mods")] if crate::mods::covered() { return draw_covered(sw, sh); }
+    let (sw, sh) = (crate::screen::w(), crate::screen::h()); let (bw, bh) = (crate::screen::bw(), crate::screen::bh());
+    display::Target(cs(b"screen")); #[cfg(feature = "mods")] crate::mods::view_start();
+    display::Clip(128, 32, bw, bh - 32); #[cfg(feature = "mods")] if crate::mods::covered() { return draw_covered(sw, sh); }
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     // 1. the terrain
     // A session that starts at the menus has the map of the match its frontend part starts (`StartMatch`, #1289); this part has
     // no name for it and draws no terrain (4.A.3 draws the map the session plays, and the host refuses any other).
     if gg.map[0] != 0 {
-        display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, sw, sh - 32);
+        display::Terrain(gg.map.as_ptr() as i32, sx, sy, 128, 32, bw, bh - 32);
     } #[cfg(feature = "mods")] crate::mods::draw_ground();
     // 2, 3. the map debug overlay
     note_anchors();
@@ -860,10 +860,10 @@ pub unsafe fn draw_frame() {
         crate::a_dbg::draw_overlay();
     }
     // 4. the panels (other parts: the minimap's items), then the clip of the battle view again
-    display::Clip(0, 0, sw, sh);
+    #[cfg(feature = "mods")] crate::mods::view_target(false); display::Clip(0, 0, sw, sh);
     crate::panels::draw_bars();
     crate::radar::panel_items();
-    display::Clip(128, 32, sw, sh - 32);
+    #[cfg(feature = "mods")] crate::mods::view_target(true); display::Clip(128, 32, bw, bh - 32);
     make_visible();
     // 6. particle layers 0, 1, 2
     d::draw_layer(0);
@@ -919,11 +919,11 @@ pub unsafe fn draw_frame() {
     d::draw_layer(9); #[cfg(feature = "mods")] crate::mods::draw(4);
     // 17. the fog
     b::stage_fog();
-    off_map(sw, sh);
+    off_map(bw, bh);
     // 18. the drag box
     drag_box();
     #[cfg(feature = "mods")]
-    crate::mods::draw(1);
+    { crate::mods::draw(1); crate::mods::view_end(); }
     draw_over(sw, sh);
 }
 
@@ -931,18 +931,18 @@ pub unsafe fn draw_frame() {
 #[cfg(feature = "mods")]
 #[inline(never)]
 unsafe fn draw_covered(sw: i32, sh: i32) {
-    display::Fill(128, 32, sw, sh - 32, 0);
+    let (bw, bh) = (crate::screen::bw(), crate::screen::bh()); display::Fill(128, 32, bw, bh - 32, 0);
     note_anchors();
-    display::Clip(0, 0, sw, sh);
+    crate::mods::view_target(false); display::Clip(0, 0, sw, sh);
     crate::panels::draw_bars();
     crate::radar::panel_items();
-    display::Clip(128, 32, sw, sh - 32);
+    crate::mods::view_target(true); display::Clip(128, 32, bw, bh - 32);
     make_visible();
     // the smoke of the pieces that fly while the view is covered, and the fog's masks, are there when it is uncovered
     d::frame_creations();
     b::fog_touch();
     crate::mods::follow_site();
-    crate::mods::draw(1);
+    { crate::mods::draw(1); crate::mods::view_end(); }
     draw_over(sw, sh);
 }
 

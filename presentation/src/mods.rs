@@ -17,7 +17,7 @@ const ACTION_MAX: usize = 24576;
 // The parts of the one block the host is given addresses in. It is of the permanent arena: the host may read it while the temporary
 // arena is in use on both sides of a raise.
 const STATE: usize = 0;
-const RECORD: usize = STATE + 160;
+const RECORD: usize = STATE + 168;
 const SITES: usize = RECORD + 48;
 const SELECTION: usize = SITES + SITES_MAX * 16;
 const ACTION: usize = SELECTION + ui::MAX_SEL * 4;
@@ -56,6 +56,19 @@ static mut BUILDS: [(u32, bool); 256] = [(0, false); 256];
 const NANO_FIRST: i32 = 161;
 static mut NANO: [i32; 7] = [161, 162, 163, 164, 165, 166, 167];
 
+/// The scales a mod asked for, in thousandths (specs/client-lua.md, section 4.14): of the panels, and of the battle view.
+static mut SCALE: i32 = 1000;
+static mut ZOOM: i32 = 1000;
+/// The scales of actions that are not applied yet, and the place of the view that stays where it is.
+static mut ASKED: (Option<i32>, Option<i32>) = (None, None);
+static mut ANCHOR: Option<(i32, i32)> = None;
+/// The frame has another size than the match's.
+static mut FRAMED: bool = false;
+/// The frame that blanked the screen for another size.
+static mut BLANKED: i32 = -1;
+/// The size of a view with a surface of its own.
+static mut VIEW: Option<(i32, i32)> = None;
+
 /// The mouse queue may hold a press for some frames: it keeps what was under it when it came. The queue is shorter than the ring.
 const RING: usize = 32;
 const TAG_SHIFT: i32 = 16;
@@ -75,6 +88,132 @@ pub unsafe fn match_start() {
         NANO[i] = NANO_FIRST + i as i32;
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The scales.
+
+/// The minimap is to be drawn in this frame, which may have no radar event: a paused match has none.
+pub unsafe fn blanked() -> bool {
+    BLANKED == g().frame as i32
+}
+
+pub fn view_size() -> Option<(i32, i32)> {
+    unsafe { VIEW }
+}
+
+/// The place of the battle's surface that the pointer's nearest place in the battle view shows.
+pub unsafe fn pointed(x: i32, y: i32) -> (i32, i32) {
+    screen::to_battle(x.max(128).min(screen::w() - 1), y.max(32).min(screen::h() - 33))
+}
+
+/// The size of the frame in a match that is shown at `w` by `h`.
+pub unsafe fn frame_size(w: i32, h: i32) -> (i32, i32) {
+    if FRAMED { (g().width, g().height) } else { (w, h) }
+}
+
+/// A match is loaded: it starts at its own size.
+pub unsafe fn scale_start() {
+    if FRAMED {
+        // `screen::apply` tells the host of a size only when it is above these
+        (g().scr_w, g().scr_h) = (0, 0);
+    }
+    (SCALE, ZOOM, ASKED, ANCHOR, FRAMED, VIEW, BLANKED) = (1000, 1000, (None, None), None, false, None, -1);
+}
+
+/// The frame takes the size, for the host too, which blanks it.
+unsafe fn set_frame(w: i32, h: i32) {
+    let gg = g();
+    let was = (gg.width, gg.height);
+    if was == (w, h) {
+        return;
+    }
+    let to = |x: i32, y: i32| ((x * w / was.0).min(w - 1), (y * h / was.1).min(h - 1));
+    let at = e::cursor_pos();
+    (gg.width, gg.height, gg.scr_w, gg.scr_h) = (w, h, w, h);
+    crate::display::TargetCreate(cs(b"screen"), w, h);
+    let at = to(at.0, at.1);
+    e::put_cursor(at.0, at.1);
+    let s = u();
+    let at = to(s.pass_mx, s.pass_my);
+    (s.pass_mx, s.pass_my) = at;
+    let at = to(s.cur[1], s.cur[2]);
+    (s.cur[1], s.cur[2]) = at;
+    for q in s.mq.iter_mut().take(s.mq_n as usize) {
+        let at = to(q[1], q[2]);
+        (q[1], q[2]) = at;
+    }
+    for i in 0..frame::input_count() {
+        let a = frame::input_at(i);
+        if (4..=8).contains(&ri32(a)) {
+            let at = to(ri32(a + 4), ri32(a + 8));
+            wi32(a + 4, at.0);
+            wi32(a + 8, at.1);
+        }
+    }
+}
+
+/// Applies the scales: the frame's size, the view's, and the scroll that keeps the anchor's place.
+#[inline(never)]
+unsafe fn rescale() {
+    let (bw, bh) = crate::fe_opt::display_size();
+    let of = |v: i32, by: i32| ((v as i64 * 1000 + by as i64 / 2) / by as i64) as i32;
+    let least = 250.max((bw * 1000 + screen::MAX_W - 1) / screen::MAX_W).max((bh * 1000 + screen::MAX_H - 1) / screen::MAX_H);
+    let most = (bw * 1000 / screen::MENU_W).min(bh * 1000 / screen::MENU_H);
+    SCALE = ASKED.0.unwrap_or(SCALE).min(most).max(least);
+    let (w, h) = screen::limit(of(bw, SCALE), of(bh, SCALE));
+    // the battle rect in pixels of the match's size
+    let (rw, rh) = ((w - 128) as i64 * bw as i64 / w as i64, (h - 64) as i64 * bh as i64 / h as i64);
+    let fits = |r: i64, max: i64| ((r * 1000 + max - 1) / max) as i32;
+    ZOOM = ASKED.1.unwrap_or(ZOOM).min(4000).max(250).max(fits(rw, screen::MAX_W as i64 - 128)).max(fits(rh, screen::MAX_H as i64 - 64));
+    let view = if SCALE == 1000 && ZOOM == 1000 {
+        None
+    } else {
+        Some((of(rw as i32, ZOOM).min(screen::MAX_W - 128).max(64), of(rh as i32, ZOOM).min(screen::MAX_H - 64).max(64)))
+    };
+    let was = (screen::vw(), screen::vh());
+    let at = ANCHOR.map_or((was.0 / 2, was.1 / 2), |(x, y)| ((x - 128).max(0).min(was.0), (y - 32).max(0).min(was.1)));
+    let resized = (w, h) != (g().width, g().height);
+    set_frame(w, h);
+    FRAMED = SCALE != 1000;
+    VIEW = view;
+    let now = (screen::vw(), screen::vh());
+    if now != was {
+        let keep = |scroll: i32, at: i32, was: i32, now: i32| scroll + at - (at as i64 * now as i64 / was as i64) as i32;
+        e::place(keep(e::scroll_x(), at.0, was.0, now.0), keep(e::scroll_y(), at.1, was.1, now.1));
+    }
+    if resized {
+        crate::fe::light_bars();
+        crate::panels::draw_again();
+        BLANKED = g().frame as i32;
+        let ww = gui::w();
+        for l in ww.layers.iter_mut().take(ww.n as usize) {
+            l.dirty = 1;
+        }
+    }
+}
+
+/// The battle's own surface becomes the target, for a view that has one.
+pub unsafe fn view_start() {
+    if let Some((w, h)) = VIEW {
+        client::View(w + 128, h + 64);
+    }
+}
+
+/// Between the battle's surface and the screen, for a view that has one.
+pub unsafe fn view_target(battle: bool) {
+    if VIEW.is_some() {
+        crate::display::Target(if battle { cs(b"BATTLEVIEW") } else { cs(b"screen") });
+    }
+}
+
+/// The battle is drawn: the screen shows it, and is the target again.
+pub unsafe fn view_end() {
+    if VIEW.is_some() {
+        client::View(0, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 unsafe fn block() -> usize {
     if BLOCK_AT == 0 {
@@ -207,12 +346,13 @@ unsafe fn state() -> i32 {
     let map = e::minimap_rect();
     let building = s.omode == 14;
     let site = if building { [s.site_cell[0], s.site_cell[1], s.site_h, s.site_valid] } else { [0; 4] };
+    let (bx, by) = screen::to_battle(x, y);
     let words = [
         1,
         flags,
         held,
-        x,
-        y,
+        bx,
+        by,
         buttons,
         screen::w(),
         screen::h(),
@@ -246,8 +386,10 @@ unsafe fn state() -> i32 {
         boxed.1,
         boxed.2,
         boxed.3,
-        0,
-        0,
+        SCALE,
+        ZOOM,
+        x,
+        y,
     ];
     for (i, w) in words.iter().enumerate() {
         wi32(b + STATE + i * 4, *w);
@@ -281,6 +423,11 @@ pub unsafe fn frame_begin() -> bool {
         let m = tmp_mark();
         act(b + ACTION, (len as usize).min(ACTION_MAX) / 4 - 2);
         tmp_release(m);
+    }
+    // an open menu keeps what it covers, and its place, for the frame's size
+    if (ASKED.0.is_some() || ASKED.1.is_some()) && !menu_open() {
+        rescale();
+        (ASKED, ANCHOR) = ((None, None), None);
     }
     for i in 0..7 {
         NANO[i] = client::Nano(NANO_FIRST + i as i32) & 255;
@@ -322,6 +469,8 @@ unsafe fn act(a: usize, room: usize) {
         3 if n >= 2 => set_mode(w(0), w(1)),
         4 if n >= 4 => POINTED = Some(Place { pos: (w(0), w(1), w(2)), unit: w(3) }),
         5 => POINTED = None,
+        6 if n >= 1 => ASKED.0 = Some(w(0)),
+        7 if n >= 1 => (ASKED.1, ANCHOR) = (Some(w(0)), if n >= 3 { Some((w(1), w(2))) } else { None }),
         _ => {}
     }
 }
