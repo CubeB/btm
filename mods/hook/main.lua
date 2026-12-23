@@ -5,6 +5,7 @@ local MAX_SPACING, MAX_ORDERS, MAX_SITES, TEST_BATCH = 16, 200, 2048, 256
 local RETEST_TICKS = 8
 -- The colours of the game's own placement box.
 local VALID, INVALID = 233, 213
+local TEXT, SHADOW = 255, 0
 
 local mapW, mapH, sea = Map.size()
 local spacing = Client.setting(2)
@@ -136,9 +137,9 @@ local function refresh(f, rows, force)
   local flat, sites, valid = layOut(f, rows), {}, 0
   for from = 1, #flat, 2 * TEST_BATCH do
     local batch = table.move(flat, from, math.min(from + 2 * TEST_BATCH - 1, #flat), 1, {})
-    local ok = Site.test(f.type, batch)
+    local ok, heights = Site.test(f.type, batch)
     for i = 1, #batch // 2 do
-      sites[#sites + 1] = {batch[2 * i - 1], batch[2 * i], ok[i]}
+      sites[#sites + 1] = {batch[2 * i - 1], batch[2 * i], ok[i], heights[i]}
       if ok[i] then valid = valid + 1 end
       if valid == MAX_ORDERS then break end
     end
@@ -249,9 +250,15 @@ Client.on("draw", function()
   end
   if inView(st, st.pointerX, st.pointerY) then moveEnd(f, st.x, st.z) end
   refresh(f, st.ctrl)
-  if st.covered then return end
   for _, s in ipairs(f.sites) do
-    Draw.site(f.type, s[1], s[2], s[3] and VALID or INVALID)
+    local color = s[3] and VALID or INVALID
+    if st.covered then
+      Draw.site(f.type, s[1], s[2], color)
+    else
+      -- Draw.site is at the ground's height, so under water it is beside the placement box, which has the site's own.
+      local x, y = UI.toScreen(16 * s[1], s[4], 16 * s[2])
+      Draw.rect(x, y, x + 16 * f.fx + 1, y + 16 * f.fz + 1, color)
+    end
   end
 end)
 
@@ -264,5 +271,6 @@ Client.on("drawscreen", function()
   local x, y = st.pointerX + 16, st.pointerY + 16
   if x + 160 > st.viewX + st.viewW then x = st.pointerX - 160 end
   if y + 20 > st.viewY + st.viewH then y = st.pointerY - 28 end
-  Draw.text(x, y, text, VALID)
+  Draw.text(x + 1, y + 1, text, SHADOW)
+  Draw.text(x, y, text, TEXT)
 end)
