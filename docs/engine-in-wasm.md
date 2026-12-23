@@ -173,7 +173,7 @@ It **imports** from the host only these, and gets no clock, no random source and
 | Import | What the host does |
 | --- | --- |
 | `files` | the files service, major 3 |
-| `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`), a module's `FatalError`. So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
+| `Fail(msg, len)` | ends the run with the message once the call has unwound, as `FatalError` does today. The engine module makes every judged failure through it: a full queue or arena, a service refusing a call with `docs/module-abi.md` 13's text (`import <name>: …`). So the run ends at the same call with the same text on every host (`specs/engine-core.md` 4.8) |
 | `Log(msg, len)` | a diagnostic line |
 | `TestMode()` | 1 in a test-mode run, 0 in a live one, so a full queue or arena ends the run or is counted (step 2; the group of these three is `engine_host`, `kit:interfaces/engine.h`) |
 

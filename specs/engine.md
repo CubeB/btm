@@ -50,8 +50,8 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
   `check-module` (ABI 19, "The in-repo game").
 - No `publishes`, no `engine` key, no `fuel_budget`, no `size_budget`: a blocked entry is judged without budgets
   (ABI 11.3).
-- Slot kinds: the table above, and for the network slots `block` for a `Unit*`, `Player*` or `Projectile*` argument,
-  `linear` for a `Vec3*`, a `UnitWeaponSlot*` or a text, `f32` for an amount, `int` for the rest:
+- Slot kinds: the table above, and for the network slots `block` for a `Unit*`, `Player*`, `Projectile*`, `UnitWeaponSlot*` or `WeaponDef*` argument,
+  `linear` for a `Vec3*` or a text, `f32` for an amount, `int` for the rest:
 
 | Slot | Kinds |
 | --- | --- |
@@ -209,13 +209,13 @@ whose `ceiling` is `block_max` of the manifest, 268435456; both are printed in d
 For a live allocation and a size above 0: the bytes up to the smaller of the old and the new size are kept; those past the
 old size (the size the allocation was last asked for, not the space it holds) are 0; and when the result differs from
 `address`, `address` is returned to the block as `SimFree` returns it. The new size is then the size the allocation
-holds for a later call. A size from 0 to the block's size, as in 4.3, is in the contract; one of those the block cannot hold ends the run as in 4.3 and leaves the old allocation as it was.
+holds for a later call. A size from 0 to the block's size, as in 4.3, is in the contract; one of those the block cannot hold ends the run as in 4.3.
 
 ### 4.6 `RecordSimEvent(kind, flags, args, count)`
 
 The call changes nothing, and the host never sees an event, in these cases:
 
-- `kind` is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event;
+- `kind` (unsigned, so 4294967295 is above 35) is 24 or above 35, which are no `SimEventKind` of `kit:interfaces/sim_events.h`; kind 0 (`SIM_EVENT_NONE`) is outside the contract, since the kit says it never appears in a recorded event;
 - `count` is above 0 and `args` is null.
 
 When the word at 0x2c is 0 the block has no queue: in a test-mode run (`engine_host.TestMode`) the call ends the run with
@@ -269,7 +269,7 @@ A size of 0 reserves nothing and returns the address at `used`.
   cannot hold): a size the region cannot hold, 4294967295 included, is full.
 
 Each time the outermost bracket of kind 0 closes the mark is taken again; `LoadEnd` acts on the `kind` it is given, and a `kind` different
-from its `LoadBegin`'s is outside the contract. The module reads the load words from the block at each call, so a block restored from a
+from its `LoadBegin`'s, or a `kind` other than 0, 1 or 2, is outside the contract. The module reads the load words from the block at each call, so a block restored from a
 capture holds whatever those words were in the capture. The fill mark starts at 0, so the first allocation of a process, the class word table the host writes through this slot inside a
 bracket it opened before, lies at the region's base (`kit:docs/module-abi.md`, section 18.4). Brackets of different kinds nest in any
 order.
