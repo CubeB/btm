@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "btm-files"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "sha2",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "btm-host-window"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "core",
  "cpal",
@@ -263,14 +263,14 @@ dependencies = [
 
 [[package]]
 name = "btm-made-data"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "btm-files",
 ]
 
 [[package]]
 name = "btm-net"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "x25519-dalek",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "btm-netplay"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "btm-files",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "btm-playtest"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "btm-files",
  "btm-host-window",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "0.1.4"
+version = "0.2.0"
 
 [[package]]
 name = "core-foundation"
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "engine-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "btm-files",

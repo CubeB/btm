@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "btm-files"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "btm-net"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "x25519-dalek",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "btm-netplay"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "btm-files",
@@ -398,7 +398,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "engine-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "btm-files",
