@@ -11,7 +11,7 @@ give, and players with and without it play together. It was written from descrip
 
 To play it, put `mod.json` and `main.lua` in a mod store under their digests (`blobs/<first 2 hex digits>/<digest>`) and
 name the manifest's digest in `--client-mod`. A change to the script changes its digest, which `mod.json` must then name:
-`core/tests/hook_mod.rs` checks it.
+`python3 -I tools/mod_store.py --fix` corrects it, and `core/tests/client_mods.rs` checks it.
 
 ## Keys
 
