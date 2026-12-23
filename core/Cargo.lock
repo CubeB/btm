@@ -89,6 +89,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "btm-made-data"
+version = "0.1.4"
+dependencies = [
+ "btm-files",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -358,6 +365,7 @@ version = "0.1.4"
 dependencies = [
  "blake3",
  "btm-files",
+ "btm-made-data",
  "serde_json",
  "sha2",
  "wasm-encoder 0.228.0",

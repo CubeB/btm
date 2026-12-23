@@ -856,7 +856,7 @@ pub fn k_capture(r: &Run) -> u32 {
                 return 8;
             }
             announce(r, 5);
-            claim(u, 3);
+            crate::hooks::claim_for_work(r);
             marker_goal(r, v + U_CELL, v + U_FOOTPRINT);
             set_radius(o, capture_time(v));
             set_oflags(o, 0x100e8);
@@ -1270,7 +1270,7 @@ pub fn k_help_build(r: &Run) -> u32 {
             if rf32(t + U_BUILD_LEFT) == 0.0 {
                 return 5;
             }
-            claim(u, 3);
+            crate::hooks::claim_for_work(r);
             start_building_script(r, build_heading(u, upos_of(t)));
             dirty_mark(u);
             1

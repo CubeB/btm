@@ -10,6 +10,8 @@ description = "Total Annihilation 3.1c data loading: HPI archives, the file name
 # gaf, three_do) do not need it, so `--no-default-features` leaves it out.
 default = ["vfs"]
 vfs = ["dep:miniz_oxide"]
+# The writers of the file formats (`write`), which the tests' fixtures use: for made game data.
+write = ["vfs"]
 # The mods' data files layered over the namespace (specs/mods.md, section 4.4).
 mods = ["vfs"]
 

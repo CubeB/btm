@@ -60,6 +60,10 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `economy`, and the si
   of the region `Init` was given).
 - `publishes`: `{"16": 16, "17": 16, "18": 28}`, the effects CLOAK, EXTRACTOR and SHARE with their
   payload sizes in bytes. Every `Emit` of the module passes one of these kinds with exactly that size.
+- With the `mods` feature the module's mods build, the one that runs with a set other than the base set (`specs/mods.md`, section
+  4.5), is its hooking build (`specs/hooks.md`, section 1). Its entry differs from this one in these only: `majors` has `hooks` 1;
+  `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then
+  `g_hookWords` last; and `raises` is `["ResourceIncome"]`.
 - `blocked`: the kit's entry is `"blocked": true`, and the kit has no economy `.wasm` (ABI section 4.2).
   The entry carries `fuel_budget` 136740 and `size_budget` 23000 (ABI section 11.3), the manifest's
   values at `interfaces-v237`. The game gives a module of the entry those budgets when it loads it, and the module is at
@@ -539,6 +543,12 @@ float field or argument is a 32-bit float unless section 3 says 64.
   *h7* = f64(0.7) = 0x3fe6666666666666 when it returns 1; for any other result (2, 3, a negative
   value) there is no handicap. When the first test fails there is no handicap and no `Difficulty`
   import.
+- ***The hook.*** In a build with the `mods` feature, for a player whose `active` ≠ 0, the module then makes the test of
+  `specs/hooks.md`, section 4.1, for `ResourceIncome`, with the player's number as the subject. When it passes, the module imports
+  `econworld.Difficulty()` and raises the hook with *q*, its `controller` and the difficulty; the answer word is 500 for the
+  handicap 0.5, 700 for *h7* and 1000 for none. A result that isn't the engine's, held to 0 to 1000000, makes *h* f64(result ÷ 1000).
+  In the first walk of `UpdatePlayerEconomy` a unit whose owner is that of the unit before it takes that unit's result with no
+  raise. With the base set, a word of 0 or the player's bit 0, everything is as above.
 - ***Income*** `I(F, v, h)`, where *v* is exact (a float, or an exact product of two floats; an
   integer enters as f32 of it): with a handicap, f32(f64(`F` + f64(*v* × *h*))); without one, f32(f64(`F` + *v*)).
 - **Products in `I`:** *w* × `windGenerator` and *d* × `tidalGenerator` are exact products, not rounded

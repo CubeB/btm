@@ -41,6 +41,8 @@ const struct hook_info hook_infos[HOOKS + 1] = {
     {"UnitDamaged", 0, 5, 0, 65536, 2},
     {"DamageAmount", 2, 4, 0, 65536, 2},
     {"WeaponFired", 0, 4, 0, 256, 1},
+    {"WeaponSlotsForOrder", 1, 3, 0, 65536, 2},
+    {"ResourceIncome", 2, 3, 0, 32, 0},
 };
 
 struct book *book_of(lua_State *L) {

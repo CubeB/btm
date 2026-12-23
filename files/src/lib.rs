@@ -15,6 +15,7 @@
 //! - [`fnt`]: FNT bitmap fonts.
 //! - [`gui`]: GUI panel definitions (TDF gadgets, and binary panels).
 //! - [`wav`]: WAV sound metadata (RIFF, DIGI and raw).
+//! - `write` (feature `write`): writers of archives, GAF, 3DO and TNT files, for made game data.
 //! - [`loader`] (feature `vfs`): the loader of the files gate, over [`vfs::GameFiles`], the
 //!   namespace of the game directory, and the readings of the parsers above.
 //!
@@ -44,3 +45,5 @@ pub mod tnt;
 #[cfg(feature = "vfs")]
 pub mod vfs;
 pub mod wav;
+#[cfg(feature = "write")]
+pub mod write;
