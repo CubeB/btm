@@ -223,7 +223,13 @@ impl<'a> Tags<'a> {
         self.has_ground = true;
         if self.of.grain.0 != self.size || self.of.grain.1.len() != planes {
             let (w, k) = (self.size.0, self.detail);
-            let plane = |i: usize| (0..n).map(|p| grain(p % w * k + i % k, p / w * k + i / k)).collect();
+            let plane = |i: usize| {
+                let mut g = vec![0u8; n];
+                for (y, row) in g.chunks_exact_mut(w).enumerate() {
+                    row.iter_mut().enumerate().for_each(|(x, g)| *g = grain(x * k + i % k, y * k + i / k));
+                }
+                g
+            };
             self.of.grain = (self.size, (0..planes).map(plane).collect());
         }
         if !self.fx.emissive.is_empty() || !self.fx.bursts.is_empty() {
@@ -568,7 +574,9 @@ fn note(lit: &mut [u8], hue: &mut [u8], before: &[u8], now: &[u8], of: u8) {
 /// The sum of rows that a pixel's light must be above to hide: from `FAINT` to under `WHITE`, spread evenly over its neighbours and over
 /// any few of them.
 fn grain(x: usize, y: usize) -> u8 {
-    let g = (52.982_92 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract();
+    // as `f32::fract` for what isn't below 0, without a call for each pixel
+    let part = |v: f32| v - (v as i32) as f32;
+    let g = part(52.982_92 * part(0.067_110_56 * x as i32 as f32 + 0.005_837_15 * y as i32 as f32));
     FAINT + (g * (WHITE - FAINT) as f32) as u8
 }
 
