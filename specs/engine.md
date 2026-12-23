@@ -123,7 +123,7 @@ a call of `RandomInt` with that address 0 is outside the contract.
 
 The host allocates both in each block through the module's `SimAlloc` and writes their block offsets at 0x2c and 0x30
 before the first call that can record an event or take a snapshot (`kit:docs/module-abi.md`, section 19, "The queue and
-the arena"). The module never allocates, moves or frees them. While a word is 0 the block has none (4.6 and 4.7).
+the arena"). The module never allocates, moves or frees them, and a call of `SimFree` or `SimRealloc` with the address of either is outside the contract. While a word is 0 the block has none (4.6 and 4.7).
 
 - **The queue** is the layout of section 19 and `kit:docs/sim-events.md`, "The queue": `head`, `tail`, `dropped` and `reserved`
   as four 32-bit words, then the ring of 4096 `SimEvent` records of 32 bytes. The module writes records, `tail` and `dropped`,
