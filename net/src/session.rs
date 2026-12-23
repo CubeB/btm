@@ -565,6 +565,11 @@ impl<A: Clone + PartialEq> Guest<A> {
         self.out.push(cmd).is_ok()
     }
 
+    /// How many more commands `submit` takes now.
+    pub fn room(&self) -> usize {
+        MAX_PENDING_COMMANDS.saturating_sub(self.out.len())
+    }
+
     /// The bundle of the next tick, when it has arrived: the tick and its commands.
     pub fn take_bundle(&mut self) -> Option<(u32, Bundle)> {
         // nothing after the last tick of the host's match is played, though it may have been closed before the host left

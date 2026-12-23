@@ -1664,6 +1664,13 @@ impl Lockstep for NetHook {
         }
     }
 
+    fn room(&self) -> usize {
+        match &self.inner.lock().unwrap().role {
+            Role::Host { .. } => usize::MAX,
+            Role::Guest { guest } => guest.room(),
+        }
+    }
+
     fn gate(&mut self, next_tick: u32) -> Gate {
         let mut g = self.inner.lock().unwrap();
         // what has arrived is played before an end is acted on: the host's goodbye comes after its last bundle
