@@ -1095,7 +1095,8 @@ This section is btm's own and is reached only through a mod (`specs/mods.md`, 4.
 **A command to more than 512 units.** The set of an `OrdersGroupCommand` has a bit for each of 512 slots from its `unit` on. A command for units
 further on is given as further commands, each with `unit` a multiple of 512 slots after the player's first (`specs/presentation-interface.md`,
 "Giving an order"). In a match between people the peers take a group command whose `unit` is such a slot of its player's own range, and whose
-set stays inside the range. Each command is expanded alone (`specs/orders.md`, `ExpandGroupCommand`), so each set keeps its formation around its
+set stays inside the range. When a player leaves such a match, at most 512 of the commands it had given and the host had not yet played come before
+its leave; the rest are dropped. Each command is expanded alone (`specs/orders.md`, `ExpandGroupCommand`), so each set keeps its formation around its
 own centre.
 
 ## 5. Exactness
