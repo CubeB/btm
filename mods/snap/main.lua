@@ -98,25 +98,26 @@ local function wreckSize(type)
   return s
 end
 
-local function nearestWreck(x, z)
+-- Places are compared as they are seen, at z - y / 2: a wreck under water is drawn well away from the point of the surface
+-- that the pointer is over.
+local function nearestWreck(x, y, z)
   local tick = Client.tick()
   if wrecks.tick ~= tick then
     wrecks = {tick = tick}
-    local f = View.features({"type", "cx", "cz"})
+    local f = View.features({"type", "cx", "cz", "y"})
     for i = 1, f.n do
       local s = wreckSize(f.type[i])
-      if s then wrecks[#wrecks + 1] = {cx = f.cx[i], cz = f.cz[i], w = s.w, h = s.h} end
+      if s then wrecks[#wrecks + 1] = {cx = f.cx[i], cz = f.cz[i], w = s.w, h = s.h, top = 16 * f.cz[i] - f.y[i] // 2} end
     end
   end
 
-  local px, pz = x // 16, z // 16
+  local limit, sz = 16 * WRECK_RADIUS, z - y // 2
   local best, bestD
   for i = 1, #wrecks do
     local f = wrecks[i]
-    local nx, nz = math.max(f.cx, math.min(px, f.cx + f.w - 1)), math.max(f.cz, math.min(pz, f.cz + f.h - 1))
-    if math.abs(nx - px) <= WRECK_RADIUS and math.abs(nz - pz) <= WRECK_RADIUS then
-      local dx = math.max(16 * f.cx - x, 0, x - 16 * (f.cx + f.w) + 1)
-      local dz = math.max(16 * f.cz - z, 0, z - 16 * (f.cz + f.h) + 1)
+    local dx = math.max(16 * f.cx - x, 0, x - 16 * (f.cx + f.w) + 1)
+    local dz = math.max(f.top - sz, 0, sz - f.top - 16 * f.h + 1)
+    if dx <= limit and dz <= limit then
       local d = dx * dx + dz * dz
       if not best or d < bestD or d == bestD and (f.cz < best.cz or f.cz == best.cz and f.cx < best.cx) then
         best, bestD = f, d
@@ -129,7 +130,7 @@ end
 if WRECK_RADIUS > 0 then
   Client.on("point", function(t)
     if t.mode ~= RECLAIM or t.alt or t.covered or t.hover or t.hoverFeature then return end
-    local f = nearestWreck(t.x, t.z)
+    local f = nearestWreck(t.x, t.y, t.z)
     if f then return 8 * (2 * f.cx + f.w), 8 * (2 * f.cz + f.h) end
   end)
 end

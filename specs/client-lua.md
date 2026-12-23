@@ -465,8 +465,9 @@ descriptions of what the TADR features do. What they do is observable, so it is 
   valid sites within the radius of the pointer's site: at most that many cells away along each axis. Of equals it takes the
   nearest in a straight line, then the most northern, then the most western. With no metal in any, it doesn't move.
 - In the reclaim mode with no unit or feature under the pointer, the point moves to the middle of the nearest
-  reclaimable feature with a cell of its footprint within the wreck radius of the pointer's cell, along each axis. The distance is
-  from the point to the footprint, and of equals it takes the most northern, then the most western.
+  reclaimable feature within the wreck radius: at most 16 pixels for each cell of it between the point and the feature's footprint, along each
+  axis. Both are taken where they are seen, at z − floor(y / 2), so a wreck under water is found under the pointer although the
+  pointer's place is on the surface. Of equals it takes the most northern, then the most western.
 - With Alt held, and while the battle view is covered, nothing moves.
 
 | Setting | Type | Default |
