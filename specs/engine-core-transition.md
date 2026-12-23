@@ -137,8 +137,8 @@ at each drain, and at each match's start sets the queue's head, tail and dropped
 each import of them as a call of the engine module's slot of the same name, but for `econworld.Emit`, `pathworld.BeginSearch` and
 `pathworld.EndSearch`, which it answers itself: the first publishes through the routes of section 4.2, and the other two deliver the map's
 pending inbox and then call the map module's slot: `RefreshMovedUnits` for `BeginSearch` and `RefreshUnitIfStale` for `EndSearch`, each with the
-index of the unit's movement class (`specs/engine.md`, section 4.9) and the unit's record (the engine module imports only `engine_host`
-and can make neither). `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` of the two groups are one slot each (`specs/engine.md`,
+index of the unit's movement class (`specs/engine.md`, section 4.9) and the unit's record (the engine module has no import that reaches
+the routes or the map module, so it can make neither). `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` of the two groups are one slot each (`specs/engine.md`,
 section 4.9). The host's own checks of an import's arguments and its refusal `the world view is not set` come first, as for a service the
 module answers, so a run ends at the same call with the same text whichever answers. A core that does not load the module answers
 the 26 calls itself, from the block, as `specs/engine.md`, section 4.9, states them: the world views are a contract of what the answers

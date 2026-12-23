@@ -339,7 +339,7 @@ into two (`kit:docs/module-abi.md`, section 19); this spec is written for the ma
 of section 2), keeps nothing from one call to the next, calls no import and never refuses or ends the run: the host's checks of an
 argument come before the slot runs (`kit:docs/module-abi.md`, section 9.2). An argument outside the ranges the importing modules
 use (`specs/economy.md`, `specs/pathfinding.md`) is outside the contract: a player outside 0 to 9 for a call that takes
-one, a unit that is not 0 or the block offset of a record of the unit table, a class that is not 0 or the block offset of one of the 32
+one, a unit that is not the block offset of a record of the unit table, a class that is not the block offset of one of the 32
 movement class records, a cell a call does not say it takes, a class index below 0 or above 31, a `Seen` cell outside the visibility grid, a `UnitInfo` or `UnitState` of the record one past the unit table (what `NextUnit` of the last player's last slot gives). The slots read the records below, as `kit:layout.json` places
 them (a field's offset in its record, and for a bit its place in the word):
 
@@ -395,7 +395,7 @@ Every other reference between records (a `Ref` field, a unit, a class) is a bloc
 (`kit:docs/module-abi.md`, section 8.2), so reading one means adding the base. A "unit" the world view
 passes and returns is the block offset of its `Unit` record, 0 for none; slot *k* of the table is the record at `Game.units` +
 280 *k*, slot 0 included. A movement class is the block offset of its `MovementClass` record, and its *index* is that offset minus
-the offset of `g_movementClasses`, divided by 16; the class's pass map is record *index* of `g_passMaps`.
+the block offset of the first record of `g_movementClasses`, divided by 16; the class's pass map is record *index* of `g_passMaps`.
 
 **The unit walk: `FirstUnit(player)`, `LastUnit(player)`, `NextUnit(unit)`** (both groups). `FirstUnit` returns `Player.unitsBegin`
 and `LastUnit` `Player.unitsEnd` of player `player`, each as it is: the offsets of the player's first and last slot, both
@@ -443,7 +443,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **`UnitState(unit, out)`** answers whether the slot's unit has a movement class, from its definition, motion and class alone, not from bit 28 of
   `Unit.flags` as `UnitInfo` does (whether a removed unit that keeps them gives 1 is Unrecorded). It returns 0, writing nothing, when `Unit.unitDefIndex` is 0, or `Unit.motion` is 0, or the
   `UnitMotion.movementClass` of its record is 0. Otherwise it writes `PathUnitState` and returns 1: `player` is the index in `Game.players` of the
-  record `Unit.player` names (offset minus that of `Game.players`, divided by 331; 0 when `Unit.player` is 0); `cell` the two 16-bit values
+  record `Unit.player` names (its block offset minus the block offset of the first record of `Game.players`, divided by 331; 0 when `Unit.player` is 0); `cell` the two 16-bit values
   of `Unit.cell`; `heading` `Unit.heading` as unsigned 16 bits; `moveClass` the `UnitMotion.movementClass` offset; `footprintX` and
   `footprintY` the `MovementClass.footprintX` and `footprintZ` of that class, sign-extended to 32-bit words (half cells).
 - **`MoveClass(index)`** returns the block offset of record `index` (0 to 31) of `g_movementClasses`, or 0 when the number is unused: the kit does not
@@ -457,13 +457,13 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
   right by 1 to the word `height` points to.
 - **`Seen(player, x, y)`** returns 1 when bit `player` of u16 entry *y* × (`Game.width` >> 1) + *x* of `Game.visibilityMask` is set, else 0.
 - **`LineOfSight`**, given a class and two cells (*x0*, *y0*) and (*x1*, *y1*), returns 1 when every cell the straight segment between the
-  centres of the two cells crosses, both ends included, is `InBounds` and has `Pass` of at least 1, and 0 otherwise; two equal cells make a segment
+  centres of the two cells crosses, both ends included, lies within the class's pass map and has a pass value of at least 1 (the conditions `InBounds` and `Pass` state), and 0 otherwise; two equal cells make a segment
   of that one cell. Whether the segment crosses a cell's interior or only its corner is decided exactly, in integer arithmetic. Where it passes
-  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also be `InBounds` with `Pass` of at least 1, and it goes on to the cell
+  exactly through the corner shared by four cells, the two cells beside the corner that it does not enter must also lie within the pass map with a pass value of at least 1, and it goes on to the cell
   diagonally across. (The pathfinding module never calls it, and no recording or vector does: Unrecorded.)
-- **`TerrainPass(class, x, y)`** returns 0 when `InBounds` is 0, and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
+- **`TerrainPass(class, x, y)`** returns 0 when the cell is outside the class's pass map (the condition `InBounds` states), and otherwise the footprint value of the class at (*x*, *y*) as `specs/map.md`
   gives it, from the terrain and the features alone: each cell's pass value without its condition on a unit standing on the cell, from the cell,
-  feature and class fields that `specs/map.md` names there (`Cell.unit` at 0, `Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
+  feature and class fields that `specs/map.md` names there (`Cell.high` at 5, `Cell.low` at 6, `Cell.feature` at 8, `Cell.offsetY` at 10 and
   `Cell.offsetX` at 11; `Game.features` at 82543, records of 256 bytes with the flags byte at 254, `Game.featureCount` at 82515 and `Game.seaLevel` at 82559; the
   class's limits in its `PassMap` record, `specs/map.md`), and bounded by `Game.width` and `Game.height` as that footprint value is. (The pathfinding
   module never calls it, and no recording or vector does: Unrecorded.)
@@ -501,7 +501,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 - **Q6.** `NextUnit` of a player's last slot is not 0 and not the player's first slot: it is the record after the last, the first of the next
   player's, and for the last player one past its range (`walk_end`).
 - **Q7.** `UnitInfo` answers 0 for a unit no longer in play but still fills `EconUnitInfo` from its record, so a caller that ignores the result
-  reads a removed unit's old values (`walk_removed`).
+  reads whatever that record holds, which nothing judges (`walk_removed`).
 - **Q8.** `pathworld.UnitState` takes `footprintX` and `footprintY` from the movement class and not from the unit's own footprint.
 
 ## 7. Examples
@@ -546,7 +546,7 @@ The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of t
 replayer answers those calls, so they do not judge the module. The world view slots are judged by a core that embeds this module and plays a scenario, and by what the recordings carry of their answers; the core
 gate's `host` vectors judge only the unit walk and `UnitInfo`'s result (example 10), and the kit's replay core answers no other world view call
 once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). Unrecorded, so unjudged: `SearchStepLimit` of a nonzero word, `SharingEnabled` of 0, `PlayerInfo.inGame` of 0 (every recording gives 1),
-`InBounds` of 0, `CellMetal` of a cell past the width or height, `IsPlaying` of a player with `Player.type` 3 or `Player.active` 0, `PlayerInfo.human` of 0 for a local
+`InBounds` of 0, `CellMetal` of a cell past the width or height, `IsPlaying` of a player whose `Player.type` is 3, or whose `Player.active` is 0 with a `Player.index` other than 10 (the recorded 0s are slots with active 0, type 0 and index 10), `PlayerInfo.human` of 0 for a local
 player, `UnitInfo.hasScript` of 0 for a unit in play, a movement class other than the one recorded, `Seen` for a player above 1, `Wind` and `Tide` other than +0.0 (a NaN word in `Game.windStrength` or `Game.tidal` included), `Difficulty` other than 0 and 1, `Allied` of a pair that is not allied, `MoveClass`, `LineOfSight` and
 `TerrainPass`, a `UnitState` that answers 0, an argument the economy never passes to `TypeInfo`, and the walk of `pathworld` (its units are block
 offsets, which the allocator's placement decides). The recordings' `r` lines restore only what economy and pathfinding read, not what the world views read, so a recorded answer
