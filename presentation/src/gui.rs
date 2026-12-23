@@ -2472,3 +2472,25 @@ pub unsafe fn top_is(n: &[u8]) -> bool {
 pub unsafe fn count() -> usize {
     w().n.max(0) as usize
 }
+
+/// Whether the file has a build button (bit 2 of `commonattribs`) of this name.
+#[cfg(feature = "mods")]
+#[inline(never)]
+pub unsafe fn has_build_button(file: &[u8], name: &[u8]) -> bool {
+    let p = gui_path(file);
+    let m = tmp_mark();
+    let mut found = false;
+    if let Some(t) = tdf::load_tmp(p.bytes()) {
+        let mut c = t.first(0);
+        while c != 0 && !found {
+            if t.is_sec(c) {
+                let common = t.sec(c, b"common");
+                let from = if common != 0 { common } else { c };
+                found = t.int(from, b"commonattribs") & 4 != 0 && t.get(from, b"name").is_some_and(|n| eq_ci(n, name));
+            }
+            c = t.next(c);
+        }
+    }
+    tmp_release(m);
+    found
+}
