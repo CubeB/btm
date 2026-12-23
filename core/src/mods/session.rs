@@ -113,6 +113,7 @@ pub fn layer(files: &mut files::vfs::GameFiles) -> Result<(), String> {
     note_game_data(files)?;
     if let Some(set) = active() {
         files.set_mod_files(set.data_files());
+        files.set_hidden(set.hidden());
     }
     if let Some(v) = active_session().and_then(|s| s.view) {
         files.set_view_files(v);
@@ -124,6 +125,11 @@ pub fn layer(files: &mut files::vfs::GameFiles) -> Result<(), String> {
 pub fn view_files() -> Files {
     let Some(s) = active_session() else { return Files::new() };
     s.view.or_else(|| s.set.map(|r| r.data_files())).unwrap_or_default()
+}
+
+/// The paths of the game's own data that the active set hides, from the presentation and the window too.
+pub fn hidden() -> Vec<Vec<u8>> {
+    active().map(|r| r.hidden()).unwrap_or_default()
 }
 
 /// The files of the player's view, and its running mods. The files are its client mods' data, the last one first, then the set's

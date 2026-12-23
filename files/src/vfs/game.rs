@@ -145,6 +145,9 @@ pub struct GameFiles {
     view: mod_layer::Layer,
     #[cfg(feature = "mods")]
     viewing: bool,
+    /// The folded paths of the game's own data that the mods hide.
+    #[cfg(feature = "mods")]
+    hidden: Vec<Vec<u8>>,
 }
 
 #[cfg(feature = "mods")]
@@ -209,6 +212,8 @@ impl GameFiles {
             view: mod_layer::Layer::default(),
             #[cfg(feature = "mods")]
             viewing: false,
+            #[cfg(feature = "mods")]
+            hidden: Vec::new(),
         }
     }
 
@@ -422,6 +427,10 @@ impl GameFiles {
         #[cfg(feature = "mods")]
         if let Some(index) = self.layer().lookup(name) {
             return Some(Found::Mod(index));
+        }
+        #[cfg(feature = "mods")]
+        if self.is_hidden(name) {
+            return None;
         }
         if let Some(path) = self.disk_file(name) {
             return Some(Found::Loose(path));
@@ -727,11 +736,11 @@ impl GameFiles {
     /// directory and a pattern) in the sources that `state` and `recursive` select.
     pub fn find(&self, path: &[u8], state: i64, recursive: i64) -> Vec<FindEntry> {
         #[cfg(feature = "mods")]
-        if !self.layer().is_empty() {
+        if !self.layer().is_empty() || !self.hidden.is_empty() {
             return self.layer().layer_search(
                 path,
                 state < 0,
-                self.game_find(path, state, recursive),
+                self.shown(path, self.game_find(path, state, recursive)),
             );
         }
         self.game_find(path, state, recursive)
@@ -916,7 +925,7 @@ impl GameFiles {
             self.layer().layer_search(
                 &search,
                 first_visit,
-                self.game_find(&search, state, recursive),
+                self.shown(&search, self.game_find(&search, state, recursive)),
             )
         };
         #[cfg(not(feature = "mods"))]

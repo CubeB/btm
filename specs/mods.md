@@ -79,6 +79,7 @@ top-level object:
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
+| `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
@@ -91,7 +92,7 @@ top-level object:
 | --- | --- | --- |
 | `kind` | all | `data`, `lua` or `module` |
 | `digest` | all | the digest of the part's file, as 64 lower-case hexadecimal digits |
-| `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x21 to 0x7e, components separated by `/`, none of them empty, `.` or `..`, and no `\`, `:`, `*` or `?` |
+| `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x20 to 0x7e, components separated by `/`, none of them empty, `.` or `..` or with a space at either end, and no `\`, `:`, `*` or `?` |
 | `name` | `lua`, `module` | 1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`; unique among the mod's `lua` and `module` parts, compared byte for byte |
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
@@ -495,7 +496,12 @@ The mods' `data` parts are layered over the game's data, which the files service
   doesn't make the file a loose one. `Seek` tells them apart: it gives the position for a loose file, and 0 for a mod's file
   as for any archived one. The presentation asks it whether a unit file is loose, which is no definition
   (`specs/presentation-battle.md`, 4.C.3), so it numbers the unit types of a mod as the simulation does.
-- **Removing.** A mod can replace a file, but can't remove one.
+- **Removing.** A path in a mod's `hides` takes the file at that path, or the directory and everything under it, out of the game's own
+  data: a lookup and a search behave as if neither the disk nor an archive had it. Paths are compared after folding. The `data`
+  parts of every mod stay, the hiding mod's and those before it, so a mod that hides a directory and has files in it replaces the
+  whole directory. A set hides what any of its mods hides, from the simulation and from the player's view alike,
+  and from the maps a host can choose. A mod that hides the path of an unsynced `data` part of its own, or a directory above it, is refused
+  unless it has a synced part at that path too: a player who switches the unsynced part off would have no file there.
 - **The player's view.** The above is the namespace of the simulation, which only synced `data` parts make, and every
   module of the engine reads it. The presentation module and the window (its pictures, models, palette, sounds and music)
   read a namespace of the player's own by the same rules, with these files over the game's, the first winning: those of
@@ -715,7 +721,7 @@ file holds. Those warnings are deferred.
   `specs/client-lua.md` states when they run, what they can read and change, and their limits. Running them changes no
   record, match text, digest or hash.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
-  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options` and `data_keys`,
+  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
   when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
   mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
   together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
@@ -870,7 +876,7 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
 ## Questions of #249
 
 - **Layering data files:** section 4.4. A mod's file replaces the game's, and an earlier mod's, by folded name; it reads
-  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod can't remove a file.
+  as an archived file, so `specs/weapons.md` Q12 doesn't drop it; a mod removes the game's files with `hides`.
 - **The player's game data:** the game data digest of section 5.2, over the mounted archives' contents. A record carries
   it; it is not part of the mod-set digest.
 - **Dependencies and conflicts:** left to the lobby program, except the conflicts of section 4.14.
