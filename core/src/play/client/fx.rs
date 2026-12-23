@@ -709,6 +709,7 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
     };
     let lit = Lit::new(h, camera, nano);
     let world = terrain + 1..world_end;
+    let bursts = if asked.shards.all.is_empty() { Vec::new() } else { super::moved::bursts(&super::api::feature_blasts(h), ops, world.clone()) };
     let (lifts, lift_ops) = super::moved::lifts(ops, world.clone(), asked.lifts.shared());
     let time = (tick as f64 / 30.0) as f32;
     let (builds, build_ops) = super::moved::builds(h, ops, world.clone(), asked.builds.shared());
@@ -725,6 +726,7 @@ pub fn take(h: &mut Host, ops: &[LiveOp], tick: u32) -> Option<Box<Fx>> {
         world_end,
         fog_start,
         screen_start: screen.unwrap_or(ops.len()).clamp(fog_start, ops.len()),
+        bursts,
         emissive: lit.ranges(ops, world, view),
         lights: asked.lights.shared(),
         rings: asked.rings.shared(),
@@ -983,6 +985,20 @@ mod tests {
             "sprite screen 280 180 320 220 anims/fx.gaf:Explode3:3 301 200",
         ]);
         assert_eq!(lit.ranges(&all, 0..3, VIEW), std::slice::from_ref(&(0..1)));
+    }
+
+    #[test]
+    fn a_feature_that_blows_up_is_told_by_its_picture() {
+        let blasts = HashSet::from([b"green trees:tree boom".to_vec()]);
+        let all = ops(&[
+            "sprite screen 280 180 320 220 anims/Green%20Trees.gaf:Tree%20Boom:3 300 200",
+            "sprite screen 280 180 320 220 anims/green%20trees.gaf:tree1:3 300 200",
+            "sprite_shadow screen 280 180 320 220 anims/green%20trees.gaf:tree%20boom:3 300 200",
+            "sprite_blend screen 280 180 320 220 anims/green%20trees.gaf:tree%20boom:0 300 200",
+        ]);
+        assert_eq!(super::super::moved::bursts(&blasts, &all, 0..4), [0, 3]);
+        assert_eq!(super::super::moved::bursts(&blasts, &all, 1..3), [0; 0]);
+        assert_eq!(dark().ranges(&all, 0..4, VIEW), [0..0; 0]);
     }
 
     #[test]

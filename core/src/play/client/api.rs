@@ -1021,6 +1021,7 @@ fn weapon_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
 fn feature_files(h: &mut Host) -> &std::collections::HashMap<Vec<u8>, FeatureFile> {
     if h.client.as_deref().is_some_and(|cl| cl.feature_files.is_none()) {
         let mut all = std::collections::HashMap::new();
+        let (mut blasts, mut others) = (std::collections::HashSet::new(), std::collections::HashSet::new());
         let paths = h.files.as_mut().map_or(Vec::new(), |f| {
             f.set_viewing(false);
             f.tree(b"features", b"*.tdf", -1, 1)
@@ -1029,15 +1030,27 @@ fn feature_files(h: &mut Host) -> &std::collections::HashMap<Vec<u8>, FeatureFil
             let Some(d) = file(h, &path, false).and_then(|f| files::tdf::Document::parse(&f).ok()) else { continue };
             for s in d.root().sections() {
                 let word = |k: &str| s.raw_value(k).unwrap_or_default().trim_ascii().to_ascii_lowercase();
+                let picture = |k: &str| [word("filename"), word(k)].join(&b':');
+                if !word("seqnamedie").is_empty() {
+                    blasts.insert(picture("seqnamedie"));
+                }
+                others.insert(picture("seqname"));
                 all.entry(s.name().to_ascii_lowercase()).or_insert_with(|| FeatureFile { category: word("category"), pictures: word("filename") });
             }
         }
         view_files(h);
         if let Some(cl) = h.client.as_deref_mut() {
             cl.feature_files = Some(all);
+            cl.feature_blasts = std::sync::Arc::new(&blasts - &others);
         }
     }
     h.client.as_deref().and_then(|cl| cl.feature_files.as_ref()).expect("the machine runs client mods")
+}
+
+/// The pictures of features that blow up.
+pub fn feature_blasts(h: &mut Host) -> std::sync::Arc<std::collections::HashSet<Vec<u8>>> {
+    feature_files(h);
+    h.client.as_deref().map(|cl| cl.feature_blasts.clone()).unwrap_or_default()
 }
 
 /// What the file of the feature type at `d` says, or nothing when there is none of its name.

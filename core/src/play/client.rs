@@ -209,6 +209,8 @@ pub struct Client {
     /// By unit type, the words of its file's category key.
     categories: HashMap<u32, Vec<Vec<u8>>>,
     feature_files: Option<HashMap<Vec<u8>, FeatureFile>>,
+    /// The pictures of features that blow up, `<file>:<entry>` in lower case: read with `feature_files`.
+    feature_blasts: Arc<HashSet<Vec<u8>>>,
 }
 
 /// What the client side reads of a feature's record that the match's table of types doesn't hold.
@@ -389,6 +391,7 @@ impl Client {
             sounds: Default::default(),
             categories: HashMap::new(),
             feature_files: None,
+            feature_blasts: Default::default(),
         })
     }
 

@@ -726,7 +726,8 @@ number past the end of its range counts as that end. A position is from -16384 t
 - **Lifts and topples** change the picture alone: the unit and the feature stay in the match as and where they are, for orders, clicks and shots too. Each unit and
   each feature has one: the last call holds. One that the frame draws nothing of (it isn't in the player's view, or isn't on the screen) is left out, without an error and
   without a word to the script. The selection box and the bars of a lifted unit are not moved.
-- **Wreckage** and cartridge cases, which count as shards, are hidden by the models that are higher where it is seen, and by the game's pictures of explosions, flames and shells wherever they cover it, whatever its height:
+- **Wreckage** and cartridge cases, which count as shards, are hidden by the models that are higher where it is seen, and by the game's pictures of explosions, flames and shells (as told below), and of features that blow up (a `sprite` or `sprite_blend`
+  of a feature's file with the entry that a feature's `seqnamedie` names and no feature's `seqname`), wherever they cover it, whatever its height:
   a piece inside or behind an explosion comes out of it as it flies clear. One with *over* true is hidden by no such picture. `Fx.shards` takes *over* last, after how many there are:
   true or false for all, or a list with a number for each, where 0 is false.
 - **Many in one call.** `Fx.lights`, `Fx.wakes`, `Fx.puffs`, `Fx.marks`, `Fx.shards`, `Fx.cases`, `Fx.topples`, `Fx.hazes` and `Fx.trails` take the arguments of `Fx.light`, `Fx.wake`, `Fx.puff`, `Fx.mark`, `Fx.shard`, `Fx.case`, `Fx.topple`, `Fx.haze` and `Fx.trail`, and

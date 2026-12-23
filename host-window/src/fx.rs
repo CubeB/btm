@@ -19,7 +19,7 @@ pub const EMISSIVE: u8 = 8;
 pub const BEAM: u8 = 16;
 /// The pixel is of something that a moved view leaves where it is.
 pub const STILL: u8 = 32;
-/// With `EMISSIVE`: of a picture of an explosion, a flame or a shell, which hides what flies behind it (`Shard`).
+/// Of a picture of an explosion, a flame or a shell, which hides what flies behind it (`Shard`).
 pub const BLAST: u8 = 64;
 
 /// The map's ground: a height for each corner of its cells of 16 by 16 pixels, and the level of the sea.

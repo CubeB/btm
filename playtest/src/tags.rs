@@ -87,6 +87,8 @@ pub struct Tags<'a> {
     stage: Stage,
     /// The place in `fx.emissive`.
     range: usize,
+    /// The item is of a feature that blows up: it hides pieces as an explosion does, but is no light.
+    burst: bool,
     spent: usize,
     has_ground: bool,
     has_light: bool,
@@ -137,12 +139,12 @@ pub fn picture(r: &Renderer) -> Vec<u8> {
 
 impl<'a> Tags<'a> {
     pub fn new(of: &'a mut Tagger, fx: &'a Fx) -> Tags<'a> {
-        Tags { of, fx, size: (0, 0), detail: 1, view: [0; 4], stage: Stage::World, range: 0, spent: 0, has_ground: false, has_light: false, under: None, masks: Vec::new(), shape: None }
+        Tags { of, fx, size: (0, 0), detail: 1, view: [0; 4], stage: Stage::World, range: 0, burst: false, spent: 0, has_ground: false, has_light: false, under: None, masks: Vec::new(), shape: None }
     }
 
     /// Whether operation `i` is one to look at: most of the world's are not.
     pub fn wants(&self, i: usize) -> bool {
-        i >= self.fx.world_end || self.fx.emissive.get(self.range).is_some_and(|e| e.start <= i)
+        i >= self.fx.world_end || self.fx.bursts.binary_search(&i).is_ok() || self.fx.emissive.get(self.range).is_some_and(|e| e.start <= i)
     }
 
     /// Before operation `i` is drawn (or after the last one).
@@ -209,7 +211,7 @@ impl<'a> Tags<'a> {
         self.of.kept.iter_mut().for_each(|k| k.resize(n, 0));
         self.keep(r);
         self.has_ground = true;
-        if !self.fx.emissive.is_empty() {
+        if !self.fx.emissive.is_empty() || !self.fx.bursts.is_empty() {
             self.of.hue.resize_with(planes, Vec::new);
             self.of.hue.iter_mut().for_each(|h| h.resize(n, 0));
             self.of.lit.resize_with(planes, Vec::new);
@@ -240,7 +242,8 @@ impl<'a> Tags<'a> {
         while self.fx.emissive.get(self.range).is_some_and(|e| e.end <= i) {
             self.range += 1;
         }
-        let within = self.fx.emissive.get(self.range).is_some_and(|e| e.start <= i);
+        self.burst = self.fx.bursts.binary_search(&i).is_ok();
+        let within = self.burst || self.fx.emissive.get(self.range).is_some_and(|e| e.start <= i);
         if !within || !self.has_ground || self.stage != Stage::World || tk.len() < 6 || tk[1] != "screen" {
             return None;
         }
@@ -295,7 +298,11 @@ impl<'a> Tags<'a> {
             return;
         }
         // of what gives light the shots are models, the sparks fills, and only explosions, flames and shells pictures
-        let of = if matches!(tk[0], "sprite" | "sprite_blend") { 1 | OF_BLAST } else { 1 };
+        let of = match tk[0] {
+            _ if self.burst => OF_BLAST,
+            "sprite" | "sprite_blend" => 1 | OF_BLAST,
+            _ => 1,
+        };
         let w = a[2] - a[0];
         let planes = self.of.lit.iter_mut().zip(&mut self.of.hue).zip(r.screen_planes());
         for (((lit, hue), s), before) in planes.zip(self.of.before.chunks_exact(w * (a[3] - a[1]))) {
@@ -509,8 +516,9 @@ fn shine(m: &mut [u8], lit: &[u8], hue: &[u8], now: &[u8]) {
     let n = m.len().min(lit.len()).min(hue.len()).min(now.len());
     let (m, lit, hue, now) = (&mut m[..n], &lit[..n], &hue[..n], &now[..n]);
     for i in 0..n {
-        let shows = (lit[i] & 1 & (hue[i] == now[i]) as u8).wrapping_neg();
-        m[i] = m[i] & !shows | (SEEN_FULL | EMISSIVE | ((lit[i] & OF_BEAM) * (BEAM / OF_BEAM)) | ((lit[i] & OF_BLAST) * (BLAST / OF_BLAST))) & shows;
+        let shows = ((hue[i] == now[i]) as u8).wrapping_neg();
+        let light = (lit[i] & 1).wrapping_neg() & shows;
+        m[i] = m[i] & !light | (SEEN_FULL | EMISSIVE | ((lit[i] & OF_BEAM) * (BEAM / OF_BEAM))) & light | ((lit[i] & OF_BLAST) * (BLAST / OF_BLAST)) & shows;
     }
 }
 
@@ -626,6 +634,10 @@ mod tests {
         let at = |x: usize, y: usize| m[y * 640 + x];
         assert_eq!((at(215, 112), at(222, 107), at(222, 123)), (SEEN_FULL, SEEN_FULL | EMISSIVE | BLAST, SEEN_FULL | EMISSIVE | BLAST));
         assert_eq!((at(228, 107), at(228, 112), at(302, 105)), (SEEN_FULL, SEEN_FULL | EMISSIVE | BLAST, SEEN_FULL | EMISSIVE));
+        // of a feature that blows up it is no light
+        let m = d.draw(&mut packet(&list, Some(Fx { emissive: vec![], bursts: vec![2], ..fx() }))).1.unwrap().mask;
+        let at = |x: usize, y: usize| m[y * 640 + x];
+        assert_eq!((at(215, 112), at(222, 107), at(228, 107), at(302, 105)), (SEEN_FULL, SEEN_FULL | BLAST, SEEN_FULL, SEEN_FULL));
     }
 
     #[test]

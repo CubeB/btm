@@ -85,6 +85,18 @@ fn file_of(name: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The pictures among the operations that are of a feature that blows up (`blasts`, `<file>:<entry>` in lower case).
+pub fn bursts(blasts: &HashSet<Vec<u8>>, ops: &[LiveOp], within: Range<usize>) -> Vec<usize> {
+    let is = |l: &str| {
+        let mut w = l.strip_prefix("sprite screen ").or_else(|| l.strip_prefix("sprite_blend screen "))?.split(' ').skip(4);
+        let name = w.next()?;
+        // the explosions of `anims/fx.gaf` are told by their places
+        let entry = name.split(':').nth(1).filter(|_| !name.starts_with("anims/fx."))?;
+        blasts.contains(&[file_of(name.as_bytes()), file_of(entry.as_bytes())].join(&b':')).then_some(())
+    };
+    lines(ops, within).filter_map(|(i, l)| is(l).map(|_| i)).collect()
+}
+
 /// The items of a frame that can be a feature's.
 fn feature_item(line: &str) -> Option<Item> {
     if let Some(k) = model_key(line) {
