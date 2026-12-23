@@ -516,6 +516,71 @@ pub unsafe fn apply_bits(l: &Layer, unit: Option<usize>) {
     }
 }
 
+/// Whether some selected unit could be given the order mode with a button: its type has the ability of the mode's button, or for a
+/// build site a button of the type `ty` on a build page. Mode 11 has no button.
+#[cfg(feature = "mods")]
+#[inline(never)]
+pub unsafe fn mode_usable(mode: i32, ty: i32) -> bool {
+    let key: &[u8] = match mode {
+        1 => return true,
+        2 => b"canmove",
+        3 => b"canattack",
+        4 => b"candgun",
+        5 | 6 => b"canload",
+        7 => b"canguard",
+        8 | 12 => b"canreclamate",
+        9 => b"canpatrol",
+        13 => b"cancapture",
+        14 => b"",
+        _ => return false,
+    };
+    let site = match defs::unit(ty as u32) {
+        Some(d) if mode == 14 && d.int(b"bmcode") & 255 == 0 => d.name(),
+        _ if mode == 14 => return false,
+        _ => b"",
+    };
+    let mut last = 0;
+    for i in 0..ui::sel_count() {
+        let ur = row(ui::sel_at(i));
+        if ur == 0 {
+            continue;
+        }
+        let def = r16(ur + U_UNIT_DEF_INDEX);
+        // the units of one type stand together in most selections
+        if def == last {
+            continue;
+        }
+        let usable = match ordercur::def_of(ur) {
+            None => false,
+            Some(d) if mode != 14 => ability(d, key),
+            Some(_) => ordercur::mobile(ur) && builds(def, site),
+        };
+        if usable {
+            return true;
+        }
+        last = def;
+    }
+    false
+}
+
+/// Whether a build page of the type has a button of the type named `name`.
+#[cfg(feature = "mods")]
+#[inline(never)]
+pub unsafe fn builds(def: u32, name: &[u8]) -> bool {
+    let uname = defs::unit(def).map(|d| type_name(d)).unwrap_or(b"");
+    let pages = page_count(def);
+    for p in 0..pages {
+        let mut nb = Sb::new();
+        nb.s(uname).i(p).s(b".GUI");
+        if gui::has_build_button(nb.bytes(), name) {
+            return true;
+        }
+    }
+    load_downloads();
+    let t = s();
+    (0..t.dl_n as usize).map(|i| t.dl as usize + i * DL_E).any(|e| eq_ci(cstr_at(e), uname) && eq_ci(cstr_at(e + 72), name) && (r32(e + 64) as i32) <= pages)
+}
+
 /// The panel's units: the live units of the local player that are selected, in the order of the unit array.
 #[inline(never)]
 unsafe fn panel_units(out: &mut [usize; 64]) -> usize {
@@ -941,6 +1006,16 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         // a queue build
         let n = if shift { 5 } else { 1 };
         let count = if btn != 0 { -n } else { n };
+        #[cfg(feature = "mods")]
+        let count = match find_type(t) {
+            Some(d) => crate::mods::build_count(d, count),
+            None => count,
+        };
+        #[cfg(feature = "mods")]
+        if count == 0 {
+            ww.changed = 1;
+            return true;
+        }
         send::queue_build(r16(uref + U_ID), count, t);
         let v = g().view;
         if r8(uref + U_OWNER) == r8(v + V_VIEWER) {

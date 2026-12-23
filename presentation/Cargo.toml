@@ -10,6 +10,8 @@ crate-type = ["cdylib"]
 # The multiplayer build (docs/multiplayer-implementation.md, section 10.2): the screens to host and join a match between people, and the
 # import group `netlobby` they talk to the host program through. The plain build has none of it.
 mp = []
+# The client mods' build (specs/client-lua.md): the import group `client` and the export `ClientTest`. The plain build has none of it.
+mods = []
 
 [profile.release]
 panic = "abort"

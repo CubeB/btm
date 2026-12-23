@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -141,6 +141,16 @@ pub fn set_title(title: &str) {
     if let Some(w) = win().as_ref() {
         w.window.set_title(title);
     }
+}
+
+/// Queues the wheel's and the middle button's events too, for the client scripts (`specs/host-window.md`, section 4.6).
+pub fn set_scripts(on: bool) {
+    lock(&shared().input).set_scripts(on);
+}
+
+/// What `set_scripts` last set.
+pub fn scripts() -> bool {
+    lock(&shared().input).scripts()
 }
 
 pub fn toggle_fullscreen() {
@@ -500,6 +510,15 @@ fn handle(event: WindowEvent) {
                 _ => return,
             };
             lock(&s.input).mouse_button(key, state == ElementState::Pressed, now_ms());
+        }
+        WindowEvent::MouseWheel { delta, .. } => {
+            /// A touchpad's pixels that count as a wheel's step.
+            const PIXELS: f64 = 40.0;
+            let steps = match delta {
+                MouseScrollDelta::LineDelta(_, y) => y as f64,
+                MouseScrollDelta::PixelDelta(p) => p.y / PIXELS,
+            };
+            lock(&s.input).wheel(steps, now_ms());
         }
         WindowEvent::KeyboardInput {
             event,

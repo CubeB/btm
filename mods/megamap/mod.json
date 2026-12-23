@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "Megamap",
+  "version": "1.0",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "96f956a19251d261e4c24f18a0255f0ca8c1c760f8c900e411e00396a9bb76ef", "name": "fit.lua", "synced": false},
+    {"kind": "lua", "digest": "e1dd3819c0e0ed47f0a30e754b73a8cc897a5de2eb71639cf50ddbbd54f3890b", "name": "icons.lua", "synced": false},
+    {"kind": "lua", "digest": "f6002462023b3c7d922b818b531ef9c7d7b1a20861a220881c4f15b89830a674", "name": "picture.lua", "synced": false},
+    {"kind": "lua", "digest": "5716bd680bd3354692737b364f2572f0418573ec7bfac0c67124cedaee29f44f", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "key", "type": "choice", "scope": "client", "choices": ["tab", "backquote", "m"], "default": "tab"},
+    {"name": "wheel", "type": "bool", "scope": "client", "default": true},
+    {"name": "fog", "type": "bool", "scope": "client", "default": true},
+    {"name": "rings", "type": "bool", "scope": "client", "default": true}
+  ]
+}

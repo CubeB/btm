@@ -1,4 +1,5 @@
 //! btm-playtest: the engine core, its modules and the presentation module in a window, to play by hand.
+mod alone;
 mod config;
 mod draw;
 mod fps;
@@ -9,6 +10,7 @@ use draw::Drawer;
 use fps::Fps;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::present::MusicPlayer;
+use engine_core::play::client_kind;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -31,6 +33,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
+  --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
@@ -56,6 +59,10 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
 struct Queues {
     /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
+    /// By button, left, right and middle: the queue has taken its press and not its release.
+    held: [bool; 3],
+    /// The wheel's steps since the last frame. It takes no place in the queue.
+    wheel: i32,
     /// The latest move that the game has not been sent; a move replaces it.
     latest_move: Option<FInput>,
     keys: VecDeque<FInput>,
@@ -84,8 +91,19 @@ impl Queues {
             }
         } else if kind == 4 {
             self.latest_move = Some(e);
-        } else if self.mouse.len() < 19 {
-            self.mouse.push_back(e);
+        } else if kind == client_kind::WHEEL {
+            self.wheel = self.wheel.saturating_add(a);
+        } else {
+            let (button, down) = match kind {
+                5 | 6 => (0, kind == 5),
+                7 | 8 => (1, kind == 7),
+                _ => (2, kind == client_kind::MIDDLE_DOWN),
+            };
+            // a release is never dropped, as a key's
+            if self.mouse.len() < 19 || !down && self.held[button] {
+                self.mouse.push_back(e);
+                self.held[button] = down;
+            }
         }
     }
 
@@ -101,6 +119,12 @@ impl Queues {
     /// press or a release never waits behind one.
     fn take_mouse(&mut self) -> Option<FInput> {
         self.mouse.pop_front().or_else(|| self.latest_move.take())
+    }
+
+    /// The wheel's steps as one event.
+    fn take_wheel(&mut self) -> Option<FInput> {
+        let a = std::mem::take(&mut self.wheel);
+        (a != 0).then_some(FInput { kind: client_kind::WHEEL, a, b: 0 })
     }
 
     /// The frame's key events: those that make no press (a key-up, a key-down that makes none with the modifiers as they are)
@@ -192,12 +216,12 @@ impl live::Front for Front {
             self.link.quit.store(true, Ordering::SeqCst);
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, k) = (q.take_mouse(), q.take_keys());
-        if let Some(m) = &m {
+        let (m, w, k) = (q.take_mouse(), q.take_wheel(), q.take_keys());
+        if let Some(m) = m.as_ref().filter(|m| (4..=8).contains(&m.kind)) {
             self.pointer = Some((m.a, m.b));
         }
         let close = FInput { kind: 11, a: 0, b: 0 };
-        k.into_iter().chain(m).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
+        k.into_iter().chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
@@ -324,6 +348,8 @@ struct Args {
     headless: bool,
     realtime: bool,
     script: Option<String>,
+    /// The text of the match a headless run plays alone, with no menus.
+    scenario: Option<String>,
     shots: String,
     frames: u32,
     /// a match between people: `--host` or `--join`
@@ -352,6 +378,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         headless: false,
         realtime: false,
         script: None,
+        scenario: None,
         shots: ".".into(),
         frames: 600,
         net: None,
@@ -473,6 +500,11 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             n.mods = a.mods.clone();
         }
         a.net = Some(n);
+    } else if let Some(path) = &n.scenario {
+        if !a.headless {
+            return Err("--scenario is for --host or --headless".into());
+        }
+        a.scenario = Some(std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
     }
     Ok(a)
 }
@@ -588,6 +620,9 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut 
             hi::EVENT_LBUTTON_UP => q.push(6, e.x, e.y),
             hi::EVENT_RBUTTON_DOWN => q.push(7, e.x, e.y),
             hi::EVENT_RBUTTON_UP => q.push(8, e.x, e.y),
+            hi::EVENT_WHEEL => q.push(client_kind::WHEEL, e.a as i32, 0),
+            hi::EVENT_MBUTTON_DOWN => q.push(client_kind::MIDDLE_DOWN, 0, 0),
+            hi::EVENT_MBUTTON_UP => q.push(client_kind::MIDDLE_UP, 0, 0),
             _ => {}
         }
     }
@@ -654,6 +689,13 @@ fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx:
     Ok(())
 }
 
+/// The window gives the wheel and the middle button while the active session runs client scripts: a match joined from the menus
+/// has a session of its own.
+#[cfg(feature = "mods")]
+fn follow_session() {
+    host_window::winsys::set_scripts(engine_core::play::client::wanted());
+}
+
 fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
@@ -665,6 +707,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
     // Apart from the window's thread, so that the cursor moves while a frame is drawn.
     let drawer = std::thread::Builder::new().stack_size(64 << 20).spawn(move || draw_frames(&game, rx, tx)).map_err(|e| e.to_string())?;
     loop {
+        #[cfg(feature = "mods")]
+        follow_session();
         if host_pump_events(0) == 0 || !take_events(link, a.keep_running, &mut switching, &mut fps) {
             return Ok(());
         }
@@ -744,6 +788,17 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
+        None if a.scenario.is_some() => {
+            let mut text = a.scenario.clone().unwrap_or_default();
+            #[cfg(feature = "mods")]
+            text.push_str(&engine_core::mods::session::host_lines(&a.mods, Some(&text))?);
+            std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+                let m = live::NetMatch { scenario: std::mem::take(&mut text), hash_every: 30, dump_dir: None };
+                let mut hook = alone::Alone::new();
+                eprintln!("{}", live::run_match(&game, &mut front, &m, &mut hook)?);
+                Ok(0)
+            })
+        }
         None => std::thread::Builder::new().stack_size(1 << 30).spawn(move || live::run(&game, &mut front).map(|_| 0)),
         Some(c) => {
             let out = a.net.as_ref().map(|n| n.out.clone()).unwrap_or_default();
@@ -816,6 +871,67 @@ mod tests {
 
     fn keys(q: &mut Queues) -> Vec<(i32, i32)> {
         q.keys.drain(..).map(|e| (e.kind, e.a)).collect()
+    }
+
+    fn mouse(q: &mut Queues) -> Vec<i32> {
+        std::iter::from_fn(|| q.take_mouse()).map(|e| e.kind).collect()
+    }
+
+    #[test]
+    fn the_wheel_takes_no_place_among_the_buttons() {
+        let mut q = Queues::default();
+        for _ in 0..30 {
+            q.push(client_kind::WHEEL, 1, 0);
+        }
+        q.push(client_kind::WHEEL, -2, 0);
+        q.push(5, 1, 1);
+        q.push(6, 1, 1);
+        assert_eq!(q.take_wheel(), Some(FInput { kind: client_kind::WHEEL, a: 28, b: 0 }));
+        assert_eq!(q.take_wheel(), None);
+        assert_eq!(mouse(&mut q), [5, 6]);
+    }
+
+    #[test]
+    fn a_full_queue_takes_the_release_of_a_held_button() {
+        let mut q = Queues::default();
+        q.push(7, 1, 1);
+        for _ in 0..9 {
+            q.push(5, 1, 1);
+            q.push(6, 1, 1);
+        }
+        q.push(8, 1, 1);
+        // a press is dropped, and its release with it
+        q.push(5, 1, 1);
+        q.push(6, 1, 1);
+        let all = mouse(&mut q);
+        assert_eq!((all.len(), all.last()), (20, Some(&8)));
+    }
+
+    #[test]
+    fn only_a_mouse_event_moves_the_pointer() {
+        use live::Front as _;
+        let link = Arc::new(Link::default());
+        let (mut f, _rx) = front(&link);
+        for (kind, a, b) in [(5, 30, 40), (client_kind::MIDDLE_DOWN, 0, 0), (client_kind::MIDDLE_UP, 0, 0), (client_kind::WHEEL, 3, 0)] {
+            link.queues.lock().unwrap().push(kind, a, b);
+            assert_eq!(f.input(1, true), [FInput { kind, a, b }]);
+            assert_eq!(f.pointer, Some((30, 40)));
+        }
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_window_follows_the_active_session() {
+        use engine_core::mods::session::{activate, Running, Session};
+        let given = || {
+            follow_session();
+            host_window::winsys::scripts()
+        };
+        assert!(!given());
+        activate(Some(Session { running: vec![Running::default()], ..Default::default() }));
+        assert!(given());
+        activate(None);
+        assert!(!given());
     }
 
     #[test]

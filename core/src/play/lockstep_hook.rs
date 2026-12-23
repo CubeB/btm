@@ -39,6 +39,10 @@ pub enum Gate {
 pub trait Lockstep {
     /// A command the local player gave. `slot` is the local slot; an implementation that speaks to other machines sends its own.
     fn submit(&mut self, cmd: Command);
+    /// How many more commands `submit` takes now.
+    fn room(&self) -> usize {
+        usize::MAX
+    }
     fn gate(&mut self, next_tick: u32) -> Gate;
     /// The sync hash after `tick`.
     fn hash(&mut self, tick: u32, sync: u64);

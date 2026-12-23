@@ -138,7 +138,11 @@ impl Tables {
 
     /// The tables of the view at the start of `v`, by its record.
     pub fn of_view(v: &[u8]) -> Tables {
-        let Some(r) = v.get(RECORD..RECORD + 4 * RECORD_WORDS) else { return STOCK };
+        v.get(RECORD..RECORD + 4 * RECORD_WORDS).map_or(STOCK, Tables::of_record)
+    }
+
+    /// The tables a record's bytes say, the stock ones without its mark.
+    pub fn of_record(r: &[u8]) -> Tables {
         let w = |i: usize| u32::from_le_bytes(r[4 * i..4 * i + 4].try_into().unwrap());
         if w(0) != MARK {
             return STOCK;
