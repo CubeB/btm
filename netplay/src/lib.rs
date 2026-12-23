@@ -499,25 +499,27 @@ fn human_slots(text: &str) -> Vec<u8> {
     (0..10u8).filter(|p| text.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == [format!("player{p}.controller").as_str(), "human"])).collect()
 }
 
-/// Waits up to `wait` for a datagram. The socket is asked again and again without blocking, and left so: a read timeout
-/// (`set_read_timeout`) must not be used on Windows, where a datagram that comes just as the time is up is written about after
-/// `recv_from` has returned, into the stack of whatever runs by then.
+/// Waits up to `wait` for a datagram. The socket is asked again and again without blocking: a read timeout (`set_read_timeout`)
+/// must not be used on Windows, where a datagram that comes just as the time is up is written about after `recv_from` has
+/// returned, into the stack of whatever runs by then. The socket blocks again afterwards, so that a send waits for room.
 pub(crate) fn recv_within(sock: &UdpSocket, buf: &mut [u8], wait: Duration) -> std::io::Result<(usize, SocketAddr)> {
-    sock.set_nonblocking(true)?;
     let start = Instant::now();
     let step = (wait / 20).clamp(Duration::from_millis(1), Duration::from_millis(5));
-    loop {
+    sock.set_nonblocking(true)?;
+    let got = loop {
         match sock.recv_from(buf) {
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 let left = wait.saturating_sub(start.elapsed());
                 if left.is_zero() {
-                    return Err(e);
+                    break Err(e);
                 }
                 std::thread::sleep(left.min(step));
             }
-            r => return r,
+            r => break r,
         }
-    }
+    };
+    sock.set_nonblocking(false)?;
+    got
 }
 
 /// This machine's address on its network: the address a socket would send from. Connecting a UDP socket sends nothing.
